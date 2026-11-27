@@ -42,18 +42,19 @@ const translations = {
         'features.api.title': 'C++ & Python',
         'features.api.desc': 'Provides C++ and Python dual-language API, flexible and easy to use',
         'features.gaussian.title': '3D Gaussian Splatting',
-        'features.gaussian.desc': 'Real-time CUDA-accelerated 3DGS rendering, remote training viewer, and novel view synthesis via the SIBR plugin',
+        'features.gaussian.desc': 'Real-time CUDA-accelerated 3DGS rendering and novel view synthesis via the SIBR plugin, plus 3DGS training from photos / 360° video with the bundled Spirula Studio trainer (qSpirula)',
         'features.aicore.title': 'AICore AI Plugins',
-        'features.aicore.desc': 'Native GGUF inference for depth (DA3), feature matching (LightGlue), and 3D Gaussian splats (FreeSplatter) — no Python runtime',
+        'features.aicore.desc': '23 native GGUF plugins — depth, matching, faces, OCR, detection, segmentation, open-vocab understanding, background removal, tagging, 3D generation, reconstruction, LiDAR detection & annotation — no Python runtime',
         'features.plugins.title': 'Plugin System',
         'features.plugins.desc': 'Rich plugin ecosystem, supporting custom feature extensions',
 
         // AICore Section
         'aicore.title': 'AICore AI Plugins',
-        'aicore.subtitle': 'Depth estimation, feature matching, and 3D Gaussian splats — powered by libAICore.so and GGUF models, fully integrated into the GUI',
+        'aicore.subtitle': 'Twenty-three GUI plugins spanning perception, detection, segmentation, open-vocabulary understanding, 3D generation, reconstruction and annotation — powered by libAICore.so and GGUF models, fully integrated into the GUI',
         'aicore.badge.gpu': 'CUDA / Vulkan / Metal',
         'aicore.badge.gguf': 'Compact GGUF models',
         'aicore.badge.native': 'No Python runtime',
+        'aicore.badge.count': '23 GUI plugins',
         'aicore.da3.title': 'Depth Anything V3 (qDA3)',
         'aicore.da3.desc': 'Turn a single photo into a depth map and 3D point cloud. Multi-view depth, camera pose, COLMAP export, and automatic reconstruction integration — all from quantized GGUF weights (~142 MB Base).',
         'aicore.da3.point1': 'Single-image depth + optional 3D unprojection in the DB tree',
@@ -63,7 +64,7 @@ const translations = {
         'aicore.lightglue.point1': 'SIFT LightGlue path: native C++, no ONNX or Python at runtime',
         'aicore.lightglue.point2': 'Export matches as JSON; results added to the DB tree automatically',
         'aicore.freesplatter.title': 'FreeSplatter 3D Gaussian Splats (qFreeSplatter)',
-        'aicore.freesplatter.desc': 'Reconstruct a 3D Gaussian scene from as few as two uncalibrated photos. Optional camera pose estimation, SIBR-compatible PLY export, and one-click qSIBR preview.',
+        'aicore.freesplatter.desc': 'Reconstruct a 3D Gaussian scene from as few as two uncalibrated photos, or collect guided Face Capture views. Optional camera pose estimation, SIBR-compatible PLY export, and one-click qSIBR preview.',
         'aicore.freesplatter.point1': 'Sparse-view 3DGS — no COLMAP preprocessing required',
         'aicore.freesplatter.point2': 'Full export with spherical harmonics, scale, and normals',
         'aicore.build_hint_prefix': 'Enable with',
@@ -158,6 +159,10 @@ const translations = {
         'gallery.reconstruction_img.desc': 'Complete 3D reconstruction workflow based on COLMAP',
         'gallery.sibr_viewer.title': '3D Gaussian Splatting',
         'gallery.sibr_viewer.desc': 'Real-time novel view synthesis with SIBR plugin — CUDA-accelerated 3DGS rendering, remote training viewer, and result import back into ACloudViewer',
+        'gallery.spirula_photos.title': 'Spirula Studio — Photo Training',
+        'gallery.spirula_photos.desc': 'Train 3D Gaussian splats from photos with the bundled Spirula Studio trainer — Parish Church of Saint Maurice (746 photos, 9.97M splats); import splat PLY & textured mesh into the DB tree',
+        'gallery.spirula_360.title': 'Spirula Studio — 360° Reconstruction',
+        'gallery.spirula_360.desc': 'Native 360° panorama support — Panorama Torunia (14.9M splats); headless training with live logs, graceful cancel and device selection',
         'gallery.qda3.title': 'Depth Anything V3',
         'gallery.qda3.desc': 'Monocular depth maps and 3D point clouds from a single photo — GGUF models, GPU-accelerated, DB-tree integration',
         'gallery.qlightglue.title': 'LightGlue Matching',
@@ -263,18 +268,19 @@ const translations = {
         'features.api.title': 'C++ & Python',
         'features.api.desc': '提供C++和Python双语言API，灵活易用',
         'features.gaussian.title': '3D 高斯溅射',
-        'features.gaussian.desc': '通过 SIBR 插件实现实时 CUDA 加速 3DGS 渲染、远程训练查看与新视角合成',
+        'features.gaussian.desc': '通过 SIBR 插件实现实时 CUDA 加速 3DGS 渲染与新视角合成，并通过内置 Spirula Studio 训练器 (qSpirula) 从照片 / 360° 视频训练 3DGS',
         'features.aicore.title': 'AICore AI 插件',
-        'features.aicore.desc': '原生 GGUF 推理：深度估计 (DA3)、特征匹配 (LightGlue)、3D 高斯重建 (FreeSplatter) — 无需 Python 运行时',
+        'features.aicore.desc': '23 个原生 GGUF 插件 — 深度、匹配、人脸、OCR、检测、分割、开放词汇理解、背景移除、打标、3D 生成、重建、LiDAR 检测与标注 — 无需 Python 运行时',
         'features.plugins.title': '插件系统',
         'features.plugins.desc': '丰富的插件生态系统，支持自定义功能扩展',
 
         // AICore 部分
         'aicore.title': 'AICore AI 插件',
-        'aicore.subtitle': '深度估计、特征匹配与 3D 高斯重建 — 基于 libAICore.so 与 GGUF 模型，深度集成 GUI 工作流',
+        'aicore.subtitle': '23 个 GUI 插件，覆盖感知、检测、分割、开放词汇理解、3D 生成、重建与标注 — 基于 libAICore.so 与 GGUF 模型，深度集成 GUI 工作流',
         'aicore.badge.gpu': 'CUDA / Vulkan / Metal',
         'aicore.badge.gguf': '轻量 GGUF 模型',
         'aicore.badge.native': '无需 Python 运行时',
+        'aicore.badge.count': '23 个 GUI 插件',
         'aicore.da3.title': 'Depth Anything V3 (qDA3)',
         'aicore.da3.desc': '单张照片生成深度图与 3D 点云。支持多视图深度、相机位姿、COLMAP 导出及自动重建集成 — 量化 GGUF 模型（Base 约 142 MB）。',
         'aicore.da3.point1': '单图深度 + 可选 3D 反投影，结果直接写入 DB 树',
@@ -284,7 +290,7 @@ const translations = {
         'aicore.lightglue.point1': 'SIFT LightGlue 路径：原生 C++，运行时无需 ONNX 或 Python',
         'aicore.lightglue.point2': '支持 JSON 导出匹配结果，自动添加到 DB 树',
         'aicore.freesplatter.title': 'FreeSplatter 3D 高斯 (qFreeSplatter)',
-        'aicore.freesplatter.desc': '最少两张无标定照片重建 3D 高斯场景。可选相机位姿估计、SIBR 兼容 PLY 导出、一键 qSIBR 预览。',
+        'aicore.freesplatter.desc': '最少两张无标定照片重建 3D 高斯场景，或通过引导式 Face Capture 采集视角。可选相机位姿估计、SIBR 兼容 PLY 导出、一键 qSIBR 预览。',
         'aicore.freesplatter.point1': '稀疏视角 3DGS — 无需 COLMAP 预处理',
         'aicore.freesplatter.point2': '完整导出球谐、尺度与法线等属性',
         'aicore.build_hint_prefix': '启用',
@@ -379,6 +385,10 @@ const translations = {
         'gallery.reconstruction_img.desc': '基于COLMAP的完整3D重建流程',
         'gallery.sibr_viewer.title': '3D 高斯溅射',
         'gallery.sibr_viewer.desc': 'SIBR 插件实时新视角合成 — CUDA 加速 3DGS 渲染、远程训练查看、结果回导入 ACloudViewer',
+        'gallery.spirula_photos.title': 'Spirula Studio — 照片训练',
+        'gallery.spirula_photos.desc': '内置 Spirula Studio 训练器从照片训练 3D 高斯 — 圣莫里斯教堂（746 张照片，997 万 splats）；splat PLY 与纹理网格回导入 DB 树',
+        'gallery.spirula_360.title': 'Spirula Studio — 360° 重建',
+        'gallery.spirula_360.desc': '原生 360° 全景支持 — Panorama Torunia（1490 万 splats）；无头训练带实时日志、优雅取消与设备选择',
         'gallery.qda3.title': 'Depth Anything V3',
         'gallery.qda3.desc': '单图深度图与 3D 点云 — GGUF 模型、GPU 加速、DB 树集成',
         'gallery.qlightglue.title': 'LightGlue 特征匹配',
@@ -1101,56 +1111,34 @@ async function loadDownloadsData() {
     }
 }
 
+function hasAvailableDownload(node) {
+    if (!node || typeof node !== 'object') return false;
+    if (typeof node.url === 'string' && node.url.trim()) return true;
+    return Object.values(node).some(hasAvailableDownload);
+}
+
 function initializeVersionSelector() {
     versionSelector.innerHTML = '';
-    
-    // 1. Sort versions: Beta (main-devel) first, then other versions in order
-    const sortedVersions = [...versionMetadata].sort((a, b) => {
-        // Beta (main-devel) always comes first
-        if (a.value === 'main-devel') return -1;
-        if (b.value === 'main-devel') return 1;
-        return 0; // Keep original order for other versions
-    });
-    
-    // 2. Filter out Beta if it has no download resources
-    const versionsToShow = sortedVersions.filter(version => {
-        if (version.value === 'main-devel') {
-            // Check if Beta has any download resources
-            const betaData = downloadsData && downloadsData['main-devel'];
-            if (!betaData) {
-                console.log('ℹ️ Beta version hidden: no download data available');
-                return false;
-            }
-            
-            // Check if there are any actual downloads
-            const hasDownloads = Object.values(betaData).some(osData => {
-                return Object.keys(osData).length > 0;
-            });
-            
-            if (!hasDownloads) {
-                console.log('ℹ️ Beta version hidden: no downloads available');
-                return false;
-            }
-        }
-        return true;
-    });
-    
-    // 3. Create buttons for filtered versions
-    let hasSetDefault = false;
-    versionsToShow.forEach((version, index) => {
+    currentSelection.version = null;
+    const versionsToShow = versionMetadata
+        .filter(version => hasAvailableDownload(downloadsData?.[version.value]))
+        .sort((a, b) => {
+            // Keep the beta channel first when it has actual downloads.
+            if (a.value === 'main-devel') return -1;
+            if (b.value === 'main-devel') return 1;
+            return 0;
+        });
+    const defaultVersion = versionsToShow.find(version => version.is_default) || versionsToShow[0];
+
+    versionsToShow.forEach(version => {
         const btn = document.createElement('button');
         btn.className = 'selector-btn';
         btn.dataset.value = version.value;
-        btn.dataset.pythonVersions = version.python_versions.join(',');
-        btn.dataset.ubuntuVersions = version.ubuntu_versions.join(',');
         btn.textContent = version.display_name;
         
-        // Only set active for the first version (or the one marked as default)
-        // Ensure only ONE version is selected
-        if (!hasSetDefault && (version.is_default || index === 0)) {
+        if (version === defaultVersion) {
             btn.classList.add('active');
             currentSelection.version = version.value;
-            hasSetDefault = true;
         }
         
         btn.addEventListener('click', () => {
@@ -1159,261 +1147,74 @@ function initializeVersionSelector() {
             // Set active only on clicked button
             btn.classList.add('active');
             currentSelection.version = btn.dataset.value;
-            updatePythonVersions(btn);
-            updateUbuntuVersions(btn);
             updateAvailableOptions();
         });
         
         versionSelector.appendChild(btn);
     });
-    
-    // Initialize with first active version
-    const firstBtn = versionSelector.querySelector('.selector-btn.active');
-    if (firstBtn) {
-        updatePythonVersions(firstBtn);
-        updateUbuntuVersions(firstBtn);
-    }
 }
 
 function initializeSelectors() {
-    // OS selector
-    osSelector.querySelectorAll('.selector-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-            osSelector.querySelectorAll('.selector-btn').forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            currentSelection.os = btn.dataset.value;
-            
-            // Show/hide Linux version selector
-            if (btn.dataset.value === 'linux') {
-                linuxVersionRow.style.display = 'flex';
-                const currentVersionBtn = versionSelector.querySelector('.selector-btn.active');
-                if (currentVersionBtn) {
-                    updateUbuntuVersions(currentVersionBtn);
-                }
-            } else {
-                linuxVersionRow.style.display = 'none';
-            }
-            
-            updateAvailableOptions();
-            updateDownloadLink();
+    // All clicks enter the same dependency reconciliation; no synthetic clicks
+    // or partially updated active states can bypass availability checks.
+    for (const [selector, key] of [
+        [osSelector, 'os'], [linuxVersionSelector, 'linuxVersion'],
+        [packageSelector, 'package'], [cudaSelector, 'cuda'], [archSelector, 'arch']
+    ]) {
+        selector.querySelectorAll('.selector-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                currentSelection[key] = btn.dataset.value;
+                updateAvailableOptions();
+            });
         });
-    });
-    
-    // Linux version selector
-    linuxVersionSelector.querySelectorAll('.selector-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-            linuxVersionSelector.querySelectorAll('.selector-btn').forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            currentSelection.linuxVersion = btn.dataset.value;
-            updateAvailableOptions();
-        });
-    });
-    
-    // Package selector
-    packageSelector.querySelectorAll('.selector-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-            packageSelector.querySelectorAll('.selector-btn').forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            currentSelection.package = btn.dataset.value;
-            
-            // Show/hide Python selector
-            if (btn.dataset.value === 'wheel') {
-                pythonRow.style.display = 'flex';
-                
-                // Update available Python versions
-                const currentVersionBtn = versionSelector.querySelector('.selector-btn.active');
-                if (currentVersionBtn) {
-                    updatePythonVersions(currentVersionBtn);
-                }
-                
-                if (!currentSelection.python) {
-                    const firstAvailable = pythonSelector.querySelector('.selector-btn:not([disabled])');
-                    if (firstAvailable) {
-                        firstAvailable.click();
-                    }
-                }
-            } else {
-                pythonRow.style.display = 'none';
-                currentSelection.python = null;
-            }
-            
-            updateAvailableOptions();
-        });
-    });
-    
-    // CUDA selector
-    cudaSelector.querySelectorAll('.selector-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-            cudaSelector.querySelectorAll('.selector-btn').forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            currentSelection.cuda = btn.dataset.value;
-            updateAvailableOptions();
-        });
-    });
-    
-    // Architecture selector
-    archSelector.querySelectorAll('.selector-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-            archSelector.querySelectorAll('.selector-btn').forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            currentSelection.arch = btn.dataset.value;
-            updateDownloadLink();
-        });
-    });
+    }
 }
 
-function updatePythonVersions(versionBtn) {
-    const supportedVersions = versionBtn.dataset.pythonVersions.split(',');
-    
-    // Sort Python versions numerically (e.g., 3.8, 3.9, 3.10, 3.11, 3.12)
-    supportedVersions.sort((a, b) => {
-        const [aMajor, aMinor] = a.split('.').map(Number);
-        const [bMajor, bMinor] = b.split('.').map(Number);
-        if (aMajor !== bMajor) return aMajor - bMajor;
-        return aMinor - bMinor;
+function selectAvailableOption(selector, key, data, preferred = null) {
+    const buttons = Array.from(selector.querySelectorAll('.selector-btn'));
+    buttons.forEach(btn => {
+        btn.disabled = !hasAvailableDownload(data?.[btn.dataset.value]);
     });
-    
-    // Clear and rebuild Python selector
+    const selected = buttons.find(btn => !btn.disabled && btn.dataset.value === currentSelection[key]) ||
+        buttons.find(btn => !btn.disabled && btn.dataset.value === preferred) ||
+        buttons.find(btn => !btn.disabled);
+    currentSelection[key] = selected ? selected.dataset.value : null;
+    buttons.forEach(btn => btn.classList.toggle('active', btn === selected));
+    return data?.[currentSelection[key]];
+}
+
+function updatePythonVersions(data) {
+    // Metadata lists a version-wide union, not the Python wheels available for
+    // this platform/package/CUDA/architecture. Render the actual branch instead.
+    const versions = Object.keys(data || {}).sort((a, b) =>
+        a.localeCompare(b, undefined, { numeric: true }));
     pythonSelector.innerHTML = '';
-    
-    supportedVersions.forEach((ver, index) => {
+    versions.forEach(version => {
         const btn = document.createElement('button');
         btn.className = 'selector-btn';
-        btn.dataset.value = ver;
-        btn.textContent = ver;
-        
-        if (index === 0 || ver === currentSelection.python) {
-            btn.classList.add('active');
-            currentSelection.python = ver;
-        }
-        
+        btn.dataset.value = version;
+        btn.textContent = version;
         btn.addEventListener('click', () => {
-            pythonSelector.querySelectorAll('.selector-btn').forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
             currentSelection.python = btn.dataset.value;
-            updateDownloadLink();
+            updateAvailableOptions();
         });
-        
         pythonSelector.appendChild(btn);
     });
-    
-    // If current selection is not available, select first
-    if (!supportedVersions.includes(currentSelection.python)) {
-        const firstBtn = pythonSelector.querySelector('.selector-btn');
-        if (firstBtn) {
-            firstBtn.classList.add('active');
-            currentSelection.python = firstBtn.dataset.value;
-        }
-    }
-}
-
-function updateUbuntuVersions(versionBtn) {
-    const supportedVersions = versionBtn.dataset.ubuntuVersions.split(',').filter(v => v);
-    
-    linuxVersionSelector.querySelectorAll('.selector-btn').forEach(btn => {
-        const ubuntuVer = btn.dataset.value;
-        if (supportedVersions.includes(ubuntuVer)) {
-            btn.style.display = 'inline-block';
-            btn.disabled = false;
-        } else {
-            btn.style.display = 'none';
-            btn.disabled = true;
-        }
-    });
-    
-    // If current selection is not available, select the first available one
-    if (!supportedVersions.includes(currentSelection.linuxVersion)) {
-        const firstAvailable = Array.from(linuxVersionSelector.querySelectorAll('.selector-btn')).find(btn => 
-            supportedVersions.includes(btn.dataset.value)
-        );
-        if (firstAvailable) {
-            linuxVersionSelector.querySelectorAll('.selector-btn').forEach(b => b.classList.remove('active'));
-            firstAvailable.classList.add('active');
-            currentSelection.linuxVersion = firstAvailable.dataset.value;
-        }
-    }
+    selectAvailableOption(pythonSelector, 'python', data);
 }
 
 function updateAvailableOptions() {
-    if (!downloadsData || !currentSelection.version) return;
-    
-    const versionData = downloadsData[currentSelection.version];
-    if (!versionData) return;
-    
-    // Handle macOS - hide CUDA options
-    if (currentSelection.os === 'macos') {
-        cudaRow.style.display = 'none';
-        currentSelection.cuda = 'cpu';
-    } else {
-        cudaRow.style.display = 'flex';
-    }
-    
-    // Get available options for current configuration
-    let availableData = versionData[currentSelection.os];
-    
-    // For Linux, both app and wheel are organized by Ubuntu version
-    // (wheel packages use different manylinux versions for different Ubuntu versions)
-    if (currentSelection.os === 'linux' && currentSelection.linuxVersion) {
-        availableData = versionData.linux?.[currentSelection.linuxVersion];
-    }
-    
-    if (!availableData) {
-        updateDownloadLink();
-        return;
-    }
-    
-    // Update available CUDA options
-    const packageData = availableData[currentSelection.package];
-    if (packageData && currentSelection.os !== 'macos') {
-        const availableCuda = Object.keys(packageData);
-        cudaSelector.querySelectorAll('.selector-btn').forEach(btn => {
-            const cudaValue = btn.dataset.value;
-            if (availableCuda.includes(cudaValue)) {
-                btn.style.display = 'inline-block';
-                btn.disabled = false;
-            } else {
-                btn.style.display = 'none';
-                btn.disabled = true;
-            }
-        });
-        
-        // If current CUDA selection is not available, select first available
-        if (!availableCuda.includes(currentSelection.cuda)) {
-            const firstAvailable = cudaSelector.querySelector('.selector-btn:not([disabled])');
-            if (firstAvailable) {
-                cudaSelector.querySelectorAll('.selector-btn').forEach(b => b.classList.remove('active'));
-                firstAvailable.classList.add('active');
-                currentSelection.cuda = firstAvailable.dataset.value;
-            }
-        }
-    }
-    
-    // Update available Architecture options
-    const cudaData = packageData?.[currentSelection.cuda];
-    if (cudaData) {
-        const availableArch = Object.keys(cudaData);
-        archSelector.querySelectorAll('.selector-btn').forEach(btn => {
-            const archValue = btn.dataset.value;
-            if (availableArch.includes(archValue)) {
-                btn.style.display = 'inline-block';
-                btn.disabled = false;
-            } else {
-                btn.style.display = 'none';
-                btn.disabled = true;
-            }
-        });
-        
-        // If current arch selection is not available, select first available
-        if (!availableArch.includes(currentSelection.arch)) {
-            const firstAvailable = archSelector.querySelector('.selector-btn:not([disabled])');
-            if (firstAvailable) {
-                archSelector.querySelectorAll('.selector-btn').forEach(b => b.classList.remove('active'));
-                firstAvailable.classList.add('active');
-                currentSelection.arch = firstAvailable.dataset.value;
-            }
-        }
-    }
-    
+    const versionData = downloadsData?.[currentSelection.version];
+    const osData = selectAvailableOption(osSelector, 'os', versionData, 'windows');
+    const linuxData = selectAvailableOption(linuxVersionSelector, 'linuxVersion', versionData?.linux);
+    const platformData = currentSelection.os === 'linux' ? linuxData : osData;
+    const packageData = selectAvailableOption(packageSelector, 'package', platformData, 'app');
+    const cudaData = selectAvailableOption(cudaSelector, 'cuda', packageData, 'cpu');
+    const archData = selectAvailableOption(archSelector, 'arch', cudaData, 'amd64');
+    updatePythonVersions(currentSelection.package === 'wheel' ? archData : null);
+    linuxVersionRow.style.display = currentSelection.os === 'linux' ? 'flex' : 'none';
+    pythonRow.style.display = currentSelection.package === 'wheel' ? 'flex' : 'none';
+    cudaRow.style.display = currentSelection.os === 'macos' ? 'none' : 'flex';
     updateDownloadLink();
 }
 
@@ -1443,7 +1244,7 @@ function updateDownloadLink() {
         console.error('Error finding download:', e);
     }
     
-    if (download) {
+    if (typeof download?.url === 'string' && download.url.trim()) {
         const downloadBtn = translations[currentLang]?.['footer.download_btn'] || 'Download';
         downloadOutput.innerHTML = `
             <a href="${download.url}" class="download-link">

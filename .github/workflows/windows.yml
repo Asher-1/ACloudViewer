@@ -20,12 +20,6 @@ on:
         required: false
         default: "false"
 
-  # Weekly cold-build gate: the full workflow runs with the compile cache
-  # disabled (COLD_BUILD=true), keeping the from-scratch end-to-end path
-  # exercised so cache hits can never rot the no-cache build.
-  schedule:
-    - cron: '0 3 * * 1'
-
   push:
     branches:
       - main
@@ -86,10 +80,10 @@ jobs:
       # commands used by the scripts and the workflow test step. Requires the
       # MSVC environment from the msvc-dev-cmd step below.
       CLOUDVIEWER_GENERATOR: "Ninja Multi-Config"
-      # Cold-build gate: releases, the weekly schedule and an explicit
+      # Cold-build gate: releases and an explicit
       # workflow_dispatch run WITHOUT the compile cache so the shipped
       # artifacts stay reproducible from clean sources.
-      COLD_BUILD: ${{ (github.event_name == 'release' || github.event_name == 'schedule' || github.event.inputs.cold_build == 'true') && 'true' || 'false' }}
+      COLD_BUILD: ${{ (github.event_name == 'release' || github.event.inputs.cold_build == 'true') && 'true' || 'false' }}
 
     steps:
       - name: Setup DEVELOPER_BUILD
@@ -310,7 +304,7 @@ jobs:
         # for 338 min) killed by the cap would save nothing, and every later
         # round would start cold again. A timed-out build saves its partial
         # pool and the next round resumes from it. Uncached builds keep the
-        # job cap (weekly cold gate, release).
+        # job cap (explicit cold build, release).
         timeout-minutes: ${{ (env.COLD_BUILD != 'true' && steps.sccache.outcome == 'success') && 330 || 360 }}
         working-directory: ${{ env.SRC_DIR }}
         run: |
@@ -378,15 +372,12 @@ jobs:
           Write-Host "Found installer: $PACKAGE_INSTALLER_NAME"
           echo "PACKAGE_INSTALLER_NAME=$PACKAGE_INSTALLER_NAME" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
-      - name: Run C++ unit tests (tests.exe + foundation portability + qPythonRuntime)
+      - name: Run unified headless C++ test gate
         if: ${{ matrix.CONFIG == 'Release' && matrix.BUILD_CUDA_MODULE == 'OFF' }}
         working-directory: ${{ env.SRC_DIR }}
         run: |
           $ErrorActionPreference = 'Stop'
-          # Single entry point shared with build_win_app.ps1 / build_win_wheel.ps1:
-          # tests.exe (shuffled, filtered), then the standalone foundation
-          # portability CTest executables, then the qPythonRuntime native CTest
-          # gate — all unconditional parts of the entry, stop-on-failure.
+          # Root tests owns registration, build prerequisites and headless selection.
           . .\util\ci_utils.ps1
           Run-CppUnitTests -Config "${{ matrix.CONFIG }}" `
             -GtestExclude '*ReduceSum64bit2DCase0*:*ReduceSum64bit2DCase3*'
@@ -505,9 +496,6 @@ jobs:
         BUILD_CUDA_MODULE: [ON, OFF]
         python_version: ['3.12']
 
-    env:
-      CONDA_DEP_FILE_CLOUDVIEWER: ".ci/conda_windows_cloudViewer.yml"
-
     steps:
       - name: Install CUDA
         uses: Jimver/cuda-toolkit@v0.2.23
@@ -539,17 +527,14 @@ jobs:
       - name: Checkout ACloudViewer
         uses: actions/checkout@v4
 
-      - name: Set up python version
-        run: |
-          (Get-Content ${{ env.CONDA_DEP_FILE_CLOUDVIEWER }}) -replace "3.10", "${{ matrix.python_version }}" | Set-Content ${{ env.CONDA_DEP_FILE_CLOUDVIEWER }}
-
-      - name: Set up Python environment (conda, same as build)
-        uses: conda-incubator/setup-miniconda@v3
+      # Level 3 only exercises the installed self-contained installer; nothing
+      # is built here. setup-python + pip matches the ubuntu.yml / macos.yml
+      # agent-integration jobs and avoids solving the full build env, whose
+      # repodata fetch hit anaconda.org rate limits (HTTP 429) on this lane.
+      - name: Set up Python ${{ matrix.python_version }}
+        uses: actions/setup-python@v5
         with:
-          architecture: 'x64'
-          activate-environment: cloudViewer
-          auto-activate-base: false
-          environment-file: ${{ env.CONDA_DEP_FILE_CLOUDVIEWER }}
+          python-version: ${{ matrix.python_version }}
 
       - name: Checkout CLI-Anything (agent harness)
         uses: ./.github/actions/checkout-agent-harness
@@ -624,10 +609,10 @@ jobs:
       # compiled the whole double pass with 0 sccache requests (job summary
       # all-zero stats in run 39088510659) and hit the 6h runner limit.
       CLOUDVIEWER_GENERATOR: "Ninja Multi-Config"
-      # Cold-build gate, same expression as the app matrix job: releases, the
-      # weekly schedule and an explicit workflow_dispatch run WITHOUT the
-      # compile cache so the shipped artifacts stay reproducible.
-      COLD_BUILD: ${{ (github.event_name == 'release' || github.event_name == 'schedule' || github.event.inputs.cold_build == 'true') && 'true' || 'false' }}
+      # Cold-build gate, same expression as the app matrix job: releases and
+      # an explicit workflow_dispatch run WITHOUT the compile cache so the
+      # shipped artifacts stay reproducible.
+      COLD_BUILD: ${{ (github.event_name == 'release' || github.event.inputs.cold_build == 'true') && 'true' || 'false' }}
 
     steps:
       - name: Setup DEVELOPER_BUILD

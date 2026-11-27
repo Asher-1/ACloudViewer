@@ -183,7 +183,7 @@ HTML_FILE_EXTENSION    = .html
 HTML_HEADER            =
 HTML_FOOTER            =
 HTML_STYLESHEET        =
-HTML_EXTRA_STYLESHEET  =
+HTML_EXTRA_STYLESHEET  = source/_static/css/doxygen_overrides.css
 HTML_EXTRA_FILES       =
 HTML_COLORSTYLE_HUE    = 220
 HTML_COLORSTYLE_SAT    = 100
@@ -210,6 +210,10 @@ EXT_LINKS_IN_WINDOW    = NO
 #---------------------------------------------------------------------------
 
 GENERATE_LATEX         = NO
+# HTML formula bitmaps are still generated through LaTeX when MathJax is off.
+# The metric equations use amsmath's text command inside eqnarray.
+EXTRA_PACKAGES         = amsmath
+USE_MATHJAX            = NO
 
 #---------------------------------------------------------------------------
 # Configuration options related to the RTF output

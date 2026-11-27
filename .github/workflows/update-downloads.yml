@@ -4,12 +4,12 @@ name: Update Downloads Data
 # It does NOT deploy to GitHub Pages directly to avoid overwriting documentation
 # The documentation.yml workflow will pick up the updated file during deployment
 on:
-  # Automatically triggered after build workflows complete
-  # Listen to all platform builds to capture new assets
+  # Platform completions and native docs completion wake the same cheap gate.
+  # Publish only after the successful main upload wave is ready.
   workflow_run:
     # Exact names: workflow_run matches each workflow's `name:` verbatim
     # (macos.yml is named "MacOS", so "macOS" here never fired it).
-    workflows: ["Windows", "MacOS", "Ubuntu"]  # Trigger after any build workflow finishes
+    workflows: ["Windows", "MacOS", "Ubuntu", "Ubuntu CUDA", "Ubuntu Wheel", "Documentation"]
     types: [completed]
     branches: [main]
   
@@ -58,13 +58,62 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  downloads-ready:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      ready: ${{ steps.gate.outputs.ready }}
+      source_sha: ${{ steps.gate.outputs.source_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          sparse-checkout: util/check_uploaders_complete.py
+          sparse-checkout-cone-mode: false
+      - name: Wait for the successful current main upload wave
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+          SOURCE_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          current_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq '.sha')
+          if [ "$EVENT_NAME" = workflow_run ]; then
+            if [ "$SOURCE_BRANCH" != main ] || [ "$SOURCE_SHA" != "$current_sha" ]; then
+              echo "Skipping superseded or non-main build completion"
+              echo "ready=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            rc=0
+            python3 util/check_uploaders_complete.py --sha "$SOURCE_SHA" \
+              --repo "$GITHUB_REPOSITORY" --require-success --require-docs || rc=$?
+            case "$rc" in
+              0) ;;
+              2) echo "ready=false" >> "$GITHUB_OUTPUT"; exit 0 ;;
+              *) exit "$rc" ;;
+            esac
+          fi
+          echo "source_sha=$current_sha" >> "$GITHUB_OUTPUT"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
   update-downloads-data:
+    needs: downloads-ready
+    if: needs.downloads-ready.outputs.ready == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write  # For uploading release assets
     
+    env:
+      EVENT_NAME: ${{ github.event_name }}
+
     outputs:
       has_changes: ${{ steps.check_changes.outputs.has_changes }}
+      source_sha: ${{ needs.downloads-ready.outputs.source_sha }}
     
     steps:
       - name: Checkout main branch for scripts
@@ -83,61 +132,41 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-          echo "📥 Fetching existing downloads_data.json"
-          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-          echo ""
-          
-          mkdir -p existing
-          
-          # Try to fetch from main-devel release (where we store it)
-          echo "🔍 Checking main-devel release..."
-          if gh release download main-devel --pattern "downloads_data.json" --dir existing 2>/dev/null; then
-            echo "✅ Found existing downloads_data.json in main-devel release"
-            echo "  - Size: $(du -h existing/downloads_data.json | cut -f1)"
-            echo "  - Versions: $(jq '.version_metadata | length' existing/downloads_data.json)"
-          else
-            # Fallback: try to fetch from GitHub Pages
-            echo "⚠️  Not found in release, trying GitHub Pages..."
-            PAGES_URL="https://asher-1.github.io/ACloudViewer/downloads_data.json"
-            if curl -fsSL "$PAGES_URL" -o existing/downloads_data.json 2>/dev/null; then
-              echo "✅ Found existing downloads_data.json on GitHub Pages"
-              echo "  - Size: $(du -h existing/downloads_data.json | cut -f1)"
-              echo "  - Versions: $(jq '.version_metadata | length' existing/downloads_data.json)"
-            else
-              echo "⚠️  No existing downloads_data.json found (first time?)"
-              echo '{"generated_at":"","version_metadata":{},"download_links":{}}' > existing/downloads_data.json
-            fi
-          fi
-          
-          echo ""
-          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          python3 docs/automation/scripts/fetch_downloads_data.py --output existing/downloads_data.json
+          echo "Existing catalogue: $(jq '.version_metadata | length' existing/downloads_data.json) versions"
+
       
       - name: Generate latest downloads_data.json
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE_UPDATE: ${{ inputs.force_update }}
+          TRIGGER_DOCS_DEPLOY: ${{ inputs.trigger_docs_deploy }}
+          CLEANUP_DAYS: ${{ inputs.cleanup_old_versions }}
+          MAX_VERSIONS: ${{ inputs.max_versions }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
           echo "📦 Scanning GitHub Releases for Download Data"
           echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
           echo ""
-          echo "⏰ Trigger: ${{ github.event_name }}"
+          echo "⏰ Trigger: $EVENT_NAME"
           echo "🕐 Time: $(date -u +"%Y-%m-%d %H:%M:%S UTC")"
           echo ""
           
           # Show manual trigger options if applicable
-          if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
+          if [ "$EVENT_NAME" == "workflow_dispatch" ]; then
             echo "🔧 Manual Trigger Options:"
-            echo "  - Force update: ${{ github.event.inputs.force_update }}"
-            echo "  - Trigger docs deploy: ${{ github.event.inputs.trigger_docs_deploy }}"
-            echo "  - Cleanup old (days): ${{ github.event.inputs.cleanup_old_versions }}"
-            echo "  - Max versions: ${{ github.event.inputs.max_versions }}"
-            echo "  - Dry run: ${{ github.event.inputs.dry_run }}"
+            echo "  - Force update: $FORCE_UPDATE"
+            echo "  - Trigger docs deploy: $TRIGGER_DOCS_DEPLOY"
+            echo "  - Cleanup old (days): $CLEANUP_DAYS"
+            echo "  - Max versions: $MAX_VERSIONS"
+            echo "  - Dry run: $DRY_RUN"
             echo ""
           fi
           
           # Run scan script
-          python3 docs/automation/scripts/scan_releases.py
+          SOURCE_SHA="$(git rev-parse HEAD)" python3 docs/automation/scripts/scan_releases.py
           
           # Check if generation succeeded
           if [ -f "docs/downloads_data.json" ]; then
@@ -149,19 +178,27 @@ jobs:
             echo "  - Versions: $(jq '.version_metadata | length' downloads_data.json.new)"
             echo ""
             echo "📊 Available versions:"
-            jq -r '.version_metadata | to_entries[] | "  - \(.key) (\(.value.release_date))"' downloads_data.json.new | sort -V
+            jq -r '.version_metadata[] | "  - \(.value) (\(.release_date))"' downloads_data.json.new | sort -V
           else
             echo "❌ Failed to generate downloads_data.json"
             exit 1
           fi
           
           # Apply manual trigger filters if specified
-          if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
+          if [ "$EVENT_NAME" == "workflow_dispatch" ]; then
             echo ""
             echo "🔧 Applying manual trigger filters..."
             
+            CLEANUP_DAYS="${CLEANUP_DAYS:-0}"
+            MAX_VERSIONS="${MAX_VERSIONS:-0}"
+            for value in "$CLEANUP_DAYS" "$MAX_VERSIONS"; do
+              if ! [[ "$value" =~ ^[0-9]+$ ]]; then
+                echo "Cleanup days and max versions must be non-negative integers" >&2
+                exit 1
+              fi
+            done
+
             # Cleanup old versions
-            CLEANUP_DAYS="${{ github.event.inputs.cleanup_old_versions }}"
             if [ "$CLEANUP_DAYS" != "0" ] && [ -n "$CLEANUP_DAYS" ]; then
               echo "  🗑️  Removing versions older than $CLEANUP_DAYS days..."
               CUTOFF_DATE=$(date -u -d "$CLEANUP_DAYS days ago" +%Y-%m-%d)
@@ -172,10 +209,8 @@ jobs:
               # so it aborted with "Cannot use number (0) as object key" and the
               # step never completed.
               #
-              # The date filter is now conditional on the field existing.
-              # scan_releases.py does not emit release_date, so an unconditional
-              # `select(.release_date >= $cutoff)` would drop EVERY version --
-              # turning a broken filter into data loss.
+              # Scanner emits UTC YYYY-MM-DD release_date. Keep unknown dates
+              # conservatively; never infer a date from a display label.
               jq --arg cutoff "$CUTOFF_DATE" '
                 .version_metadata = (.version_metadata
                   | map(select(
@@ -193,22 +228,16 @@ jobs:
             fi
             
             # Limit max versions
-            MAX_VERSIONS="${{ github.event.inputs.max_versions }}"
             if [ "$MAX_VERSIONS" != "0" ] && [ -n "$MAX_VERSIONS" ]; then
               echo "  📊 Limiting to $MAX_VERSIONS most recent versions..."
               
               jq --argjson max "$MAX_VERSIONS" '
-                (.version_metadata | to_entries | 
-                  sort_by(.value.release_date) | reverse | 
-                  .[:$max] | 
-                  from_entries) as $kept_metadata |
-                {
-                  generated_at,
-                  version_metadata: $kept_metadata,
-                  download_links: (.download_links | to_entries | 
-                    map(select(.key | in($kept_metadata))) | 
-                    from_entries)
-                }
+                .version_metadata = (.version_metadata
+                  | sort_by(.release_date // "") | reverse | .[:$max]) |
+                .version_metadata as $kept |
+                .download_data = (.download_data
+                  | with_entries(select(.key as $k
+                      | any($kept[]; .value == $k))))
               ' downloads_data.json.new > downloads_data.json.limited
               
               KEPT=$(jq '.version_metadata | length' downloads_data.json.limited)
@@ -225,8 +254,8 @@ jobs:
         run: |
           if [ -f "existing/downloads_data.json" ]; then
             # Compare checksums (ignoring generated_at timestamp)
-            OLD_CONTENT=$(jq 'del(.generated_at)' existing/downloads_data.json | md5sum | cut -d' ' -f1)
-            NEW_CONTENT=$(jq 'del(.generated_at)' downloads_data.json.new | md5sum | cut -d' ' -f1)
+            OLD_CONTENT=$(jq -S -c 'del(.generated_at)' existing/downloads_data.json | md5sum | cut -d' ' -f1)
+            NEW_CONTENT=$(jq -S -c 'del(.generated_at)' downloads_data.json.new | md5sum | cut -d' ' -f1)
             
             if [ "$OLD_CONTENT" == "$NEW_CONTENT" ]; then
               echo "has_changes=false" >> $GITHUB_OUTPUT
@@ -266,7 +295,7 @@ jobs:
           echo "  - Versions: $(jq '.version_metadata | length' downloads_data.json.new)"
           echo ""
           echo "📋 Versions that would be published:"
-          jq -r '.version_metadata | to_entries[] | "  - \(.key) (\(.value.release_date))"' downloads_data.json.new | sort -V
+          jq -r '.version_metadata[] | "  - \(.value) (\(.release_date))"' downloads_data.json.new | sort -V
           echo ""
           echo "ℹ️  To actually apply these changes, run without dry_run option"
           echo ""
@@ -275,7 +304,14 @@ jobs:
         if: (steps.check_changes.outputs.has_changes == 'true' || github.event.inputs.force_update == 'true') && github.event.inputs.dry_run != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.downloads-ready.outputs.source_sha }}
         run: |
+          set -euo pipefail
+          current_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq '.sha')
+          if [ "$current_sha" != "$SOURCE_SHA" ]; then
+            echo "Main advanced during catalogue generation; refusing stale upload" >&2
+            exit 1
+          fi
           echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
           echo "📤 Uploading downloads_data.json to main-devel release"
           echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
@@ -309,7 +345,7 @@ jobs:
           echo "  - Current versions: $(jq '.version_metadata | length' existing/downloads_data.json)"
           echo ""
           
-          if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
+          if [ "$EVENT_NAME" == "workflow_dispatch" ]; then
             echo "💡 Manual Trigger Tips:"
             echo "  - Use 'force_update: true' to save even without changes"
             echo "  - Use 'trigger_docs_deploy: true' to also trigger documentation deployment"
@@ -335,26 +371,37 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: write
+      contents: read
     steps:
       - name: Trigger documentation workflow
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          HAS_CHANGES: ${{ needs.update-downloads-data.outputs.has_changes }}
+          REPOSITORY: ${{ github.repository }}
+          SOURCE_SHA: ${{ needs.update-downloads-data.outputs.source_sha }}
         run: |
+          set -euo pipefail
+          current_sha=$(gh api "repos/$REPOSITORY/commits/main" --jq '.sha')
+          if [ "$current_sha" != "$SOURCE_SHA" ]; then
+            echo "Main advanced; its own successful build wave will publish the new catalogue"
+            exit 0
+          fi
           echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
           echo "🚀 Triggering documentation workflow to deploy updated downloads_data.json"
           echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
           echo ""
-          echo "Trigger reason: ${{ github.event_name }}"
-          echo "Has changes: ${{ needs.update-downloads-data.outputs.has_changes }}"
+          echo "Trigger reason: $EVENT_NAME"
+          echo "Has changes: $HAS_CHANGES"
           echo ""
           
           gh workflow run documentation.yml \
-            --repo ${{ github.repository }} \
-            --ref main
+            --repo "$REPOSITORY" \
+            --ref main \
+            -f reuse_docs=true
           
           echo ""
           echo "✅ Documentation workflow triggered"
           echo "   The updated downloads_data.json will be included in the deployment"
           echo ""
-          echo "📝 Note: Full documentation rebuild will run to ensure all pages"
-          echo "         include the latest download links and version information."
+          echo "📝 Reuse verified exact-SHA docs; only prepare and deploy the new site."
