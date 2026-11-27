@@ -1843,8 +1843,8 @@
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4000" />
-            <source>TODO: Ultralytics training UI and contract</source>
-            <translation>TODO: Ultralytics 학습 UI 및 계약</translation>
+            <source>Open the Ultralytics training platform</source>
+            <translation>Ultralytics 학습 플랫폼 열기</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4001" />
@@ -2002,8 +2002,8 @@ AICore GGML 작업으로 구동됩니다.</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4291" />
-            <source>Point cloud annotation</source>
-            <translation>점군 어노테이션</translation>
+            <source>Point Cloud</source>
+            <translation>포인트 클라우드</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4294" />
@@ -2092,14 +2092,14 @@ AICore GGML 작업으로 구동됩니다.</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4449" />
-            <source>Classifier</source>
-            <translation>분류기</translation>
+            <source>Image Classifier</source>
+            <translation>이미지 분류기</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4455" />
             <location filename="../src/AnnotationWindow.cpp" line="4464" />
-            <source>PaddleOCR</source>
-            <translation>PaddleOCR</translation>
+            <source>Document Parser</source>
+            <translation>문서 분석기</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4465" />

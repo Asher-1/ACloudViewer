@@ -200,6 +200,13 @@ VideoTab::~VideoTab() {
 }
 
 void VideoTab::releaseModel() {
+    // This is the dialog-close owner as well as explicit model release.
+    // Keep a shared cache preparation alive for peers, but detach its UI
+    // intent.
+    m_testDataDownloadInProgress = false;
+    setTestDataControlsEnabled(true);
+    if (m_progress) m_progress->setVisible(false);
+    if (m_downloadLabel) m_downloadLabel->setVisible(false);
     if (!m_videoExportDir.isEmpty())
         finishVideoExport(false, tr("Model released."));
     if (m_exportVideoBtn) m_exportVideoBtn->setEnabled(false);
@@ -2159,11 +2166,6 @@ void VideoTab::onUseTestData() {
     if (loadRequestedTestVideo()) return;
 
     auto& repo = ecvTestDataRepository::instance();
-    if (repo.isDownloadInProgress()) {
-        appendLog(tr("[Test data] Another test-data download is running."));
-        return;
-    }
-
     const auto kind = ecvTestDataRepository::Dataset::SAM3;
     m_testDataDownloadInProgress = true;
     setTestDataControlsEnabled(false);

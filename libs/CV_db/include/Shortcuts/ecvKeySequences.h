@@ -82,6 +82,29 @@ public:
                                QAction* action,
                                const QString& category,
                                const QString& pluginName = QString());
+    // Defers per-command shortcut reconciliation while many commands are
+    // registered in one burst (e.g. a plugin workspace building its actions).
+    // Each registration otherwise re-runs refreshCommandShortcuts() over all
+    // listeners -- quadratic per call, cubic across the burst. The single
+    // reconcile on scope exit produces the same end state as the incremental
+    // path. Nesting is safe; only the outermost scope reconciles.
+    class BulkRegistrationScope {
+    public:
+        explicit BulkRegistrationScope(ecvKeySequences& registry)
+            : m_registry(registry), m_prevSilence(registry.m_silence) {
+            registry.m_silence = true;
+        }
+        ~BulkRegistrationScope() {
+            m_registry.m_silence = m_prevSilence;
+            if (!m_prevSilence) m_registry.refreshCommandShortcuts();
+        }
+        BulkRegistrationScope(const BulkRegistrationScope&) = delete;
+        BulkRegistrationScope& operator=(const BulkRegistrationScope&) = delete;
+
+    private:
+        ecvKeySequences& m_registry;
+        bool m_prevSilence;
+    };
     void requestShortcutSettings(const QString& pluginId = QString()) {
         emit shortcutSettingsRequested(pluginId);
     }

@@ -28,6 +28,9 @@ public:
     void setMainAppInterface(ecvMainAppInterface* app) override;
 
 private:
+    // (Re)loads the persisted translation catalog so a language change takes
+    // effect the next time the workspace is opened (close + reopen).
+    void applyPersistedLanguage();
     QAction* m_action = nullptr;
     QPointer<AnnotationWindow> m_window;
     // Source language-menu parity: the persisted translation catalog stays

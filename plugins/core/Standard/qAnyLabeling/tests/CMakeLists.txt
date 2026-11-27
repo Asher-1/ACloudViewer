@@ -112,6 +112,19 @@ cloudviewer_add_plugin_test(test_qanylabeling_plugin
 cloudviewer_add_test(NAME test_qanylabeling_plugin
     COMMAND test_qanylabeling_plugin $<TARGET_FILE:QANYLABELING_PLUGIN>)
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_plugin)
+
+cloudviewer_add_plugin_test(test_qanylabeling_workspace_inputs
+    SOURCES test_workspace_inputs.cpp
+    INCLUDES ${QAL_DIR}/include ${CMAKE_SOURCE_DIR}/core/include
+        ${CMAKE_SOURCE_DIR}/tests
+    LIBS AICore CVPluginAPI CVPluginStub 3rdparty_googletest Qt${QT_VERSION_MAJOR}::Widgets)
+target_compile_definitions(test_qanylabeling_workspace_inputs PRIVATE
+    QANY_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
+cloudviewer_add_test(NAME test_qanylabeling_workspace_inputs
+    COMMAND test_qanylabeling_workspace_inputs $<TARGET_FILE:QANYLABELING_PLUGIN>)
+cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_workspace_inputs)
+set_tests_properties(test_qanylabeling_workspace_inputs PROPERTIES TIMEOUT 180)
+
 cloudviewer_add_test(NAME test_qanylabeling_review_status
     COMMAND test_qanylabeling_plugin $<TARGET_FILE:QANYLABELING_PLUGIN> --review-only)
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_review_status)
@@ -281,6 +294,23 @@ endif()
 cloudviewer_add_test(NAME test_qanylabeling_exporter
     COMMAND test_qanylabeling_exporter)
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_exporter)
+
+# Train gap #6: dataset preparation ported from upstream general/utils/
+# validators plus the data.yaml round-trip writer.
+cloudviewer_add_plugin_test(test_qanylabeling_training_dataset
+    SOURCES test_training_dataset.cpp
+        ${QAL_DIR}/src/TrainingDataset.cpp
+        ${QAL_DIR}/src/TrainingWorker.cpp
+        ${QAL_DIR}/include/TrainingWorker.h
+        ${QAL_DIR}/src/AnnotationExporter.cpp
+        ${QAL_DIR}/src/AnnotationPose.cpp
+        ${QAL_DIR}/src/AnnotationYaml.cpp
+        ${QAL_DIR}/qAnyLabeling.qrc
+    INCLUDES ${QAL_DIR}/include ${CMAKE_SOURCE_DIR}/core/include
+    LIBS Qt${QT_VERSION_MAJOR}::Widgets gtest_main)
+cloudviewer_add_test(NAME test_qanylabeling_training_dataset
+    COMMAND test_qanylabeling_training_dataset)
+cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_training_dataset)
 
 cloudviewer_add_plugin_test(test_qanylabeling_pointcloud
     SOURCES test_pointcloud.cpp ${QAL_DIR}/src/PointCloudDocument.cpp

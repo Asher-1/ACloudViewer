@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index f5aaec4..25fceb3 100644
+index f5aaec499..25fceb3ac 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -1,7 +1,5 @@
@@ -58,7 +58,7 @@ index f5aaec4..25fceb3 100644
  # The library.
  add_subdirectory(lib)
 diff --git a/cmake/config.cmake.in b/cmake/config.cmake.in
-index 901aed7..0df3ff2 100644
+index 901aed7bc..0df3ff264 100644
 --- a/cmake/config.cmake.in
 +++ b/cmake/config.cmake.in
 @@ -3,7 +3,7 @@
@@ -71,7 +71,7 @@ index 901aed7..0df3ff2 100644
  check_required_components(@PROJECT_NAME@)
  
 diff --git a/cmake/qlementine.pc.in b/cmake/qlementine.pc.in
-index e4832cd..600e952 100644
+index e4832cd00..600e952d4 100644
 --- a/cmake/qlementine.pc.in
 +++ b/cmake/qlementine.pc.in
 @@ -7,6 +7,6 @@ Name: @PROJECT_NAME@
@@ -83,7 +83,7 @@ index e4832cd..600e952 100644
  Libs: -L${libdir} -l@PROJECT_NAME@
  Cflags: -I${includedir}
 diff --git a/lib/CMakeLists.txt b/lib/CMakeLists.txt
-index 95ba502..80f3b2c 100644
+index 95ba50235..80f3b2cb0 100644
 --- a/lib/CMakeLists.txt
 +++ b/lib/CMakeLists.txt
 @@ -121,12 +121,13 @@ set(RESOURCES
@@ -213,7 +213,7 @@ index 95ba502..80f3b2c 100644
 +    RUNTIME DESTINATION "${CMAKE_INSTALL_LIBDIR}/qt${QT_VERSION_MAJOR}/plugins/styles")
 +endif()
 diff --git a/lib/include/oclero/qlementine/animation/WidgetAnimation.hpp b/lib/include/oclero/qlementine/animation/WidgetAnimation.hpp
-index 74eee84..70e1aad 100644
+index 74eee8439..70e1aaded 100644
 --- a/lib/include/oclero/qlementine/animation/WidgetAnimation.hpp
 +++ b/lib/include/oclero/qlementine/animation/WidgetAnimation.hpp
 @@ -7,6 +7,7 @@
@@ -225,7 +225,7 @@ index 74eee84..70e1aad 100644
  
  namespace oclero::qlementine {
 diff --git a/lib/include/oclero/qlementine/animation/WidgetAnimationManager.hpp b/lib/include/oclero/qlementine/animation/WidgetAnimationManager.hpp
-index ec0f7b9..0e2b71f 100644
+index ec0f7b960..0e2b71f44 100644
 --- a/lib/include/oclero/qlementine/animation/WidgetAnimationManager.hpp
 +++ b/lib/include/oclero/qlementine/animation/WidgetAnimationManager.hpp
 @@ -36,7 +36,7 @@ class QLEMENTINE_EXPORT WidgetAnimationManager : public QObject {
@@ -246,7 +246,7 @@ index ec0f7b9..0e2b71f 100644
    void initializeEasingCurves();
  
 diff --git a/lib/include/oclero/qlementine/animation/WidgetAnimator.hpp b/lib/include/oclero/qlementine/animation/WidgetAnimator.hpp
-index 74d93e7..447efbe 100644
+index 74d93e765..447efbee3 100644
 --- a/lib/include/oclero/qlementine/animation/WidgetAnimator.hpp
 +++ b/lib/include/oclero/qlementine/animation/WidgetAnimator.hpp
 @@ -10,6 +10,7 @@
@@ -258,7 +258,7 @@ index 74d93e7..447efbe 100644
  
  namespace oclero::qlementine {
 diff --git a/lib/include/oclero/qlementine/style/Delegates.hpp b/lib/include/oclero/qlementine/style/Delegates.hpp
-index d249985..5d38af3 100644
+index d249985c9..5d38af34a 100644
 --- a/lib/include/oclero/qlementine/style/Delegates.hpp
 +++ b/lib/include/oclero/qlementine/style/Delegates.hpp
 @@ -20,7 +20,7 @@ protected:
@@ -271,7 +271,7 @@ index d249985..5d38af3 100644
  };
  } // namespace oclero::qlementine
 diff --git a/lib/include/oclero/qlementine/style/QlementineStyleOption.hpp b/lib/include/oclero/qlementine/style/QlementineStyleOption.hpp
-index 54110ba..81979d5 100644
+index 54110ba1f..81979d57f 100644
 --- a/lib/include/oclero/qlementine/style/QlementineStyleOption.hpp
 +++ b/lib/include/oclero/qlementine/style/QlementineStyleOption.hpp
 @@ -6,7 +6,7 @@
@@ -311,7 +311,7 @@ index 54110ba..81979d5 100644
    QString description;
  
 diff --git a/lib/include/oclero/qlementine/utils/MenuUtils.hpp b/lib/include/oclero/qlementine/utils/MenuUtils.hpp
-index 5c73950..d153e5c 100644
+index 5c73950cf..d153e5cf8 100644
 --- a/lib/include/oclero/qlementine/utils/MenuUtils.hpp
 +++ b/lib/include/oclero/qlementine/utils/MenuUtils.hpp
 @@ -9,9 +9,12 @@
@@ -330,7 +330,7 @@ index 5c73950..d153e5c 100644
  } // namespace oclero::qlementine
 diff --git a/lib/include/oclero/qlementine/utils/QtCompat.hpp b/lib/include/oclero/qlementine/utils/QtCompat.hpp
 new file mode 100644
-index 0000000..32dde2e
+index 000000000..32dde2eb0
 --- /dev/null
 +++ b/lib/include/oclero/qlementine/utils/QtCompat.hpp
 @@ -0,0 +1,95 @@
@@ -430,7 +430,7 @@ index 0000000..32dde2e
 +}
 +} // namespace oclero::qlementine::compat
 diff --git a/lib/include/oclero/qlementine/utils/StyleUtils.hpp b/lib/include/oclero/qlementine/utils/StyleUtils.hpp
-index 248726c..03ab813 100644
+index 248726c3f..03ab81357 100644
 --- a/lib/include/oclero/qlementine/utils/StyleUtils.hpp
 +++ b/lib/include/oclero/qlementine/utils/StyleUtils.hpp
 @@ -18,7 +18,6 @@ QLEMENTINE_EXPORT bool shouldHaveHoverEvents(const QWidget* w);
@@ -442,7 +442,7 @@ index 248726c..03ab813 100644
  /// Focus border outside the widget.
  QLEMENTINE_EXPORT bool shouldHaveExternalFocusFrame(const QWidget* w);
 diff --git a/lib/include/oclero/qlementine/widgets/AboutDialog.hpp b/lib/include/oclero/qlementine/widgets/AboutDialog.hpp
-index ced295d..f1e5165 100644
+index ced295def..f1e5165ee 100644
 --- a/lib/include/oclero/qlementine/widgets/AboutDialog.hpp
 +++ b/lib/include/oclero/qlementine/widgets/AboutDialog.hpp
 @@ -5,6 +5,7 @@
@@ -454,7 +454,7 @@ index ced295d..f1e5165 100644
  class QLabel;
  class QHBoxLayout;
 diff --git a/lib/include/oclero/qlementine/widgets/AbstractItemListWidget.hpp b/lib/include/oclero/qlementine/widgets/AbstractItemListWidget.hpp
-index 86ae71a..d76825d 100644
+index 86ae71a23..d76825db0 100644
 --- a/lib/include/oclero/qlementine/widgets/AbstractItemListWidget.hpp
 +++ b/lib/include/oclero/qlementine/widgets/AbstractItemListWidget.hpp
 @@ -4,6 +4,7 @@
@@ -475,7 +475,7 @@ index 86ae71a..d76825d 100644
    void mouseReleaseEvent(QMouseEvent* e) override;
    void mouseMoveEvent(QMouseEvent* e) override;
 diff --git a/lib/include/oclero/qlementine/widgets/Popover.hpp b/lib/include/oclero/qlementine/widgets/Popover.hpp
-index 944b7d3..291ccf8 100644
+index 944b7d3dd..291ccf882 100644
 --- a/lib/include/oclero/qlementine/widgets/Popover.hpp
 +++ b/lib/include/oclero/qlementine/widgets/Popover.hpp
 @@ -168,6 +168,7 @@ Q_SIGNALS:
@@ -487,7 +487,7 @@ index 944b7d3..291ccf8 100644
    void mousePressEvent(QMouseEvent* e) override;
    void mouseReleaseEvent(QMouseEvent* e) override;
 diff --git a/lib/include/oclero/qlementine/widgets/Switch.hpp b/lib/include/oclero/qlementine/widgets/Switch.hpp
-index 317c2d4..620df53 100644
+index 317c2d442..620df5347 100644
 --- a/lib/include/oclero/qlementine/widgets/Switch.hpp
 +++ b/lib/include/oclero/qlementine/widgets/Switch.hpp
 @@ -4,6 +4,7 @@
@@ -508,7 +508,7 @@ index 317c2d4..620df53 100644
    void changeEvent(QEvent* e) override;
    void focusInEvent(QFocusEvent* e) override;
 diff --git a/lib/src/animation/WidgetAnimationManager.cpp b/lib/src/animation/WidgetAnimationManager.cpp
-index 7242dfc..f9c04d7 100644
+index 7242dfc93..f9c04d7ac 100644
 --- a/lib/src/animation/WidgetAnimationManager.cpp
 +++ b/lib/src/animation/WidgetAnimationManager.cpp
 @@ -64,19 +64,12 @@ WidgetAnimator* WidgetAnimationManager::findWidget(const QWidget* widget) const
@@ -537,7 +537,7 @@ index 7242dfc..f9c04d7 100644
  
  void WidgetAnimationManager::initializeEasingCurves() {
 diff --git a/lib/src/resources/ResourceInitialization.cpp b/lib/src/resources/ResourceInitialization.cpp
-index e5edc67..e44e99f 100644
+index e5edc67f2..e44e99f78 100644
 --- a/lib/src/resources/ResourceInitialization.cpp
 +++ b/lib/src/resources/ResourceInitialization.cpp
 @@ -4,6 +4,7 @@
@@ -558,7 +558,7 @@ index e5edc67..e44e99f 100644
  }
  } // namespace oclero::qlementine::resources
 diff --git a/lib/src/style/Delegates.cpp b/lib/src/style/Delegates.cpp
-index 13fa3c4..db5e935 100644
+index 13fa3c4b9..db5e93503 100644
 --- a/lib/src/style/Delegates.cpp
 +++ b/lib/src/style/Delegates.cpp
 @@ -10,7 +10,7 @@
@@ -589,7 +589,7 @@ index 13fa3c4..db5e935 100644
  
    const auto isSeparator = idx.data(Qt::AccessibleDescriptionRole).toString() == QLatin1String("separator");
 diff --git a/lib/src/style/PolishUtils.cpp b/lib/src/style/PolishUtils.cpp
-index 9598100..83f6e64 100644
+index 9598100c6..900185a8e 100644
 --- a/lib/src/style/PolishUtils.cpp
 +++ b/lib/src/style/PolishUtils.cpp
 @@ -2,6 +2,7 @@
@@ -610,6 +610,23 @@ index 9598100..83f6e64 100644
  
  namespace oclero::qlementine {
  void polishToolTip(QWidget* widget) {
+@@ -45,14 +49,14 @@ void polishToolTip(QWidget* widget) {
+ }
+ 
+ void polishLineEditIconButton(QlementineStyle& style, WidgetAnimationManager& animations, QWidget* widget,
+-  PolishedWidgetRegistry::Entry& entry, bool eventFiltersInstalled) {
++  PolishedWidgetRegistry::EntryPtr entry, bool eventFiltersInstalled) {
+   if (!widget->inherits("QLineEditIconButton"))
+     return;
+ 
+   if (!eventFiltersInstalled) {
+     auto* eventFilter = new LineEditButtonEventFilter(&style, animations, qobject_cast<QToolButton*>(widget));
+     widget->installEventFilter(eventFilter);
+-    entry.eventFilters.push_back(eventFilter);
++    entry->eventFilters.push_back(eventFilter);
+   }
+   widget->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+   // Fix hardcoded width in qlineedit_p.cpp:493
 @@ -66,12 +70,8 @@ void polishCommonWidget(QWidget* widget) {
      widget->setMinimumSize(0, 1);
    }
@@ -625,9 +642,21 @@ index 9598100..83f6e64 100644
  
    // Enable hover state.
    if (shouldHaveHoverEvents(widget)) {
-@@ -102,11 +102,12 @@ void polishExternalFocusFrame(
+@@ -91,7 +91,7 @@ void polishCommonWidget(QWidget* widget) {
+ }
+ 
+ void polishExternalFocusFrame(
+-  QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::Entry& entry, bool eventFiltersInstalled) {
++  QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::EntryPtr entry, bool eventFiltersInstalled) {
+   // QFocusFrame is used to draw focus outside of the widget's bound.
+   if (shouldHaveExternalFocusFrame(widget) && !eventFiltersInstalled) {
+     auto* eventFilter = new WidgetWithFocusFrameEventFilter(widget);
+@@ -100,13 +100,14 @@ void polishExternalFocusFrame(
+ }
+ 
  void polishMenu(
-   QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::Entry& entry, bool eventFiltersInstalled) {
+-  QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::Entry& entry, bool eventFiltersInstalled) {
++  QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::EntryPtr entry, bool eventFiltersInstalled) {
    if (auto* menu = qobject_cast<QMenu*>(widget)) {
 -    menu->setBackgroundRole(QPalette::NoRole);
 +    const bool alpha = compat::popupHasAlpha(menu);
@@ -642,13 +671,13 @@ index 9598100..83f6e64 100644
      menu->setWindowFlag(Qt::FramelessWindowHint, true);
      menu->setWindowFlag(Qt::NoDropShadowWindowHint, true);
      menu->setProperty("_q_windowsDropShadow", false);
-@@ -119,27 +120,34 @@ void polishMenu(
+@@ -119,27 +120,39 @@ void polishMenu(
    }
  }
  
 -void polishComboBoxPopup(QWidget* widget, const QlementineStyle& style) {
 +void polishComboBoxPopup(QWidget* widget, const QlementineStyle& style,
-+  PolishedWidgetRegistry::Entry& entry, bool eventFiltersInstalled) {
++  PolishedWidgetRegistry::EntryPtr entry, bool eventFiltersInstalled) {
    if (auto* itemView = qobject_cast<QAbstractItemView*>(widget)) {
      auto* popup = itemView->parentWidget();
      auto isComboBoxPopupContainer = popup && popup->inherits("QComboBoxPrivateContainer");
@@ -659,6 +688,16 @@ index 9598100..83f6e64 100644
 +    if (isComboBoxPopupContainer && !eventFiltersInstalled) {
 +      PolishedWidgetRegistry::WidgetPolishTransaction popupChanges(popup, entry);
 +      PolishedWidgetRegistry::WidgetPolishTransaction viewportChanges(itemView->viewport(), entry);
++      // Register the filter before touching window flags: setWindowFlag()
++      // reparents the popup and synchronously re-polishes the item view
++      // (setParent -> inheritStyle -> unpolish/polish). With the filter already
++      // recorded, that re-entrant polish sees eventFiltersInstalled and skips
++      // this block instead of registering a duplicate filter.
++      auto* comboBox = findFirstParentOfType<QComboBox>(itemView);
++      if (comboBox) {
++        auto* filter = new ComboboxItemViewFilter(comboBox, itemView);
++        entry->eventFilters.push_back(filter);
++      }
 +      const bool alpha = compat::popupHasAlpha(popup);
 +      popup->setAttribute(Qt::WA_TranslucentBackground, alpha);
 +      popup->setAttribute(Qt::WA_OpaquePaintEvent, !alpha);
@@ -676,22 +715,27 @@ index 9598100..83f6e64 100644
 +      if (popup->layout()) popup->layout()->setContentsMargins(margin, margin, margin, margin);
  
        itemView->viewport()->setAutoFillBackground(false);
-       auto* comboBox = findFirstParentOfType<QComboBox>(itemView);
+-      auto* comboBox = findFirstParentOfType<QComboBox>(itemView);
 -      new ComboboxItemViewFilter(comboBox, itemView);
-+      if (comboBox) {
-+        auto* filter = new ComboboxItemViewFilter(comboBox, itemView);
-+        entry.eventFilters.push_back(filter);
-+      }
      }
    }
  }
-@@ -172,17 +180,24 @@ void polishMouseWheelBlocker(
+@@ -160,7 +173,7 @@ void polishVerticalCompression(QWidget* widget) {
+ }
+ 
+ void polishMouseWheelBlocker(
+-  QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::Entry& entry, bool eventFiltersInstalled) {
++  QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::EntryPtr entry, bool eventFiltersInstalled) {
+   if (shouldNotHaveWheelEvents(widget)) {
+     if (widget->focusPolicy() == Qt::WheelFocus) {
+       widget->setFocusPolicy(Qt::StrongFocus);
+@@ -172,23 +185,30 @@ void polishMouseWheelBlocker(
    }
  }
  
 -void polishComboBox(QlementineStyle& style, QWidget* widget) {
 +void polishComboBox(QlementineStyle& style, QWidget* widget,
-+  PolishedWidgetRegistry::Entry& entry, bool eventFiltersInstalled) {
++  PolishedWidgetRegistry::EntryPtr entry, bool eventFiltersInstalled) {
    if (auto* comboBox = qobject_cast<QComboBox*>(widget)) {
 -    comboBox->setSizeAdjustPolicy(QComboBox::SizeAdjustPolicy::AdjustToContents);
 -
@@ -708,7 +752,7 @@ index 9598100..83f6e64 100644
 +      auto* delegate = new ComboBoxDelegate(comboBox, style);
 +      const QPointer<QAbstractItemDelegate> installed(delegate);
 +      comboBox->setItemDelegate(delegate);
-+      entry.restoreActions.emplace_back([combo, original, installed]() {
++      entry->restoreActions.emplace_back([combo, original, installed]() {
 +        if (!combo) return;
 +        // Preserve a delegate the application installed after polishing.
 +        if (combo->itemDelegate() == installed.data())
@@ -716,16 +760,23 @@ index 9598100..83f6e64 100644
 +        if (installed) delete installed.data();
 +      });
 +      auto* filter = new ComboboxFilter(comboBox);
-+      entry.eventFilters.push_back(filter);
++      entry->eventFilters.push_back(filter);
      }
    }
  }
-@@ -197,10 +212,20 @@ void polishTabBar(
+ 
+ void polishTabBar(
+-  QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::Entry& entry, bool eventFiltersInstalled) {
++  QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::EntryPtr entry, bool eventFiltersInstalled) {
+   if (auto* tabBar = qobject_cast<QTabBar*>(widget)) {
+     if (!eventFiltersInstalled) {
+       auto* eventFilter = new TabBarEventFilter(tabBar);
+@@ -197,10 +217,20 @@ void polishTabBar(
    }
  }
  
 -void polishMessageBox(QWidget* widget, const QlementineStyle& style) {
-+void polishMessageBox(QWidget* widget, const QlementineStyle& style, PolishedWidgetRegistry::Entry& entry) {
++void polishMessageBox(QWidget* widget, const QlementineStyle& style, PolishedWidgetRegistry::EntryPtr entry) {
    if (auto* messageBox = qobject_cast<QMessageBox*>(widget)) {
      if (auto* textEdit = messageBox->findChild<QTextEdit*>()) {
 -      textEdit->document()->setDocumentMargin(style.theme().spacing * 2);
@@ -735,7 +786,7 @@ index 9598100..83f6e64 100644
 +      const qreal applied = style.theme().spacing * 2;
 +      if (original != applied) {
 +        document->setDocumentMargin(applied);
-+        entry.restoreActions.emplace_back([editor, document, original, applied]() {
++        entry->restoreActions.emplace_back([editor, document, original, applied]() {
 +          if (editor && document && editor->document() == document && document->documentMargin() == applied)
 +            document->setDocumentMargin(original);
 +        });
@@ -743,7 +794,7 @@ index 9598100..83f6e64 100644
      }
    }
  }
-@@ -213,10 +238,8 @@ void polishScrollArea(QWidget* widget) {
+@@ -213,14 +243,12 @@ void polishScrollArea(QWidget* widget) {
  }
  
  void polishSlider(QWidget* widget) {
@@ -756,7 +807,12 @@ index 9598100..83f6e64 100644
  }
  
  void polishTextEditors(
-@@ -228,6 +251,7 @@ void polishTextEditors(
+-  QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::Entry& entry, bool eventFiltersInstalled) {
++  QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::EntryPtr entry, bool eventFiltersInstalled) {
+   // Make the QPlainTextEdit have a frame by default.
+   if (auto* plainTextEdit = qobject_cast<QPlainTextEdit*>(widget)) {
+     if (!eventFiltersInstalled) {
+@@ -228,6 +256,7 @@ void polishTextEditors(
        registry.addEventFilter(plainTextEdit, entry, eventFilter);
      }
      if (auto* viewport = plainTextEdit->findChild<QWidget*>(QStringLiteral("qt_scrollarea_viewport"))) {
@@ -764,7 +820,7 @@ index 9598100..83f6e64 100644
        viewport->setAutoFillBackground(false);
      }
    }
-@@ -238,6 +262,7 @@ void polishTextEditors(
+@@ -238,13 +267,14 @@ void polishTextEditors(
        registry.addEventFilter(textEdit, entry, eventFilter);
      }
      if (auto* viewport = textEdit->findChild<QWidget*>(QStringLiteral("qt_scrollarea_viewport"))) {
@@ -772,7 +828,24 @@ index 9598100..83f6e64 100644
        viewport->setAutoFillBackground(false);
      }
    }
-@@ -278,13 +303,5 @@ void polishDestructionTracking(QWidget* widget, QObject* parent, PolishedWidgetR
+ }
+ 
+ void polishLineEditMenus(
+-  QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::Entry& entry, bool eventFiltersInstalled) {
++  QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::EntryPtr entry, bool eventFiltersInstalled) {
+   if (auto* lineEdit = qobject_cast<QLineEdit*>(widget)) {
+     if (!eventFiltersInstalled) {
+       auto* eventFilter = new LineEditMenuEventFilter(lineEdit);
+@@ -264,7 +294,7 @@ void polishLineEditMenus(
+ }
+ 
+ void polishDestructionTracking(QWidget* widget, QObject* parent, PolishedWidgetRegistry& registry,
+-  PolishedWidgetRegistry::Entry& entry, bool eventFiltersInstalled) {
++  PolishedWidgetRegistry::EntryPtr entry, bool eventFiltersInstalled) {
+   // Clean up when the widget is destroyed without unpolish() being called.
+   // Using an event filter instead of signal to handle cases where blockSignals() is called.
+   if (!eventFiltersInstalled) {
+@@ -278,13 +308,5 @@ void polishDestructionTracking(QWidget* widget, QObject* parent, PolishedWidgetR
  
  void unpolishWidget(QlementineStyle&, QWidget* widget, PolishedWidgetRegistry& registry) {
    registry.removeAndDeleteEventFilters(widget);
@@ -787,36 +860,67 @@ index 9598100..83f6e64 100644
  }
  } // namespace oclero::qlementine
 diff --git a/lib/src/style/PolishUtils.hpp b/lib/src/style/PolishUtils.hpp
-index 141f392..9ae49d3 100644
+index 141f392e6..13579a3ad 100644
 --- a/lib/src/style/PolishUtils.hpp
 +++ b/lib/src/style/PolishUtils.hpp
-@@ -25,19 +25,21 @@ void polishExternalFocusFrame(
+@@ -15,42 +15,44 @@ class WidgetAnimationManager;
+ void polishToolTip(QWidget* widget);
+ 
+ void polishLineEditIconButton(QlementineStyle& style, WidgetAnimationManager& animations, QWidget* widget,
+-  PolishedWidgetRegistry::Entry& entry, bool eventFiltersInstalled);
++  PolishedWidgetRegistry::EntryPtr entry, bool eventFiltersInstalled);
+ 
+ void polishCommonWidget(QWidget* widget);
+ 
+ void polishExternalFocusFrame(
+-  QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::Entry& entry, bool eventFiltersInstalled);
++  QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::EntryPtr entry, bool eventFiltersInstalled);
+ 
  void polishMenu(
-   QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::Entry& entry, bool eventFiltersInstalled);
+-  QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::Entry& entry, bool eventFiltersInstalled);
++  QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::EntryPtr entry, bool eventFiltersInstalled);
  
 -void polishComboBoxPopup(QWidget* widget, const QlementineStyle& style);
 +void polishComboBoxPopup(QWidget* widget, const QlementineStyle& style,
-+  PolishedWidgetRegistry::Entry& entry, bool eventFiltersInstalled);
++  PolishedWidgetRegistry::EntryPtr entry, bool eventFiltersInstalled);
  
  void polishVerticalCompression(QWidget* widget);
  
  void polishMouseWheelBlocker(
-   QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::Entry& entry, bool eventFiltersInstalled);
+-  QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::Entry& entry, bool eventFiltersInstalled);
++  QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::EntryPtr entry, bool eventFiltersInstalled);
  
 -void polishComboBox(QlementineStyle& style, QWidget* widget);
 +void polishComboBox(QlementineStyle& style, QWidget* widget,
-+  PolishedWidgetRegistry::Entry& entry, bool eventFiltersInstalled);
++  PolishedWidgetRegistry::EntryPtr entry, bool eventFiltersInstalled);
  
  void polishTabBar(
-   QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::Entry& entry, bool eventFiltersInstalled);
+-  QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::Entry& entry, bool eventFiltersInstalled);
++  QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::EntryPtr entry, bool eventFiltersInstalled);
  
 -void polishMessageBox(QWidget* widget, const QlementineStyle& style);
-+void polishMessageBox(QWidget* widget, const QlementineStyle& style, PolishedWidgetRegistry::Entry& entry);
++void polishMessageBox(QWidget* widget, const QlementineStyle& style, PolishedWidgetRegistry::EntryPtr entry);
  
  void polishScrollArea(QWidget* widget);
  
+ void polishSlider(QWidget* widget);
+ 
+ void polishTextEditors(
+-  QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::Entry& entry, bool eventFiltersInstalled);
++  QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::EntryPtr entry, bool eventFiltersInstalled);
+ 
+ void polishLineEditMenus(
+-  QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::Entry& entry, bool eventFiltersInstalled);
++  QWidget* widget, PolishedWidgetRegistry& registry, PolishedWidgetRegistry::EntryPtr entry, bool eventFiltersInstalled);
+ 
+ void polishDestructionTracking(QWidget* widget, QObject* parent, PolishedWidgetRegistry& registry,
+-  PolishedWidgetRegistry::Entry& entry, bool eventFiltersInstalled);
++  PolishedWidgetRegistry::EntryPtr entry, bool eventFiltersInstalled);
+ 
+ void unpolishWidget(QlementineStyle& style, QWidget* widget, PolishedWidgetRegistry& registry);
+ } // namespace oclero::qlementine
 diff --git a/lib/src/style/PolishedWidgetRegistry.cpp b/lib/src/style/PolishedWidgetRegistry.cpp
-index b1a566e..e0dbfe4 100644
+index b1a566e9a..5e0c4b660 100644
 --- a/lib/src/style/PolishedWidgetRegistry.cpp
 +++ b/lib/src/style/PolishedWidgetRegistry.cpp
 @@ -5,57 +5,229 @@
@@ -831,6 +935,8 @@ index b1a566e..e0dbfe4 100644
 +#include <QSizePolicy>
  
  namespace oclero::qlementine {
+-PolishedWidgetRegistry::Entry& PolishedWidgetRegistry::ensure(QWidget* widget) {
+-  return _widgets[widget];
 +namespace {
 +struct WidgetState {
 +    QSize minimum;
@@ -873,38 +979,40 @@ index b1a566e..e0dbfe4 100644
 +};
 +
 +template <typename T, typename Getter, typename Setter>
-+void rememberChangedProperty(PolishedWidgetRegistry::Entry& entry,
++void rememberChangedProperty(const PolishedWidgetRegistry::EntryPtr& entry,
 +                             const QPointer<QWidget>& widget,
 +                             const T& original,
 +                             const T& applied,
 +                             Getter getter,
 +                             Setter setter) {
 +    if (original == applied) return;
-+    entry.restoreActions.emplace_back([=]() {
++    entry->restoreActions.emplace_back([=]() {
 +        // A value changed by the business layer after polish belongs to it.
 +        if (widget && getter(widget.data()) == applied)
 +            setter(widget.data(), original);
 +    });
-+}
-+}  // namespace
-+
- PolishedWidgetRegistry::Entry& PolishedWidgetRegistry::ensure(QWidget* widget) {
--  return _widgets[widget];
-+    auto it = _widgets.find(widget);
-+    if (it == _widgets.end())
-+        it = _widgets.insert(widget, Entry{});
-+    return it.value();
  }
++}  // namespace
  
 -bool PolishedWidgetRegistry::hasEventFilters(QWidget* widget) const {
 -  const auto iter = _widgets.find(widget);
 -  return iter != _widgets.end() && !iter.value().eventFilters.empty();
++PolishedWidgetRegistry::EntryPtr PolishedWidgetRegistry::ensure(QWidget* widget) {
++    auto it = _widgets.find(widget);
++    if (it == _widgets.end())
++        it = _widgets.insert(widget, std::make_shared<Entry>());
++    return it.value();
+ }
+ 
+-void PolishedWidgetRegistry::addEventFilter(QWidget* widget, Entry& entry, QObject* eventFilter) {
+-  if (!widget || !eventFilter)
+-    return;
 +PolishedWidgetRegistry::WidgetPolishTransaction::WidgetPolishTransaction(
-+        QWidget* widget, Entry& entry) {
-+    if (!widget) return;
++        QWidget* widget, EntryPtr entry) {
++    if (!widget || !entry) return;
 +    const QPointer<QWidget> guard(widget);
 +    const WidgetState before(widget);
-+    _commit = [guard, before, &entry]() {
++    _commit = [guard, before, entry]() {
 +        if (!guard) return;
 +        const WidgetState after(guard.data());
 +        auto remember = [&](const auto& original, const auto& applied,
@@ -933,10 +1041,12 @@ index b1a566e..e0dbfe4 100644
 +        remember(before.focusPolicy, after.focusPolicy,
 +                 [](QWidget* w) { return w->focusPolicy(); },
 +                 [](QWidget* w, Qt::FocusPolicy v) { w->setFocusPolicy(v); });
-+
+ 
+-  widget->installEventFilter(eventFilter);
+-  rememberEventFilter(entry, eventFilter);
 +        if (before.font != after.font ||
 +            before.hasExplicitFont != after.hasExplicitFont) {
-+            entry.restoreActions.emplace_back([=]() {
++            entry->restoreActions.emplace_back([=]() {
 +                if (guard && guard->font() == after.font &&
 +                    guard->testAttribute(Qt::WA_SetFont) ==
 +                            after.hasExplicitFont) {
@@ -984,7 +1094,7 @@ index b1a566e..e0dbfe4 100644
 +        // Custom lifetime; only restore the same layout's style-owned margins.
 +        if (before.layout && before.layout == after.layout &&
 +            before.layoutMargins != after.layoutMargins) {
-+            entry.restoreActions.emplace_back([=]() {
++            entry->restoreActions.emplace_back([=]() {
 +                if (guard && before.layout &&
 +                    guard->layout() == before.layout &&
 +                    before.layout->contentsMargins() == after.layoutMargins)
@@ -1008,33 +1118,16 @@ index b1a566e..e0dbfe4 100644
 +    };
  }
  
--void PolishedWidgetRegistry::addEventFilter(QWidget* widget, Entry& entry, QObject* eventFilter) {
--  if (!widget || !eventFilter)
--    return;
-+bool PolishedWidgetRegistry::hasEventFilters(QWidget* widget) const {
-+    const auto iter = _widgets.find(widget);
-+    return iter != _widgets.end() && !iter.value().eventFilters.empty();
-+}
- 
--  widget->installEventFilter(eventFilter);
--  rememberEventFilter(entry, eventFilter);
-+void PolishedWidgetRegistry::addEventFilter(QWidget* widget, Entry& entry,
-+                                             QObject* eventFilter) {
-+    if (!widget || !eventFilter) return;
-+    widget->installEventFilter(eventFilter);
-+    rememberEventFilter(entry, eventFilter);
- }
- 
 -void PolishedWidgetRegistry::rememberEventFilter(Entry& entry, QObject* eventFilter) {
 -  if (eventFilter) {
 -    entry.eventFilters.push_back(eventFilter);
 -  }
-+void PolishedWidgetRegistry::rememberEventFilter(Entry& entry,
-+                                                  QObject* eventFilter) {
-+    if (eventFilter) entry.eventFilters.push_back(eventFilter);
++bool PolishedWidgetRegistry::hasEventFilters(QWidget* widget) const {
++    const auto iter = _widgets.find(widget);
++    return iter != _widgets.end() && !iter.value()->eventFilters.empty();
  }
  
- void PolishedWidgetRegistry::removeAndDeleteEventFilters(QWidget* widget) {
+-void PolishedWidgetRegistry::removeAndDeleteEventFilters(QWidget* widget) {
 -  auto iter = _widgets.find(widget);
 -  if (iter == _widgets.end())
 -    return;
@@ -1044,34 +1137,46 @@ index b1a566e..e0dbfe4 100644
 -    if (eventFilter) {
 -      widget->removeEventFilter(eventFilter);
 -      delete eventFilter;
+-    }
+-  }
++void PolishedWidgetRegistry::addEventFilter(QWidget* widget, const EntryPtr& entry,
++                                             QObject* eventFilter) {
++    if (!widget || !eventFilter || !entry) return;
++    widget->installEventFilter(eventFilter);
++    rememberEventFilter(entry, eventFilter);
++}
+ 
+-  _widgets.erase(iter);
++void PolishedWidgetRegistry::rememberEventFilter(const EntryPtr& entry,
++                                                  QObject* eventFilter) {
++    if (eventFilter && entry) entry->eventFilters.push_back(eventFilter);
+ }
+ 
+-void PolishedWidgetRegistry::forgetDestroyedWidget(QWidget* widget, QObject* destructionEventFilter) {
+-  if (!widget)
+-    return;
++void PolishedWidgetRegistry::removeAndDeleteEventFilters(QWidget* widget) {
 +    auto iter = _widgets.find(widget);
 +    if (iter == _widgets.end()) return;
-+
-+    const auto eventFilters = iter.value().eventFilters;
+ 
+-  auto iter = _widgets.find(widget);
+-  if (iter == _widgets.end())
+-    return;
++    const auto eventFilters = iter.value()->eventFilters;
 +    for (const auto& filter : eventFilters) {
 +        auto* eventFilter = filter.data();
 +        if (eventFilter) {
 +            widget->removeEventFilter(eventFilter);
 +            delete eventFilter;
 +        }
-     }
--  }
- 
--  _widgets.erase(iter);
-+    auto restore = std::move(iter.value().restoreActions);
++    }
++
++    auto restore = std::move(iter.value()->restoreActions);
 +    _widgets.erase(iter);
 +    for (auto action = restore.rbegin(); action != restore.rend(); ++action)
 +        (*action)();
- }
++}
  
--void PolishedWidgetRegistry::forgetDestroyedWidget(QWidget* widget, QObject* destructionEventFilter) {
--  if (!widget)
--    return;
--
--  auto iter = _widgets.find(widget);
--  if (iter == _widgets.end())
--    return;
--
 -  auto& eventFilters = iter.value().eventFilters;
 -  eventFilters.removeAll(destructionEventFilter);
 -  _widgets.erase(iter);
@@ -1080,26 +1185,27 @@ index b1a566e..e0dbfe4 100644
 +    if (!widget) return;
 +    auto iter = _widgets.find(widget);
 +    if (iter == _widgets.end()) return;
-+    iter.value().eventFilters.removeAll(destructionEventFilter);
++    iter.value()->eventFilters.removeAll(destructionEventFilter);
 +    _widgets.erase(iter);
  }
 -} // namespace oclero::qlementine
 +}  // namespace oclero::qlementine
 diff --git a/lib/src/style/PolishedWidgetRegistry.hpp b/lib/src/style/PolishedWidgetRegistry.hpp
-index b1e4034..84ad57b 100644
+index b1e4034e9..df235e770 100644
 --- a/lib/src/style/PolishedWidgetRegistry.hpp
 +++ b/lib/src/style/PolishedWidgetRegistry.hpp
-@@ -5,6 +5,9 @@
+@@ -5,6 +5,10 @@
  
  #include <QList>
  #include <QMap>
 +#include <QPointer>
 +#include <functional>
++#include <memory>
 +#include <vector>
  
  class QObject;
  class QWidget;
-@@ -12,19 +15,31 @@ class QWidget;
+@@ -12,19 +16,35 @@ class QWidget;
  namespace oclero::qlementine {
  class PolishedWidgetRegistry {
  public:
@@ -1110,12 +1216,13 @@ index b1e4034..84ad57b 100644
 +        QList<QPointer<QObject>> eventFilters;
 +        std::vector<std::function<void()>> restoreActions;
 +    };
++    using EntryPtr = std::shared_ptr<Entry>;
  
 -  Entry& ensure(QWidget* widget);
 -  bool hasEventFilters(QWidget* widget) const;
 +    class WidgetPolishTransaction {
 +    public:
-+        WidgetPolishTransaction(QWidget* widget, Entry& entry);
++        WidgetPolishTransaction(QWidget* widget, EntryPtr entry);
 +        ~WidgetPolishTransaction() {
 +            if (_commit) _commit();
 +        }
@@ -1129,20 +1236,23 @@ index b1e4034..84ad57b 100644
 -  void rememberEventFilter(Entry& entry, QObject* eventFilter);
 -  void removeAndDeleteEventFilters(QWidget* widget);
 -  void forgetDestroyedWidget(QWidget* widget, QObject* destructionEventFilter);
-+    Entry& ensure(QWidget* widget);
++    EntryPtr ensure(QWidget* widget);
 +    bool hasEventFilters(QWidget* widget) const;
-+    void addEventFilter(QWidget* widget, Entry& entry, QObject* eventFilter);
-+    void rememberEventFilter(Entry& entry, QObject* eventFilter);
++    void addEventFilter(QWidget* widget, const EntryPtr& entry, QObject* eventFilter);
++    void rememberEventFilter(const EntryPtr& entry, QObject* eventFilter);
 +    void removeAndDeleteEventFilters(QWidget* widget);
 +    void forgetDestroyedWidget(QWidget* widget, QObject* destructionEventFilter);
  
  private:
 -  QMap<QWidget*, Entry> _widgets;
-+    QMap<QWidget*, Entry> _widgets;
++    // Entries are shared: unpolish() can erase the map slot synchronously
++    // inside an active polish() (setWindowFlag -> inheritStyle), and the
++    // polish frame must keep a valid entry until it returns.
++    QMap<QWidget*, EntryPtr> _widgets;
  };
  } // namespace oclero::qlementine
 diff --git a/lib/src/style/QlementineStyle.cpp b/lib/src/style/QlementineStyle.cpp
-index 153308f..ad8bd47 100644
+index 153308ff7..9832ced37 100644
 --- a/lib/src/style/QlementineStyle.cpp
 +++ b/lib/src/style/QlementineStyle.cpp
 @@ -43,7 +43,7 @@
@@ -2387,10 +2497,14 @@ index 153308f..ad8bd47 100644
    QCommonStyle::unpolish(app);
  }
  
-@@ -4944,6 +5039,7 @@ void QlementineStyle::polish(QWidget* w) {
+@@ -4942,8 +5037,9 @@ void QlementineStyle::polish(QWidget* w) {
+ 
+   // Ensure we only polish a widget once, otherwise we might
    // end up with multiple event filters on the same widget.
-   auto& polishedWidgetInfo = _impl->polishedWidgets.ensure(w);
-   const auto eventFiltersInstalled = !polishedWidgetInfo.eventFilters.empty();
+-  auto& polishedWidgetInfo = _impl->polishedWidgets.ensure(w);
+-  const auto eventFiltersInstalled = !polishedWidgetInfo.eventFilters.empty();
++  const auto polishedWidgetInfo = _impl->polishedWidgets.ensure(w);
++  const auto eventFiltersInstalled = !polishedWidgetInfo->eventFilters.empty();
 +  PolishedWidgetRegistry::WidgetPolishTransaction widgetChanges(w, polishedWidgetInfo);
  
    // Not yet ideal, but still better than a huge fonction.
@@ -2460,7 +2574,7 @@ index 153308f..ad8bd47 100644
    if (isActive) {
      switch (mouse) {
 diff --git a/lib/src/style/Theme.cpp b/lib/src/style/Theme.cpp
-index ac16182..240c93b 100644
+index ac1618297..240c93ba8 100644
 --- a/lib/src/style/Theme.cpp
 +++ b/lib/src/style/Theme.cpp
 @@ -239,11 +239,15 @@ void Theme::initializeFonts() {
@@ -2516,7 +2630,7 @@ index ac16182..240c93b 100644
    // Text.
    palette.setColor(QPalette::ColorGroup::All, QPalette::ColorRole::Text, secondaryColor);
 diff --git a/lib/src/style/eventFilters/ComboboxItemViewFilter.hpp b/lib/src/style/eventFilters/ComboboxItemViewFilter.hpp
-index 2d6774b..3f74929 100644
+index 2d6774b7b..3f749297d 100644
 --- a/lib/src/style/eventFilters/ComboboxItemViewFilter.hpp
 +++ b/lib/src/style/eventFilters/ComboboxItemViewFilter.hpp
 @@ -15,6 +15,10 @@
@@ -2635,7 +2749,7 @@ index 2d6774b..3f74929 100644
  };
  } // namespace oclero::qlementine
 diff --git a/lib/src/style/eventFilters/MenuEventFilter.hpp b/lib/src/style/eventFilters/MenuEventFilter.hpp
-index 945bcf0..7c851f3 100644
+index 945bcf0bf..7c851f31b 100644
 --- a/lib/src/style/eventFilters/MenuEventFilter.hpp
 +++ b/lib/src/style/eventFilters/MenuEventFilter.hpp
 @@ -16,8 +16,10 @@
@@ -2705,7 +2819,7 @@ index 945bcf0..7c851f3 100644
  };
  } // namespace oclero::qlementine
 diff --git a/lib/src/style/eventFilters/TabBarEventFilter.hpp b/lib/src/style/eventFilters/TabBarEventFilter.hpp
-index ce29df4..35aa23a 100644
+index ce29df4d8..35aa23a56 100644
 --- a/lib/src/style/eventFilters/TabBarEventFilter.hpp
 +++ b/lib/src/style/eventFilters/TabBarEventFilter.hpp
 @@ -11,6 +11,7 @@
@@ -2735,7 +2849,7 @@ index ce29df4..35aa23a 100644
            Q_EMIT _tabBar->customContextMenuRequested(mouseEvent->pos());
            return true;
 diff --git a/lib/src/style/eventFilters/WidgetWithFocusFrameEventFilter.hpp b/lib/src/style/eventFilters/WidgetWithFocusFrameEventFilter.hpp
-index 5359b9e..de49095 100644
+index 5359b9e8f..de4909533 100644
 --- a/lib/src/style/eventFilters/WidgetWithFocusFrameEventFilter.hpp
 +++ b/lib/src/style/eventFilters/WidgetWithFocusFrameEventFilter.hpp
 @@ -15,41 +15,27 @@ class WidgetWithFocusFrameEventFilter : public QObject {
@@ -2833,7 +2947,7 @@ index 5359b9e..de49095 100644
  };
  } // namespace oclero::qlementine
 diff --git a/lib/src/tools/ThemeEditor.cpp b/lib/src/tools/ThemeEditor.cpp
-index 0ffe162..f593d71 100644
+index 0ffe162e2..f593d71d2 100644
 --- a/lib/src/tools/ThemeEditor.cpp
 +++ b/lib/src/tools/ThemeEditor.cpp
 @@ -8,6 +8,7 @@
@@ -2863,7 +2977,7 @@ index 0ffe162..f593d71 100644
          const auto previousPath = settings.value(PREVIOUS_PATH_SETTINGS_KEY, defaultPath).toString();
  
 diff --git a/lib/src/utils/BadgeUtils.cpp b/lib/src/utils/BadgeUtils.cpp
-index 35c83fa..ad2d11b 100644
+index 35c83fa97..ad2d11b75 100644
 --- a/lib/src/utils/BadgeUtils.cpp
 +++ b/lib/src/utils/BadgeUtils.cpp
 @@ -6,7 +6,7 @@
@@ -2894,7 +3008,7 @@ index 35c83fa..ad2d11b 100644
    const auto [badgeSize, iconSize] = getStatusBadgeSizes(size, theme);
  
 diff --git a/lib/src/utils/ColorUtils.cpp b/lib/src/utils/ColorUtils.cpp
-index 18cff3c..9949f3a 100644
+index 18cff3cf2..9949f3a68 100644
 --- a/lib/src/utils/ColorUtils.cpp
 +++ b/lib/src/utils/ColorUtils.cpp
 @@ -173,7 +173,11 @@ std::optional<QColor> tryGetColorFromHexaString(QString const& str) {
@@ -2910,7 +3024,7 @@ index 18cff3c..9949f3a 100644
    // Channel list ([RRR, GGG, BBB, AAA]).
    if (variantType == QMetaType::Type::QVariantList) {
 diff --git a/lib/src/utils/GeometryUtils.cpp b/lib/src/utils/GeometryUtils.cpp
-index 1c13e19..c82acac 100644
+index 1c13e1907..c82acacdc 100644
 --- a/lib/src/utils/GeometryUtils.cpp
 +++ b/lib/src/utils/GeometryUtils.cpp
 @@ -2,6 +2,7 @@
@@ -2922,7 +3036,7 @@ index 1c13e19..c82acac 100644
  namespace oclero::qlementine {
  bool isPointInRoundedRect(const QPointF& point, const QRectF& rect, qreal cornerRadius) {
 diff --git a/lib/src/utils/IconUtils.cpp b/lib/src/utils/IconUtils.cpp
-index 4d91a74..f81e906 100644
+index 4d91a74ab..f81e906b9 100644
 --- a/lib/src/utils/IconUtils.cpp
 +++ b/lib/src/utils/IconUtils.cpp
 @@ -4,6 +4,7 @@
@@ -2943,7 +3057,7 @@ index 4d91a74..f81e906 100644
    for (const auto pxRatio : { 1., 2. }) {
      QPixmap pixmap(size * pxRatio);
 diff --git a/lib/src/utils/MenuUtils.cpp b/lib/src/utils/MenuUtils.cpp
-index 7a0059f..0234dc2 100644
+index 7a0059f24..0234dc2d4 100644
 --- a/lib/src/utils/MenuUtils.cpp
 +++ b/lib/src/utils/MenuUtils.cpp
 @@ -8,11 +8,12 @@
@@ -3034,7 +3148,7 @@ index 7a0059f..0234dc2 100644
  }
  } // namespace oclero::qlementine
 diff --git a/lib/src/utils/PrimitiveUtils.cpp b/lib/src/utils/PrimitiveUtils.cpp
-index d68e5e8..138bdc7 100644
+index d68e5e8ab..138bdc7c3 100644
 --- a/lib/src/utils/PrimitiveUtils.cpp
 +++ b/lib/src/utils/PrimitiveUtils.cpp
 @@ -12,7 +12,7 @@
@@ -3324,7 +3438,7 @@ index d68e5e8..138bdc7 100644
    if (rect.isEmpty() || icon.isNull()) {
      return { rect.x(), rect.y(), 0, 0 };
 diff --git a/lib/src/utils/StyleUtils.cpp b/lib/src/utils/StyleUtils.cpp
-index b4b307d..8ec2e97 100644
+index b4b307d34..8ec2e977d 100644
 --- a/lib/src/utils/StyleUtils.cpp
 +++ b/lib/src/utils/StyleUtils.cpp
 @@ -37,10 +37,6 @@ bool shouldHaveMouseTracking(const QWidget* w) {
@@ -3351,7 +3465,7 @@ index b4b307d..8ec2e97 100644
    if (const auto* tabBar = qobject_cast<const QTabBar*>(parentWidget)) {
      return tabBar->tabAt(optTab->rect.topLeft());
 diff --git a/lib/src/utils/WidgetUtils.cpp b/lib/src/utils/WidgetUtils.cpp
-index 80d0670..1b44f14 100644
+index 80d067048..1b44f14c4 100644
 --- a/lib/src/utils/WidgetUtils.cpp
 +++ b/lib/src/utils/WidgetUtils.cpp
 @@ -8,6 +8,7 @@
@@ -3372,7 +3486,7 @@ index 80d0670..1b44f14 100644
      }
    }
 diff --git a/lib/src/widgets/AboutDialog.cpp b/lib/src/widgets/AboutDialog.cpp
-index acea77a..5a378ff 100644
+index acea77a34..5a378ff3e 100644
 --- a/lib/src/widgets/AboutDialog.cpp
 +++ b/lib/src/widgets/AboutDialog.cpp
 @@ -7,6 +7,7 @@
@@ -3384,7 +3498,7 @@ index acea77a..5a378ff 100644
  #include <oclero/qlementine/widgets/Label.hpp>
  
 diff --git a/lib/src/widgets/AbstractItemListWidget.cpp b/lib/src/widgets/AbstractItemListWidget.cpp
-index 235a132..c4812a2 100644
+index 235a132ec..c4812a2e8 100644
 --- a/lib/src/widgets/AbstractItemListWidget.cpp
 +++ b/lib/src/widgets/AbstractItemListWidget.cpp
 @@ -348,7 +348,7 @@ void AbstractItemListWidget::keyReleaseEvent(QKeyEvent* e) {
@@ -3415,7 +3529,7 @@ index 235a132..c4812a2 100644
        fm.elidedText(item.text, Qt::TextElideMode::ElideRight, textRect.width(), Qt::TextSingleLine);
      const auto textFlags = Qt::AlignVCenter | Qt::AlignHCenter | Qt::TextSingleLine;
 diff --git a/lib/src/widgets/Popover.cpp b/lib/src/widgets/Popover.cpp
-index 897f19e..3283a6e 100644
+index 897f19ebc..3283a6e56 100644
 --- a/lib/src/widgets/Popover.cpp
 +++ b/lib/src/widgets/Popover.cpp
 @@ -7,6 +7,7 @@
@@ -3561,7 +3675,7 @@ index 897f19e..3283a6e 100644
  }
  } // namespace oclero::qlementine
 diff --git a/lib/src/widgets/Switch.cpp b/lib/src/widgets/Switch.cpp
-index 4e43c0b..2549fde 100644
+index 4e43c0b1f..2549fde19 100644
 --- a/lib/src/widgets/Switch.cpp
 +++ b/lib/src/widgets/Switch.cpp
 @@ -72,7 +72,7 @@ void Switch::paintEvent(QPaintEvent*) {

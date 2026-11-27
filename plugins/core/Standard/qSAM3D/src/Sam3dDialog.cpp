@@ -847,7 +847,7 @@ void Sam3dDialog::onTestDataClicked() {
     }
 
     // Prepare through the shared cache/download/extract service.
-    if (repo.isDownloadInProgress()) return;
+    if (m_samplePreparationPending) return;
     m_samplePreparationPending = true;
     m_status->setText(tr("Preparing sample data..."));
     repo.ensureDatasetReady(kind);

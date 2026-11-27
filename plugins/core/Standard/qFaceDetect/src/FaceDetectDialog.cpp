@@ -418,76 +418,57 @@ FaceDetectDialog::FaceDetectDialog(QWidget* parent) : QDialog(parent) {
                     m_resumeAfterDownload = {};
                 }
             });
-    m_testDataDownloader = new ecvModelDownloader(this);
-    connect(this, &QDialog::finished, m_testDataDownloader,
-            &ecvModelDownloader::cancel);
-    connect(m_testDataDownloader, &ecvModelDownloader::logMessage, this,
-            &FaceDetectDialog::appendLog);
-    connect(m_testDataDownloader, &ecvModelDownloader::progress, this,
-            [this](qint64 received, qint64 total) {
-                if (!m_testDataDownloadInProgress || total <= 0 ||
-                    !m_progress) {
-                    return;
-                }
-                // m_progress is always visible (reserved space)
-                if (m_downloadLabel) m_downloadLabel->setVisible(true);
+    auto& repository = ecvTestDataRepository::instance();
+    connect(this, &QDialog::finished, this, [this]() {
+        // Cancel this consumer's intent, not another plugin's shared transfer.
+        m_testDataDownloadInProgress = false;
+        m_testFillRegistry = false;
+        m_testFillLiveVideo = false;
+        m_testFillBatchImage = false;
+        setTestDataBusy(false);
+    });
+    connect(&repository, &ecvTestDataRepository::downloadProgress, this,
+            [this](int percent, const QString& statusText) {
+                if (!m_testDataDownloadInProgress || !m_progress) return;
                 m_progress->setMaximum(kTestDataOverallMax);
                 m_progress->setTextVisible(true);
                 m_progress->setFormat(tr("%p%"));
-                m_progress->setValue(static_cast<int>(
-                        received * kTestDataDownloadShare / total));
+                m_progress->setValue(percent * kTestDataDownloadShare / 100);
                 if (m_downloadLabel) {
-                    m_downloadLabel->setText(
-                            tr("Downloading FriendsFaces test data — %1")
-                                    .arg(ecvModelDownloader::
-                                                 formatDownloadProgress(
-                                                         received, total)));
+                    m_downloadLabel->setVisible(true);
+                    m_downloadLabel->setText(statusText);
                 }
             });
-    connect(m_testDataDownloader, &ecvModelDownloader::finished, this,
-            [this](bool ok, const QString& dest) {
-                m_testDataDownloadInProgress = false;
+    connect(&repository, &ecvTestDataRepository::downloadLogMessage, this,
+            [this](const QString& message) {
+                if (m_testDataDownloadInProgress) appendLog(message);
+            });
+    connect(&repository, &ecvTestDataRepository::datasetReady, this,
+            [this](bool ok, ecvTestDataRepository::Dataset kind) {
+                if (kind != kFriends || !m_testDataDownloadInProgress) return;
                 const bool fillRegistry = m_testFillRegistry;
                 const bool fillLive = m_testFillLiveVideo;
                 const bool fillBatch = m_testFillBatchImage;
+                m_testDataDownloadInProgress = false;
                 m_testFillRegistry = false;
                 m_testFillLiveVideo = false;
                 m_testFillBatchImage = false;
-                if (!ok) {
-                    setTestDataBusy(false);
-                    if (m_downloadLabel) m_downloadLabel->setVisible(false);
-                    appendLog(tr("[Test data] Download failed."));
-                    return;
-                }
-                if (!ecvAssetIntegrity::isVerified(
-                            dest,
-                            ecvTestDataRepository::getDatasetInfo(kFriends)
-                                    .anchor,
-                            0, false, ecvAssetIntegrity::OnMiss::DeepVerify)) {
-                    QFile::remove(dest);
-                    ecvAssetIntegrity::invalidate(dest);
-                    setTestDataBusy(false);
-                    if (m_downloadLabel) m_downloadLabel->setVisible(false);
-                    appendLog(tr(
-                            "[Test data] Download rejected: friends_faces.zip "
-                            "failed integrity check (incomplete or "
-                            "corrupted)."));
-                    QMessageBox::warning(this, tr("Test data download"),
-                                         tr("The downloaded friends_faces.zip "
-                                            "failed integrity "
-                                            "verification and was "
-                                            "removed.\n\nPlease retry the "
-                                            "download."));
-                    return;
-                }
-                appendLog(tr("[Test data] Downloaded %1 (integrity OK)")
-                                  .arg(dest));
-                QDir().mkpath(ecvTestDataRepository::extractDir());
+                setTestDataBusy(false);
                 FaceDetectFriendsBundle bundle;
-                m_testDataPostProgressBase = kTestDataDownloadShare;
-                const bool clearExisting = m_testClearExistingEntries;
-                startTestDataPostProcess(bundle, fillRegistry, fillLive,
-                                         fillBatch, true, dest, clearExisting);
+                if (!ok || !tryResolveFriendsTestBundle(&bundle)) {
+                    if (m_downloadLabel) m_downloadLabel->setVisible(false);
+                    appendLog(
+                            tr("[Test data] FriendsFaces preparation failed."));
+                    return;
+                }
+                if (m_progress) {
+                    m_progress->setMaximum(kTestDataOverallMax);
+                    m_progress->setValue(kTestDataOverallMax);
+                }
+                if (m_downloadLabel)
+                    m_downloadLabel->setText(tr("Test data ready."));
+                applyFriendsTestBundle(bundle, fillRegistry, fillLive,
+                                       fillBatch);
             });
     CVLog::Print(QString("[FaceDetect] Model cache: %1").arg(modelCacheDir()));
     aicore_inference_log::log_backend_probe(QStringLiteral("FaceDetect"));
@@ -2168,7 +2149,7 @@ void FaceDetectDialog::applyFriendsTestBundle(
                            "registration."));
             } else {
                 startTestDataPostProcess(bundle, true, fillLiveVideo,
-                                         fillBatchImage, false, QString(),
+                                         fillBatchImage,
                                          m_testClearExistingEntries);
             }
         } else {
@@ -2216,8 +2197,6 @@ void FaceDetectDialog::startTestDataPostProcess(
         bool fillRegistry,
         bool fillLiveVideo,
         bool fillBatchImage,
-        bool extractZipFirst,
-        const QString& zipPath,
         bool clearExistingEntries) {
     if (m_testDataProcessing) {
         appendLog(tr("[Test data] Setup already in progress."));
@@ -2230,9 +2209,6 @@ void FaceDetectDialog::startTestDataPostProcess(
 
     FaceDetectTestDataWorker::Job job;
     job.bundle = bundle;
-    job.extractZipFirst = extractZipFirst;
-    job.zipPath = zipPath;
-    job.extractParentDir = ecvTestDataRepository::extractDir();
     job.registerGallery = fillRegistry;
     job.runVerify = fillRegistry && fillBatchImage;
     job.clearExistingEntries = clearExistingEntries;
@@ -2247,11 +2223,9 @@ void FaceDetectDialog::startTestDataPostProcess(
 
     if (fillRegistry) {
         if (!ensureDetectorAvailable([this, bundle, fillRegistry, fillLiveVideo,
-                                      fillBatchImage, extractZipFirst, zipPath,
-                                      clearExistingEntries]() {
+                                      fillBatchImage, clearExistingEntries]() {
                 startTestDataPostProcess(bundle, fillRegistry, fillLiveVideo,
-                                         fillBatchImage, extractZipFirst,
-                                         zipPath, clearExistingEntries);
+                                         fillBatchImage, clearExistingEntries);
             })) {
             appendLog(
                     tr("[Test data] Face model required before gallery "
@@ -2283,75 +2257,11 @@ void FaceDetectDialog::startTestDataPostProcess(
     if (fillRegistry && m_registryWidget) {
         m_registryWidget->releaseStoreConnection();
     }
-    if (extractZipFirst && m_testDataPostProgressBase == 0 && m_progress &&
-        m_progress->value() >= kTestDataDownloadShare) {
-        m_testDataPostProgressBase = kTestDataDownloadShare;
-    } else if (!extractZipFirst) {
-        m_testDataPostProgressBase = 0;
-    }
+    m_testDataPostProgressBase = 0;
     updateTestDataProgress(0, 1, tr("Preparing FriendsFaces test data…"));
 
     m_testDataWorker->setJob(std::move(job));
     m_testDataWorker->start();
-}
-
-void FaceDetectDialog::startFriendsTestDataDownload(bool fillRegistry,
-                                                    bool fillLiveVideo,
-                                                    bool fillBatchImage) {
-    if (m_testDataDownloadInProgress) {
-        appendLog(tr("[Test data] Download already in progress."));
-        return;
-    }
-    if (m_testDataProcessing) {
-        appendLog(tr("[Test data] Wait for setup to finish first."));
-        return;
-    }
-    if (m_downloadInProgress) {
-        appendLog(tr("[Test data] Wait for model download to finish first."));
-        return;
-    }
-    m_testFillRegistry = fillRegistry;
-    m_testFillLiveVideo = fillLiveVideo;
-    m_testFillBatchImage = fillBatchImage;
-    QDir().mkpath(ecvTestDataRepository::downloadDir());
-    const QString zipPath = ecvTestDataRepository::zipPath(kFriends);
-    if (QFileInfo::exists(zipPath) &&
-        !ecvAssetIntegrity::isVerified(
-                zipPath, ecvTestDataRepository::getDatasetInfo(kFriends).anchor,
-                0, false, ecvAssetIntegrity::OnMiss::DeepVerify)) {
-        QFile::remove(zipPath);
-        ecvAssetIntegrity::invalidate(zipPath);
-        appendLog(
-                tr("[Test data] Removed cached friends_faces.zip (integrity "
-                   "check failed)."));
-    }
-    ecvAssetIntegrity::removeIfNotVerified(
-            zipPath, {}, 30 * 1024 * 1024,
-            false /* GGUF magic not relevant for zip */);
-    m_testDataDownloadInProgress = true;
-    setTestDataBusy(true);
-    if (m_downloadLabel) {
-        m_downloadLabel->setVisible(true);
-        m_downloadLabel->setText(tr("Downloading FriendsFaces test data …"));
-    }
-    if (m_progress) {
-        m_progress->setMaximum(kTestDataOverallMax);
-        m_progress->setTextVisible(true);
-        m_progress->setFormat(tr("%p%"));
-        m_progress->setValue(0);
-    }
-    appendLog(tr("[Test data] Downloading friends_faces.zip ..."));
-
-    ecvModelDownloader::Request req;
-    req.url = ecvTestDataRepository::getDatasetInfo(kFriends).downloadUrl;
-    req.destPath = ecvTestDataRepository::zipPath(kFriends);
-    req.minBytes = 30 * 1024 * 1024;
-    req.requireGgufMagic = false; /* zip archive, not a GGUF */
-    // Streamed content check against the repository's pinned digest; the
-    // verified state is recorded at finalize so the post-download check
-    // is stat-only instead of a second full read pass.
-    req.contentAnchor = ecvTestDataRepository::getDatasetInfo(kFriends).anchor;
-    m_testDataDownloader->download(req);
 }
 
 void FaceDetectDialog::ensureFriendsTestData(bool fillRegistry,
@@ -2371,34 +2281,27 @@ void FaceDetectDialog::ensureFriendsTestData(bool fillRegistry,
         m_testClearExistingEntries = (mode == TestDataRegistryMode::Overwrite);
     }
 
-    FaceDetectFriendsBundle bundle;
-    if (tryResolveFriendsTestBundle(&bundle)) {
-        if (fillRegistry) {
-            applyFriendsTestBundle(bundle, true, fillLiveVideo, fillBatchImage);
-        } else {
-            applyFriendsTestDataPaths(bundle, fillLiveVideo, fillBatchImage);
-        }
+    if (m_downloadInProgress) {
+        appendLog(tr("[Test data] Wait for model download to finish first."));
         return;
     }
-    if (ecvTestDataRepository::instance().isDatasetAvailable(kFriends)) {
-        setTestDataBusy(true);
-        if (m_downloadLabel) {
-            m_downloadLabel->setVisible(true);
-            m_downloadLabel->setText(
-                    tr("Extracting cached FriendsFaces archive…"));
-        }
-        if (m_progress) {
-            m_progress->setMaximum(0);
-            m_progress->setTextVisible(true);
-            m_progress->setFormat(tr("Loading…"));
-        }
-        startTestDataPostProcess(bundle, fillRegistry, fillLiveVideo,
-                                 fillBatchImage, true,
-                                 ecvTestDataRepository::zipPath(kFriends),
-                                 m_testClearExistingEntries);
-        return;
+    m_testFillRegistry = fillRegistry;
+    m_testFillLiveVideo = fillLiveVideo;
+    m_testFillBatchImage = fillBatchImage;
+    // Warm readiness can finish synchronously; publish intent before entering
+    // the repository. Same-kind requests join its existing preparation.
+    m_testDataDownloadInProgress = true;
+    setTestDataBusy(true);
+    if (m_downloadLabel) {
+        m_downloadLabel->setVisible(true);
+        m_downloadLabel->setText(tr("Preparing FriendsFaces test data…"));
     }
-    startFriendsTestDataDownload(fillRegistry, fillLiveVideo, fillBatchImage);
+    if (m_progress) {
+        m_progress->setMaximum(0);
+        m_progress->setTextVisible(true);
+        m_progress->setFormat(tr("Loading…"));
+    }
+    ecvTestDataRepository::instance().ensureDatasetReady(kFriends);
 }
 
 void FaceDetectDialog::onDbListActivated(QListWidgetItem* item) {

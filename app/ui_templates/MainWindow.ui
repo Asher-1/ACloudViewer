@@ -1206,7 +1206,7 @@ QTreeView#dbTreeView::item:selected:focus {
     <string>Ctrl+Q</string>
    </property>
    <property name="shortcutContext">
-    <enum>Qt::ShortcutContext::ApplicationShortcut</enum>
+    <enum>Qt::ShortcutContext::WindowShortcut</enum>
    </property>
    <property name="shortcutVisibleInContextMenu">
     <bool>true</bool>
@@ -1230,7 +1230,10 @@ QTreeView#dbTreeView::item:selected:focus {
     <string>Ctrl+B</string>
    </property>
    <property name="shortcutContext">
-    <enum>Qt::ShortcutContext::ApplicationShortcut</enum>
+    <enum>Qt::ShortcutContext::WindowShortcut</enum>
+   </property>
+   <property name="shortcutViewCommand" stdset="0">
+    <bool>true</bool>
    </property>
   </action>
   <action name="actionSetViewFront">
@@ -1251,7 +1254,10 @@ QTreeView#dbTreeView::item:selected:focus {
     <string>Alt+5</string>
    </property>
    <property name="shortcutContext">
-    <enum>Qt::ShortcutContext::ApplicationShortcut</enum>
+    <enum>Qt::ShortcutContext::WindowShortcut</enum>
+   </property>
+   <property name="shortcutViewCommand" stdset="0">
+    <bool>true</bool>
    </property>
   </action>
   <action name="actionSetViewLeft">
@@ -1275,7 +1281,10 @@ QTreeView#dbTreeView::item:selected:focus {
     <string>Alt+4</string>
    </property>
    <property name="shortcutContext">
-    <enum>Qt::ShortcutContext::ApplicationShortcut</enum>
+    <enum>Qt::ShortcutContext::WindowShortcut</enum>
+   </property>
+   <property name="shortcutViewCommand" stdset="0">
+    <bool>true</bool>
    </property>
   </action>
   <action name="actionSetViewTop">
@@ -1296,7 +1305,10 @@ QTreeView#dbTreeView::item:selected:focus {
     <string>Alt+8</string>
    </property>
    <property name="shortcutContext">
-    <enum>Qt::ShortcutContext::ApplicationShortcut</enum>
+    <enum>Qt::ShortcutContext::WindowShortcut</enum>
+   </property>
+   <property name="shortcutViewCommand" stdset="0">
+    <bool>true</bool>
    </property>
   </action>
   <action name="actionClearAll">
@@ -1435,7 +1447,7 @@ QTreeView#dbTreeView::item:selected:focus {
     <string>F9</string>
    </property>
    <property name="shortcutContext">
-    <enum>Qt::ShortcutContext::ApplicationShortcut</enum>
+    <enum>Qt::ShortcutContext::WindowShortcut</enum>
    </property>
   </action>
   <action name="actionResetGUIElementsPos">
@@ -1563,7 +1575,10 @@ QTreeView#dbTreeView::item:selected:focus {
     <string>Shift+F11</string>
    </property>
    <property name="shortcutContext">
-    <enum>Qt::ShortcutContext::ApplicationShortcut</enum>
+    <enum>Qt::ShortcutContext::WindowShortcut</enum>
+   </property>
+   <property name="shortcutViewCommand" stdset="0">
+    <bool>true</bool>
    </property>
   </action>
   <action name="actionDelete">
@@ -1578,7 +1593,7 @@ QTreeView#dbTreeView::item:selected:focus {
     <string>Del</string>
    </property>
    <property name="shortcutContext">
-    <enum>Qt::ShortcutContext::ApplicationShortcut</enum>
+    <enum>Qt::ShortcutContext::WindowShortcut</enum>
    </property>
   </action>
   <action name="actionSetUniqueColor">
@@ -1599,7 +1614,7 @@ QTreeView#dbTreeView::item:selected:focus {
     <string>Ctrl+Shift+C</string>
    </property>
    <property name="shortcutContext">
-    <enum>Qt::ShortcutContext::ApplicationShortcut</enum>
+    <enum>Qt::ShortcutContext::WindowShortcut</enum>
    </property>
   </action>
   <action name="actionColorize">
@@ -1777,7 +1792,10 @@ QTreeView#dbTreeView::item:selected:focus {
     <string>Alt+Z</string>
    </property>
    <property name="shortcutContext">
-    <enum>Qt::ShortcutContext::ApplicationShortcut</enum>
+    <enum>Qt::ShortcutContext::WindowShortcut</enum>
+   </property>
+   <property name="shortcutViewCommand" stdset="0">
+    <bool>true</bool>
    </property>
   </action>
   <action name="actionZoomAndCenter">
@@ -1798,7 +1816,7 @@ QTreeView#dbTreeView::item:selected:focus {
     <string>Zoom and center on selected entities (Z)</string>
    </property>
    <property name="shortcutContext">
-    <enum>Qt::ShortcutContext::ApplicationShortcut</enum>
+    <enum>Qt::ShortcutContext::WindowShortcut</enum>
    </property>
    <property name="shortcut">
     <string>Z</string>
@@ -1852,7 +1870,10 @@ QTreeView#dbTreeView::item:selected:focus {
     <string>Alt+0</string>
    </property>
    <property name="shortcutContext">
-    <enum>Qt::ShortcutContext::ApplicationShortcut</enum>
+    <enum>Qt::ShortcutContext::WindowShortcut</enum>
+   </property>
+   <property name="shortcutViewCommand" stdset="0">
+    <bool>true</bool>
    </property>
   </action>
   <action name="actionSetViewRight">
@@ -1873,7 +1894,10 @@ QTreeView#dbTreeView::item:selected:focus {
     <string>Alt+6</string>
    </property>
    <property name="shortcutContext">
-    <enum>Qt::ShortcutContext::ApplicationShortcut</enum>
+    <enum>Qt::ShortcutContext::WindowShortcut</enum>
+   </property>
+   <property name="shortcutViewCommand" stdset="0">
+    <bool>true</bool>
    </property>
   </action>
   <action name="actionSetViewBottom">
@@ -1894,7 +1918,10 @@ QTreeView#dbTreeView::item:selected:focus {
     <string>Alt+2</string>
    </property>
    <property name="shortcutContext">
-    <enum>Qt::ShortcutContext::ApplicationShortcut</enum>
+    <enum>Qt::ShortcutContext::WindowShortcut</enum>
+   </property>
+   <property name="shortcutViewCommand" stdset="0">
+    <bool>true</bool>
    </property>
   </action>
   <action name="actionSetViewIso1">
@@ -1915,7 +1942,10 @@ QTreeView#dbTreeView::item:selected:focus {
     <string>Alt+7</string>
    </property>
    <property name="shortcutContext">
-    <enum>Qt::ShortcutContext::ApplicationShortcut</enum>
+    <enum>Qt::ShortcutContext::WindowShortcut</enum>
+   </property>
+   <property name="shortcutViewCommand" stdset="0">
+    <bool>true</bool>
    </property>
   </action>
   <action name="actionSetViewIso2">
@@ -1936,7 +1966,10 @@ QTreeView#dbTreeView::item:selected:focus {
     <string>Alt+9</string>
    </property>
    <property name="shortcutContext">
-    <enum>Qt::ShortcutContext::ApplicationShortcut</enum>
+    <enum>Qt::ShortcutContext::WindowShortcut</enum>
+   </property>
+   <property name="shortcutViewCommand" stdset="0">
+    <bool>true</bool>
    </property>
   </action>
   <action name="actionClone">
@@ -2192,7 +2225,7 @@ QTreeView#dbTreeView::item:selected:focus {
     <string>Ctrl+Shift+P</string>
    </property>
    <property name="shortcutContext">
-    <enum>Qt::ShortcutContext::ApplicationShortcut</enum>
+    <enum>Qt::ShortcutContext::WindowShortcut</enum>
    </property>
   </action>
   <action name="actionComputeOctree">
@@ -3096,7 +3129,7 @@ QTreeView#dbTreeView::item:selected:focus {
     <string>Ctrl+T</string>
    </property>
    <property name="shortcutContext">
-    <enum>Qt::ShortcutContext::ApplicationShortcut</enum>
+    <enum>Qt::ShortcutContext::WindowShortcut</enum>
    </property>
   </action>
   <action name="actionTranslateRotate">
@@ -3358,7 +3391,10 @@ QTreeView#dbTreeView::item:selected:focus {
     <string>F3</string>
    </property>
    <property name="shortcutContext">
-    <enum>Qt::ShortcutContext::ApplicationShortcut</enum>
+    <enum>Qt::ShortcutContext::WindowShortcut</enum>
+   </property>
+   <property name="shortcutViewCommand" stdset="0">
+    <bool>true</bool>
    </property>
   </action>
   <action name="actionOrthogonalProjection">
@@ -3379,7 +3415,10 @@ QTreeView#dbTreeView::item:selected:focus {
     <string>F4</string>
    </property>
    <property name="shortcutContext">
-    <enum>Qt::ShortcutContext::ApplicationShortcut</enum>
+    <enum>Qt::ShortcutContext::WindowShortcut</enum>
+   </property>
+   <property name="shortcutViewCommand" stdset="0">
+    <bool>true</bool>
    </property>
   </action>
   <action name="actionSliceFilter">
@@ -3970,7 +4009,10 @@ QTreeView#dbTreeView::item:selected:focus {
     <string>Ctrl+Shift+V</string>
    </property>
    <property name="shortcutContext">
-    <enum>Qt::ShortcutContext::ApplicationShortcut</enum>
+    <enum>Qt::ShortcutContext::WindowShortcut</enum>
+   </property>
+   <property name="shortcutViewCommand" stdset="0">
+    <bool>true</bool>
    </property>
   </action>
   <action name="actionCheckForUpdates">
@@ -4000,7 +4042,7 @@ QTreeView#dbTreeView::item:selected:focus {
     <string>Alt+L</string>
    </property>
    <property name="shortcutContext">
-    <enum>Qt::ShortcutContext::ApplicationShortcut</enum>
+    <enum>Qt::ShortcutContext::WindowShortcut</enum>
    </property>
   </action>
   <action name="actionToggleActiveSFColorScale">
@@ -4020,7 +4062,7 @@ QTreeView#dbTreeView::item:selected:focus {
     <string>Shift+C</string>
    </property>
    <property name="shortcutContext">
-    <enum>Qt::ShortcutContext::ApplicationShortcut</enum>
+    <enum>Qt::ShortcutContext::WindowShortcut</enum>
    </property>
   </action>
   <action name="actionShowActiveSFPrevious">
@@ -4040,7 +4082,10 @@ QTreeView#dbTreeView::item:selected:focus {
     <string>Shift+Up</string>
    </property>
    <property name="shortcutContext">
-    <enum>Qt::ShortcutContext::ApplicationShortcut</enum>
+    <enum>Qt::ShortcutContext::WindowShortcut</enum>
+   </property>
+   <property name="shortcutViewCommand" stdset="0">
+    <bool>true</bool>
    </property>
   </action>
   <action name="actionFitCircle">
@@ -4072,7 +4117,10 @@ QTreeView#dbTreeView::item:selected:focus {
     <string>Shift+Down</string>
    </property>
    <property name="shortcutContext">
-    <enum>Qt::ShortcutContext::ApplicationShortcut</enum>
+    <enum>Qt::ShortcutContext::WindowShortcut</enum>
+   </property>
+   <property name="shortcutViewCommand" stdset="0">
+    <bool>true</bool>
    </property>
   </action>
   <action name="actionAnimation">
@@ -4096,7 +4144,10 @@ QTreeView#dbTreeView::item:selected:focus {
     <string>Shift+A</string>
    </property>
    <property name="shortcutContext">
-    <enum>Qt::ShortcutContext::ApplicationShortcut</enum>
+    <enum>Qt::ShortcutContext::WindowShortcut</enum>
+   </property>
+   <property name="shortcutViewCommand" stdset="0">
+    <bool>true</bool>
    </property>
   </action>
  </widget>

@@ -111,7 +111,13 @@ ccPluginUIManager::ccPluginUIManager(ecvMainAppInterface *appInterface,
     setupToolbars();
 }
 
-ccPluginUIManager::~ccPluginUIManager() {}
+ccPluginUIManager::~ccPluginUIManager() {
+    // Only the opt-out path detaches the toolbar from the main window; a
+    // parented toolbar stays owned by the MainWindow child tree.
+    if (m_pclAlgorithmsToolbar && !m_pclAlgorithmsToolbar->parent()) {
+        delete m_pclAlgorithmsToolbar;
+    }
+}
 
 void ccPluginUIManager::init() {
     auto plugins = ccPluginManager::get().pluginList();
@@ -331,9 +337,12 @@ void ccPluginUIManager::init() {
 
     m_showAICoreToolbar->setChecked(m_aiCoreToolbar->isEnabled());
 #else
-    // Opt-out build: the PCL toolbar is never mounted, but a QMainWindow
-    // auto-manages child toolbars the moment one becomes visible — keep it
-    // explicitly hidden and its toggle dead, or it pops up at the top.
+    // Opt-out build: the PCL toolbar is never mounted. Hiding it is not
+    // enough: restoreState() finds child toolbars by objectName and would
+    // re-mount + show it from an old saved layout. Detach it from the main
+    // window (same pattern as the unified additional toolbars) so it is
+    // unreachable by restoreState; the manager owns it from here on.
+    m_pclAlgorithmsToolbar->setParent(nullptr);
     m_pclAlgorithmsToolbar->setVisible(false);
     m_showPCLAlgorithmToolbar->setEnabled(false);
     m_showPCLAlgorithmToolbar->setChecked(false);

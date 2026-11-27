@@ -1,6 +1,6 @@
 {
   "upstream": "v1.5.2",
-  "patch_sha256": "2808b2b608e69caa75dceedbb2083b862f5e1d2a42996f445a474a757891f578",
+  "patch_sha256": "2b2109f4360626ead29d7a7eff61ee5e565e6daa62cc64adc55272b529a6503b",
   "files": [
     {
       "path": "CMakeLists.txt",
@@ -100,27 +100,27 @@
     {
       "path": "lib/src/style/PolishUtils.cpp",
       "before_sha256": "5946099c25b571762b0a1f5652e998b5b3c051d45a130118f5e44bf2a33cb1e4",
-      "after_sha256": "f03954cd3097324dc6211cf28403b93dae3f9ec41a12699b14dadd36e3a68d71"
+      "after_sha256": "1cecfb755c3e0d8a16e570c599881b8e12fc6a8cb4478d4e36ec03085abdbba0"
     },
     {
       "path": "lib/src/style/PolishUtils.hpp",
       "before_sha256": "6890c510757e10b4e4156eba519d3c6310bbb5c914662c214cd6cfbe084e7663",
-      "after_sha256": "535ccaf65f29b4ef877eba0a9407e83282bf741df0f549786c1f92afce45b649"
+      "after_sha256": "05b67ca2f21b8921aa36ba516292866fa0359ea2980a7f443dc4eb6a45c542ff"
     },
     {
       "path": "lib/src/style/PolishedWidgetRegistry.cpp",
       "before_sha256": "d0110b0c25719ad2ba42a21f2f2f1d9a7fd6da7c590328ded0e56f996b9af139",
-      "after_sha256": "41af360bd9dfd5fee17b93c6dc70f2ae7b12e196b887f002418243b3b6684216"
+      "after_sha256": "7740ad4f954eafa27eb8b2d4b9d9198b53d093ada7a26fcc0119cac87bbab94f"
     },
     {
       "path": "lib/src/style/PolishedWidgetRegistry.hpp",
       "before_sha256": "3732af62d61f05fd1df6d28f4647bc6a8adaf4881b0fd0fb021abad2cc7f0d31",
-      "after_sha256": "18aaa6c594db527be33dff3f48a0ce327c90c556919b73b50670cdcc5c289583"
+      "after_sha256": "fb12304e38d992218a7e9b55b6297d16180fd87b93baaa17d803356bda5361c7"
     },
     {
       "path": "lib/src/style/QlementineStyle.cpp",
       "before_sha256": "9178c206bc256abadae6a27da1d40400a2518d119da26cbf699b3f0134130570",
-      "after_sha256": "aca0393f6c563d26bed174c9516b680af646c3bd23f4c983cbb60b90d519081c"
+      "after_sha256": "a83db2f2d8738e4ea047d5464c97b4cde4b62df5e51f9cf78357dec47d566e31"
     },
     {
       "path": "lib/src/style/Theme.cpp",

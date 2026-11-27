@@ -42,6 +42,9 @@ TEST(ModelDownloaderIntegration, LoopbackCacheResumeRetryAndCancellation) {
     bool ignoreRange = false;
     bool oversizeLength = false;
     qint64 dropAfter = -1;
+    bool holdResponse = false;
+    QTcpSocket* heldSocket = nullptr;
+    QEventLoop* heldLoop = nullptr;
     QTcpServer server;
     ASSERT_TRUE(server.listen(QHostAddress::LocalHost));
     QObject::connect(&server, &QTcpServer::newConnection, &app, [&]() {
@@ -53,6 +56,11 @@ TEST(ModelDownloaderIntegration, LoopbackCacheResumeRetryAndCancellation) {
                         *header += socket->readAll();
                         if (!header->contains("\r\n\r\n")) return;
                         ++requests;
+                        if (holdResponse) {
+                            heldSocket = socket;
+                            if (heldLoop) heldLoop->quit();
+                            return;
+                        }
                         if (serviceUnavailable) {
                             socket->write(
                                     "HTTP/1.1 503 Service Unavailable\r\n"
@@ -215,11 +223,31 @@ TEST(ModelDownloaderIntegration, LoopbackCacheResumeRetryAndCancellation) {
     ASSERT_TRUE(requests == 2);
     // Failure must leave the downloader usable for the same selection.
     request.destPath = QDir(root).filePath("second-q8.gguf");
+    const QByteArray previousModel =
+            QByteArray("GGUF") + QByteArray(96 * 1024, 'o');
+    const ecvAssetIntegrity::Anchor previousAnchor = {
+            QCryptographicHash::Sha256,
+            QCryptographicHash::hash(previousModel, QCryptographicHash::Sha256)
+                    .toHex()};
+    {
+        QFile previous(request.destPath);
+        ASSERT_TRUE(previous.open(QIODevice::WriteOnly));
+        ASSERT_EQ(previous.write(previousModel), previousModel.size());
+    }
+    ecvAssetIntegrity::markVerified(request.destPath, previousAnchor);
     served = QByteArray("GGUF") + QByteArray(96 * 1024, 'z');
     ASSERT_TRUE(!transfer(request));
     ASSERT_TRUE(
             lastTransferCompleted);  // Digest rejection must not be a timeout.
     ASSERT_TRUE(!downloader.isBusy());
+    {
+        QFile previous(request.destPath);
+        ASSERT_TRUE(previous.open(QIODevice::ReadOnly));
+        EXPECT_EQ(previous.readAll(), previousModel);
+    }
+    EXPECT_TRUE(ecvAssetIntegrity::isVerified(
+            request.destPath, previousAnchor, 64 * 1024, true,
+            ecvAssetIntegrity::OnMiss::CheapChecksOnly));
     served = model;
     ASSERT_TRUE(transfer(request));
     const int afterRetry = requests;
@@ -494,4 +522,80 @@ TEST(ModelDownloaderIntegration, LoopbackCacheResumeRetryAndCancellation) {
     ASSERT_TRUE(transfer(request));
     ASSERT_TRUE(transfer(request));
     ASSERT_TRUE(requests == beforeCancel + 1);
+
+    // Independent downloaders must not share a writable part. Hold the first
+    // real HTTP response while a directory-alias request contends for it.
+    ASSERT_TRUE(QDir(root).mkdir(QStringLiteral("alias")));
+    request.destPath = QDir(root).filePath("contended-q8.gguf");
+    ecvModelDownloader::Request contender = request;
+    contender.destPath = QDir(root).filePath("alias/../contended-q8.gguf");
+    holdResponse = true;
+    QEventLoop pending;
+    heldLoop = &pending;
+    QTimer pendingWatchdog;
+    pendingWatchdog.setSingleShot(true);
+    QObject::connect(&pendingWatchdog, &QTimer::timeout, &pending,
+                     &QEventLoop::quit);
+    pendingWatchdog.start(5000);
+    int firstFinished = 0;
+    bool firstOk = false;
+    QEventLoop completed;
+    const auto firstConnection =
+            QObject::connect(&downloader, &ecvModelDownloader::finished,
+                             &completed, [&](bool ok, const QString& path) {
+                                 ++firstFinished;
+                                 firstOk = ok && path == request.destPath &&
+                                           !downloader.isBusy();
+                                 completed.quit();
+                             });
+    const int beforeContention = requests;
+    downloader.download(request);
+    if (!heldSocket) pending.exec();
+    pendingWatchdog.stop();
+    heldLoop = nullptr;
+    ASSERT_NE(heldSocket, nullptr);
+    ASSERT_TRUE(downloader.isBusy());
+    int contenderFinished = 0;
+    bool contenderOk = true;
+    const auto contenderConnection =
+            QObject::connect(&another, &ecvModelDownloader::finished, &app,
+                             [&](bool ok, const QString& path) {
+                                 ++contenderFinished;
+                                 contenderOk = ok;
+                                 EXPECT_EQ(path, contender.destPath);
+                             });
+    const qint64 partSize = QFileInfo(request.destPath + ".part").size();
+    another.download(contender);
+    EXPECT_EQ(contenderFinished, 1);
+    EXPECT_FALSE(contenderOk);
+    EXPECT_FALSE(another.isBusy());
+    EXPECT_EQ(QFileInfo(request.destPath + ".part").size(), partSize);
+    EXPECT_EQ(requests, beforeContention + 1);
+    EXPECT_EQ(firstFinished, 0);
+    holdResponse = false;
+    heldSocket->write("HTTP/1.1 200 OK\r\nContent-Length: " +
+                      QByteArray::number(model.size()) +
+                      "\r\nConnection: close\r\n\r\n");
+    heldSocket->write(model);
+    heldSocket->disconnectFromHost();
+    QTimer completionWatchdog;
+    completionWatchdog.setSingleShot(true);
+    QObject::connect(&completionWatchdog, &QTimer::timeout, &completed,
+                     &QEventLoop::quit);
+    completionWatchdog.start(5000);
+    if (!firstFinished) completed.exec();
+    completionWatchdog.stop();
+    ASSERT_EQ(firstFinished, 1);
+    ASSERT_TRUE(firstOk);
+    ASSERT_TRUE(ecvAssetIntegrity::isModelVerified(request.destPath));
+    EXPECT_FALSE(QFile::exists(request.destPath + ".download.lock"));
+    // Once the owner commits, the contender joins through the ordinary cache
+    // hit; no second HTTP request and no removal of the successful artifact.
+    another.download(contender);
+    EXPECT_EQ(contenderFinished, 2);
+    EXPECT_TRUE(contenderOk);
+    EXPECT_EQ(requests, beforeContention + 1);
+    EXPECT_TRUE(QFileInfo::exists(request.destPath));
+    QObject::disconnect(firstConnection);
+    QObject::disconnect(contenderConnection);
 }

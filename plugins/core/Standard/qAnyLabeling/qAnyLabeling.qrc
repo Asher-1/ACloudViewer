@@ -5,6 +5,7 @@
         <file>resources/ram/ram_tag_list_chinese.txt</file>
         <file>resources/theme/dark.qss</file>
         <file>resources/theme/panels.json</file>
+        <file>resources/training/worker.py</file>
         <file>images/panel-left.svg</file>
         <file>images/panel-right.svg</file>
         <file>images/arrow-left.svg</file>
@@ -116,5 +117,49 @@
         <file>images/ollama.png</file>
         <file>images/openai.png</file>
         <file>images/openrouter.png</file>
+        <!-- Upstream toolbar glyphs (X-AnyLabeling-GGML images/toolbar). -->
+        <file>images/auto-run.svg</file>
+        <file>images/book-open.svg</file>
+        <file>images/brain.svg</file>
+        <file>images/brush.svg</file>
+        <file>images/chart-column.svg</file>
+        <file>images/chart-scatter.svg</file>
+        <file>images/circle.svg</file>
+        <file>images/circle-selection.svg</file>
+        <file>images/clapperboard.svg</file>
+        <file>images/clipboard-paste.svg</file>
+        <file>images/columns-2.svg</file>
+        <file>images/combine.svg</file>
+        <file>images/compass.svg</file>
+        <file>images/copy-plus.svg</file>
+        <file>images/cpu-ai.svg</file>
+        <file>images/crop.svg</file>
+        <file>images/cuboid.svg</file>
+        <file>images/file-cog.svg</file>
+        <file>images/file-video-camera.svg</file>
+        <file>images/fit-width.svg</file>
+        <file>images/fit-window.svg</file>
+        <file>images/folder-tree.svg</file>
+        <file>images/group.svg</file>
+        <file>images/heart-handshake.svg</file>
+        <file>images/image-down.svg</file>
+        <file>images/image-off.svg</file>
+        <file>images/info.svg</file>
+        <file>images/line.svg</file>
+        <file>images/line-strip.svg</file>
+        <file>images/loop.svg</file>
+        <file>images/map-pin.svg</file>
+        <file>images/message-circle.svg</file>
+        <file>images/message-circle-question-mark.svg</file>
+        <file>images/palette.svg</file>
+        <file>images/point.svg</file>
+        <file>images/polygon.svg</file>
+        <file>images/quadrilateral.svg</file>
+        <file>images/rotation.svg</file>
+        <file>images/rotate-ccw-clock.svg</file>
+        <file>images/save.svg</file>
+        <file>images/scan-search.svg</file>
+        <file>images/ungroup.svg</file>
+        <file>images/waypoints.svg</file>
     </qresource>
 </RCC>

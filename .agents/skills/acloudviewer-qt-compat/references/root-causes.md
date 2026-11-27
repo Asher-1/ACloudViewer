@@ -193,3 +193,20 @@ Each entry: **Symptom → Essence → Fix (owner) → Verification**. Append new
   only the stamp dir breaks ninja's generated rule graph: "patch-info.txt missing, no
   known rule"). Then rebuild. Avoid by serializing fetch-heavy phases or per-tree caches.
 - **Verification**: reconfigure + rebuild extracts cleanly; build proceeds.
+
+## 15. Shared selection appearance changes miss other observers
+
+- **Symptom**: a property panel forwards color/opacity edits while blocking the
+  shared highlighter's signals, so other panels cannot observe the update. The
+  forwarding callback also unconditionally unblocks a previously blocked owner.
+- **Essence**: feedback prevention belongs to the UI readback path, not the shared
+  state object. This is a version-independent Qt signal ownership issue.
+- **Fix**: in `cvSelectionPropertiesWidget.cpp`, leave highlighter notifications
+  enabled, use scoped `QSignalBlocker` on opacity controls during UI readback, and
+  send current and legacy color actions through one existing forwarding path.
+  The blocker uses APIs available throughout Qt 5.12 / Qt6; no shim is needed.
+- **Verification**: production-linked `test_vtk_shortcuts` and its Xvfb graphics
+  registration each pass three consecutive runs on Qt 5.15.2 / VTK 9.3. Tests
+  cover two shared panels, all four modes, notification counts, idempotent writes,
+  existing owner signal blocks, and color dialog apply/cancel. No Qt6 app build
+  is available locally; Qt6 and other VTK versions remain unverified at runtime.

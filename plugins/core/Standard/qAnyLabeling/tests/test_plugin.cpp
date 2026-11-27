@@ -58,6 +58,7 @@
 #include <QSlider>
 #include <QSpinBox>
 #include <QSplitter>
+#include <QTabWidget>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QThread>
@@ -197,6 +198,10 @@ int main(int argc, char** argv) {
                               QStringLiteral("Ctrl+Alt+8"));
     startupShortcuts.setValue(QStringLiteral("qAnyLabeling/shortcuts/save_as"),
                               QStringLiteral("Ctrl+Alt+8"));
+    // The chatbot JSON config lives under workDirectory; keep it inside the
+    // isolated settings root so a real user profile cannot leak defaults in.
+    startupShortcuts.setValue(QStringLiteral("qAnyLabeling/workDirectory"),
+                              settingsDir.path());
     startupShortcuts.sync();
     if (startupShortcuts.status() != QSettings::NoError) return 1;
     const bool reviewOnly = argc == 3 && QByteArray(argv[2]) == "--review-only";
@@ -312,7 +317,8 @@ int main(int argc, char** argv) {
             QStringLiteral("View"),     QStringLiteral("Theme"),
             QStringLiteral("Language"), QStringLiteral("Upload"),
             QStringLiteral("Export"),   QStringLiteral("Tool"),
-            QStringLiteral("Train"),    QStringLiteral("Help")};
+            QStringLiteral("Workflow"), QStringLiteral("Train"),
+            QStringLiteral("Help")};
     QStringList actualMenus;
     QMenu* toolMenu = nullptr;
     for (QAction* action : window->menuBar()->actions()) {
@@ -331,8 +337,7 @@ int main(int argc, char** argv) {
             QStringLiteral("Group ID Manager"),
             QStringLiteral("Shape Manager"),
             QString(),
-            QStringLiteral("Shape Converter"),
-            QStringLiteral("Point cloud annotation")};
+            QStringLiteral("Shape Converter")};
     QStringList actualTools;
     if (toolMenu) {
         for (QAction* action : toolMenu->actions())
@@ -349,18 +354,84 @@ int main(int argc, char** argv) {
         !toolMenu->actions().at(3)->isEnabled() ||
         toolMenu->actions().at(4)->isEnabled() ||
         toolMenu->actions().at(9)->isEnabled() ||
-        !toolMenu->actions().at(11)->isEnabled() ||
-        !toolMenu->actions().at(12)->isEnabled() ||
-        toolMenu->actions().at(12)->shortcut() !=
-                QKeySequence(Qt::CTRL | Qt::Key_6) ||
-        toolMenu->actions().at(12)->property("qAnyShortcutId").toString() !=
-                QStringLiteral("open_pointcloud")) {
+        !toolMenu->actions().at(11)->isEnabled()) {
         std::fprintf(stderr,
                      "Menu contract failed: menus=%s tools=%s instruction=%s\n",
                      actualMenus.join('|').toLocal8Bit().constData(),
                      actualTools.join('|').toLocal8Bit().constData(),
                      instruction ? instruction->text().toLocal8Bit().constData()
                                  : "missing");
+        return 1;
+    }
+    // Upstream menus.workflow owns the six workspace entries in source
+    // order; the Tool menu no longer carries the point-cloud entry.
+    QMenu* workflowMenu =
+            window->findChild<QMenu*>(QStringLiteral("AnnotationWorkflowMenu"));
+    const QStringList expectedWorkflow = {QStringLiteral("ChatBot"),
+                                          QStringLiteral("VQA"),
+                                          QStringLiteral("Image Classifier"),
+                                          QStringLiteral("Document Parser"),
+                                          QStringLiteral("Video Classifier"),
+                                          QStringLiteral("Point Cloud")};
+    QStringList actualWorkflow;
+    if (workflowMenu) {
+        for (QAction* action : workflowMenu->actions())
+            actualWorkflow.append(action->text());
+    }
+    if (!workflowMenu || actualWorkflow != expectedWorkflow ||
+        workflowMenu->actions().at(5)->shortcut() !=
+                QKeySequence(Qt::CTRL | Qt::Key_6) ||
+        workflowMenu->actions().at(5)->property("qAnyShortcutId").toString() !=
+                QStringLiteral("open_pointcloud")) {
+        std::fprintf(stderr, "Workflow menu contract failed: workflow=%s\n",
+                     actualWorkflow.join('|').toLocal8Bit().constData());
+        return 1;
+    }
+    // Train gap #6: the Ultralytics entry opens the three-tab training
+    // dialog, a second trigger reuses the live instance, and closing with
+    // no background task destroys it (WA_DeleteOnClose).
+    QMenu* trainMenu = nullptr;
+    for (QAction* action : window->menuBar()->actions())
+        if (action->text() == QStringLiteral("Train"))
+            trainMenu = action->menu();
+    if (!trainMenu || trainMenu->actions().size() != 1 ||
+        trainMenu->actions().first()->text() != QStringLiteral("Ultralytics") ||
+        !trainMenu->actions().first()->isEnabled()) {
+        std::fprintf(stderr, "Train menu contract failed\n");
+        return 1;
+    }
+    const auto findTrainDialog = [window]() -> QDialog* {
+        for (QDialog* dialog : window->findChildren<QDialog*>())
+            if (qstrcmp(dialog->metaObject()->className(),
+                        "UltralyticsTrainDialog") == 0)
+                return dialog;
+        return nullptr;
+    };
+    trainMenu->actions().first()->trigger();
+    QCoreApplication::processEvents();
+    QDialog* trainDialog = findTrainDialog();
+    QTabWidget* trainTabs =
+            trainDialog ? trainDialog->findChild<QTabWidget*>() : nullptr;
+    if (!trainDialog || !trainDialog->isVisible() || !trainTabs ||
+        trainTabs->count() != 3) {
+        std::fprintf(stderr, "Train dialog open failed: dialog=%p tabs=%d\n",
+                     static_cast<void*>(trainDialog),
+                     trainTabs ? trainTabs->count() : -1);
+        return 1;
+    }
+    trainMenu->actions().first()->trigger();
+    QCoreApplication::processEvents();
+    if (findTrainDialog() != trainDialog) {
+        std::fprintf(stderr, "Train dialog was not reused\n");
+        return 1;
+    }
+    trainDialog->close();
+    QCoreApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QCoreApplication::processEvents();
+    if (QDialog* survivor = findTrainDialog()) {
+        std::fprintf(stderr, "Train dialog survived close: visible=%d\n",
+                     survivor->isVisible());
         return 1;
     }
     QMenu* fileMenu = nullptr;
@@ -3185,7 +3256,7 @@ int main(int argc, char** argv) {
     }
     // Use Test Data: the File > Use Test Data menu must exist and, with a
     // warm shared-repository cache, fill the requested mode from the
-    // official demo bundle: image_modes (18 units), the KITTI point-cloud
+    // official demo bundle: image_modes (26 inputs), the KITTI point-cloud
     // window, the tracking video tab and the LLVIP compare pair. Cold
     // transport belongs to the dedicated repository test.
     QAction* testDataAction = window->findChild<QAction*>(
@@ -3213,7 +3284,7 @@ int main(int argc, char** argv) {
                 QStringLiteral("AnnotationFiles"));
         auto* objects = window->findChild<QListWidget*>(
                 QStringLiteral("AnnotationObjects"));
-        if (!files || files->count() != 17 || files->currentRow() != 0 ||
+        if (!files || files->count() != 26 || files->currentRow() != 0 ||
             !objects || objects->count() == 0 ||
             !status->text().contains(QStringLiteral("Official test data")) ||
             !QFileInfo(QDir(demoDir).filePath(QStringLiteral(
@@ -3253,6 +3324,15 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "Video tracking test data entry missing\n");
             return 1;
         }
+        // This gate checks input routing, not tracker inference. Leave the
+        // existing model selector on Browse so opening a video cannot load
+        // cached weights or ask to download an uncached multi-GB model.
+        openVideo->trigger();
+        videoModel =
+                window->findChild<QComboBox*>(QStringLiteral("SAM3VideoModel"));
+        const int browse = videoModel ? videoModel->findData("__browse__") : -1;
+        if (browse < 0) return 1;
+        videoModel->setCurrentIndex(browse);
         videoTracking->trigger();
         QCoreApplication::processEvents();
         // Success evidence: either our confirmation status, or the video
@@ -3283,7 +3363,7 @@ int main(int argc, char** argv) {
             return 1;
         }
         std::fprintf(stdout,
-                     "Use Test Data warm fill: 17 image modes + pointcloud "
+                     "Use Test Data warm fill: 26 image inputs + pointcloud "
                      "+ video + compare OK (first unit shapes=%d)\n",
                      firstUnitShapes);
     } else {

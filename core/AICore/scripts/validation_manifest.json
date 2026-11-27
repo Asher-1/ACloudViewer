@@ -9218,87 +9218,527 @@
    "size_bytes": 4575356288
   },
   {
-   "id": "anylabeling-test-data",
-   "tasks": [],
-   "relative_path": "anylabeling_test_data.zip",
-   "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/anylabeling-test-data/anylabeling_test_data.zip",
-   "sha256": "462bc317feed53a735e948a83659675a6cc6be45856f0738825cf5e64991a43b",
-   "size_bytes": 8673063,
-   "archive": true,
-   "description": "qAnyLabeling Use Test Data archive: official X-AnyLabeling-GGML demo assets bundled by plugins/core/Standard/qAnyLabeling/scripts/build_test_data.py from upstream cd26942a (MANIFEST.txt inside the archive pins every member provenance); image_modes/ holds one image + sidecar pair per annotation mode (17 entries). Plugin UI demo data only - no AICore probe consumes it, so tasks stays empty and the members are covered by the plugin test row.",
-   "extracted_files": [
-    {
-     "relative_path": "anylabeling_test_data/README.md",
-     "sha256": "9adadee9ba04afb1f3034ff9aee4ba36f0b9ab7b5c1b0ede339d487569ac965a",
-     "size_bytes": 3971
-    },
-    {
-     "relative_path": "anylabeling_test_data/image_modes/01_rectangle_demo.jpg",
-     "sha256": "22845b1cdeb18f67d6e362c0fe707a3dc8c55915275218edc5ddc3417d9be8f2",
-     "size_bytes": 518632
-    },
-    {
-     "relative_path": "anylabeling_test_data/image_modes/01_rectangle_demo.json",
-     "sha256": "d4678fc1dc7ceae7f2acba04170391c43d95040d39b30305da3f5f085ee242d3",
-     "size_bytes": 30219
-    },
-    {
-     "relative_path": "anylabeling_test_data/image_modes/02_polygon_cat_dog.json",
-     "sha256": "63809b6c024322e09fb18ffe92a9095710031372e602149b30b991334140fb61",
-     "size_bytes": 5552
-    },
-    {
-     "relative_path": "anylabeling_test_data/image_modes/03_rotation_harbor.json",
-     "sha256": "61196be04721247b1231ca8d5f433a3c609bf1287220535b135213b635ec77c8",
-     "size_bytes": 5962
-    },
-    {
-     "relative_path": "anylabeling_test_data/image_modes/04_line_lane.json",
-     "sha256": "2399cf5bb21702f811ceddf45db43cfc9781ede2da0f7c0d22214406aa20ff0c",
-     "size_bytes": 1801
-    },
-    {
-     "relative_path": "anylabeling_test_data/image_modes/05_point_pose.json",
-     "sha256": "fcb7c5181e24c01e996f054a78c5a2126b1990f4a4dec3aebbe7bd652a60f63a",
-     "size_bytes": 6382
-    },
-    {
-     "relative_path": "anylabeling_test_data/image_modes/13_mot_group_bangkok.json",
-     "sha256": "a0a2a13d7acce15042b5cde248ec6436b6d904d1bad34cc29f92ca4f6ac54fb1",
-     "size_bytes": 13644
-    },
-    {
-     "relative_path": "anylabeling_test_data/image_modes/14_cuboid_street.json",
-     "sha256": "740562589f8880a8e22a05ba732cbbde7a5f56f6a60a96449c0081f24b49c3dc",
-     "size_bytes": 1579
-    },
-    {
-     "relative_path": "anylabeling_test_data/image_modes/15_kie_linking.json",
-     "sha256": "7473278f579217f0bc01ac2819dcbadbc8405d9648529ecc4f0fef1bf5077998",
-     "size_bytes": 77239
-    },
-    {
-     "relative_path": "anylabeling_test_data/image_modes/16_circle_pandas.json",
-     "sha256": "117b73e2b7eff1f7978c640580b4e8d40ade03cafd13d35d2d8d3573cab2c06c",
-     "size_bytes": 1249
-    },
-    {
-     "relative_path": "anylabeling_test_data/image_modes/17_quadrilateral_car.json",
-     "sha256": "8e189e5a6487eae280531291d51748d237a8fe684a54f6d7baf6db7ad83874cb",
-     "size_bytes": 1111
-    },
-    {
-     "relative_path": "anylabeling_test_data/formats/odvg/od.json",
-     "sha256": "e3b8cf7e3679f229e5377563ee997458f96769fa6ef9fc4aaa947fcfbc02310a",
-     "size_bytes": 6071
-    },
-    {
-     "relative_path": "anylabeling_test_data/ppocr/kie/ppocr_kie.json",
-     "sha256": "e3232906bb7c6cc1bb3919bc92242739fd57388ddf00d7edf6f4ba7e9b9f43b8",
-     "size_bytes": 13504
-    }
-   ]
-  }
+    "id": "anylabeling-test-data",
+    "tasks": [],
+    "relative_path": "anylabeling_test_data_v2.zip",
+    "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/anylabeling-test-data-v2/anylabeling_test_data_v2.zip",
+    "sha256": "149c78989e43c64333d51f221b87ca267d48c6f501601e651cf6eaa396f6efc4",
+    "size_bytes": 13429923,
+    "archive": true,
+    "description": "qAnyLabeling task-aware UI sample bundle v2, reproducibly assembled by plugins/core/Standard/qAnyLabeling/scripts/build_test_data.py from upstream cd26942a007b6ce7bd521de801a6cfd455d7fd9b. tasks.json maps public model tasks and canvas tools to 26 image inputs, plus formats and PaddleOCR; KITTI detection/semantic frames, LLVIP and video inputs are included. MANIFEST.txt distinguishes upstream annotations, four hand-placed sidecars and the DOTA conversion. Unannotated upstream inputs remain unlabeled. No AICore inference probe consumes this UI-only archive, so tasks stays empty.",
+    "extracted_files": [
+     {
+      "relative_path": "anylabeling_test_data_v2/MANIFEST.txt",
+      "sha256": "afe9a0c15194e858af95efdc9aafed4ebe73d0d55d5fafcb0bd029be5dd944eb",
+      "size_bytes": 17756
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/README.md",
+      "sha256": "147e72f3632db07cb4bab8c4b85a2a2d6cd03ce1dba4f8c61d4006119e18453b",
+      "size_bytes": 5141
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/compare_view/infrared/LLVIP-test-190001.jpg",
+      "sha256": "e69c53efda2b9486420be18932e327f5762655a223bb917484b77558bd1e1202",
+      "size_bytes": 46901
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/compare_view/visible/LLVIP-test-190001.jpg",
+      "sha256": "f4987f4c0bb2746868265c0ba13f8fa3ad020ae180b132df98adf111250799eb",
+      "size_bytes": 138063
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/formats/attributes.json",
+      "sha256": "853fbc5fb562e6ae1f3f9c575da871c2b767875100cd6dce37ac527e57a49df7",
+      "size_bytes": 724
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/formats/attributes_person.json",
+      "sha256": "6bb0c2fb0579cc388878fd6fb4fc3809647a648136afe0666aea2f5b776a2660",
+      "size_bytes": 848
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/formats/attributes_vehicle.json",
+      "sha256": "a58bd94341d5bb978d9ba4be8cc0686c0909858c994e4f4a2ac3d9918f707e3b",
+      "size_bytes": 479
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/formats/cat_dog.webp",
+      "sha256": "dc464d1787400a5e9622260eb7c87e0b7eb723218cc48b56e01b3c2fb51158b7",
+      "size_bytes": 22798
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/formats/coco_detection.json",
+      "sha256": "e9c5c0880f41ee630d4a88c5c00aec80523ec2ef283f74e230a6a5e119491525",
+      "size_bytes": 26085
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/formats/coco_instance_segmentation.json",
+      "sha256": "136086b855b5738c4a409184ef6f595c928ca46e48ba8dad8795282216d47a42",
+      "size_bytes": 9720
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/formats/coco_keypoints.json",
+      "sha256": "3061862b793ea19f0a750e6e20731319ea18d76d62abe17540eea6b6ca8d0372",
+      "size_bytes": 11435
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/formats/demo.jpg",
+      "sha256": "22845b1cdeb18f67d6e362c0fe707a3dc8c55915275218edc5ddc3417d9be8f2",
+      "size_bytes": 518632
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/formats/demo.json",
+      "sha256": "24e7a52e9c7267c39be4d8845fee41bd0c14e4d2c8ea1e9715f322bb83a10d53",
+      "size_bytes": 30205
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/formats/demo_obb.png",
+      "sha256": "5d999a2889fbf443437fa9b5b758c30adaed2ac276d2b3db62369d6b9587be54",
+      "size_bytes": 811030
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/formats/dota_demo_obb.txt",
+      "sha256": "9d40b0fc003c1c6bffc1f3304637c5f5edbfb3e95bdfa08867700f72f11fb509",
+      "size_bytes": 95730
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/formats/human-pose.jpeg",
+      "sha256": "19114d135a18f95ce3b3a00ba6db1f5f6995ade7256f42f04408a01078be2dd6",
+      "size_bytes": 38558
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/formats/mask_color_map.json",
+      "sha256": "1c9d84ba45c14ec2f5c42c98f3a3f863f2dc3cff29ff3338592ca46f7d5e5161",
+      "size_bytes": 959
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/formats/mask_grayscale_map.json",
+      "sha256": "14f7b9d93604eeaf35797dd5e6890a5419bddaa243bd4ef0941f80708cc9b641",
+      "size_bytes": 763
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/formats/masks/color_mask.png",
+      "sha256": "2b91e3d2e9d765e7131832eb5438d3bb7832bd0fa848ddbcc5b3720951b455bf",
+      "size_bytes": 42944
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/formats/masks/gray_mask.png",
+      "sha256": "f21d0f5c837002cba12fea15de6a8b4ae46c99fbfe4d6b36d35065b055ae5694",
+      "size_bytes": 42944
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/formats/mot/det.txt",
+      "sha256": "6afa0390108317e140c6f15ae7a331db1c3c0a11bbf0ea16c2aba00fec9e9391",
+      "size_bytes": 53920
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/formats/mot/gt.txt",
+      "sha256": "af201548158380eb25e87d56d30bab738fa318c5d03fe967335208c54442332f",
+      "size_bytes": 44654
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/formats/mot/seqinfo.ini",
+      "sha256": "1d636b3b111fd6f2b769fdb081f846eca2ccc31ca9efeebaa85f3140aef1c848",
+      "size_bytes": 113
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/formats/odvg/label_map.json",
+      "sha256": "d52f691410f2286161799879f4d9d58487b7bb105c72f0d322f05d82ba94975f",
+      "size_bytes": 1335
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/formats/odvg/od.json",
+      "sha256": "e3b8cf7e3679f229e5377563ee997458f96769fa6ef9fc4aaa947fcfbc02310a",
+      "size_bytes": 6071
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/formats/vlm_r1_ovd.jsonl",
+      "sha256": "bb7613c1e9e6fdd7c1ed0eb138f9a30f12a53a40f3227912315dd5a4308cee7d",
+      "size_bytes": 2599
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/formats/voc_demo.xml",
+      "sha256": "8cd542c21e7317dd856352254f8e6db3e563fc0eabfa1ed70c37b17a94b3df50",
+      "size_bytes": 13059
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/formats/yolo_classes.txt",
+      "sha256": "33c77761e124cc74911346865e3bc1219b87c2db7d0f106e3376bf5ef3785933",
+      "size_bytes": 624
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/formats/yolo_labels_demo.txt",
+      "sha256": "13a8be72ad3d57de84d90ada3c11e2fc2084a230f3902a6b1b604c2a6bcc017b",
+      "size_bytes": 3962
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/01_rectangle_demo.jpg",
+      "sha256": "22845b1cdeb18f67d6e362c0fe707a3dc8c55915275218edc5ddc3417d9be8f2",
+      "size_bytes": 518632
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/01_rectangle_demo.json",
+      "sha256": "d4678fc1dc7ceae7f2acba04170391c43d95040d39b30305da3f5f085ee242d3",
+      "size_bytes": 30219
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/02_polygon_cat_dog.json",
+      "sha256": "63809b6c024322e09fb18ffe92a9095710031372e602149b30b991334140fb61",
+      "size_bytes": 5552
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/02_polygon_cat_dog.webp",
+      "sha256": "dc464d1787400a5e9622260eb7c87e0b7eb723218cc48b56e01b3c2fb51158b7",
+      "size_bytes": 22798
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/03_rotation_harbor.json",
+      "sha256": "61196be04721247b1231ca8d5f433a3c609bf1287220535b135213b635ec77c8",
+      "size_bytes": 5962
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/03_rotation_harbor.png",
+      "sha256": "5d999a2889fbf443437fa9b5b758c30adaed2ac276d2b3db62369d6b9587be54",
+      "size_bytes": 811030
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/04_line_lane.jpg",
+      "sha256": "1cef8719600a717f0dc8204f6a9cbc882d8ca94e4eefe99479281a32e60bb17b",
+      "size_bytes": 89778
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/04_line_lane.json",
+      "sha256": "2399cf5bb21702f811ceddf45db43cfc9781ede2da0f7c0d22214406aa20ff0c",
+      "size_bytes": 1801
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/05_point_pose.jpg",
+      "sha256": "19114d135a18f95ce3b3a00ba6db1f5f6995ade7256f42f04408a01078be2dd6",
+      "size_bytes": 38558
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/05_point_pose.json",
+      "sha256": "fcb7c5181e24c01e996f054a78c5a2126b1990f4a4dec3aebbe7bd652a60f63a",
+      "size_bytes": 6382
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/06_flags_shape_worker.jpg",
+      "sha256": "824835a56a5bb805875309b175801a78944fa560736b987fdd5e4be6a0279430",
+      "size_bytes": 63097
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/06_flags_shape_worker.json",
+      "sha256": "cb7c9b5c870b03392128f7747b36e5978ee8129e9e154980855da26a6881d70c",
+      "size_bytes": 2878
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/07_flags_shape_multi.json",
+      "sha256": "1e50acb3fb0beccb89a7a46dee1de907a3ed33cac6f3af565601e81bd8a43983",
+      "size_bytes": 1515
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/07_flags_shape_multi.webp",
+      "sha256": "c0abed5da82d8e28263fdaedf14a26aec9a8e1b2f874b83b6c5a1fa9ccd0743b",
+      "size_bytes": 92574
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/08_flags_image_apple.jpg",
+      "sha256": "50b500fef4f3166cfb76f93701ea03fa990c99619a3b377ee18817e630adafa3",
+      "size_bytes": 6961
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/08_flags_image_apple.json",
+      "sha256": "f1d4326edd5d5713ab57de570e3774d4ff31b30ae3353f6efb72ed83b8dd6e0b",
+      "size_bytes": 225
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/09_flags_image_multi.json",
+      "sha256": "0ea4844e06f3c60a7aa78e47a154f8f6110e00b51174fd8af4e2065c95b40e80",
+      "size_bytes": 435
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/09_flags_image_multi.png",
+      "sha256": "fbc045d23c38a1cae885b69ab511f8b8102a2c9e435c8d133e9c41578b348596",
+      "size_bytes": 34760
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/10_tags_image_street.jpg",
+      "sha256": "fd4a9e5c959420ea3d514ed40bdd1ddd718acf8f0b0045beb9f4abc184d1b1d9",
+      "size_bytes": 922661
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/10_tags_image_street.json",
+      "sha256": "f66ac8242f429de1cdcda0869ea4341aeb8ae1a764b05011928eeeadf51dab9a",
+      "size_bytes": 42113
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/11_ocr_document.json",
+      "sha256": "4febb8cdb0f405f7308efbb11cc3ce032b8c3ed92891fc88b3b9c59c98988410",
+      "size_bytes": 27306
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/11_ocr_document.png",
+      "sha256": "255b725bb86dee74c310a58333dcd9fcbd2311846a4f852b90d822223b545eae",
+      "size_bytes": 19825
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/12_ocr_japan.jpg",
+      "sha256": "b4e0f3fabcb68eb0e18f9fac6d12a51f5e47a52abd57065ba8517dfe332315a2",
+      "size_bytes": 6201
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/12_ocr_japan.json",
+      "sha256": "d332877f60069eda3edc53089d2ac59e41df01cef985e99af464607defa1e808",
+      "size_bytes": 680
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/13_mot_group_bangkok.jpg",
+      "sha256": "38afa067d472d09e5a23073112a72dd9bbe8b8a6ad5789b6b0b83c9b5bb6acd1",
+      "size_bytes": 97853
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/13_mot_group_bangkok.json",
+      "sha256": "a0a2a13d7acce15042b5cde248ec6436b6d904d1bad34cc29f92ca4f6ac54fb1",
+      "size_bytes": 13644
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/14_cuboid_street.jpg",
+      "sha256": "fd4a9e5c959420ea3d514ed40bdd1ddd718acf8f0b0045beb9f4abc184d1b1d9",
+      "size_bytes": 922661
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/14_cuboid_street.json",
+      "sha256": "740562589f8880a8e22a05ba732cbbde7a5f56f6a60a96449c0081f24b49c3dc",
+      "size_bytes": 1579
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/15_kie_linking.jpg",
+      "sha256": "bbde8e00ab635ff173eaf732345b2f19b0e741a301af16b49297bb5239c55e15",
+      "size_bytes": 376542
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/15_kie_linking.json",
+      "sha256": "7473278f579217f0bc01ac2819dcbadbc8405d9648529ecc4f0fef1bf5077998",
+      "size_bytes": 77239
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/16_circle_pandas.jpg",
+      "sha256": "fe7ee2585149bd2dc508992fa84ecf69734c43161589f20c5869b7e62917ee22",
+      "size_bytes": 235314
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/16_circle_pandas.json",
+      "sha256": "117b73e2b7eff1f7978c640580b4e8d40ade03cafd13d35d2d8d3573cab2c06c",
+      "size_bytes": 1249
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/17_quadrilateral_car.jpg",
+      "sha256": "4f9bbcd75efafa99b0d00d97243e75d4fee941ecedd0ebb0e032b5a7aff25fbe",
+      "size_bytes": 37527
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/17_quadrilateral_car.json",
+      "sha256": "8e189e5a6487eae280531291d51748d237a8fe684a54f6d7baf6db7ad83874cb",
+      "size_bytes": 1111
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/18_semantic_binary_cat_dog.json",
+      "sha256": "e27333807939d611246cd973f3909302a011761c4be8f3ccdc3d1b79ed9a6352",
+      "size_bytes": 5560
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/18_semantic_binary_cat_dog.webp",
+      "sha256": "dc464d1787400a5e9622260eb7c87e0b7eb723218cc48b56e01b3c2fb51158b7",
+      "size_bytes": 22798
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/19_semantic_multiclass_cat_dog.json",
+      "sha256": "72f365cd60c9b423cae713978bdcf45f4ef57db5d08f27725bbef925e4cbebea",
+      "size_bytes": 5564
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/19_semantic_multiclass_cat_dog.webp",
+      "sha256": "dc464d1787400a5e9622260eb7c87e0b7eb723218cc48b56e01b3c2fb51158b7",
+      "size_bytes": 22798
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/20_face_demo.jpg",
+      "sha256": "32e6d73bc846b91bdca5c65c88e35e46365518086024c280dd990a1998c90ce0",
+      "size_bytes": 221415
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/21_depth_painting.jpg",
+      "sha256": "cf15c06accf4778cb13975814f252a6863ea283a4f11b0b0668259d4a4caf13b",
+      "size_bytes": 511474
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/22_matting_cat.jpg",
+      "sha256": "6b90e6e7435756763a771072ec170ff47e16bd32e267aced8eab49caa2c4f65f",
+      "size_bytes": 29505
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/23_tags_shape_parlor.jpeg",
+      "sha256": "aaf9346b02ef42c958f313bb3d57c6be0a85d5cbd6deace29cae575540db7fd9",
+      "size_bytes": 101471
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/23_tags_shape_parlor.json",
+      "sha256": "be9ff9659986d1d50533690994007e0d2ece5a0fd44e10dbd41014618325a7c5",
+      "size_bytes": 851
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/24_attribute_person.jpg",
+      "sha256": "1754687ce6a371ce1771dc18a56609cf3696d59b13f97fa963a142ac1e8d9553",
+      "size_bytes": 2230
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/25_attribute_vehicle.jpg",
+      "sha256": "6a2597fcaa974d1bb076d222c976a59965f599c28d3e53c35018cc7de02ea205",
+      "size_bytes": 3326
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/image_modes/26_counting_pigeons.jpg",
+      "sha256": "7f10f2186cb02c5771ed5244223a7963df50aaf9e6e8d64720cc3495947c74a9",
+      "size_bytes": 55339
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/pointcloud/KITTI_3D_det/calibration.json",
+      "sha256": "f9c1c63f7651908808fce50881cc2aad21c538581037c65f0706f29239515fde",
+      "size_bytes": 796
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/pointcloud/KITTI_3D_det/image_02/000008.png",
+      "sha256": "5b988d2a04d51850610b38ce50a66fd4027f3f5e645e5f2198d0522f4cf9a640",
+      "size_bytes": 886551
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/pointcloud/KITTI_3D_det/labels/000008.cuboids.json",
+      "sha256": "48d0dcd30d735c164d83a31a0e0b096f6364f56efcef184dcb6c1552726771bb",
+      "size_bytes": 2438
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/pointcloud/KITTI_3D_det/source/calib/000008.txt",
+      "sha256": "5813c05a89e33e67244891c62e153e0a572692d42365b8665e38cc242c7d4918",
+      "size_bytes": 1613
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/pointcloud/KITTI_3D_det/source/label_2/000008.txt",
+      "sha256": "a41a3f6d8025eac856fd9e04a2bb303bf971f2a38fe4993ebb9892e1daf6ad5a",
+      "size_bytes": 798
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/pointcloud/KITTI_3D_det/velodyne/000008.bin",
+      "sha256": "9db1fe26d240917dfd64e6125f77a78f7cff6aa4bd5b8eb87f73fbd7a789dd98",
+      "size_bytes": 1960880
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/pointcloud/pointcloud_classes.json",
+      "sha256": "8514df44ccd156dc73fa1cc34932e594a5b7da6bbe515f3bb9dc40b3995604fd",
+      "size_bytes": 3495
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/pointcloud/semantic/calibration.json",
+      "sha256": "d0169c38fff67d8fd38cf9ceab17f92993e10c34b954d8b2f02c139f5974d7da",
+      "size_bytes": 801
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/pointcloud/semantic/image_02/0000000000.png",
+      "sha256": "4a4db84d65fa13dfc71adbdb69cb3bb79fd76dcac15db6ebdac7410a225a5bc7",
+      "size_bytes": 792364
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/pointcloud/semantic/labels/0000000000.label",
+      "sha256": "a78b3eedeff4e028069e1c3e08236a2f279b71fdd2686b25a81bd8974f4cd9fe",
+      "size_bytes": 491316
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/pointcloud/semantic/velodyne/0000000000.bin",
+      "sha256": "5464f1db0a257d6d955024ccb40614eab56f0cb2b57a689606105f34f13bb70d",
+      "size_bytes": 1965264
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/ppocr/kie/class_list.txt",
+      "sha256": "dfd6de77536439e3998a1f4eb7c6bebd4d8041554ea1aeeeede2bc49b7f7f90d",
+      "size_bytes": 29
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/ppocr/kie/ppocr_kie.json",
+      "sha256": "e3232906bb7c6cc1bb3919bc92242739fd57388ddf00d7edf6f4ba7e9b9f43b8",
+      "size_bytes": 13504
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/ppocr/kie/zh_train_0.jpg",
+      "sha256": "bbde8e00ab635ff173eaf732345b2f19b0e741a301af16b49297bb5239c55e15",
+      "size_bytes": 376542
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/ppocr/kie/zh_train_0.json",
+      "sha256": "d2dbfa4a0dd40c8102dafb8040cad04e635f33b34995ae627be7addec2de9612",
+      "size_bytes": 77234
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/ppocr/rec/Label.txt",
+      "sha256": "f48b9ddaaba61563a6ad736de2f0ffb9b1a7acfaed766f4b8a3a81863ec5c332",
+      "size_bytes": 9360
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/ppocr/rec/crop_img/zh_val_0_crop_0.jpg",
+      "sha256": "165b013bcce286a261a6a32bcd8c08125bdceefcd8cf7685f4a1d59b947ff2a4",
+      "size_bytes": 5998
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/ppocr/rec/crop_img/zh_val_0_crop_1.jpg",
+      "sha256": "3d595f7aa3186e87d7bbe2aeba1821da4423bf05c8a59cc96e2707796981ef30",
+      "size_bytes": 1996
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/ppocr/rec/crop_img/zh_val_0_crop_2.jpg",
+      "sha256": "d6ba2cfd5622a5a6b24441422a4663d6a1e4f90d1223f066a76f825887706a50",
+      "size_bytes": 8798
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/ppocr/rec/rec_gt.txt",
+      "sha256": "508345679155958d21eafba2369f6818873e44b8223fd06d3ce506173e1ff143",
+      "size_bytes": 3853
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/ppocr/zh_val_0.jpg",
+      "sha256": "a67648d0895ed11d000eb2af868aacae57a15e9c815d2d5667e863b55ba5fa25",
+      "size_bytes": 287451
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/ppocr/zh_val_0.json",
+      "sha256": "8a82d507007b6336ee1c65e2f3d70d72e7435600d8d5dcd7a900a104ac0d4fa0",
+      "size_bytes": 36407
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/references/depth/depth-anything-v1-gray.png",
+      "sha256": "a9beab58f5ede5dab63e24204768cfcf03563a8b13168fe31b62ddc3ca8a99a3",
+      "size_bytes": 152961
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/references/depth/depth-anything-v2-color.png",
+      "sha256": "57f14961bed3b6b93e36887d1d72215ea09ee45d61baacc704a5d8bc77599078",
+      "size_bytes": 231801
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/references/matting/British_Shorthair.png",
+      "sha256": "3ba58033a484f78bd9e8b26863dff84ce8718614056e0d1f2d68fa3150eb4349",
+      "size_bytes": 22209
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/tasks.json",
+      "sha256": "e53b2bccd40cb6b73c32eebf0767117bed2ae04232bc3c442a829bcf2ec397e0",
+      "size_bytes": 9078
+     },
+     {
+      "relative_path": "anylabeling_test_data_v2/video/demo_video.mp4",
+      "sha256": "2889085278e9562c68a10d44788b61ee7132372782486ec4f29c5d7c6e747200",
+      "size_bytes": 1387289
+     }
+    ]
+   }
  ],
  "scenarios": [
   {

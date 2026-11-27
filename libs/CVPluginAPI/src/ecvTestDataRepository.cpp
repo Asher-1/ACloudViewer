@@ -16,6 +16,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QPointer>
 #include <QThread>
 #include <algorithm>
@@ -150,17 +153,17 @@ constexpr const char* kPpocrTablesSha256 =
 // upstream X-AnyLabeling-GGML demo assets bundled by
 // plugins/core/Standard/qAnyLabeling/scripts/build_test_data.py from the
 // pinned upstream revision (see MANIFEST.txt inside the archive for the
-// per-file provenance — 12 verbatim members, the DOTA-converted rotation
-// sidecar and the four curated sidecars). image_modes/ holds one image +
-// sidecar pair per annotation mode; the action copies the tree to
+// per-file provenance, including the DOTA conversion and four hand-placed
+// sidecars). tasks.json routes 26 images to canvas tools and public model
+// tasks. Inputs without upstream annotations remain unlabeled; all edits use
 // cloudViewer_data/anylabeling_demo so edits never touch this cache.
-constexpr const char* kAnyLabelingZipName = "anylabeling_test_data.zip";
-constexpr const char* kAnyLabelingExtractDir = "anylabeling_test_data";
+constexpr const char* kAnyLabelingZipName = "anylabeling_test_data_v2.zip";
+constexpr const char* kAnyLabelingExtractDir = "anylabeling_test_data_v2";
 constexpr const char* kAnyLabelingDownloadUrl =
         "https://github.com/Asher-1/cloudViewer_downloads/releases/"
-        "download/anylabeling-test-data/anylabeling_test_data.zip";
+        "download/anylabeling-test-data-v2/anylabeling_test_data_v2.zip";
 constexpr const char* kAnyLabelingSha256 =
-        "462bc317feed53a735e948a83659675a6cc6be45856f0738825cf5e64991a43b";
+        "149c78989e43c64333d51f221b87ca267d48c6f501601e651cf6eaa396f6efc4";
 
 // LingBot-Map streaming reconstruction scenes (qLingbotMap). Four official
 // demo sequences (courthouse/loop/oxford/university, pre-cropped to the
@@ -769,6 +772,22 @@ bool ecvTestDataRepository::isExtractedComplete(Dataset kind) const {
             break;
         case Dataset::FriendsFaces:
             extractedComplete = !findFriendsVideo(extract).isEmpty();
+            // FaceDetect also consumes the gallery and the group-photo input.
+            // A video-only interrupted extract is not a ready shared bundle.
+            for (const char* name :
+                 {"gallery/label.txt", "gallery/Chandler/Chandler00009.png",
+                  "gallery/Monica/Monica00022.png",
+                  "gallery/Phoebe/Phoebe00001.jpg",
+                  "gallery/Rachel/Rachel00002.png",
+                  "gallery/Joey/Joey00030.jpg", "gallery/Ross/Ross00002.png",
+                  "query/multiple_people.jpg"}) {
+                if (!QFileInfo(
+                             QDir(extract).filePath(QString::fromLatin1(name)))
+                             .isFile()) {
+                    extractedComplete = false;
+                    break;
+                }
+            }
             break;
         case Dataset::ObjectsDetection: {
             const QStringList required = {
@@ -894,23 +913,41 @@ bool ecvTestDataRepository::isExtractedComplete(Dataset kind) const {
                     !findDatasetFile(kind, QStringLiteral("ja_val_0.jpg"))
                              .isEmpty();
             break;
-        case Dataset::AnyLabeling:
-            // Complete when the guide, the deterministic first-fill demo
-            // pair (the upstream canonical rectangle demo) and the curated
-            // cuboid unit are all present.
+        case Dataset::AnyLabeling: {
+            // The task catalog owns the complete bundle inventory. Checking
+            // only the first image misses partially removed task inputs.
+            const QDir root(extractPath(kind));
+            QFile catalog(root.filePath(QStringLiteral("tasks.json")));
+            if (!catalog.open(QIODevice::ReadOnly)) break;
+            const QJsonObject document =
+                    QJsonDocument::fromJson(catalog.readAll()).object();
+            const QJsonArray tasks =
+                    document.value(QStringLiteral("tasks")).toArray();
+            const QJsonArray files =
+                    document.value(QStringLiteral("required_files")).toArray();
             extractedComplete =
-                    !findDatasetFile(kind, QStringLiteral("README.md"))
-                             .isEmpty() &&
-                    !findDatasetFile(kind,
-                                     QStringLiteral("01_rectangle_demo.jpg"))
-                             .isEmpty() &&
-                    !findDatasetFile(kind,
-                                     QStringLiteral("01_rectangle_demo.json"))
-                             .isEmpty() &&
-                    !findDatasetFile(kind,
-                                     QStringLiteral("14_cuboid_street.json"))
-                             .isEmpty();
+                    document.value(QStringLiteral("version")).toInt() == 2 &&
+                    !tasks.isEmpty() && !files.isEmpty();
+            QStringList required{QStringLiteral("README.md"),
+                                 QStringLiteral("MANIFEST.txt")};
+            for (const QJsonValue& value : tasks) {
+                const QJsonObject task = value.toObject();
+                required.append(task.value(QStringLiteral("image")).toString());
+                const QString sidecar =
+                        task.value(QStringLiteral("sidecar")).toString();
+                if (!sidecar.isEmpty()) required.append(sidecar);
+            }
+            for (const QJsonValue& file : files)
+                required.append(file.toString());
+            for (const QString& file : required) {
+                if (file.isEmpty() ||
+                    !QFileInfo(root.filePath(file)).isFile()) {
+                    extractedComplete = false;
+                    break;
+                }
+            }
             break;
+        }
         case Dataset::WeVisOne:
             // Complete when the deterministic first-fill demo image (the
             // detection sample) and the segmentation/matting demo photo are

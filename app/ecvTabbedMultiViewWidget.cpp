@@ -652,7 +652,7 @@ void ecvTabbedMultiViewWidget::addFullScreenExitButton(QWidget* host) {
     // Reparenting a render widget changes Qt's shortcut window. Associate
     // the existing command objects with this host instead of cloning keys.
     QWidget* mainWindow = window();
-    for (auto* action : mainWindow->actions())
+    for (auto* action : mainWindow->findChildren<QAction*>())
         if (action->property("shortcutViewCommand").toBool())
             host->addAction(action);
     if (m_fullScreenActiveFrame && m_fullScreenActiveFrame->parentWidget()) {

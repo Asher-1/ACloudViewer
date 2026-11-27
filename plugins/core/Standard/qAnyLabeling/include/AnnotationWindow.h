@@ -67,8 +67,14 @@ class QFontComboBox;
 class PointCloudWindow;
 class QMenu;
 
+class UltralyticsTrainDialog;
+
 class AnnotationWindow final : public QMainWindow {
     Q_OBJECT
+    // The training dialog reads the image list / output dir snapshot and
+    // reuses newIcon(); it never mutates the window.
+    friend class UltralyticsTrainDialog;
+
 public:
     explicit AnnotationWindow(QWidget* parent = nullptr);
     ~AnnotationWindow() override;
@@ -81,6 +87,7 @@ signals:
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dragMoveEvent(QDragMoveEvent* event) override;
     void dropEvent(QDropEvent* event) override;
@@ -116,28 +123,28 @@ private:
     void saveVisualizationVideo();
     void openShapeConverter();
     void openDirectory();
-    void openDirectoryPath(const QString& path);
-    /** Which test-data bundle the File > Use Test Data menu fills. */
+    bool openDirectoryPath(const QString& path,
+                           const QString& preferredImage = {});
+    /** Which existing workspace consumes a prepared test-data session. */
     enum class TestDataTarget {
+        CurrentTask,
+        ChooseTask,
         ImageModes,
         PointCloud,
+        PointCloudSegmentation,
         VideoTracking,
+        VideoClassification,
         CompareView
     };
-    /** File > Use Test Data: fill the requested annotation mode with the
-     *  official X-AnyLabeling demo data. Available cache fills directly;
-     *  an absent cache starts the shared repository preparation. */
     void useTestData(TestDataTarget target);
-    /** Route a ready test-data cache to the target mode entry. */
     void applyTestData(TestDataTarget target);
-    /** Copy the extracted archive into the session demo directory and
-     *  open its image_modes/ folder (the one-click mode guide). */
-    void applyTestDataDirectory();
-    /** Open the KITTI 3D cuboid sample in the point-cloud window. */
-    void applyTestPointCloud();
-    /** Load the official tracking demo into the SAM3 video tab. */
+    /** Capture the current public model task or canvas tool before preparing.
+     */
+    QString currentTestDataTask() const;
+    void applyTestDataDirectory(const QString& task = {});
+    void applyTestPointCloud(bool segmentation = false);
     void applyTestVideoTracking();
-    /** Point the compare view at the bundled LLVIP infrared folder. */
+    void applyTestVideoClassification();
     void applyTestCompareView();
     /** Build the compare file map for a folder and enable the view
      *  (shared by the File > Compare View dialog and the test-data fill).
@@ -254,6 +261,7 @@ private:
     void openSettings();
     void updateInstruction();
     void applyTheme(const QString& mode);
+    QIcon newIcon(const QString& name) const;
     void restoreShortcuts();
     void configureDigitShortcuts();
     void activateDigitShortcut(int digit);
@@ -372,11 +380,13 @@ private:
     int m_vlmDescribeTotal = 0;
     QString m_remoteModelId;
     QAction* m_testDataAction = nullptr;
+    QPushButton* m_testDataButton = nullptr;
     // True only between a Use Test Data cache miss and its datasetReady
     // settlement; gates the shared repository's console routing here.
     bool m_testDataPreparation = false;
-    // The menu entry the pending preparation serves.
+    // The click-time intent; a later tool/model change must not retarget it.
     TestDataTarget m_testDataTarget = TestDataTarget::ImageModes;
+    QString m_testDataTask;
     QString m_validateLabel;
     QString m_loggerLevel;
     bool m_remoteInferenceRunning = false;

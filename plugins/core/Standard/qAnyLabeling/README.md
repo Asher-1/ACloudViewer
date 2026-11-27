@@ -143,12 +143,32 @@ cmake --build build_app -j 4
 # 3. Open Plugins -> X-AnyLabeling Annotation, then File -> Use Test Data
 ```
 
-**Use Test Data** (File menu, four entries) fills each annotation mode from
-the official X-AnyLabeling demo collection: the shared test-data repository
-downloads and verifies `anylabeling_test_data.zip` (about 8.7 MB, provenance
-pinned per file), copies it to `cloudViewer_data/anylabeling_demo` so edits
-never touch the cache, and every entry is offline afterwards. Delete that
-folder to restore the pristine demo.
+**Use Test Data** now selects the official input for the visible AI model's
+task; with the AI panel hidden it uses the current canvas tool (Edit defaults
+to horizontal boxes; brush editing selects instance segmentation). The File
+menu also offers **Choose an official task sample** and the original all-image,
+point-cloud, video-tracking and compare-view entries, plus point-cloud semantic
+segmentation and unlabeled video classification. Model weights are neither
+selected nor downloaded by this action.
+
+The shared repository downloads and verifies the additive
+[`anylabeling-test-data-v2` release](https://github.com/Asher-1/cloudViewer_downloads/releases/tag/anylabeling-test-data-v2)
+(`anylabeling_test_data_v2.zip`, 13,429,923 bytes) once. Its `tasks.json` maps
+sample inputs, not model families or weight URLs. All 26 image inputs, formats,
+PaddleOCR, KITTI, LLVIP and video samples are reusable offline; verified ZIP-only
+and partially removed extracted caches are repaired through the same readiness
+owner. Old release assets and the v1 cache are retained.
+
+Edits go to `cloudViewer_data/anylabeling_demo`, never the extracted cache.
+New members are merged without replacing existing files or sidecars; removing
+that session directory explicitly restores the pristine examples. Upstream
+annotations, the four hand-placed sidecars and DOTA conversion are identified
+per file in `MANIFEST.txt`. Official face/depth/matting/attribute/counting inputs
+remain unlabeled; depth/matting reference outputs are kept separately. Counting
+is an input example, not a newly implemented inference model. The video
+classifier accepts the upstream video without fabricated classification labels.
+Remote-server model tasks without a known sample report that limitation and can
+use the explicit chooser instead.
 
 ## Documentation
 

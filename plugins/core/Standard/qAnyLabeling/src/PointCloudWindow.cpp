@@ -1635,8 +1635,12 @@ void PointCloudWindow::updateCamera() {
                                  m_hiddenInstances, hiddenCuboids);
 }
 
-void PointCloudWindow::openFile(const QString& path) {
-    if (m_loading) return;
+void PointCloudWindow::setDetectionTask(bool detection) {
+    m_task->setCurrentIndex(detection ? 1 : 0);
+}
+
+bool PointCloudWindow::openFile(const QString& path) {
+    if (m_loading) return false;
     const QFileInfo info(path);
     QDir directory = info.dir();
     if (directory.dirName() != QStringLiteral("velodyne") &&
@@ -1663,7 +1667,7 @@ void PointCloudWindow::openFile(const QString& path) {
             break;
         }
     }
-    if (index >= 0) loadFrame(candidates, index);
+    return index >= 0 && loadFrame(candidates, index);
 }
 
 void PointCloudWindow::openDirectory() {

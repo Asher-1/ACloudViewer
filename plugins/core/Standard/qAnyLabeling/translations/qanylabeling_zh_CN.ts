@@ -1843,8 +1843,8 @@
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4000" />
-            <source>TODO: Ultralytics training UI and contract</source>
-            <translation>TODO：Ultralytics 训练界面与契约</translation>
+            <source>Open the Ultralytics training platform</source>
+            <translation>打开 Ultralytics 训练平台</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4001" />
@@ -2002,8 +2002,8 @@ ACloudViewer 的 C++/Qt 适配层
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4291" />
-            <source>Point cloud annotation</source>
-            <translation>点云标注</translation>
+            <source>Point Cloud</source>
+            <translation>点云工作区</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4294" />
@@ -2092,14 +2092,14 @@ ACloudViewer 的 C++/Qt 适配层
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4449" />
-            <source>Classifier</source>
+            <source>Image Classifier</source>
             <translation>图像分类器</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4455" />
             <location filename="../src/AnnotationWindow.cpp" line="4464" />
-            <source>PaddleOCR</source>
-            <translation>PaddleOCR</translation>
+            <source>Document Parser</source>
+            <translation>文档解析器</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4465" />

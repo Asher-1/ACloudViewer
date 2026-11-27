@@ -14,6 +14,7 @@
 #include <QStringList>
 #include <QTimer>
 #include <QUrl>
+#include <memory>
 
 #include "CVPluginAPI.h"
 #include "ecvAssetIntegrity.h"
@@ -22,6 +23,7 @@ class QNetworkAccessManager;
 class QNetworkReply;
 class QFile;
 class QCryptographicHash;
+class QLockFile;
 
 /** Shared HTTPS model downloader for GGUF / large asset plugins. */
 class CVPLUGIN_LIB_API ecvModelDownloader : public QObject {
@@ -75,7 +77,8 @@ public:
     /** Includes backoff: the accepted request owns the downloader until
      *  completion or cancellation, including between transport attempts. */
     bool isBusy() const {
-        return m_busy || (m_retryTimer && m_retryTimer->isActive());
+        return m_destinationLock || m_busy ||
+               (m_retryTimer && m_retryTimer->isActive());
     }
 
 public slots:
@@ -110,10 +113,14 @@ private:
     void startAttempt();
     void scheduleRetry(const QString& reason);
     void finishAttempt(bool ok);
+    void finishRequest(bool ok);
 
     QNetworkAccessManager* m_net = nullptr;
     QNetworkReply* m_reply = nullptr;
     QFile* m_outFile = nullptr;
+    // Held across transport attempts/backoff; only this request may mutate
+    // .part.
+    std::shared_ptr<QLockFile> m_destinationLock;
     QString m_tmpPath;
     QString m_destPath;
     qint64 m_minValidBytes = 0;

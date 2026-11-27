@@ -1747,7 +1747,8 @@ void MainWindow::connectActions() {
                     });
             fsLayoutAct->setObjectName("actionLayoutFullScreen");
             fsLayoutAct->setShortcut(QKeySequence(Qt::Key_F11));
-            fsLayoutAct->setShortcutContext(Qt::ApplicationShortcut);
+            fsLayoutAct->setShortcutContext(Qt::WindowShortcut);
+            fsLayoutAct->setProperty("shortcutViewCommand", true);
 
             auto* fsActiveAct = displayMenu->addAction(
                     tr("Full Screen (Active View)"), [this]() {
@@ -1756,7 +1757,8 @@ void MainWindow::connectActions() {
                     });
             fsActiveAct->setObjectName("actionActiveViewFullScreen");
             fsActiveAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_F11));
-            fsActiveAct->setShortcutContext(Qt::ApplicationShortcut);
+            fsActiveAct->setShortcutContext(Qt::WindowShortcut);
+            fsActiveAct->setProperty("shortcutViewCommand", true);
         }
 
         // Quick Create View shortcuts (Ctrl+Shift+1..6)
@@ -1773,7 +1775,8 @@ void MainWindow::connectActions() {
                         });
                 act->setObjectName("actionQuickCreateView." + viewType);
                 act->setShortcut(key);
-                act->setShortcutContext(Qt::ApplicationShortcut);
+                act->setShortcutContext(Qt::WindowShortcut);
+                act->setProperty("shortcutViewCommand", true);
             };
             addQuickCreate("SpreadSheet", tr("SpreadSheet View"),
                            QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_1));
@@ -6634,7 +6637,7 @@ void MainWindow::toggleExclusiveFullScreen(bool state) {
                 m_formerFullScreenState = m_currentFullWidget->windowState();
                 m_currentFullWidget->setWindowFlags(Qt::Dialog);
                 m_currentFullWidget->addAction(m_ui->actionExclusiveFullScreen);
-                for (auto* command : actions())
+                for (auto* command : findChildren<QAction*>())
                     if (command->property("shortcutViewCommand").toBool())
                         m_currentFullWidget->addAction(command);
                 // Install event filter to capture ESC key in fullscreen mode
@@ -6672,7 +6675,7 @@ void MainWindow::toggleExclusiveFullScreen(bool state) {
             if (m_currentFullWidget) {
                 m_currentFullWidget->removeAction(
                         m_ui->actionExclusiveFullScreen);
-                for (auto* command : actions())
+                for (auto* command : findChildren<QAction*>())
                     if (command->property("shortcutViewCommand").toBool())
                         m_currentFullWidget->removeAction(command);
                 m_currentFullWidget->showNormal();

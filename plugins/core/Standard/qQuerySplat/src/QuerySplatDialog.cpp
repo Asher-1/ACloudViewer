@@ -487,11 +487,13 @@ void QuerySplatDialog::onTestDataReady(bool ok,
 
 void QuerySplatDialog::onTestDataProgress(int percent,
                                           const QString& statusText) {
+    if (!m_testDataBusy) return;
     setProgress(percent, 100);
     m_taskStatusLabel->setText(statusText);
 }
 
 void QuerySplatDialog::onTestDataLog(const QString& message) {
+    if (!m_testDataBusy) return;
     appendLog(message);
 }
 

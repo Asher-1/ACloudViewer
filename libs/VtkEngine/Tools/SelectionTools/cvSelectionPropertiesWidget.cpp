@@ -110,7 +110,9 @@
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollArea>
+#include <QSignalBlocker>
 #include <QSpinBox>
+#include <QStyle>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QToolButton>
@@ -248,6 +250,46 @@ cvSelectionPropertiesWidget::cvSelectionPropertiesWidget(QWidget* parent)
 
     CVLog::PrintVerbose(
             "[cvSelectionPropertiesWidget] Initialized with ParaView-style UI");
+    // These self-connections belong to the widget, not to each highlighter
+    // attachment. The callbacks always consult the current highlighter.
+    // Connect UI signals to highlighter (forward user changes)
+    connect(this, &cvSelectionPropertiesWidget::highlightColorChanged, this,
+            [this](double r, double g, double b, int mode) {
+                if (!m_highlighter) return;
+
+                cvSelectionHighlighter::HighlightMode hlMode =
+                        static_cast<cvSelectionHighlighter::HighlightMode>(
+                                mode);
+
+                // Notify every observer of the shared state. UI slots
+                // suppress only their own control signals on readback.
+                m_highlighter->setHighlightColor(r, g, b, hlMode);
+
+                // Refresh display
+                Visualization::VtkVis* pclVis = getVtkVis();
+                if (pclVis) {
+                    pclVis->UpdateScreen();
+                }
+            });
+
+    connect(this, &cvSelectionPropertiesWidget::highlightOpacityChanged, this,
+            [this](double opacity, int mode) {
+                if (!m_highlighter) return;
+
+                cvSelectionHighlighter::HighlightMode hlMode =
+                        static_cast<cvSelectionHighlighter::HighlightMode>(
+                                mode);
+
+                // Notify every observer of the shared state. UI slots
+                // suppress only their own control signals on readback.
+                m_highlighter->setHighlightOpacity(opacity, hlMode);
+
+                // Refresh display
+                Visualization::VtkVis* pclVis = getVtkVis();
+                if (pclVis) {
+                    pclVis->UpdateScreen();
+                }
+            });
 }
 
 //-----------------------------------------------------------------------------
@@ -290,19 +332,6 @@ bool cvSelectionPropertiesWidget::eventFilter(QObject* obj, QEvent* event) {
              event->type() == QEvent::Resize) {
         updateScrollContentWidth();
     }
-    // Handle resize events for color buttons (like ParaView's
-    // pqColorChooserButton::resizeEvent)
-    else if (event->type() == QEvent::Resize) {
-        if (obj == m_selectionColorButton && m_highlighter) {
-            QColor color = m_highlighter->getHighlightQColor(
-                    cvSelectionHighlighter::SELECTED);
-            updateColorButtonIcon(m_selectionColorButton, color);
-        } else if (obj == m_interactiveSelectionColorButton && m_highlighter) {
-            QColor color = m_highlighter->getHighlightQColor(
-                    cvSelectionHighlighter::HOVER);
-            updateColorButtonIcon(m_interactiveSelectionColorButton, color);
-        }
-    }
     // Call base class event filter
     return QWidget::eventFilter(obj, event);
 }
@@ -324,10 +353,6 @@ void cvSelectionPropertiesWidget::setHighlighter(
     // Disconnect previous connections if highlighter changes
     if (m_highlighter && m_highlighter != highlighter) {
         disconnect(m_highlighter, nullptr, this, nullptr);
-        disconnect(this, &cvSelectionPropertiesWidget::highlightColorChanged,
-                   nullptr, nullptr);
-        disconnect(this, &cvSelectionPropertiesWidget::highlightOpacityChanged,
-                   nullptr, nullptr);
     }
 
     m_highlighter = highlighter;
@@ -345,53 +370,6 @@ void cvSelectionPropertiesWidget::setHighlighter(
                 this,
                 &cvSelectionPropertiesWidget::
                         onHighlighterLabelPropertiesChanged,
-                Qt::UniqueConnection);
-
-        // Connect UI signals to highlighter (forward user changes)
-        // Use Qt::UniqueConnection to prevent duplicate connections
-        connect(
-                this, &cvSelectionPropertiesWidget::highlightColorChanged, this,
-                [this](double r, double g, double b, int mode) {
-                    if (!m_highlighter) return;
-
-                    cvSelectionHighlighter::HighlightMode hlMode =
-                            static_cast<cvSelectionHighlighter::HighlightMode>(
-                                    mode);
-
-                    // Block signals to prevent feedback loop
-                    m_highlighter->blockSignals(true);
-                    m_highlighter->setHighlightColor(r, g, b, hlMode);
-                    m_highlighter->blockSignals(false);
-
-                    // Refresh display
-                    Visualization::VtkVis* pclVis = getVtkVis();
-                    if (pclVis) {
-                        pclVis->UpdateScreen();
-                    }
-                },
-                Qt::UniqueConnection);
-
-        connect(
-                this, &cvSelectionPropertiesWidget::highlightOpacityChanged,
-                this,
-                [this](double opacity, int mode) {
-                    if (!m_highlighter) return;
-
-                    cvSelectionHighlighter::HighlightMode hlMode =
-                            static_cast<cvSelectionHighlighter::HighlightMode>(
-                                    mode);
-
-                    // Block signals to prevent feedback loop
-                    m_highlighter->blockSignals(true);
-                    m_highlighter->setHighlightOpacity(opacity, hlMode);
-                    m_highlighter->blockSignals(false);
-
-                    // Refresh display
-                    Visualization::VtkVis* pclVis = getVtkVis();
-                    if (pclVis) {
-                        pclVis->UpdateScreen();
-                    }
-                },
                 Qt::UniqueConnection);
 
         // Sync UI with highlighter's current settings
@@ -447,58 +425,24 @@ void cvSelectionPropertiesWidget::updateColorButtonIcon(QAbstractButton* button,
                                                         const QColor& color) {
     if (!button) return;
 
-    // ParaView style: use button height * 0.75 for icon radius (same as
-    // pqColorChooserButton) Reference: pqColorChooserButton::renderColorSwatch
-    int buttonHeight = button->height();
-    if (buttonHeight <= 0) {
-        button->adjustSize();
-        buttonHeight = button->height();
+    // The icon determines the button's size hint, not the other way around.
+    // A newly constructed button can still have a provisional height of 480.
+    const int extent = button->style()->pixelMetric(QStyle::PM_SmallIconSize,
+                                                    nullptr, button);
+    QIcon icon;
+    for (int scale : {1, 2}) {
+        QPixmap pix(extent * scale, extent * scale);
+        pix.setDevicePixelRatio(scale);
+        pix.fill(Qt::transparent);
+        QPainter painter(&pix);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.setBrush(QBrush(color));
+        painter.drawEllipse(1, 1, extent - 2, extent - 2);
+        painter.end();
+        icon.addPixmap(pix);
     }
-    if (buttonHeight <= 0) {
-        buttonHeight = button->sizeHint().height();
-    }
-    if (buttonHeight <= 0) {
-        buttonHeight = 25;  // Fallback default
-    }
-
-    // Calculate radius based on height (ParaView style: IconRadiusHeightRatio =
-    // 0.75)
-    int radius = qRound(buttonHeight * 0.75);
-    radius = std::max(radius, 10);  // Minimum 10px (ParaView default)
-
-    // Create circular color swatch icon (ParaView-style)
-    // Use exact same approach as pqColorChooserButton::renderColorSwatch
-    QPixmap pix(radius, radius);
-    pix.fill(QColor(0, 0, 0, 0));  // Transparent background
-
-    QPainter painter(&pix);
-    painter.setRenderHint(QPainter::Antialiasing, true);
-    painter.setBrush(QBrush(color));
-    painter.drawEllipse(1, 1, radius - 2, radius - 2);
-    painter.end();
-
-    QIcon icon(pix);
-
-    // Add high-dpi version for retina displays (ParaView exact style)
-    QPixmap pix2x(radius * 2, radius * 2);
-    pix2x.setDevicePixelRatio(2.0);
-    pix2x.fill(QColor(0, 0, 0, 0));
-
-    QPainter painter2x(&pix2x);
-    painter2x.setRenderHint(QPainter::Antialiasing, true);
-    painter2x.setBrush(QBrush(color));
-    // ParaView uses: drawEllipse(2, 2, radius - 4, radius - 4) for 2x version
-    painter2x.drawEllipse(2, 2, radius - 4, radius - 4);
-    painter2x.end();
-
-    icon.addPixmap(pix2x);
-
     button->setIcon(icon);
-
-    // Set icon size (QToolButton will use this)
-    if (QToolButton* toolButton = qobject_cast<QToolButton*>(button)) {
-        toolButton->setIconSize(QSize(radius, radius));
-    }
+    button->setIconSize(QSize(extent, extent));
 }
 
 //-----------------------------------------------------------------------------
@@ -566,9 +510,8 @@ void cvSelectionPropertiesWidget::onHighlighterOpacityChanged(int mode) {
     }
 
     if (spinbox) {
-        spinbox->blockSignals(true);
+        const QSignalBlocker blocker(spinbox);
         spinbox->setValue(opacity);
-        spinbox->blockSignals(false);
     }
 }
 
@@ -644,24 +587,20 @@ void cvSelectionPropertiesWidget::syncUIWithHighlighter() {
 
     // Update opacity spinboxes
     if (m_hoverOpacitySpin) {
-        m_hoverOpacitySpin->blockSignals(true);
+        const QSignalBlocker blocker(m_hoverOpacitySpin);
         m_hoverOpacitySpin->setValue(hoverOpacity);
-        m_hoverOpacitySpin->blockSignals(false);
     }
     if (m_preselectedOpacitySpin) {
-        m_preselectedOpacitySpin->blockSignals(true);
+        const QSignalBlocker blocker(m_preselectedOpacitySpin);
         m_preselectedOpacitySpin->setValue(preselectedOpacity);
-        m_preselectedOpacitySpin->blockSignals(false);
     }
     if (m_selectedOpacitySpin) {
-        m_selectedOpacitySpin->blockSignals(true);
+        const QSignalBlocker blocker(m_selectedOpacitySpin);
         m_selectedOpacitySpin->setValue(selectedOpacity);
-        m_selectedOpacitySpin->blockSignals(false);
     }
     if (m_boundaryOpacitySpin) {
-        m_boundaryOpacitySpin->blockSignals(true);
+        const QSignalBlocker blocker(m_boundaryOpacitySpin);
         m_boundaryOpacitySpin->setValue(boundaryOpacity);
-        m_boundaryOpacitySpin->blockSignals(false);
     }
 
     // Label properties are now stored in highlighter (single source of truth)
@@ -1286,9 +1225,6 @@ void cvSelectionPropertiesWidget::setupSelectionDisplaySection() {
                                           QSizePolicy::Fixed);
     // ParaView style: TextBesideIcon - text and icon side by side
     m_selectionColorButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    // Install event filter to handle resize events (like ParaView's
-    // pqColorChooserButton)
-    m_selectionColorButton->installEventFilter(this);
     // ParaView style: use icon to display color (will be updated when
     // highlighter is set) Default color (magenta) - will be updated when
     // highlighter is set
@@ -1325,9 +1261,6 @@ void cvSelectionPropertiesWidget::setupSelectionDisplaySection() {
     // ParaView style: TextBesideIcon - text and icon side by side
     m_interactiveSelectionColorButton->setToolButtonStyle(
             Qt::ToolButtonTextBesideIcon);
-    // Install event filter to handle resize events (like ParaView's
-    // pqColorChooserButton)
-    m_interactiveSelectionColorButton->installEventFilter(this);
     // ParaView style: use icon to display color (will be updated when
     // highlighter is set) Default color (cyan) - will be updated when
     // highlighter is set
@@ -2307,15 +2240,8 @@ void cvSelectionPropertiesWidget::showColorDialog(const QString& title,
     QColor newColor = QColorDialog::getColor(initialColor, this, title);
 
     if (newColor.isValid()) {
-        // Update highlighter directly (single source of truth)
-        if (m_highlighter) {
-            m_highlighter->setHighlightQColor(newColor, hlMode);
-        }
-
-        // UI will be updated via colorChanged signal from highlighter
-        // No need to update currentColor[] or buttons here
-
-        // Emit signal for any additional processing
+        // Use the same write path as the current selection color actions.
+        // The highlighter notifies all panels after applying the change.
         emit highlightColorChanged(newColor.redF(), newColor.greenF(),
                                    newColor.blueF(), mode);
     }
@@ -3285,16 +3211,8 @@ void cvSelectionPropertiesWidget::onSelectionColorClicked() {
     QColor currentColor = getSelectionColor();
     QColor color = QColorDialog::getColor(currentColor, this, tr("Set Color"));
     if (color.isValid() && m_highlighter) {
-        // Set color directly on highlighter (single source of truth)
-        // This will trigger colorChanged signal which updates UI
-        m_highlighter->setHighlightQColor(color,
-                                          cvSelectionHighlighter::SELECTED);
-
-        // Refresh display
-        Visualization::VtkVis* pclVis = getVtkVis();
-        if (pclVis) {
-            pclVis->UpdateScreen();
-        }
+        emit highlightColorChanged(color.redF(), color.greenF(), color.blueF(),
+                                   cvSelectionHighlighter::SELECTED);
 
         CVLog::PrintVerbose(QString("[cvSelectionPropertiesWidget] Selection "
                                     "color changed to %1")
@@ -3307,15 +3225,8 @@ void cvSelectionPropertiesWidget::onInteractiveSelectionColorClicked() {
     QColor currentColor = getInteractiveSelectionColor();
     QColor color = QColorDialog::getColor(currentColor, this, tr("Set Color"));
     if (color.isValid() && m_highlighter) {
-        // Set color directly on highlighter (single source of truth)
-        // This will trigger colorChanged signal which updates UI
-        m_highlighter->setHighlightQColor(color, cvSelectionHighlighter::HOVER);
-
-        // Refresh display
-        Visualization::VtkVis* pclVis = getVtkVis();
-        if (pclVis) {
-            pclVis->UpdateScreen();
-        }
+        emit highlightColorChanged(color.redF(), color.greenF(), color.blueF(),
+                                   cvSelectionHighlighter::HOVER);
 
         CVLog::PrintVerbose(QString("[cvSelectionPropertiesWidget] Interactive "
                                     "selection color changed to %1")

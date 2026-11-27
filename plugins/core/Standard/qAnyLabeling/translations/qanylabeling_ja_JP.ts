@@ -1843,8 +1843,8 @@
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4000" />
-            <source>TODO: Ultralytics training UI and contract</source>
-            <translation>TODO：Ultralytics 学習 UI と契約</translation>
+            <source>Open the Ultralytics training platform</source>
+            <translation>Ultralytics 学習プラットフォームを開く</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4001" />
@@ -2002,8 +2002,8 @@ AICore GGML タスクで動作。</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4291" />
-            <source>Point cloud annotation</source>
-            <translation>点群アノテーション</translation>
+            <source>Point Cloud</source>
+            <translation>点群</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4294" />
@@ -2092,14 +2092,14 @@ AICore GGML タスクで動作。</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4449" />
-            <source>Classifier</source>
-            <translation>分類器</translation>
+            <source>Image Classifier</source>
+            <translation>画像分類器</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4455" />
             <location filename="../src/AnnotationWindow.cpp" line="4464" />
-            <source>PaddleOCR</source>
-            <translation>PaddleOCR</translation>
+            <source>Document Parser</source>
+            <translation>文書解析器</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4465" />

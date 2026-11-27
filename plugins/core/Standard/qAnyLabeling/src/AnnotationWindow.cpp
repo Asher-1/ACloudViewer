@@ -106,6 +106,7 @@
 #include "RemoteServerClient.h"
 #include "RemoteServerDialog.h"
 #include "Shortcuts/ecvKeySequences.h"
+#include "UltralyticsTrainDialog.h"
 #include "VideoAnnotationDialog.h"
 #include "VideoFrameExtraction.h"
 #include "VideoMaskImport.h"
@@ -125,6 +126,7 @@
 #include "aicore/tagging_capi.h"
 #include "aicore/yolo_capi.h"
 #include "ecvAICoreDeviceUiHelper.h"
+#include "ecvAICoreUiHelper.h"
 #include "ecvAssetIntegrity.h"
 #include "ecvModelDownloader.h"
 #include "ecvTestDataRepository.h"
@@ -269,6 +271,24 @@ AnnotationWindow::AnnotationWindow(QWidget* parent) : QMainWindow(parent) {
             &ecvTestDataRepository::downloadLogMessage, this,
             [this](const QString& message) {
                 if (m_testDataPreparation) qany_log::log(message);
+            });
+    // One lifetime-bound subscription, including synchronous cached extraction.
+    connect(&ecvTestDataRepository::instance(),
+            &ecvTestDataRepository::datasetReady, this,
+            [this](bool ok, ecvTestDataRepository::Dataset kind) {
+                if (!m_testDataPreparation ||
+                    kind != ecvTestDataRepository::Dataset::AnyLabeling)
+                    return;
+                m_testDataPreparation = false;
+                m_testDataAction->setEnabled(true);
+                m_testDataButton->setEnabled(true);
+                if (!ok) {
+                    m_status->setText(
+                            tr("Test data preparation failed (see console for "
+                               "details)"));
+                    return;
+                }
+                applyTestData(m_testDataTarget);
             });
     QSettings settings;
     settings.beginGroup(QStringLiteral("qAnyLabeling"));
@@ -598,7 +618,6 @@ AnnotationWindow::AnnotationWindow(QWidget* parent) : QMainWindow(parent) {
     });
     connect(m_canvas, &AnnotationCanvas::shapeDoubleClicked, this,
             [this](int) { editSelectedLabel(); });
-    populateModels();
     // The upstream workspace starts with the optional AI panel collapsed.
     // Keep the toolbar action available without consuming canvas height at
     // startup.
@@ -647,6 +666,12 @@ AnnotationWindow::AnnotationWindow(QWidget* parent) : QMainWindow(parent) {
         if (!m_fontFamily.isEmpty()) setFont(QFont(m_fontFamily));
     }
     QTimer::singleShot(0, this, [this]() {
+        // Cold-start: the model/device combos live in the hidden AI panel and
+        // populateDeviceCombo() probes ggml backends (Vulkan/CUDA), which is
+        // the dominant first-open cost on GPU hosts. Defer it off the ctor
+        // critical path so the window appears immediately; it runs on the
+        // first event-loop tick, before the user can open the AI panel.
+        populateModels();
         if (m_modelPanel) m_modelPanel->hide();
     });
 
@@ -3352,16 +3377,25 @@ void AnnotationWindow::restoreShortcuts() {
     QMap<QString, QString> legacyIds;
     const QString owner =
             QStringLiteral("cvcorp.cloudviewer.plugin.qAnyLabeling");
-    for (QAction* action : findChildren<QAction*>()) {
-        const QString source = action->property("qAnyShortcutId").toString();
-        if (source.isEmpty() || action->property("shortcutProxy").toBool())
-            continue;
-        registry.registerPluginCommand(
-                owner, "annotation/" + source, action,
-                tr("Annotation") + " / " +
-                        action->property("qAnyShortcutCategory").toString(),
-                tr("X-AnyLabeling Annotation"));
-        legacyIds[source] = action->property("shortcutCommandId").toString();
+    {
+        // Registering ~150 commands one-by-one otherwise reconciles every
+        // listener on each insert (cubic overall). Batch the burst and let the
+        // scope reconcile once; migration below still runs as its own
+        // transaction.
+        ecvKeySequences::BulkRegistrationScope bulkScope(registry);
+        for (QAction* action : findChildren<QAction*>()) {
+            const QString source =
+                    action->property("qAnyShortcutId").toString();
+            if (source.isEmpty() || action->property("shortcutProxy").toBool())
+                continue;
+            registry.registerPluginCommand(
+                    owner, "annotation/" + source, action,
+                    tr("Annotation") + " / " +
+                            action->property("qAnyShortcutCategory").toString(),
+                    tr("X-AnyLabeling Annotation"));
+            legacyIds[source] =
+                    action->property("shortcutCommandId").toString();
+        }
     }
     // Drawing vertices and annotation history are one semantic Undo command.
     // The menu button remains a proxy; it no longer owns a competing Ctrl+Z.
@@ -4108,6 +4142,21 @@ void AnnotationWindow::openSettings() {
     updateInstruction();
 }
 
+QIcon AnnotationWindow::newIcon(const QString& name) const {
+    // Upstream utils/qt.py:new_icon -- toolbar glyphs ship as currentColor
+    // SVGs; substitute the active theme text color so dark mode stays
+    // legible, and fall back to the raster when no SVG ships for the name.
+    QFile svg(iconPath(name + QStringLiteral(".svg")));
+    if (svg.open(QIODevice::ReadOnly)) {
+        QByteArray data = svg.readAll();
+        data.replace("currentColor",
+                     palette().color(QPalette::WindowText).name().toUtf8());
+        QPixmap pixmap;
+        if (pixmap.loadFromData(data, "SVG")) return QIcon(pixmap);
+    }
+    return QIcon(iconPath(name + QStringLiteral(".png")));
+}
+
 void AnnotationWindow::applyTheme(const QString& mode) {
     QPalette palette = QApplication::style()->standardPalette();
     const bool dark =
@@ -4320,6 +4369,13 @@ void AnnotationWindow::createActions() {
                     tr("Language selected: %1 (restart the application for "
                        "full coverage)")
                             .arg(id));
+            // The translation catalog is (re)loaded when the workspace is
+            // next opened, so tell the user to close and reopen it.
+            QMessageBox::information(
+                    this, tr("Language"),
+                    tr("Language changed to %1.\nClose and reopen the "
+                       "X-AnyLabeling workspace to apply the new language.")
+                            .arg(id));
         });
     };
     addLanguage(QStringLiteral("en_US"), tr("English"));
@@ -4343,7 +4399,7 @@ void AnnotationWindow::createActions() {
                               const QString& text, const QString& icon,
                               const QKeySequence& key, const QString& sourceKey,
                               const std::function<void()>& callback) {
-        QAction* action = new QAction(QIcon(iconPath(icon)), text, this);
+        QAction* action = new QAction(newIcon(icon), text, this);
         action->setShortcut(key);
         registerShortcut(action, sourceKey,
                          sourceKey == QStringLiteral("auto_run") ? tr("AI")
@@ -4355,7 +4411,7 @@ void AnnotationWindow::createActions() {
         return action;
     };
     QAction* openImageAction = addCommand(
-            tr("Open File"), QStringLiteral("file.png"),
+            tr("Open File"), QStringLiteral("file"),
             QKeySequence(Qt::CTRL | Qt::Key_I), QStringLiteral("open"),
             [this]() {
                 const QString file = QFileDialog::getOpenFileName(
@@ -4364,22 +4420,22 @@ void AnnotationWindow::createActions() {
                 if (!file.isEmpty()) openFile(file);
             });
     QAction* openVideo = addCommand(
-            tr("Open Video"), QStringLiteral("video.png"),
+            tr("Open Video"), QStringLiteral("file-video-camera"),
             QKeySequence(Qt::CTRL | Qt::Key_O), QStringLiteral("open_video"),
             [this]() { openVideoTracking(); });
-    QAction* openDir = addCommand(tr("Open Dir"), QStringLiteral("folder.svg"),
+    QAction* openDir = addCommand(tr("Open Dir"), QStringLiteral("open"),
                                   QKeySequence(Qt::CTRL | Qt::Key_U),
                                   QStringLiteral("open_dir"),
                                   [this]() { openDirectory(); });
     m_recentMenu = new QMenu(tr("Open Recent"), this);
     m_recentMenu->setObjectName(QStringLiteral("AnnotationRecentMenu"));
-    m_recentMenu->setIcon(QIcon(iconPath(QStringLiteral("labels.png"))));
+    m_recentMenu->setIcon(newIcon(QStringLiteral("rotate-ccw-clock")));
     connect(m_recentMenu, &QMenu::aboutToShow, this,
             &AnnotationWindow::updateRecentMenu);
     fileMenu->addMenu(m_recentMenu);
     updateRecentMenu();
     QAction* videoClassifier =
-            addCommand(tr("Video Classifier"), QStringLiteral("cavy.png"),
+            addCommand(tr("Video Classifier"), QStringLiteral("clapperboard"),
                        QKeySequence(Qt::CTRL | Qt::Key_5),
                        QStringLiteral("open_video_classifier"), [this]() {
                            auto* dialog = new VideoAnnotationDialog(this);
@@ -4387,48 +4443,49 @@ void AnnotationWindow::createActions() {
                            dialog->show();
                        });
     fileMenu->removeAction(videoClassifier);
-    m_saveAction = addCommand(tr("Save"), QStringLiteral("save.png"),
-                              QKeySequence::Save, QStringLiteral("save"),
-                              [this]() { saveDocument(); });
-    m_saveAsAction = addCommand(tr("Save As"), QStringLiteral("save-as.png"),
+    m_saveAction =
+            addCommand(tr("Save"), QStringLiteral("save"), QKeySequence::Save,
+                       QStringLiteral("save"), [this]() { saveDocument(); });
+    m_saveAsAction = addCommand(tr("Save As"), QStringLiteral("save-as"),
                                 QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S),
                                 QStringLiteral("save_as"),
                                 [this]() { saveDocumentAs(); });
     QAction* saveAsAction = m_saveAsAction;
     m_autoRunAction =
-            addCommand(tr("Auto Run"), QStringLiteral("auto-run.png"),
+            addCommand(tr("Auto Run"), QStringLiteral("auto-run"),
                        QKeySequence(Qt::CTRL | Qt::Key_B),
                        QStringLiteral("auto_run"), [this]() { runBatch(); });
     QAction* autoRunAction = m_autoRunAction;
     fileMenu->removeAction(autoRunAction);
     m_closeAction =
-            addCommand(tr("Close"), QStringLiteral("cancel.png"),
+            addCommand(tr("Close"), QStringLiteral("cancel"),
                        QKeySequence(Qt::CTRL | Qt::Key_W),
                        QStringLiteral("close"), [this]() { closeImage(); });
     QAction* closeAction = m_closeAction;
     m_deleteLabelFileAction = addCommand(
-            tr("Delete File"), QStringLiteral("delete.png"),
+            tr("Delete File"), QStringLiteral("delete"),
             QKeySequence(Qt::CTRL | Qt::Key_Delete),
             QStringLiteral("delete_file"), [this]() { deleteLabelFile(); });
     QAction* deleteLabelAction = m_deleteLabelFileAction;
     QAction* deleteImageAction =
-            addCommand(tr("Delete Image File"), QStringLiteral("delete.png"),
+            addCommand(tr("Delete Image File"), QStringLiteral("image-off"),
                        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Delete),
                        QStringLiteral("delete_image_file"),
                        [this]() { deleteImageFile(); });
     QAction* previousAction = addCommand(
-            tr("Prev Image"), QStringLiteral("prev.png"),
-            QKeySequence(Qt::Key_A), QStringLiteral("open_prev"), [this]() {
+            tr("Prev Image"), QStringLiteral("prev"), QKeySequence(Qt::Key_A),
+            QStringLiteral("open_prev"), [this]() {
                 const int row = m_files->currentRow();
                 if (row > 0) m_files->setCurrentRow(row - 1);
             });
     m_previousAction = previousAction;
-    QAction* nextAction = addCommand(
-            tr("Next Image"), QStringLiteral("next.png"),
-            QKeySequence(Qt::Key_D), QStringLiteral("open_next"), [this]() {
-                const int row = m_files->currentRow();
-                if (row + 1 < m_files->count()) m_files->setCurrentRow(row + 1);
-            });
+    QAction* nextAction = addCommand(tr("Next Image"), QStringLiteral("next"),
+                                     QKeySequence(Qt::Key_D),
+                                     QStringLiteral("open_next"), [this]() {
+                                         const int row = m_files->currentRow();
+                                         if (row + 1 < m_files->count())
+                                             m_files->setCurrentRow(row + 1);
+                                     });
     m_nextAction = nextAction;
     // Fixed-step navigation (upstream image_jump_step, default 10).
     const int jumpStep =
@@ -4438,20 +4495,20 @@ void AnnotationWindow::createActions() {
                        1, 1000);
     QAction* jumpNextAction =
             addCommand(tr("Forward %1 Images").arg(jumpStep),
-                       QStringLiteral("next.png"), QKeySequence(),
+                       QStringLiteral("next"), QKeySequence(),
                        QStringLiteral("jump_next_images"), [this, jumpStep]() {
                            const int row = m_files->currentRow();
                            m_files->setCurrentRow(std::min(m_files->count() - 1,
                                                            row + jumpStep));
                        });
-    addCommand(tr("Back %1 Images").arg(jumpStep), QStringLiteral("prev.png"),
+    addCommand(tr("Back %1 Images").arg(jumpStep), QStringLiteral("prev"),
                QKeySequence(), QStringLiteral("jump_prev_images"),
                [this, jumpStep]() {
                    const int row = m_files->currentRow();
                    m_files->setCurrentRow(std::max(0, row - jumpStep));
                });
     QAction* previousUncheckedAction =
-            addCommand(tr("Prev Unchecked Image"), QStringLiteral("prev.png"),
+            addCommand(tr("Prev Unchecked Image"), QStringLiteral("prev"),
                        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_A),
                        QStringLiteral("open_prev_unchecked"), [this]() {
                            if (!confirmSave()) return;
@@ -4466,7 +4523,7 @@ void AnnotationWindow::createActions() {
                        });
     m_previousUncheckedAction = previousUncheckedAction;
     QAction* nextUncheckedAction =
-            addCommand(tr("Next Unchecked Image"), QStringLiteral("next.png"),
+            addCommand(tr("Next Unchecked Image"), QStringLiteral("next"),
                        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_D),
                        QStringLiteral("open_next_unchecked"), [this]() {
                            if (!confirmSave()) return;
@@ -4514,6 +4571,7 @@ void AnnotationWindow::createActions() {
     addAction(m_failCheckedAction);
     syncAnnotationChecked();
     QAction* navigator = viewMenu->addAction(tr("Navigator"));
+    navigator->setIcon(newIcon(QStringLiteral("compass")));
     navigator->setCheckable(true);
     navigator->setShortcut(QKeySequence(Qt::Key_F9));
     registerShortcut(navigator, QStringLiteral("show_navigator"), tr("View"));
@@ -4522,6 +4580,7 @@ void AnnotationWindow::createActions() {
     connect(m_navigatorDock, &QDockWidget::visibilityChanged, navigator,
             &QAction::setChecked);
     m_tagsAction = viewMenu->addAction(tr("Image Tags"));
+    m_tagsAction->setIcon(newIcon(QStringLiteral("tags")));
     m_tagsAction->setCheckable(true);
     m_tagsAction->setChecked(true);
     m_tagsAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_T));
@@ -4534,6 +4593,7 @@ void AnnotationWindow::createActions() {
     // The source exposes Compare View only through the File menu; adding it
     // to a second container would duplicate the entry and its shortcut.
     m_compareAction = new QAction(tr("Compare View"), this);
+    m_compareAction->setIcon(newIcon(QStringLiteral("columns-2")));
     m_compareAction->setCheckable(true);
     m_compareAction->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_C));
     registerShortcut(m_compareAction, QStringLiteral("toggle_compare_view"),
@@ -4541,9 +4601,8 @@ void AnnotationWindow::createActions() {
     connect(m_compareAction, &QAction::triggered, this,
             &AnnotationWindow::toggleCompareView);
 
-    QAction* fillDrawing =
-            viewMenu->addAction(QIcon(iconPath(QStringLiteral("color.png"))),
-                                tr("Fill Drawing Polygon"));
+    QAction* fillDrawing = viewMenu->addAction(
+            newIcon(QStringLiteral("palette")), tr("Fill Drawing Polygon"));
     fillDrawing->setCheckable(true);
     fillDrawing->setChecked(
             QSettings()
@@ -4578,20 +4637,41 @@ void AnnotationWindow::createActions() {
         action->setObjectName(QLatin1String(objectName));
         return action;
     };
-    addTestData(tr("Image annotation modes"), "AnnotationTestImageModes",
+    addTestData(tr("Current annotation task"), "AnnotationTestCurrentTask",
+                TestDataTarget::CurrentTask);
+    addTestData(tr("Choose an official task sample..."),
+                "AnnotationTestChooseTask", TestDataTarget::ChooseTask);
+    addTestData(tr("All image annotation modes"), "AnnotationTestImageModes",
                 TestDataTarget::ImageModes);
     addTestData(tr("Point cloud (KITTI cuboids)"), "AnnotationTestPointCloud",
                 TestDataTarget::PointCloud);
+    addTestData(tr("Point cloud (semantic labels)"),
+                "AnnotationTestPointCloudSegmentation",
+                TestDataTarget::PointCloudSegmentation);
     addTestData(tr("Video tracking demo"), "AnnotationTestVideoTracking",
                 TestDataTarget::VideoTracking);
+    addTestData(tr("Video classification (unlabeled input)"),
+                "AnnotationTestVideoClassification",
+                TestDataTarget::VideoClassification);
     addTestData(tr("Compare view (infrared pair)"), "AnnotationTestCompareView",
                 TestDataTarget::CompareView);
     m_testDataAction = testDataMenu->menuAction();
     m_testDataAction->setObjectName(QStringLiteral("AnnotationUseTestData"));
     m_testDataAction->setIcon(QIcon(iconPath(QStringLiteral("wand.svg"))));
     m_testDataAction->setToolTip(
-            tr("Fill each annotation mode with the official demo data"));
+            tr("Load the official sample for the visible AI model task, or the "
+               "current drawing tool when the AI panel is hidden. The shared "
+               "bundle is cached once and reused offline."));
     fileMenu->addMenu(testDataMenu);
+    // Keep samples visible outside configuration and toolbar scrolls.
+    m_testDataButton = ecvAICoreUi::makeSampleDataBtn(this);
+    m_testDataButton->setObjectName(
+            QStringLiteral("AnnotationUseTestDataButton"));
+    m_testDataButton->setText(tr("Use test data"));
+    m_testDataButton->setToolTip(m_testDataAction->toolTip());
+    statusBar()->addPermanentWidget(m_testDataButton);
+    connect(m_testDataButton, &QPushButton::clicked, this,
+            [this]() { useTestData(TestDataTarget::CurrentTask); });
     fileMenu->addAction(openVideo);
     fileMenu->addAction(m_compareAction);
     fileMenu->addMenu(m_recentMenu);
@@ -4636,7 +4716,7 @@ void AnnotationWindow::createActions() {
 
     // The source keeps the Auto Labeling action in the left toolbar only.
     QAction* autoLabelPanel = new QAction(tr("Auto Labeling"), this);
-    autoLabelPanel->setIcon(QIcon(iconPath(QStringLiteral("brain.png"))));
+    autoLabelPanel->setIcon(newIcon(QStringLiteral("brain")));
     autoLabelPanel->setCheckable(true);
     autoLabelPanel->setChecked(m_modelPanel && m_modelPanel->isVisible());
     autoLabelPanel->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_A));
@@ -4648,7 +4728,7 @@ void AnnotationWindow::createActions() {
     toolbarActions.insert(QStringLiteral("auto_label"), autoLabelPanel);
     m_zoomOriginalAction = viewMenu->addAction(tr("Original Size"));
     QAction* zoomOriginal = m_zoomOriginalAction;
-    zoomOriginal->setIcon(QIcon(iconPath(QStringLiteral("zoom.png"))));
+    zoomOriginal->setIcon(newIcon(QStringLiteral("scan-search")));
     zoomOriginal->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Equal));
     registerShortcut(zoomOriginal, QStringLiteral("zoom_to_original"),
                      tr("View"));
@@ -4657,7 +4737,7 @@ void AnnotationWindow::createActions() {
     toolbarActions.insert(QStringLiteral("zoom_original"), zoomOriginal);
     m_fitWidthAction = viewMenu->addAction(tr("Fit Width"));
     QAction* fitWidth = m_fitWidthAction;
-    fitWidth->setIcon(QIcon(iconPath(QStringLiteral("fit-width.png"))));
+    fitWidth->setIcon(newIcon(QStringLiteral("fit-width")));
     fitWidth->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F));
     registerShortcut(fitWidth, QStringLiteral("fit_width"), tr("View"));
     connect(fitWidth, &QAction::triggered, m_canvas,
@@ -4772,6 +4852,7 @@ void AnnotationWindow::createActions() {
         settings.setValue(QStringLiteral("qAnyLabeling/showShapes"), visible);
     });
     m_showMasksAction = viewMenu->addAction(tr("Show Masks"));
+    m_showMasksAction->setIcon(newIcon(QStringLiteral("layers")));
     m_showMasksAction->setCheckable(true);
     {
         QSettings settings;
@@ -4789,6 +4870,7 @@ void AnnotationWindow::createActions() {
         settings.setValue(QStringLiteral("qAnyLabeling/showMasks"), visible);
     });
     m_showLabelsAction = viewMenu->addAction(tr("Show Labels"));
+    m_showLabelsAction->setIcon(newIcon(QStringLiteral("tag")));
     m_showLabelsAction->setCheckable(true);
     {
         QSettings settings;
@@ -4829,14 +4911,17 @@ void AnnotationWindow::createActions() {
             addDisplayAction(tr("Show Scores"), QStringLiteral("showScores"),
                              annotationConfig::value("show_scores").toBool(),
                              &AnnotationCanvas::setShowScores);
+    m_showScoresAction->setIcon(newIcon(QStringLiteral("badge-percent")));
     m_showGroupsAction =
             addDisplayAction(tr("Show Groups"), QStringLiteral("showGroups"),
                              annotationConfig::value("show_groups").toBool(),
                              &AnnotationCanvas::setShowGroups);
+    m_showGroupsAction->setIcon(newIcon(QStringLiteral("tags")));
     m_showTextsAction =
             addDisplayAction(tr("Show Texts"), QStringLiteral("showTexts"),
                              annotationConfig::value("show_texts").toBool(),
                              &AnnotationCanvas::setShowTexts);
+    m_showTextsAction->setIcon(newIcon(QStringLiteral("scan-text")));
     m_showTextsAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_T));
     registerShortcut(m_showTextsAction, QStringLiteral("show_texts"),
                      tr("View"));
@@ -4844,6 +4929,7 @@ void AnnotationWindow::createActions() {
             tr("Show Attributes"), QStringLiteral("showAttributes"),
             annotationConfig::value("show_attributes").toBool(),
             &AnnotationCanvas::setShowAttributes);
+    m_showAttributesAction->setIcon(newIcon(QStringLiteral("list-checks")));
     m_showAttributesAction->setShortcut(
             QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_L));
     registerShortcut(m_showAttributesAction, QStringLiteral("show_attributes"),
@@ -4852,10 +4938,12 @@ void AnnotationWindow::createActions() {
             addDisplayAction(tr("Show Degress"), QStringLiteral("showDegrees"),
                              annotationConfig::value("show_degrees").toBool(),
                              &AnnotationCanvas::setShowDegrees);
+    m_showDegreesAction->setIcon(newIcon(QStringLiteral("ruler")));
     m_showLinkingAction = addDisplayAction(
             tr("Show KIE Linking"), QStringLiteral("showLinking"),
             annotationConfig::value("show_linking").toBool(),
             &AnnotationCanvas::setShowLinking);
+    m_showLinkingAction->setIcon(newIcon(QStringLiteral("link")));
     m_showLinkingAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_K));
     registerShortcut(m_showLinkingAction, QStringLiteral("show_linking"),
                      tr("View"));
@@ -4865,6 +4953,7 @@ void AnnotationWindow::createActions() {
     connect(closeCompare, &QAction::triggered, this,
             [this]() { closeCompareView(); });
     m_settingsAction = viewMenu->addAction(tr("Settings"));
+    m_settingsAction->setIcon(newIcon(QStringLiteral("settings")));
     m_settingsAction->setObjectName(QStringLiteral("AnnotationSettings"));
     m_settingsAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_0));
     registerShortcut(m_settingsAction, QStringLiteral("open_settings"),
@@ -4875,8 +4964,7 @@ void AnnotationWindow::createActions() {
     QMenu* importMenu = menuBar()->addMenu(tr("Upload"));
     const auto addUnsupportedImport = [importMenu, this](const QString& text,
                                                          const QString& tip) {
-        auto* action = importMenu->addAction(
-                QIcon(iconPath(QStringLiteral("label.png"))), text);
+        auto* action = importMenu->addAction(text);
         action->setEnabled(false);
         action->setToolTip(tip);
         action->setStatusTip(tip);
@@ -4887,25 +4975,21 @@ void AnnotationWindow::createActions() {
         return action;
     };
     QAction* imageFlags = importMenu->addAction(
-            QIcon(iconPath(QStringLiteral("label.png"))), tr("Image Flags"),
-            this, &AnnotationWindow::importImageFlags);
+            tr("Image Flags"), this, &AnnotationWindow::importImageFlags);
     imageFlags->setObjectName(QStringLiteral("AnnotationImportImageFlags"));
     imageFlags->setToolTip(tr("Upload Custom Image Flags File"));
     QAction* labelFlagsUpload = importMenu->addAction(
-            QIcon(iconPath(QStringLiteral("label.png"))), tr("Label Flags"),
-            this, &AnnotationWindow::uploadLabelFlags);
+            tr("Label Flags"), this, &AnnotationWindow::uploadLabelFlags);
     labelFlagsUpload->setObjectName(
             QStringLiteral("AnnotationUploadLabelFlags"));
     labelFlagsUpload->setToolTip(tr("Upload Custom Label Flags File"));
     QAction* attributesUpload = importMenu->addAction(
-            QIcon(iconPath(QStringLiteral("label.png"))), tr("Attributes"),
-            this, &AnnotationWindow::uploadShapeAttributes);
+            tr("Attributes"), this, &AnnotationWindow::uploadShapeAttributes);
     attributesUpload->setObjectName(
             QStringLiteral("AnnotationUploadAttributes"));
     attributesUpload->setToolTip(tr("Upload Custom Attributes File"));
     QAction* labelClassesUpload = importMenu->addAction(
-            QIcon(iconPath(QStringLiteral("label.png"))), tr("Label Classes"),
-            this, &AnnotationWindow::uploadLabelClasses);
+            tr("Label Classes"), this, &AnnotationWindow::uploadLabelClasses);
     labelClassesUpload->setObjectName(
             QStringLiteral("AnnotationUploadLabelClasses"));
     labelClassesUpload->setToolTip(tr("Upload Custom Label Classes File"));
@@ -4952,11 +5036,6 @@ void AnnotationWindow::createActions() {
                           &AnnotationWindow::importSam3Archive);
     importMenu->addAction(tr("Open SAM3 archive workspace"), this,
                           &AnnotationWindow::openSam3ArchiveWorkspace);
-    const QIcon importExportIcon(iconPath(QStringLiteral("label.png")));
-    for (QAction* action : importMenu->actions()) {
-        if (!action->isSeparator() && action->icon().isNull())
-            action->setIcon(importExportIcon);
-    }
     QMenu* exportMenu = menuBar()->addMenu(tr("Export"));
     exportMenu->addAction(tr("YOLO HBB"), this,
                           [this]() { exportYolo(YoloFormat::Boxes); });
@@ -4992,28 +5071,39 @@ void AnnotationWindow::createActions() {
                           [this]() { exportPpocr(PpocrMode::Kie); });
     exportMenu->addSeparator();
     exportMenu->addAction(tr("VLM-R1 OVD"), this, &AnnotationWindow::exportVlm);
-    for (QAction* action : exportMenu->actions()) {
-        if (!action->isSeparator() && action->icon().isNull())
-            action->setIcon(importExportIcon);
-    }
+    // Upstream gives every Upload/Export entry the same "tag" glyph
+    // (label_widget.py upload_export_icon). Render one icon per action:
+    // sharing a single SVG-rendered QIcon across all entries corrupted the
+    // heap at process teardown in the plugin test harness.
+    for (QMenu* menu : {importMenu, exportMenu})
+        for (QAction* action : menu->actions())
+            if (!action->isSeparator())
+                action->setIcon(newIcon(QStringLiteral("tag")));
 
     // Preserve the upstream top-level order. Commands without a complete
     // local implementation remain visible as explicit TODO entries.
     QMenu* toolMenu = menuBar()->addMenu(tr("Tool"));
+    // Upstream places the AI/annotation workflow launchers under a dedicated
+    // Workflow menu between Tool and Train (label_widget.py menus.workflow).
+    QMenu* workflowMenu = menuBar()->addMenu(tr("Workflow"));
+    workflowMenu->setObjectName(QStringLiteral("AnnotationWorkflowMenu"));
     QMenu* trainMenu = menuBar()->addMenu(tr("Train"));
     QMenu* helpMenu = menuBar()->addMenu(tr("Help"));
     auto* cropAction = new QAction(tr("Save Cropped Image"), this);
+    cropAction->setIcon(newIcon(QStringLiteral("crop")));
     connect(cropAction, &QAction::triggered, this,
             &AnnotationWindow::saveCroppedImage);
     cropAction->setToolTip(tr("Export one crop per visible closed shape"));
     auto* visualizationAction =
             new QAction(tr("Save Visualization Image"), this);
+    visualizationAction->setIcon(newIcon(QStringLiteral("image-down")));
     connect(visualizationAction, &QAction::triggered, this,
             &AnnotationWindow::saveVisualizationImage);
     visualizationAction->setToolTip(
             tr("Export the current image with annotation overlays"));
     auto* visualizationVideoAction =
             new QAction(tr("Save Visualization Video"), this);
+    visualizationVideoAction->setIcon(newIcon(QStringLiteral("video")));
     visualizationVideoAction->setObjectName(
             QStringLiteral("AnnotationVisualizationVideoAction"));
     visualizationVideoAction->setEnabled(false);
@@ -5025,19 +5115,35 @@ void AnnotationWindow::createActions() {
             tr("OpenCV video export is unavailable in this build"));
 #endif
     auto* trainAction = trainMenu->addAction(tr("Ultralytics"));
-    trainAction->setEnabled(false);
-    trainAction->setToolTip(tr("TODO: Ultralytics training UI and contract"));
+    trainAction->setIcon(newIcon(QStringLiteral("cpu-ai")));
+    trainAction->setToolTip(tr("Open the Ultralytics training platform"));
+    connect(trainAction, &QAction::triggered, this, [this]() {
+        // A running task keeps the dialog hidden rather than destroyed;
+        // reopening restores that instance instead of starting a new one.
+        auto* dialog = findChild<UltralyticsTrainDialog*>();
+        if (!dialog) {
+            dialog = new UltralyticsTrainDialog(this);
+            dialog->show();
+        } else {
+            dialog->show();
+            dialog->raise();
+            dialog->activateWindow();
+        }
+    });
     auto* documentation = helpMenu->addAction(tr("Documentation"));
+    documentation->setIcon(newIcon(QStringLiteral("book-open")));
     connect(documentation, &QAction::triggered, this, []() {
         QDesktopServices::openUrl(QUrl(QStringLiteral(
                 "https://github.com/Asher-1/X-AnyLabeling-GGML")));
     });
     auto* sponsor = helpMenu->addAction(tr("Sponsor"));
+    sponsor->setIcon(newIcon(QStringLiteral("heart-handshake")));
     connect(sponsor, &QAction::triggered, this, []() {
         QDesktopServices::openUrl(QUrl(QStringLiteral(
                 "https://github.com/Asher-1/X-AnyLabeling-GGML")));
     });
     auto* about = helpMenu->addAction(tr("About"));
+    about->setIcon(newIcon(QStringLiteral("info")));
     connect(about, &QAction::triggered, this, [this]() {
         QMessageBox::about(this, tr("About X-AnyLabeling"),
                            tr("qAnyLabeling\nC++/Qt adapter for ACloudViewer\n"
@@ -5045,7 +5151,7 @@ void AnnotationWindow::createActions() {
     });
 
     m_undoAction = editMenu->addAction(
-            QIcon(iconPath(QStringLiteral("undo.png"))), tr("Undo"), this,
+            newIcon(QStringLiteral("undo")), tr("Undo"), this,
             &AnnotationWindow::undo, QKeySequence::Undo);
     registerShortcut(m_undoAction, QStringLiteral("undo"), tr("Shape"));
     toolbarActions.insert(QStringLiteral("undo"), m_undoAction);
@@ -5056,37 +5162,35 @@ void AnnotationWindow::createActions() {
     m_redoAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z));
     registerShortcut(m_redoAction, QStringLiteral("redo"), tr("Shape"));
     QAction* deleteAction = editMenu->addAction(
-            QIcon(iconPath(QStringLiteral("delete.png"))), tr("Delete object"),
-            m_canvas, &AnnotationCanvas::deleteSelected, QKeySequence::Delete);
+            newIcon(QStringLiteral("cancel")), tr("Delete object"), m_canvas,
+            &AnnotationCanvas::deleteSelected, QKeySequence::Delete);
     registerShortcut(deleteAction, QStringLiteral("delete_polygon"),
                      tr("Shape"));
     toolbarActions.insert(QStringLiteral("delete_polygon"), deleteAction);
     m_deletePolygonAction = deleteAction;
     deleteAction->setEnabled(false);
     QAction* copy = editMenu->addAction(
-            QIcon(iconPath(QStringLiteral("copy.png"))), tr("Copy objects"),
-            this, &AnnotationWindow::copyShapes, QKeySequence::Copy);
+            newIcon(QStringLiteral("copy")), tr("Copy objects"), this,
+            &AnnotationWindow::copyShapes, QKeySequence::Copy);
     registerShortcut(copy, QStringLiteral("copy_polygon"), tr("Shape"));
     QAction* paste = editMenu->addAction(
-            QIcon(iconPath(QStringLiteral("paste.png"))), tr("Paste objects"),
+            newIcon(QStringLiteral("clipboard-paste")), tr("Paste objects"),
             this, &AnnotationWindow::pasteShapes, QKeySequence::Paste);
     registerShortcut(paste, QStringLiteral("paste_polygon"), tr("Shape"));
     m_pasteAction = paste;
     paste->setEnabled(false);
     QAction* editLabel = editMenu->addAction(
-            QIcon(iconPath(QStringLiteral("edit.png"))), tr("Edit label"), this,
+            newIcon(QStringLiteral("edit")), tr("Edit label"), this,
             &AnnotationWindow::editSelectedLabel,
             QKeySequence(Qt::CTRL | Qt::Key_E));
     registerShortcut(editLabel, QStringLiteral("edit_label"), tr("Dialog"));
     QAction* labelManager = editMenu->addAction(
-            QIcon(iconPath(QStringLiteral("labels.png"))), tr("Label Manager"),
-            this, &AnnotationWindow::editLabels,
-            QKeySequence(Qt::ALT | Qt::Key_L));
+            newIcon(QStringLiteral("edit")), tr("Label Manager"), this,
+            &AnnotationWindow::editLabels, QKeySequence(Qt::ALT | Qt::Key_L));
     labelManager->setObjectName(QStringLiteral("AnnotationLabelManager"));
     registerShortcut(labelManager, QStringLiteral("edit_labels"), tr("Dialog"));
     QAction* duplicate = editMenu->addAction(
-            QIcon(iconPath(QStringLiteral("copy.png"))),
-            tr("Duplicate objects"), this,
+            newIcon(QStringLiteral("copy-plus")), tr("Duplicate objects"), this,
             [this]() {
                 copyShapes();
                 pasteShapes();
@@ -5097,8 +5201,8 @@ void AnnotationWindow::createActions() {
     // Source Edit-menu entries: copy the selected shape's coordinates and
     // toggle using the system clipboard for shape copy/paste.
     m_copyCoordinatesAction = editMenu->addAction(
-            QIcon(iconPath(QStringLiteral("copy.png"))), tr("Copy Coordinates"),
-            this, &AnnotationWindow::copyShapeCoordinates);
+            newIcon(QStringLiteral("map-pin")), tr("Copy Coordinates"), this,
+            &AnnotationWindow::copyShapeCoordinates);
     m_copyCoordinatesAction->setObjectName(
             QStringLiteral("AnnotationCopyCoordinates"));
     registerShortcut(m_copyCoordinatesAction,
@@ -5145,13 +5249,11 @@ void AnnotationWindow::createActions() {
         setDirty(true);
     };
     QAction* hideSelected = editMenu->addAction(
-            QIcon(iconPath(QStringLiteral("hidden.png"))),
-            tr("Hide selected polygons"),
+            newIcon(QStringLiteral("eye-off")), tr("Hide selected polygons"),
             [setSelectedVisibility]() { setSelectedVisibility(false); },
             QKeySequence(Qt::Key_S));
     QAction* showHidden = editMenu->addAction(
-            QIcon(iconPath(QStringLiteral("show-hidden.png"))),
-            tr("Show hidden polygons"),
+            newIcon(QStringLiteral("eye")), tr("Show hidden polygons"),
             [this]() {
                 QVector<AnnotationShape> shapes = m_canvas->shapes();
                 bool changed = false;
@@ -5214,31 +5316,31 @@ void AnnotationWindow::createActions() {
     toolbarActions.insert(QStringLiteral("select_toggle_shapes"),
                           m_selectToggleShapesAction);
     QAction* groupAction = editMenu->addAction(
-            QIcon(iconPath(QStringLiteral("group-shapes.png"))),
-            tr("Group selected shapes"), this,
+            newIcon(QStringLiteral("group")), tr("Group selected shapes"), this,
             &AnnotationWindow::groupSelectedShapes, QKeySequence(Qt::Key_G));
     registerShortcut(groupAction, QStringLiteral("group_selected_shapes"),
                      tr("Shape"));
     QAction* ungroupAction = editMenu->addAction(
-            QIcon(iconPath(QStringLiteral("ungroup-shapes.png"))),
-            tr("Ungroup selected shapes"), this,
-            &AnnotationWindow::ungroupSelectedShapes, QKeySequence(Qt::Key_U));
+            newIcon(QStringLiteral("ungroup")), tr("Ungroup selected shapes"),
+            this, &AnnotationWindow::ungroupSelectedShapes,
+            QKeySequence(Qt::Key_U));
     registerShortcut(ungroupAction, QStringLiteral("ungroup_selected_shapes"),
                      tr("Shape"));
-    QAction* unionAction =
-            editMenu->addAction(QIcon(iconPath(QStringLiteral("union.png"))),
-                                tr("Union selected objects"), this,
-                                &AnnotationWindow::unionSelectedShapes,
-                                QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_M));
+    QAction* unionAction = editMenu->addAction(
+            newIcon(QStringLiteral("combine")), tr("Union selected objects"),
+            this, &AnnotationWindow::unionSelectedShapes,
+            QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_M));
     registerShortcut(unionAction, QStringLiteral("union_selected_shapes"),
                      tr("Shape"));
     QAction* digitSettings =
             editMenu->addAction(tr("Digit Shortcut Manager"), this,
                                 &AnnotationWindow::configureDigitShortcuts);
+    digitSettings->setIcon(newIcon(QStringLiteral("edit")));
     digitSettings->setShortcut(QKeySequence(Qt::ALT | Qt::Key_D));
     registerShortcut(digitSettings, QStringLiteral("edit_digit_shortcut"),
                      tr("Dialog"));
     QAction* overviewAction = new QAction(tr("Overview"), this);
+    overviewAction->setIcon(newIcon(QStringLiteral("chart-column")));
     overviewAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_G));
     registerShortcut(overviewAction, QStringLiteral("show_overview"),
                      tr("View"));
@@ -5262,6 +5364,7 @@ void AnnotationWindow::createActions() {
             editMenu, tr("Undo last point"), QStringLiteral("undo_last_point"),
             QKeySequence::Undo, tr("Shape"),
             [this]() { m_canvas->undoLastPoint(); });
+    m_undoLastPointAction->setIcon(newIcon(QStringLiteral("undo")));
     m_undoLastPointAction->setShortcuts({});
     m_undoLastPointAction->setProperty("shortcutProxy", true);
     m_undoLastPointAction->setEnabled(false);
@@ -5319,10 +5422,12 @@ void AnnotationWindow::createActions() {
                 updateObjects();
                 setDirty(true);
             });
+    gidManager->setIcon(newIcon(QStringLiteral("edit")));
     QAction* shapeManager = addShortcutAction(
             editMenu, tr("Shape Manager"), QStringLiteral("edit_shapes"),
             QKeySequence(Qt::ALT | Qt::Key_S), tr("Dialog"),
             [this]() { editShapes(); });
+    shapeManager->setIcon(newIcon(QStringLiteral("edit")));
     shapeManager->setEnabled(false);
     toolMenu->addAction(overviewAction);
     toolMenu->addSeparator();
@@ -5335,13 +5440,13 @@ void AnnotationWindow::createActions() {
     toolMenu->addAction(gidManager);
     toolMenu->addAction(shapeManager);
     toolMenu->addSeparator();
-    auto* shapeConverter = toolMenu->addAction(tr("Shape Converter"));
+    auto* shapeConverter = toolMenu->addAction(
+            newIcon(QStringLiteral("file-cog")), tr("Shape Converter"));
     connect(shapeConverter, &QAction::triggered, this,
             &AnnotationWindow::openShapeConverter);
     shapeConverter->setToolTip(tr("Convert compatible annotation geometry"));
     auto* pointCloudAction = toolMenu->addAction(
-            QIcon(iconPath(QStringLiteral("cartesian.png"))),
-            tr("Point cloud annotation"), this,
+            newIcon(QStringLiteral("chart-scatter")), tr("Point Cloud"), this,
             &AnnotationWindow::openPointCloudAnnotation,
             QKeySequence(Qt::CTRL | Qt::Key_6));
     registerShortcut(pointCloudAction, QStringLiteral("open_pointcloud"),
@@ -5353,7 +5458,7 @@ void AnnotationWindow::createActions() {
     toolbarActions.insert(QStringLiteral("open_pointcloud"), pointCloudAction);
     if (QAction* videoClassifier =
                 toolbarActions.value(QStringLiteral("open_video_classifier")))
-        videoClassifier->setIcon(QIcon(iconPath(QStringLiteral("cavy.png"))));
+        videoClassifier->setIcon(newIcon(QStringLiteral("clapperboard")));
     QAction* autoUseLastGidAction = addShortcutAction(
             viewMenu, tr("Toggle auto use last group ID"),
             QStringLiteral("toggle_auto_use_last_gid"),
@@ -5417,7 +5522,7 @@ void AnnotationWindow::createActions() {
                                                       .arg(shape.label));
             });
     m_loopThroughLabelsAction = loopThroughLabels;
-    loopThroughLabels->setIcon(QIcon(iconPath(QStringLiteral("loop.png"))));
+    loopThroughLabels->setIcon(newIcon(QStringLiteral("loop")));
     toolbarActions.insert(QStringLiteral("loop_thru_labels"),
                           loopThroughLabels);
     QAction* loopSelectLabels = addShortcutAction(
@@ -5437,8 +5542,7 @@ void AnnotationWindow::createActions() {
                 m_canvas->selectShape(m_selectLoopCount);
             });
     m_loopSelectLabelsAction = loopSelectLabels;
-    loopSelectLabels->setIcon(
-            QIcon(iconPath(QStringLiteral("circle-selection.png"))));
+    loopSelectLabels->setIcon(newIcon(QStringLiteral("circle-selection")));
     toolbarActions.insert(QStringLiteral("loop_select_labels"),
                           loopSelectLabels);
     addShortcutAction(viewMenu, tr("Add SAM point"),
@@ -5489,8 +5593,9 @@ void AnnotationWindow::createActions() {
           qMakePair(QStringLiteral("open_vqa"), tr("VQA"))}) {
         const bool chatbot = entry.first == QStringLiteral("open_chatbot");
         auto* action = viewMenu->addAction(
-                QIcon(iconPath(chatbot ? QStringLiteral("psyduck.png")
-                                       : QStringLiteral("husky.png"))),
+                newIcon(chatbot ? QStringLiteral("message-circle")
+                                : QStringLiteral(
+                                          "message-circle-question-mark")),
                 entry.second, this, [this, chatbot]() {
                     if (chatbot)
                         openChatbot();
@@ -5504,7 +5609,7 @@ void AnnotationWindow::createActions() {
         toolbarActions.insert(entry.first, action);
     }
     QAction* classifier = viewMenu->addAction(
-            QIcon(iconPath(QStringLiteral("ragdoll.png"))), tr("Classifier"),
+            newIcon(QStringLiteral("folder-tree")), tr("Image Classifier"),
             this, &AnnotationWindow::openImageClassifier);
     classifier->setObjectName(
             QStringLiteral("AnnotationImageClassifierAction"));
@@ -5515,16 +5620,17 @@ void AnnotationWindow::createActions() {
     toolbarActions.insert(QStringLiteral("open_image_classifier"), classifier);
     // Upstream Ctrl+4 opens the independent document workspace. Local
     // text-box inference remains available in the annotation model picker.
-    QAction* paddleOcr = viewMenu->addAction(tr("PaddleOCR"), this, [this]() {
-        auto* dialog =
-                findChild<PpocrDialog*>(QStringLiteral("AnnotationPaddleOCR"));
-        if (!dialog) dialog = new PpocrDialog(this);
-        dialog->show();
-        dialog->raise();
-        dialog->activateWindow();
-    });
+    QAction* paddleOcr =
+            viewMenu->addAction(tr("Document Parser"), this, [this]() {
+                auto* dialog = findChild<PpocrDialog*>(
+                        QStringLiteral("AnnotationPaddleOCR"));
+                if (!dialog) dialog = new PpocrDialog(this);
+                dialog->show();
+                dialog->raise();
+                dialog->activateWindow();
+            });
     paddleOcr->setObjectName(QStringLiteral("AnnotationOpenPaddleOCR"));
-    paddleOcr->setIcon(QIcon(iconPath(QStringLiteral("paddlepaddle.png"))));
+    paddleOcr->setIcon(newIcon(QStringLiteral("scan-text")));
     paddleOcr->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_4));
     registerShortcut(paddleOcr, QStringLiteral("open_paddleocr"), tr("Dialog"));
     paddleOcr->setStatusTip(tr("Open PaddleOCR dialog"));
@@ -5606,20 +5712,19 @@ void AnnotationWindow::createActions() {
         const char* icon;
         const char* label;
     };
-    const Tool tools[] = {
-            {"edit", "edit.png", "Edit"},
-            {"polygon", "polygon.png", "Polygon"},
-            {"rectangle", "rectangle.png", "Rectangle"},
-            {"rotation", "rotation.png", "Rotation"},
-            {"quadrilateral", "quadrilateral.png", "Quadrilateral"},
-            {"circle", "circle.png", "Circle"},
-            {"line", "line.png", "Line"},
-            {"point", "point.png", "Point"},
-            {"linestrip", "line-strip.png", "Line strip"},
-            {"magic_wand", "magic_wand.png", "Magic wand"},
-            {"sam_point", "point.png", "SAM points"},
-            {"sam_box", "rectangle.png", "SAM box"},
-            {"cuboid", "cuboid.png", "Cuboid"}};
+    const Tool tools[] = {{"edit", "edit", "Edit"},
+                          {"polygon", "polygon", "Polygon"},
+                          {"rectangle", "rectangle", "Rectangle"},
+                          {"rotation", "rotation", "Rotation"},
+                          {"quadrilateral", "quadrilateral", "Quadrilateral"},
+                          {"circle", "circle", "Circle"},
+                          {"line", "line", "Line"},
+                          {"point", "point", "Point"},
+                          {"linestrip", "line-strip", "Line strip"},
+                          {"magic_wand", "magic_wand", "Magic wand"},
+                          {"sam_point", "point", "SAM points"},
+                          {"sam_box", "rectangle", "SAM box"},
+                          {"cuboid", "cuboid", "Cuboid"}};
     const QHash<QString, QKeySequence> toolShortcuts = {
             {QStringLiteral("edit"), QKeySequence(Qt::CTRL | Qt::Key_J)},
             {QStringLiteral("polygon"), QKeySequence(Qt::Key_P)},
@@ -5647,9 +5752,8 @@ void AnnotationWindow::createActions() {
             {QStringLiteral("cuboid"), QStringLiteral("create_cuboid")}};
     for (const Tool& tool : tools) {
         const QString type = QString::fromLatin1(tool.type);
-        QAction* action =
-                new QAction(QIcon(iconPath(QString::fromLatin1(tool.icon))),
-                            tr(tool.label), this);
+        QAction* action = new QAction(newIcon(QString::fromLatin1(tool.icon)),
+                                      tr(tool.label), this);
         action->setToolTip(tr(tool.label));
         action->setData(type);
         const QString toolbarId = QStringLiteral("tool_%1").arg(type);
@@ -5686,7 +5790,7 @@ void AnnotationWindow::createActions() {
     clearPrompt->setToolTip(tr("Clear SAM prompts"));
     connect(clearPrompt, &QAction::triggered, m_canvas,
             &AnnotationCanvas::clearPrompt);
-    QAction* brush = new QAction(QIcon(iconPath(QStringLiteral("brush.png"))),
+    QAction* brush = new QAction(newIcon(QStringLiteral("brush")),
                                  tr("Brush edit"), this);
     brush->setProperty("qAnyToolbarId", QStringLiteral("edit_brush_mode"));
     toolbarActions.insert(QStringLiteral("edit_brush_mode"), brush);
@@ -5822,9 +5926,8 @@ void AnnotationWindow::createActions() {
                 m_redoAction->setEnabled(
                         m_canvas->brushEditing() ? canRedo : !m_redo.isEmpty());
             });
-    QAction* fit =
-            new QAction(QIcon(iconPath(QStringLiteral("fit-window.png"))),
-                        tr("Fit Window"), this);
+    QAction* fit = new QAction(newIcon(QStringLiteral("fit-window")),
+                               tr("Fit Window"), this);
     m_fitWindowAction = fit;
     fit->setProperty("qAnyToolbarId", QStringLiteral("fit_image"));
     toolbarActions.insert(QStringLiteral("fit_image"), fit);
@@ -6214,28 +6317,27 @@ void AnnotationWindow::createActions() {
         CanvasToggle setter;
         CanvasGetter getter;
     } vizToggles[] = {
-            {"layers.svg", "Show masks", &AnnotationCanvas::setShowMasks,
+            {"layers", "Show masks", &AnnotationCanvas::setShowMasks,
              &AnnotationCanvas::showMasks},
-            {"scan-text.svg", "Show texts", &AnnotationCanvas::setShowTexts,
+            {"scan-text", "Show texts", &AnnotationCanvas::setShowTexts,
              &AnnotationCanvas::showTexts},
-            {"tag.svg", "Show labels", &AnnotationCanvas::setShowLabels,
+            {"tag", "Show labels", &AnnotationCanvas::setShowLabels,
              &AnnotationCanvas::showLabels},
-            {"badge-percent.svg", "Show scores",
-             &AnnotationCanvas::setShowScores, &AnnotationCanvas::showScores},
-            {"ruler.svg", "Show degrees", &AnnotationCanvas::setShowDegrees,
+            {"badge-percent", "Show scores", &AnnotationCanvas::setShowScores,
+             &AnnotationCanvas::showScores},
+            {"ruler", "Show degrees", &AnnotationCanvas::setShowDegrees,
              &AnnotationCanvas::showDegrees},
-            {"list-checks.svg", "Show attributes",
+            {"list-checks", "Show attributes",
              &AnnotationCanvas::setShowAttributes,
              &AnnotationCanvas::showAttributes},
-            {"link.svg", "Show linking", &AnnotationCanvas::setShowLinking,
+            {"link", "Show linking", &AnnotationCanvas::setShowLinking,
              &AnnotationCanvas::showLinking},
-            {"tags.svg", "Show groups", &AnnotationCanvas::setShowGroups,
+            {"tags", "Show groups", &AnnotationCanvas::setShowGroups,
              &AnnotationCanvas::showGroups},
     };
     for (const VizToggle& toggle : vizToggles) {
-        QAction* action =
-                new QAction(QIcon(iconPath(QString::fromLatin1(toggle.icon))),
-                            tr(toggle.text), this);
+        QAction* action = new QAction(newIcon(QString::fromLatin1(toggle.icon)),
+                                      tr(toggle.text), this);
         action->setToolTip(tr(toggle.text));
         action->setCheckable(true);
         action->setChecked((m_canvas->*toggle.getter)());
@@ -6255,19 +6357,18 @@ void AnnotationWindow::createActions() {
         const char* text;
         int mode;
     } displayModeEntries[] = {
-            {"swatch-book.svg", "Color by label",
+            {"swatch-book", "Color by label",
              int(AnnotationCanvas::DisplayMode::Label)},
-            {"component.svg", "Color by instance",
+            {"component", "Color by instance",
              int(AnnotationCanvas::DisplayMode::Instance)},
-            {"network.svg", "Color by group",
+            {"network", "Color by group",
              int(AnnotationCanvas::DisplayMode::Group)},
-            {"contrast.svg", "Binary mask",
+            {"contrast", "Binary mask",
              int(AnnotationCanvas::DisplayMode::Bitmap)},
     };
     for (const DisplayModeEntry& entry : displayModeEntries) {
-        QAction* action =
-                new QAction(QIcon(iconPath(QString::fromLatin1(entry.icon))),
-                            tr(entry.text), this);
+        QAction* action = new QAction(newIcon(QString::fromLatin1(entry.icon)),
+                                      tr(entry.text), this);
         action->setToolTip(tr(entry.text));
         action->setCheckable(true);
         action->setChecked(entry.mode ==
@@ -6347,6 +6448,23 @@ void AnnotationWindow::createActions() {
     appendToolbarAction(QStringLiteral("fit_image"));
     appendToolbarAction(QStringLiteral("zoom_in"));
     appendToolbarAction(QStringLiteral("zoom_out"));
+    // Gather the six workflow launchers into the Workflow menu in the upstream
+    // order. They are created across View/Tool above; the toolbarActions hash
+    // is their single source of truth. Removing from the other menus keeps each
+    // action owned by exactly one menu, matching menus.workflow.
+    for (const QString& id :
+         {QStringLiteral("open_chatbot"), QStringLiteral("open_vqa"),
+          QStringLiteral("open_image_classifier"),
+          QStringLiteral("open_paddleocr"),
+          QStringLiteral("open_video_classifier"),
+          QStringLiteral("open_pointcloud")}) {
+        QAction* action = toolbarActions.value(id);
+        if (!action) continue;
+        viewMenu->removeAction(action);
+        toolMenu->removeAction(action);
+        fileMenu->removeAction(action);
+        workflowMenu->addAction(action);
+    }
     updateActionState();
     updateInstruction();
 }
@@ -6801,22 +6919,28 @@ void AnnotationWindow::openDirectory() {
     openDirectoryPath(path);
 }
 
-void AnnotationWindow::openDirectoryPath(const QString& path) {
-    if (path.isEmpty() || !QFileInfo(path).isDir() || !confirmSave()) return;
+bool AnnotationWindow::openDirectoryPath(const QString& path,
+                                         const QString& preferredImage) {
+    if (!QFileInfo(path).isDir() || !confirmSave()) return false;
     m_directory = path;
     refreshFileList();
-    if (m_files->count()) m_files->setCurrentRow(0);
-    QSettings settings;
-    settings.beginGroup(QStringLiteral("qAnyLabeling"));
-    settings.setValue(QStringLiteral("lastDirectory"), m_directory);
-    settings.endGroup();
-    updateRecentMenu();
+    int row = 0;
+    for (int i = 0; i < m_files->count(); ++i) {
+        if (m_files->item(i)->data(Qt::UserRole).toString() == preferredImage) {
+            row = i;
+            break;
+        }
+    }
+    if (m_files->count()) m_files->setCurrentRow(row);
+    QSettings().setValue(QStringLiteral("qAnyLabeling/lastDirectory"), path);
+    return m_files->count() > 0;
 }
 
 bool AnnotationWindow::copyDirectoryTree(const QString& from,
                                          const QString& to) {
     const QDir source(from);
-    if (!source.exists() || !QDir().mkpath(to)) return false;
+    if (!source.exists() || QFileInfo(to).isSymLink() || !QDir().mkpath(to))
+        return false;
     bool ok = true;
     QDirIterator it(from, QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot);
     while (it.hasNext()) {
@@ -6824,90 +6948,166 @@ bool AnnotationWindow::copyDirectoryTree(const QString& from,
         const QString dest = QDir(to).filePath(QFileInfo(path).fileName());
         if (QFileInfo(path).isDir()) {
             ok = copyDirectoryTree(path, dest) && ok;
+        } else if (QFileInfo::exists(dest)) {
+            // Merge new bundle members without replacing a user's edits.
+            ok = QFileInfo(dest).isFile() && !QFileInfo(dest).isSymLink() && ok;
         } else {
-            QFile::remove(dest);
             ok = QFile::copy(path, dest) && ok;
         }
     }
     return ok;
 }
 
-void AnnotationWindow::applyTestDataDirectory() {
-    const QString extract =
-            QDir(ecvTestDataRepository::extractDir())
-                    .filePath(QStringLiteral("anylabeling_test_data"));
+QString AnnotationWindow::currentTestDataTask() const {
+    if (m_modelPanel && m_modelPanel->isVisible()) {
+        const QString filename = m_quant->currentData().toString();
+        const auto model = std::find_if(m_models.cbegin(), m_models.cend(),
+                                        [&filename](const Model& item) {
+                                            return item.filename == filename;
+                                        });
+        if (model != m_models.cend()) {
+            QString task = model->task;
+            // YOLOE's interaction task covers both detection and segmentation.
+            // Read the actual head from the existing public catalog, not a
+            // plugin-side model-name table.
+            if (task == QStringLiteral("yoloe")) {
+                const auto* entry = aicore_yolo_model_by_filename(
+                        filename.toUtf8().constData());
+                if (entry && entry->task)
+                    task += QLatin1Char('-') + QString::fromUtf8(entry->task);
+            }
+            if (task == QStringLiteral("attribute") &&
+                filename.contains(QStringLiteral("vehicle"),
+                                  Qt::CaseInsensitive))
+                task = QStringLiteral("attribute-vehicle");
+            return QStringLiteral("model:") + task;
+        }
+    }
+    if (m_canvas->brushEditing()) return QStringLiteral("instance");
+    const QString tool = m_canvas->tool();
+    return tool == QStringLiteral("edit") ? QStringLiteral("rectangle")
+                                          : QStringLiteral("tool:") + tool;
+}
+
+void AnnotationWindow::applyTestDataDirectory(const QString& task) {
     const QString demo = QDir(ecvTestDataRepository::dataRoot())
                                  .filePath(QStringLiteral("anylabeling_demo"));
-    // Session copy: the extracted archive cache stays pristine (pinned
-    // digests), so user edits land in cloudViewer_data/anylabeling_demo;
-    // deleting that directory restores the pristine demo on the next run.
-    if (!QFileInfo(QDir(demo).filePath(QStringLiteral("image_modes")))
-                 .isDir() &&
-        !copyDirectoryTree(extract, demo)) {
+    if (task.isEmpty()) {
+        if (openDirectoryPath(
+                    QDir(demo).filePath(QStringLiteral("image_modes"))))
+            m_status->setText(
+                    tr("Official test data loaded — browse image_modes"));
+        return;
+    }
+    QFile catalog(QDir(ecvTestDataRepository::extractPath(
+                               ecvTestDataRepository::Dataset::AnyLabeling))
+                          .filePath(QStringLiteral("tasks.json")));
+    if (!catalog.open(QIODevice::ReadOnly)) return;
+    const QJsonArray tasks = QJsonDocument::fromJson(catalog.readAll())
+                                     .object()
+                                     .value(QStringLiteral("tasks"))
+                                     .toArray();
+    QString requested = task;
+    if (task == QStringLiteral("choose")) {
+        QStringList labels;
+        for (const QJsonValue& value : tasks)
+            labels.append(
+                    value.toObject().value(QStringLiteral("label")).toString());
+        bool ok = false;
+        const QString selected = QInputDialog::getItem(
+                this, tr("Official task samples"), tr("Annotation task"),
+                labels, 0, false, &ok);
+        if (!ok) return;
+        requested = tasks.at(labels.indexOf(selected))
+                            .toObject()
+                            .value(QStringLiteral("id"))
+                            .toString();
+    }
+    for (const QJsonValue& value : tasks) {
+        const QJsonObject sample = value.toObject();
+        bool matches =
+                sample.value(QStringLiteral("id")).toString() == requested;
+        for (const QString& prefix :
+             {QStringLiteral("model:"), QStringLiteral("tool:")}) {
+            if (!requested.startsWith(prefix)) continue;
+            const auto keys = sample.value(prefix == QStringLiteral("model:")
+                                                   ? QStringLiteral("models")
+                                                   : QStringLiteral("tools"))
+                                      .toArray();
+            matches |= keys.contains(QJsonValue(requested.mid(prefix.size())));
+        }
+        if (!matches) continue;
+        const QString image = QDir(demo).filePath(
+                sample.value(QStringLiteral("image")).toString());
+        if (!QFileInfo(image).isFile()) break;
+        if (openDirectoryPath(QFileInfo(image).absolutePath(), image)) {
+            const QString label =
+                    sample.value(QStringLiteral("label")).toString();
+            m_status->setText(
+                    sample.value(QStringLiteral("sidecar")).toString().isEmpty()
+                            ? tr("Official test data: %1 — input only; "
+                                 "annotate or run the model")
+                                      .arg(label)
+                            : tr("Official test data: %1").arg(label));
+        }
+        return;
+    }
+    m_status->setText(tr("No bundled official sample for task %1; choose a "
+                         "task sample from the menu.")
+                              .arg(requested));
+}
+
+void AnnotationWindow::useTestData(TestDataTarget target) {
+    if (m_testDataPreparation) return;
+    m_testDataTarget = target;
+    m_testDataTask = target == TestDataTarget::CurrentTask
+                             ? currentTestDataTask()
+                             : QString();
+    m_testDataAction->setEnabled(false);
+    m_testDataButton->setEnabled(false);
+    m_testDataPreparation = true;
+    m_status->setText(tr("Preparing official test data..."));
+    // Always use the shared readiness contract: a verified zip alone still
+    // needs extraction. State precedes the potentially synchronous callback.
+    ecvTestDataRepository::instance().ensureDatasetReady(
+            ecvTestDataRepository::Dataset::AnyLabeling);
+}
+
+void AnnotationWindow::applyTestData(TestDataTarget target) {
+    const QString demo = QDir(ecvTestDataRepository::dataRoot())
+                                 .filePath(QStringLiteral("anylabeling_demo"));
+    if (!copyDirectoryTree(ecvTestDataRepository::extractPath(
+                                   ecvTestDataRepository::Dataset::AnyLabeling),
+                           demo)) {
         qany_log::log(
-                QStringLiteral("[Error] Cannot prepare the test data session "
-                               "copy: %1")
+                QStringLiteral("[Error] Cannot prepare test data session: %1")
                         .arg(demo));
         m_status->setText(tr("Test data preparation failed (see console)"));
         return;
     }
     qany_log::log(
-            QStringLiteral("[Info] Official test data guide: %1")
-                    .arg(QDir(demo).filePath(QStringLiteral("README.md"))));
-    qany_log::log(
-            QStringLiteral("[Info] Demo folders: image_modes (canvas fill), "
-                           "formats (import/export samples), ppocr, "
-                           "compare_view, video, pointcloud — session copy: "
-                           "%1")
-                    .arg(demo));
-    openDirectoryPath(QDir(demo).filePath(QStringLiteral("image_modes")));
-    m_status->setText(
-            tr("Official test data loaded — step through image_modes"));
-}
-
-void AnnotationWindow::useTestData(TestDataTarget target) {
-    ecvTestDataRepository& repo = ecvTestDataRepository::instance();
-    if (repo.isDatasetAvailable(ecvTestDataRepository::Dataset::AnyLabeling)) {
-        applyTestData(target);
-        return;
-    }
-    // Absent cache is a recoverable preparation, not an error: the shared
-    // repository downloads, verifies and extracts once, then this slot
-    // refills the requested mode from the official demo bundle.
-    m_testDataTarget = target;
-    m_testDataAction->setEnabled(false);
-    m_testDataPreparation = true;
-    m_status->setText(tr("Preparing official test data..."));
-    // Connect before preparing: a cached verified zip extracts
-    // synchronously and the ready signal fires inside the call.
-    connect(
-            &repo, &ecvTestDataRepository::datasetReady, this,
-            [this](bool ok, ecvTestDataRepository::Dataset kind) {
-                if (kind != ecvTestDataRepository::Dataset::AnyLabeling) return;
-                m_testDataPreparation = false;
-                m_testDataAction->setEnabled(true);
-                if (!ok) {
-                    m_status->setText(
-                            tr("Test data preparation failed (see console "
-                               "for details)"));
-                    return;
-                }
-                applyTestData(m_testDataTarget);
-            },
-            Qt::UniqueConnection);
-    repo.ensureDatasetReady(ecvTestDataRepository::Dataset::AnyLabeling);
-}
-
-void AnnotationWindow::applyTestData(TestDataTarget target) {
+            QStringLiteral("[Info] Official test data session: %1").arg(demo));
     switch (target) {
         case TestDataTarget::PointCloud:
             applyTestPointCloud();
             break;
+        case TestDataTarget::PointCloudSegmentation:
+            applyTestPointCloud(true);
+            break;
         case TestDataTarget::VideoTracking:
             applyTestVideoTracking();
             break;
+        case TestDataTarget::VideoClassification:
+            applyTestVideoClassification();
+            break;
         case TestDataTarget::CompareView:
             applyTestCompareView();
+            break;
+        case TestDataTarget::CurrentTask:
+            applyTestDataDirectory(m_testDataTask);
+            break;
+        case TestDataTarget::ChooseTask:
+            applyTestDataDirectory(QStringLiteral("choose"));
             break;
         case TestDataTarget::ImageModes:
             applyTestDataDirectory();
@@ -6915,33 +7115,38 @@ void AnnotationWindow::applyTestData(TestDataTarget target) {
     }
 }
 
-void AnnotationWindow::applyTestPointCloud() {
-    const QString frame =
-            QDir(ecvTestDataRepository::extractPath(
-                         ecvTestDataRepository::Dataset::AnyLabeling))
-                    .filePath(QStringLiteral("pointcloud/KITTI_3D_det/velodyne/"
-                                             "000008.bin"));
-    if (!QFileInfo(frame).isFile()) {
-        m_status->setText(tr("KITTI sample missing from the test data"));
-        return;
-    }
+void AnnotationWindow::applyTestPointCloud(bool segmentation) {
+    const QDir demo(QDir(ecvTestDataRepository::dataRoot())
+                            .filePath(QStringLiteral("anylabeling_demo")));
+    const QString frame = demo.filePath(
+            segmentation
+                    ? QStringLiteral(
+                              "pointcloud/semantic/velodyne/0000000000.bin")
+                    : QStringLiteral(
+                              "pointcloud/KITTI_3D_det/velodyne/000008.bin"));
     openPointCloudAnnotation();
-    if (m_pointCloudWindow) {
-        m_pointCloudWindow->openFile(frame);
-        m_status->setText(
-                tr("KITTI cuboid sample loaded in the point-cloud window"));
+    if (m_pointCloudWindow && m_pointCloudWindow->openFile(frame)) {
+        m_pointCloudWindow->setDetectionTask(!segmentation);
+        QString error;
+        if (!m_pointCloudWindow->loadClassDefinitions(
+                    demo.filePath(QStringLiteral(
+                            "pointcloud/pointcloud_classes.json")),
+                    &error)) {
+            m_status->setText(error);
+            return;
+        }
+        m_status->setText(segmentation ? tr("KITTI semantic sample loaded in "
+                                            "the point-cloud window")
+                                       : tr("KITTI cuboid sample loaded in the "
+                                            "point-cloud window"));
     }
 }
 
 void AnnotationWindow::applyTestVideoTracking() {
     const QString video =
-            QDir(ecvTestDataRepository::extractPath(
-                         ecvTestDataRepository::Dataset::AnyLabeling))
-                    .filePath(QStringLiteral("video/demo_video.mp4"));
-    if (!QFileInfo(video).isFile()) {
-        m_status->setText(tr("Tracking demo missing from the test data"));
-        return;
-    }
+            QDir(ecvTestDataRepository::dataRoot())
+                    .filePath(QStringLiteral(
+                            "anylabeling_demo/video/demo_video.mp4"));
     openVideoTracking();
     auto* tab = m_videoDialog ? m_videoDialog->findChild<VideoTab*>() : nullptr;
     if (tab) {
@@ -6950,42 +7155,38 @@ void AnnotationWindow::applyTestVideoTracking() {
     }
 }
 
-void AnnotationWindow::applyTestCompareView() {
-    // The compare view pairs the open image with a same-base-name file in
-    // the compare folder: copy the official visible half into the session
-    // demo area, open it, and point the view at the infrared folder.
-    const QString extract = ecvTestDataRepository::extractPath(
-            ecvTestDataRepository::Dataset::AnyLabeling);
-    const QString infrared =
-            QDir(extract).filePath(QStringLiteral("compare_view/infrared"));
-    if (!QFileInfo(QDir(infrared).filePath(
-                           QStringLiteral("LLVIP-test-190001.jpg")))
-                 .isFile()) {
-        m_status->setText(tr("Compare pair missing from the test data"));
-        return;
-    }
-    const QString sessionCompare =
+void AnnotationWindow::applyTestVideoClassification() {
+    // Upstream supplies a video, not classification segments. The existing
+    // owner already accepts a missing sidecar as a new unlabeled document.
+    auto* dialog = new VideoAnnotationDialog(this);
+    dialog->setObjectName(QStringLiteral("AnnotationTestVideoClassifier"));
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    const QString video =
             QDir(ecvTestDataRepository::dataRoot())
-                    .filePath(QStringLiteral("anylabeling_demo/compare_view"));
-    if (!QFileInfo(QDir(sessionCompare)
-                           .filePath(QStringLiteral(
-                                   "infrared/LLVIP-test-190001.jpg")))
-                 .isFile() &&
-        !copyDirectoryTree(
-                QDir(extract).filePath(QStringLiteral("compare_view")),
-                sessionCompare)) {
-        m_status->setText(tr("Test data preparation failed (see console)"));
-        return;
+                    .filePath(QStringLiteral(
+                            "anylabeling_demo/video/demo_video.mp4"));
+    if (dialog->openVideo(video)) {
+        dialog->show();
+        m_status->setText(
+                tr("Official video loaded — add classification segments (no "
+                   "upstream labels)"));
+    } else {
+        dialog->deleteLater();
     }
+}
+
+void AnnotationWindow::applyTestCompareView() {
+    const QDir compare(
+            QDir(ecvTestDataRepository::dataRoot())
+                    .filePath(QStringLiteral("anylabeling_demo/compare_view")));
     const QString visible =
-            QDir(sessionCompare)
-                    .filePath(QStringLiteral("visible/LLVIP-test-190001.jpg"));
-    if (!QMetaObject::invokeMethod(this, "openImage", Q_ARG(QString, visible)))
-        return;
+            compare.filePath(QStringLiteral("visible/LLVIP-test-190001.jpg"));
+    if (!confirmSave()) return;
+    openFile(visible);
+    if (m_imagePath != visible) return;
     if (!m_compareDirectory.isEmpty()) closeCompareView(false);
-    if (openCompareDirectory(infrared)) {
+    if (openCompareDirectory(compare.filePath(QStringLiteral("infrared"))))
         m_status->setText(tr("Compare view: slide against the infrared frame"));
-    }
 }
 
 void AnnotationWindow::updateRecentMenu() {
@@ -9351,8 +9552,8 @@ void AnnotationWindow::updateObjects() {
                 allVisible ? tr("Hide all shapes") : tr("Show all shapes");
         m_selectToggleShapesAction->setEnabled(!shapes.isEmpty());
         m_selectToggleShapesAction->setIcon(
-                QIcon(iconPath(allVisible ? QStringLiteral("eye.svg")
-                                          : QStringLiteral("hidden.png"))));
+                newIcon(allVisible ? QStringLiteral("eye")
+                                   : QStringLiteral("eye-off")));
         m_selectToggleShapesAction->setToolTip(tooltip);
         m_selectToggleShapesAction->setStatusTip(tooltip);
     }
@@ -10695,7 +10896,7 @@ void AnnotationWindow::onRemoteModelsFetched(const QJsonObject& data,
     const QJsonObject model = data.value(m_remoteModelId).toObject();
     // Upstream falls back to the model-level batch_processing_mode; a
     // task-level mode is adopted only when the task list is unambiguous
-    // (this plugin has no per-task selector).
+    // (the sample chooser does not select a remote inference task).
     m_remoteBatchMode = model.value(QStringLiteral("batch_processing_mode"))
                                 .toString(QStringLiteral("default"));
     const QJsonArray tasks =
@@ -11967,8 +12168,22 @@ void AnnotationWindow::onInference(const AnnotationInference& result) {
 }
 
 void AnnotationWindow::closeEvent(QCloseEvent* event) {
+    if (auto* trainDialog = findChild<UltralyticsTrainDialog*>()) {
+        if (!trainDialog->prepareForApplicationClose()) {
+            event->ignore();
+            return;
+        }
+    }
     if (confirmSave())
         event->accept();
     else
         event->ignore();
+}
+
+void AnnotationWindow::hideEvent(QHideEvent* event) {
+    // Shared preparation may continue, but a hidden consumer must not refill.
+    m_testDataPreparation = false;
+    m_testDataAction->setEnabled(true);
+    m_testDataButton->setEnabled(true);
+    QMainWindow::hideEvent(event);
 }

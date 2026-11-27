@@ -36,7 +36,8 @@ class PointCloudWindow final : public QMainWindow {
 public:
     explicit PointCloudWindow(QWidget* parent = nullptr);
     ~PointCloudWindow() override;
-    void openFile(const QString& path);
+    bool openFile(const QString& path);
+    void setDetectionTask(bool detection);
     bool loadClassDefinitions(const QString& path, QString* error = nullptr);
     bool saveClassDefinitions(const QString& path, QString* error = nullptr);
     bool exportDataset(const QString& path,

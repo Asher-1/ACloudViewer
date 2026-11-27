@@ -162,19 +162,34 @@ per-pixel tracking):
 
 ### Use Test Data bundle (ACloudViewer-side extension)
 
-`File > Use Test Data` (four entries: image modes / point cloud / video
-tracking / compare view) is an ACloudViewer-only workflow; upstream
-registers no equivalent, so the parity contract is "matches upstream
-absence" plus the plugin-side acceptance below. The archive is assembled by
-`scripts/build_test_data.py` from upstream `cd26942a` (per-file provenance
-in the archive `MANIFEST.txt`), pinned in `ecvTestDataRepository.cpp` and
-`core/AICore/scripts/validation_manifest.json` (anylabeling-test-data),
-served from the cloudViewer_downloads release `anylabeling-test-data`, with
-cold/warm transport tests (`test_qanylabeling_testdata`) and a four-entry
-UI fill test in `test_plugin.cpp`. The 17 image_modes units cover every
-canvas shape type plus flags/attributes/tags/descriptions/group IDs/KIE
-linking; the point-cloud, tracking and compare entries reuse the official
-KITTI, tracking-video and LLVIP assets.
+`File > Use Test Data` is an ACloudViewer-only workflow. Its prominent
+button captures the visible AI model task, or the current canvas tool when
+the AI panel is hidden. The menu retains all-image, point-cloud detection,
+tracking and compare entries and adds a sample chooser, point-cloud semantic
+segmentation and unlabeled video classification. The sample catalog is not
+a second model catalog and never downloads weights.
+
+The immutable v2 archive is built from the Git tree at
+`cd26942a007b6ce7bd521de801a6cfd455d7fd9b`, not the upstream working tree.
+Its 102 members include 26 image inputs and 28 image/format choices; all
+original image and auxiliary bytes have pinned provenance, with upstream
+JSON edits limited to `imagePath`. The four curated sidecars and DOTA
+conversion remain explicit. Added inputs cover binary/multiclass semantic
+segmentation, face detection, depth, matting, person/vehicle attributes,
+shape tags and counting; counting does not imply a new inference backend.
+Depth and matting reference outputs are separate from unlabeled inputs.
+KITTI semantic data, classes, the tracking video and LLVIP pair reuse the
+existing workspace owners.
+
+The additive cloudViewer_downloads release `anylabeling-test-data-v2` is
+pinned by `ecvTestDataRepository.cpp` and the existing
+`validation_manifest.json` fixture row. The previous release and cache are
+retained. Readiness always goes through the shared repository, including a
+ZIP-only cache. Session files under `anylabeling_demo` merge missing members
+without replacing user edits. Root-registered workspace tests cover cold and
+warm selection, click-time task capture, ZIP-only extraction, missing-member
+repair, hiding during preparation and session/cache separation; transport
+and pinned-member tests remain in `test_qanylabeling_testdata`.
 
 ### Attribute tests are explicit-parameter now
 
@@ -192,10 +207,10 @@ runner tests (the GitHub CI ctest set does not include them).
 - 306 new translation strings (Use Test Data menu, statuses) are marked
   `unfinished` in the three `.ts` catalogs and fall back to English until
   the next translation pass.
-- Video-classifier auto-fill stays unsupported: `VideoAnnotationDialog::openVideo`
-  requires a video + `VideoSidecar` JSON pair and upstream publishes no
-  sidecar sample for its demo video; fabricating one would break the
-  official-data provenance rule.
+- Video classification opens the official raw demo video as an empty editable
+  document. The previous claim that `VideoAnnotationDialog::openVideo` requires
+  a sidecar was incorrect. No official classification labels are fabricated;
+  loading inputs is not a classification-accuracy claim.
 - All other open rows are owned by the "Open parity gap ledger" section,
   MODEL_MATRIX.md and the validation manifest; nothing in this pass reopens
   them.

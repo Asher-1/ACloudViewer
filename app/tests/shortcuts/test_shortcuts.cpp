@@ -235,6 +235,64 @@ TEST_F(ShortcutTests,
               "Ctrl+Alt+6");
 }
 
+// Exercise the reviewed production XML contexts through real Qt key dispatch.
+// Menus/settings commands deliberately left application-wide are not view keys.
+TEST_F(ShortcutTests, reviewedHostViewScopesAndDetachedAssociation) {
+    QWidget host, foreign, detached;
+    QFile file(QStringLiteral(SHORTCUT_SOURCE_ROOT
+                              "/app/ui_templates/MainWindow.ui"));
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    QXmlStreamReader xml(&file);
+    QString id, property, key, context;
+    bool viewCommand = false;
+    QList<QAction*> commands;
+    int hits = 0;
+    while (!xml.atEnd()) {
+        xml.readNext();
+        if (xml.isStartElement() && xml.name() == QStringLiteral("action")) {
+            id = xml.attributes().value("name").toString();
+            key.clear();
+            context.clear();
+            viewCommand = false;
+        } else if (xml.isStartElement() &&
+                   xml.name() == QStringLiteral("property")) {
+            property = xml.attributes().value("name").toString();
+        } else if (xml.isStartElement() && property == "shortcut" &&
+                   xml.name() == "string") {
+            key = xml.readElementText();
+        } else if (xml.isStartElement() && property == "shortcutContext" &&
+                   xml.name() == "enum") {
+            context = xml.readElementText();
+        } else if (xml.isStartElement() && property == "shortcutViewCommand" &&
+                   xml.name() == "bool") {
+            viewCommand = xml.readElementText() == "true";
+        } else if (xml.isEndElement() && xml.name() == "action" &&
+                   viewCommand) {
+            EXPECT_EQ(context, QString("Qt::ShortcutContext::WindowShortcut"))
+                    << qPrintable(id);
+            auto* action = new QAction(id, &host);
+            action->setShortcut(QKeySequence(key));
+            action->setShortcutContext(Qt::WindowShortcut);
+            QObject::connect(action, &QAction::triggered, &host,
+                             [&] { ++hits; });
+            commands.append(action);
+        }
+    }
+    ASSERT_FALSE(xml.hasError());
+    ASSERT_EQ(commands.size(), 17);
+    host.addActions(commands);
+    for (auto* window : {&host, &foreign, &detached}) window->show();
+    for (auto* window : {&host, &foreign, &detached}) {
+        if (window == &detached) detached.addActions(commands);
+        window->activateWindow();
+        window->setFocus();
+        ASSERT_TRUE(waitForWindowActive(window));
+        const int before = hits;
+        for (auto* action : commands) pressSequence(window, action->shortcut());
+        EXPECT_EQ(hits - before, window == &foreign ? 0 : commands.size());
+    }
+}
+
 TEST_F(ShortcutTests, factoryUiAndVtkDefaults) {
     QWidget window, render(&window);
     QFile file(QStringLiteral(SHORTCUT_SOURCE_ROOT
@@ -253,7 +311,36 @@ TEST_F(ShortcutTests, factoryUiAndVtkDefaults) {
             const auto property = xml.attributes().value("name");
             shortcut =
                     !name.isEmpty() && property == QStringLiteral("shortcut");
-            shortcutContext = (name == "actionOpen" || name == "actionSave") &&
+            const QStringList hostWindowCommands = {
+                    "actionOpen",
+                    "actionSave",
+                    "actionZoomAndCenter",
+                    "actionDelete",
+                    "actionLockRotationAxis",
+                    "actionTracePolyline",
+                    "actionFullScreen",
+                    "actionApplyTransformation",
+                    "actionSetUniqueColor",
+                    "actionToggleActiveSFColorScale",
+                    "actionExit",
+                    "actionAnimation",
+                    "actionExclusiveFullScreen",
+                    "actionOrthogonalProjection",
+                    "actionPasteCloudFromClipboard",
+                    "actionPerspectiveProjection",
+                    "actionSetBackgroundColor",
+                    "actionSetViewBack",
+                    "actionSetViewBottom",
+                    "actionSetViewFront",
+                    "actionSetViewIso1",
+                    "actionSetViewIso2",
+                    "actionSetViewLeft",
+                    "actionSetViewRight",
+                    "actionSetViewTop",
+                    "actionShowActiveSFNext",
+                    "actionShowActiveSFPrevious",
+                    "actionZoomToBox"};
+            shortcutContext = hostWindowCommands.contains(name) &&
                               property == QStringLiteral("shortcutContext");
         } else if (xml.isStartElement() &&
                    xml.name() == QStringLiteral("enum") && shortcutContext) {

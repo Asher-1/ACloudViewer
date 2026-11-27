@@ -55,6 +55,9 @@ target_sources(${PROJECT_NAME}
         ${CMAKE_CURRENT_LIST_DIR}/AnnotationCuboid.cpp
         ${CMAKE_CURRENT_LIST_DIR}/RemoteServerClient.cpp
         ${CMAKE_CURRENT_LIST_DIR}/RemoteServerDialog.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/TrainingWorker.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/TrainingDataset.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/UltralyticsTrainDialog.cpp
         ${CMAKE_CURRENT_LIST_DIR}/../../qSAM3/src/VideoCanvas.cpp
         ${CMAKE_CURRENT_LIST_DIR}/../../qSAM3/src/VideoTimeline.cpp
         ${CMAKE_CURRENT_LIST_DIR}/../../qSAM3/src/VideoWorker.cpp

@@ -12,14 +12,15 @@ deterministic zip so the plugin's File > Use Test Data action can fill every
 annotation mode with a working example:
 
   image_modes/   one image + one sidecar JSON per annotation mode
-                 (17 units; the file-name prefix is the mode guide order)
+                 (26 inputs; sidecars only when upstream provides them or explicitly curated)
   formats/       official import/export format samples
                  (COCO / VOC / DOTA / YOLO / MOT / ODVG / VLM / masks /
                  attributes / labels)
   ppocr/         official PaddleOCR detection / KIE / recognition samples
   compare_view/  official LLVIP infrared + visible pair (Compare View)
   video/         official demo video (video tracking)
-  pointcloud/    official KITTI 3D detection sample (point-cloud cuboids)
+  pointcloud/    official KITTI detection + semantic-segmentation frames
+  tasks.json     sample task routing and required-file inventory
 
 Data provenance: 12 of the 17 image_modes units are verbatim upstream files
 (only the sidecar "imagePath" field is rewritten to the renamed image). The
@@ -35,11 +36,11 @@ ecvTestDataRepository.cpp and core/AICore/scripts/validation_manifest.json.
 
 Usage:
     python3 build_test_data.py --upstream <X-AnyLabeling-GGML checkout> \
-        --output anylabeling_test_data.zip
+        --output anylabeling_test_data_v2.zip
 
 Publishing (manual, after the digest is pinned in the repository):
-    gh release create anylabeling-test-data \
-        anylabeling_test_data.zip \
+    gh release create anylabeling-test-data-v2 \
+        anylabeling_test_data_v2.zip \
         --repo Asher-1/cloudViewer_downloads \
         --title "qAnyLabeling official test data" \
         --notes "Official X-AnyLabeling-GGML demo assets for the qAnyLabeling
@@ -53,15 +54,15 @@ import hashlib
 import json
 import subprocess
 import sys
+import tarfile
 import zipfile
 from pathlib import Path
 
 # Fixed zip timestamp (the zip epoch) keeps the archive byte-reproducible.
 ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
-ARCHIVE_ROOT = "anylabeling_test_data"
+ARCHIVE_ROOT = "anylabeling_test_data_v2"
 
-UPSTREAM_DEFAULT = Path(
-    "/home/asher/develop/code/dl/X-AnyLabeling-GGML")
+UPSTREAM_REVISION = "cd26942a007b6ce7bd521de801a6cfd455d7fd9b"
 
 
 def sha256_of(path: Path) -> str:
@@ -288,6 +289,32 @@ VERBATIM_FILES = [
      "pointcloud/KITTI_3D_det/source/calib/000008.txt"),
     ("assets/pointcloud/detection/KITTI_3D_det/source/label_2/000008.txt",
      "pointcloud/KITTI_3D_det/source/label_2/000008.txt"),
+    ('assets/pointcloud/pointcloud_classes.json',
+     'pointcloud/pointcloud_classes.json'),
+    ('assets/pointcloud/segmentation/2011_10_03_drive_0042_sync/calibration.json',
+     'pointcloud/semantic/calibration.json'),
+    ('assets/pointcloud/segmentation/2011_10_03_drive_0042_sync/velodyne/0000000000.bin',
+     'pointcloud/semantic/velodyne/0000000000.bin'),
+    ('assets/pointcloud/segmentation/2011_10_03_drive_0042_sync/labels/0000000000.label',
+     'pointcloud/semantic/labels/0000000000.label'),
+    ('assets/pointcloud/segmentation/2011_10_03_drive_0042_sync/image_02/0000000000.png',
+     'pointcloud/semantic/image_02/0000000000.png'),
+    ('examples/estimation/depth_estimation/sources/depth-anything-v1-gray.png',
+     'references/depth/depth-anything-v1-gray.png'),
+    ('examples/estimation/depth_estimation/sources/depth-anything-v2-color.png',
+     'references/depth/depth-anything-v2-color.png'),
+    ('examples/matting/image_matting/.data/British_Shorthair.png',
+     'references/matting/British_Shorthair.png'),
+    ('assets/demo.jpg',
+     'formats/demo.jpg'),
+    ('assets/demo.json',
+     'formats/demo.json'),
+    ('assets/demo/demo_obb.png',
+     'formats/demo_obb.png'),
+    ('examples/segmentation/instance_segmentation/sources/cat_dog.webp',
+     'formats/cat_dog.webp'),
+    ('examples/estimation/pose_estimation/sources/human-pose.jpeg',
+     'formats/human-pose.jpeg'),
 ]
 
 # (upstream image, upstream sidecar or None, archive image name, curated
@@ -348,6 +375,33 @@ IMAGE_MODES = [
      "16_circle_pandas.jpg", "pandas"),
     ("assets/demo/demo_florence2.jpg", None,
      "17_quadrilateral_car.jpg", "car"),
+    ('examples/segmentation/binary_semantic_segmentation/sources/cat_dog.webp',
+     'examples/segmentation/binary_semantic_segmentation/sources/cat_dog.json',
+     '18_semantic_binary_cat_dog.webp', None),
+    ('examples/segmentation/multiclass_semantic_segmentation/sources/cat_dog.webp',
+     'examples/segmentation/multiclass_semantic_segmentation/sources/cat_dog.json',
+     '19_semantic_multiclass_cat_dog.webp', None),
+    ('assets/demo/demo_face.jpg',
+     '',
+     '20_face_demo.jpg', None),
+    ('examples/estimation/depth_estimation/sources/painting.jpg',
+     '',
+     '21_depth_painting.jpg', None),
+    ('examples/matting/image_matting/.data/British_Shorthair.jpg',
+     '',
+     '22_matting_cat.jpg', None),
+    ('examples/description/tagging/sources/shape-level/parlor.jpeg',
+     'examples/description/tagging/sources/shape-level/parlor.json',
+     '23_tags_shape_parlor.jpeg', None),
+    ('assets/demo/demo_person_attribute.jpg',
+     '',
+     '24_attribute_person.jpg', None),
+    ('assets/demo/demo_vehicle_attribute.jpg',
+     '',
+     '25_attribute_vehicle.jpg', None),
+    ('assets/demo/demo_pigeons.jpg',
+     '',
+     '26_counting_pigeons.jpg', None),
 ]
 
 MODE_GUIDE = [
@@ -405,18 +459,72 @@ MODE_GUIDE = [
     ("17_quadrilateral_car.jpg",
      "Quadrilateral — the vintage car's slightly skewed side windows, the "
      "classic use case for 4-point perspective boxes."),
+    ('18_semantic_binary_cat_dog.webp',
+     'Binary semantic segmentation - official source annotations.'),
+    ('19_semantic_multiclass_cat_dog.webp',
+     'Multiclass semantic segmentation - official source annotations.'),
+    ('20_face_demo.jpg',
+     'Face detection and landmarks - official input; no upstream sidecar.'),
+    ('21_depth_painting.jpg',
+     'Depth estimation - official input; reference outputs are in references/depth/.'),
+    ('22_matting_cat.jpg',
+     'Image matting - official input; the upstream alpha result is in references/matting/.'),
+    ('23_tags_shape_parlor.jpeg',
+     'Shape descriptions - official region captions, not generated relation ground truth.'),
+    ('24_attribute_person.jpg',
+     'Person attributes - official inference input; no upstream sidecar.'),
+    ('25_attribute_vehicle.jpg',
+     'Vehicle attributes - official inference input; no upstream sidecar.'),
+    ('26_counting_pigeons.jpg',
+     'Counting - official input only; no counting model or labels are fabricated.'),
 ]
+
+# Task routing for the existing canvas tools and public AICore task IDs.
+TASKS = [('rectangle',
+  'Horizontal boxes',
+  ['rectangle'],
+  ['detect', 'rfdetr-detect', 'world', 'yoloe-detect']),
+ ('instance',
+  'Instance segmentation',
+  ['polygon', 'magic_wand', 'sam_point', 'sam_box'],
+  ['segment', 'rfdetr-segment', 'sam3-pvs', 'yoloe-segment']),
+ ('rotation', 'Oriented boxes', ['rotation'], ['obb']),
+ ('line', 'Lines and line strips', ['line', 'linestrip'], ['deeplsd']),
+ ('pose', 'Pose and keypoints', ['point'], ['pose', 'gkd', 'aliked']),
+ ('shape-flags', 'Shape multi-label attributes', [], []),
+ ('shape-multitask', 'Shape multi-task attributes', [], []),
+ ('classification', 'Image single-label classification', [], ['classify']),
+ ('image-flags', 'Image multi-label classification', [], []),
+ ('tags', 'Image descriptions and tags', [], ['ram', 'ram-caption']),
+ ('ocr', 'OCR transcription', [], ['ocr']),
+ ('ocr-cjk', 'Japanese OCR transcription', [], []),
+ ('tracking', 'MOT group IDs', [], []),
+ ('cuboid', 'Image cuboids', ['cuboid'], []),
+ ('kie', 'Key information extraction and linking', [], []),
+ ('circle', 'Circles', ['circle'], []),
+ ('quadrilateral', 'Quadrilaterals', ['quadrilateral'], []),
+ ('semantic-binary', 'Binary semantic segmentation', [], []),
+ ('semantic', 'Multiclass semantic segmentation', [], ['semantic']),
+ ('face', 'Face detection and landmarks', [], ['facedetect']),
+ ('depth', 'Depth estimation', [], ['depth', 'depth-nested']),
+ ('matting', 'Image matting', [], ['rmbg']),
+ ('shape-tags', 'Shape descriptions and relation input', [], ['relate']),
+ ('person-attributes', 'Person attributes', [], ['attribute']),
+ ('vehicle-attributes', 'Vehicle attributes', [], ['attribute-vehicle']),
+ ('counting', 'Counting input (no local model)', [], [])]
 
 README_TEMPLATE = """# qAnyLabeling official test data
 
 Bundled from the official X-AnyLabeling-GGML demo assets for the plugin's
-**File > Use Test Data** action. Per-file provenance (including the two
-curated sidecars) is pinned in `MANIFEST.txt`.
+**File > Use Test Data** action. Per-file provenance (including the four hand-placed
+sidecars and the DOTA conversion) is pinned in `MANIFEST.txt`.
 
 ## image_modes/ — one click fills this folder
 
-Open any entry; every unit is an image plus a ready-made sidecar JSON in the
-official X-AnyLabeling format:
+The first 17 entries remain stable. The task-aware button uses `tasks.json`
+to select the matching image. An upstream sidecar is included when available;
+face, depth, matting, attribute and counting inputs intentionally have no
+fabricated annotations. `references/` contains upstream example outputs:
 
 {mode_rows}
 
@@ -440,15 +548,6 @@ Edits are saved into the copied session directory under
 `cloudViewer_data/anylabeling_demo`, never into the extracted archive cache.
 Delete that directory to restore the pristine demo on the next run.
 """
-
-
-def upstream_commit(upstream: Path) -> str:
-    try:
-        return subprocess.run(
-            ["git", "rev-parse", "HEAD"], cwd=upstream, check=True,
-            capture_output=True, text=True).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
-        return "unknown"
 
 
 def stage_archive(upstream: Path, staging: Path) -> list:
@@ -476,7 +575,7 @@ def stage_archive(upstream: Path, staging: Path) -> list:
         target_image = staging / "image_modes" / image_name
         target_image.write_bytes(image_source.read_bytes())
         if sidecar_rel == "":
-            # Image-only unit (compare-view visible half): no sidecar.
+            # Official inference input without upstream annotation ground truth.
             continue
         sidecar_path = staging / "image_modes" / (
                 Path(image_name).with_suffix(".json").name)
@@ -519,6 +618,23 @@ def stage_archive(upstream: Path, staging: Path) -> list:
                  source_note))
         dump_json(sidecar_path, sidecar)
 
+    assert len(TASKS) == len(IMAGE_MODES)
+    tasks = []
+    for (task_id, label, tools, models), (_, _, name, _) in zip(TASKS, IMAGE_MODES):
+        image = f"image_modes/{name}"
+        sidecar = str(Path(image).with_suffix(".json"))
+        tasks.append(dict(id=task_id, label=label, image=image,
+                          sidecar=sidecar if (staging / sidecar).is_file() else "",
+                          tools=tools, models=models))
+    tasks.extend([
+        dict(id="formats", label="Import/export formats", image="formats/demo.jpg",
+             sidecar="formats/demo.json", tools=[], models=[]),
+        dict(id="ppocr", label="PaddleOCR document", image="ppocr/zh_val_0.jpg",
+             sidecar="ppocr/zh_val_0.json", tools=[], models=[]),
+    ])
+    catalog = dict(version=2, upstream=UPSTREAM_REVISION, tasks=tasks,
+                   required_files=[dest for _, dest in VERBATIM_FILES])
+    dump_json(emit("tasks.json", "generated: task routing and bundle inventory"), catalog)
     return provenance
 
 
@@ -562,7 +678,7 @@ def write_zip(staging: Path, output: Path) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--upstream", type=Path, default=UPSTREAM_DEFAULT,
+    parser.add_argument("--upstream", type=Path, required=True,
                         help="X-AnyLabeling-GGML checkout to bundle")
     parser.add_argument("--output", type=Path, required=True,
                         help="destination zip path")
@@ -573,13 +689,22 @@ def main() -> int:
 
     import tempfile
     with tempfile.TemporaryDirectory(prefix="anylabeling_test_data_") as tmp:
+        # Read the pinned Git tree, never a concurrently edited working copy.
+        snapshot = Path(tmp) / "upstream"
+        snapshot.mkdir()
+        tar_path = Path(tmp) / "upstream.tar"
+        with tar_path.open("wb") as stream:
+            subprocess.run(["git", "archive", UPSTREAM_REVISION],
+                           cwd=args.upstream, stdout=stream, check=True)
+        with tarfile.open(tar_path) as archive:
+            archive.extractall(snapshot)
         staging = Path(tmp) / ARCHIVE_ROOT
         staging.mkdir()
-        provenance = stage_archive(args.upstream, staging)
+        provenance = stage_archive(snapshot, staging)
         # README/MANIFEST are generated after staging so their own digests
         # are not part of the manifest (they document the members).
         write_readme(staging)
-        write_manifest(staging, provenance, upstream_commit(args.upstream))
+        write_manifest(staging, provenance, UPSTREAM_REVISION)
         write_zip(staging, args.output)
 
     digest = sha256_of(args.output)

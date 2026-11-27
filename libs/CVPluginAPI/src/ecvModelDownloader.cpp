@@ -12,6 +12,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QIODevice>
+#include <QLockFile>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -20,6 +21,7 @@
 #include <QSslSocket>
 #include <QStorageInfo>
 #include <QVariant>
+#include <filesystem>
 
 ecvModelDownloader::ecvModelDownloader(QObject* parent) : QObject(parent) {
     m_net = new QNetworkAccessManager(this);
@@ -37,12 +39,14 @@ ecvModelDownloader::ecvModelDownloader(QObject* parent) : QObject(parent) {
         }
         if (m_stallTicks * kStallCheckMs >= kStallTimeoutMs) {
             m_stallTicks = 0;
+            const auto owner = m_destinationLock;
             emit logMessage(
                     tr("[Download] No progress for %1 s — aborting "
                        "to resume from %2%")
                             .arg(kStallTimeoutMs / 1000)
                             .arg(QString::number(progressPercent(), 'f', 0)));
-            m_reply->abort();  // triggers the finished handler → retry
+            if (m_destinationLock == owner && m_reply)
+                m_reply->abort();  // triggers the finished handler → retry
         }
     });
     m_retryTimer = new QTimer(this);
@@ -116,6 +120,8 @@ void ecvModelDownloader::cancel() {
     if (m_stallTimer) m_stallTimer->stop();
     if (m_retryTimer) m_retryTimer->stop();
     cleanupActiveReply();
+    m_destinationLock->unlock();
+    m_destinationLock.reset();
     emit logMessage(tr("[Download] Cancelled."));
     // H2 fix: emit finished(false) exactly once so the caller can re-enable
     // its controls. cleanupActiveReply() already set m_busy=false, so the
@@ -152,6 +158,32 @@ void ecvModelDownloader::download(const Request& request) {
         return;
     }
 
+    const QFileInfo destination(request.destPath);
+    if (!QDir().mkpath(destination.absolutePath())) {
+        emit logMessage(tr("[Download] Cannot create destination directory: %1")
+                                .arg(destination.absolutePath()));
+        emit finished(false, request.destPath);
+        return;
+    }
+    // Canonicalize the parent so relative paths and directory aliases share
+    // one owner. Keep the caller's destination spelling in public signals.
+    const QString lockPath =
+            QDir(QDir(destination.absolutePath()).canonicalPath())
+                    .filePath(destination.fileName() +
+                              QStringLiteral(".download.lock"));
+    auto destinationLock = std::make_shared<QLockFile>(lockPath);
+    // Model transfers routinely exceed 30 seconds; a live owner must not
+    // become stale solely because of age. Dead-process recovery is retained.
+    destinationLock->setStaleLockTime(0);
+    if (!destinationLock->tryLock(0)) {
+        emit logMessage(tr("[Download] Destination is already in use or cannot "
+                           "be locked: %1")
+                                .arg(request.destPath));
+        emit finished(false, request.destPath);
+        return;
+    }
+    m_destinationLock = std::move(destinationLock);
+    m_destPath = request.destPath;
     m_request = request;
     // URL candidate list: the primary endpoint first, then mirrors. For
     // github.com release assets, append well-known prefix-style proxies
@@ -194,8 +226,16 @@ void ecvModelDownloader::download(const Request& request) {
 
 void ecvModelDownloader::startAttempt() {
     Q_ASSERT(!m_busy);
-    if (m_request.url.isEmpty() || m_request.destPath.isEmpty()) {
-        emit finished(false, m_request.destPath);
+    const auto owner = m_destinationLock;
+    if (!owner) return;
+    // Another process may have committed between the initial cache check and
+    // acquisition of this destination. Reuse it without touching its part.
+    if (ecvAssetIntegrity::isVerified(
+                m_destPath, m_request.contentAnchor, m_request.minBytes,
+                m_request.requireGgufMagic,
+                ecvAssetIntegrity::OnMiss::CheapChecksOnly,
+                m_request.ingestExactSize)) {
+        finishRequest(true);
         return;
     }
 
@@ -230,6 +270,7 @@ void ecvModelDownloader::startAttempt() {
         emit logMessage(tr("[Download] Partial file has no pinned digest — "
                            "discarding %1 and restarting from scratch")
                                 .arg(formatFileSize(partBytes)));
+        if (m_destinationLock != owner) return;
         QFile::remove(m_tmpPath);
         partBytes = 0;
     }
@@ -262,28 +303,11 @@ void ecvModelDownloader::startAttempt() {
                 tr("[Download] Partial file is already complete — finalizing "
                    "%1 without transport")
                         .arg(QFileInfo(m_destPath).fileName()));
-        QFile::remove(m_destPath);
-        if (QFile::rename(m_tmpPath, m_destPath)) {
-            ecvAssetIntegrity::markVerified(m_destPath, m_contentAnchor);
-            delete m_hash;
-            m_hash = nullptr;
-            emit finished(true, m_destPath);
-            return;
-        }
-        emit logMessage(tr("[Download] Failed to finalize %1").arg(m_destPath));
-        ecvAssetIntegrity::invalidate(m_destPath);
-        // Never fall through to the transport path: its bytes=total range
-        // draws 416 and would destroy this digest-proven part. Retry the
-        // local finalize through the standard retry ladder instead; the
-        // attempt transfers nothing, so it counts as unproductive.
-        delete m_hash;
-        m_hash = nullptr;
+        if (m_destinationLock != owner) return;
+        // Reuse the same staging validation and commit path as transport.
+        // A failed local commit keeps the proven part for the retry ladder.
         m_lastProgressBytes = 0;
-        if (m_attempt + 1 < kMaxAttempts) {
-            scheduleRetry(tr("failed to finalize %1").arg(m_destPath));
-        } else {
-            emit finished(false, m_destPath);
-        }
+        finishAttempt(true);
         return;
     }
 
@@ -292,6 +316,7 @@ void ecvModelDownloader::startAttempt() {
     // manually (browser/wget) and drop the file into the destination when
     // the network path fails.
     emit logMessage(tr("[Download] GET %1 -> %2").arg(attemptUrl, m_destPath));
+    if (m_destinationLock != owner) return;
 
     QNetworkRequest req{QUrl(attemptUrl)};
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
@@ -315,6 +340,7 @@ void ecvModelDownloader::startAttempt() {
                                 .arg(kMaxAttempts));
     }
 
+    if (m_destinationLock != owner) return;
     m_reply = m_net->get(req);
     m_busy = true;
     m_lastProgressBytes = 0;
@@ -325,10 +351,12 @@ void ecvModelDownloader::startAttempt() {
     m_stallTimer->start();
 
     connect(m_reply, &QNetworkReply::sslErrors, this,
-            [this](const QList<QSslError>& errors) {
+            [this, owner](const QList<QSslError>& errors) {
+                if (m_destinationLock != owner) return;
                 for (const auto& e : errors) {
                     emit logMessage(tr("[Download] SSL warning (ignored): %1")
                                             .arg(e.errorString()));
+                    if (m_destinationLock != owner) return;
                 }
                 if (m_reply) m_reply->ignoreSslErrors();
             });
@@ -337,9 +365,10 @@ void ecvModelDownloader::startAttempt() {
     if (!m_outFile->open(m_resumeOffset > 0 ? QIODevice::Append
                                             : QIODevice::WriteOnly)) {
         emit logMessage(tr("[Download] Cannot write to %1").arg(m_tmpPath));
+        if (m_destinationLock != owner) return;
         m_stallTimer->stop();
         cleanupActiveReply();
-        emit finished(false, m_destPath);
+        finishRequest(false);
         return;
     }
 
@@ -347,38 +376,44 @@ void ecvModelDownloader::startAttempt() {
     // body; appending that would corrupt the artifact. Detect the status
     // once from the reply metadata and restart from scratch when needed.
     if (m_resumeOffset > 0) {
-        connect(m_reply, &QNetworkReply::metaDataChanged, this, [this]() {
-            if (m_rangeNegotiated || !m_reply || !m_outFile) return;
-            const QVariant code = m_reply->attribute(
-                    QNetworkRequest::HttpStatusCodeAttribute);
-            if (!code.isValid()) return;  // not finalized yet
-            m_rangeNegotiated = true;
-            if (code.toInt() == 200) {
-                emit logMessage(
-                        tr("[Download] Server ignored the resume "
-                           "range — restarting from scratch"));
-                m_outFile->close();
-                m_outFile->deleteLater();
-                m_outFile = nullptr;
-                QFile::remove(m_tmpPath);
-                delete m_hash;
-                m_hash = m_contentAnchor.digestHex.isEmpty()
-                                 ? nullptr
-                                 : new QCryptographicHash(m_contentAnchor.algo);
-                m_resumeOffset = 0;
-                m_outFile = new QFile(m_tmpPath, this);
-                if (!m_outFile->open(QIODevice::WriteOnly)) {
-                    emit logMessage(
-                            tr("[Download] Cannot write to %1").arg(m_tmpPath));
-                    m_stallTimer->stop();
-                    cleanupActiveReply();
-                    emit finished(false, m_destPath);
-                }
-            }
-        });
+        connect(m_reply, &QNetworkReply::metaDataChanged, this,
+                [this, owner]() {
+                    if (m_destinationLock != owner) return;
+                    if (m_rangeNegotiated || !m_reply || !m_outFile) return;
+                    const QVariant code = m_reply->attribute(
+                            QNetworkRequest::HttpStatusCodeAttribute);
+                    if (!code.isValid()) return;  // not finalized yet
+                    m_rangeNegotiated = true;
+                    if (code.toInt() == 200) {
+                        emit logMessage(
+                                tr("[Download] Server ignored the resume "
+                                   "range — restarting from scratch"));
+                        if (m_destinationLock != owner) return;
+                        m_outFile->close();
+                        m_outFile->deleteLater();
+                        m_outFile = nullptr;
+                        QFile::remove(m_tmpPath);
+                        delete m_hash;
+                        m_hash = m_contentAnchor.digestHex.isEmpty()
+                                         ? nullptr
+                                         : new QCryptographicHash(
+                                                   m_contentAnchor.algo);
+                        m_resumeOffset = 0;
+                        m_outFile = new QFile(m_tmpPath, this);
+                        if (!m_outFile->open(QIODevice::WriteOnly)) {
+                            emit logMessage(tr("[Download] Cannot write to %1")
+                                                    .arg(m_tmpPath));
+                            if (m_destinationLock != owner) return;
+                            m_stallTimer->stop();
+                            cleanupActiveReply();
+                            finishRequest(false);
+                        }
+                    }
+                });
     }
 
-    connect(m_reply, &QNetworkReply::readyRead, this, [this]() {
+    connect(m_reply, &QNetworkReply::readyRead, this, [this, owner]() {
+        if (m_destinationLock != owner) return;
         if (m_outFile && m_reply) {
             const QByteArray chunk = m_reply->readAll();
             if (chunk.isEmpty()) return;
@@ -396,6 +431,7 @@ void ecvModelDownloader::startAttempt() {
                                 .arg(written)
                                 .arg(chunk.size())
                                 .arg(m_outFile->errorString()));
+                if (m_destinationLock != owner) return;
                 if (written > 0) {
                     if (m_hash) m_hash->addData(chunk.left(written));
                     m_lastProgressBytes += written;
@@ -410,7 +446,8 @@ void ecvModelDownloader::startAttempt() {
         }
     });
     connect(m_reply, &QNetworkReply::downloadProgress, this,
-            [this](qint64 received, qint64 total) {
+            [this, owner](qint64 received, qint64 total) {
+                if (m_destinationLock != owner) return;
                 // 206 replies report only the remaining range as total;
                 // fold the resumed prefix back in for the UI.
                 m_fullTotal = m_resumeOffset + total;
@@ -433,18 +470,22 @@ void ecvModelDownloader::startAttempt() {
                                         .arg(formatFileSize(need))
                                         .arg(formatFileSize(
                                                 info.bytesAvailable())));
+                        if (m_destinationLock != owner) return;
                         m_reply->abort();
                         return;
                     }
                 }
                 emit progress(m_resumeOffset + received, m_fullTotal);
             });
-    connect(m_reply, &QNetworkReply::finished, this, [this]() {
+    connect(m_reply, &QNetworkReply::finished, this, [this, owner]() {
+        if (m_destinationLock != owner) return;
         finishAttempt(m_reply && m_reply->error() == QNetworkReply::NoError);
     });
 }
 
 void ecvModelDownloader::scheduleRetry(const QString& reason) {
+    const auto owner = m_destinationLock;
+    if (!owner) return;
     // A productive attempt (>= kProgressRefreshMin fresh bytes) does not
     // burn the hard attempt budget: weak links stall mid-transfer routinely
     // and resume keeps every delivered byte, so the budget must measure
@@ -478,6 +519,7 @@ void ecvModelDownloader::scheduleRetry(const QString& reason) {
                                     .arg(m_candidates.at(m_candidateIndex)));
         }
     }
+    if (m_destinationLock != owner) return;
     emit logMessage(tr("[Download] %1 — retrying in %2 s (attempt %3/%4)")
                             .arg(reason)
                             .arg(delay / 1000)
@@ -485,17 +527,31 @@ void ecvModelDownloader::scheduleRetry(const QString& reason) {
                             .arg(kMaxAttempts));
 }
 
+void ecvModelDownloader::finishRequest(bool ok) {
+    const QString dest = m_destPath;
+    m_destinationLock->unlock();
+    m_destinationLock.reset();
+    emit finished(ok, dest);
+}
+
 void ecvModelDownloader::finishAttempt(bool transportOk) {
+    const auto owner = m_destinationLock;
+    if (!owner) return;
     m_stallTimer->stop();
+    bool ok = transportOk;
+    QString failureReason;
+    bool permanent = false;
     if (m_outFile) {
+        if (ok && !m_outFile->flush()) {
+            ok = false;
+            failureReason = tr("Failed to flush partial download: %1")
+                                    .arg(m_outFile->errorString());
+        }
         m_outFile->close();
         m_outFile->deleteLater();
         m_outFile = nullptr;
     }
 
-    bool ok = transportOk;
-    QString failureReason;
-    bool permanent = false;
     if (!transportOk) {
         failureReason = m_reply ? m_reply->errorString()
                                 : tr("unknown transport error");
@@ -507,74 +563,66 @@ void ecvModelDownloader::finishAttempt(bool transportOk) {
             emit logMessage(
                     tr("[Download] Range not satisfiable — discarding "
                        "the partial file"));
+            if (m_destinationLock != owner) return;
             QFile::remove(m_tmpPath);
         }
     }
 
-    if (ok) {
-        QFile::remove(m_destPath);
-        ok = QFile::rename(m_tmpPath, m_destPath);
-        if (!ok) {
-            failureReason = tr("failed to finalize %1").arg(m_destPath);
-            ecvAssetIntegrity::invalidate(m_destPath);
-        } else if (!ecvAssetIntegrity::passesCheapChecks(
-                           m_destPath, m_minValidBytes, m_requireGgufMagic)) {
-            // Surface the actual reason (too small vs wrong magic) so
-            // operators can distinguish a truncated connection from a
-            // genuine 200-with-wrong-content response (e.g. a captive
-            // portal HTML page masquerading as the model).
-            const QFileInfo fi(m_destPath);
-            if (!fi.exists()) {
-                failureReason = tr("output file missing after rename: %1")
-                                        .arg(m_destPath);
-            } else if (fi.size() < m_minValidBytes) {
-                failureReason = tr("file too small after download: %1 "
-                                   "(%2 bytes, need >= %3)")
-                                        .arg(m_destPath)
-                                        .arg(fi.size())
-                                        .arg(m_minValidBytes);
-            } else {
-                failureReason = tr("file lacks GGUF magic: %1").arg(m_destPath);
-            }
-            QFile::remove(m_destPath);
-            ecvAssetIntegrity::invalidate(m_destPath);
-            ok = false;
-            permanent = true;
-        } else if (!m_contentAnchor.digestHex.isEmpty()) {
-            // Content-level check: the digest was streamed while
-            // writing (resumed prefix included), so no second read
-            // pass is needed.
-            const QByteArray actual =
-                    m_hash ? m_hash->result().toHex() : QByteArray();
-            if (actual.compare(m_contentAnchor.digestHex,
-                               Qt::CaseInsensitive) != 0) {
-                failureReason = tr("content digest mismatch after "
-                                   "download: %1 (got %2, expected %3)")
-                                        .arg(m_destPath)
-                                        .arg(QString::fromLatin1(actual))
-                                        .arg(QString::fromLatin1(
-                                                m_contentAnchor.digestHex));
-                QFile::remove(m_destPath);
-                ecvAssetIntegrity::invalidate(m_destPath);
-                ok = false;
-                permanent = true;
-            }
-        } else if (m_ingestExactSize > 0 &&
-                   QFileInfo(m_destPath).size() != m_ingestExactSize) {
-            failureReason = tr("file size mismatch after download: %1 "
-                               "(%2 bytes, expected %3)")
+    if (ok && !ecvAssetIntegrity::passesCheapChecks(m_tmpPath, m_minValidBytes,
+                                                    m_requireGgufMagic)) {
+        const QFileInfo part(m_tmpPath);
+        failureReason =
+                part.size() < m_minValidBytes
+                        ? tr("file too small after download: %1 "
+                             "(%2 bytes, need >= %3)")
+                                  .arg(m_destPath)
+                                  .arg(part.size())
+                                  .arg(m_minValidBytes)
+                        : tr("file lacks GGUF magic: %1").arg(m_destPath);
+        ok = false;
+        permanent = true;
+    }
+    if (ok && !m_contentAnchor.digestHex.isEmpty()) {
+        const QByteArray actual =
+                m_hash ? m_hash->result().toHex() : QByteArray();
+        if (actual.compare(m_contentAnchor.digestHex, Qt::CaseInsensitive) !=
+            0) {
+            failureReason = tr("content digest mismatch after download: %1 "
+                               "(got %2, expected %3)")
                                     .arg(m_destPath)
-                                    .arg(QFileInfo(m_destPath).size())
-                                    .arg(m_ingestExactSize);
-            QFile::remove(m_destPath);
-            ecvAssetIntegrity::invalidate(m_destPath);
+                                    .arg(QString::fromLatin1(actual))
+                                    .arg(QString::fromLatin1(
+                                            m_contentAnchor.digestHex));
             ok = false;
             permanent = true;
         }
+    } else if (ok && m_ingestExactSize > 0 &&
+               QFileInfo(m_tmpPath).size() != m_ingestExactSize) {
+        failureReason = tr("file size mismatch after download: %1 "
+                           "(%2 bytes, expected %3)")
+                                .arg(m_destPath)
+                                .arg(QFileInfo(m_tmpPath).size())
+                                .arg(m_ingestExactSize);
+        ok = false;
+        permanent = true;
+    }
+    if (ok) {
+        // Same-directory atomic replacement: never remove the committed
+        // destination first. A failed rename leaves both old file and part
+        // untouched. u8path preserves Unicode paths on Windows as well.
+        std::error_code error;
+        std::filesystem::rename(
+                std::filesystem::u8path(m_tmpPath.toUtf8().constData()),
+                std::filesystem::u8path(m_destPath.toUtf8().constData()),
+                error);
+        ok = !error;
         if (ok) {
-            // Record the verified state so every later presence check
-            // is a stat-only lookup (no re-hashing of multi-GB files).
             ecvAssetIntegrity::markVerified(m_destPath, m_contentAnchor);
+        } else {
+            failureReason =
+                    tr("Failed to finalize %1: %2")
+                            .arg(m_destPath,
+                                 QString::fromStdString(error.message()));
         }
     }
 
@@ -584,7 +632,6 @@ void ecvModelDownloader::finishAttempt(bool transportOk) {
         QFile::remove(m_tmpPath);
     }
 
-    const QString dest = m_destPath;
     cleanupActiveReply();
 
     if (!ok && !permanent && m_attempt + 1 < kMaxAttempts) {
@@ -604,5 +651,6 @@ void ecvModelDownloader::finishAttempt(bool transportOk) {
         }
         emit logMessage(tr("[Download] Failed: %1").arg(failureReason));
     }
-    emit finished(ok, dest);
+    if (m_destinationLock != owner) return;
+    finishRequest(ok);
 }

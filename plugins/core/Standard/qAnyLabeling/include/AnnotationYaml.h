@@ -25,6 +25,9 @@ struct AnnotationYamlNode {
     enum Type { Null, Scalar, Sequence, Mapping };
     Type type = Null;
     QString scalar;
+    // True when the source scalar was quoted; the writer must keep quotes
+    // so strings like "no" or "1.0" do not flip to bool/number on re-parse.
+    bool quoted = false;
     QVector<AnnotationYamlNode> sequence;
     // Ordered mapping entries; duplicate keys keep the first position with
     // the last value, matching dict behavior under yaml.safe_load.
@@ -41,3 +44,12 @@ struct AnnotationYamlResult {
 };
 
 AnnotationYamlResult parseAnnotationYaml(const QString& text);
+
+/** Serializes a node back into the same YAML subset (block mappings and
+ *  sequences, two-space indentation). Numeric and boolean scalars stay
+ *  plain so round-tripped values keep their YAML type; every other scalar
+ *  is double-quoted, and mapping keys stay plain whenever YAML resolution
+ *  cannot change their type (yaml.safe_dump parity). Used for training
+ *  data.yaml files that must preserve the user's original keys alongside
+ *  generated path/train/val entries. */
+QString writeAnnotationYaml(const AnnotationYamlNode& root);

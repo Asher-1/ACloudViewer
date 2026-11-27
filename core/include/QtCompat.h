@@ -159,6 +159,11 @@
 //      reports the stale directory and accept() validates the selection
 //    - Function: qtCompatFileDialogSelectAndAccept()
 //
+// 29. Child Process Session Isolation:
+//    - QProcess::setChildProcessModifier() exists only on Qt6; Qt5 has no
+//      child-side hook before exec
+//    - Function: qtCompatProcessStartNewSession()
+//
 // Module boundary: this header only includes QtCore/QtWidgets headers, which
 // every consumer already links. Helpers needing another Qt module (e.g. Svg)
 // belong to the consuming library's own compatibility surface, not here.
@@ -1812,5 +1817,46 @@ inline void qtCompatFileDialogSelectAndAccept(
     QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection);
     if (afterAccept)
         QTimer::singleShot(0, QCoreApplication::instance(), afterAccept);
+#endif
+}
+
+// ----------------------------------------------------------------------------
+// QProcess Child Session Isolation Compatibility
+// ----------------------------------------------------------------------------
+// Qt6: setChildProcessModifier() runs setsid() in the forked child before
+//      exec, so the child leads its own session and process group
+//      (pgid == QProcess::processId()), enabling whole-tree killpg().
+// Qt5: no child-side hook exists. On Unix launch through setsid(1): Qt's
+//      forked child is not a process group leader, so util-linux setsid
+//      execs without forking and processId() stays the target program's
+//      pid with pgid == pid. When setsid(1) is unavailable the plain
+//      program is started; callers must then signal only the process
+//      itself (verify getpgid(pid) == pid before killpg()).
+// Windows: plain start on both majors; tree teardown belongs to the
+//      caller via taskkill /T.
+// ----------------------------------------------------------------------------
+
+#include <QProcess>
+#include <QStandardPaths>
+#ifdef Q_OS_UNIX
+#include <unistd.h>
+#endif
+
+inline void qtCompatProcessStartNewSession(QProcess* process,
+                                           const QString& program,
+                                           const QStringList& arguments) {
+#if defined(Q_OS_UNIX) && QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    process->setChildProcessModifier([]() { ::setsid(); });
+    process->start(program, arguments);
+#elif defined(Q_OS_UNIX)
+    const QString setsid =
+            QStandardPaths::findExecutable(QStringLiteral("setsid"));
+    if (!setsid.isEmpty()) {
+        process->start(setsid, QStringList{program} + arguments);
+        return;
+    }
+    process->start(program, arguments);
+#else
+    process->start(program, arguments);
 #endif
 }
