@@ -1115,6 +1115,17 @@ if(TARGET AICore_test)
         ${CMAKE_CURRENT_SOURCE_DIR}/../src/tasks/sam3d)
     aicore_apply_compile_definitions(sam3d_stage_bisect)
     cloudviewer_set_aicore_test_runtime_layout(sam3d_stage_bisect)
+
+    # White-box mesh-decoder graph-build probe: measures GraphContext pool
+    # sizing for the sparse mesh decoder without running the SS/SLat flow.
+    add_executable(sam3d_mesh_graph_probe sam3d/sam3d_mesh_graph_probe.cpp)
+    target_link_libraries(sam3d_mesh_graph_probe PRIVATE AICore_test)
+    target_include_directories(sam3d_mesh_graph_probe PRIVATE
+        ${AICORE_TEST_INC}
+        ${CMAKE_CURRENT_SOURCE_DIR}/../src
+        ${CMAKE_CURRENT_SOURCE_DIR}/../src/tasks/sam3d)
+    aicore_apply_compile_definitions(sam3d_mesh_graph_probe)
+    cloudviewer_set_aicore_test_runtime_layout(sam3d_mesh_graph_probe)
 endif()
 
 
@@ -1933,3 +1944,10 @@ endforeach()
 add_dependencies(aicore-contract-tests ${_aicore_contract_bins})
 add_dependencies(aicore-fast-tests ${_aicore_fast_bins} ${_aicore_contract_bins})
 add_dependencies(aicore-model-tests ${_aicore_model_bins})
+
+# Manual Metal op parity probe (im2col_3d f32/f16 + sam3d_sparse_scatter_mean,
+# CPU reference vs Metal bit-exact). Needs the real models? No - synthetic
+# tensors; run from the repo root so libggml-metal.so resolves from
+# build_app/bin.
+aicore_add_capi_tool(test_metal_op_parity metal/test_metal_op_parity.cpp
+    INCLUDE_DIRS ${GGML_INCLUDE_DIRS})

@@ -1,0 +1,152 @@
+diff --git a/src/ggml-metal/ggml-metal-device.m b/src/ggml-metal/ggml-metal-device.m
+index 64637e9f4..f38463cc5 100644
+--- a/src/ggml-metal/ggml-metal-device.m
++++ b/src/ggml-metal/ggml-metal-device.m
+@@ -1923,6 +1923,9 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
+                     case GGML_TYPE_Q5_0:
+                     case GGML_TYPE_Q5_1:
+                     case GGML_TYPE_Q8_0:
++                    case GGML_TYPE_Q4_K:
++                    case GGML_TYPE_Q5_K:
++                    case GGML_TYPE_Q6_K:
+                     case GGML_TYPE_TQ2_0:
+                         switch (op->type) {
+                             case GGML_TYPE_F32:
+diff --git a/src/ggml-metal/kernels/dequantize.h b/src/ggml-metal/kernels/dequantize.h
+index 54e00faf6..5bcd5e545 100644
+--- a/src/ggml-metal/kernels/dequantize.h
++++ b/src/ggml-metal/kernels/dequantize.h
+@@ -737,3 +737,101 @@ void dequantize_tq2_0(device const block_tq2_0 * xb, short il, thread type4x4 &
+ 
+     reg = (type4x4) reg_f;
+ }
++
++// ACV: CPU-row-semantics K-quant dequantizers for the CPY path. The FA-side
++// variants above carry the flash-attention group encoding (d/16 for the high
++// nibble pairs, just2 scale slots); the ggml-quants.c row dequantizers use a
++// different (s, m) pairing per 16-element group. The CPY forward must be
++// bit-identical to dequantize_row_q4_K/q5_K/q6_K, so it gets these variants.
++
++static inline void get_scale_min_k4_row(int j, device const uchar * q,
++                                        thread uchar & d, thread uchar & m) {
++    // Verbatim ggml-quants.c get_scale_min_k4.
++    if (j < 4) {
++        d = q[j] & 63;
++        m = q[j + 4] & 63;
++    } else {
++        d = (q[j + 4] & 0xF) | ((q[j - 4] >> 6) << 4);
++        m = (q[j + 4] >> 4) | ((q[j - 0] >> 6) << 4);
++    }
++}
++
++template <typename type4x4>
++void dequantize_q4_K_row(device const block_q4_K * xb, short il,
++                         thread type4x4 & reg) {
++    // group il covers row elements [il*16, il*16+16).
++    const short seg = il / 4;  // CPU 64-element segment
++    const short g   = il & 3;  // group within segment
++    const short is  = seg * 2 + (g >= 2 ? 1 : 0);
++    const bool  low = g < 2;
++
++    device const uchar * q = xb->qs + seg * 32;
++    uchar s; uchar m;
++    get_scale_min_k4_row(is, xb->scales, s, m);
++    const float dl = xb->d * s;
++    const float ml = xb->dmin * m;
++    const ushort mask = low ? 0x0F : 0xF0;
++    const int   shift = low ? 0 : 4;
++    const int l0 = (g & 1) * 16;
++
++    for (int i = 0; i < 16; ++i) {
++        reg[i / 4][i % 4] = dl * ((q[l0 + i] & mask) >> shift) - ml;
++    }
++}
++
++template <typename type4x4>
++void dequantize_q5_K_row(device const block_q5_K * xb, short il,
++                         thread type4x4 & reg) {
++    const short seg = il / 4;
++    const short g   = il & 3;
++    const short is  = seg * 2 + (g >= 2 ? 1 : 0);
++    const bool  low = g < 2;
++
++    device const uchar * ql = xb->qs + seg * 32;
++    device const uchar * qh = xb->qh;
++    const ushort hbit = low ? (ushort) (1 << (seg * 2))
++                            : (ushort) (1 << (seg * 2 + 1));
++    uchar s; uchar m;
++    get_scale_min_k4_row(is, xb->scales, s, m);
++    const float dl = xb->d * s;
++    const float ml = xb->dmin * m;
++    const ushort mask = low ? 0x0F : 0xF0;
++    const int l0 = (g & 1) * 16;
++
++    for (int i = 0; i < 16; ++i) {
++        const int l = l0 + i;
++        reg[i / 4][i % 4] = dl * ((ql[l] & mask) + (qh[l] & hbit ? 16 : 0)) - ml;
++    }
++}
++
++template <typename type4x4>
++void dequantize_q6_K_row(device const block_q6_K * xb, short il,
++                         thread type4x4 & reg) {
++    // group il covers row elements [il*16, il*16+16); 2 CPU 128-segments.
++    const short seg  = il / 8;       // CPU 128-element segment
++    const short g    = il & 7;       // group within segment
++    const short l    = (g & 1) * 16;
++    const short pair = g >> 1;       // 0..3 selects q1..q4
++    const short is   = pair * 2 + (g & 1);
++    const short shl  = pair * 2;     // qh bit shift: 0/2/4/6
++
++    device const uchar * ql = xb->ql + seg * 64 + (pair % 2 == 1 ? 32 : 0);
++    device const uchar * qh = xb->qh + seg * 32;
++    const float d = xb->d;
++    const float sc = xb->scales[is];
++
++    const int l0 = l;
++    for (int i = 0; i < 16; ++i) {
++        int8_t q = 0;
++        if (pair == 0) {
++            q = (int8_t) ((ql[l0 + i] & 0xF) | (((qh[l0 + i] >> shl) & 3) << 4)) - 32;
++        } else if (pair == 1) {
++            q = (int8_t) ((ql[l0 + i + 32] & 0xF) | (((qh[l0 + i] >> shl) & 3) << 4)) - 32;
++        } else if (pair == 2) {
++            q = (int8_t) ((ql[l0 + i] >> 4) | (((qh[l0 + i] >> shl) & 3) << 4)) - 32;
++        } else {
++            q = (int8_t) ((ql[l0 + i + 32] >> 4) | (((qh[l0 + i] >> shl) & 3) << 4)) - 32;
++        }
++        reg[i / 4][i % 4] = d * sc * q;
++    }
++}
+diff --git a/src/ggml-metal/kernels/quantize.metal b/src/ggml-metal/kernels/quantize.metal
+index 73679b9ab..1840d7807 100644
+--- a/src/ggml-metal/kernels/quantize.metal
++++ b/src/ggml-metal/kernels/quantize.metal
+@@ -147,6 +147,16 @@ template [[host_name("kernel_cpy_q5_0_f32")]] kernel cpy_q_f_t kernel_cpy_q_f32<
+ template [[host_name("kernel_cpy_q5_1_f32")]] kernel cpy_q_f_t kernel_cpy_q_f32<float4x4, block_q5_1, 2, dequantize_q5_1>;
+ template [[host_name("kernel_cpy_q8_0_f32")]] kernel cpy_q_f_t kernel_cpy_q_f32<float4x4, block_q8_0, 2, dequantize_q8_0>;
+ 
++// ACV: K-quant dequantize copies. These use the CPU-row-semantics
++// dequantizers in dequantize.h (dequantize_q4_K_row et al.): the FA-side
++// variants encode the scale slots for the flash-attention layout, while the
++// CPY forward must be bit-identical to dequantize_row_q4_K/q5_K/q6_K.
++// nl = QK_NL; the generic nk0 = ne00/nl dispatch semantics are already
++// compatible.
++template [[host_name("kernel_cpy_q4_K_f32")]] kernel cpy_q_f_t kernel_cpy_q_f32<float4x4, block_q4_K, QK_NL, dequantize_q4_K_row>;
++template [[host_name("kernel_cpy_q5_K_f32")]] kernel cpy_q_f_t kernel_cpy_q_f32<float4x4, block_q5_K, QK_NL, dequantize_q5_K_row>;
++template [[host_name("kernel_cpy_q6_K_f32")]] kernel cpy_q_f_t kernel_cpy_q_f32<float4x4, block_q6_K, QK_NL, dequantize_q6_K_row>;
++
+ template [[host_name("kernel_cpy_tq2_0_f32")]] kernel cpy_q_f_t kernel_cpy_q_f32<float4x4, block_tq2_0, QK_NL, dequantize_tq2_0>;
+ 
+ template [[host_name("kernel_cpy_q1_0_f16")]] kernel cpy_q_f_t kernel_cpy_q_f32<half4x4, block_q1_0, 8, dequantize_q1_0>;
+@@ -159,6 +169,10 @@ template [[host_name("kernel_cpy_q8_0_f16")]] kernel cpy_q_f_t kernel_cpy_q_f32<
+ 
+ template [[host_name("kernel_cpy_tq2_0_f16")]] kernel cpy_q_f_t kernel_cpy_q_f32<half4x4, block_tq2_0, QK_NL, dequantize_tq2_0>;
+ 
++template [[host_name("kernel_cpy_q4_K_f16")]] kernel cpy_q_f_t kernel_cpy_q_f32<half4x4, block_q4_K, QK_NL, dequantize_q4_K_row>;
++template [[host_name("kernel_cpy_q5_K_f16")]] kernel cpy_q_f_t kernel_cpy_q_f32<half4x4, block_q5_K, QK_NL, dequantize_q5_K_row>;
++template [[host_name("kernel_cpy_q6_K_f16")]] kernel cpy_q_f_t kernel_cpy_q_f32<half4x4, block_q6_K, QK_NL, dequantize_q6_K_row>;
++
+ template<typename T>
+ kernel void kernel_concat(
+         constant ggml_metal_kargs_concat & args,

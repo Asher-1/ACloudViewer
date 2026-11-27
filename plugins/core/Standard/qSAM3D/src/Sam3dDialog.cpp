@@ -179,9 +179,17 @@ Sam3dDialog::Sam3dDialog(QWidget* parent) : QDialog(parent) {
     m_stepsSpin->setRange(1, 50);
     m_stepsSpin->setValue(25);
     m_stepsSpin->setToolTip(
-            tr("Diffusion steps for the SS and SLat samplers (official gate: "
-               "25)"));
-    form->addRow(tr("Steps:"), m_stepsSpin);
+            tr("Diffusion steps for the SS sampler (official gate: 25)"));
+    form->addRow(tr("SS steps:"), m_stepsSpin);
+
+    m_slatStepsSpin = new QSpinBox(this);
+    m_slatStepsSpin->setRange(1, 50);
+    m_slatStepsSpin->setValue(25);
+    m_slatStepsSpin->setToolTip(
+            tr("Diffusion steps for the SLat sampler. Gate: 25. The official "
+               "deployment pipeline distills SLat to 12 for a ~1.7x speedup "
+               "at comparable geometry"));
+    form->addRow(tr("SLat steps:"), m_slatStepsSpin);
 
     m_seedSpin = new QSpinBox(this);
     m_seedSpin->setRange(0, 999999);
@@ -699,6 +707,7 @@ Sam3dDialog::Settings Sam3dDialog::settings() const {
     s.dtypeIndex = m_dtypeCombo->currentIndex();
     s.rmbgDtypeIndex = m_rmbgDtypeCombo->currentIndex();
     s.steps = m_stepsSpin->value();
+    s.slatSteps = m_slatStepsSpin->value();
     s.seed = m_seedSpin->value();
     s.useRmbg = m_rmbgCheck->isChecked();
     s.outputPointCloud = m_pointCloudCheck->isChecked();

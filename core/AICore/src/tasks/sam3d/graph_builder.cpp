@@ -64,10 +64,11 @@ ggml_tensor* gb_linear(ggml_context* ctx,
     // the F32 input-layer contract. The default dispatch matches PyTorch's
     // observed F.linear result; GGML_PREC_F32 selects a different backend
     // implementation and is reserved for isolated diagnostics.
-    // strict_f32 is for F32-model graphs (SS): the official backbone is an
-    // F32 module and PyTorch runs F.linear in true F32, while the default
-    // CUDA F32x32 path lowers to TF32 tensor-core math and measurably
-    // diverges from it.
+    // strict_f32 is for F32-model graphs (SS flow and the DINO/point-patch/MoGe
+    // condition chains): the official backbones are F32 modules and PyTorch
+    // runs F.linear in true F32, while the default CUDA F32x32 path lowers to
+    // TF32 tensor-core math and the default Metal F32x32 kernel rounds both
+    // operands to half, both measurably diverging from it.
     if (strict_f32) {
         ggml_mul_mat_set_prec(out, GGML_PREC_F32);
     }
@@ -234,12 +235,13 @@ ggml_tensor* gb_ffn_gelu(ggml_context* ctx,
                          ggml_tensor* b0,
                          ggml_tensor* w2,
                          ggml_tensor* b2,
-                         bool erf) {
-    ggml_tensor* h = gb_linear(ctx, w0, b0, x);
+                         bool erf,
+                         bool strict_f32) {
+    ggml_tensor* h = gb_linear(ctx, w0, b0, x, strict_f32);
     // ggml_gelu is the tanh approximation (tdfy_dit FeedForwardNet);
     // timm-style blocks (DINOv2) use the exact erf GELU
     h = erf ? ggml_gelu_erf(ctx, h) : ggml_gelu(ctx, h);
-    return gb_linear(ctx, w2, b2, h);
+    return gb_linear(ctx, w2, b2, h, strict_f32);
 }
 
 ggml_tensor* gb_ffn_swiglu(ggml_context* ctx,

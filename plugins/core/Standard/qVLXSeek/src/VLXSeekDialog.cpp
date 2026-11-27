@@ -302,10 +302,11 @@ VLXSeekDialog::VLXSeekDialog(QWidget* parent) : QDialog(parent) {
 
 VLXSeekDialog::~VLXSeekDialog() {
     if (m_worker) {
-        m_worker->releaseContextOnMainThread();
         m_worker->wait(15000);
+        m_worker->releaseContextOnMainThread();
         m_worker->deleteLater();
         m_worker = nullptr;
+        m_workerBusy = false;
     }
 }
 
@@ -670,7 +671,7 @@ bool VLXSeekDialog::ensureModelsAvailable() {
 }
 
 void VLXSeekDialog::onRun() {
-    if (m_worker) return;  // one running frame at a time
+    if (m_workerBusy) return;  // one running frame at a time
     if (m_inputEdit->text().isEmpty() ||
         !QFileInfo::exists(m_inputEdit->text())) {
         QMessageBox::information(this, tr("VLX-Seek"),
@@ -735,16 +736,24 @@ void VLXSeekDialog::onRun() {
         }
     }
 
-    m_worker = new VLXSeekWorker(settings, this);
+    if (!m_worker) {
+        // Persistent worker: the 10B-class three-model context is cached
+        // inside it across runs (reload only when load-defining settings
+        // change); signals are connected exactly once.
+        m_worker = new VLXSeekWorker(settings, this);
+        connect(m_worker, &VLXSeekWorker::logMessage, this,
+                [this](const QString& message) {
+                    m_statusLabel->setText(message);
+                });
+        connect(m_worker, &VLXSeekWorker::resultReady, this,
+                &VLXSeekDialog::onWorkerResult);
+        connect(m_worker, &VLXSeekWorker::taskFinished, this,
+                &VLXSeekDialog::onWorkerFinished);
+    } else {
+        m_worker->setSettings(settings);
+    }
+    m_workerBusy = true;
     m_runningTask = settings.task;
-    connect(m_worker, &VLXSeekWorker::logMessage, this,
-            [this](const QString& message) {
-                m_statusLabel->setText(message);
-            });
-    connect(m_worker, &VLXSeekWorker::resultReady, this,
-            &VLXSeekDialog::onWorkerResult);
-    connect(m_worker, &VLXSeekWorker::taskFinished, this,
-            &VLXSeekDialog::onWorkerFinished);
     m_progress->setRange(0, 0);  // indeterminate while inference runs
     m_statusLabel->setText(tr("Running task %1...").arg(settings.task));
     updateRunState();
@@ -786,12 +795,7 @@ void VLXSeekDialog::onWorkerResult(const VLXSeekRunResult& result) {
 }
 
 void VLXSeekDialog::onWorkerFinished(bool success) {
-    if (m_worker) {
-        m_worker->releaseContextOnMainThread();
-        m_worker->wait(15000);
-        m_worker->deleteLater();
-        m_worker = nullptr;
-    }
+    m_workerBusy = false;
     m_progress->setRange(0, 100);
     m_progress->setValue(success ? 100 : 0);
     m_pendingAction = PendingAction::None;
@@ -805,7 +809,7 @@ void VLXSeekDialog::onWorkerFinished(bool success) {
 }
 
 void VLXSeekDialog::updateRunState() {
-    const bool busy = m_worker != nullptr || m_downloadInProgress;
+    const bool busy = m_workerBusy || m_downloadInProgress;
     m_runButton->setEnabled(!busy);
     // The testDataButton must track busy directly; reading its own isEnabled()
     // inside setEnabled creates a state-lock (once disabled by busy=true it

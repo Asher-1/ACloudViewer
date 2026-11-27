@@ -113,7 +113,7 @@ void qVLXSeek::onResultReady(const VLXSeekRunResult& result) {
                                               .arg(result.proposalMs, 0, 'f', 0)
                                     : QString();
     aicore_inference_log::log(
-            QStringLiteral("[qVLXSeek] task=%1 targets=%2 | %3\n"
+            QStringLiteral("[qVLXSeek] task=%1 targets=%2 text=\"%14\" | %3\n"
                            "           %4 box(es) from %5 %6 proposals%7 | "
                            "load %8 ms, infer %9 ms, e2e %10 ms | "
                            "device %11 (%12)\n"
@@ -131,7 +131,12 @@ void qVLXSeek::onResultReady(const VLXSeekRunResult& result) {
                                  : result.resolvedDevice)
                     .arg(result.precision.isEmpty() ? QStringLiteral("auto")
                                                     : result.precision)
-                    .arg(readableAnswer));
+                    .arg(readableAnswer)
+                    // The query text is the input that decides detection /
+                    // counting results; logging it makes a 0-box "no objects"
+                    // answer interpretable (wrong/stale query vs. a real
+                    // recall failure) instead of opaque.
+                    .arg(m_lastSettings.text.trimmed()));
 }
 
 void qVLXSeek::addResultToDb(const VLXSeekRunResult& result,

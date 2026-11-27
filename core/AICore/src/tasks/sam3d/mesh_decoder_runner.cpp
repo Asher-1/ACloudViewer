@@ -68,7 +68,14 @@ bool run_mesh_decoder(const float* input_features,
         return false;
     }
 
-    GraphContext context;
+    // The portable mesh graph materializes one tensor object per sparse-conv
+    // kernel offset (27 per token tile) and per swin attention bucket. On a
+    // real surface support (~28k tokens) this already consumes ~31 MB of
+    // context pool, and the 65536-node cgraph needs several MB more; the
+    // default 32 MB GraphContext reserve exhausts mid-build and
+    // ggml_new_graph_custom then dereferences a NULL object (SIGSEGV). Reserve
+    // headroom that scales past the largest realistic sparse support.
+    GraphContext context(256u * 1024 * 1024);
     MeshDecoderGraph graph_builder;
     graph_builder.g = &context;
     graph_builder.m = &model;

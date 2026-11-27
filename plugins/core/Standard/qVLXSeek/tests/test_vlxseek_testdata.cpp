@@ -16,7 +16,9 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
+#include <QNetworkProxy>
 #include <QTimer>
+#include <QUrl>
 
 #include "ecvTestDataRepository.h"
 
@@ -52,6 +54,16 @@ TEST(VLXSeekTestData, ColdDownloadExtractAndDemoFill) {
         qEnvironmentVariableIsEmpty("HTTPS_PROXY")) {
         GTEST_SKIP() << "cold download needs the site proxy; set https_proxy";
     }
+    // The gate only checks that a proxy is configured; Qt does not read
+    // https_proxy from the environment, so apply it explicitly — otherwise
+    // the download attempts a direct (blocked) connection and times out
+    // with a zero-byte .part file.
+    const QUrl proxyUrl(qEnvironmentVariableIsEmpty("https_proxy")
+                                ? qEnvironmentVariable("HTTPS_PROXY")
+                                : qEnvironmentVariable("https_proxy"));
+    QNetworkProxy::setApplicationProxy(
+            QNetworkProxy(QNetworkProxy::HttpProxy, proxyUrl.host(),
+                          static_cast<quint16>(proxyUrl.port(80))));
     ecvTestDataRepository& repo = ecvTestDataRepository::instance();
     makeCold();
     ASSERT_FALSE(repo.isDatasetAvailable(kDataset));

@@ -9824,6 +9824,49 @@
    ]
   },
   {
+   "id": "sam3d-e2e-q4k-slat12",
+   "task": "sam3d",
+   "executable": "binary:bench_sam3d_backend_acceptance",
+   "args": [
+    "{assets}/sam3d_models",
+    "{image}",
+    "{inference_runs}",
+    "{backend}",
+    "q4_k",
+    "25",
+    "42",
+    "12"
+   ],
+   "env": {},
+   "accuracy_gate": "distilled 12-step SLat deployment: fixed-seed finite FlexiCubes geometry hash, non-degenerate Gaussian/mesh outputs, SS occupancy unchanged vs the 25-step SLat gate",
+   "accuracy": {
+    "reference": "probe_invariant",
+    "reference_id": "probe:sam3d-e2e-q4k-slat12",
+    "checks": [],
+    "require_metrics": []
+   },
+   "fingerprint_policy": "stability_only",
+   "metric_parser": "sam3d",
+   "vram_estimate_mib": 6144,
+   "light": true,
+   "owned_globs": [
+    "sam3d_models/ss_generator-q4_k.gguf",
+    "sam3d_models/ss_decoder-q4_k.gguf",
+    "sam3d_models/slat_generator-q4_k.gguf",
+    "sam3d_models/slat_decoder_gs-q4_k.gguf",
+    "sam3d_models/slat_decoder_mesh-q4_k.gguf",
+    "sam3d_models/moge_vitl-f16.gguf"
+   ],
+   "covered_globs": [
+    "sam3d_models/ss_generator-q4_k.gguf",
+    "sam3d_models/ss_decoder-q4_k.gguf",
+    "sam3d_models/slat_generator-q4_k.gguf",
+    "sam3d_models/slat_decoder_gs-q4_k.gguf",
+    "sam3d_models/slat_decoder_mesh-q4_k.gguf",
+    "sam3d_models/moge_vitl-f16.gguf"
+   ]
+  },
+  {
    "id": "sam3d-e2e-f16",
    "task": "sam3d",
    "executable": "binary:bench_sam3d_backend_acceptance",

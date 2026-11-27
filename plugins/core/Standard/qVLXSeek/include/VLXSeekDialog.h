@@ -127,7 +127,12 @@ private:
     } m_pendingAction = PendingAction::None;
     QVector<VLXSeekModelEntry> m_catalog;
     VLXSeekWorker::Settings m_settings;  // staged paths between prepare/run
+    /** Persistent inference worker; the AICore context is cached inside it
+     *  across runs (reload only when load-defining settings change). */
     VLXSeekWorker* m_worker = nullptr;
+    /** True between onRun start and onWorkerFinished (worker existence no
+     *  longer implies busy because the worker instance is reused). */
+    bool m_workerBusy = false;
     QString m_lastSummary;  // result headline shown when the worker settles
     // Task of the run in flight (the summary must not follow combo edits
     // made while inference runs).
