@@ -561,4 +561,7 @@ Each entry: **Symptom → Essence → Fix (owner) → Verification**. Append new
   `torch._C._from_dlpack` round trip against torch 2.13.0 (also passes
   `max_version`): shared memory in both directions, capsule reports
   `dltensor_versioned`, no fault after releasing the consumed capsule. CI
-  gate: wheel run of the fixing commit (pending when written).
+  result: wheel run 46159686247 of the fixing commit `0dd32c35` is green —
+  `Test wheel resolute` (job 141033340612, torch 2.9.0+cpu) and the noble /
+  jammy cells (torch 2.7.1, unversioned branch) each pass both the CUDA
+  and the CPU pass with 4784 passed, 33 skipped; both tests report `PASSED`.
