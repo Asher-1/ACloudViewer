@@ -565,3 +565,26 @@ Each entry: **Symptom → Essence → Fix (owner) → Verification**. Append new
   `Test wheel resolute` (job 141033340612, torch 2.9.0+cpu) and the noble /
   jammy cells (torch 2.7.1, unversioned branch) each pass both the CUDA
   and the CPU pass with 4784 passed, 33 skipped; both tests report `PASSED`.
+
+## 27. CodeQL: `float * int` is evaluated in `float` before the widening
+
+- **Symptom**: the commit-level `CodeQL` check of github-advanced-security
+  (check-run 141024842617 on `0dd32c35`) fails with "1 new alert including
+  1 high" and the PR turns `mergeable_state: unstable` although all nine
+  workflow runs are green:
+  `libs/VtkEngine/VTKExtensions/Views/vtkChartView.cpp:3136`
+  "Multiplication result may overflow 'float' before it is converted to
+  'double'".
+- **Essence**: `ccImage::getAspectRatio()` returns `float`.
+  `m_image->getAspectRatio() * source.height()` is a `float` multiplication
+  (24-bit significand); only the subsequent division widens to `double`, so
+  the product has already lost its low bits. The line landed with the
+  03d8e4db7aa image-chart change of this PR, so CodeQL reports it as new.
+- **Fix (owner)**: widen the ratio first —
+  `static_cast<double>(m_image->getAspectRatio()) * source.height() /
+  static_cast<double>(source.width())`.
+- **Verification**: the object `vtkChartView.cpp.o` recompiles with exit 0
+  and no new warning on Qt 5.14.2 (`build_app`, Makefiles) and on Qt 6.4.2
+  / 6.10.2 (`build_app_qt64` / `build_app_qt610`, Ninja); clang-format 18
+  and `check_style.py` report nothing for the file. CI result of the fixing
+  commit: pending.

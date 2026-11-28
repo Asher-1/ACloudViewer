@@ -3133,7 +3133,8 @@ void vtkChartView::rebuildImageChart() {
     }
     // ccImage exposes no physical origin/spacing. Its native coordinates are
     // pixel indices; aspectRatio supplies the available non-square-pixel scale.
-    const double pixelWidth = m_image->getAspectRatio() * source.height() /
+    const double pixelWidth = static_cast<double>(m_image->getAspectRatio()) *
+                              source.height() /
                               static_cast<double>(source.width());
     image->SetOrigin(0.0, 0.0, 0.0);
     image->SetSpacing(
