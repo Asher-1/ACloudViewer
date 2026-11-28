@@ -586,5 +586,11 @@ Each entry: **Symptom → Essence → Fix (owner) → Verification**. Append new
 - **Verification**: the object `vtkChartView.cpp.o` recompiles with exit 0
   and no new warning on Qt 5.14.2 (`build_app`, Makefiles) and on Qt 6.4.2
   / 6.10.2 (`build_app_qt64` / `build_app_qt610`, Ninja); clang-format 18
-  and `check_style.py` report nothing for the file. CI result of the fixing
-  commit: pending.
+  and `check_style.py` report nothing for the file. CI result: the fixing
+  commit `1549dd667f` is green — all nine workflow runs succeed and
+  the GHAS
+  `CodeQL` check-run 141073469252 reports "No new alerts in code changed by
+  this pull request". That check-run stays `neutral` ("1 configuration not
+  found") until `analyze-cpp` has uploaded, 94 min after the push; only then
+  is it evidence. The instance of alert 7109 turns `fixed` and PR #160
+  returns to `mergeable_state: clean`.
