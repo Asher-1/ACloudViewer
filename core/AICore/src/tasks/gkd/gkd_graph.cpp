@@ -163,21 +163,56 @@ static ggml_tensor* patch_embed_f32(ggml_context* b,
 GkdSession::~GkdSession() {
     if (static_buf_) ggml_backend_buffer_free(static_buf_);
     if (static_ctx_) ggml_free(static_ctx_);
+    // The cached graphs' gallocrs and the model's weight buffer own memory
+    // allocated through the backend buffer types, so they must be released
+    // BEFORE the backend leases are returned. Member destructors would only
+    // run after this body, i.e. after free_backend_ctx() possibly destroyed
+    // the last lease.
+    vcache_.reset();
+    tcache_.reset();
+    dcache_.reset();
+    model_.reset();
     free_backend_ctx(bctx_);
 }
 
-GkdSession::VisionCache::~VisionCache() {
+void GkdSession::VisionCache::reset() {
     if (galloc) ggml_gallocr_free(galloc);
+    galloc = nullptr;
     if (ctx) ggml_free(ctx);
+    ctx = nullptr;
+    graph = nullptr;
+    input = nullptr;
+    output = nullptr;
+    n_images = -1;
 }
-GkdSession::TextCache::~TextCache() {
+GkdSession::VisionCache::~VisionCache() { reset(); }
+
+void GkdSession::TextCache::reset() {
     if (galloc) ggml_gallocr_free(galloc);
+    galloc = nullptr;
     if (ctx) ggml_free(ctx);
+    ctx = nullptr;
+    graph = nullptr;
+    input = nullptr;
+    output = nullptr;
+    n_texts = -1;
 }
-GkdSession::DetectCache::~DetectCache() {
+GkdSession::TextCache::~TextCache() { reset(); }
+
+void GkdSession::DetectCache::reset() {
     if (galloc) ggml_gallocr_free(galloc);
+    galloc = nullptr;
     if (ctx) ggml_free(ctx);
+    ctx = nullptr;
+    graph = nullptr;
+    qf = nullptr;
+    prompts = nullptr;
+    mask = nullptr;
+    output = nullptr;
+    n_t_pad = -1;
+    n_v_pad = -1;
 }
+GkdSession::DetectCache::~DetectCache() { reset(); }
 
 std::unique_ptr<GkdSession> GkdSession::create(const std::string& gguf_path,
                                                int n_threads,

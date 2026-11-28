@@ -143,7 +143,12 @@ download catalog. The real C ABI test accepts
 `AICORE_TEST_ATTRIBUTE_{PERSON,VEHICLE}_{GGUF,REFERENCE}`,
 `AICORE_TEST_ATTRIBUTE_IMAGE` and `AICORE_TEST_DEVICE`; the reference is a
 build-local pinned source output, and model logits/truth files are not committed
-into the source tree. A missing model or reference fails explicitly.
+into the source tree. A missing model or reference skips the ctest row with
+exit 77 (Skipped, never Passed); `aicore_configure_model_test_assets` binds those
+variables only once `attribute_models/pulc-{person,vehicle}-f32.gguf` and the
+matching `pulc-{family}-reference.json` are cached. To keep the reference for
+the ctest row, run the probe wrapper once with `--keep-reference
+~/cloudViewer_data/extract/attribute_models`.
 
 The F32 weights are regenerated locally from the pinned PULC source ONNX
 models registered in `core/AICore/tools/ocr_onnx_sources.json` (role `cls`;

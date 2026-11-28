@@ -92,6 +92,11 @@ void restore_ggml_env_snapshot(const GgmlEnvSnapshot& snapshot) {
 
 void apply_vulkan_runtime_defaults() {
     std::lock_guard<std::mutex> lock(g_mutex);
+#ifndef AICORE_VULKAN_BUILT
+    // Only ggml-vulkan reads GGML_VK_ALLOW_SYSMEM_FALLBACK; on Metal/CUDA-only
+    // builds the default would be a silent no-op with a misleading log.
+    return;
+#endif
     // Shell wins: an explicit GGML_VK_ALLOW_SYSMEM_FALLBACK setting (either
     // direction) is the user's choice and is left untouched.
     const char* shell = std::getenv("GGML_VK_ALLOW_SYSMEM_FALLBACK");

@@ -163,6 +163,14 @@ static void read_params(GkdModel* m) {
         std::memcpy(P.img_std, stdv.data(), sizeof(float) * 3);
 }
 
+// Order follows sam3d GGUFModel: the backend buffer first (it references
+// tensors owned by meta_ctx), then the metadata, then the GGUF archive.
+GkdModel::~GkdModel() {
+    if (weight_buf) ggml_backend_buffer_free(weight_buf);
+    if (meta_ctx) ggml_free(meta_ctx);
+    if (gguf) gguf_free(gguf);
+}
+
 std::unique_ptr<GkdModel> load_gkd_model(const std::string& path,
                                          ggml_backend_buffer_type_t buft) {
     auto m = std::make_unique<GkdModel>();

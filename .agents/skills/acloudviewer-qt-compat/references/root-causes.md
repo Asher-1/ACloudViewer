@@ -291,3 +291,21 @@ Each entry: **Symptom → Essence → Fix (owner) → Verification**. Append new
   the gate for `CloudViewer-ML` building against the resolved torch.
 - **Open**: `util/ci_utils.ps1` still builds the raw tag; Windows CI is on
   CUDA 12.6 (`+cu126` exists), so port the resolver when its CUDA is bumped.
+## 19. macOS `USE_QT6=ON` generate fails on `$<TARGET_FILE_DIR:Qt5::Gui>`
+- **Symptom**: `cmake` configure ends with "CMake Generate step failed" and
+  hundreds of `Error evaluating generator expression: $<TARGET_FILE_DIR:Qt5::Gui>
+  Target "Qt5::Gui" is not an executable or library` for every AICore test
+  target (macOS only, Qt6 build; Qt5 builds fine).
+- **Essence**: `cmake/CMakeExternalLibs.cmake` creates `Qt5::*` **INTERFACE
+  IMPORTED** aliases under `USE_QT6` for backward compatibility. The AICore test
+  rpath helper in `tests/Runtime.cmake` tested `if(TARGET Qt5::Gui)` first, so
+  under Qt6 it picked the alias — an INTERFACE library has no file location.
+  The AICore test loops (`Qt6::Core Qt5::Core` + `break()`) were already safe.
+- **Fix**: owner `tests/Runtime.cmake` — iterate
+  `Qt${QT_VERSION_MAJOR}::Gui Qt6::Gui Qt5::Gui` (the `Qt::Gui` ALIASED_TARGET
+  fallback included) and accept only a target whose `TYPE` is
+  `SHARED_LIBRARY`; never decide on target existence alone.
+- **Verification**: `build_app_qt6` (Qt 6.9.3 conda) configures with 0 errors;
+  test link lines carry `-rpath .../cloudViewer_qt6/lib`; Qt6 build of
+  qGKD/qVLXSeek/qWeVisOne/qQuerySplat/qInstantMesh + 4 dialog tests passes 4/4.
+  Qt5 `build_app` re-configures and keeps `.../cloudViewer/lib` in the rpath.

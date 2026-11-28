@@ -18,7 +18,7 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QFormLayout>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QLabel>
@@ -55,10 +55,14 @@ constexpr int kRoleLlm = 2;
 
 VLXSeekDialog::VLXSeekDialog(QWidget* parent) : QDialog(parent) {
     setWindowTitle(tr("VLX-Seek Fine-Grained Grounding"));
-    // Geometry conservation (qQuerySplat rule): the fixed top block plus a
-    // minimum visible config-scroll height must fit the minimum window.
-    resize(680, 780);
-    setMinimumSize(620, 660);
+    // The preview sits beside the input/actions block and the configuration
+    // is a two-column form. The default height is derived from the content at
+    // the end of the constructor (platform font aware); the width clears the
+    // form's field columns so no combo label is elided (the minimum width is
+    // the narrowest layout that still shows every combo text in full). The
+    // scroll area only engages for the external-boxes row, long translations
+    // and small screens.
+    setMinimumSize(700, 250);
 
     m_catalog = VLXSeekHelpers::catalogModels();
 
@@ -105,12 +109,14 @@ VLXSeekDialog::VLXSeekDialog(QWidget* parent) : QDialog(parent) {
     actionRow->addWidget(m_cancelButton);
     actionRow->addWidget(m_progress, 1);
 
-    // ---- preview row (fixed top block): the input thumbnail with
-    // click-to-enlarge (the shared qDA3/qRFDetr pattern). The annotated
-    // result is visualized through the DB tree ccImage export instead of a
-    // second dialog panel, matching qMapAnything/qQuerySplat.
-    auto* previewRow = new QHBoxLayout();
-    previewRow->setSpacing(ecvAICoreUi::hSpacing());
+    // ---- preview column (fixed top block): the input thumbnail with
+    // click-to-enlarge (the shared qDA3/qRFDetr pattern), placed beside the
+    // input column so its height is absorbed by the existing rows instead of
+    // adding a row of its own. The annotated result is visualized through the
+    // DB tree ccImage export instead of a second dialog panel, matching
+    // qMapAnything/qQuerySplat.
+    auto* previewColumn = new QVBoxLayout();
+    previewColumn->setContentsMargins(0, 0, 0, 0);
     m_inputPreview = new ecvClickableImageLabel(this);
     const int ps = ecvAICoreUi::previewSize();
     m_inputPreview->setFixedSize(ps, ps);
@@ -118,24 +124,30 @@ VLXSeekDialog::VLXSeekDialog(QWidget* parent) : QDialog(parent) {
     m_inputPreview->setStyleSheet(QStringLiteral(
             "border: 1px solid palette(mid); background: palette(base);"));
     m_inputPreview->setText(tr("Input"));
-    auto* inputPreviewBox = new QVBoxLayout();
-    inputPreviewBox->setContentsMargins(0, 0, 0, 0);
-    inputPreviewBox->addWidget(m_inputPreview, 0, Qt::AlignHCenter);
-    inputPreviewBox->addWidget(new QLabel(tr("Input"), this), 0,
-                               Qt::AlignHCenter);
-    previewRow->addStretch();
-    previewRow->addLayout(inputPreviewBox);
-    previewRow->addStretch();
+    previewColumn->addWidget(m_inputPreview, 0, Qt::AlignHCenter);
+    previewColumn->addWidget(new QLabel(tr("Input"), this), 0,
+                             Qt::AlignHCenter);
 
-    auto* topLayout = new QVBoxLayout();
-    topLayout->addWidget(m_inputLabel);
-    topLayout->addLayout(inputRow);
-    topLayout->addLayout(previewRow);
-    topLayout->addLayout(actionRow);
-    topLayout->addWidget(m_statusLabel);
+    auto* inputColumn = new QVBoxLayout();
+    inputColumn->setSpacing(ecvAICoreUi::vSpacing());
+    inputColumn->addWidget(m_inputLabel);
+    inputColumn->addLayout(inputRow);
+    inputColumn->addLayout(actionRow);
+    inputColumn->addWidget(m_statusLabel);
 
-    // ---- scrollable configuration area ----
-    auto* form = new QFormLayout();
+    auto* topLayout = new QHBoxLayout();
+    topLayout->setSpacing(ecvAICoreUi::hSpacing());
+    topLayout->addLayout(previewColumn);
+    topLayout->addLayout(inputColumn, 1);
+
+    // ---- two-column configuration area (label, field, label, field): the
+    // free-text and task-specific rows span the full width. The grid keeps
+    // its natural height at the top: any spare height goes below the last
+    // row, never between the rows (QGridLayout would otherwise hand it to
+    // the last row and center the runtime controls inside it) ----
+    auto* form = new QGridLayout();
+    ecvAICoreUi::setupFormGrid(form, 96);
+    form->setAlignment(Qt::AlignTop);
     m_taskCombo = new QComboBox(this);
     m_taskCombo->addItems(
             {QStringLiteral("detection"), QStringLiteral("grounding_single"),
@@ -147,6 +159,9 @@ VLXSeekDialog::VLXSeekDialog(QWidget* parent) : QDialog(parent) {
     m_textEdit = new QLineEdit(this);
     m_textEdit->setPlaceholderText(
             tr("Target description, e.g. person wearing red"));
+    // The label and edit are direct grid cells (not a composite row) so the
+    // label column stays aligned; both are hidden outside region tasks.
+    m_targetsLabel = ecvAICoreUi::makeLabel(tr("Target indexes:"));
     m_targetsEdit = new QLineEdit(this);
     m_targetsEdit->setPlaceholderText(tr("e.g. 2, 3"));
     m_targetsEdit->setToolTip(
@@ -158,12 +173,6 @@ VLXSeekDialog::VLXSeekDialog(QWidget* parent) : QDialog(parent) {
                "'1, 2' selects obj1 and obj2 for the model to describe or "
                "OCR. Required for brief_region_caption and region_ocr "
                "tasks."));
-    m_targetsRow = new QWidget(this);
-    auto* targetsLayout = new QHBoxLayout(m_targetsRow);
-    targetsLayout->setContentsMargins(0, 0, 0, 0);
-    targetsLayout->addWidget(new QLabel(tr("Target indexes:"), this));
-    targetsLayout->addWidget(m_targetsEdit, 1);
-    m_targetsRow->setVisible(false);
     // Proposal source: the built-in WeDetect-Uni proposer (100 regions),
     // an external boxes JSON (upstream --bbox-list parity) for users who
     // already have candidate regions from another detector, or the OCR
@@ -172,9 +181,9 @@ VLXSeekDialog::VLXSeekDialog(QWidget* parent) : QDialog(parent) {
     m_proposalSourceCombo = new QComboBox(this);
     m_proposalSourceCombo->addItem(tr("WeDetect-Uni (built-in)"),
                                    QStringLiteral("builtin"));
-    m_proposalSourceCombo->addItem(tr("External boxes (JSON file)"),
+    m_proposalSourceCombo->addItem(tr("External boxes (JSON)"),
                                    QStringLiteral("external"));
-    m_proposalSourceCombo->addItem(tr("OCR text detector (PP-OCR)"),
+    m_proposalSourceCombo->addItem(tr("OCR detector (PP-OCR)"),
                                    QStringLiteral("ocr_det"));
     m_boxesEdit = new QLineEdit(this);
     m_boxesEdit->setPlaceholderText(
@@ -194,17 +203,29 @@ VLXSeekDialog::VLXSeekDialog(QWidget* parent) : QDialog(parent) {
     m_tokensSpin = new QSpinBox(this);
     m_tokensSpin->setRange(16, 4096);
     m_tokensSpin->setValue(1024);
+    // Device / threads / token budget are direct grid cells so they line up
+    // with the two field columns above instead of a full-width runtime row.
 
-    form->addRow(tr("Task:"), m_taskCombo);
-    form->addRow(tr("Language:"), m_langCombo);
-    form->addRow(tr("Text:"), m_textEdit);
-    form->addRow(m_targetsRow);
-    form->addRow(tr("Proposal source:"), m_proposalSourceCombo);
-    form->addRow(m_boxesRow);
-    form->addRow(tr("Precision:"), m_precisionCombo);
-    form->addRow(tr("Device:"), m_deviceCombo);
-    form->addRow(tr("CPU threads:"), m_threadsSpin);
-    form->addRow(tr("Max new tokens:"), m_tokensSpin);
+    form->addWidget(ecvAICoreUi::makeLabel(tr("Task:")), 0, 0);
+    form->addWidget(m_taskCombo, 0, 1);
+    form->addWidget(ecvAICoreUi::makeLabel(tr("Language:")), 0, 2);
+    form->addWidget(m_langCombo, 0, 3);
+    form->addWidget(ecvAICoreUi::makeLabel(tr("Text:")), 1, 0);
+    form->addWidget(m_textEdit, 1, 1, 1, 3);
+    form->addWidget(m_targetsLabel, 2, 0);
+    form->addWidget(m_targetsEdit, 2, 1, 1, 3);
+    form->addWidget(ecvAICoreUi::makeLabel(tr("Proposal source:")), 3, 0);
+    form->addWidget(m_proposalSourceCombo, 3, 1);
+    form->addWidget(ecvAICoreUi::makeLabel(tr("Precision:")), 3, 2);
+    form->addWidget(m_precisionCombo, 3, 3);
+    // External boxes JSON: the expansion of the proposal-source row above.
+    form->addWidget(m_boxesRow, 4, 0, 1, 4);
+    form->addWidget(ecvAICoreUi::makeLabel(tr("Device:")), 5, 0);
+    form->addWidget(m_deviceCombo, 5, 1);
+    form->addWidget(ecvAICoreUi::makeLabel(tr("Threads:")), 5, 2);
+    form->addWidget(m_threadsSpin, 5, 3);
+    form->addWidget(ecvAICoreUi::makeLabel(tr("Max new tokens:")), 6, 0);
+    form->addWidget(m_tokensSpin, 6, 1);
 
     auto* formHost = new QWidget(this);
     formHost->setLayout(form);
@@ -218,6 +239,7 @@ VLXSeekDialog::VLXSeekDialog(QWidget* parent) : QDialog(parent) {
     mainLayout->addWidget(m_configScroll, 1);
 
     populateCatalogCombos();
+    updateTargetsRowVisibility();
     updateProposalSourceAvailability();
 
     connect(m_browseButton, &QPushButton::clicked, this,
@@ -298,6 +320,13 @@ VLXSeekDialog::VLXSeekDialog(QWidget* parent) : QDialog(parent) {
             });
 
     updateRunState();
+
+    // Default height = the current state plus the one conditional row the
+    // largest common task state shows (the region targets row), measured with
+    // the platform font instead of a hard-coded pixel height that would leave
+    // slack under smaller fonts (Windows) or scroll under larger ones.
+    resize(730, sizeHint().height() + form->verticalSpacing() +
+                        m_targetsEdit->sizeHint().height());
 }
 
 VLXSeekDialog::~VLXSeekDialog() {
@@ -311,12 +340,15 @@ VLXSeekDialog::~VLXSeekDialog() {
 }
 
 void VLXSeekDialog::populateCatalogCombos() {
-    // One precision row per vision entry; the wedetect f32 detector and the
+    // One precision row per vision entry (quantization label, full catalog
+    // name and size in the tooltip); the wedetect f32 detector and the
     // matching LLM row are derived from the same family.
     m_precisionCombo->clear();
     for (const VLXSeekModelEntry& entry : m_catalog) {
         if (entry.role != kRoleVision) continue;
-        m_precisionCombo->addItem(entry.displayName, entry.filename);
+        ecvAICoreUi::addQuantRow(m_precisionCombo, entry.displayName,
+                                 entry.quantization, entry.sizeBytes,
+                                 entry.filename);
     }
     const int def = VLXSeekHelpers::catalogDefaultIndex();
     if (def >= 0 && def < m_catalog.size() &&
@@ -358,12 +390,14 @@ void VLXSeekDialog::updateInputPreview() {
 }
 
 void VLXSeekDialog::updateTargetsRowVisibility() {
-    if (!m_targetsRow) return;
+    if (!m_targetsEdit || !m_targetsLabel) return;
     const QString task = m_taskCombo->currentText();
     // The runtime hard-rejects region tasks without target indexes; only
     // those two tasks consume the proposal-index list.
-    m_targetsRow->setVisible(task == QStringLiteral("brief_region_caption") ||
-                             task == QStringLiteral("region_ocr"));
+    const bool regionTask = task == QStringLiteral("brief_region_caption") ||
+                            task == QStringLiteral("region_ocr");
+    m_targetsLabel->setVisible(regionTask);
+    m_targetsEdit->setVisible(regionTask);
 }
 
 void VLXSeekDialog::updateProposalSourceAvailability() {

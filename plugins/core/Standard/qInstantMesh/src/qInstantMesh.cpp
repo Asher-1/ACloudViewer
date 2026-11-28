@@ -15,6 +15,7 @@
 #include <ecvPointCloud.h>
 
 #include <QAction>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -61,9 +62,18 @@ bool validResultEnvelope(const InstantMeshRunResult& result) {
 
 qInstantMesh::qInstantMesh(QObject* parent)
     : QObject(parent),
-      ccStdPluginInterface(":/CC/plugin/qInstantMesh/info.json") {}
+      ccStdPluginInterface(":/CC/plugin/qInstantMesh/info.json") {
+    // The host never deletes plugin objects on exit (main() only calls
+    // stop()), so ~qInstantMesh does not run. Join the worker while the
+    // event loop is still alive; a QThread destroyed by static teardown
+    // with run() in flight aborts the process.
+    connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this,
+            &qInstantMesh::releaseWorker);
+}
 
-qInstantMesh::~qInstantMesh() {
+qInstantMesh::~qInstantMesh() { releaseWorker(); }
+
+void qInstantMesh::releaseWorker() {
     m_acceptResults = false;
     ++m_generation;
     if (m_worker) {

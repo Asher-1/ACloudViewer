@@ -35,6 +35,7 @@
 #include <QSignalBlocker>
 #include <QSizePolicy>
 #include <QSpinBox>
+#include <QStringList>
 #include <QStyle>
 #include <QTabWidget>
 #include <QToolButton>
@@ -403,6 +404,38 @@ inline int selectModelRow(QComboBox* combo,
     }
     combo->setCurrentIndex(0);
     return 0;
+}
+
+/// Add a catalog row to a precision combo with the compact label a
+/// two-column form has room for: the quantization plus the parenthetical
+/// notes after it ("Q8_0, recommended" -> "Q8_0 (recommended)"). The full
+/// catalog display name, the file size and the optional \p note stay in the
+/// item tooltip, so a narrow field column never elides the quantization the
+/// user is choosing.
+inline void addQuantRow(QComboBox* combo,
+                        const QString& displayName,
+                        const QString& quantization,
+                        qlonglong sizeBytes,
+                        const QVariant& data,
+                        const QString& note = QString()) {
+    QString label = quantization.toUpper();
+    const int open = displayName.lastIndexOf(QLatin1Char('('));
+    const int close = displayName.lastIndexOf(QLatin1Char(')'));
+    if (open >= 0 && close > open) {
+        const QString notes = displayName.mid(open + 1, close - open - 1);
+        const QStringList parts = notes.split(QLatin1Char(','));
+        // parts[0] is the quantization itself; the rest are markers.
+        for (int i = 1; i < parts.size(); ++i) {
+            label += QStringLiteral(" (") + parts[i].trimmed() +
+                     QLatin1Char(')');
+        }
+    }
+    combo->addItem(label, data);
+    const QString tip =
+            displayName + QStringLiteral(" — ") +
+            QString::number(sizeBytes >> 20) + QStringLiteral(" MiB") +
+            (note.isEmpty() ? QString() : QStringLiteral("\n") + note);
+    combo->setItemData(combo->count() - 1, tip, Qt::ToolTipRole);
 }
 
 // ---------------------------------------------------------------------------

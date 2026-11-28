@@ -14,6 +14,7 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QMainWindow>
 
 #include "VLXSeekBatchCommand.h"
 #include "ecvAICoreRuntimeHelpers.h"
@@ -65,7 +66,13 @@ void qVLXSeek::showDialog() {
         // signal and onResultReady never runs (no DB export, no summary).
         qRegisterMetaType<VLXSeekRunResult>("VLXSeekRunResult");
         qRegisterMetaType<VLXSeekWorker::Settings>("VLXSeekWorker::Settings");
-        m_dialog = new VLXSeekDialog(nullptr);
+        // Parent to the main window like every other AI plugin: the dialog
+        // owns the worker's cached AICore context, and only ~VLXSeekDialog
+        // frees it. A parentless dialog is never destroyed on exit (not even
+        // by ~QApplication), so the context's Metal buffers outlive the
+        // ggml-metal device teardown and trip its exit-time residency assert.
+        m_dialog = new VLXSeekDialog(
+                m_app != nullptr ? m_app->getMainWindow() : nullptr);
         ecvAICoreUi::bindDialogAction(m_action, m_dialog);
         connect(m_dialog, &VLXSeekDialog::runRequested, this,
                 [this](const VLXSeekWorker::Settings& settings) {

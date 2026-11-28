@@ -5,8 +5,9 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 //
-// VLX-Seek grounding dialog. Configuration area scrolls; the image input,
-// actions and progress stay visible at the minimum window size.
+// VLX-Seek grounding dialog. The image input, actions and progress share
+// the top block with the preview; the two-column configuration area scrolls
+// only for the task-specific rows.
 
 #pragma once
 
@@ -98,7 +99,9 @@ private:
     QPushButton* m_testDataButton = nullptr;
     ecvClickableImageLabel* m_inputPreview = nullptr;
     QCheckBox* m_exportDb = nullptr;
-    QWidget* m_targetsRow = nullptr;
+    /** Region-task row: the label and edit are separate grid cells so the
+     *  label column stays aligned; both are hidden outside region tasks. */
+    QLabel* m_targetsLabel = nullptr;
     QLineEdit* m_targetsEdit = nullptr;
     QComboBox* m_proposalSourceCombo = nullptr;
     QWidget* m_boxesRow = nullptr;

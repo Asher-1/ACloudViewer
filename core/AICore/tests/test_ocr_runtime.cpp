@@ -1170,6 +1170,13 @@ int main(int argc, char** argv) {
                 "\"mean_diff\":%.8f,\"p50_ms\":%.2f,\"p95_ms\":%.2f}\n",
                 registryName.c_str(), layoutMax,
                 layoutSum / static_cast<double>(layoutCount), p50, p95);
+        // Same teardown as the cls/det exits: the gallocr compute buffer is
+        // device memory on GPU plans and must be released before the process
+        // exits (Metal asserts on a non-empty residency set at exit).
+        exec.free();
+        ggml_free(ctx);
+        if (!isCpu) ggml_backend_free(cpuBackend);
+        ggml_backend_free(backend);
         return ok ? 0 : 1;
     }
 
@@ -1242,8 +1249,9 @@ int main(int argc, char** argv) {
         std::printf("perf: backend=%s device=%s p50=%.2fms p95=%.2fms\n",
                     registryName.c_str(), ggml_backend_name(backend), p50, p95);
         exec.free();
-        ggml_backend_free(backend);
         ggml_free(ctx);
+        if (!isCpu) ggml_backend_free(cpuBackend);
+        ggml_backend_free(backend);
         return 0;
     }
 

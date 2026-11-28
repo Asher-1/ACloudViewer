@@ -46,6 +46,8 @@ protected slots:
 
 private:
     void startWorker(const InstantMeshDialog::Settings& settings);
+    // Joins and deletes a running worker; idempotent (nulls m_worker).
+    void releaseWorker();
     void addResultToDb(const InstantMeshRunResult& result,
                        const InstantMeshDialog::Settings& settings);
     ccMesh* buildResultMesh(const InstantMeshRunResult& result,

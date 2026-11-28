@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -148,6 +149,10 @@ def main():
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--max-diff", type=float, default=0.001,
                         help="f32 source probability tolerance, owned by the manifest")
+    parser.add_argument("--keep-reference", type=Path,
+                        help="also store pulc-{family}-reference.json here so the "
+                             "ctest e2e row (AICORE_TEST_ATTRIBUTE_*_REFERENCE) "
+                             "can bind it")
     args = parser.parse_args()
     # The public probe imports cv2 in this same interpreter; a missing
     # environment capability is a skip (77), never a gate failure.
@@ -169,6 +174,9 @@ def main():
             dir=args.report.parent, prefix="pulc-reference-") as folder:
         reference, identity = independent_reference(
             args.source, args.image, args.family, Path(folder))
+        if args.keep_reference:
+            args.keep_reference.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(identity, args.keep_reference / identity.name)
         command = [
             sys.executable, str(PROBE),
             "--library", str(args.library.resolve()),

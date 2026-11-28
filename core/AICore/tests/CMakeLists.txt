@@ -22,7 +22,21 @@ else()
 endif()
 set(AICORE_TEST_ASSET_ROOT "${_aicore_default_asset_root}" CACHE PATH
     "Root of the extracted AICore test-model bundle")
-set(AICORE_TEST_DEVICE "cpu" CACHE STRING
+# Default the model-test device to the fastest backend this build actually
+# produced (same CUDA -> Vulkan -> Metal order as Auto device resolution), so
+# a GPU host never spends minutes of CPU diffusion on a test that has a GPU
+# available. Hosted CI builds no GPU backend and stays on cpu. An explicit
+# -DAICORE_TEST_DEVICE always wins.
+if(AICore_CUDA_ENABLED)
+    set(_aicore_default_test_device cuda)
+elseif(AICore_VULKAN_ENABLED)
+    set(_aicore_default_test_device vulkan)
+elseif(AICore_METAL_ENABLED)
+    set(_aicore_default_test_device metal)
+else()
+    set(_aicore_default_test_device cpu)
+endif()
+set(AICORE_TEST_DEVICE "${_aicore_default_test_device}" CACHE STRING
     "Concrete device used by model CTests (cpu, cuda, vulkan, metal)")
 set(AICORE_ALIKED_PARITY_DEVICE "all" CACHE STRING
     "GPU selector for ALIKED parity CTests (all, cuda, vulkan, metal)")
@@ -1174,7 +1188,7 @@ if(Python3_EXECUTABLE)
     add_custom_target(aicore-yolo-model-matrix
         COMMAND "${CMAKE_COMMAND}" -DBUILD_DIR=${CMAKE_BINARY_DIR}
             -DCONFIG=$<CONFIG> -DGROUP=aicore-yolo-matrix
-            -P "${PROJECT_SOURCE_DIR}/tests/Run.cmake"
+            -P "${CMAKE_SOURCE_DIR}/tests/Run.cmake"
         USES_TERMINAL VERBATIM)
 endif()
 
@@ -1296,7 +1310,6 @@ function(aicore_configure_model_test_assets)
         "AICORE_TEST_FACEDETECT_DEVICE=${AICORE_TEST_DEVICE}"
         "AICORE_TEST_RFDETR_GGUF=${_root}/rfdetr_models/rfdetr-base-f16.gguf"
         "AICORE_TEST_RMBG_GGUF=${_root}/rmbg_models/rmbg_f16.gguf"
-        "AICORE_TEST_GKD_GGUF=${_root}/gkd_models/gkd_fullset-q4_K.gguf"
         "AICORE_TEST_GKD_IMAGE=${_root}/objects_detection_data/images/bus.jpg"
         "AICORE_TEST_TABLE_GGUF=${_root}/ocr_models/slanet-plus-table-f32.gguf"
         "AICORE_TEST_OCR_DET_GGUF=${_root}/ocr_models/ppocr-det-ch-f32.gguf"
@@ -1304,6 +1317,31 @@ function(aicore_configure_model_test_assets)
         "AICORE_TEST_OCR_LAYOUT_GGUF=${_root}/ocr_models/pplcnet-layout-f32.gguf"
         "AICORE_TEST_TABLE_IMAGE=${_root}/ppocr_testdata/test_files/table.jpg"
         "AICORE_TEST_TABLE_PAGE=${_root}/ppocr_testdata/layout/table_page_1.png")
+    # The GKD model is a ~483 MB download that is not part of the base fixture
+    # set. Without auto-download, only advertise it once it is actually cached:
+    # an env var pointing at a missing file defeats the test's own `return 77`
+    # missing-asset guard and turns a cache miss into a red gate.
+    if(AICORE_TEST_AUTO_DOWNLOAD OR
+       EXISTS "${_root}/gkd_models/gkd_fullset-q4_K.gguf")
+        list(APPEND _env "AICORE_TEST_GKD_GGUF=${_root}/gkd_models/gkd_fullset-q4_K.gguf")
+    endif()
+    # Attribute GGUFs are unpublished local recipes (see README) and the
+    # independent reference JSON is kept by run_attribute_pulc_probe.py
+    # --keep-reference. Advertise a family only once both files are cached so
+    # the e2e row skips (77) on a cache miss instead of failing.
+    if(EXISTS "${_root}/objects_detection_data/images/bus.jpg")
+        list(APPEND _env
+            "AICORE_TEST_ATTRIBUTE_IMAGE=${_root}/objects_detection_data/images/bus.jpg")
+    endif()
+    foreach(_family person vehicle)
+        if(EXISTS "${_root}/attribute_models/pulc-${_family}-f32.gguf" AND
+           EXISTS "${_root}/attribute_models/pulc-${_family}-reference.json")
+            string(TOUPPER "${_family}" _FAMILY)
+            list(APPEND _env
+                "AICORE_TEST_ATTRIBUTE_${_FAMILY}_GGUF=${_root}/attribute_models/pulc-${_family}-f32.gguf"
+                "AICORE_TEST_ATTRIBUTE_${_FAMILY}_REFERENCE=${_root}/attribute_models/pulc-${_family}-reference.json")
+        endif()
+    endforeach()
     if(AICORE_TEST_AUTO_DOWNLOAD)
         # This fixture is only selected by asset-dependent CTests. It is not a
         # build dependency, so compiling ACloudViewer cannot trigger I/O.
@@ -1493,7 +1531,7 @@ endif()
 add_custom_target(aicore-contract-tests
     COMMAND "${CMAKE_COMMAND}" -DBUILD_DIR=${CMAKE_BINARY_DIR}
         -DCONFIG=$<CONFIG> -DGROUP=aicore-contract
-        -P "${PROJECT_SOURCE_DIR}/tests/Run.cmake"
+        -P "${CMAKE_SOURCE_DIR}/tests/Run.cmake"
     USES_TERMINAL VERBATIM)
 
 
@@ -1550,7 +1588,7 @@ foreach(tier fast model)
     add_custom_target(aicore-${tier}-tests
         COMMAND "${CMAKE_COMMAND}" -DBUILD_DIR=${CMAKE_BINARY_DIR}
             -DCONFIG=$<CONFIG> -DGROUP=aicore-${tier}
-            -P "${PROJECT_SOURCE_DIR}/tests/Run.cmake"
+            -P "${CMAKE_SOURCE_DIR}/tests/Run.cmake"
         USES_TERMINAL VERBATIM)
 endforeach()
 

@@ -20,7 +20,6 @@
 #include <QPushButton>
 #include <QSpinBox>
 #include <QStackedWidget>
-#include <QTextEdit>
 #include <QToolButton>
 
 #include "GKDModelCatalog.h"
@@ -89,6 +88,8 @@ public:
     ~GKDDialog() override;
 
     void setAppInterface(ecvMainAppInterface* app);
+    /** Routes a plugin message to the global console (the shared AICore
+     *  CVLog route every plugin uses; the dialog hosts no log widget). */
     void appendLog(const QString& msg);
     /** Snapshot of the latest successful run (COCO JSON export source;
      *  called by qGKD when the worker reports a result). */
@@ -213,7 +214,6 @@ private:
     GKDRunResult m_lastRun;
     void onExportCocoJson();
     QLineEdit* m_savePngDir = nullptr;
-    QTextEdit* m_log = nullptr;
     QLabel* m_taskStatusLabel = nullptr;
 
     bool m_testDataDownloadInProgress = false;

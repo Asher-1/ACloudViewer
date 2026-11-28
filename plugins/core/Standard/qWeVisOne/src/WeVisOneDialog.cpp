@@ -17,7 +17,7 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFileInfo>
-#include <QFormLayout>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -49,10 +49,13 @@ constexpr int kRoleDecoder = 2;
 
 WeVisOneDialog::WeVisOneDialog(QWidget* parent) : QDialog(parent) {
     setWindowTitle(tr("WeVisOne-VL Unified Visual Perception"));
-    // Geometry conservation (qQuerySplat rule): the fixed top block plus a
-    // minimum visible config-scroll height must fit the minimum window.
-    resize(680, 780);
-    setMinimumSize(620, 660);
+    // The preview sits beside the input/actions block and the configuration
+    // is a two-column form. The default height is derived from the content at
+    // the end of the constructor (platform font aware); the width clears the
+    // form's field columns so no combo label is elided (the minimum width is
+    // the narrowest layout that still shows every combo text in full). The
+    // scroll area only engages for long translations and small screens.
+    setMinimumSize(700, 250);
 
     m_catalog = WeVisOneHelpers::catalogModels();
 
@@ -98,12 +101,14 @@ WeVisOneDialog::WeVisOneDialog(QWidget* parent) : QDialog(parent) {
     actionRow->addWidget(m_cancelButton);
     actionRow->addWidget(m_progress, 1);
 
-    // ---- preview row (fixed top block): the input thumbnail with
-    // click-to-enlarge (the shared qDA3/qRFDetr pattern). The annotated
-    // result is visualized through the DB tree ccImage export instead of a
-    // second dialog panel, matching qMapAnything/qQuerySplat.
-    auto* previewRow = new QHBoxLayout();
-    previewRow->setSpacing(ecvAICoreUi::hSpacing());
+    // ---- preview column (fixed top block): the input thumbnail with
+    // click-to-enlarge (the shared qDA3/qRFDetr pattern), placed beside the
+    // input column so its height is absorbed by the existing rows instead of
+    // adding a row of its own. The annotated result is visualized through the
+    // DB tree ccImage export instead of a second dialog panel, matching
+    // qMapAnything/qQuerySplat.
+    auto* previewColumn = new QVBoxLayout();
+    previewColumn->setContentsMargins(0, 0, 0, 0);
     m_inputPreview = new ecvClickableImageLabel(this);
     const int ps = ecvAICoreUi::previewSize();
     m_inputPreview->setFixedSize(ps, ps);
@@ -111,24 +116,35 @@ WeVisOneDialog::WeVisOneDialog(QWidget* parent) : QDialog(parent) {
     m_inputPreview->setStyleSheet(QStringLiteral(
             "border: 1px solid palette(mid); background: palette(base);"));
     m_inputPreview->setText(tr("Input"));
-    auto* inputPreviewBox = new QVBoxLayout();
-    inputPreviewBox->setContentsMargins(0, 0, 0, 0);
-    inputPreviewBox->addWidget(m_inputPreview, 0, Qt::AlignHCenter);
-    inputPreviewBox->addWidget(new QLabel(tr("Input"), this), 0,
-                               Qt::AlignHCenter);
-    previewRow->addStretch();
-    previewRow->addLayout(inputPreviewBox);
-    previewRow->addStretch();
+    previewColumn->addWidget(m_inputPreview, 0, Qt::AlignHCenter);
+    previewColumn->addWidget(new QLabel(tr("Input"), this), 0,
+                             Qt::AlignHCenter);
 
-    auto* topLayout = new QVBoxLayout();
-    topLayout->addWidget(m_inputLabel);
-    topLayout->addLayout(inputRow);
-    topLayout->addLayout(previewRow);
-    topLayout->addLayout(actionRow);
-    topLayout->addWidget(m_statusLabel);
+    auto* inputColumn = new QVBoxLayout();
+    inputColumn->setSpacing(ecvAICoreUi::vSpacing());
+    inputColumn->addWidget(m_inputLabel);
+    inputColumn->addLayout(inputRow);
+    inputColumn->addLayout(actionRow);
+    inputColumn->addWidget(m_statusLabel);
 
-    // ---- scrollable configuration area ----
-    auto* form = new QFormLayout();
+    auto* topLayout = new QHBoxLayout();
+    topLayout->setSpacing(ecvAICoreUi::hSpacing());
+    topLayout->addLayout(previewColumn);
+    topLayout->addLayout(inputColumn, 1);
+
+    // ---- two-column configuration area (label, field, label, field): the
+    // multi-line query and the task-specific row span the full width. The
+    // grid keeps its natural height at the top: any spare height goes below
+    // the last row, never between the rows (QGridLayout would otherwise hand
+    // it to the last row and center the runtime controls inside it) ----
+    auto* form = new QGridLayout();
+    ecvAICoreUi::setupFormGrid(form, 96);
+    form->setAlignment(Qt::AlignTop);
+    // The left field column hosts the VLM precision label ("Q8_0
+    // (recommended)"), the right one the shorter size / decoder precision
+    // rows, so the spare width is split 4:3 instead of evenly.
+    form->setColumnStretch(1, 4);
+    form->setColumnStretch(3, 3);
     m_taskCombo = new QComboBox(this);
     m_taskCombo->setObjectName(QStringLiteral("taskMode"));
     m_taskCombo->addItems(WeVisOneHelpers::taskNames());
@@ -149,12 +165,9 @@ WeVisOneDialog::WeVisOneDialog(QWidget* parent) : QDialog(parent) {
             tr("Reference boxes for the visual_prompt task (upstream "
                "--ref-boxes format): the model locates all objects similar "
                "to the referenced regions."));
-    m_refBoxesRow = new QWidget(this);
-    auto* refBoxesLayout = new QHBoxLayout(m_refBoxesRow);
-    refBoxesLayout->setContentsMargins(0, 0, 0, 0);
-    refBoxesLayout->addWidget(new QLabel(tr("Reference boxes:"), this));
-    refBoxesLayout->addWidget(m_refBoxesEdit, 1);
-    m_refBoxesRow->setVisible(false);
+    // The label and edit are direct grid cells (not a composite row) so the
+    // label column stays aligned; both are hidden outside visual_prompt.
+    m_refBoxesLabel = ecvAICoreUi::makeLabel(tr("Reference boxes:"));
     m_sizeCombo = new QComboBox(this);
     m_precisionCombo = new QComboBox(this);
     m_decoderPrecisionCombo = new QComboBox(this);
@@ -172,16 +185,29 @@ WeVisOneDialog::WeVisOneDialog(QWidget* parent) : QDialog(parent) {
     m_tokensSpin->setRange(16, 8192);
     m_tokensSpin->setValue(4096);
 
-    form->addRow(tr("Task:"), m_taskCombo);
-    form->addRow(tr("Query:"), m_queryEdit);
-    form->addRow(m_refBoxesRow);
-    form->addRow(tr("Model size:"), m_sizeCombo);
-    form->addRow(tr("VLM precision:"), m_precisionCombo);
-    form->addRow(tr("Decoder precision:"), m_decoderPrecisionCombo);
-    form->addRow(QString(), m_decodeMasks);
-    form->addRow(tr("Device:"), m_deviceCombo);
-    form->addRow(tr("CPU threads:"), m_threadsSpin);
-    form->addRow(tr("Max new tokens:"), m_tokensSpin);
+    form->addWidget(ecvAICoreUi::makeLabel(tr("Task:")), 0, 0);
+    form->addWidget(m_taskCombo, 0, 1);
+    form->addWidget(ecvAICoreUi::makeLabel(tr("Model size:")), 0, 2);
+    form->addWidget(m_sizeCombo, 0, 3);
+    form->addWidget(ecvAICoreUi::makeLabel(tr("Query:")), 1, 0);
+    form->addWidget(m_queryEdit, 1, 1, 1, 3);
+    form->addWidget(m_refBoxesLabel, 2, 0);
+    form->addWidget(m_refBoxesEdit, 2, 1, 1, 3);
+    form->addWidget(ecvAICoreUi::makeLabel(tr("VLM precision:")), 3, 0);
+    form->addWidget(m_precisionCombo, 3, 1);
+    form->addWidget(ecvAICoreUi::makeLabel(tr("Decoder precision:")), 3, 2);
+    form->addWidget(m_decoderPrecisionCombo, 3, 3);
+    // Generation knobs: the token budget and whether the pixel decoder runs
+    // on <OBJ> answers.
+    form->addWidget(ecvAICoreUi::makeLabel(tr("Max new tokens:")), 4, 0);
+    form->addWidget(m_tokensSpin, 4, 1);
+    form->addWidget(m_decodeMasks, 4, 2, 1, 2);
+    // Device / threads are direct grid cells so they line up with the two
+    // field columns above instead of a full-width runtime row.
+    form->addWidget(ecvAICoreUi::makeLabel(tr("Device:")), 5, 0);
+    form->addWidget(m_deviceCombo, 5, 1);
+    form->addWidget(ecvAICoreUi::makeLabel(tr("Threads:")), 5, 2);
+    form->addWidget(m_threadsSpin, 5, 3);
 
     auto* formHost = new QWidget(this);
     formHost->setLayout(form);
@@ -282,6 +308,12 @@ WeVisOneDialog::WeVisOneDialog(QWidget* parent) : QDialog(parent) {
             });
 
     updateRunState();
+
+    // Default height = the current state plus the one conditional row the
+    // largest common task state shows (the visual_prompt reference boxes),
+    // measured with the platform font instead of a hard-coded pixel height.
+    resize(730, sizeHint().height() + form->verticalSpacing() +
+                        m_refBoxesEdit->sizeHint().height());
 }
 
 WeVisOneDialog::~WeVisOneDialog() {
@@ -331,15 +363,22 @@ void WeVisOneDialog::repopulatePrecisionCombo() {
                 m_precisionCombo->currentData().toString(), &current)) {
         quant = current.quantization;
     }
+    // Quantization labels in both combos; the full catalog name and size
+    // stay in the item tooltips.
     m_precisionCombo->clear();
     m_decoderPrecisionCombo->clear();
     for (const WeVisOneModelEntry& entry : m_catalog) {
         if (entry.family != family) continue;
-        if (entry.role == kRoleVlm)
-            m_precisionCombo->addItem(entry.displayName, entry.filename);
-        if (entry.role == kRoleDecoder)
-            m_decoderPrecisionCombo->addItem(entry.displayName,
-                                             entry.quantization);
+        if (entry.role == kRoleVlm) {
+            ecvAICoreUi::addQuantRow(m_precisionCombo, entry.displayName,
+                                     entry.quantization, entry.sizeBytes,
+                                     entry.filename);
+        }
+        if (entry.role == kRoleDecoder) {
+            ecvAICoreUi::addQuantRow(m_decoderPrecisionCombo, entry.displayName,
+                                     entry.quantization, entry.sizeBytes,
+                                     entry.quantization);
+        }
     }
     if (!quant.isEmpty()) {
         for (int i = 0; i < m_precisionCombo->count(); ++i) {
@@ -380,9 +419,11 @@ void WeVisOneDialog::updateInputPreview() {
 }
 
 void WeVisOneDialog::updateRefBoxesVisibility() {
-    if (!m_refBoxesRow) return;
-    m_refBoxesRow->setVisible(m_taskCombo->currentText() ==
-                              QStringLiteral("visual_prompt"));
+    if (!m_refBoxesEdit || !m_refBoxesLabel) return;
+    const bool visualPrompt =
+            m_taskCombo->currentText() == QStringLiteral("visual_prompt");
+    m_refBoxesLabel->setVisible(visualPrompt);
+    m_refBoxesEdit->setVisible(visualPrompt);
 }
 
 void WeVisOneDialog::onBrowse() {

@@ -48,6 +48,11 @@ function(aicore_fetch_test_assets root)
         "${base}/LightGlue/aliked-lightglue-q8_0.gguf" 10000000)
     _aicore_fetch_asset("${root}" "deeplsd_models/deeplsd_md-q8_0.gguf"
         "${base}/DeepLSD/deeplsd_md-q8_0.gguf" 8000000)
+    # GKD models are published on Hugging Face, not the GitHub release feed
+    # (see gkd_model_catalog.cpp). q4_K is the smallest fullset variant the
+    # load contract test consumes.
+    _aicore_fetch_asset("${root}" "gkd_models/gkd_fullset-q4_K.gguf"
+        "https://huggingface.co/Asher-1/GKD_GGUF/resolve/main/gkd_fullset-q4_K.gguf" 500000000)
     _aicore_fetch_asset("${root}" "facedetect_models/buffalo_l.gguf"
         "${base}/qFaceDetect/buffalo_l.gguf" 150000000)
 

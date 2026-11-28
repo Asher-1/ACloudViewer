@@ -52,6 +52,7 @@ Official version evidence + environment recipes: [`references/qt-version-matrix.
 | Test SIGSEGV after `[ PASSED ]` | static QApplication torn down at atexit | custom `main` + stack QApplication; link `gtest` |
 | Markdown bold export differs | Qt6 `QFont::Bold` weight export | `QtCompat.h` feature 27 |
 | qlementine EP compile fail on Qt5 | stale `Qt5_DIR` cache / 6.7-only API | `QtCompat.h` features 23/24; check `CMakeCache` `*_DIR` first |
+| macOS Qt6: generate fails, hundreds of `$<TARGET_FILE_DIR:Qt5::Gui>` \"not an executable or library\" | `CMakeExternalLibs.cmake` makes `Qt5::*` INTERFACE aliases under Qt6; `if(TARGET Qt5::Gui)` picks the alias | `tests/Runtime.cmake` type-checks candidates (`TYPE STREQUAL SHARED_LIBRARY`); never trust target existence |
 
 ## Mandatory workflow
 
