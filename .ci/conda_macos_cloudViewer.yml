@@ -8,7 +8,8 @@ dependencies:
   - pkg-config
   - openssl
   - libcurl=8.14.*
-  - pcl=1.15.1 # will auto install required dependencies like vtk-9.4.2 and qt-6.9.2
+  - pcl=1.15.1 # its newest conda-forge build is headless (no VTK/Qt), so VTK is listed explicitly
+  - vtk=9.4.* # Qt6-enabled VTK (GUISupportQt) required by USE_VTK_BACKEND/libs/VtkEngine
   - qt6-main>=6.4.*
   - cgal=6.*
   - llvm-openmp # AppleClang does not ship OpenMP runtime; required by reconstruction/CVCoreLib
