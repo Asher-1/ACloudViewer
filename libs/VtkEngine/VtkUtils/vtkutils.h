@@ -20,6 +20,7 @@
 #include <vtkPoints.h>
 #include <vtkPolyData.h>
 #include <vtkPolyDataMapper.h>
+#include <vtkProperty.h>
 #include <vtkSmartPointer.h>
 #include <vtkSphereSource.h>
 
@@ -161,6 +162,17 @@ static inline vtkActor* createActorFromData(DataObject* data) {
 
     return actor;
 }
+
+/// @brief Copy an actor appearance, keeping texture ownership balanced.
+///
+/// vtkProperty::DeepCopy inserts the source's texture pointers into the target
+/// map without registering them, while RemoveAllTextures -- called by the next
+/// DeepCopy and by ~vtkProperty -- unregisters every entry. Copying a textured
+/// property twice therefore releases a reference the target never owned and
+/// deletes a texture the source still renders with. Use this instead of a bare
+/// GetProperty()->DeepCopy() so every map entry owns one reference.
+void QVTK_ENGINE_LIB_API copyPropertyAppearance(vtkProperty* target,
+                                                vtkProperty* source);
 
 /// @param actor VTK actor to export
 /// @param outfile Output file path

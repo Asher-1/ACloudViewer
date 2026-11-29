@@ -31,18 +31,21 @@
 #include <QDoubleSpinBox>
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
+#include <QEvent>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFontComboBox>
 #include <QFormLayout>
 #include <QFrame>
+#include <QGraphicsOpacityEffect>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHash>
 #include <QHeaderView>
 #include <QImageReader>
 #include <QInputDialog>
+#include <QIntValidator>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QKeyEvent>
@@ -67,6 +70,7 @@
 #include <QScopedValueRollback>
 #include <QScreen>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSet>
 #include <QSettings>
 #include <QSignalBlocker>
@@ -75,12 +79,16 @@
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QStatusBar>
+#include <QStyleOptionFocusRect>
+#include <QStylePainter>
+#include <QSvgRenderer>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
 #include <QUrl>
+#include <QUuid>
 #include <QVBoxLayout>
 #include <QWidgetAction>
 #include <algorithm>
@@ -90,11 +98,13 @@
 
 #include "AnnotationConfig.h"
 #include "AnnotationDocument.h"
+#include "AnnotationImageTags.h"
 #include "AnnotationLabelDialog.h"
 #include "AnnotationLogging.h"
 #include "AnnotationNavigator.h"
 #include "AnnotationPopup.h"
 #include "AnnotationTagging.h"
+#include "AnnotationWindow.h"
 #include "AnnotationYaml.h"
 #include "ChatServiceClient.h"
 #include "LocalChatEngine.h"
@@ -112,6 +122,7 @@
 #include "VideoMaskImport.h"
 #include "VideoSegmentExporter.h"
 #include "VideoTab.h"
+#include "WeVisOneLabeling.h"
 #include "aicore/attribute_capi.h"
 #include "aicore/deeplsd_capi.h"
 #include "aicore/depth_capi.h"
@@ -124,6 +135,7 @@
 #include "aicore/rmbg_capi.h"
 #include "aicore/sam3_capi.h"
 #include "aicore/tagging_capi.h"
+#include "aicore/wevisone_capi.h"
 #include "aicore/yolo_capi.h"
 #include "ecvAICoreDeviceUiHelper.h"
 #include "ecvAICoreUiHelper.h"
@@ -134,6 +146,15 @@
 namespace {
 // QSet's iterator-range constructor needs Qt 5.14; removeDuplicates() is
 // available on every supported Qt.
+// Python truthiness of a JSON value (upstream `if shape_data.get(...)`).
+bool jsonTruthy(const QJsonValue& value) {
+    if (value.isUndefined() || value.isNull()) return false;
+    if (value.isBool()) return value.toBool();
+    if (value.isDouble()) return value.toDouble() != 0;
+    if (value.isString()) return !value.toString().isEmpty();
+    if (value.isArray()) return !value.toArray().isEmpty();
+    return !value.toObject().isEmpty();
+}
 bool hasDuplicateNames(QStringList names) {
     return names.removeDuplicates() > 0;
 }
@@ -167,6 +188,96 @@ QString iconPath(const QString& name) {
     return QStringLiteral(":/CC/plugin/qAnyLabeling/images/") + name;
 }
 
+// Upstream widgets/panel.py:PanelCheckBox -- a QCheckBox that paints a 14px
+// circular check glyph with a rounded hover/pressed backdrop instead of the
+// native indicator. It stays a QCheckBox so the existing objectName probes
+// (AnnotationDescriptionVisibility) keep resolving.
+class PanelCheckBox : public QCheckBox {
+public:
+    explicit PanelCheckBox(QWidget* parent = nullptr) : QCheckBox(parent) {}
+
+protected:
+    bool hitButton(const QPoint& pos) const override {
+        return rect().contains(pos);
+    }
+    void paintEvent(QPaintEvent*) override {
+        QStylePainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        if (isEnabled() && (underMouse() || isDown())) {
+            painter.setPen(Qt::NoPen);
+            QColor backdrop = palette().color(QPalette::Highlight);
+            backdrop.setAlpha(isDown() ? 70 : 40);
+            painter.setBrush(backdrop);
+            painter.drawRoundedRect(rect(), 6, 6);
+        }
+        const QRect glyph((width() - 14) / 2, (height() - 14) / 2, 14, 14);
+        const QColor text = palette().color(QPalette::WindowText);
+        const QColor primary = palette().color(QPalette::Highlight);
+        QPen pen(isChecked() ? primary : text);
+        pen.setWidthF(1.4);
+        painter.setPen(pen);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawEllipse(QRectF(glyph).adjusted(1, 1, -1, -1));
+        if (isChecked()) {
+            QPen checkPen(primary);
+            checkPen.setWidthF(1.6);
+            checkPen.setCapStyle(Qt::RoundCap);
+            checkPen.setJoinStyle(Qt::RoundJoin);
+            painter.setPen(checkPen);
+            const qreal x = glyph.x();
+            const qreal y = glyph.y();
+            QPolygonF check;
+            check << QPointF(x + 4.0, y + 7.2) << QPointF(x + 6.2, y + 9.6)
+                  << QPointF(x + 10.2, y + 4.6);
+            painter.drawPolyline(check);
+        }
+        if (hasFocus()) {
+            QStyleOptionFocusRect focus;
+            focus.initFrom(this);
+            focus.rect = rect();
+            painter.drawPrimitive(QStyle::PE_FrameFocusRect, focus);
+        }
+    }
+};
+
+// Upstream widgets/panel.py:HoverControl -- reveal a panel control only while
+// the pointer is inside the panel, or while the control holds keyboard focus.
+class HoverControl : public QObject {
+public:
+    HoverControl(QWidget* panel, QWidget* control)
+        : QObject(panel), m_control(control) {
+        m_effect = new QGraphicsOpacityEffect(control);
+        m_effect->setOpacity(0.0);
+        control->setGraphicsEffect(m_effect);
+        panel->installEventFilter(this);
+        control->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject* obj, QEvent* event) override {
+        if (obj == parent()) {
+            if (event->type() == QEvent::Enter)
+                m_hovered = true;
+            else if (event->type() == QEvent::Leave ||
+                     event->type() == QEvent::Hide)
+                m_hovered = false;
+            else
+                return QObject::eventFilter(obj, event);
+        } else if (event->type() != QEvent::FocusIn &&
+                   event->type() != QEvent::FocusOut) {
+            return QObject::eventFilter(obj, event);
+        }
+        const bool visible = m_hovered || m_control->hasFocus();
+        m_effect->setOpacity(visible ? 1.0 : 0.0);
+        return QObject::eventFilter(obj, event);
+    }
+
+private:
+    QWidget* m_control;
+    QGraphicsOpacityEffect* m_effect = nullptr;
+    bool m_hovered = false;
+};
+
 // UserRole remains the image path; annotation review is an independent fact.
 constexpr int kAnnotationCheckedRole = Qt::UserRole + 1;
 
@@ -174,6 +285,125 @@ QJsonValue normalizedChecked(const QJsonValue& value) {
     if (value.isString() && value.toString() == QStringLiteral("failed"))
         return value;
     return QJsonValue(value.isBool() && value.toBool());
+}
+
+// Upstream persists a relation as {subject_id, object_id, label, score} where
+// the ids are the shapes' other_data["shape_id"] (uuid4().hex, assigned
+// lazily when a shape joins a relation). Sidecars written before this schema
+// carry subject_index/object_index instead; they resolve by position until the
+// relation is edited.
+QString newRelationShapeId() {
+    return QUuid::createUuid().toString(QUuid::WithoutBraces).remove('-');
+}
+
+int relationShapeIndex(const QJsonObject& relation,
+                       const QString& idKey,
+                       const QString& indexKey,
+                       const QHash<QString, int>& byId,
+                       int count) {
+    const QJsonValue id = relation.value(idKey);
+    if (id.isString() && byId.contains(id.toString()))
+        return byId.value(id.toString());
+    const int index = relation.value(indexKey).toInt(-1);
+    return index >= 0 && index < count ? index : -1;
+}
+
+QString relationLabel(const QJsonObject& relation) {
+    const QJsonValue label = relation.value(QStringLiteral("label"));
+    return label.isString()
+                   ? label.toString()
+                   : relation.value(QStringLiteral("predicate")).toString();
+}
+
+// Upstream _skip_export_status: a missing or non-reviewed sidecar counts as
+// unchecked; "failed" is the third status of the review tri-state.
+bool skipExportStatus(const QJsonObject& document,
+                      bool skipUnchecked,
+                      bool skipPassed,
+                      bool skipFailed) {
+    const QJsonValue checked =
+            normalizedChecked(document.value(QStringLiteral("checked")));
+    if (checked == QJsonValue(QStringLiteral("failed"))) return skipFailed;
+    if (checked == QJsonValue(true)) return skipPassed;
+    return skipUnchecked;
+}
+
+bool copyExportedImage(const QString& source, const QString& target) {
+    QFile input(source);
+    QSaveFile output(target);
+    if (!input.open(QIODevice::ReadOnly) || !output.open(QIODevice::WriteOnly))
+        return false;
+    const QByteArray bytes = input.readAll();
+    return output.write(bytes) == bytes.size() && output.commit();
+}
+
+// Upstream pop_up passes group_id/description/difficult/kie_linking with the
+// label edit; they live in the shape's extra object (sidecar other_data).
+AnnotationLabelContext labelContextFromExtra(const QJsonObject& extra) {
+    AnnotationLabelContext context;
+    const QJsonValue group = extra.value(QStringLiteral("group_id"));
+    if (group.isDouble()) context.groupId = group.toInt();
+    context.description = extra.value(QStringLiteral("description")).toString();
+    context.difficult = extra.value(QStringLiteral("difficult")).toBool();
+    context.kieLinking = extra.value(QStringLiteral("kie_linking")).toArray();
+    return context;
+}
+
+void applyLabelContext(QJsonObject& extra,
+                       const AnnotationLabelContext& context) {
+    // Defaults are dropped from extra; AnnotationShape::toJson re-emits the
+    // labelme-style default fields, while review_status stays implicit.
+    if (context.groupId.isValid())
+        extra.insert(QStringLiteral("group_id"), context.groupId.toInt());
+    else
+        extra.remove(QStringLiteral("group_id"));
+    if (!context.description.isEmpty())
+        extra.insert(QStringLiteral("description"), context.description);
+    else
+        extra.remove(QStringLiteral("description"));
+    if (context.difficult)
+        extra.insert(QStringLiteral("difficult"), true);
+    else
+        extra.remove(QStringLiteral("difficult"));
+    if (!context.kieLinking.isEmpty())
+        extra.insert(QStringLiteral("kie_linking"), context.kieLinking);
+    else
+        extra.remove(QStringLiteral("kie_linking"));
+}
+
+// Upstream _add_export_options: the checkboxes shared by the YOLO and VOC
+// export dialogs.
+struct ExportReviewOptions {
+    QGridLayout* layout = nullptr;
+    QCheckBox* includeImages = nullptr;
+    QCheckBox* skipEmpty = nullptr;
+    QCheckBox* skipUnchecked = nullptr;
+    QCheckBox* skipPassed = nullptr;
+    QCheckBox* skipFailed = nullptr;
+
+    bool skipStatus(const QJsonObject& document) const {
+        return skipExportStatus(document, skipUnchecked->isChecked(),
+                                skipPassed->isChecked(),
+                                skipFailed->isChecked());
+    }
+};
+
+template <typename Owner>
+ExportReviewOptions makeExportReviewOptions(QWidget* parent) {
+    ExportReviewOptions options;
+    options.layout = new QGridLayout;
+    options.includeImages =
+            new QCheckBox(Owner::tr("Save with images?"), parent);
+    options.skipEmpty = new QCheckBox(Owner::tr("Skip empty labels?"), parent);
+    options.skipUnchecked = new QCheckBox(Owner::tr("Skip unchecked?"), parent);
+    options.skipPassed = new QCheckBox(Owner::tr("Skip passed?"), parent);
+    options.skipFailed = new QCheckBox(Owner::tr("Skip failed?"), parent);
+    options.layout->addWidget(options.includeImages, 0, 0);
+    options.layout->addWidget(options.skipEmpty, 0, 1);
+    options.layout->addWidget(options.skipUnchecked, 1, 0);
+    options.layout->addWidget(options.skipPassed, 1, 1);
+    options.layout->addWidget(options.skipFailed, 1, 2);
+    return options;
 }
 
 bool annotationReviewed(const QListWidgetItem* item) {
@@ -239,22 +469,132 @@ QString modelFamily(const QString& filename) {
     return stem.left(stem.size() - quantization(filename).size() - 1);
 }
 
-QString normalizeImageTag(const QString& value) {
-    const QString tag = value.trimmed();
-    if (tag.isEmpty() || tag.contains(QChar('\n')) || tag.contains(QChar('\r')))
-        return QString();
-    return tag;
-}
+// Upstream widgets/panel.py:_PanelCorner. Masks the square corners of child
+// widgets that paint over the panel's rounded border.
+class AnnotationPanelCorner final : public QWidget {
+public:
+    explicit AnnotationPanelCorner(QWidget* parent) : QWidget(parent) {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setAutoFillBackground(false);
+        setStyleSheet(QStringLiteral("background: transparent; border: none;"));
+    }
 
-QString nextImageTag(const QListWidget* tags) {
-    QSet<QString> existing;
-    for (int i = 0; i < tags->count(); ++i)
-        existing.insert(tags->item(i)->text());
-    if (!existing.contains(QStringLiteral("tag"))) return QStringLiteral("tag");
-    int suffix = 1;
-    while (existing.contains(QStringLiteral("tag%1").arg(suffix))) ++suffix;
-    return QStringLiteral("tag%1").arg(suffix);
-}
+protected:
+    void paintEvent(QPaintEvent*) override {
+        auto* panel = qobject_cast<QFrame*>(parentWidget());
+        if (!panel) return;
+        const int radius = panel->property("panelRadius").toInt();
+        QRectF rect(panel->rect());
+        rect.translate(-x(), -y());
+        QPainterPath rounded;
+        rounded.addRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), radius,
+                               radius);
+        QPainterPath outside;
+        outside.addRect(rect);
+        outside.addPath(rounded);
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.fillPath(outside,
+                         panel->parentWidget()
+                                 ? panel->parentWidget()->palette().color(
+                                           QPalette::Window)
+                                 : palette().color(QPalette::Window));
+        painter.setPen(
+                QPen(panel->property("panelBorderColor").value<QColor>(), 1));
+        painter.drawPath(rounded);
+    }
+};
+
+// Upstream widgets/panel.py:RoundedPanel (radius 12, objectName sidebarPanel).
+class AnnotationRoundedPanel final : public QFrame {
+public:
+    explicit AnnotationRoundedPanel(QWidget* parent = nullptr)
+        : QFrame(parent) {
+        setObjectName(QStringLiteral("sidebarPanel"));
+        setProperty("panelRadius", 12);
+        for (auto*& corner : m_corners)
+            corner = new AnnotationPanelCorner(this);
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* event) override {
+        QFrame::resizeEvent(event);
+        const int size = property("panelRadius").toInt() + 2;
+        const QPoint positions[4] = {QPoint(0, 0), QPoint(width() - size, 0),
+                                     QPoint(0, height() - size),
+                                     QPoint(width() - size, height() - size)};
+        for (int i = 0; i < 4; ++i) {
+            m_corners[i]->setGeometry(positions[i].x(), positions[i].y(), size,
+                                      size);
+            m_corners[i]->raise();
+            m_corners[i]->update();
+        }
+    }
+
+    void showEvent(QShowEvent* event) override {
+        QFrame::showEvent(event);
+        for (auto* corner : m_corners) corner->raise();
+    }
+
+private:
+    QWidget* m_corners[4] = {nullptr, nullptr, nullptr, nullptr};
+};
+
+// Upstream settings/dialog.py:_drag_offset -- frameless dialogs move by
+// dragging the header strip.
+class SettingsDragFilter final : public QObject {
+public:
+    SettingsDragFilter(QWidget* dialog, QObject* parent)
+        : QObject(parent), m_dialog(dialog) {}
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (event->type() == QEvent::MouseButtonPress) {
+            auto* mouse = static_cast<QMouseEvent*>(event);
+            if (mouse->button() == Qt::LeftButton) {
+                m_offset = qtCompatMouseEventGlobalPosInt(mouse) -
+                           m_dialog->frameGeometry().topLeft();
+                m_dragging = true;
+                return true;
+            }
+        } else if (event->type() == QEvent::MouseMove && m_dragging) {
+            auto* mouse = static_cast<QMouseEvent*>(event);
+            if (mouse->buttons() & Qt::LeftButton) {
+                m_dialog->move(qtCompatMouseEventGlobalPosInt(mouse) -
+                               m_offset);
+                return true;
+            }
+        } else if (event->type() == QEvent::MouseButtonRelease) {
+            m_dragging = false;
+            return true;
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    QWidget* m_dialog;
+    QPoint m_offset;
+    bool m_dragging = false;
+};
+
+// Upstream utils/qt.py:on_thumbnail_click -- any press closes the preview.
+class ThumbnailCloseFilter final : public QObject {
+public:
+    explicit ThumbnailCloseFilter(QDialog* dialog)
+        : QObject(dialog), m_dialog(dialog) {}
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (event->type() == QEvent::MouseButtonPress) {
+            m_dialog->accept();
+            return true;
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    QDialog* m_dialog;
+};
 }  // namespace
 
 AnnotationWindow::AnnotationWindow(QWidget* parent) : QMainWindow(parent) {
@@ -262,6 +602,14 @@ AnnotationWindow::AnnotationWindow(QWidget* parent) : QMainWindow(parent) {
     setWindowTitle(tr("X-AnyLabeling Annotation"));
     setMinimumSize(900, 600);
     resize(1320, 820);
+    // Upstream label_widget.py _ui_resize_timer: the UI density is re-derived
+    // 100 ms after the last resize event settles.
+    m_baseFont = font();
+    m_uiResizeTimer = new QTimer(this);
+    m_uiResizeTimer->setSingleShot(true);
+    m_uiResizeTimer->setInterval(100);
+    connect(m_uiResizeTimer, &QTimer::timeout, this,
+            &AnnotationWindow::updateUiDensity);
     setAcceptDrops(true);
     qApp->installEventFilter(this);
     // Surface the shared repository's transport detail for the Use Test
@@ -374,6 +722,8 @@ AnnotationWindow::AnnotationWindow(QWidget* parent) : QMainWindow(parent) {
                             .toString();
     m_remoteModelId =
             settings.value(QStringLiteral("remoteServerModel")).toString();
+    m_remoteTaskId =
+            settings.value(QStringLiteral("remoteServerTask")).toString();
     m_exifScanEnabled =
             settings.value(QStringLiteral("exifScanEnabled"),
                            annotationConfig::value("exif_scan_enabled"))
@@ -532,6 +882,11 @@ AnnotationWindow::AnnotationWindow(QWidget* parent) : QMainWindow(parent) {
                                    "canvas/rotation/small_increment"))
                     .toDouble(),
             0.01, 10.0);
+    m_resetOutOfBoundsRotation =
+            settings.value(QStringLiteral("canvas/rotation/resetOutOfBounds"),
+                           annotationConfig::value(
+                                   "canvas/rotation/reset_out_of_bounds"))
+                    .toBool();
     m_brushPointDistance = std::clamp(
             settings.value(QStringLiteral("canvas/brush/pointDistance"),
                            annotationConfig::value(
@@ -618,6 +973,12 @@ AnnotationWindow::AnnotationWindow(QWidget* parent) : QMainWindow(parent) {
     });
     connect(m_canvas, &AnnotationCanvas::shapeDoubleClicked, this,
             [this](int) { editSelectedLabel(); });
+    // Upstream relation_edit_requested / relation_delete_requested: both
+    // carry an overlay row, resolved to the sidecar index on this side.
+    connect(m_canvas, &AnnotationCanvas::relationEditRequested, this,
+            [this](int row) { relationDialog(relationIndexAt(row)); });
+    connect(m_canvas, &AnnotationCanvas::relationDeleteRequested, this,
+            [this](int row) { deleteRelation(relationIndexAt(row)); });
     // The upstream workspace starts with the optional AI panel collapsed.
     // Keep the toolbar action available without consuming canvas height at
     // startup.
@@ -955,10 +1316,11 @@ void AnnotationWindow::createUi() {
     workspaceLayout->setSpacing(0);
 
     // Keep the tool strip inside the labeling workspace, matching the
-    // upstream layout and preventing it from becoming another host toolbar.
+    // upstream layout: a horizontal scrollable strip above the canvas,
+    // not another host toolbar.
     m_toolbarHost = new QWidget(m_workspace);
     m_toolbarHost->setObjectName(QStringLiteral("AnnotationToolbarHost"));
-    m_toolbarHostLayout = new QVBoxLayout(m_toolbarHost);
+    m_toolbarHostLayout = new QHBoxLayout(m_toolbarHost);
     m_toolbarHostLayout->setContentsMargins(0, 0, 0, 0);
     m_toolbarHostLayout->setSpacing(0);
     m_toolbarScrollArea = new QScrollArea(m_workspace);
@@ -966,27 +1328,36 @@ void AnnotationWindow::createUi() {
             QStringLiteral("AnnotationToolbarScrollArea"));
     m_toolbarScrollArea->setFrameShape(QFrame::NoFrame);
     m_toolbarScrollArea->setWidgetResizable(true);
-    m_toolbarScrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_toolbarScrollArea->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    // Upstream leaves six pixels around the 40px tool buttons.
-    m_toolbarScrollArea->setFixedWidth(46);
+    m_toolbarScrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    m_toolbarScrollArea->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    // Upstream label_widget.py L3370-3375: the strip is exactly as tall as
+    // the toolbar and grows by six pixels only while the horizontal
+    // scrollbar is active.
+    m_toolbarScrollArea->setFixedHeight(m_toolbarHeight);
     m_toolbarScrollArea->setWidget(m_toolbarHost);
-    workspaceLayout->addWidget(m_toolbarScrollArea);
+    connect(m_toolbarScrollArea->horizontalScrollBar(),
+            &QScrollBar::rangeChanged, this, [this](int minimum, int maximum) {
+                m_toolbarScrollArea->setFixedHeight(
+                        m_toolbarHeight + (maximum > minimum ? 6 : 0));
+            });
 
     auto* central = new QWidget(this);
     auto* centralLayout = new QVBoxLayout(central);
-    centralLayout->setContentsMargins(0, 0, 0, 0);
-    centralLayout->setSpacing(0);
+    // Upstream views/mainwindow.py main_layout margins around the labeling
+    // widget (toolbar strip, instruction and canvas all sit inside them).
+    centralLayout->setContentsMargins(10, 2, 10, 10);
+    centralLayout->setSpacing(4);
+    centralLayout->addWidget(m_toolbarScrollArea);
     m_instruction = new QLabel(
             tr("Current mode: Edit | Shortcuts: Previous (A), Next (D), "
                "Rectangle (R), Polygon (P), Settings (Ctrl+0)"),
             central);
     m_instruction->setObjectName(QStringLiteral("AnnotationInstructions"));
-    m_instruction->setContentsMargins(10, 4, 6, 4);
-    m_instruction->setMinimumHeight(27);
-    auto* instructionLayout = new QHBoxLayout;
-    instructionLayout->setContentsMargins(0, 0, 0, 0);
-    instructionLayout->addWidget(m_instruction, 1);
+    // Upstream label_widget.py L2511-2513 creates the instruction label but
+    // never adds it to a layout and hides it; mode and shortcut feedback is
+    // carried by the status bar instead.
+    m_instruction->setContentsMargins(0, 0, 0, 0);
+    m_instruction->hide();
     m_sidebarToggle = new QToolButton(central);
     m_sidebarToggle->setObjectName(QStringLiteral("AnnotationSidebarToggle"));
     m_sidebarToggle->setIcon(
@@ -996,9 +1367,8 @@ void AnnotationWindow::createUi() {
     m_sidebarToggle->setFocusPolicy(Qt::NoFocus);
     m_sidebarToggle->setToolTip(tr("Toggle right panel"));
     m_sidebarToggle->setAccessibleName(m_sidebarToggle->toolTip());
-    instructionLayout->addWidget(m_sidebarToggle);
-    centralLayout->addLayout(instructionLayout);
-    centralLayout->addSpacing(5);
+    // The sidebar toggle joins the toolbar utility tail in createActions,
+    // matching the upstream widget-action placement.
     m_canvas = new AnnotationCanvas(central);
     m_canvas->setObjectName(QStringLiteral("AnnotationCanvas"));
     m_canvas->setAcceptDrops(true);
@@ -1011,7 +1381,14 @@ void AnnotationWindow::createUi() {
     m_canvasScrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     m_canvasScrollArea->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     m_canvasScrollArea->setWidget(m_canvas);
-    centralLayout->addWidget(m_canvasScrollArea, 1);
+    // Upstream label_widget.py L2692-2698: the canvas scroll area lives in a
+    // RoundedPanel card (sidebarPanel, radius 12) that stretches centrally.
+    m_canvasPanel = new AnnotationRoundedPanel(central);
+    auto* canvasPanelLayout = new QVBoxLayout(m_canvasPanel);
+    canvasPanelLayout->setContentsMargins(0, 0, 0, 0);
+    canvasPanelLayout->setSpacing(0);
+    canvasPanelLayout->addWidget(m_canvasScrollArea);
+    centralLayout->addWidget(m_canvasPanel, 1);
 
     m_adjustmentPanel = new QFrame(m_canvas);
     m_adjustmentPanel->setObjectName(QStringLiteral("canvas_adjustment"));
@@ -1119,17 +1496,20 @@ void AnnotationWindow::createUi() {
     statusRow->addStretch();
     contentLayout->addLayout(statusRow);
     // Attribute overlay font size (upstream configurable overlay font).
-    m_fontSizeSlider = addAdjustment(
-            tr("Attr Font"), 36,
-            annotationConfig::jsonValue(
-                    QStringLiteral("canvas/attribute_overlay/font_size"))
-                    .toInt(10),
-            m_fontSizeValue);
+    m_fontSizeSlider =
+            addAdjustment(tr("Attr Font"), 36,
+                          annotationConfig::jsonValue(
+                                  QStringLiteral("canvas/attributes/font_size"))
+                                  .toInt(8),
+                          m_fontSizeValue);
     m_fontSizeSlider->setObjectName(QStringLiteral("AnnotationAttrFont"));
     connect(m_fontSizeSlider, &QSlider::valueChanged, this, [this](int value) {
         m_fontSizeValue->setText(QString::number(value));
         m_canvas->setAttributeFontSize(value);
     });
+    // addAdjustment sets the slider value before the connect above, so push
+    // the configured overlay font into the canvas once at startup.
+    m_canvas->setAttributeFontSize(m_fontSizeSlider->value());
     // Adjustable overlay grid (upstream canvas grid controls).
     auto* gridRow = new QHBoxLayout;
     gridRow->setContentsMargins(0, 0, 0, 0);
@@ -1227,6 +1607,7 @@ void AnnotationWindow::createUi() {
                                     m_brushMaxUndoMemoryMb);
     m_canvas->setRotationIncrements(m_rotationLargeIncrement,
                                     m_rotationSmallIncrement);
+    m_canvas->setResetOutOfBoundsRotation(m_resetOutOfBoundsRotation);
     const QJsonArray depth =
             annotationConfig::jsonValue(
                     QStringLiteral("canvas/cuboid/default_depth_vector"))
@@ -1288,17 +1669,38 @@ void AnnotationWindow::createUi() {
     addDockWidget(Qt::LeftDockWidgetArea, m_navigatorDock);
     m_navigatorDock->hide();
 
-    m_compareBar = addToolBar(tr("Compare View"));
-    m_compareBar->setObjectName(QStringLiteral("CompareToolbar"));
+    // Upstream widgets/compare_view.py:CompareViewSlider, an inline strip in
+    // the central layout between the canvas panel and the image tags.
+    m_compareBar = new QWidget(central);
+    m_compareBar->setObjectName(QStringLiteral("CompareViewSlider"));
+    auto* compareLayout = new QHBoxLayout(m_compareBar);
+    compareLayout->setContentsMargins(5, 2, 5, 2);
+    auto* compareOriginal = new QLabel(tr("Original"), m_compareBar);
+    compareOriginal->setStyleSheet(
+            QStringLiteral("color: #666; font-size: 11px;"));
+    compareLayout->addWidget(compareOriginal);
     m_compareSlider = new QSlider(Qt::Horizontal, m_compareBar);
     m_compareSlider->setRange(0, 100);
     m_compareSlider->setValue(50);
+    m_compareSlider->setMinimumWidth(200);
     m_compareSlider->setToolTip(tr("Reference image split"));
+    compareLayout->addWidget(m_compareSlider, 1);
+    auto* compareTarget = new QLabel(tr("Compare"), m_compareBar);
+    compareTarget->setStyleSheet(
+            QStringLiteral("color: #666; font-size: 11px;"));
+    compareLayout->addWidget(compareTarget);
     m_compareValue = new QLabel(tr("50%"), m_compareBar);
-    m_compareValue->setMinimumWidth(42);
-    m_compareBar->addWidget(new QLabel(tr("Reference"), m_compareBar));
-    m_compareBar->addWidget(m_compareSlider);
-    m_compareBar->addWidget(m_compareValue);
+    m_compareValue->setMinimumWidth(40);
+    compareLayout->addWidget(m_compareValue);
+    auto* compareClose = new QToolButton(m_compareBar);
+    compareClose->setObjectName(QStringLiteral("CompareViewCloseButton"));
+    compareClose->setText(QString(QChar(0x00d7)));
+    compareClose->setToolTip(tr("Close Compare View"));
+    compareClose->setFixedSize(20, 20);
+    connect(compareClose, &QToolButton::clicked, this,
+            [this]() { closeCompareView(); });
+    compareLayout->addWidget(compareClose);
+    centralLayout->addWidget(m_compareBar);
     m_compareBar->setVisible(false);
 
     auto* filePanel = new QWidget(this);
@@ -1308,16 +1710,27 @@ void AnnotationWindow::createUi() {
     m_fileFilter->setPlaceholderText(tr("Search files..."));
     auto* fileSearchRow = new QHBoxLayout;
     fileSearchRow->setContentsMargins(0, 0, 0, 0);
-    auto* settingsButton = new QToolButton(filePanel);
-    settingsButton->setObjectName(QStringLiteral("AnnotationSettingsButton"));
-    settingsButton->setIcon(QIcon(iconPath(QStringLiteral("settings.svg"))));
-    settingsButton->setToolTip(tr("Settings"));
-    settingsButton->setIconSize(QSize(28, 28));
-    settingsButton->setFixedSize(32, 32);
-    connect(settingsButton, &QToolButton::clicked, this,
-            &AnnotationWindow::openSettings);
+    m_settingsButton = new QToolButton(filePanel);
+    m_settingsButton->setObjectName(QStringLiteral("AnnotationSettingsButton"));
+    m_settingsButton->setIcon(QIcon(iconPath(QStringLiteral("settings.svg"))));
+    m_settingsButton->setToolTip(tr("Settings"));
+    m_settingsButton->setIconSize(QSize(18, 18));
+    m_settingsButton->setFixedSize(26, 26);
+    m_settingsButton->setFocusPolicy(Qt::NoFocus);
+    connect(m_settingsButton, &QToolButton::clicked, this,
+            [this]() { openSettings(); });
+    // Upstream moves the settings button into the toolbar utility tail
+    // (createActions); the file search row keeps the filter plus a hover
+    // check that shows/hides the file list (widgets/panel.py files_checkbox).
     fileSearchRow->addWidget(m_fileFilter);
-    fileSearchRow->addWidget(settingsButton);
+    auto* filesVisibility = new PanelCheckBox(filePanel);
+    filesVisibility->setObjectName(QStringLiteral("AnnotationFilesVisibility"));
+    filesVisibility->setFixedSize(22, 22);
+    filesVisibility->setCursor(Qt::PointingHandCursor);
+    filesVisibility->setFocusPolicy(Qt::TabFocus);
+    filesVisibility->setToolTip(tr("Show/hide file list"));
+    filesVisibility->setChecked(true);
+    fileSearchRow->addWidget(filesVisibility);
     m_files = new QListWidget(filePanel);
     m_files->setObjectName(QStringLiteral("AnnotationFiles"));
     m_files->setIconSize(QSize(12, 12));
@@ -1327,6 +1740,8 @@ void AnnotationWindow::createUi() {
     filesDock->setObjectName(QStringLiteral("Files"));
     filesDock->setFeatures(QDockWidget::NoDockWidgetFeatures);
     filesDock->setWidget(filePanel);
+    connect(filesVisibility, &QCheckBox::toggled, filesDock,
+            &QWidget::setVisible);
 
     auto* descriptionPanel = new QWidget(this);
     auto* descriptionLayout = new QVBoxLayout(descriptionPanel);
@@ -1361,42 +1776,54 @@ void AnnotationWindow::createUi() {
     m_objects->setObjectName(QStringLiteral("AnnotationObjects"));
     m_objects->setSelectionMode(QAbstractItemView::ExtendedSelection);
     // Upstream 289befba/8f092a58: the shapes panel header carries bulk
-    // visibility and lock toggles next to the panel title.
-    auto* objectsHeader = new QWidget(this);
-    auto* objectsHeaderLayout = new QHBoxLayout(objectsHeader);
-    objectsHeaderLayout->setContentsMargins(6, 2, 2, 2);
-    objectsHeaderLayout->setSpacing(2);
-    objectsHeaderLayout->addWidget(new QLabel(tr("Objects"), objectsHeader));
-    objectsHeaderLayout->addStretch();
-    m_objectsVisibilityButton = new QToolButton(objectsHeader);
+    // visibility and lock toggles. They are created here and inserted into
+    // the sidebar section header by addSidebarSection (extraControls).
+    m_objectsVisibilityButton = new QToolButton(this);
     m_objectsVisibilityButton->setObjectName(
             QStringLiteral("AnnotationShapesVisibilityToggle"));
     m_objectsVisibilityButton->setIcon(
-            QIcon(QStringLiteral(":/CC/plugin/qAnyLabeling/images/eye.svg")));
+            QIcon(iconPath(QStringLiteral("eye.svg"))));
     m_objectsVisibilityButton->setAutoRaise(true);
     m_objectsVisibilityButton->setCheckable(true);
     m_objectsVisibilityButton->setToolTip(tr("Show/hide all shapes"));
     connect(m_objectsVisibilityButton, &QToolButton::clicked, this,
             &AnnotationWindow::toggleAllShapesVisibility);
-    objectsHeaderLayout->addWidget(m_objectsVisibilityButton);
-    m_objectsLockButton = new QToolButton(objectsHeader);
+    m_objectsLockButton = new QToolButton(this);
     m_objectsLockButton->setObjectName(
             QStringLiteral("AnnotationShapesLockToggle"));
-    m_objectsLockButton->setIcon(
-            QIcon(QStringLiteral(":/CC/plugin/qAnyLabeling/images/lock.svg")));
+    m_objectsLockButton->setIcon(QIcon(iconPath(QStringLiteral("lock.svg"))));
     m_objectsLockButton->setAutoRaise(true);
     m_objectsLockButton->setCheckable(true);
     m_objectsLockButton->setToolTip(tr("Lock/unlock all shapes"));
     connect(m_objectsLockButton, &QToolButton::clicked, this,
             &AnnotationWindow::toggleAllShapesLock);
-    objectsHeaderLayout->addWidget(m_objectsLockButton);
     auto* objectsDock = new QDockWidget(tr("Objects"), this);
     objectsDock->setObjectName(QStringLiteral("Objects"));
     objectsDock->setFeatures(QDockWidget::NoDockWidgetFeatures);
-    objectsDock->setTitleBarWidget(objectsHeader);
     objectsDock->setWidget(m_objects);
 
     m_labels = new QListWidget(this);
+    // Upstream label_widget.py: the Labels header carries bulk visibility and
+    // lock toggles scoped to the listed labels, mirroring the Shapes header.
+    m_labelsVisibilityButton = new QToolButton(this);
+    m_labelsVisibilityButton->setObjectName(
+            QStringLiteral("AnnotationLabelsVisibilityToggle"));
+    m_labelsVisibilityButton->setIcon(
+            QIcon(iconPath(QStringLiteral("eye.svg"))));
+    m_labelsVisibilityButton->setAutoRaise(true);
+    m_labelsVisibilityButton->setCheckable(true);
+    m_labelsVisibilityButton->setToolTip(tr("Show/hide all labels"));
+    connect(m_labelsVisibilityButton, &QToolButton::clicked, this,
+            &AnnotationWindow::toggleAllLabelsVisibility);
+    m_labelsLockButton = new QToolButton(this);
+    m_labelsLockButton->setObjectName(
+            QStringLiteral("AnnotationLabelsLockToggle"));
+    m_labelsLockButton->setIcon(QIcon(iconPath(QStringLiteral("lock.svg"))));
+    m_labelsLockButton->setAutoRaise(true);
+    m_labelsLockButton->setCheckable(true);
+    m_labelsLockButton->setToolTip(tr("Lock/unlock all labels"));
+    connect(m_labelsLockButton, &QToolButton::clicked, this,
+            &AnnotationWindow::toggleAllLabelsLock);
     auto* labelsDock = new QDockWidget(tr("Labels"), this);
     labelsDock->setObjectName(QStringLiteral("Labels"));
     labelsDock->setFeatures(QDockWidget::NoDockWidgetFeatures);
@@ -1428,7 +1855,8 @@ void AnnotationWindow::createUi() {
     auto addSidebarSection = [this](const QString& title, QDockWidget* dock,
                                     bool checkable, int stretch,
                                     QLabel* titleLabel = nullptr,
-                                    bool showHeader = true) {
+                                    bool showHeader = true,
+                                    const QList<QWidget*>& extraControls = {}) {
         auto* section = new QFrame(m_rightSidebar);
         section->setObjectName(QStringLiteral("AnnotationSidebarSection"));
         section->setFrameShape(QFrame::NoFrame);
@@ -1437,30 +1865,65 @@ void AnnotationWindow::createUi() {
         sectionLayout->setSpacing(0);
 
         if (showHeader) {
+            // Upstream widgets/panel.py:PanelHeader -- a centered title with a
+            // fixed-width control cluster on the right; an equal left spacer
+            // keeps the title visually centered.
+            QList<QWidget*> controls = extraControls;
+            if (checkable) {
+                auto* visibility = new PanelCheckBox(section);
+                visibility->setObjectName(
+                        QStringLiteral("Annotation%1Visibility")
+                                .arg(dock->objectName()));
+                visibility->setChecked(true);
+                visibility->setToolTip(tr("Show %1 panel").arg(title));
+                connect(visibility, &QCheckBox::toggled, dock,
+                        &QWidget::setVisible);
+                controls.append(visibility);
+            }
             auto* header = new QWidget(section);
             auto* headerLayout = new QHBoxLayout(header);
-            headerLayout->setContentsMargins(0, 2, 0, 2);
-            headerLayout->addStretch();
+            headerLayout->setContentsMargins(4, 2, 4, 2);
+            headerLayout->setSpacing(0);
+            auto* actions = new QWidget(header);
+            auto* actionsLayout = new QHBoxLayout(actions);
+            actionsLayout->setContentsMargins(0, 0, 0, 0);
+            actionsLayout->setSpacing(2);
+            int controlsWidth = 0;
+            for (QWidget* control : controls) {
+                control->setFixedSize(22, 22);
+                control->setCursor(Qt::PointingHandCursor);
+                control->setFocusPolicy(Qt::TabFocus);
+                if (auto* button = qobject_cast<QToolButton*>(control)) {
+                    button->setIconSize(QSize(14, 14));
+                    button->setStyleSheet(QStringLiteral(
+                            "QToolButton { background: transparent; border: "
+                            "none; border-radius: 6px; padding: 0; }"
+                            "QToolButton:checked { background: transparent; }"
+                            "QToolButton:hover { background: "
+                            "rgba(128, 128, 128, 40); }"
+                            "QToolButton:pressed { background: "
+                            "rgba(128, 128, 128, 70); }"));
+                }
+                control->setParent(actions);
+                actionsLayout->addWidget(control);
+                controlsWidth += 22;
+            }
+            controlsWidth += qMax(0, controls.size() - 1) * 2;
+            actions->setFixedWidth(controlsWidth);
+            headerLayout->addSpacing(controlsWidth);
             auto* label = titleLabel ? titleLabel : new QLabel(title, header);
             if (titleLabel) {
                 titleLabel->setParent(header);
                 titleLabel->setText(title);
             }
             label->setAlignment(Qt::AlignCenter);
-            headerLayout->addWidget(label);
-            headerLayout->addStretch();
-            if (checkable) {
-                auto* visibility = new QCheckBox(header);
-                visibility->setObjectName(
-                        QStringLiteral("Annotation%1Visibility")
-                                .arg(dock->objectName()));
-                visibility->setChecked(true);
-                visibility->setToolTip(tr("Show %1 panel").arg(title));
-                headerLayout->addWidget(visibility);
-                connect(visibility, &QCheckBox::toggled, dock,
-                        &QWidget::setVisible);
-            }
+            headerLayout->addWidget(label, 1);
+            headerLayout->addWidget(actions);
             sectionLayout->addWidget(header);
+            // Upstream HoverControl: controls fade in only while the pointer
+            // is inside the panel, or while the control holds keyboard focus.
+            for (QWidget* control : controls)
+                new HoverControl(section, control);
         }
         auto* emptyTitleBar = new QWidget(dock);
         emptyTitleBar->setFixedHeight(0);
@@ -1469,6 +1932,21 @@ void AnnotationWindow::createUi() {
         m_rightSidebarLayout->addWidget(section, stretch);
         return section;
     };
+    // Upstream label_widget.py L2729-2742: a hidden thumbnail preview strip
+    // sits above the sidebar sections and appears when a render preview
+    // exists for the current image.
+    m_thumbnailContainer = new QWidget(m_rightSidebar);
+    m_thumbnailContainer->setObjectName(QStringLiteral("ThumbnailContainer"));
+    auto* thumbnailLayout = new QVBoxLayout(m_thumbnailContainer);
+    thumbnailLayout->setContentsMargins(2, 2, 2, 2);
+    m_thumbnailLabel = new QLabel(m_thumbnailContainer);
+    m_thumbnailLabel->setObjectName(QStringLiteral("ThumbnailImageLabel"));
+    m_thumbnailLabel->setAlignment(Qt::AlignCenter);
+    m_thumbnailLabel->setCursor(Qt::PointingHandCursor);
+    m_thumbnailLabel->installEventFilter(this);
+    thumbnailLayout->addWidget(m_thumbnailLabel);
+    m_thumbnailContainer->hide();
+    m_rightSidebarLayout->addWidget(m_thumbnailContainer);
     addSidebarSection(tr("Description"), descriptionDock, true, 0,
                       m_descriptionTitle);
     // The source embeds the flag dock directly and hides the whole dock when
@@ -1491,11 +1969,15 @@ void AnnotationWindow::createUi() {
             ->hide();  // Hidden until RelateAnything inference result available
     m_relationFilterDock->parentWidget()->hide();
 
-    addSidebarSection(tr("Labels"), labelsDock, true, 0);
-    addSidebarSection(tr("Shapes"), objectsDock, true, 0);
+    addSidebarSection(tr("Labels"), labelsDock, true, 0, nullptr, true,
+                      {m_labelsVisibilityButton, m_labelsLockButton});
+    addSidebarSection(tr("Shapes"), objectsDock, true, 0, nullptr, true,
+                      {m_objectsVisibilityButton, m_objectsLockButton});
     // Upstream places the file search row directly after Objects without a
-    // separate Files heading.
-    addSidebarSection(tr("Files"), filesDock, false, 1, nullptr, false);
+    // separate Files heading; its hover check lives in the search row.
+    auto* filesSection =
+            addSidebarSection(tr("Files"), filesDock, false, 1, nullptr, false);
+    new HoverControl(filesSection, filesVisibility);
 
     m_workspaceSplitter = new QSplitter(Qt::Horizontal, m_workspace);
     m_workspaceSplitter->setObjectName(
@@ -1505,8 +1987,8 @@ void AnnotationWindow::createUi() {
     m_workspaceSplitter->addWidget(m_rightSidebar);
     m_workspaceSplitter->setStretchFactor(0, 1);
     m_workspaceSplitter->setStretchFactor(1, 0);
-    m_rightSidebar->setMinimumWidth(260);
-    m_rightSidebar->setMaximumWidth(560);
+    m_rightSidebar->setMinimumWidth(m_sidebarBaseWidth);
+    m_rightSidebar->setMaximumWidth(m_sidebarBaseWidth * 2);
     m_workspaceSplitter->setSizes({800, 320});
     connect(m_sidebarToggle, &QToolButton::clicked, this, [this]() {
         if (!m_rightSidebar || !m_workspaceSplitter) return;
@@ -1527,173 +2009,31 @@ void AnnotationWindow::createUi() {
     workspaceLayout->addWidget(m_workspaceSplitter, 1);
     setCentralWidget(m_workspace);
 
-    auto* tagsPanel = new QWidget(central);
-    tagsPanel->setObjectName(QStringLiteral("ImageTagsPanel"));
-    auto* tagsLayout = new QVBoxLayout(tagsPanel);
-    tagsLayout->setContentsMargins(5, 5, 5, 5);
-    tagsLayout->setSpacing(4);
-    m_tags = new QListWidget(tagsPanel);
-    m_tags->setObjectName(QStringLiteral("ImageTags"));
-    m_tags->setSelectionMode(QAbstractItemView::SingleSelection);
-    m_tags->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    m_tags->setFlow(QListView::LeftToRight);
-    m_tags->setWrapping(true);
-    m_tags->setResizeMode(QListView::Adjust);
-    m_tags->setStyleSheet(QStringLiteral(
-            "QListWidget { border: 0; background: transparent; } "
-            "QListWidget::item { border-radius: 14px; padding: 3px 9px; } "
-            "QListWidget::item:selected { border: 2px solid #202020; }"));
-    m_tags->setDragDropMode(QAbstractItemView::InternalMove);
-    m_tags->setDefaultDropAction(Qt::MoveAction);
-    m_tags->setMinimumHeight(32);
-    m_tags->setMaximumHeight(92);
-    m_tagInput = new QLineEdit(tagsPanel);
-    m_tagInput->setObjectName(QStringLiteral("ImageTagInput"));
-    m_tagInput->setPlaceholderText(tr("New image tag"));
-    m_tagInput->installEventFilter(this);
-    m_tagInput->hide();
-    auto* tagButtons = new QHBoxLayout;
-    auto* addTag = new QPushButton(tr("Add"), tagsPanel);
-    auto* editTag = new QPushButton(tr("Edit"), tagsPanel);
-    auto* deleteTag = new QPushButton(tr("Delete"), tagsPanel);
-    auto* copyTags = new QPushButton(tr("Copy all"), tagsPanel);
-    auto* batchTag = new QPushButton(QStringLiteral("-"), tagsPanel);
-    addTag->setObjectName(QStringLiteral("AddImageTag"));
-    editTag->setObjectName(QStringLiteral("EditImageTag"));
-    deleteTag->setObjectName(QStringLiteral("DeleteImageTags"));
-    copyTags->setObjectName(QStringLiteral("CopyImageTags"));
-    batchTag->setObjectName(QStringLiteral("BatchDeleteImageTags"));
-    batchTag->setToolTip(tr("Batch delete image tags"));
-    batchTag->setAccessibleName(tr("Batch delete image tags"));
-    for (QPushButton* button : {addTag, editTag, deleteTag, copyTags}) {
-        button->setAutoDefault(false);
-        button->setMinimumHeight(28);
-    }
-    batchTag->setAutoDefault(false);
-    batchTag->setFixedSize(28, 28);
-    batchTag->setStyleSheet(QStringLiteral(
-            "QPushButton { border: none; border-radius: 14px; "
-            "background: rgba(128,128,128,35); font-size: 18px; "
-            "font-weight: bold; padding: 0; }"
-            "QPushButton:hover { background: rgba(128,128,128,65); }"
-            "QPushButton:pressed { background: rgba(128,128,128,90); }"));
-    tagButtons->addWidget(addTag);
-    tagButtons->addWidget(editTag);
-    tagButtons->addWidget(deleteTag);
-    tagButtons->addWidget(copyTags);
-    tagButtons->addWidget(batchTag);
-    tagsLayout->addWidget(m_tags);
-    tagsLayout->addWidget(m_tagInput);
-    tagsLayout->addLayout(tagButtons);
-    m_tagsPanel = tagsPanel;
-    m_tagsPanel->setMaximumHeight(140);
+    // Upstream widgets/image_tags_widget.py:ImageTagsWidget -- a flow of
+    // rounded chips with inline round add/batch/copy buttons.  The widget
+    // owns the add/edit/batch state machine; the window supplies per-tag
+    // colors (shape color first, matching _get_rgb_by_image_tag) and
+    // persists tagsChanged into the sidecar.
+    m_tagsPanel = new AnnotationImageTags(
+            [this](const QString& tag) {
+                QJsonObject extra;
+                for (const AnnotationShape& shape : m_canvas->shapes()) {
+                    if (shape.label == tag) {
+                        extra = shape.extra;
+                        break;
+                    }
+                }
+                return annotationShapeColor(tag, extra);
+            },
+            central);
     centralLayout->addWidget(m_tagsPanel);
     // The source enables the image-tags panel by default (v4.2.1); the
     // user can still hide it through the View toggle.
     m_tagsVisibilityExplicit = false;
-    auto addTagValue = [this]() {
-        if (m_imagePath.isEmpty()) return;
-        if (m_tagInput->isHidden()) {
-            m_tagInput->setText(nextImageTag(m_tags));
-            m_tagInput->show();
-            m_tagInput->setFocus();
-            m_tagInput->selectAll();
-            return;
-        }
-        commitTagInput();
-    };
-    addTag->setFocusPolicy(Qt::NoFocus);
-    connect(addTag, &QPushButton::clicked, this, addTagValue);
-    connect(m_tagInput, &QLineEdit::returnPressed, this,
-            &AnnotationWindow::commitTagInput);
-    connect(editTag, &QPushButton::clicked, this, [this]() {
-        QListWidgetItem* item = m_tags->currentItem();
-        if (!item || m_tagBatchMode) return;
-        item->setFlags(item->flags() | Qt::ItemIsEditable);
-        m_tags->editItem(item);
-    });
-    connect(m_tags, &QListWidget::itemDoubleClicked, editTag,
-            &QPushButton::click);
-    connect(m_tags, &QListWidget::itemChanged, this,
-            [this](QListWidgetItem* item) {
-                const QString original = item->data(Qt::UserRole).toString();
-                const QString tag = normalizeImageTag(item->text());
-                bool duplicate = false;
-                for (int i = 0; i < m_tags->count(); ++i)
-                    duplicate |= m_tags->item(i) != item &&
-                                 m_tags->item(i)->text() == tag;
-                if (tag.isEmpty() || duplicate) {
-                    const QSignalBlocker blocked(m_tags);
-                    item->setText(original);
-                    return;
-                }
-                if (tag == original) return;
-                {
-                    const QSignalBlocker blocked(m_tags);
-                    item->setText(tag);
-                    item->setData(Qt::UserRole, tag);
-                }
-                syncTagsToDocument();
-            });
-    connect(deleteTag, &QPushButton::clicked, this, [this]() {
-        const QList<QListWidgetItem*> selected = m_tags->selectedItems();
-        if (selected.isEmpty()) return;
-        if (QMessageBox::question(
-                    this, tr("Delete image tags"),
-                    tr("Delete %1 selected image tag(s)?").arg(selected.size()),
-                    QMessageBox::Yes | QMessageBox::Cancel,
-                    QMessageBox::Cancel) != QMessageBox::Yes)
-            return;
-        for (QListWidgetItem* item : selected) delete item;
-        syncTagsToDocument();
-    });
-    connect(copyTags, &QPushButton::clicked, this, [this]() {
-        QStringList values;
-        for (int i = 0; i < m_tags->count(); ++i)
-            values.append(m_tags->item(i)->text());
-        QApplication::clipboard()->setText(values.join(QStringLiteral(",")));
-    });
-    connect(batchTag, &QPushButton::clicked, this,
-            [this]() { setTagBatchMode(!m_tagBatchMode); });
-    connect(m_tags, &QListWidget::itemSelectionChanged, this, [this]() {
-        if (!m_tagBatchMode) return;
-        setTagBatchMode(true);
-    });
-    auto persistTagOrder = [this]() {
-        const quint64 generation = m_generation;
-        QTimer::singleShot(0, this, [this, generation]() {
-            if (generation == m_generation) syncTagsToDocument();
-        });
-    };
-    connect(m_tags->model(), &QAbstractItemModel::rowsMoved, this,
-            [persistTagOrder](const QModelIndex&, int, int, const QModelIndex&,
-                              int) { persistTagOrder(); });
-    connect(m_tags->model(), &QAbstractItemModel::rowsInserted, this,
-            [persistTagOrder](const QModelIndex&, int, int) {
-                persistTagOrder();
-            });
-    connect(m_tags->model(), &QAbstractItemModel::rowsRemoved, this,
-            [persistTagOrder](const QModelIndex&, int, int) {
-                persistTagOrder();
-            });
-    m_tags->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(m_tags, &QListWidget::customContextMenuRequested, this,
-            [this, editTag, deleteTag](const QPoint& position) {
-                QMenu menu(m_tags);
-                QAction* edit = menu.addAction(tr("Edit"));
-                QAction* selectAll = menu.addAction(tr("Select all"));
-                QAction* remove = menu.addAction(tr("Delete selected"));
-                edit->setEnabled(m_tags->currentItem() != nullptr &&
-                                 !m_tagBatchMode);
-                remove->setEnabled(!m_tags->selectedItems().isEmpty());
-                QAction* chosen = menu.exec(m_tags->mapToGlobal(position));
-                if (chosen == edit) editTag->click();
-                if (chosen == selectAll) {
-                    setTagBatchMode(true);
-                    m_tags->selectAll();
-                }
-                if (chosen == remove) deleteTag->click();
-            });
+    connect(m_tagsPanel, &AnnotationImageTags::tagsChanged, this,
+            [this](const QStringList&) { syncTagsToDocument(); });
+    connect(m_tagsPanel, &AnnotationImageTags::statusMessage, this,
+            [this](const QString& message) { m_status->setText(message); });
 
     auto* modelLayout = new QVBoxLayout(modelPanel);
     modelLayout->setContentsMargins(6, 4, 6, 4);
@@ -1726,6 +2066,37 @@ void AnnotationWindow::createUi() {
             tr("Use selected point annotations on this image as a reusable GKD "
                "support example"));
     m_gkdSupportButton->setVisible(false);
+    m_wevisoneTask = new QComboBox(modelPanel);
+    m_wevisoneTask->setObjectName(QStringLiteral("WeVisOneTask"));
+    m_wevisoneTask->setToolTip(tr("WeVisOne-VL task"));
+    // Upstream task names of the WeVisOne-VL panel, each carrying the
+    // aicore_wevisone_run_image task name.
+    const auto taskLabel = [this](const QString& id) {
+        if (id == QStringLiteral("detection")) return tr("Object Detection");
+        if (id == QStringLiteral("referring"))
+            return tr("Referring Localization");
+        if (id == QStringLiteral("point")) return tr("Pointing");
+        if (id == QStringLiteral("count_box")) return tr("Counting with Boxes");
+        if (id == QStringLiteral("count_point"))
+            return tr("Counting with Points");
+        if (id == QStringLiteral("ocr_grounding")) return tr("Text Grounding");
+        if (id == QStringLiteral("segmentation"))
+            return tr("Text Segmentation");
+        if (id == QStringLiteral("matting")) return tr("Text Matting");
+        if (id == QStringLiteral("visual_prompt"))
+            return tr("Visual Prompting");
+        if (id == QStringLiteral("freeform")) return tr("Freeform");
+        return id == QStringLiteral("ocr") ? tr("OCR") : id;
+    };
+    for (const QString& id : WeVisOneLabeling::taskIds())
+        m_wevisoneTask->addItem(taskLabel(id), id);
+    m_wevisoneTask->setVisible(false);
+    connect(m_wevisoneTask, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this]() {
+                ++m_promptRevision;
+                ++m_generation;
+                updateWeVisOnePrompt();
+            });
     m_confidence = new QDoubleSpinBox(modelPanel);
     m_confidence->setObjectName(QStringLiteral("AnnotationConfidence"));
     m_iou = new QDoubleSpinBox(modelPanel);
@@ -1764,6 +2135,36 @@ void AnnotationWindow::createUi() {
     m_sliceOverlap->setDecimals(2);
     m_sliceOverlap->setToolTip(tr("SAHI overlap ratio"));
     m_sliceOverlap->setVisible(false);
+    // Upstream mask_fineness_slider: the Douglas-Peucker tolerance factor of
+    // the mask contours (default 10 -> 0.001); the models declaring the
+    // slider show it (see annotationHasMaskFineness).
+    m_maskFineness = new QSlider(Qt::Horizontal, modelPanel);
+    m_maskFineness->setObjectName(QStringLiteral("AnnotationMaskFineness"));
+    m_maskFineness->setToolTip(
+            tr("Adjust mask fineness: lower=finer, higher=coarser [Default: "
+               "0.001]"));
+    m_maskFineness->setRange(1, 100);
+    m_maskFineness->setValue(10);
+    m_maskFineness->setVisible(false);
+    m_maskFinenessLabel = new QLabel(modelPanel);
+    m_maskFinenessLabel->setObjectName(
+            QStringLiteral("AnnotationMaskFinenessValue"));
+    m_maskFinenessLabel->setVisible(false);
+    connect(m_maskFineness, &QSlider::valueChanged, m_maskFinenessLabel,
+            [this] {
+                m_maskFinenessLabel->setText(
+                        QString::number(maskEpsilon(), 'f', 4));
+            });
+    m_maskFinenessLabel->setText(QString::number(maskEpsilon(), 'f', 4));
+    // Upstream toggle_preserve_existing_annotations: checked (Replace (Off))
+    // appends the new shapes instead of overwriting the canvas.
+    m_replaceToggle = new QPushButton(modelPanel);
+    m_replaceToggle->setObjectName(QStringLiteral("AnnotationReplaceToggle"));
+    m_replaceToggle->setCheckable(true);
+    m_replaceToggle->setVisible(false);
+    connect(m_replaceToggle, &QPushButton::toggled, this,
+            &AnnotationWindow::updateReplaceToggle);
+    updateReplaceToggle(false);
     m_sliceMergeThreshold = new QDoubleSpinBox(modelPanel);
     m_sliceMergeThreshold->setRange(0.01, 1.0);
     m_sliceMergeThreshold->setSingleStep(0.05);
@@ -1773,7 +2174,7 @@ void AnnotationWindow::createUi() {
     m_sliceMergeThreshold->setVisible(false);
     auto* runButton = new QPushButton(tr("Run (i)"), modelPanel);
     runButton->setObjectName(QStringLiteral("AnnotationRunModel"));
-    runButton->setIcon(QIcon(iconPath(QStringLiteral("auto-run.png"))));
+    runButton->setIcon(newIcon(QStringLiteral("auto-run")));
     runButton->setToolTip(
             tr("Selected boxes become SAM3 prompts when no point, box, or text "
                "prompt is set"));
@@ -1886,10 +2287,14 @@ void AnnotationWindow::createUi() {
     modelRow->addWidget(m_backend, 1);
     promptRow->addWidget(m_textModel, 2);
     promptRow->addWidget(m_faceLandmark, 2);
+    promptRow->addWidget(m_wevisoneTask, 2);
     promptRow->addWidget(m_samText, 3);
     promptRow->addWidget(m_gkdSupportButton);
     promptRow->addWidget(m_confidence);
     promptRow->addWidget(m_iou);
+    promptRow->addWidget(m_maskFineness);
+    promptRow->addWidget(m_maskFinenessLabel);
+    promptRow->addWidget(m_replaceToggle);
     promptRow->addWidget(m_slicedDetection);
     promptRow->addWidget(m_relateOptionsButton);
     promptRow->addWidget(m_objectTagger, 2);
@@ -1910,19 +2315,20 @@ void AnnotationWindow::createUi() {
     // no dock chrome, no floating, no title bar.  The "AIModel" object name
     // set above remains the visible/test handle.
     m_modelPanel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
-    const int canvasIndex = centralLayout->indexOf(m_canvasScrollArea);
+    // The scroll area lives inside the RoundedPanel card, so anchor the
+    // insertion on the panel itself.
+    const int canvasIndex = centralLayout->indexOf(m_canvasPanel);
     centralLayout->insertWidget(
             canvasIndex < 0 ? centralLayout->count() : canvasIndex,
             m_modelPanel);
     m_modelPanel->hide();
 
-    m_checked = new QCheckBox(tr("Checked"), this);
-    m_checked->setObjectName(QStringLiteral("AnnotationChecked"));
-    m_checked->setTristate(true);
+    // Upstream has no permanent status-bar checkbox: the review state rides
+    // the toggle_annotation_checked action, the file-list icons and the
+    // window title instead.
     m_status = new QLabel(tr("Open an image or folder"), this);
     m_status->setObjectName(QStringLiteral("AnnotationStatus"));
     statusBar()->addWidget(m_status, 1);
-    statusBar()->addPermanentWidget(m_checked);
 
     connect(m_fileFilter, &QLineEdit::textChanged, this,
             [this](const QString& text) {
@@ -2048,6 +2454,21 @@ void AnnotationWindow::createUi() {
     });
     connect(m_navigator, &AnnotationNavigator::navigationRequested, m_canvas,
             &AnnotationCanvas::navigateTo);
+    // Source on_navigator_zoom_changed: a wheel zoom on the navigator keeps
+    // the image point under the cursor fixed; the slider and the input zoom
+    // around the viewport center.
+    connect(m_navigator, &AnnotationNavigator::zoomChanged, this,
+            [this](int value) {
+                if (m_canvas) m_canvas->setZoomFactor(value / 100.0);
+            });
+    connect(m_navigator, &AnnotationNavigator::zoomChangedAt, this,
+            [this](int value, const QPointF& imageRatio) {
+                if (!m_canvas) return;
+                m_canvas->setZoomFactor(
+                        value / 100.0,
+                        QPointF(imageRatio.x() * m_image.width(),
+                                imageRatio.y() * m_image.height()));
+            });
     connect(m_canvas, &AnnotationCanvas::editStarted, this,
             &AnnotationWindow::snapshot);
     connect(m_canvas, &AnnotationCanvas::creationCanceled, this, [this]() {
@@ -2057,6 +2478,9 @@ void AnnotationWindow::createUi() {
     connect(m_canvas, &AnnotationCanvas::shapesChanged, this, [this]() {
         ++m_promptRevision;
         clearRelationOverlay();
+        // Saved relations outlive shape edits like upstream's repaint path; a
+        // transient inference table is still dropped.
+        if (m_document.contains(QStringLiteral("relations"))) syncRelations();
         if (m_ignoreNextChange) {
             m_ignoreNextChange = false;
             updateObjects();
@@ -2070,6 +2494,9 @@ void AnnotationWindow::createUi() {
                 bool accepted = true;
                 QString label;
                 QJsonObject chosenFlags;
+                QString createdReview;
+                AnnotationLabelContext createdContext;
+                bool usedLabelPopup = false;
                 if (m_autoUseLastLabel &&
                     !m_canvas->currentLabel().trimmed().isEmpty()) {
                     label = m_canvas->currentLabel().trimmed();
@@ -2078,10 +2505,19 @@ void AnnotationWindow::createUi() {
                     // the label popup is disabled.
                     label = m_canvas->currentLabel().trimmed();
                 } else {
-                    QString createdReview;
+                    usedLabelPopup = true;
+                    // Upstream edit_label on the fresh shape: the popup
+                    // starts from whatever the shape already carries.
+                    const AnnotationLabelContext initialContext =
+                            index >= 0 && index < m_canvas->shapes().size()
+                                    ? labelContextFromExtra(m_canvas->shapes()
+                                                                    .at(index)
+                                                                    .extra)
+                                    : AnnotationLabelContext{};
                     label = openLabelDialog(QString(), &accepted, &chosenFlags,
                                             {}, QStringLiteral("pending"),
-                                            &createdReview);
+                                            &createdReview, initialContext,
+                                            &createdContext);
                     if (accepted && !createdReview.isEmpty() &&
                         createdReview != QStringLiteral("pending"))
                         m_createdReviewStatus = createdReview;
@@ -2102,6 +2538,8 @@ void AnnotationWindow::createUi() {
                                 m_createdReviewStatus);
                         m_createdReviewStatus.clear();
                     }
+                    if (usedLabelPopup)
+                        applyLabelContext(shapes[index].extra, createdContext);
                     m_canvas->setShapes(shapes);
                     m_canvas->setCurrentLabel(label);
                     updateObjects();
@@ -2123,12 +2561,6 @@ void AnnotationWindow::createUi() {
                 m_document.insert(QStringLiteral("flags"), flags);
                 setDirty(true);
             });
-    connect(m_checked, &QCheckBox::stateChanged, this, [this](int state) {
-        if (!m_updating)
-            setAnnotationChecked(state == Qt::PartiallyChecked
-                                         ? QJsonValue("failed")
-                                         : QJsonValue(state == Qt::Checked));
-    });
     connect(m_model, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
             &AnnotationWindow::refreshQuantizations);
     for (QComboBox* selector :
@@ -2214,6 +2646,7 @@ void AnnotationWindow::updateNavigator() {
     m_navigator->setImage(m_image);
     m_navigator->setShapes(m_canvas->shapes());
     m_navigator->setViewport(m_canvas->viewportImageRect());
+    m_navigator->setZoomValue(qRound(m_canvas->zoomFactor() * 100.0));
 }
 
 void AnnotationWindow::toggleCompareView() {
@@ -2295,17 +2728,27 @@ void AnnotationWindow::loadCompareImage() {
 }
 
 void AnnotationWindow::configureDigitShortcuts() {
+    // Upstream label_dialog.py DigitShortcutDialog contract.
     QDialog dialog(this);
-    dialog.setWindowTitle(tr("Configure digit shortcuts"));
-    dialog.setMinimumWidth(560);
+    dialog.setWindowTitle(tr("Digit Shortcut Manager"));
+    dialog.setMinimumSize(520, 560);
     auto* layout = new QVBoxLayout(&dialog);
-    layout->addWidget(new QLabel(tr("Assign a label and drawing mode to keys "
-                                    "0-9 for quick shape creation."),
-                                 &dialog));
+    layout->setContentsMargins(20, 20, 20, 20);
+    layout->setSpacing(16);
+    auto* header = new QLabel(
+            tr("Configure digit keys (0-9) for quick shape creation:"),
+            &dialog);
+    header->setStyleSheet(
+            QStringLiteral("font-weight: bold; font-size: 14px;"));
+    layout->addWidget(header);
     auto* table = new QTableWidget(10, 3, &dialog);
     table->setHorizontalHeaderLabels(
-            {tr("Digit"), tr("Drawing mode"), tr("Label")});
+            {tr("Digit"), tr("Drawing Mode"), tr("Label")});
+    table->setSelectionMode(QAbstractItemView::NoSelection);
+    table->setFocusPolicy(Qt::NoFocus);
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table->verticalHeader()->setVisible(false);
+    table->verticalHeader()->setDefaultSectionSize(44);
     table->horizontalHeader()->setSectionResizeMode(
             0, QHeaderView::ResizeToContents);
     table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
@@ -2320,9 +2763,20 @@ void AnnotationWindow::configureDigitShortcuts() {
             tr("Polygon"),       tr("Rectangle"),  tr("Rotation"),
             tr("Quadrilateral"), tr("Circle"),     tr("Line"),
             tr("Point"),         tr("Line strip"), tr("Cuboid")};
+    const auto cellContainer = [&dialog](QWidget* inner) {
+        auto* container = new QWidget(&dialog);
+        auto* box = new QHBoxLayout(container);
+        box->setContentsMargins(6, 0, 6, 0);
+        box->setAlignment(Qt::AlignVCenter);
+        box->addWidget(inner);
+        return container;
+    };
     for (int digit = 0; digit < 10; ++digit) {
-        table->setItem(digit, 0, new QTableWidgetItem(QString::number(digit)));
+        auto* digitItem = new QTableWidgetItem(QString::number(digit));
+        digitItem->setTextAlignment(Qt::AlignCenter);
+        table->setItem(digit, 0, digitItem);
         auto* combo = new QComboBox(table);
+        combo->setFixedHeight(30);
         combo->addItem(tr("None"));
         for (int i = 0; i < modes.size(); ++i)
             combo->addItem(modeLabels.at(i), modes.at(i));
@@ -2331,55 +2785,90 @@ void AnnotationWindow::configureDigitShortcuts() {
             const int modeIndex = combo->findData(configured.value().first);
             if (modeIndex >= 0) combo->setCurrentIndex(modeIndex);
         }
-        table->setCellWidget(digit, 1, combo);
+        table->setCellWidget(digit, 1, cellContainer(combo));
         auto* label = new QLineEdit(table);
+        label->setFixedHeight(30);
         if (configured != m_digitShortcuts.constEnd())
             label->setText(configured.value().second);
-        label->setPlaceholderText(tr("Required when a mode is selected"));
-        table->setCellWidget(digit, 2, label);
+        const bool hasMode = combo->currentIndex() != 0;
+        label->setEnabled(hasMode);
+        label->setPlaceholderText(hasMode ? tr("Required") : QString());
+        table->setCellWidget(digit, 2, cellContainer(label));
         connect(combo, QOverload<int>::of(&QComboBox::currentIndexChanged),
-                label, [label](int index) { label->setEnabled(index != 0); });
-        label->setEnabled(combo->currentIndex() != 0);
+                label, [label](int index) {
+                    const bool enabled = index != 0;
+                    label->setEnabled(enabled);
+                    if (!enabled) {
+                        label->clear();
+                        label->setPlaceholderText(QString());
+                    } else {
+                        label->setPlaceholderText(QObject::tr("Required"));
+                    }
+                    label->setStyleSheet(QString());
+                });
     }
     layout->addWidget(table);
-    auto* reset = new QPushButton(tr("Reset all"), &dialog);
-    layout->addWidget(reset);
+    auto* buttonRow = new QHBoxLayout;
+    buttonRow->setSpacing(8);
+    auto* reset = new QPushButton(tr("Reset"), &dialog);
+    auto* cancel = new QPushButton(tr("Cancel"), &dialog);
+    auto* ok = new QPushButton(tr("OK"), &dialog);
+    ok->setStyleSheet(
+            QStringLiteral("background-color: %1; color: white;")
+                    .arg(palette().color(QPalette::Highlight).name()));
+    buttonRow->addWidget(reset);
+    buttonRow->addStretch();
+    buttonRow->addWidget(cancel);
+    buttonRow->addWidget(ok);
+    layout->addLayout(buttonRow);
+    connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
     connect(reset, &QPushButton::clicked, &dialog, [&dialog, table]() {
-        if (QMessageBox::question(&dialog, QObject::tr("Reset digit shortcuts"),
-                                  QObject::tr("Clear all digit shortcuts?")) !=
-            QMessageBox::Yes)
+        if (QMessageBox::warning(
+                    &dialog, QObject::tr("Confirm Reset"),
+                    QObject::tr("Are you sure you want to reset all shortcuts? "
+                                "This cannot be undone."),
+                    QMessageBox::Yes | QMessageBox::No,
+                    QMessageBox::No) != QMessageBox::Yes)
             return;
         for (int digit = 0; digit < 10; ++digit) {
-            auto* combo = qobject_cast<QComboBox*>(table->cellWidget(digit, 1));
-            auto* label = qobject_cast<QLineEdit*>(table->cellWidget(digit, 2));
+            auto* combo = table->cellWidget(digit, 1)->findChild<QComboBox*>();
+            auto* label = table->cellWidget(digit, 2)->findChild<QLineEdit*>();
             if (combo) combo->setCurrentIndex(0);
-            if (label) label->clear();
+            if (label) {
+                label->clear();
+                label->setEnabled(false);
+            }
         }
     });
-    auto* buttons = new QDialogButtonBox(
-            QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    layout->addWidget(buttons);
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, [&dialog, table]() {
+    connect(ok, &QPushButton::clicked, &dialog, [&dialog, table]() {
+        bool hasError = false;
         for (int digit = 0; digit < 10; ++digit) {
-            auto* combo = qobject_cast<QComboBox*>(table->cellWidget(digit, 1));
-            auto* label = qobject_cast<QLineEdit*>(table->cellWidget(digit, 2));
-            if (combo && label && combo->currentIndex() != 0 &&
+            auto* combo = table->cellWidget(digit, 1)->findChild<QComboBox*>();
+            auto* label = table->cellWidget(digit, 2)->findChild<QLineEdit*>();
+            if (!combo || !label) continue;
+            label->setStyleSheet(QString());
+            if (combo->currentIndex() != 0 &&
                 label->text().trimmed().isEmpty()) {
-                QMessageBox::warning(
-                        &dialog, QObject::tr("Digit shortcuts"),
-                        QObject::tr("Key %1 needs a label.").arg(digit));
-                return;
+                hasError = true;
+                label->setStyleSheet(
+                        QStringLiteral("border: 2px solid #FF453A;"));
             }
+        }
+        if (hasError) {
+            QMessageBox::warning(
+                    &dialog, QObject::tr("Validation Error"),
+                    QObject::tr("Please provide a label for each enabled "
+                                "drawing mode."));
+            return;
         }
         dialog.accept();
     });
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     if (dialog.exec() != QDialog::Accepted) return;
 
     QHash<int, QPair<QString, QString>> updated;
     for (int digit = 0; digit < 10; ++digit) {
-        auto* combo = qobject_cast<QComboBox*>(table->cellWidget(digit, 1));
-        auto* label = qobject_cast<QLineEdit*>(table->cellWidget(digit, 2));
+        auto* combo = table->cellWidget(digit, 1)->findChild<QComboBox*>();
+        auto* label = table->cellWidget(digit, 2)->findChild<QLineEdit*>();
         if (!combo || !label || combo->currentIndex() == 0) continue;
         const QString text = label->text().trimmed();
         updated.insert(digit, qMakePair(combo->currentData().toString(), text));
@@ -3042,6 +3531,13 @@ void AnnotationWindow::editLabels() {
         return;
     }
 
+    // Upstream LabelModifyDialog: the Lock column reflects the session
+    // label lock state and applies to the canvas independent of the range.
+    QSet<QString> sessionLocked;
+    for (const AnnotationShape& shape : m_canvas->shapes())
+        if (shape.locked) sessionLocked.insert(shape.label);
+    QHash<QString, bool> lockChanges;
+
     QDialog dialog(this);
     dialog.setObjectName(QStringLiteral("AnnotationLabelManager"));
     dialog.setWindowTitle(tr("Label Change Manager"));
@@ -3051,10 +3547,10 @@ void AnnotationWindow::editLabels() {
 
     auto* table = new QTableWidget(&dialog);
     table->setObjectName(QStringLiteral("AnnotationLabelTable"));
-    table->setColumnCount(5);
+    table->setColumnCount(6);
     table->setHorizontalHeaderLabels({tr("Category"), tr("Delete"),
                                       tr("New Value"), tr("Visible"),
-                                      tr("Color")});
+                                      tr("Lock"), tr("Color")});
     table->setSelectionMode(QAbstractItemView::NoSelection);
     table->setFocusPolicy(Qt::NoFocus);
     table->verticalHeader()->setDefaultSectionSize(40);
@@ -3067,6 +3563,10 @@ void AnnotationWindow::editLabels() {
             3, QHeaderView::ResizeToContents);
     table->horizontalHeader()->setSectionResizeMode(
             4, QHeaderView::ResizeToContents);
+    table->horizontalHeader()->setSectionResizeMode(
+            5, QHeaderView::ResizeToContents);
+    table->horizontalHeaderItem(4)->setToolTip(
+            tr("Session-only category lock; independent of the file range"));
 
     const auto checkboxCell = [&dialog](bool checked) {
         auto* cell = new QWidget(&dialog);
@@ -3095,6 +3595,12 @@ void AnnotationWindow::editLabels() {
                 QStringLiteral("AnnotationLabelReplacement"));
         table->setCellWidget(row, 2, replacement);
         table->setCellWidget(row, 3, checkboxCell(true));
+        auto* lockCell = checkboxCell(sessionLocked.contains(label));
+        connect(lockCell->findChild<QCheckBox*>(), &QCheckBox::toggled, &dialog,
+                [&lockChanges, label](bool locked) {
+                    lockChanges.insert(label, locked);
+                });
+        table->setCellWidget(row, 4, lockCell);
         const QColor color =
                 labelColors.value(label, annotationShapeColor(label, {}));
         auto* swatch = new QPushButton(table);
@@ -3123,7 +3629,7 @@ void AnnotationWindow::editLabels() {
                     swatch->setProperty("labelColor", selected);
                     showColor(selected);
                 });
-        table->setCellWidget(row, 4, swatch);
+        table->setCellWidget(row, 5, swatch);
     }
     connect(table, &QTableWidget::itemDoubleClicked, &dialog,
             [](QTableWidgetItem* item) {
@@ -3133,7 +3639,8 @@ void AnnotationWindow::editLabels() {
     table->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(table, &QTableWidget::customContextMenuRequested, &dialog,
             [&dialog, table](const QPoint& point) {
-                if (table->columnAt(point.x()) != 3) return;
+                const int column = table->columnAt(point.x());
+                if (column != 3 && column != 4) return;
                 QMenu menu(&dialog);
                 QAction* selectAll = menu.addAction(QObject::tr("Select All"));
                 QAction* deselectAll =
@@ -3142,7 +3649,7 @@ void AnnotationWindow::editLabels() {
                         menu.exec(table->viewport()->mapToGlobal(point));
                 if (selected != selectAll && selected != deselectAll) return;
                 for (int row = 0; row < table->rowCount(); ++row)
-                    table->cellWidget(row, 3)
+                    table->cellWidget(row, column)
                             ->findChild<QCheckBox*>()
                             ->setChecked(selected == selectAll);
             });
@@ -3198,7 +3705,7 @@ void AnnotationWindow::editLabels() {
             rule.replacement =
                     replacement ? replacement->text().trimmed() : QString();
             const auto* swatch =
-                    qobject_cast<QPushButton*>(table->cellWidget(row, 4));
+                    qobject_cast<QPushButton*>(table->cellWidget(row, 5));
             if (swatch) {
                 rule.color = swatch->property("labelColor").value<QColor>();
                 rule.colorChanged =
@@ -3211,7 +3718,8 @@ void AnnotationWindow::editLabels() {
     };
 
     const auto applyChanges = [this, &dialog, &imageFiles, &sidecarPath, from,
-                               to, collectRules]() {
+                               to, collectRules, &sessionLocked,
+                               &lockChanges]() {
         if (from->value() > to->value()) {
             QMessageBox::warning(
                     &dialog, tr("Label change manager"),
@@ -3280,7 +3788,7 @@ void AnnotationWindow::editLabels() {
                 }
                 const bool locked =
                         shape.value(QStringLiteral("locked")).toBool();
-                if (rule->remove && !locked) {
+                if (rule->remove && !locked && !sessionLocked.contains(label)) {
                     changed = true;
                     continue;
                 }
@@ -3360,6 +3868,33 @@ void AnnotationWindow::editLabels() {
         }
         m_dirty = false;
         if (!m_imagePath.isEmpty()) openFile(m_imagePath);
+        // Upstream confirm_changes: lock toggles are session-only and hit
+        // the current canvas shapes of the (possibly renamed) label.
+        if (!lockChanges.isEmpty()) {
+            QVector<AnnotationShape> next = m_canvas->shapes();
+            bool lockApplied = false;
+            for (auto change = lockChanges.constBegin();
+                 change != lockChanges.constEnd(); ++change) {
+                const auto rule = rules.constFind(change.key());
+                if (rule != rules.constEnd() && rule->remove) continue;
+                const QString target =
+                        rule != rules.constEnd() && !rule->replacement.isEmpty()
+                                ? rule->replacement
+                                : change.key();
+                for (AnnotationShape& shape : next)
+                    if (shape.label == target &&
+                        shape.locked != change.value()) {
+                        shape.locked = change.value();
+                        lockApplied = true;
+                    }
+            }
+            if (lockApplied) {
+                snapshot();
+                m_canvas->setShapes(next);
+                updateObjects();
+                setDirty(true);
+            }
+        }
         m_status->setText(tr("Labels modified successfully"));
         return true;
     };
@@ -3369,6 +3904,239 @@ void AnnotationWindow::editLabels() {
     connect(buttons, &QDialogButtonBox::accepted, &dialog, applyAndAccept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     connect(go, &QPushButton::clicked, &dialog, applyAndAccept);
+    dialog.exec();
+}
+
+void AnnotationWindow::editGroupIds() {
+    // Upstream label_dialog.py GroupIDModifyDialog contract: cross-file
+    // group ID remap/delete with a From/To range and a single Go action.
+    if (m_imagePath.isEmpty() || !confirmSave()) return;
+
+    QStringList imageFiles;
+    if (m_files) {
+        for (int i = 0; i < m_files->count(); ++i) {
+            const QString path =
+                    m_files->item(i)->data(Qt::UserRole).toString();
+            if (!path.isEmpty()) imageFiles.append(path);
+        }
+    }
+    if (imageFiles.isEmpty()) imageFiles.append(m_imagePath);
+    if (!imageFiles.contains(m_imagePath)) imageFiles.append(m_imagePath);
+    const auto sidecarPath = [this](const QString& image) {
+        return sidecarCandidates(image).first();
+    };
+    QSet<int> groupIds;
+    for (const QString& image : imageFiles) {
+        QFile input(sidecarPath(image));
+        if (!input.exists() || !input.open(QIODevice::ReadOnly)) continue;
+        QJsonParseError parseError;
+        const QJsonDocument document =
+                QJsonDocument::fromJson(input.readAll(), &parseError);
+        if (parseError.error != QJsonParseError::NoError ||
+            !document.isObject())
+            continue;
+        for (const QJsonValue& value :
+             document.object().value(QStringLiteral("shapes")).toArray()) {
+            const QJsonValue group =
+                    value.toObject().value(QStringLiteral("group_id"));
+            if (group.isDouble()) groupIds.insert(group.toInt());
+        }
+    }
+    if (groupIds.isEmpty()) {
+        QMessageBox::information(this, tr("Group ID Change Manager"),
+                                 tr("No group IDs were found in this folder."));
+        return;
+    }
+    QList<int> sortedIds = groupIds.values();
+    std::sort(sortedIds.begin(), sortedIds.end());
+
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("AnnotationGroupManager"));
+    dialog.setWindowTitle(tr("Group ID Change Manager"));
+    dialog.setWindowFlags(dialog.windowFlags() | Qt::WindowMinimizeButtonHint |
+                          Qt::WindowMaximizeButtonHint);
+    dialog.resize(960, 480);
+    auto* layout = new QVBoxLayout(&dialog);
+    layout->setContentsMargins(24, 24, 24, 24);
+    layout->setSpacing(20);
+    auto* table = new QTableWidget(&dialog);
+    table->setObjectName(QStringLiteral("AnnotationGroupTable"));
+    table->setColumnCount(3);
+    table->setHorizontalHeaderLabels(
+            {tr("Ori Group-ID"), tr("New Group-ID"), tr("Delete Group by ID")});
+    table->setSelectionMode(QAbstractItemView::NoSelection);
+    table->setFocusPolicy(Qt::NoFocus);
+    table->horizontalHeader()->setStretchLastSection(true);
+    table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
+    for (int column = 0; column < 3; ++column)
+        table->setColumnWidth(column, 260);
+    table->verticalHeader()->setDefaultSectionSize(50);
+    table->verticalHeader()->setFixedWidth(50);
+    table->setRowCount(sortedIds.size());
+    for (int row = 0; row < sortedIds.size(); ++row) {
+        auto* original =
+                new QTableWidgetItem(QString::number(sortedIds.at(row)));
+        original->setTextAlignment(Qt::AlignCenter);
+        original->setFlags(original->flags() & ~Qt::ItemIsEditable);
+        table->setItem(row, 0, original);
+        auto* edit = new QLineEdit(table);
+        edit->setValidator(new QIntValidator(0, 9999, edit));
+        edit->setPlaceholderText(tr("Enter new ID"));
+        edit->setAlignment(Qt::AlignCenter);
+        edit->setFixedHeight(28);
+        auto* editCell = new QWidget(table);
+        auto* editLayout = new QHBoxLayout(editCell);
+        editLayout->setContentsMargins(4, 4, 4, 4);
+        editLayout->setAlignment(Qt::AlignCenter);
+        editLayout->addWidget(edit);
+        table->setCellWidget(row, 1, editCell);
+        auto* remove = new QCheckBox(table);
+        auto* removeCell = new QWidget(table);
+        auto* removeLayout = new QHBoxLayout(removeCell);
+        removeLayout->setContentsMargins(4, 4, 4, 4);
+        removeLayout->setAlignment(Qt::AlignCenter);
+        removeLayout->addWidget(remove);
+        table->setCellWidget(row, 2, removeCell);
+        connect(remove, &QCheckBox::toggled, edit, [edit](bool checked) {
+            if (checked) {
+                edit->clear();
+                edit->setPlaceholderText(QString());
+                edit->setReadOnly(true);
+            } else {
+                edit->setPlaceholderText(QObject::tr("Enter new ID"));
+                edit->setReadOnly(false);
+            }
+        });
+        connect(edit, &QLineEdit::textChanged, remove,
+                [remove](const QString& text) {
+                    remove->setEnabled(text.isEmpty());
+                });
+    }
+    layout->addWidget(table);
+
+    auto* from = new QSpinBox(&dialog);
+    from->setObjectName(QStringLiteral("AnnotationGroupFrom"));
+    from->setRange(1, std::max(1, qtCompatSizeInt(imageFiles)));
+    from->setValue(1);
+    auto* to = new QSpinBox(&dialog);
+    to->setObjectName(QStringLiteral("AnnotationGroupTo"));
+    to->setRange(1, std::max(1, qtCompatSizeInt(imageFiles)));
+    to->setValue(std::max(1, qtCompatSizeInt(imageFiles)));
+    auto* go = new QPushButton(tr("Go"), &dialog);
+    go->setObjectName(QStringLiteral("AnnotationGroupApplyRange"));
+    auto* rangeLayout = new QHBoxLayout;
+    rangeLayout->addStretch(1);
+    rangeLayout->addWidget(new QLabel(tr("From:"), &dialog));
+    rangeLayout->addWidget(from);
+    rangeLayout->addWidget(new QLabel(tr("To:"), &dialog));
+    rangeLayout->addWidget(to);
+    rangeLayout->addWidget(go);
+    rangeLayout->addStretch(1);
+    layout->addLayout(rangeLayout);
+
+    const auto applyChanges = [this, &dialog, &imageFiles, &sidecarPath, from,
+                               to, table]() {
+        if (from->value() > to->value()) {
+            from->setValue(1);
+            to->setValue(std::max(1, qtCompatSizeInt(imageFiles)));
+            QMessageBox::information(&dialog, tr("Invalid Range"),
+                                     tr("Please enter a valid range."));
+            return false;
+        }
+        QHash<int, int> updated;
+        QSet<int> deleted;
+        for (int row = 0; row < table->rowCount(); ++row) {
+            const int oldId = table->item(row, 0)->text().toInt();
+            const auto* removeBox =
+                    table->cellWidget(row, 2)->findChild<QCheckBox*>();
+            if (removeBox && removeBox->isChecked()) {
+                deleted.insert(oldId);
+                continue;
+            }
+            const auto* edit =
+                    table->cellWidget(row, 1)->findChild<QLineEdit*>();
+            const QString text = edit ? edit->text().trimmed() : QString();
+            if (!text.isEmpty() && text.toInt() != oldId)
+                updated.insert(oldId, text.toInt());
+        }
+        struct PendingWrite {
+            QString path;
+            QByteArray data;
+        };
+        QVector<PendingWrite> pending;
+        for (int index = from->value() - 1; index < to->value(); ++index) {
+            const QString path = sidecarPath(imageFiles.at(index));
+            QFile input(path);
+            if (!input.exists()) continue;
+            if (!input.open(QIODevice::ReadOnly)) {
+                QMessageBox::warning(&dialog, tr("Group ID Change Manager"),
+                                     tr("Unable to read %1").arg(path));
+                return false;
+            }
+            QJsonParseError parseError;
+            const QJsonDocument document =
+                    QJsonDocument::fromJson(input.readAll(), &parseError);
+            if (parseError.error != QJsonParseError::NoError ||
+                !document.isObject()) {
+                QMessageBox::warning(
+                        &dialog, tr("Group ID Change Manager"),
+                        tr("Cannot parse %1: %2")
+                                .arg(path, parseError.errorString()));
+                return false;
+            }
+            QJsonObject object = document.object();
+            QJsonArray updatedShapes;
+            bool changed = false;
+            for (const QJsonValue& value :
+                 object.value(QStringLiteral("shapes")).toArray()) {
+                if (!value.isObject()) {
+                    updatedShapes.append(value);
+                    continue;
+                }
+                QJsonObject shape = value.toObject();
+                const QJsonValue group =
+                        shape.value(QStringLiteral("group_id"));
+                if (group.isDouble()) {
+                    const int oldId = group.toInt();
+                    // Upstream matches the delete list on the original ID.
+                    if (deleted.contains(oldId)) {
+                        changed = true;
+                        continue;
+                    }
+                    const auto update = updated.constFind(oldId);
+                    if (update != updated.constEnd()) {
+                        shape.insert(QStringLiteral("group_id"),
+                                     update.value());
+                        changed = true;
+                    }
+                }
+                updatedShapes.append(shape);
+            }
+            if (!changed) continue;
+            object.insert(QStringLiteral("shapes"), updatedShapes);
+            pending.append({path, QJsonDocument(object).toJson(
+                                          QJsonDocument::Indented)});
+        }
+        for (const PendingWrite& write : pending) {
+            QSaveFile output(write.path);
+            if (!output.open(QIODevice::WriteOnly) ||
+                output.write(write.data) != write.data.size() ||
+                !output.commit()) {
+                QMessageBox::warning(
+                        &dialog, tr("Group ID Change Manager"),
+                        tr("Unable to save %1: %2")
+                                .arg(write.path, output.errorString()));
+                return false;
+            }
+        }
+        m_dirty = false;
+        if (!m_imagePath.isEmpty()) openFile(m_imagePath);
+        m_status->setText(tr("Group IDs modified successfully"));
+        return true;
+    };
+    connect(go, &QPushButton::clicked, &dialog, [&dialog, applyChanges]() {
+        if (applyChanges()) dialog.accept();
+    });
     dialog.exec();
 }
 
@@ -3413,67 +4181,229 @@ void AnnotationWindow::restoreShortcuts() {
     updateInstruction();
 }
 
-void AnnotationWindow::openSettings() {
+void AnnotationWindow::openSettings(int page) {
     QDialog dialog(this);
     dialog.setObjectName(QStringLiteral("AnnotationSettingsDialog"));
     dialog.setWindowTitle(tr("Settings"));
     dialog.setModal(true);
     dialog.resize(920, 600);
-    dialog.setMinimumSize(720, 480);
-    auto* shell = new QHBoxLayout(&dialog);
-    shell->setContentsMargins(0, 0, 0, 0);
-    shell->setSpacing(0);
-    auto* sidebar = new QWidget(&dialog);
+    // Upstream settings/dialog.py L107-117: 920x600 minimum, frameless
+    // translucent shell with a custom header drag instead of a title bar.
+    dialog.setMinimumSize(920, 600);
+    dialog.setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint |
+                          Qt::NoDropShadowWindowHint);
+    dialog.setAttribute(Qt::WA_TranslucentBackground);
+    dialog.setStyleSheet(QStringLiteral("background: transparent;"));
+
+    // Upstream _build_palette derived from the active workspace theme.
+    const bool settingsDark =
+            palette().color(QPalette::Window).lightness() < 128;
+    const QString leftBg = settingsDark ? QStringLiteral("rgb(44,44,46)")
+                                        : QStringLiteral("rgb(225,225,225)");
+    const QString leftText = settingsDark ? QStringLiteral("rgb(174,174,178)")
+                                          : QStringLiteral("rgb(144,144,144)");
+    const QString leftHover = settingsDark ? QStringLiteral("rgb(58,58,60)")
+                                           : QStringLiteral("rgb(217,217,220)");
+    const QString leftSelected = settingsDark
+                                         ? QStringLiteral("rgb(72,72,74)")
+                                         : QStringLiteral("rgb(212,212,216)");
+    const QString rightBg = settingsDark ? QStringLiteral("rgb(24,24,24)")
+                                         : QStringLiteral("rgb(239,238,239)");
+    const QString cardBg = settingsDark ? QStringLiteral("rgb(44,44,46)")
+                                        : QStringLiteral("rgb(234,234,235)");
+    const QString titleText = settingsDark ? QStringLiteral("rgb(245,245,247)")
+                                           : QStringLiteral("rgb(0,0,0)");
+    const QString descText = settingsDark ? QStringLiteral("rgb(174,174,178)")
+                                          : QStringLiteral("rgb(144,144,144)");
+    const QString line = settingsDark ? QStringLiteral("rgb(72,72,74)")
+                                      : QStringLiteral("rgb(228,228,231)");
+    const QString borderLight = settingsDark ? QStringLiteral("#48484a")
+                                             : QStringLiteral("#d2d2d7");
+    const QString activeText = palette().color(QPalette::Highlight).name();
+
+    auto* dialogRoot = new QVBoxLayout(&dialog);
+    dialogRoot->setContentsMargins(0, 0, 0, 0);
+    dialogRoot->setSpacing(0);
+    auto* shell = new QFrame(&dialog);
+    shell->setObjectName(QStringLiteral("settingsShell"));
+    auto* shellLayout = new QHBoxLayout(shell);
+    shellLayout->setContentsMargins(0, 0, 0, 0);
+    shellLayout->setSpacing(0);
+    dialogRoot->addWidget(shell);
+
+    auto* sidebar = new QWidget(shell);
     sidebar->setObjectName(QStringLiteral("AnnotationSettingsSidebar"));
     sidebar->setFixedWidth(160);
+    sidebar->setStyleSheet(
+            QStringLiteral(
+                    "QWidget#AnnotationSettingsSidebar { background: %1; "
+                    "border-top-left-radius: 11px; "
+                    "border-bottom-left-radius: 11px; }")
+                    .arg(leftBg));
     auto* sidebarLayout = new QVBoxLayout(sidebar);
-    sidebarLayout->setContentsMargins(8, 12, 8, 12);
-    auto* brand = new QLabel(tr("Settings"), sidebar);
-    brand->setObjectName(QStringLiteral("AnnotationSettingsBrand"));
-    brand->setMargin(8);
+    sidebarLayout->setContentsMargins(0, 12, 0, 12);
+    sidebarLayout->setSpacing(10);
+    auto* brand = new QWidget(sidebar);
+    auto* brandLayout = new QHBoxLayout(brand);
+    brandLayout->setContentsMargins(16, 0, 8, 0);
+    brandLayout->setSpacing(8);
+    auto* brandIcon = new QLabel(brand);
+    brandIcon->setFixedSize(20, 20);
+    brandIcon->setPixmap(newIcon(QStringLiteral("settings")).pixmap(20, 20));
+    auto* brandTitle = new QLabel(tr("Settings"), brand);
+    brandTitle->setObjectName(QStringLiteral("AnnotationSettingsBrand"));
+    brandTitle->setStyleSheet(
+            QStringLiteral("color: %1; font-weight: 600; font-size: 14px;")
+                    .arg(leftText));
+    brandLayout->addWidget(brandIcon);
+    brandLayout->addWidget(brandTitle, 1);
     sidebarLayout->addWidget(brand);
+
     auto* navigation = new QListWidget(sidebar);
     navigation->setObjectName(QStringLiteral("AnnotationSettingsNavigation"));
     navigation->setFrameShape(QFrame::NoFrame);
     navigation->setSpacing(6);
-    navigation->addItem(new QListWidgetItem(
-            QIcon(iconPath(QStringLiteral("shortcuts.svg"))), tr("Shortcuts")));
-    navigation->addItem(new QListWidgetItem(
-            QIcon(iconPath(QStringLiteral("settings.svg"))), tr("General")));
-    navigation->addItem(new QListWidgetItem(
-            QIcon(iconPath(QStringLiteral("polygon.png"))), tr("Shape")));
-    navigation->addItem(new QListWidgetItem(
-            QIcon(iconPath(QStringLiteral("compare.png"))), tr("Canvas")));
-    navigation->setFixedHeight(190);
+    navigation->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    navigation->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    navigation->setStyleSheet(
+            QStringLiteral(
+                    "QListWidget { background: transparent; border: none; "
+                    "outline: none; }"
+                    "QListWidget::item { border-radius: 8px; height: 28px; }"
+                    "QListWidget::item:hover { background: %1; }"
+                    "QListWidget::item:selected { background: %2; }")
+                    .arg(leftHover, leftSelected));
+    // Upstream nav rows: a 20px icon plus text inside a 144x28 item widget.
+    const auto navPixmap = [this](const QString& name, const QColor& color) {
+        QFile svg(iconPath(name + QStringLiteral(".svg")));
+        QPixmap pixmap(20, 20);
+        pixmap.fill(Qt::transparent);
+        if (svg.open(QIODevice::ReadOnly)) {
+            QByteArray data = svg.readAll();
+            data.replace("currentColor", color.name().toUtf8());
+            QSvgRenderer renderer(data);
+            QPainter painter(&pixmap);
+            painter.setRenderHint(QPainter::Antialiasing);
+            renderer.render(&painter);
+        }
+        return pixmap;
+    };
+    QVector<QLabel*> navTexts;
+    QVector<QLabel*> navIcons;
+    QStringList navIconNames;
+    const auto addNavItem = [&](const QString& iconName, const QString& text) {
+        auto* item = new QListWidgetItem(navigation);
+        item->setSizeHint(QSize(144, 28));
+        item->setText(text);
+        auto* row = new QWidget(navigation);
+        auto* rowLayout = new QHBoxLayout(row);
+        rowLayout->setContentsMargins(16, 0, 8, 0);
+        rowLayout->setSpacing(8);
+        auto* iconLabel = new QLabel(row);
+        iconLabel->setFixedSize(20, 20);
+        auto* textLabel = new QLabel(text, row);
+        textLabel->setStyleSheet(QStringLiteral("color: %1;").arg(leftText));
+        rowLayout->addWidget(iconLabel);
+        rowLayout->addWidget(textLabel);
+        rowLayout->addStretch(1);
+        row->setStyleSheet(QStringLiteral("background: transparent;"));
+        navigation->setItemWidget(item, row);
+        navTexts.append(textLabel);
+        navIcons.append(iconLabel);
+        navIconNames.append(iconName);
+    };
+    addNavItem(QStringLiteral("command"), tr("Shortcuts"));
+    addNavItem(QStringLiteral("sliders-horizontal"), tr("General"));
+    addNavItem(QStringLiteral("shapes"), tr("Shape"));
+    addNavItem(QStringLiteral("frame"), tr("Canvas"));
+    navigation->setFixedHeight(4 * (28 + 2 * 6));
     sidebarLayout->addWidget(navigation);
     sidebarLayout->addStretch();
-    shell->addWidget(sidebar);
+    shellLayout->addWidget(sidebar);
 
-    auto* content = new QWidget(&dialog);
+    auto* content = new QWidget(shell);
     content->setObjectName(QStringLiteral("AnnotationSettingsContent"));
-    auto* root = new QVBoxLayout(content);
-    root->setContentsMargins(16, 12, 16, 12);
-    auto* title = new QLabel(content);
+    content->setStyleSheet(
+            QStringLiteral(
+                    "QWidget#AnnotationSettingsContent { background: %1; "
+                    "border-left: 1px solid %2; border-top-right-radius: 11px; "
+                    "border-bottom-right-radius: 11px; }")
+                    .arg(rightBg, line));
+    auto* contentLayout = new QVBoxLayout(content);
+    contentLayout->setContentsMargins(0, 0, 0, 0);
+    contentLayout->setSpacing(0);
+    auto* header = new QWidget(content);
+    header->setFixedHeight(48);
+    auto* headerLayout = new QHBoxLayout(header);
+    headerLayout->setContentsMargins(16, 0, 0, 0);
+    headerLayout->setSpacing(10);
+    auto* title = new QLabel(header);
     title->setObjectName(QStringLiteral("AnnotationSettingsTitle"));
-    root->addWidget(title);
-    auto* tabs = new QStackedWidget(content);
+    title->setStyleSheet(
+            QStringLiteral("color: %1; font-weight: 700; font-size: 15px;")
+                    .arg(titleText));
+    auto* settingsClose = new QPushButton(QString(QChar(0x00d7)), header);
+    settingsClose->setObjectName(QStringLiteral("AnnotationSettingsClose"));
+    settingsClose->setFixedSize(48, 48);
+    settingsClose->setCursor(Qt::PointingHandCursor);
+    settingsClose->setFocusPolicy(Qt::NoFocus);
+    settingsClose->setStyleSheet(
+            QStringLiteral(
+                    "QPushButton { border: none; background: transparent; "
+                    "color: %1; "
+                    "font-size: 16px; font-weight: 500; border-radius: 0px; "
+                    "outline: none; }"
+                    "QPushButton:hover { background: rgb(239,68,68); color: "
+                    "white; "
+                    "border-top-right-radius: 11px; }")
+                    .arg(titleText));
+    connect(settingsClose, &QPushButton::clicked, &dialog, &QDialog::reject);
+    headerLayout->addWidget(title);
+    headerLayout->addStretch(1);
+    headerLayout->addWidget(settingsClose);
+    auto* headerLine = new QFrame(content);
+    headerLine->setFrameShape(QFrame::HLine);
+    headerLine->setFrameShadow(QFrame::Plain);
+    headerLine->setStyleSheet(QStringLiteral("background: %1; max-height: 1px; "
+                                             "min-height: 1px; border: none;")
+                                      .arg(line));
+    auto* contentArea = new QWidget(content);
+    auto* root = new QVBoxLayout(contentArea);
+    root->setContentsMargins(16, 16, 16, 12);
+    root->setSpacing(8);
+    auto* card = new QFrame(contentArea);
+    card->setObjectName(QStringLiteral("AnnotationSettingsCard"));
+    // Upstream content_card plus editors.py row tokens (padding 5px 8px,
+    // radius 6, min-height 24 from utils/style.py:get_spinbox_style).
+    card->setStyleSheet(
+            QStringLiteral(
+                    "QFrame#AnnotationSettingsCard { background: %1; "
+                    "border-radius: 12px; }"
+                    "QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox { "
+                    "padding: 5px 8px; border: 1px solid %2; border-radius: "
+                    "6px; "
+                    "min-height: 24px; selection-background-color: %3; }")
+                    .arg(cardBg, borderLight, activeText));
+    auto* cardLayout = new QVBoxLayout(card);
+    cardLayout->setContentsMargins(0, 0, 0, 0);
+    cardLayout->setSpacing(0);
+    auto* tabs = new QStackedWidget(card);
     tabs->setObjectName(QStringLiteral("AnnotationSettingsPages"));
-    root->addWidget(tabs, 1);
-    shell->addWidget(content, 1);
-    dialog.setStyleSheet(QStringLiteral(
-            "#AnnotationSettingsSidebar { background: rgb(225,225,225); }"
-            "#AnnotationSettingsContent { background: rgb(239,238,239); }"
-            "#AnnotationSettingsBrand { color: rgb(75,75,80); font-weight: "
-            "600; }"
-            "#AnnotationSettingsTitle { color: rgb(25,25,25); font-weight: "
-            "700; "
-            "font-size: 15px; min-height: 36px; }"
-            "#AnnotationSettingsNavigation { background: transparent; "
-            "border: none; outline: none; }"
-            "#AnnotationSettingsNavigation::item { height: 28px; padding-left: "
-            "8px; }"
-            "#AnnotationSettingsNavigation::item:selected { "
-            "background: rgb(212,212,216); color: rgb(30,30,30); }"));
+    cardLayout->addWidget(tabs);
+    root->addWidget(card, 1);
+    auto* settingsStatus = new QLabel(contentArea);
+    settingsStatus->setObjectName(QStringLiteral("AnnotationSettingsStatus"));
+    settingsStatus->setWordWrap(true);
+    settingsStatus->setMinimumHeight(32);
+    settingsStatus->setMaximumHeight(40);
+    settingsStatus->setStyleSheet(QStringLiteral("color: %1;").arg(descText));
+    root->addWidget(settingsStatus);
+    contentLayout->addWidget(header);
+    contentLayout->addWidget(headerLine);
+    contentLayout->addWidget(contentArea, 1);
+    shellLayout->addWidget(content, 1);
+    auto* dragFilter = new SettingsDragFilter(&dialog, &dialog);
+    header->installEventFilter(dragFilter);
 
     auto* general = new QWidget(tabs);
     auto* generalForm = new QFormLayout(general);
@@ -3764,7 +4694,11 @@ void AnnotationWindow::openSettings() {
     auto* backups = new QSpinBox(canvas);
     backups->setRange(1, 1000);
     backups->setValue(m_numBackups);
-    auto* wheelEdit = new QCheckBox(tr("Wheel edits rectangles"), canvas);
+    auto* wheelEdit =
+            new QCheckBox(tr("Enable Wheel Rectangle Editing"), canvas);
+    wheelEdit->setToolTip(
+            tr("Use Alt+Wheel to adjust rectangle geometry while "
+               "editing. Disabled by default."));
     wheelEdit->setChecked(m_wheelRectangleEditing);
     auto* wheelAdjust = new QDoubleSpinBox(canvas);
     wheelAdjust->setRange(0.1, 50.0);
@@ -3802,6 +4736,12 @@ void AnnotationWindow::openSettings() {
     rotationSmall->setRange(0.01, 10.0);
     rotationSmall->setDecimals(2);
     rotationSmall->setValue(m_rotationSmallIncrement);
+    auto* rotationReset =
+            new QCheckBox(tr("Reset Out-of-Bounds Rotation Boxes"), canvas);
+    rotationReset->setToolTip(
+            tr("Reset rotation boxes outside the image to axis-aligned "
+               "rotation boxes within the image."));
+    rotationReset->setChecked(m_resetOutOfBoundsRotation);
     auto* cuboidDepth = new QDoubleSpinBox(canvas);
     cuboidDepth->setRange(0.0, 10000.0);
     cuboidDepth->setDecimals(1);
@@ -3846,6 +4786,7 @@ void AnnotationWindow::openSettings() {
     canvasForm->addRow(tr("Crosshair color"), crosshairColor);
     canvasForm->addRow(tr("Rotation large increment"), rotationLarge);
     canvasForm->addRow(tr("Rotation small increment"), rotationSmall);
+    canvasForm->addRow(QString(), rotationReset);
     canvasForm->addRow(tr("Cuboid minimum depth"), cuboidDepth);
     auto* canvasScroll = new QScrollArea(tabs);
     canvasScroll->setWidgetResizable(true);
@@ -3882,10 +4823,55 @@ void AnnotationWindow::openSettings() {
                 if (QListWidgetItem* item = navigation->item(row))
                     title->setText(item->text());
             });
-    navigation->setCurrentRow(0);
+    navigation->setCurrentRow(std::clamp(page, 0, navigation->count() - 1));
+
+    // Upstream _set_status: info/success/error colors on the bottom strip.
+    const auto setStatus = [settingsStatus, descText](const QString& text,
+                                                      const QString& level) {
+        const QString color = level == QStringLiteral("error")
+                                      ? QStringLiteral("rgb(255,69,58)")
+                              : level == QStringLiteral("success")
+                                      ? QStringLiteral("rgb(48,209,88)")
+                                      : descText;
+        settingsStatus->setStyleSheet(QStringLiteral("color: %1;").arg(color));
+        settingsStatus->setText(text);
+    };
+    // Upstream _update_nav_visuals: the active row adopts the primary color.
+    const auto refreshNavVisuals = [this, navTexts, navIcons, navIconNames,
+                                    navPixmap, activeText, leftText](int row) {
+        for (int i = 0; i < navTexts.size(); ++i) {
+            const QColor color(i == row ? QColor(activeText)
+                                        : QColor(leftText));
+            navTexts[i]->setStyleSheet(
+                    QStringLiteral("color: %1;").arg(color.name()));
+            navIcons[i]->setPixmap(navPixmap(navIconNames[i], color));
+        }
+    };
+    refreshNavVisuals(navigation->currentRow());
+    setStatus(tr("Ready to edit settings"), QStringLiteral("info"));
+    connect(navigation, &QListWidget::currentRowChanged, &dialog,
+            [&, setStatus, refreshNavVisuals](int row) {
+                refreshNavVisuals(row);
+                if (row < 0 || row >= navigation->count()) return;
+                if (row == 0) {
+                    setStatus(tr("Ready to edit shortcuts"),
+                              QStringLiteral("info"));
+                } else {
+                    setStatus(tr("Ready to edit %1 settings")
+                                      .arg(navigation->item(row)->text()),
+                              QStringLiteral("info"));
+                }
+            });
 
     auto* buttons = new QDialogButtonBox(
             QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    buttons->setStyleSheet(
+            QStringLiteral(
+                    "QPushButton { min-width: 84px; min-height: 30px; "
+                    "border: 1px solid %1; border-radius: 8px; background: %2; "
+                    "color: %3; padding: 0 12px; }"
+                    "QPushButton:hover { background: %4; }")
+                    .arg(line, rightBg, titleText, cardBg));
     root->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, [&]() {
@@ -3911,11 +4897,14 @@ void AnnotationWindow::openSettings() {
                 QStringLiteral("qAnyLabeling/fileListCheckboxEditable"),
                 m_fileListCheckboxEditable);
         const QColor crosshairChosen(crosshairColor->text());
-        if (crosshairChosen.isValid()) {
-            m_crosshairColor = crosshairChosen;
-            settings.setValue(QStringLiteral("qAnyLabeling/crosshairColor"),
-                              m_crosshairColor.name(QColor::HexArgb));
+        if (!crosshairChosen.isValid()) {
+            setStatus(tr("Invalid crosshair color. Enter a valid color value."),
+                      QStringLiteral("error"));
+            return;
         }
+        m_crosshairColor = crosshairChosen;
+        settings.setValue(QStringLiteral("qAnyLabeling/crosshairColor"),
+                          m_crosshairColor.name(QColor::HexArgb));
         // Source label-dialog / move-mode / shape-color groups.
         m_sortLabels = sortLabels->isChecked();
         m_showLabelTextField = showLabelTextField->isChecked();
@@ -4069,12 +5058,14 @@ void AnnotationWindow::openSettings() {
         m_crosshairOpacity = crosshairOpacity->value();
         m_rotationLargeIncrement = rotationLarge->value();
         m_rotationSmallIncrement = rotationSmall->value();
+        m_resetOutOfBoundsRotation = rotationReset->isChecked();
         m_cuboidMinDepth = cuboidDepth->value();
         m_canvas->setWheelRectangleEditing(m_wheelRectangleEditing,
                                            m_wheelAdjustStep, m_wheelScaleStep);
         m_canvas->setBrushPointDistance(m_brushPointDistance);
         m_canvas->setRotationIncrements(m_rotationLargeIncrement,
                                         m_rotationSmallIncrement);
+        m_canvas->setResetOutOfBoundsRotation(m_resetOutOfBoundsRotation);
         const QJsonArray depth =
                 annotationConfig::jsonValue(
                         QStringLiteral("canvas/cuboid/default_depth_vector"))
@@ -4116,6 +5107,9 @@ void AnnotationWindow::openSettings() {
         settings.setValue(
                 QStringLiteral("qAnyLabeling/canvas/rotation/smallIncrement"),
                 m_rotationSmallIncrement);
+        settings.setValue(
+                QStringLiteral("qAnyLabeling/canvas/rotation/resetOutOfBounds"),
+                m_resetOutOfBoundsRotation);
         settings.setValue(QStringLiteral("qAnyLabeling/canvas/cuboid/minDepth"),
                           m_cuboidMinDepth);
         if (m_showShapesAction)
@@ -4136,6 +5130,7 @@ void AnnotationWindow::openSettings() {
             m_showDegreesAction->setChecked(showDegrees->isChecked());
         if (m_showLinkingAction)
             m_showLinkingAction->setChecked(showLinking->isChecked());
+        setStatus(tr("Settings saved"), QStringLiteral("success"));
         dialog.accept();
     });
     dialog.exec();
@@ -4151,10 +5146,81 @@ QIcon AnnotationWindow::newIcon(const QString& name) const {
         QByteArray data = svg.readAll();
         data.replace("currentColor",
                      palette().color(QPalette::WindowText).name().toUtf8());
-        QPixmap pixmap;
-        if (pixmap.loadFromData(data, "SVG")) return QIcon(pixmap);
+        // Upstream utils/qt.py:new_icon rasterizes the SVG into a 96x96
+        // transparent pixmap so QIcon downsamples a crisp, uniformly sized
+        // glyph instead of the SVG's intrinsic (often tiny) dimensions.
+        QSvgRenderer renderer(data);
+        if (renderer.isValid()) {
+            QPixmap pixmap(96, 96);
+            pixmap.fill(Qt::transparent);
+            QPainter painter(&pixmap);
+            renderer.render(&painter);
+            painter.end();
+            return QIcon(pixmap);
+        }
     }
     return QIcon(iconPath(name + QStringLiteral(".png")));
+}
+
+void AnnotationWindow::resizeEvent(QResizeEvent* event) {
+    QMainWindow::resizeEvent(event);
+    // Upstream label_widget.py resizeEvent: debounce the density update.
+    if (m_uiResizeTimer) m_uiResizeTimer->start();
+}
+
+void AnnotationWindow::applyToolbarScale() {
+    auto* bar = findChild<QToolBar*>(QStringLiteral("AnnotationToolbar"));
+    if (!bar) return;
+    // Upstream widgets/toolbar.py ToolBar.setUiScale: round(26 * scale)
+    // cells carrying round(18 * scale) icons.
+    const int button = qRound(26 * m_uiScale);
+    const int icon = qRound(18 * m_uiScale);
+    m_toolbarHeight = button;
+    bar->setIconSize(QSize(icon, icon));
+    bar->setFixedHeight(button);
+    const QList<QToolButton*> cells = bar->findChildren<QToolButton*>();
+    for (QToolButton* cell : cells) {
+        cell->setIconSize(QSize(icon, icon));
+        cell->setFixedSize(button, button);
+    }
+    if (m_toolbarScrollArea)
+        m_toolbarScrollArea->setFixedHeight(
+                bar->height() +
+                (m_toolbarScrollArea->horizontalScrollBar()->maximum() > 0
+                         ? 6
+                         : 0));
+}
+
+void AnnotationWindow::updateUiDensity() {
+    // Upstream label_widget.py _update_ui_density.
+    const qreal raw =
+            qMin(1.5, qMax(1.0, qMin(width() / 1920.0, height() / 1000.0)));
+    const qreal scale = qRound(raw * 8) / 8.0;
+    if (!qFuzzyCompare(scale, m_uiScale)) {
+        m_uiScale = scale;
+        // The source scales the application font; the host application
+        // owns its font, so the scaled font stays scoped to this workspace.
+        QFont scaled = m_baseFont;
+        if (scaled.pointSizeF() > 0)
+            scaled.setPointSizeF(scaled.pointSizeF() * scale);
+        else
+            scaled.setPixelSize(qRound(scaled.pixelSize() * scale));
+        setFont(scaled);
+        // QStyle polish after a font change resets fixed cell sizes.
+        applyToolbarScale();
+    }
+
+    // Upstream right_sidebar: min = round(base * scale), max = 2 * base.
+    const int baseWidth = qRound(m_sidebarBaseWidth * m_uiScale);
+    if (!m_rightSidebar || !m_workspaceSplitter) return;
+    m_rightSidebar->setMinimumWidth(baseWidth);
+    m_rightSidebar->setMaximumWidth(baseWidth * 2);
+    if (m_rightSidebar->isHidden()) return;
+    const int available =
+            m_workspaceSplitter->width() - m_workspaceSplitter->handleWidth();
+    const int target =
+            qMax(baseWidth, qMin(baseWidth * 2, m_rightSidebarWidth));
+    m_workspaceSplitter->setSizes({qMax(1, available - target), target});
 }
 
 void AnnotationWindow::applyTheme(const QString& mode) {
@@ -4204,13 +5270,6 @@ void AnnotationWindow::applyTheme(const QString& mode) {
     setStyleSheet(QString());
     setPalette(palette);
     setStyleSheet(stylesheet);
-    if (m_canvas) {
-        auto colors = m_canvas->palette();
-        colors.setColor(QPalette::Window,
-                        dark ? QColor("#1c1c1e") : QColor(Qt::white));
-        m_canvas->setPalette(colors);
-        m_canvas->update();
-    }
     // The source applies additional per-widget styles after its application
     // stylesheet. Keep both light and dark forms embedded and scoped here.
     QFile panelResource(QStringLiteral(
@@ -4247,6 +5306,111 @@ void AnnotationWindow::applyTheme(const QString& mode) {
                                "QFrame { background: rgba(25,25,25,235); }")
                      : QStringLiteral("QFrame { background: "
                                       "rgba(245,245,245,235); }"));
+    }
+    // Upstream utils/style.py:get_panel_style for the canvas RoundedPanel.
+    if (m_canvasPanel) {
+        m_canvasPanel->setProperty("panelBorderColor",
+                                   QColor(dark ? QStringLiteral("#3a3a3c")
+                                               : QStringLiteral("#E5E5E5")));
+        m_canvasPanel->setStyleSheet(
+                QStringLiteral("QFrame#sidebarPanel { background-color: %1; "
+                               "border: 1px solid %2; border-radius: 12px; }")
+                        .arg(dark ? QStringLiteral("#2c2c2e")
+                                  : QStringLiteral("#f5f5f7"),
+                             dark ? QStringLiteral("#3a3a3c")
+                                  : QStringLiteral("#E5E5E5")));
+        m_canvasPanel->update();
+    }
+    // Upstream CompareViewSlider: chat slider style plus a themed close pill.
+    if (m_compareSlider) {
+        m_compareSlider->setStyleSheet(
+                QStringLiteral(
+                        "QSlider { height: 20px; }"
+                        "QSlider::groove:horizontal { border: none; height: "
+                        "4px; "
+                        "background: %1; margin: 0px; border-radius: 2px; }"
+                        "QSlider::handle:horizontal { background: %2; border: "
+                        "none; "
+                        "width: 16px; height: 16px; margin: -6px 0; "
+                        "border-radius: 8px; }"
+                        "QSlider::sub-page:horizontal { background: %2; "
+                        "border-radius: 2px; }")
+                        .arg(dark ? QStringLiteral("#3a3a3c")
+                                  : QStringLiteral("#E5E5E5"),
+                             dark ? QStringLiteral("#0A84FF")
+                                  : QStringLiteral("#0071e3")));
+    }
+    if (auto* close = findChild<QToolButton*>(
+                QStringLiteral("CompareViewCloseButton"))) {
+        close->setStyleSheet(
+                QStringLiteral(
+                        "QToolButton { background-color: %1; border: none; "
+                        "border-radius: 10px; padding: 2px 6px; font-size: "
+                        "14px; "
+                        "font-weight: bold; color: %2; }"
+                        "QToolButton:hover { background-color: %3; color: %4; }"
+                        "QToolButton:pressed { background-color: %5; }")
+                        .arg(dark ? QStringLiteral("#2c2c2e")
+                                  : QStringLiteral("#f5f5f7"),
+                             dark ? QStringLiteral("#aeaeb2")
+                                  : QStringLiteral("#86868b"),
+                             dark ? QStringLiteral("#3a3a3c")
+                                  : QStringLiteral("#e5e5e5"),
+                             dark ? QStringLiteral("#f5f5f7")
+                                  : QStringLiteral("#1d1d1f"),
+                             dark ? QStringLiteral("#48484a")
+                                  : QStringLiteral("#d2d2d7")));
+    }
+    // Upstream widgets/toolbar.py ToolBar QSS: transparent strip, borderless
+    // 26px cells, radius-6 hover/checked states and a 1x18 themed separator.
+    if (auto* bar = findChild<QToolBar*>(QStringLiteral("AnnotationToolbar"))) {
+        bar->setStyleSheet(
+                QStringLiteral(
+                        "QToolBar#AnnotationToolbar { background: transparent; "
+                        "padding: 0px; border: none; }"
+                        "QToolBar#AnnotationToolbar QToolButton { border: "
+                        "none; background: transparent; padding: 0px; "
+                        "margin: 0px; }"
+                        "QToolBar#AnnotationToolbar QToolButton:hover { "
+                        "border: 1px solid %1; border-radius: 6px; "
+                        "background: %2; }"
+                        "QToolBar#AnnotationToolbar QToolButton:checked { "
+                        "background: %3; border-radius: 6px; }"
+                        "QToolBar#AnnotationToolbar "
+                        "QToolButton#fitWindow:checked:!hover:!pressed { "
+                        "background: transparent; }"
+                        "QToolBar#AnnotationToolbar QToolButton:pressed { "
+                        "background: %3; }"
+                        "QToolBar#AnnotationToolbar "
+                        "QToolButton#toggleImageTags:checked:!hover:!pressed "
+                        "{ border: none; background: transparent; }"
+                        "QToolBar#AnnotationToolbar::separator:horizontal { "
+                        "background: %4; width: 1px; margin: %5px 0px; }")
+                        .arg(dark ? QStringLiteral("#48484a")
+                                  : QStringLiteral("#d2d2d7"),
+                             dark ? QStringLiteral("#3a3a3c")
+                                  : QStringLiteral("#e5e5e5"),
+                             dark ? QStringLiteral("#48484a")
+                                  : QStringLiteral("#d5d5d5"),
+                             dark ? QStringLiteral("#aeaeb2")
+                                  : QStringLiteral("#86868b"),
+                             QString::number((m_toolbarHeight - 18) / 2)));
+        // Applying a stylesheet sends StyleChange, which makes QToolBar
+        // reset its layout spacing/margins from the current QStyle. Re-assert
+        // the upstream widgets/toolbar.py metrics (zero margins, 2px gap)
+        // after every theme polish so they survive theme switches.
+        bar->layout()->setContentsMargins(0, 0, 0, 0);
+        bar->layout()->setSpacing(2);
+        applyToolbarScale();
+    }
+    // The canvas RoundedPanel stylesheet re-polishes child palettes, so the
+    // canvas background must be applied after every widget-level style.
+    if (m_canvas) {
+        auto colors = m_canvas->palette();
+        colors.setColor(QPalette::Window,
+                        dark ? QColor("#1c1c1e") : QColor(Qt::white));
+        m_canvas->setPalette(colors);
+        m_canvas->update();
     }
 }
 
@@ -4384,13 +5548,13 @@ void AnnotationWindow::createActions() {
     addLanguage(QStringLiteral("ko_KR"), tr("한국어"));
     auto* fileBar = new QToolBar(tr("Tools"), m_toolbarHost);
     fileBar->setObjectName(QStringLiteral("AnnotationToolbar"));
-    fileBar->setOrientation(Qt::Vertical);
+    fileBar->setOrientation(Qt::Horizontal);
     fileBar->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    fileBar->setIconSize(QSize(24, 24));
-    // Match the source toolbar's narrow 40px rail.  The surrounding scroll
-    // area provides the additional six pixels used by the upstream layout.
-    fileBar->setFixedWidth(40);
-    fileBar->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::MinimumExpanding);
+    fileBar->setIconSize(QSize(18, 18));
+    // Upstream widgets/toolbar.py ToolBar: a 26px strip at scale 1.0; the
+    // surrounding scroll area adds six pixels when its scrollbar is active.
+    fileBar->setFixedHeight(m_toolbarHeight);
+    fileBar->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::Fixed);
     fileBar->setMovable(false);
     m_toolbarHostLayout->addWidget(fileBar);
     m_toolbarHostLayout->addStretch(1);
@@ -4488,20 +5652,19 @@ void AnnotationWindow::createActions() {
                                      });
     m_nextAction = nextAction;
     // Fixed-step navigation (upstream image_jump_step, default 10).
-    const int jumpStep =
-            std::clamp(annotationConfig::jsonValue(
-                               QStringLiteral("label_widget/image_jump_step"))
-                               .toInt(10),
-                       1, 1000);
+    const int jumpStep = std::clamp(
+            annotationConfig::jsonValue(QStringLiteral("image_jump_step"))
+                    .toInt(10),
+            1, 1000);
     QAction* jumpNextAction =
             addCommand(tr("Forward %1 Images").arg(jumpStep),
-                       QStringLiteral("next"), QKeySequence(),
+                       QStringLiteral("skip-next"), QKeySequence(),
                        QStringLiteral("jump_next_images"), [this, jumpStep]() {
                            const int row = m_files->currentRow();
                            m_files->setCurrentRow(std::min(m_files->count() - 1,
                                                            row + jumpStep));
                        });
-    addCommand(tr("Back %1 Images").arg(jumpStep), QStringLiteral("prev"),
+    addCommand(tr("Back %1 Images").arg(jumpStep), QStringLiteral("skip-prev"),
                QKeySequence(), QStringLiteral("jump_prev_images"),
                [this, jumpStep]() {
                    const int row = m_files->currentRow();
@@ -4580,7 +5743,8 @@ void AnnotationWindow::createActions() {
     connect(m_navigatorDock, &QDockWidget::visibilityChanged, navigator,
             &QAction::setChecked);
     m_tagsAction = viewMenu->addAction(tr("Image Tags"));
-    m_tagsAction->setIcon(newIcon(QStringLiteral("tags")));
+    m_tagsAction->setObjectName(QStringLiteral("toggleImageTags"));
+    m_tagsAction->setIcon(newIcon(QStringLiteral("panel-down")));
     m_tagsAction->setCheckable(true);
     m_tagsAction->setChecked(true);
     m_tagsAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_T));
@@ -4589,6 +5753,10 @@ void AnnotationWindow::createActions() {
     connect(m_tagsAction, &QAction::toggled, this, [this](bool visible) {
         m_tagsVisibilityExplicit = true;
         m_tagsPanel->setVisible(visible);
+        // Upstream label_widget.py L1955-1962 flips the panel glyph with the
+        // checked state.
+        m_tagsAction->setIcon(newIcon(visible ? QStringLiteral("panel-down")
+                                              : QStringLiteral("panel-up")));
     });
     // The source exposes Compare View only through the File menu; adding it
     // to a second container would duplicate the entry and its shortcut.
@@ -4689,8 +5857,8 @@ void AnnotationWindow::createActions() {
     });
 
     QAction* changeOutputDirectory = fileMenu->addAction(
-            QIcon(iconPath(QStringLiteral("open.png"))),
-            tr("Change Output Dir"), this, &AnnotationWindow::changeOutputDir);
+            newIcon(QStringLiteral("open")), tr("Change Output Dir"), this,
+            &AnnotationWindow::changeOutputDir);
     changeOutputDirectory->setObjectName(
             QStringLiteral("AnnotationChangeOutputDirectory"));
     registerShortcut(changeOutputDirectory, QStringLiteral("save_to"),
@@ -4744,13 +5912,17 @@ void AnnotationWindow::createActions() {
             &AnnotationCanvas::fitWidth);
     toolbarActions.insert(QStringLiteral("fit_width"), fitWidth);
 
-    // X-AnyLabeling uses a compact, buttonless percentage spin box as the
-    // final toolbar control. Keep the same interaction instead of exposing
-    // the adapter's "Original Size" action in the source toolbar.
-    m_zoomWidget = new QSpinBox(fileBar);
+    // X-AnyLabeling uses a compact, buttonless percentage spin box but does
+    // not ride it on the toolbar. Keep the same interaction inside a View >
+    // Zoom submenu; Zoom In/Out/Original Size stay as direct View entries to
+    // preserve the source menu order.
+    auto* zoomMenu = new QMenu(tr("Zoom"), viewMenu);
+    m_zoomWidget = new QSpinBox(zoomMenu);
     m_zoomWidget->setObjectName(QStringLiteral("AnnotationZoomWidget"));
     m_zoomWidget->setButtonSymbols(QAbstractSpinBox::NoButtons);
-    m_zoomWidget->setRange(1, 1000);
+    // Source ZoomWidget setRange(10, 1000): the spin box is the absolute
+    // scale in percent.
+    m_zoomWidget->setRange(10, 1000);
     m_zoomWidget->setValue(100);
     m_zoomWidget->setSuffix(QStringLiteral("%"));
     m_zoomWidget->setAlignment(Qt::AlignCenter);
@@ -4764,9 +5936,10 @@ void AnnotationWindow::createActions() {
                            "padding: 0; min-height: 0; }"));
     m_zoomWidget->setFixedWidth(40);
     m_zoomWidget->setEnabled(!m_image.isNull());
-    auto* zoomWidgetAction = new QWidgetAction(fileBar);
+    auto* zoomWidgetAction = new QWidgetAction(zoomMenu);
     zoomWidgetAction->setObjectName(QStringLiteral("AnnotationZoomAction"));
     zoomWidgetAction->setDefaultWidget(m_zoomWidget);
+    zoomMenu->addAction(zoomWidgetAction);
     connect(m_zoomWidget, QOverload<int>::of(&QSpinBox::valueChanged), this,
             [this](int value) {
                 if (m_canvas) m_canvas->setZoomFactor(value / 100.0);
@@ -4775,6 +5948,14 @@ void AnnotationWindow::createActions() {
         if (!m_zoomWidget || !m_canvas) return;
         const QSignalBlocker blocker(m_zoomWidget);
         m_zoomWidget->setValue(qRound(m_canvas->zoomFactor() * 100.0));
+        // Source: a manual zoom (wheel, spin box, zoom_in/out, original
+        // size) unchecks both fit actions.
+        const bool fitWindow =
+                m_canvas->zoomMode() == AnnotationCanvas::ZoomMode::FitWindow;
+        const bool fitWidth =
+                m_canvas->zoomMode() == AnnotationCanvas::ZoomMode::FitWidth;
+        if (m_fitWindowAction) m_fitWindowAction->setChecked(fitWindow);
+        if (m_fitWidthAction) m_fitWidthAction->setChecked(fitWidth);
     });
     viewMenu->addSeparator();
     m_keepBrightnessAction =
@@ -4947,11 +6128,6 @@ void AnnotationWindow::createActions() {
     m_showLinkingAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_K));
     registerShortcut(m_showLinkingAction, QStringLiteral("show_linking"),
                      tr("View"));
-    QAction* closeCompare = m_compareBar->addAction(
-            QIcon(iconPath(QStringLiteral("cancel.png"))),
-            tr("Close Compare View"));
-    connect(closeCompare, &QAction::triggered, this,
-            [this]() { closeCompareView(); });
     m_settingsAction = viewMenu->addAction(tr("Settings"));
     m_settingsAction->setIcon(newIcon(QStringLiteral("settings")));
     m_settingsAction->setObjectName(QStringLiteral("AnnotationSettings"));
@@ -5283,9 +6459,9 @@ void AnnotationWindow::createActions() {
     // ACloudViewer extension: one-click local VLM captioning. The request
     // runs on the LocalChatEngine worker thread; only the result lands on
     // the GUI thread, and the busy client keeps the action disabled.
-    m_vlmDescribeAction = editMenu->addAction(
-            QIcon(iconPath(QStringLiteral("brain.png"))), tr("AI Describe"),
-            this, [this]() { runVlmDescribe(); });
+    m_vlmDescribeAction = editMenu->addAction(newIcon(QStringLiteral("brain")),
+                                              tr("AI Describe"), this,
+                                              [this]() { runVlmDescribe(); });
     m_vlmDescribeAction->setToolTip(
             tr("Describe the current image with the local vision model and "
                "store the caption"));
@@ -5320,12 +6496,39 @@ void AnnotationWindow::createActions() {
             &AnnotationWindow::groupSelectedShapes, QKeySequence(Qt::Key_G));
     registerShortcut(groupAction, QStringLiteral("group_selected_shapes"),
                      tr("Shape"));
+    toolbarActions.insert(QStringLiteral("group_selected_shapes"), groupAction);
     QAction* ungroupAction = editMenu->addAction(
             newIcon(QStringLiteral("ungroup")), tr("Ungroup selected shapes"),
             this, &AnnotationWindow::ungroupSelectedShapes,
             QKeySequence(Qt::Key_U));
     registerShortcut(ungroupAction, QStringLiteral("ungroup_selected_shapes"),
                      tr("Shape"));
+    toolbarActions.insert(QStringLiteral("ungroup_selected_shapes"),
+                          ungroupAction);
+    // Upstream create_relation: enabled only with exactly two selected
+    // shapes; the dialog labels a directed edge persisted in the sidecar.
+    m_createRelationAction = editMenu->addAction(
+            newIcon(QStringLiteral("line-strip")), tr("Create Relation"), this,
+            [this] { relationDialog(-1); });
+    m_createRelationAction->setToolTip(
+            tr("Select exactly two shapes to create a directed relation"));
+    m_createRelationAction->setEnabled(false);
+    registerShortcut(m_createRelationAction, QStringLiteral("create_relation"),
+                     tr("Shape"));
+    toolbarActions.insert(QStringLiteral("create_relation"),
+                          m_createRelationAction);
+    // Upstream manage_relations: review, edit or delete saved relations.
+    editMenu->addAction(newIcon(QStringLiteral("edit")), tr("Manage Relations"),
+                        this, &AnnotationWindow::manageRelations)
+            ->setToolTip(tr("Review and edit directed relations"));
+    const auto updateRelationEnablement = [this]() {
+        m_createRelationAction->setEnabled(m_canvas->selectedIndices().size() ==
+                                           2);
+    };
+    connect(m_canvas, &AnnotationCanvas::shapeSelected, this,
+            [updateRelationEnablement](int) { updateRelationEnablement(); });
+    connect(m_canvas, &AnnotationCanvas::shapesChanged, this,
+            updateRelationEnablement);
     QAction* unionAction = editMenu->addAction(
             newIcon(QStringLiteral("combine")), tr("Union selected objects"),
             this, &AnnotationWindow::unionSelectedShapes,
@@ -5403,25 +6606,8 @@ void AnnotationWindow::createActions() {
             [removePointAction](int) { removePointAction->setEnabled(false); });
     QAction* gidManager = addShortcutAction(
             editMenu, tr("Group ID Manager"), QStringLiteral("edit_group_id"),
-            QKeySequence(Qt::ALT | Qt::Key_G), tr("Dialog"), [this]() {
-                const QVector<int> selected =
-                        m_canvas->selectedIndices().values().toVector();
-                if (selected.isEmpty()) return;
-                bool accepted = false;
-                const int group = QInputDialog::getInt(
-                        this, tr("Set group ID"), tr("Group ID"), 0, 0,
-                        std::numeric_limits<int>::max(), 1, &accepted);
-                if (!accepted) return;
-                snapshot();
-                QVector<AnnotationShape> shapes = m_canvas->shapes();
-                for (int row : selected)
-                    if (row >= 0 && row < shapes.size() && !shapes[row].locked)
-                        shapes[row].extra.insert(QStringLiteral("group_id"),
-                                                 group);
-                m_canvas->setShapes(shapes);
-                updateObjects();
-                setDirty(true);
-            });
+            QKeySequence(Qt::ALT | Qt::Key_G), tr("Dialog"),
+            [this]() { editGroupIds(); });
     gidManager->setIcon(newIcon(QStringLiteral("edit")));
     QAction* shapeManager = addShortcutAction(
             editMenu, tr("Shape Manager"), QStringLiteral("edit_shapes"),
@@ -5633,7 +6819,7 @@ void AnnotationWindow::createActions() {
     paddleOcr->setIcon(newIcon(QStringLiteral("scan-text")));
     paddleOcr->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_4));
     registerShortcut(paddleOcr, QStringLiteral("open_paddleocr"), tr("Dialog"));
-    paddleOcr->setStatusTip(tr("Open PaddleOCR dialog"));
+    paddleOcr->setStatusTip(tr("Open document parser dialog"));
     paddleOcr->setProperty("qAnyToolbarId", QStringLiteral("open_paddleocr"));
     toolbarActions.insert(QStringLiteral("open_paddleocr"), paddleOcr);
     for (const bool lightglue : {false, true}) {
@@ -5704,7 +6890,6 @@ void AnnotationWindow::createActions() {
     m_undoAction->setEnabled(false);
     m_redoAction->setEnabled(false);
 
-    auto* toolBar = fileBar;
     m_tools = new QActionGroup(this);
     m_tools->setExclusive(true);
     struct Tool {
@@ -5720,7 +6905,7 @@ void AnnotationWindow::createActions() {
                           {"circle", "circle", "Circle"},
                           {"line", "line", "Line"},
                           {"point", "point", "Point"},
-                          {"linestrip", "line-strip", "Line strip"},
+                          {"linestrip", "waypoints", "Line strip"},
                           {"magic_wand", "magic_wand", "Magic wand"},
                           {"sam_point", "point", "SAM points"},
                           {"sam_box", "rectangle", "SAM box"},
@@ -5782,9 +6967,8 @@ void AnnotationWindow::createActions() {
         connect(shortcut, &QAction::triggered, this,
                 [this, digit]() { activateDigitShortcut(digit); });
     }
-    QAction* clearPrompt =
-            new QAction(QIcon(iconPath(QStringLiteral("cancel.png"))),
-                        tr("Clear SAM prompts"), this);
+    QAction* clearPrompt = new QAction(newIcon(QStringLiteral("cancel")),
+                                       tr("Clear SAM prompts"), this);
     clearPrompt->setProperty("qAnyToolbarId", QStringLiteral("clear_prompt"));
     toolbarActions.insert(QStringLiteral("clear_prompt"), clearPrompt);
     clearPrompt->setToolTip(tr("Clear SAM prompts"));
@@ -5799,7 +6983,7 @@ void AnnotationWindow::createActions() {
     registerShortcut(brush, QStringLiteral("edit_brush_mode"), tr("Shape"));
     m_canvas->addAction(brush);
     brush->setToolTip(tr("Refine a mask; Ctrl erases, R switches paint/erase"));
-    auto* brushSettings = new QMenu(tr("Brush settings"), toolBar);
+    auto* brushSettings = new QMenu(tr("Brush settings"), toolMenu);
     auto* brushSettingsWidget = new QWidget(brushSettings);
     auto* brushSettingsLayout = new QFormLayout(brushSettingsWidget);
     brushSettingsLayout->setContentsMargins(8, 8, 8, 8);
@@ -5845,12 +7029,6 @@ void AnnotationWindow::createActions() {
     auto* brushSettingsAction = new QWidgetAction(brushSettings);
     brushSettingsAction->setDefaultWidget(brushSettingsWidget);
     brushSettings->addAction(brushSettingsAction);
-    auto* brushSettingsButton = new QToolButton(toolBar);
-    brushSettingsButton->setIcon(
-            QIcon(iconPath(QStringLiteral("settings.svg"))));
-    brushSettingsButton->setToolTip(tr("Brush settings"));
-    brushSettingsButton->setMenu(brushSettings);
-    brushSettingsButton->setPopupMode(QToolButton::InstantPopup);
     connect(m_brushMode, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, [this](int index) {
                 const int operation = m_brushMode->itemData(index).toInt();
@@ -5884,9 +7062,14 @@ void AnnotationWindow::createActions() {
             &QAction::setChecked);
     connect(m_canvas, &AnnotationCanvas::brushEditingChanged, this,
             [this](bool enabled) { m_objects->setEnabled(!enabled); });
+    // Upstream create_brush_polygon: checkable, stays on across strokes;
+    // toggling it off while on returns to the edit tool. The mask brush keeps
+    // its own toggle above.
     QAction* createBrush =
-            editMenu->addAction(QIcon(iconPath(QStringLiteral("brush.png"))),
-                                tr("Create brush polygon"));
+            editMenu->addAction(newIcon(QStringLiteral("brush_polygon")),
+                                tr("Create Brush Polygons"));
+    createBrush->setToolTip(tr("Toggle brush mode for drawing polygons"));
+    createBrush->setCheckable(true);
     createBrush->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_N));
     createBrush->setProperty("qAnyToolbarId",
                              QStringLiteral("create_brush_polygon"));
@@ -5894,31 +7077,20 @@ void AnnotationWindow::createActions() {
     registerShortcut(createBrush, QStringLiteral("create_brush_polygon"),
                      tr("Shape"));
     m_canvas->addAction(createBrush);
-    connect(createBrush, &QAction::triggered, this, [this, brush]() {
-        if (m_canvas->brushEditing()) return;
-        // Ctrl+N is explicitly a new mask workflow, even when an existing
-        // object is selected in the object list.
-        m_canvas->selectShape(-1);
-        QString label = m_brushTarget->currentText().trimmed();
-        if (label.isEmpty() && m_labels->currentItem())
-            label = m_labels->currentItem()->text().trimmed();
-        if (label.isEmpty()) {
-            bool accepted = false;
-            label = QInputDialog::getText(this, tr("Create brush polygon"),
-                                          tr("Label"), QLineEdit::Normal,
-                                          QString(), &accepted)
-                            .trimmed();
-            if (!accepted || label.isEmpty()) return;
+    connect(createBrush, &QAction::triggered, this, [this](bool checked) {
+        for (QAction* action : m_tools->actions()) {
+            if (action->data().toString() !=
+                (checked ? QStringLiteral("polygon") : QStringLiteral("edit")))
+                continue;
+            action->trigger();
+            break;
         }
-        m_brushTarget->setEditText(label);
-        m_canvas->setBrushLabel(label);
-        const int row = m_brushTarget->findText(label);
-        m_canvas->setBrushClassId(
-                row >= 0 && m_brushTarget->itemData(row).isValid()
-                        ? m_brushTarget->itemData(row).toInt()
-                        : -1);
-        brush->setChecked(true);
+        // setTool("edit") already left the mode; the polygon tool keeps it.
+        if (checked) m_canvas->setBrushPolygonMode(true);
+        updateInstruction();
     });
+    connect(m_canvas, &AnnotationCanvas::brushPolygonModeChanged, createBrush,
+            &QAction::setChecked);
     connect(m_canvas, &AnnotationCanvas::brushHistoryChanged, this,
             [this](bool canUndo, bool canRedo) {
                 m_undoAction->setEnabled(
@@ -5929,15 +7101,15 @@ void AnnotationWindow::createActions() {
     QAction* fit = new QAction(newIcon(QStringLiteral("fit-window")),
                                tr("Fit Window"), this);
     m_fitWindowAction = fit;
+    fit->setObjectName(QStringLiteral("fitWindow"));
     fit->setProperty("qAnyToolbarId", QStringLiteral("fit_image"));
     toolbarActions.insert(QStringLiteral("fit_image"), fit);
     fit->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_F));
     registerShortcut(fit, QStringLiteral("fit_window"), tr("View"));
     m_canvas->addAction(fit);
     connect(fit, &QAction::triggered, m_canvas, &AnnotationCanvas::fitImage);
-    QAction* zoomIn =
-            new QAction(QIcon(iconPath(QStringLiteral("zoom-in.png"))),
-                        tr("Zoom In"), this);
+    QAction* zoomIn = new QAction(newIcon(QStringLiteral("zoom-in")),
+                                  tr("Zoom In"), this);
     m_zoomInAction = zoomIn;
     zoomIn->setProperty("qAnyToolbarId", QStringLiteral("zoom_in"));
     toolbarActions.insert(QStringLiteral("zoom_in"), zoomIn);
@@ -5945,10 +7117,9 @@ void AnnotationWindow::createActions() {
     registerShortcut(zoomIn, QStringLiteral("zoom_in"), tr("View"));
     m_canvas->addAction(zoomIn);
     connect(zoomIn, &QAction::triggered, this,
-            [this]() { m_canvas->zoomBy(1.2); });
-    QAction* zoomOut =
-            new QAction(QIcon(iconPath(QStringLiteral("zoom-out.png"))),
-                        tr("Zoom Out"), this);
+            [this]() { m_canvas->zoomBy(1.1); });
+    QAction* zoomOut = new QAction(newIcon(QStringLiteral("zoom-out")),
+                                   tr("Zoom Out"), this);
     m_zoomOutAction = zoomOut;
     zoomOut->setProperty("qAnyToolbarId", QStringLiteral("zoom_out"));
     toolbarActions.insert(QStringLiteral("zoom_out"), zoomOut);
@@ -5956,26 +7127,13 @@ void AnnotationWindow::createActions() {
     registerShortcut(zoomOut, QStringLiteral("zoom_out"), tr("View"));
     m_canvas->addAction(zoomOut);
     connect(zoomOut, &QAction::triggered, this,
-            [this]() { m_canvas->zoomBy(1.0 / 1.2); });
+            [this]() { m_canvas->zoomBy(0.9); });
 
-    // The source treats Fit Window and Fit Width as one mutually exclusive
-    // zoom mode.  Keep the same state model even though the C++ canvas uses
-    // explicit actions instead of a Python zoom widget.
+    // Source: fit_window and fit_width are checkable but not exclusive; the
+    // canvas reports the active zoom mode through viewChanged.
     fit->setCheckable(true);
     fitWidth->setCheckable(true);
-    auto* zoomModeGroup = new QActionGroup(this);
-    zoomModeGroup->setExclusive(true);
-    zoomModeGroup->addAction(fit);
-    zoomModeGroup->addAction(fitWidth);
     fit->setChecked(true);
-    connect(fit, &QAction::triggered, this, [fit, fitWidth]() {
-        fit->setChecked(true);
-        fitWidth->setChecked(false);
-    });
-    connect(fitWidth, &QAction::triggered, this, [fit, fitWidth]() {
-        fit->setChecked(false);
-        fitWidth->setChecked(true);
-    });
 
     // Rebuild View in the exact order used by label_widget.py.  Actions that
     // are specific to ACloudViewer (AI, settings and LoMa) remain available
@@ -6038,6 +7196,7 @@ void AnnotationWindow::createActions() {
     viewMenu->addAction(ungroupAction);
     if (!viewExtensions.isEmpty()) viewMenu->addSeparator();
     for (QAction* action : viewExtensions) viewMenu->addAction(action);
+    viewMenu->addMenu(zoomMenu);
 
     // Rebuild Edit in the source order: create modes, edit modes, object
     // commands, undo, coordinates/merge, then the persisted mode toggles.
@@ -6186,6 +7345,23 @@ void AnnotationWindow::createActions() {
                             return;
                     }
                 }
+                if (m_canvas->shapesCopyActive()) {
+                    // Source canvas.menus[1]: a pending Ctrl+right-drag
+                    // copy only offers the two placements; dismissing the
+                    // menu cancels the shadow copy.
+                    QMenu copyMenu(m_canvas);
+                    QAction* copyHere = copyMenu.addAction(tr("Copy here"));
+                    QAction* moveHere = copyMenu.addAction(tr("Move here"));
+                    QAction* chosen =
+                            copyMenu.exec(m_canvas->mapToGlobal(position));
+                    if (chosen == copyHere)
+                        m_canvas->commitShapesCopy(true);
+                    else if (chosen == moveHere)
+                        m_canvas->commitShapesCopy(false);
+                    else
+                        m_canvas->cancelShapesCopy();
+                    return;
+                }
                 QMenu menu(m_canvas);
                 QMenu* labelMenu = menu.addMenu(tr("Filter by Label"));
                 QMenu* gidMenu = menu.addMenu(tr("Filter by Group ID"));
@@ -6280,8 +7456,10 @@ void AnnotationWindow::createActions() {
         }
     };
     appendToolbarAction(QStringLiteral("open_dir"));
+    appendToolbarAction(QStringLiteral("jump_next_images"));
     appendToolbarAction(QStringLiteral("open_next"));
     appendToolbarAction(QStringLiteral("open_prev"));
+    appendToolbarAction(QStringLiteral("jump_prev_images"));
     appendToolbarAction(QStringLiteral("save"));
     appendToolbarAction(QStringLiteral("delete_file"));
     fileBar->addSeparator();
@@ -6299,13 +7477,19 @@ void AnnotationWindow::createActions() {
     fileBar->addSeparator();
     appendToolbarAction(QStringLiteral("edit_brush_mode"));
     appendToolbarAction(QStringLiteral("tool_edit"));
+    appendToolbarAction(QStringLiteral("create_relation"));
     appendToolbarAction(QStringLiteral("delete_polygon"));
     appendToolbarAction(QStringLiteral("undo"));
     appendToolbarAction(QStringLiteral("loop_thru_labels"));
     appendToolbarAction(QStringLiteral("loop_select_labels"));
     appendToolbarAction(QStringLiteral("select_toggle_shapes"));
-    appendToolbarAction(QStringLiteral("auto_run"));
+    // Upstream places fit-window / fit-width at the end of the edit group.
+    appendToolbarAction(QStringLiteral("fit_image"));
+    appendToolbarAction(QStringLiteral("fit_width"));
+    fileBar->addSeparator();
+    // Upstream keeps the AI commands in their own group after editing.
     appendToolbarAction(QStringLiteral("auto_label"));
+    appendToolbarAction(QStringLiteral("auto_run"));
     fileBar->addSeparator();
     // Source visualization controls: canvas display toggles promoted to the
     // main toolbar (label_widget "set_canvas_params" rows).
@@ -6347,6 +7531,9 @@ void AnnotationWindow::createActions() {
                 });
         fileBar->addAction(action);
     }
+    // Upstream ends the display group with the group-id commands.
+    appendToolbarAction(QStringLiteral("group_selected_shapes"));
+    appendToolbarAction(QStringLiteral("ungroup_selected_shapes"));
     fileBar->addSeparator();
     // Source canvas display modes: color by label / instance / group and
     // the binary-mask render, as an exclusive group.
@@ -6381,6 +7568,39 @@ void AnnotationWindow::createActions() {
         });
         fileBar->addAction(action);
     }
+    fileBar->addSeparator();
+    // Upstream utility tail: settings, shortcuts, image tags and the right
+    // panel toggle ride the toolbar as widget actions (single owner each).
+    const auto appendUtilityWidget = [fileBar](QWidget* button) {
+        auto* widgetAction = new QWidgetAction(fileBar);
+        widgetAction->setDefaultWidget(button);
+        fileBar->addAction(widgetAction);
+    };
+    appendUtilityWidget(m_settingsButton);
+    auto* shortcutsButton = new QToolButton(fileBar);
+    shortcutsButton->setObjectName(QStringLiteral("AnnotationShortcutsButton"));
+    shortcutsButton->setIcon(newIcon(QStringLiteral("shortcuts")));
+    shortcutsButton->setFocusPolicy(Qt::NoFocus);
+    shortcutsButton->setToolTip(tr("Shortcuts"));
+    shortcutsButton->setAccessibleName(shortcutsButton->toolTip());
+    connect(shortcutsButton, &QToolButton::clicked, this,
+            [this]() { openSettings(0); });
+    appendUtilityWidget(shortcutsButton);
+    if (m_tagsAction) fileBar->addAction(m_tagsAction);
+    appendUtilityWidget(m_sidebarToggle);
+    // Upstream widgets/toolbar.py ToolBar.addAction: every command cell is a
+    // fixed 26x26 button carrying the action's object name, so the hover /
+    // checked QSS and the fitWindow / toggleImageTags exemptions address the
+    // same selectors as the source. applyToolbarScale() owns the cell size.
+    for (QAction* action : fileBar->actions()) {
+        if (action->isSeparator()) continue;
+        if (QWidget* button = fileBar->widgetForAction(action))
+            if (!action->objectName().isEmpty())
+                button->setObjectName(action->objectName());
+    }
+    // The strip is built after the initial applyTheme call; re-apply so its
+    // theme QSS lands on the now-existing toolbar.
+    applyTheme(savedTheme);
     connect(m_canvas, &AnnotationCanvas::shapeMeasured, this,
             [this](int height, int width, const QPointF& position) {
                 if (height <= 0 || width <= 0) return;
@@ -6422,36 +7642,27 @@ void AnnotationWindow::createActions() {
                                           .arg(radius, 0, 'f', 2)
                                           .arg(circumference, 0, 'f', 2));
             });
-    fileBar->addSeparator();
-    appendToolbarAction(QStringLiteral("open_chatbot"));
-    appendToolbarAction(QStringLiteral("open_vqa"));
-    appendToolbarAction(QStringLiteral("open_pointcloud"));
-    appendToolbarAction(QStringLiteral("open_image_classifier"));
-    appendToolbarAction(QStringLiteral("open_video_classifier"));
-    appendToolbarAction(QStringLiteral("open_paddleocr"));
-    fileBar->addSeparator();
-    appendToolbarAction(QStringLiteral("fit_width"));
-    // The source toolbar ends with the editable zoom percentage widget.
-    fileBar->addAction(zoomWidgetAction);
-    fileBar->addSeparator();
-    // ACloudViewer additions follow the complete upstream toolbar sequence.
-    appendToolbarAction(QStringLiteral("hide_selected_polygons"));
-    appendToolbarAction(QStringLiteral("show_hidden_polygons"));
-    appendToolbarAction(QStringLiteral("ai_describe"));
-    fileBar->addWidget(brushSettingsButton);
-    appendToolbarAction(QStringLiteral("open_video"));
-    appendToolbarAction(QStringLiteral("open"));
-    appendToolbarAction(QStringLiteral("open_prev_unchecked"));
-    appendToolbarAction(QStringLiteral("open_next_unchecked"));
-    appendToolbarAction(QStringLiteral("delete_image_file"));
-    appendToolbarAction(QStringLiteral("clear_prompt"));
-    appendToolbarAction(QStringLiteral("fit_image"));
-    appendToolbarAction(QStringLiteral("zoom_in"));
-    appendToolbarAction(QStringLiteral("zoom_out"));
+    // The toolbar ends at the upstream utility tail (settings, shortcuts,
+    // image tags, sidebar toggle). The former ACloudViewer tail commands keep
+    // a menu home: workflow launchers in Workflow, the zoom percentage in
+    // View > Zoom, clear_prompt and brush settings in Tool, and the rest in
+    // File/Edit/View.
     // Gather the six workflow launchers into the Workflow menu in the upstream
     // order. They are created across View/Tool above; the toolbarActions hash
     // is their single source of truth. Removing from the other menus keeps each
-    // action owned by exactly one menu, matching menus.workflow.
+    // action owned by exactly one menu, matching menus.workflow. The tips
+    // follow the upstream action() definitions of the six launchers.
+    const QHash<QString, QString> workflowTips{
+            {QStringLiteral("open_chatbot"), tr("Open chatbot dialog")},
+            {QStringLiteral("open_vqa"), tr("Open VQA dialog")},
+            {QStringLiteral("open_image_classifier"),
+             tr("Open image classifier dialog")},
+            {QStringLiteral("open_paddleocr"),
+             tr("Open document parser dialog")},
+            {QStringLiteral("open_video_classifier"),
+             tr("Open video classifier dialog")},
+            {QStringLiteral("open_pointcloud"),
+             tr("Open point cloud workspace")}};
     for (const QString& id :
          {QStringLiteral("open_chatbot"), QStringLiteral("open_vqa"),
           QStringLiteral("open_image_classifier"),
@@ -6460,11 +7671,17 @@ void AnnotationWindow::createActions() {
           QStringLiteral("open_pointcloud")}) {
         QAction* action = toolbarActions.value(id);
         if (!action) continue;
+        action->setToolTip(workflowTips.value(id));
+        action->setStatusTip(workflowTips.value(id));
         viewMenu->removeAction(action);
         toolMenu->removeAction(action);
         fileMenu->removeAction(action);
         workflowMenu->addAction(action);
     }
+    // Commands removed from the toolbar keep a menu home in Tool.
+    toolMenu->addSeparator();
+    toolMenu->addAction(clearPrompt);
+    toolMenu->addMenu(brushSettings);
     updateActionState();
     updateInstruction();
 }
@@ -6494,7 +7711,6 @@ void AnnotationWindow::updateActionState() {
     for (QAction* action :
          {m_clearCheckedAction, m_toggleCheckedAction, m_failCheckedAction})
         if (action) action->setEnabled(imageLoaded && !m_sidecarBlocked);
-    if (m_checked) m_checked->setEnabled(imageLoaded && !m_sidecarBlocked);
     if (m_saveAction)
         m_saveAction->setEnabled(imageLoaded && !m_sidecarBlocked);
     if (m_saveAsAction)
@@ -6790,6 +8006,25 @@ void AnnotationWindow::populateModels() {
         m_models.append(model);
         if (m_model->findText(model.family) < 0) m_model->addItem(model.family);
     }
+    // WeVisOne-VL: the picker lists the VLM GGUF only; the mmproj and
+    // mask decoder of the same family are resolved per selection through
+    // the dependency channel.
+    for (int i = 0; i < aicore_wevisone_model_count(); ++i) {
+        const aicore_wevisone_model_entry* entry = aicore_wevisone_model_at(i);
+        if (!entry || !entry->filename ||
+            entry->role != AICORE_WEVISONE_ROLE_VLM)
+            continue;
+        Model model;
+        model.filename = QString::fromUtf8(entry->filename);
+        model.url = QString::fromUtf8(entry->download_url ? entry->download_url
+                                                          : "");
+        model.quant = quantization(model.filename);
+        model.task = WeVisOneLabeling::prefix();
+        model.supportsText = true;
+        model.family = modelFamily(model.filename);
+        m_models.append(model);
+        if (m_model->findText(model.family) < 0) m_model->addItem(model.family);
+    }
     {
         // The remote inference service is a pseudo-entry: no local weights
         // exist, the configured server is the inference backend (see
@@ -6835,8 +8070,11 @@ void AnnotationWindow::refreshQuantizations() {
                             static_cast<QWidget*>(m_sliceMergeThreshold)})
         widget->setVisible(sliced);
     if (!sliced) m_slicedDetection->setChecked(false);
+    const bool wevisone = selected != m_models.cend() &&
+                          selected->task == WeVisOneLabeling::prefix();
     m_samText->setVisible(selected != m_models.cend() &&
                           (selected->supportsText || gkd));
+    m_wevisoneTask->setVisible(wevisone);
     m_gkdSupportButton->setVisible(gkd);
     m_faceLandmark->setVisible(face);
     m_objectTagger->setVisible(selected != m_models.cend() &&
@@ -6860,7 +8098,7 @@ void AnnotationWindow::refreshQuantizations() {
              selected->task == QStringLiteral("ram-caption") ||
              selected->task == QStringLiteral("ocr") ||
              selected->task == QStringLiteral("attribute") ||
-             selected->task == QStringLiteral("relate"));
+             selected->task == QStringLiteral("relate") || wevisone);
     if (m_relateOptionsButton)
         m_relateOptionsButton->setVisible(selected != m_models.cend() &&
                                           selected->task ==
@@ -6890,6 +8128,10 @@ void AnnotationWindow::refreshQuantizations() {
     }
     m_textModel->setCurrentIndex(preferredText);
     m_textModel->setVisible(m_textModel->count() > 0);
+    if (wevisone)
+        updateWeVisOnePrompt();
+    else
+        m_samText->setEnabled(true);
     m_confidence->setValue(selected != m_models.cend() &&
                                            selected->confDefault >= 0.0f
                                    ? selected->confDefault
@@ -6898,6 +8140,13 @@ void AnnotationWindow::refreshQuantizations() {
                       selected->iouDefault >= 0.0f);
     if (selected != m_models.cend() && selected->iouDefault >= 0.0f)
         m_iou->setValue(selected->iouDefault);
+    // Upstream update_visible_widgets: a declared widget is shown per model.
+    const bool hasModel = selected != m_models.cend();
+    m_replaceToggle->setVisible(hasModel &&
+                                annotationHasReplaceToggle(selected->task));
+    const bool fineness = hasModel && annotationHasMaskFineness(selected->task);
+    m_maskFineness->setVisible(fineness);
+    m_maskFinenessLabel->setVisible(fineness);
     int recommended = 0;
     for (const Model& model : m_models) {
         if (model.family != family) continue;
@@ -6910,6 +8159,33 @@ void AnnotationWindow::refreshQuantizations() {
         if (model.quant == preferred) recommended = m_quant->count() - 1;
     }
     m_quant->setCurrentIndex(recommended);
+}
+
+double AnnotationWindow::maskEpsilon() const {
+    return 0.0001 + (m_maskFineness->value() - 1) * (0.01 - 0.0001) / 99;
+}
+
+void AnnotationWindow::updateReplaceToggle(bool preserve) {
+    m_replaceToggle->setText(preserve ? tr("Replace (Off)")
+                                      : tr("Replace (On)"));
+    m_replaceToggle->setToolTip(
+            preserve ? tr("Existing shapes will be preserved during updates. "
+                          "Click to switch to overwriting.")
+                     : tr("Existing shapes will be overwritten by new shapes "
+                          "during updates. Click to switch to preserving."));
+}
+
+void AnnotationWindow::updateWeVisOnePrompt() {
+    if (!m_wevisoneTask) return;
+    const QString taskId = m_wevisoneTask->currentData().toString();
+    // Upstream hides its prompt editor for OCR, Freeform and Visual
+    // Prompting, which take no text; every other task needs one.
+    m_samText->setEnabled(WeVisOneLabeling::needsText(taskId));
+    m_samText->setPlaceholderText(taskId == QStringLiteral("detection")
+                                          ? tr("Classes, comma separated")
+                                  : taskId == QStringLiteral("ocr_grounding")
+                                          ? tr("Text to find")
+                                          : tr("Category or expression"));
 }
 
 void AnnotationWindow::openDirectory() {
@@ -7112,6 +8388,13 @@ void AnnotationWindow::applyTestData(TestDataTarget target) {
         case TestDataTarget::ImageModes:
             applyTestDataDirectory();
             break;
+        case TestDataTarget::Training:
+            // The rectangle demo is the official Detect sample; the train
+            // dialog consumes the loaded session and fills its options.
+            applyTestDataDirectory(QStringLiteral("rectangle"));
+            if (auto* trainDialog = findChild<UltralyticsTrainDialog*>())
+                trainDialog->fillFromTestData();
+            break;
     }
 }
 
@@ -7275,15 +8558,11 @@ void AnnotationWindow::dropEvent(QDropEvent* event) {
 }
 
 bool AnnotationWindow::eventFilter(QObject* watched, QEvent* event) {
-    if (watched == m_tagInput && event) {
-        if (event->type() == QEvent::KeyPress) {
-            auto* keyEvent = static_cast<QKeyEvent*>(event);
-            if (keyEvent->key() == Qt::Key_Escape) {
-                cancelTagInput();
-                return true;
-            }
-        } else if (event->type() == QEvent::FocusOut) {
-            commitTagInput();
+    if (watched == m_thumbnailLabel && event) {
+        if (event->type() == QEvent::Resize) updateThumbnailPixmap();
+        if (event->type() == QEvent::MouseButtonPress) {
+            openThumbnailPreview();
+            return true;
         }
     }
     if (watched == m_canvas && event) {
@@ -7432,6 +8711,9 @@ void AnnotationWindow::openFile(const QString& file) {
     updateTags();
     updateObjects();
     updateDescriptionEditor();
+    // Persisted relations ride the same filter/canvas path as fresh
+    // inference results.
+    syncRelations();
     setDirty(false);
     applyFileListCheckboxPolicy();
     for (int i = 0; i < m_files->count(); ++i)
@@ -7439,6 +8721,7 @@ void AnnotationWindow::openFile(const QString& file) {
             m_files->setCurrentRow(i);
     m_status->setText(QFileInfo(file).fileName());
     rememberRecentFile(file);
+    updateThumbnailDisplay();
     ++m_sourceGeneration;
     emit annotationSourceChanged();
 }
@@ -7461,8 +8744,6 @@ void AnnotationWindow::syncAnnotationChecked() {
                                          ? Qt::PartiallyChecked
                                  : checked == QJsonValue(true) ? Qt::Checked
                                                                : Qt::Unchecked;
-    const QSignalBlocker blocked(m_checked);
-    m_checked->setCheckState(state);
     // Mirror the state onto the canvas-panel check controls.
     if (m_checkStatePass) {
         const QSignalBlocker blockPass(m_checkStatePass);
@@ -7487,13 +8768,12 @@ void AnnotationWindow::syncAnnotationChecked() {
         if (item->data(Qt::UserRole).toString() == m_imagePath)
             setFileReviewStatus(item, checked);
     }
+    updateWindowTitle();
 }
 
 void AnnotationWindow::setDirty(bool dirty) {
     m_dirty = dirty;
-    setWindowTitle(tr("Image Annotation - %1%2")
-                           .arg(QFileInfo(m_imagePath).fileName(),
-                                dirty ? QStringLiteral(" *") : QString()));
+    updateWindowTitle();
     updateActionState();
     if (dirty && m_autoSave && !m_autoSaveInProgress && !m_updating &&
         !m_imagePath.isEmpty()) {
@@ -7501,6 +8781,25 @@ void AnnotationWindow::setDirty(bool dirty) {
         saveDocument();
         m_autoSaveInProgress = false;
     }
+}
+
+void AnnotationWindow::updateWindowTitle() {
+    // Upstream _window_title carries the review state as a [checked] marker.
+    QString checkedMarker;
+    if (!m_imagePath.isEmpty()) {
+        const QJsonValue checked =
+                normalizedChecked(m_document.value(QStringLiteral("checked")));
+        const QString checkedText =
+                checked == QJsonValue(QStringLiteral("failed"))
+                        ? tr("Check Failed")
+                : checked == QJsonValue(true) ? tr("Check Passed")
+                                              : tr("Unchecked");
+        checkedMarker = QStringLiteral(" [%1]").arg(checkedText);
+    }
+    setWindowTitle(tr("Image Annotation - %1%2%3")
+                           .arg(QFileInfo(m_imagePath).fileName(),
+                                m_dirty ? QStringLiteral(" *") : QString(),
+                                checkedMarker));
 }
 
 bool AnnotationWindow::confirmSave() {
@@ -7516,16 +8815,95 @@ bool AnnotationWindow::confirmSave() {
 }
 
 void AnnotationWindow::finishTagEditing() {
-    for (QLineEdit* editor : m_tags->findChildren<QLineEdit*>()) {
-        if (editor != m_tagInput && editor->isVisible()) {
-            editor->clearFocus();
-            break;
+    if (m_tagsPanel) m_tagsPanel->finishForImageChange();
+}
+
+void AnnotationWindow::updateThumbnailDisplay() {
+    m_thumbnailPixmap = QPixmap();
+    m_thumbnailLabel->clear();
+    m_thumbnailContainer->hide();
+    if (m_imagePath.isEmpty()) return;
+    // Upstream update_thumbnail_display: a remote_server model shows its
+    // exported artifact preview (get_preview_path) and returns.
+    if (m_remoteClient && m_quant &&
+        m_quant->currentData().toString() == QStringLiteral("remote-server")) {
+        const QPixmap pixmap(m_remoteClient->previewPath(m_imagePath));
+        if (pixmap.isNull()) return;
+        m_thumbnailPixmap = pixmap;
+        m_thumbnailContainer->show();
+        updateThumbnailPixmap();
+        return;
+    }
+    // Upstream _THUMBNAIL_RENDER_MODELS: rmbg previews live in
+    // x-anylabeling-matting and depth_anything(_v2) previews in
+    // x-anylabeling-depth, both PNG siblings of the image directory.
+    const QFileInfo input(m_imagePath);
+    for (const QString& folder : {QStringLiteral("x-anylabeling-matting"),
+                                  QStringLiteral("x-anylabeling-depth")}) {
+        const QString path =
+                QDir(input.absolutePath())
+                        .absoluteFilePath(
+                                QStringLiteral("../%1/%2.png")
+                                        .arg(folder, input.completeBaseName()));
+        const QPixmap pixmap(path);
+        if (!pixmap.isNull()) {
+            m_thumbnailPixmap = pixmap;
+            m_thumbnailContainer->show();
+            updateThumbnailPixmap();
+            return;
         }
     }
-    if (m_tagInput && !m_tagInput->isHidden()) {
-        if (!m_tagInput->text().trimmed().isEmpty()) commitTagInput();
-        if (!m_tagInput->isHidden()) cancelTagInput();
-    }
+}
+
+void AnnotationWindow::updateThumbnailPixmap() {
+    if (m_thumbnailPixmap.isNull()) return;
+    const int width = m_thumbnailLabel->width();
+    if (width > 0)
+        m_thumbnailLabel->setPixmap(m_thumbnailPixmap.scaledToWidth(
+                width, Qt::SmoothTransformation));
+}
+
+void AnnotationWindow::openThumbnailPreview() {
+    // Upstream utils/qt.py:on_thumbnail_click: a modal centered preview
+    // capped at 35% of the screen, dismissed by clicking anywhere.
+    if (m_thumbnailPixmap.isNull()) return;
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Thumbnail - Click anywhere to close"));
+    dialog.setModal(true);
+    auto* mainLayout = new QVBoxLayout(&dialog);
+    mainLayout->setContentsMargins(0, 0, 0, 0);
+    auto* rowLayout = new QHBoxLayout;
+    rowLayout->setContentsMargins(5, 5, 5, 5);
+    rowLayout->setSpacing(0);
+    auto* label = new QLabel(&dialog);
+    const QRect screen = QApplication::primaryScreen()->availableGeometry();
+    const double screenRatio = 0.35;
+    const int maxWidth = int(screen.width() * screenRatio);
+    const int maxHeight = int(screen.height() * screenRatio);
+    const double scale = qMin(double(maxWidth) / m_thumbnailPixmap.width(),
+                              double(maxHeight) / m_thumbnailPixmap.height());
+    const int displayWidth = int(m_thumbnailPixmap.width() * scale);
+    const int displayHeight = int(m_thumbnailPixmap.height() * scale);
+    label->setPixmap(m_thumbnailPixmap.scaled(displayWidth, displayHeight,
+                                              Qt::KeepAspectRatio,
+                                              Qt::SmoothTransformation));
+    label->setFixedSize(displayWidth, displayHeight);
+    label->setAlignment(Qt::AlignCenter);
+    rowLayout->addStretch(1);
+    rowLayout->addWidget(label);
+    rowLayout->addStretch(1);
+    mainLayout->addStretch(1);
+    mainLayout->addLayout(rowLayout);
+    mainLayout->addStretch(1);
+    auto* closer = new ThumbnailCloseFilter(&dialog);
+    dialog.installEventFilter(closer);
+    label->installEventFilter(closer);
+    const int totalWidth = displayWidth + 50;
+    const int totalHeight = displayHeight + 70;
+    dialog.setFixedSize(totalWidth, totalHeight);
+    dialog.move((screen.width() - totalWidth) / 2,
+                (screen.height() - totalHeight) / 2);
+    dialog.exec();
 }
 
 bool AnnotationWindow::saveDocument() {
@@ -7546,8 +8924,7 @@ bool AnnotationWindow::saveDocumentTo(const QString& sidecar) {
     QJsonObject document = m_document;
     if (document.contains(QStringLiteral("tags"))) {
         QJsonArray tags;
-        for (int i = 0; i < m_tags->count(); ++i)
-            tags.append(m_tags->item(i)->text());
+        for (const QString& tag : m_tagsPanel->tags()) tags.append(tag);
         document.insert(QStringLiteral("tags"), tags);
     }
     if (!document.contains(QStringLiteral("version")))
@@ -7628,9 +9005,8 @@ void AnnotationWindow::closeImage() {
     m_labels->clear();
     updateFlags();
     updateDescriptionEditor();
-    m_tagInput->clear();
-    m_tagInput->hide();
     updateTags();
+    updateThumbnailDisplay();
     syncAnnotationChecked();
     m_undo.clear();
     m_redo.clear();
@@ -7806,33 +9182,96 @@ void AnnotationWindow::runBatch() {
     fields->addWidget(new QLabel(tr("To"), &range), 0, 1);
     fields->addWidget(from, 1, 0);
     fields->addWidget(to, 1, 1);
+    // Upstream 69f8d438: skip selected review statuses during batch processing.
+    // The key names match the source settings value "batch/skip_statuses".
+    const QStringList skipKeys = {QStringLiteral("pending"),
+                                  QStringLiteral("passed"),
+                                  QStringLiteral("failed")};
+    const QVector<QJsonValue> skipValues = {
+            QJsonValue(false), QJsonValue(true),
+            QJsonValue(QStringLiteral("failed"))};
+    QSettings settings;
+    const QStringList savedSkip =
+            settings.value(QStringLiteral("batch/skip_statuses"))
+                    .toStringList();
+    auto* skipRow = new QHBoxLayout;
+    skipRow->addWidget(new QLabel(tr("Skip statuses:"), &range));
+    skipRow->addStretch();
+    QVector<QCheckBox*> skipBoxes;
+    const QStringList skipTexts = {tr("Pending"), tr("Passed"), tr("Failed")};
+    for (int i = 0; i < skipKeys.size(); ++i) {
+        auto* box = new QCheckBox(skipTexts[i], &range);
+        box->setChecked(savedSkip.contains(skipKeys[i]));
+        skipBoxes.append(box);
+        skipRow->addWidget(box);
+    }
+    fields->addLayout(skipRow, 2, 0, 1, 2);
     auto* summary = new QLabel(&range);
-    const auto updateSummary = [this, from, to, summary] {
-        summary->setText(tr("%1 of %2 images selected")
-                                 .arg(to->value() - from->value() + 1)
-                                 .arg(m_files->count()));
+    // Review states come from the file list, which mirrors each sidecar's
+    // "checked" field.
+    const auto selectedSkipStatuses = [skipBoxes, skipValues] {
+        QVector<QJsonValue> selected;
+        for (int i = 0; i < skipBoxes.size(); ++i)
+            if (skipBoxes[i]->isChecked()) selected.append(skipValues[i]);
+        return selected;
+    };
+    const auto updateSummary = [this, from, to, summary, selectedSkipStatuses] {
+        const int selected = to->value() - from->value() + 1;
+        const QVector<QJsonValue> skip = selectedSkipStatuses();
+        if (skip.isEmpty()) {
+            summary->setText(tr("%1 of %2 images selected")
+                                     .arg(selected)
+                                     .arg(m_files->count()));
+            return;
+        }
+        int skipped = 0;
+        for (int row = from->value() - 1; row < to->value(); ++row) {
+            const QJsonValue checked =
+                    normalizedChecked(QJsonValue::fromVariant(
+                            m_files->item(row)->data(kAnnotationCheckedRole)));
+            if (skip.contains(checked)) ++skipped;
+        }
+        summary->setText(tr("%1 to process, %2 skipped")
+                                 .arg(selected - skipped)
+                                 .arg(skipped));
     };
     connect(from, QOverload<int>::of(&QSpinBox::valueChanged), &range,
             updateSummary);
     connect(to, QOverload<int>::of(&QSpinBox::valueChanged), &range,
             updateSummary);
+    for (QCheckBox* box : skipBoxes)
+        connect(box, &QCheckBox::toggled, &range, updateSummary);
     updateSummary();
-    fields->addWidget(summary, 2, 0);
+    fields->addWidget(summary, 3, 0);
     auto* buttons = new QDialogButtonBox(&range);
     buttons->addButton(tr("Cancel"), QDialogButtonBox::RejectRole);
     buttons->addButton(tr("Run"), QDialogButtonBox::AcceptRole);
     connect(buttons, &QDialogButtonBox::accepted, &range, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &range, &QDialog::reject);
-    fields->addWidget(buttons, 2, 1);
+    fields->addWidget(buttons, 3, 1);
     layout->addLayout(fields);
     if (range.exec() != QDialog::Accepted || !confirmSave()) return;
+
+    QStringList savedKeys;
+    const QVector<QJsonValue> skip = selectedSkipStatuses();
+    for (int i = 0; i < skipBoxes.size(); ++i)
+        if (skipBoxes[i]->isChecked()) savedKeys.append(skipKeys[i]);
+    settings.setValue(QStringLiteral("batch/skip_statuses"), savedKeys);
 
     m_batchFiles.clear();
     for (int row = from->value() - 1; row < to->value(); ++row) {
         const QString path = m_files->item(row)->data(Qt::UserRole).toString();
-        if (!path.isEmpty()) m_batchFiles.append(path);
+        const QJsonValue checked = normalizedChecked(QJsonValue::fromVariant(
+                m_files->item(row)->data(kAnnotationCheckedRole)));
+        if (path.isEmpty() || skip.contains(checked)) continue;
+        m_batchFiles.append(path);
     }
-    if (m_batchFiles.isEmpty()) return;
+    if (m_batchFiles.isEmpty()) {
+        QMessageBox::information(
+                this, tr("Auto Run"),
+                tr("No images to process with the selected skip statuses."));
+        return;
+    }
 
     m_batchIndex = 0;
     m_batchRunning = true;
@@ -7939,8 +9378,8 @@ void AnnotationWindow::importYoloLabels(YoloFormat format) {
         }
     } else {
         QSet<QString> uniqueClasses;
-        for (const QByteArray& line : classesFile.readAll().split('\n')) {
-            const QString name = QString::fromUtf8(line).trimmed();
+        for (const QString& line : splitLabelTextLines(classesFile.readAll())) {
+            const QString name = line.trimmed();
             if (name.isEmpty()) continue;
             if (uniqueClasses.contains(name)) {
                 QMessageBox::warning(this, tr("Import YOLO"),
@@ -8085,8 +9524,8 @@ void AnnotationWindow::importMotLabels() {
         return;
     }
     QStringList classes;
-    for (const QByteArray& line : classesFile.readAll().split('\n')) {
-        const QString name = QString::fromUtf8(line).trimmed();
+    for (const QString& line : splitLabelTextLines(classesFile.readAll())) {
+        const QString name = line.trimmed();
         if (!name.isEmpty()) classes.append(name);
     }
     if (classes.isEmpty()) {
@@ -8467,8 +9906,8 @@ void AnnotationWindow::exportYolo(YoloFormat format) {
             classes.append(item.name);
     } else {
         QSet<QString> uniqueClasses;
-        for (const QByteArray& line : classesFile.readAll().split('\n')) {
-            const QString name = QString::fromUtf8(line).trimmed();
+        for (const QString& line : splitLabelTextLines(classesFile.readAll())) {
+            const QString name = line.trimmed();
             if (name.isEmpty()) continue;
             if (uniqueClasses.contains(name)) {
                 QMessageBox::warning(this, tr("Export YOLO"),
@@ -8503,12 +9942,11 @@ void AnnotationWindow::exportYolo(YoloFormat format) {
     QDialog dialog(this);
     dialog.setWindowTitle(tr("YOLO export options"));
     QVBoxLayout options(&dialog);
-    QCheckBox includeImages(tr("Save with images"), &dialog);
-    QCheckBox skipEmpty(tr("Skip empty labels"), &dialog);
+    const ExportReviewOptions reviewOptions =
+            makeExportReviewOptions<AnnotationWindow>(&dialog);
     QCheckBox keepObb(tr("Keep out-of-bounds oriented boxes"), &dialog);
     keepObb.setChecked(true);
-    options.addWidget(&includeImages);
-    options.addWidget(&skipEmpty);
+    options.addLayout(reviewOptions.layout);
     if (format == YoloFormat::OrientedBoxes) options.addWidget(&keepObb);
     QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel,
                              &dialog);
@@ -8516,6 +9954,11 @@ void AnnotationWindow::exportYolo(YoloFormat format) {
     connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     if (dialog.exec() != QDialog::Accepted) return;
+    const auto& includeImages = *reviewOptions.includeImages;
+    const auto& skipEmpty = *reviewOptions.skipEmpty;
+    const auto skipStatus = [&reviewOptions](const QJsonObject& document) {
+        return reviewOptions.skipStatus(document);
+    };
 
     QStringList images;
     for (int i = 0; i < m_files->count(); ++i)
@@ -8581,6 +10024,7 @@ void AnnotationWindow::exportYolo(YoloFormat format) {
             }
             document = parsed.object();
         }
+        if (skipStatus(document)) continue;
         if (document.value(QStringLiteral("imageWidth")).toInt() <= 0 ||
             document.value(QStringLiteral("imageHeight")).toInt() <= 0) {
             QImageReader reader(imagePath);
@@ -8607,28 +10051,10 @@ void AnnotationWindow::exportYolo(YoloFormat format) {
             return;
         }
         if (includeImages.isChecked()) {
-            QFile sourceImage(imagePath);
-            QSaveFile targetImage(
-                    QDir(outputDir).filePath(imageInfo.fileName()));
-            if (!sourceImage.open(QIODevice::ReadOnly) ||
-                !targetImage.open(QIODevice::WriteOnly)) {
+            if (!copyExportedImage(imagePath, QDir(outputDir).filePath(
+                                                      imageInfo.fileName()))) {
                 QMessageBox::warning(this, tr("Export YOLO"),
                                      tr("Unable to copy %1").arg(imagePath));
-                return;
-            }
-            while (!sourceImage.atEnd()) {
-                const QByteArray chunk = sourceImage.read(1024 * 1024);
-                if (chunk.isEmpty() ||
-                    targetImage.write(chunk) != chunk.size()) {
-                    QMessageBox::warning(
-                            this, tr("Export YOLO"),
-                            tr("Unable to copy %1").arg(imagePath));
-                    return;
-                }
-            }
-            if (!targetImage.commit()) {
-                QMessageBox::warning(this, tr("Export YOLO"),
-                                     targetImage.errorString());
                 return;
             }
         }
@@ -8656,6 +10082,31 @@ void AnnotationWindow::exportVocDota(bool voc, bool polygons) {
                 this, tr("Export annotations"),
                 tr("Choose a directory outside the source image directory"));
         return;
+    }
+    // Upstream export_voc_annotation shares the export option checkboxes
+    // with the YOLO export; the DOTA export has no options.
+    bool includeImages = false, skipEmpty = false, skipUnchecked = false,
+         skipPassed = false, skipFailed = false;
+    if (voc) {
+        QDialog dialog(this);
+        dialog.setWindowTitle(tr("VOC export options"));
+        QVBoxLayout options(&dialog);
+        const ExportReviewOptions reviewOptions =
+                makeExportReviewOptions<AnnotationWindow>(&dialog);
+        options.addLayout(reviewOptions.layout);
+        QDialogButtonBox buttons(
+                QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+        options.addWidget(&buttons);
+        connect(&buttons, &QDialogButtonBox::accepted, &dialog,
+                &QDialog::accept);
+        connect(&buttons, &QDialogButtonBox::rejected, &dialog,
+                &QDialog::reject);
+        if (dialog.exec() != QDialog::Accepted) return;
+        includeImages = reviewOptions.includeImages->isChecked();
+        skipEmpty = reviewOptions.skipEmpty->isChecked();
+        skipUnchecked = reviewOptions.skipUnchecked->isChecked();
+        skipPassed = reviewOptions.skipPassed->isChecked();
+        skipFailed = reviewOptions.skipFailed->isChecked();
     }
     QStringList images;
     for (int i = 0; i < m_files->count(); ++i)
@@ -8705,6 +10156,9 @@ void AnnotationWindow::exportVocDota(bool voc, bool polygons) {
             }
             document = parsed.object();
         }
+        if (voc &&
+            skipExportStatus(document, skipUnchecked, skipPassed, skipFailed))
+            continue;
         if (document.value(QStringLiteral("imageWidth")).toInt() <= 0 ||
             document.value(QStringLiteral("imageHeight")).toInt() <= 0) {
             QImageReader reader(images[index]);
@@ -8722,6 +10176,7 @@ void AnnotationWindow::exportVocDota(bool voc, bool polygons) {
                     tr("%1: %2").arg(images[index], converted.error));
             return;
         }
+        if (skipEmpty && !converted.count) continue;
         const QString output = QDir(outputDir).filePath(
                 info.completeBaseName() +
                 (voc ? QStringLiteral(".xml") : QStringLiteral(".txt")));
@@ -8731,6 +10186,13 @@ void AnnotationWindow::exportVocDota(bool voc, bool polygons) {
             !file.commit()) {
             QMessageBox::warning(this, tr("Export annotations"),
                                  file.errorString());
+            return;
+        }
+        if (includeImages &&
+            !copyExportedImage(images[index],
+                               QDir(outputDir).filePath(info.fileName()))) {
+            QMessageBox::warning(this, tr("Export annotations"),
+                                 tr("Unable to copy %1").arg(images[index]));
             return;
         }
         ++exported;
@@ -8766,8 +10228,8 @@ void AnnotationWindow::exportCoco(bool polygons, bool pose) {
             classes.append(item.name);
     } else {
         QSet<QString> unique;
-        for (const QByteArray& line : classesFile.readAll().split('\n')) {
-            const QString name = QString::fromUtf8(line).trimmed();
+        for (const QString& line : splitLabelTextLines(classesFile.readAll())) {
+            const QString name = line.trimmed();
             if (name.isEmpty()) continue;
             if (unique.contains(name)) {
                 QMessageBox::warning(this, tr("Export COCO"),
@@ -9004,8 +10466,8 @@ void AnnotationWindow::exportMot(bool segmentation) {
         return;
     }
     QStringList classes;
-    for (const QByteArray& line : classesFile.readAll().split('\n')) {
-        const QString name = QString::fromUtf8(line).trimmed();
+    for (const QString& line : splitLabelTextLines(classesFile.readAll())) {
+        const QString name = line.trimmed();
         if (!name.isEmpty()) classes.append(name);
     }
     if (classes.isEmpty() || hasDuplicateNames(classes)) {
@@ -9120,8 +10582,8 @@ void AnnotationWindow::exportOdvg() {
         return;
     }
     QStringList classes;
-    for (const QByteArray& line : classesFile.readAll().split('\n')) {
-        const QString name = QString::fromUtf8(line).trimmed();
+    for (const QString& line : splitLabelTextLines(classesFile.readAll())) {
+        const QString name = line.trimmed();
         if (!name.isEmpty()) classes.append(name);
     }
     if (classes.isEmpty() || hasDuplicateNames(classes)) {
@@ -9247,8 +10709,8 @@ void AnnotationWindow::exportVlm() {
             QMessageBox::warning(this, title, file.errorString());
             return;
         }
-        for (const QByteArray& line : file.readAll().split('\n')) {
-            const QString name = QString::fromUtf8(line).trimmed();
+        for (const QString& line : splitLabelTextLines(file.readAll())) {
+            const QString name = line.trimmed();
             if (!name.isEmpty()) classes.append(name);
         }
         if (classes.isEmpty() || hasDuplicateNames(classes)) {
@@ -9490,17 +10952,73 @@ void AnnotationWindow::toggleAllShapesLock() {
     setDirty(true);
 }
 
+void AnnotationWindow::toggleAllLabelsVisibility() {
+    const auto& shapes = m_canvas->shapes();
+    if (shapes.isEmpty()) return;
+    QSet<QString> labels;
+    for (int i = 0; i < m_labels->count(); ++i)
+        labels.insert(m_labels->item(i)->text());
+    // Mirror the shapes toggle: target "not any visible" among the shapes
+    // whose label is listed in the Labels panel.
+    const bool visible = !std::any_of(
+            shapes.cbegin(), shapes.cend(), [&](const AnnotationShape& shape) {
+                return labels.contains(shape.label) && shape.visible;
+            });
+    snapshot();
+    QVector<AnnotationShape> next = shapes;
+    for (AnnotationShape& shape : next)
+        if (labels.contains(shape.label)) shape.visible = visible;
+    m_canvas->setShapes(next);
+    updateObjects();
+    setDirty(true);
+}
+
+void AnnotationWindow::toggleAllLabelsLock() {
+    const auto& shapes = m_canvas->shapes();
+    if (shapes.isEmpty()) return;
+    QSet<QString> labels;
+    for (int i = 0; i < m_labels->count(); ++i)
+        labels.insert(m_labels->item(i)->text());
+    const bool locked = !std::any_of(
+            shapes.cbegin(), shapes.cend(), [&](const AnnotationShape& shape) {
+                return labels.contains(shape.label) && shape.locked;
+            });
+    snapshot();
+    QVector<AnnotationShape> next = shapes;
+    for (AnnotationShape& shape : next)
+        if (labels.contains(shape.label)) shape.locked = locked;
+    m_canvas->setShapes(next);
+    updateObjects();
+    setDirty(true);
+}
+
 void AnnotationWindow::refreshShapeBulkButtons() {
-    if (!m_objectsVisibilityButton || !m_objectsLockButton) return;
     const auto& shapes = m_canvas->shapes();
     // Upstream 8f092a58: the lock button reads checked when any shape is
     // locked; the visibility button mirrors any hidden shape.
-    m_objectsVisibilityButton->setChecked(std::any_of(
-            shapes.cbegin(), shapes.cend(),
-            [](const AnnotationShape& shape) { return !shape.visible; }));
-    m_objectsLockButton->setChecked(std::any_of(
-            shapes.cbegin(), shapes.cend(),
-            [](const AnnotationShape& shape) { return shape.locked; }));
+    if (m_objectsVisibilityButton && m_objectsLockButton) {
+        m_objectsVisibilityButton->setChecked(std::any_of(
+                shapes.cbegin(), shapes.cend(),
+                [](const AnnotationShape& shape) { return !shape.visible; }));
+        m_objectsLockButton->setChecked(std::any_of(
+                shapes.cbegin(), shapes.cend(),
+                [](const AnnotationShape& shape) { return shape.locked; }));
+    }
+    if (m_labelsVisibilityButton && m_labelsLockButton) {
+        QSet<QString> labels;
+        for (int i = 0; i < m_labels->count(); ++i)
+            labels.insert(m_labels->item(i)->text());
+        m_labelsVisibilityButton->setChecked(std::any_of(
+                shapes.cbegin(), shapes.cend(),
+                [&](const AnnotationShape& shape) {
+                    return labels.contains(shape.label) && !shape.visible;
+                }));
+        m_labelsLockButton->setChecked(std::any_of(
+                shapes.cbegin(), shapes.cend(),
+                [&](const AnnotationShape& shape) {
+                    return labels.contains(shape.label) && shape.locked;
+                }));
+    }
 }
 
 void AnnotationWindow::updateObjects() {
@@ -9686,10 +11204,7 @@ void AnnotationWindow::updateFlags() {
 }
 
 void AnnotationWindow::updateTags() {
-    setTagBatchMode(false);
-    const QSignalBlocker blocked(m_tags->model());
-    const QSignalBlocker listBlocked(m_tags);
-    m_tags->clear();
+    QStringList tags;
     QSet<QString> seen;
     for (const QJsonValue& value :
          m_document.value(QStringLiteral("tags")).toArray()) {
@@ -9699,9 +11214,9 @@ void AnnotationWindow::updateTags() {
             tag.contains(QChar('\n')) || seen.contains(tag))
             continue;
         seen.insert(tag);
-        auto* item = new QListWidgetItem(tag, m_tags);
-        item->setData(Qt::UserRole, tag);
+        tags.append(tag);
     }
+    m_tagsPanel->setTags(tags);
     if (!m_tagsVisibilityExplicit) {
         // The panel stays visible by default (upstream v4.2.1 behavior);
         // only an explicit user toggle decides otherwise.
@@ -9709,92 +11224,16 @@ void AnnotationWindow::updateTags() {
         m_tagsAction->setChecked(true);
         m_tagsPanel->setVisible(true);
     }
-    m_tagsPanel->setEnabled(!m_imagePath.isEmpty());
-    for (int i = 0; i < m_tags->count(); ++i) {
-        QListWidgetItem* item = m_tags->item(i);
-        QJsonObject extra;
-        for (const AnnotationShape& shape : m_canvas->shapes()) {
-            if (shape.label == item->text()) {
-                extra = shape.extra;
-                break;
-            }
-        }
-        const QColor color = annotationShapeColor(item->text(), extra);
-        item->setBackground(color);
-        item->setForeground(color.lightness() > 150 ? QColor(Qt::black)
-                                                    : QColor(Qt::white));
-        item->setSizeHint(
-                QSize(std::min(240, QTCOMPAT_FONTMETRICS_WIDTH(fontMetrics(),
-                                                               item->text()) +
-                                            26),
-                      28));
-    }
-}
-
-void AnnotationWindow::setTagBatchMode(bool enabled) {
-    if (!m_tags) return;
-    const QSignalBlocker blocked(m_tags);
-    m_tagBatchMode = enabled;
-    if (!enabled) m_tags->clearSelection();
-    m_tags->setSelectionMode(enabled ? QAbstractItemView::MultiSelection
-                                     : QAbstractItemView::SingleSelection);
-
-    for (int i = 0; i < m_tags->count(); ++i) {
-        QListWidgetItem* item = m_tags->item(i);
-        QFont font = item->font();
-        font.setStrikeOut(enabled && item->isSelected());
-        item->setFont(font);
-    }
-
-    auto* add = findChild<QPushButton*>(QStringLiteral("AddImageTag"));
-    auto* edit = findChild<QPushButton*>(QStringLiteral("EditImageTag"));
-    auto* remove = findChild<QPushButton*>(QStringLiteral("DeleteImageTags"));
-    auto* copy = findChild<QPushButton*>(QStringLiteral("CopyImageTags"));
-    auto* batch =
-            findChild<QPushButton*>(QStringLiteral("BatchDeleteImageTags"));
-    if (add) add->setEnabled(!enabled);
-    if (edit) edit->setEnabled(!enabled);
-    if (copy) copy->setEnabled(!enabled);
-    if (remove) {
-        remove->setEnabled(!enabled || !m_tags->selectedItems().isEmpty());
-        remove->setText(enabled ? tr("Delete selected") : tr("Delete"));
-    }
-    if (batch) {
-        batch->setText(enabled ? QStringLiteral("x") : QStringLiteral("-"));
-        batch->setToolTip(enabled ? tr("Cancel batch delete")
-                                  : tr("Batch delete image tags"));
-        batch->setAccessibleName(batch->toolTip());
-    }
-}
-
-void AnnotationWindow::commitTagInput() {
-    if (!m_tagInput || m_tagInput->isHidden() || m_imagePath.isEmpty()) return;
-    const QString tag = normalizeImageTag(m_tagInput->text());
-    if (tag.isEmpty()) return;
-    for (int i = 0; i < m_tags->count(); ++i)
-        if (m_tags->item(i)->text() == tag) return;
-    auto* item = new QListWidgetItem(tag, m_tags);
-    item->setData(Qt::UserRole, tag);
-    m_tagInput->clear();
-    m_tagInput->hide();
-    syncTagsToDocument();
-}
-
-void AnnotationWindow::cancelTagInput() {
-    if (!m_tagInput) return;
-    m_tagInput->clear();
-    m_tagInput->hide();
+    m_tagsPanel->setInteractionsEnabled(!m_imagePath.isEmpty());
 }
 
 void AnnotationWindow::syncTagsToDocument() {
     if (m_imagePath.isEmpty()) return;
     QJsonArray tags;
-    for (int i = 0; i < m_tags->count(); ++i)
-        tags.append(m_tags->item(i)->text());
+    for (const QString& tag : m_tagsPanel->tags()) tags.append(tag);
     if (m_document.value(QStringLiteral("tags")) == QJsonValue(tags)) return;
     m_document.insert(QStringLiteral("tags"), tags);
     setDirty(true);
-    updateTags();
 }
 
 QString AnnotationWindow::sidecarPathFor(const QString& imagePath) const {
@@ -9995,6 +11434,294 @@ void AnnotationWindow::ungroupSelectedShapes() {
     m_canvas->setShapes(shapes);
     updateObjects();
     setDirty(true);
+}
+
+void AnnotationWindow::relationDialog(int index) {
+    // Upstream _relation_dialog: pick a subject/object pair and a predicate,
+    // then persist {subject_id, object_id, label, score} in the sidecar's
+    // relations array. An existing relation (index >= 0) opens pre-filled
+    // with a Delete button (done(2)).
+    const QVector<AnnotationShape> shapes = m_canvas->shapes();
+    QVector<int> usable;
+    for (int i = 0; i < shapes.size(); ++i)
+        if (!shapes[i].points.isEmpty()) usable.append(i);
+    if (usable.size() < 2) {
+        QMessageBox::information(this, tr("Create Relation"),
+                                 tr("At least two shapes are required."));
+        return;
+    }
+    QJsonArray relations =
+            m_document.value(QStringLiteral("relations")).toArray();
+    if (index >= relations.size()) index = -1;
+    const QJsonObject relation =
+            index >= 0 ? relations.at(index).toObject() : QJsonObject();
+    // Resolve the persisted ids (or legacy positional indices) for prefill.
+    int currentSubject = -1;
+    int currentObject = -1;
+    if (index >= 0) {
+        for (const QJsonValue& value : relationOverlay()) {
+            const QJsonObject row = value.toObject();
+            if (row.value(QStringLiteral("source_index")).toInt(-1) != index)
+                continue;
+            currentSubject =
+                    row.value(QStringLiteral("subject_index")).toInt(-1);
+            currentObject = row.value(QStringLiteral("object_index")).toInt(-1);
+            break;
+        }
+    }
+    const QString currentLabel = relationLabel(relation);
+    const QSet<int> selected = m_canvas->selectedIndices();
+    QDialog dialog(this);
+    dialog.setWindowTitle(index >= 0 ? tr("Edit Relation")
+                                     : tr("Create Relation"));
+    auto* form = new QFormLayout(&dialog);
+    auto* subjectCombo = new QComboBox(&dialog);
+    auto* objectCombo = new QComboBox(&dialog);
+    for (int shapeIndex : usable) {
+        const QString entry = QStringLiteral("%1: %2")
+                                      .arg(shapeIndex)
+                                      .arg(shapes[shapeIndex].label);
+        subjectCombo->addItem(entry, shapeIndex);
+        objectCombo->addItem(entry, shapeIndex);
+    }
+    const auto preselect = [&usable](QComboBox* combo, int wanted) {
+        const int row = usable.indexOf(wanted);
+        if (row >= 0) combo->setCurrentIndex(row);
+    };
+    if (index >= 0) {
+        preselect(subjectCombo, currentSubject);
+        preselect(objectCombo, currentObject);
+    } else if (selected.size() == 2) {
+        const QList<int> pair = selected.values();
+        subjectCombo->setCurrentIndex(usable.indexOf(pair.first()));
+        objectCombo->setCurrentIndex(usable.indexOf(pair.last()));
+    } else {
+        objectCombo->setCurrentIndex(1);
+    }
+    auto* predicateEdit = new QLineEdit(&dialog);
+    predicateEdit->setPlaceholderText(tr("Relation label"));
+    predicateEdit->setText(currentLabel);
+    form->addRow(tr("Subject"), subjectCombo);
+    form->addRow(tr("Predicate"), predicateEdit);
+    form->addRow(tr("Object"), objectCombo);
+    auto* buttons = new QDialogButtonBox(
+            QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    if (index >= 0) {
+        auto* remove =
+                buttons->addButton(tr("Delete"), QDialogButtonBox::ActionRole);
+        remove->setIcon(newIcon(QStringLiteral("trash")));
+        connect(remove, &QPushButton::clicked, &dialog,
+                [&dialog] { dialog.done(2); });
+    }
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    while (true) {
+        const int result = dialog.exec();
+        if (result == 2) {
+            deleteRelation(index);
+            return;
+        }
+        if (result != QDialog::Accepted) return;
+        const int subject = subjectCombo->currentData().toInt();
+        const int object = objectCombo->currentData().toInt();
+        const QString predicate = predicateEdit->text().trimmed();
+        if (subject == object || predicate.isEmpty()) {
+            QMessageBox::warning(
+                    &dialog, tr("Create Relation"),
+                    tr("Choose two different shapes and enter a relation "
+                       "label."));
+            continue;
+        }
+        // An unchanged edit is not a modification (upstream returns as well).
+        if (index >= 0 && subject == currentSubject &&
+            object == currentObject && predicate == currentLabel)
+            return;
+        // Upstream assigns other_data["shape_id"] lazily when a shape
+        // joins a relation.
+        const auto shapeId = [&](int shapeIndex) {
+            const QJsonValue existing =
+                    shapes[shapeIndex].extra.value(QStringLiteral("shape_id"));
+            if (existing.isString() && !existing.toString().isEmpty())
+                return existing.toString();
+            const QString created = newRelationShapeId();
+            m_canvas->setShapeId(shapeIndex, created);
+            return created;
+        };
+        QJsonObject edge;
+        edge.insert(QStringLiteral("subject_id"), shapeId(subject));
+        edge.insert(QStringLiteral("object_id"), shapeId(object));
+        edge.insert(QStringLiteral("label"), predicate);
+        edge.insert(QStringLiteral("score"), QJsonValue::Null);
+        if (index >= 0)
+            relations.replace(index, edge);
+        else
+            relations.append(edge);
+        break;
+    }
+    m_document.insert(QStringLiteral("relations"), relations);
+    // Relations are part of the annotation: creating or editing one resets the
+    // review state like the source CHECKED_FIELD reset.
+    m_document.insert(QStringLiteral("checked"), false);
+    syncAnnotationChecked();
+    syncRelations();
+    setDirty(true);
+}
+
+void AnnotationWindow::deleteRelation(int index) {
+    // Upstream delete_selected_relation: drop the relation and uncheck the
+    // annotation so the review state reflects the edited content.
+    QJsonArray relations =
+            m_document.value(QStringLiteral("relations")).toArray();
+    if (index < 0 || index >= relations.size()) return;
+    relations.removeAt(index);
+    m_document.insert(QStringLiteral("relations"), relations);
+    m_document.insert(QStringLiteral("checked"), false);
+    syncAnnotationChecked();
+    syncRelations();
+    setDirty(true);
+}
+
+void AnnotationWindow::syncRelations() {
+    // Publish the sidecar's relations through the filter; the canvas overlay
+    // draws the filter's visible rows.
+    const QJsonArray overlay = relationOverlay();
+    m_relationFilter->loadRelations(overlay);
+    if (!overlay.isEmpty()) {
+        m_relationFilterDock->setVisible(true);
+        m_relationFilterDock->parentWidget()->setVisible(true);
+    }
+    m_canvas->setRelations(m_relationFilter->visibleRelations());
+}
+
+QJsonArray AnnotationWindow::relationOverlay() const {
+    // Upstream _relation_segments resolves subject_id/object_id through the
+    // shapes' other_data["shape_id"] and skips an edge whose endpoint is
+    // missing or equal; the filter and canvas keep consuming index rows.
+    const QVector<AnnotationShape> shapes = m_canvas->shapes();
+    QHash<QString, int> byId;
+    for (int i = 0; i < shapes.size(); ++i) {
+        const QJsonValue id = shapes[i].extra.value(QStringLiteral("shape_id"));
+        if (id.isString()) byId.insert(id.toString(), i);
+    }
+    QJsonArray overlay;
+    const QJsonArray relations =
+            m_document.value(QStringLiteral("relations")).toArray();
+    for (int i = 0; i < relations.size(); ++i) {
+        const QJsonObject relation = relations.at(i).toObject();
+        const int subject = relationShapeIndex(
+                relation, QStringLiteral("subject_id"),
+                QStringLiteral("subject_index"), byId, shapes.size());
+        const int object = relationShapeIndex(
+                relation, QStringLiteral("object_id"),
+                QStringLiteral("object_index"), byId, shapes.size());
+        if (subject < 0 || object < 0 || subject == object) continue;
+        QJsonObject row = relation;
+        row.insert(QStringLiteral("source_index"), i);
+        row.insert(QStringLiteral("subject_index"), subject);
+        row.insert(QStringLiteral("object_index"), object);
+        row.insert(QStringLiteral("subject"), shapes[subject].label);
+        row.insert(QStringLiteral("object"), shapes[object].label);
+        row.insert(QStringLiteral("predicate"), relationLabel(relation));
+        const QJsonValue type = relation.value(QStringLiteral("type"));
+        row.insert(QStringLiteral("type"),
+                   type.isString() ? type
+                                   : QJsonValue(QStringLiteral("semantic")));
+        const QJsonValue score = relation.value(QStringLiteral("score"));
+        row.insert(QStringLiteral("score"),
+                   score.isDouble() ? score : QJsonValue(1.0));
+        overlay.append(row);
+    }
+    return overlay;
+}
+
+int AnnotationWindow::relationIndexAt(int row) const {
+    // The canvas only holds the filter's visible subset, so an overlay row
+    // maps back onto the sidecar index by its source_index (-1 for a
+    // transient inference row).
+    const QJsonArray visible = m_relationFilter->visibleRelations();
+    if (row < 0 || row >= visible.size()) return -1;
+    return visible.at(row)
+            .toObject()
+            .value(QStringLiteral("source_index"))
+            .toInt(-1);
+}
+
+void AnnotationWindow::manageRelations() {
+    // Upstream manage_relations: list every saved relation, preview the
+    // selected one on the canvas and edit or delete it via the relation
+    // dialog. Rows whose shapes are gone are skipped like the source.
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Manage Relations"));
+    dialog.resize(480, 320);
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* list = new QListWidget(&dialog);
+    layout->addWidget(list);
+    auto* edit = new QPushButton(tr("Edit"), &dialog);
+    edit->setIcon(newIcon(QStringLiteral("edit")));
+    edit->setEnabled(false);
+    auto* close = new QPushButton(tr("Close"), &dialog);
+    auto* buttons = new QHBoxLayout;
+    buttons->addWidget(edit);
+    buttons->addStretch();
+    buttons->addWidget(close);
+    layout->addLayout(buttons);
+    const auto refresh = [this, list] {
+        list->clear();
+        const QVector<AnnotationShape> shapes = m_canvas->shapes();
+        const QJsonArray overlay = relationOverlay();
+        for (const QJsonValue& value : overlay) {
+            const QJsonObject edge = value.toObject();
+            auto* item = new QListWidgetItem(
+                    QStringLiteral("%1 [%2] %3 %4 [%5] (%6)")
+                            .arg(shapes[edge.value(QStringLiteral(
+                                                           "subject_index"))
+                                                .toInt()]
+                                         .label)
+                            .arg(edge.value(QStringLiteral("subject_index"))
+                                         .toInt())
+                            .arg(edge.value(QStringLiteral("predicate"))
+                                         .toString())
+                            .arg(shapes[edge.value(QStringLiteral(
+                                                           "object_index"))
+                                                .toInt()]
+                                         .label)
+                            .arg(edge.value(QStringLiteral("object_index"))
+                                         .toInt())
+                            .arg(edge.value(QStringLiteral("score")).toDouble(),
+                                 0, 'f', 2),
+                    list);
+            item->setData(Qt::UserRole,
+                          edge.value(QStringLiteral("source_index")).toInt(-1));
+        }
+    };
+    const auto preview = [this](int index) {
+        // A filtered-out row simply does not highlight on the canvas.
+        int row = -1;
+        const int visibleCount = m_relationFilter->visibleRelations().size();
+        for (int i = 0; i < visibleCount; ++i)
+            if (relationIndexAt(i) == index) row = i;
+        m_canvas->setHighlightedRelation(row);
+    };
+    const auto editCurrent = [this, list, refresh] {
+        QListWidgetItem* item = list->currentItem();
+        if (!item) return;
+        relationDialog(item->data(Qt::UserRole).toInt());
+        refresh();
+    };
+    refresh();
+    connect(list, &QListWidget::itemSelectionChanged, &dialog,
+            [list, edit, preview] {
+                QListWidgetItem* item = list->currentItem();
+                edit->setEnabled(item != nullptr);
+                preview(item ? item->data(Qt::UserRole).toInt() : -1);
+            });
+    connect(list, &QListWidget::itemDoubleClicked, &dialog,
+            [editCurrent](QListWidgetItem*) { editCurrent(); });
+    connect(edit, &QPushButton::clicked, &dialog, editCurrent);
+    connect(close, &QPushButton::clicked, &dialog, &QDialog::reject);
+    dialog.exec();
+    m_canvas->setHighlightedRelation(-1);
 }
 
 void AnnotationWindow::unionSelectedShapes() {
@@ -10224,7 +11951,9 @@ QString AnnotationWindow::openLabelDialog(const QString& initial,
                                           QJsonObject* flagsOut,
                                           const QJsonObject& currentFlags,
                                           const QString& reviewStatus,
-                                          QString* reviewOut) {
+                                          QString* reviewOut,
+                                          const AnnotationLabelContext& context,
+                                          AnnotationLabelContext* contextOut) {
     QStringList labels;
     for (int i = 0; i < m_labels->count(); ++i)
         labels.append(m_labels->item(i)->text());
@@ -10236,6 +11965,7 @@ QString AnnotationWindow::openLabelDialog(const QString& initial,
     // the caller tracks it; the dialog itself always defaults to pending.
     dialog.setReviewStatus(reviewStatus.isEmpty() ? QStringLiteral("pending")
                                                   : reviewStatus);
+    dialog.setLabelContext(context);
     // The Label Flags template renders checkbox fields that follow the
     // label being chosen; the edited shape's current values apply only
     // while its label is still selected.
@@ -10277,6 +12007,8 @@ QString AnnotationWindow::openLabelDialog(const QString& initial,
     if (reviewOut)
         *reviewOut = code == QDialog::Accepted ? dialog.selectedReviewStatus()
                                                : QString();
+    if (contextOut && code == QDialog::Accepted)
+        *contextOut = dialog.labelContext();
     return code == QDialog::Accepted ? dialog.selectedLabel() : QString();
 }
 
@@ -10467,8 +12199,8 @@ void AnnotationWindow::uploadLabelClasses() {
     }
     QStringList labels;
     QSet<QString> unique;
-    for (const QByteArray& line : file.readAll().split('\n')) {
-        const QString name = QString::fromUtf8(line).trimmed();
+    for (const QString& line : splitLabelTextLines(file.readAll())) {
+        const QString name = line.trimmed();
         if (name.isEmpty() || unique.contains(name)) continue;
         unique.insert(name);
         labels.append(name);
@@ -10693,6 +12425,9 @@ void AnnotationWindow::pasteShapes() {
         if (!value.isObject()) return;
         AnnotationShape shape = AnnotationShape::fromJson(value.toObject());
         if (shape.points.isEmpty()) return;
+        // Upstream end_move(copy): a copied shape drops its shape_id and gets
+        // a fresh one when it joins a relation.
+        shape.extra.remove(QStringLiteral("shape_id"));
         for (const QPointF& point : shape.points) {
             if (!hasPoint) {
                 bounds = QRectF(point, QSizeF(0, 0));
@@ -10754,15 +12489,22 @@ void AnnotationWindow::editSelectedLabel() {
     const QString previousReview = previousReviewValue.isString()
                                            ? previousReviewValue.toString()
                                            : QStringLiteral("pending");
+    const AnnotationLabelContext currentContext =
+            labelContextFromExtra(current.extra);
+    AnnotationLabelContext chosenContext;
     const QString label = openLabelDialog(
             current.label, &accepted, &chosenFlags,
             current.extra.value(QStringLiteral("flags")).toObject(),
-            previousReview, &reviewStatus);
+            previousReview, &reviewStatus, currentContext, &chosenContext);
     if (!accepted || label.isEmpty()) return;
     if (label == current.label &&
         chosenFlags ==
                 current.extra.value(QStringLiteral("flags")).toObject() &&
-        reviewStatus == previousReview)
+        reviewStatus == previousReview &&
+        chosenContext.groupId == currentContext.groupId &&
+        chosenContext.description == currentContext.description &&
+        chosenContext.difficult == currentContext.difficult &&
+        chosenContext.kieLinking == currentContext.kieLinking)
         return;
 
     snapshot();
@@ -10776,6 +12518,7 @@ void AnnotationWindow::editSelectedLabel() {
     if (!reviewStatus.isEmpty() && reviewStatus != previousReview)
         shapes[index].extra.insert(QStringLiteral("review_status"),
                                    reviewStatus);
+    applyLabelContext(shapes[index].extra, chosenContext);
     m_canvas->setShapes(shapes);
     m_canvas->selectShape(index);
     updateObjects();
@@ -10817,6 +12560,21 @@ QVector<AnnotationShape> AnnotationWindow::remoteShapes(
         const QJsonValue attributes = item.value(QStringLiteral("attributes"));
         if (attributes.isObject())
             shape.extra.insert(QStringLiteral("attributes"), attributes);
+        // Upstream Shape(direction, flags, kie_linking) plus other_data
+        // shape_id; direction serializes for rotation shapes only.
+        if (shape.type == QStringLiteral("rotation") &&
+            item.contains(QStringLiteral("direction")))
+            shape.extra.insert(QStringLiteral("direction"),
+                               item.value(QStringLiteral("direction")));
+        const QJsonValue flags = item.value(QStringLiteral("flags"));
+        if (flags.isObject())
+            shape.extra.insert(QStringLiteral("flags"), flags);
+        const QJsonValue kieLinking = item.value(QStringLiteral("kie_linking"));
+        if (kieLinking.isArray())
+            shape.extra.insert(QStringLiteral("kie_linking"), kieLinking);
+        const QJsonValue shapeId = item.value(QStringLiteral("shape_id"));
+        if (jsonTruthy(shapeId))
+            shape.extra.insert(QStringLiteral("shape_id"), shapeId);
         result.append(shape);
     }
     return result;
@@ -10827,14 +12585,15 @@ void AnnotationWindow::startRemoteInference() {
         return;
     if (!m_remoteClient) {
         m_remoteClient = new RemoteServerClient(this);
-        connect(m_remoteClient, &RemoteServerClient::predictFinished, this,
-                [this](const QJsonArray& shapes, const QString& error) {
+        connect(m_remoteClient, &RemoteServerClient::predictResult, this,
+                [this](const QJsonObject& data, const QString& error) {
                     m_remoteInferenceRunning = false;
                     // Stale results (image or prompt changed mid-flight) are
                     // discarded without touching the canvas.
                     const bool stale =
                             m_generation != m_remoteGeneration ||
                             m_promptRevision != m_remotePromptRevision;
+                    updateThumbnailDisplay();
                     if (!error.isEmpty()) {
                         qany_log::log(
                                 QStringLiteral("[Error] Remote inference: %1")
@@ -10849,7 +12608,24 @@ void AnnotationWindow::startRemoteInference() {
                     result.imagePath = m_imagePath;
                     result.modelPath = QStringLiteral("remote-server");
                     result.task = QStringLiteral("remote-server");
-                    result.shapes = remoteShapes(shapes, m_image.size());
+                    result.shapes = remoteShapes(
+                            data.value(QStringLiteral("shapes")).toArray(),
+                            m_image.size());
+                    // Upstream: an explicit response "replace" wins, else the
+                    // model's state, which the panel toggle drives.
+                    if (data.contains(QStringLiteral("replace")))
+                        result.replaceShapes = jsonTruthy(
+                                data.value(QStringLiteral("replace")));
+                    else
+                        result.replaceShapes = !m_replaceToggle->isChecked();
+                    if (data.contains(QStringLiteral("description"))) {
+                        result.description =
+                                data.value(QStringLiteral("description"))
+                                        .toString();
+                        result.hasDescription = true;
+                    }
+                    result.relations =
+                            data.value(QStringLiteral("relations")).toArray();
                     onInference(result);
                 });
         connectRemoteVideoSignals();
@@ -10893,21 +12669,24 @@ void AnnotationWindow::onRemoteModelsFetched(const QJsonObject& data,
         m_status->setText(error);
         return;
     }
+    // Upstream set_model_id + set_task before get_batch_processing_mode: a
+    // persisted task the server no longer declares falls back to the first
+    // available task (update_task_mode_ui selects index 0).
     const QJsonObject model = data.value(m_remoteModelId).toObject();
-    // Upstream falls back to the model-level batch_processing_mode; a
-    // task-level mode is adopted only when the task list is unambiguous
-    // (the sample chooser does not select a remote inference task).
-    m_remoteBatchMode = model.value(QStringLiteral("batch_processing_mode"))
-                                .toString(QStringLiteral("default"));
+    m_remoteClient->setModelId(m_remoteModelId, model);
+    QString taskId = m_remoteTaskId;
     const QJsonArray tasks =
             model.value(QStringLiteral("available_tasks")).toArray();
-    if (m_remoteBatchMode == QLatin1String("default") && tasks.size() == 1) {
-        const QJsonObject task = tasks.at(0).toObject();
-        if (task.contains(QStringLiteral("batch_processing_mode")))
-            m_remoteBatchMode =
-                    task.value(QStringLiteral("batch_processing_mode"))
-                            .toString();
+    if (!tasks.isEmpty() && !taskId.isEmpty()) {
+        bool declared = false;
+        for (const auto& value : tasks)
+            declared |= value.toObject().value(QStringLiteral("id")) == taskId;
+        if (!declared) taskId.clear();
     }
+    if (taskId.isEmpty() && !tasks.isEmpty())
+        taskId = tasks.at(0).toObject().value(QStringLiteral("id")).toString();
+    m_remoteClient->setTask(taskId);
+    m_remoteBatchMode = m_remoteClient->batchProcessingMode();
     if (m_remoteBatchMode == QLatin1String("video")) {
         startRemoteVideoFlow();
         return;
@@ -10922,10 +12701,12 @@ void AnnotationWindow::runRemotePredict() {
     QVariantMap params;
     params.insert(QStringLiteral("conf_threshold"), m_confidence->value());
     params.insert(QStringLiteral("iou_threshold"), m_iou->value());
-    params.insert(QStringLiteral("epsilon_factor"), 0.001);
+    params.insert(QStringLiteral("epsilon_factor"), maskEpsilon());
     const QString textPrompt = m_samText->text().trimmed();
     if (!textPrompt.isEmpty())
         params.insert(QStringLiteral("text_prompt"), textPrompt);
+    // current_task / filter_classes and the prompt rule are owned by the
+    // client (setModelId / setTask), exactly as upstream predict_shapes.
     m_status->setText(
             tr("Running remote inference (%1)...").arg(m_remoteModelId));
     m_remoteClient->predict(m_image, m_imagePath, m_remoteModelId, params);
@@ -10955,7 +12736,7 @@ void AnnotationWindow::connectRemoteVideoSignals() {
                 QVariantMap params;
                 params.insert(QStringLiteral("conf_threshold"),
                               m_confidence->value());
-                params.insert(QStringLiteral("epsilon_factor"), 0.001);
+                params.insert(QStringLiteral("epsilon_factor"), maskEpsilon());
                 const QString textPrompt = m_samText->text().trimmed();
                 if (!textPrompt.isEmpty()) {
                     m_status->setText(tr("Prompting frame %1 with text...")
@@ -11165,8 +12946,11 @@ void AnnotationWindow::openRemoteServerSettings() {
                     QStringLiteral("qAnyLabeling/remoteServerTimeout"),
                     remote.timeoutSec);
             m_remoteModelId = m_remoteDialog->selectedModelId();
+            m_remoteTaskId = m_remoteDialog->selectedTaskId();
             settings.setValue(QStringLiteral("qAnyLabeling/remoteServerModel"),
                               m_remoteModelId);
+            settings.setValue(QStringLiteral("qAnyLabeling/remoteServerTask"),
+                              m_remoteTaskId);
         });
     }
     QSettings settings;
@@ -11184,6 +12968,7 @@ void AnnotationWindow::openRemoteServerSettings() {
                     .toInt();
     m_remoteDialog->setSettings(remote);
     m_remoteDialog->setSelectedModelId(m_remoteModelId);
+    m_remoteDialog->setSelectedTaskId(m_remoteTaskId);
     m_remoteDialog->exec();
 }
 
@@ -11258,6 +13043,24 @@ void AnnotationWindow::runDetection() {
                          found->task == QStringLiteral("ram-caption");
     const bool relate = found->task == QStringLiteral("relate");
     const bool attribute = found->task == QStringLiteral("attribute");
+    const bool wevisone = found->task == WeVisOneLabeling::prefix();
+    const QString wevisoneTask =
+            wevisone ? m_wevisoneTask->currentData().toString() : QString();
+    if (wevisone) {
+        // Keep the prompt checks ahead of the downloads so an unusable
+        // prompt never fetches the weights first.
+        if (WeVisOneLabeling::needsText(wevisoneTask) &&
+            m_samText->text().trimmed().isEmpty()) {
+            m_status->setText(tr("Enter a category or expression"));
+            return;
+        }
+        if (WeVisOneLabeling::usesReferenceBoxes(wevisoneTask) &&
+            m_canvas->selectedIndices().isEmpty()) {
+            m_status->setText(
+                    tr("Select a reference box for Visual Prompting"));
+            return;
+        }
+    }
     char* cache = attribute    ? aicore_attribute_model_cache_dir()
                   : depthModel ? aicore_depth_model_cache_dir()
                   : deeplsd    ? aicore_deeplsd_model_cache_dir()
@@ -11270,6 +13073,7 @@ void AnnotationWindow::runDetection() {
                   : ocr        ? aicore_ocr_model_cache_dir()
                   : tagging    ? aicore_tagging_model_cache_dir()
                   : relate     ? aicore_relation_model_cache_dir()
+                  : wevisone   ? aicore_wevisone_model_cache_dir()
                                : aicore_yolo_model_cache_dir();
     if (!cache) {
         m_status->setText(tr("Model cache is unavailable"));
@@ -11300,6 +13104,8 @@ void AnnotationWindow::runDetection() {
         aicore_tagging_free_buffer(cache);
     else if (relate)
         aicore_relation_free_buffer(cache);
+    else if (wevisone)
+        aicore_wevisone_free_buffer(cache);
     else
         aicore_yolo_free_buffer(cache);
     if (found->task == QStringLiteral("depth-nested")) {
@@ -11525,6 +13331,45 @@ void AnnotationWindow::runDetection() {
                 return;
             }
         }
+        if (wevisone) {
+            // mmproj and mask decoder of the selected VLM's family, one file
+            // per round (the finished handler re-enters runDetection()).
+            const QByteArray nameBytes = filename.toUtf8();
+            for (const aicore_wevisone_model_role role :
+                 {AICORE_WEVISONE_ROLE_MMPROJ, AICORE_WEVISONE_ROLE_DECODER}) {
+                const auto* partner =
+                        WeVisOneLabeling::partner(nameBytes.constData(), role);
+                if (!partner || !partner->download_url) {
+                    m_status->setText(
+                            tr("WeVisOne-VL partner model unavailable"));
+                    return;
+                }
+                const QString partnerName =
+                        QString::fromUtf8(partner->filename);
+                const QString partnerPath = QDir(QFileInfo(path).absolutePath())
+                                                    .filePath(partnerName);
+                const ecvAssetIntegrity::Anchor partnerAnchor{
+                        QCryptographicHash::Sha256,
+                        ecvAssetIntegrity::PinnedDigest(partnerName)};
+                if (ecvAssetIntegrity::isVerified(partnerPath, partnerAnchor,
+                                                  1024 * 1024, true))
+                    continue;
+                QDir().mkpath(QFileInfo(partnerPath).absolutePath());
+                ecvModelDownloader::Request request;
+                request.url = QString::fromUtf8(partner->download_url);
+                request.destPath = partnerPath;
+                request.minBytes = 1024 * 1024;
+                request.contentAnchor = partnerAnchor;
+                m_runAfterDownload = true;
+                m_downloadDependencyModel = true;
+                m_downloadGeneration = m_generation;
+                m_downloadImagePath = m_imagePath;
+                m_downloadFilename = filename;
+                m_status->setText(tr("Downloading %1").arg(partnerName));
+                m_downloader->download(request);
+                return;
+            }
+        }
         startInference(path);
         return;
     }
@@ -11543,9 +13388,9 @@ void AnnotationWindow::runDetection() {
     request.minBytes = 64 * 1024;
     request.contentAnchor = anchor;
     m_runAfterDownload = true;
-    // RelateAnything re-enters runDetection() so its detector stage
-    // files are checked too.
-    m_downloadDependencyModel = relate;
+    // RelateAnything and WeVisOne-VL re-enter runDetection() so their
+    // partner files are checked too.
+    m_downloadDependencyModel = relate || wevisone;
     m_downloadGeneration = m_generation;
     m_downloadImagePath = m_imagePath;
     m_downloadFilename = filename;
@@ -11606,6 +13451,8 @@ void AnnotationWindow::startInference(const QString& modelPath) {
         return;
     }
     AnnotationPrompt prompt = m_canvas->prompt();
+    prompt.maskEpsilon = maskEpsilon();
+    prompt.preserveShapes = m_replaceToggle->isChecked();
     prompt.ramTagMode = m_ramTagMode;
     prompt.ramDeleteTags = m_ramDeleteTags;
     prompt.ramFilterTags = m_ramFilterTags;
@@ -11750,6 +13597,11 @@ void AnnotationWindow::startInference(const QString& modelPath) {
     if (textPrompt || model->task == QStringLiteral("gkd") ||
         (openVocabulary && model->supportsText && !visualPrompt))
         prompt.text = m_samText->text().trimmed();
+    const bool wevisone = model->task == WeVisOneLabeling::prefix();
+    const QString wevisoneTask =
+            wevisone ? m_wevisoneTask->currentData().toString() : QString();
+    if (wevisone && WeVisOneLabeling::needsText(wevisoneTask))
+        prompt.text = m_samText->text().trimmed();
     if (model->task == QStringLiteral("gkd")) {
         prompt.visualSupportImage = m_gkdSupportImage;
         prompt.visualSupportPoints = m_gkdSupportPoints;
@@ -11814,6 +13666,30 @@ void AnnotationWindow::startInference(const QString& modelPath) {
             prompt.roiSourceIndices.append(index);
         }
     }
+    if (wevisone && WeVisOneLabeling::usesReferenceBoxes(wevisoneTask)) {
+        // Reference rectangles for Visual Prompting (Box Matting upstream).
+        if (!m_batchRunning) {
+            QVector<int> selected =
+                    m_canvas->selectedIndices().values().toVector();
+            std::sort(selected.begin(), selected.end());
+            for (int index : selected) {
+                if (index < 0 || index >= m_canvas->shapes().size()) continue;
+                const AnnotationShape& shape = m_canvas->shapes().at(index);
+                if (!shape.visible || shape.points.size() < 2 ||
+                    shape.type != QStringLiteral("rectangle"))
+                    continue;
+                const QRectF bounds = QPolygonF(shape.points).boundingRect();
+                if (bounds.width() < 1.0 || bounds.height() < 1.0) continue;
+                prompt.visualPrompts.append(bounds);
+            }
+        }
+        if (prompt.visualPrompts.isEmpty()) {
+            m_status->setText(
+                    tr("Select at least one visible rectangle for a visual "
+                       "prompt"));
+            return;
+        }
+    }
     if (openVocabulary && model->supportsText && !visualPrompt) {
         const QString filename = m_textModel->currentData().toString();
         if (filename.isEmpty()) return;
@@ -11837,6 +13713,8 @@ void AnnotationWindow::startInference(const QString& modelPath) {
             : model->task == QStringLiteral("facedetect") &&
                             !m_faceLandmark->currentData().toString().isEmpty()
                     ? QStringLiteral("facedetect-dense")
+            : !wevisoneTask.isEmpty()
+                    ? WeVisOneLabeling::modelTask(wevisoneTask)
                     : model->task;
     QString metricModelPath;
     if (task == QStringLiteral("depth-nested")) {
@@ -11900,7 +13778,8 @@ void AnnotationWindow::onInference(const AnnotationInference& result) {
          result.task == QStringLiteral("gkd") ||
          result.task == QStringLiteral("world") ||
          result.task == QStringLiteral("ocr") ||
-         result.task == QStringLiteral("yoloe")) &&
+         result.task == QStringLiteral("yoloe") ||
+         result.task.startsWith(WeVisOneLabeling::prefix())) &&
         result.promptRevision != m_promptRevision) {
         const QString message = tr("Inference prompt changed; run again");
         if (m_batchRunning)
@@ -12003,6 +13882,7 @@ void AnnotationWindow::onInference(const AnnotationInference& result) {
             return;
         }
     }
+    updateThumbnailDisplay();
     // Upstream new_shapes_from_auto_labeling: a result that changes the
     // annotations, flags or tags sends the image back to "unchecked". This
     // must precede the first setDirty(true), because auto-save writes the
@@ -12034,6 +13914,15 @@ void AnnotationWindow::onInference(const AnnotationInference& result) {
         }
     }
     if (m_canvas->brushEditing()) m_canvas->setBrushEditing(false);
+    // Upstream new_shapes_from_auto_labeling resets every result rotation
+    // box before it reaches the canvas (replace and append alike).
+    QVector<AnnotationShape> resultShapes = result.shapes;
+    if (m_resetOutOfBoundsRotation) {
+        const QImage& image = m_canvas->image();
+        for (AnnotationShape& shape : resultShapes)
+            AnnotationCanvas::resetRotationWithinBounds(shape, image.width(),
+                                                        image.height());
+    }
     // Where the worker's shapes start on the canvas (the detector stage adds
     // rectangles, and its edges count positions inside result.shapes).
     int relateShapeOffset = m_canvas->shapes().size();
@@ -12044,7 +13933,7 @@ void AnnotationWindow::onInference(const AnnotationInference& result) {
         // Auto Run replaces each sidecar's generated annotations. This keeps
         // reruns deterministic and matches the source batch workflow.
         snapshot();
-        m_canvas->setShapes(result.shapes);
+        m_canvas->setShapes(resultShapes);
         updateObjects();
         setDirty(true);
     } else if (!result.shapes.isEmpty()) {
@@ -12068,7 +13957,7 @@ void AnnotationWindow::onInference(const AnnotationInference& result) {
             roiGroups.append(groupId);
         }
         QHash<int, int> groups;
-        for (AnnotationShape shape : result.shapes) {
+        for (AnnotationShape shape : resultShapes) {
             const QJsonValue source =
                     shape.extra.take(QStringLiteral("source_roi"));
             if (source.isDouble() && source.toInt(-1) >= 0 &&

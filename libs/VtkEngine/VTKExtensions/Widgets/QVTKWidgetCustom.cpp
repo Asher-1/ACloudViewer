@@ -2535,7 +2535,12 @@ bool QVTKWidgetCustom::event(QEvent* evt) {
 
         case QEvent::Resize: {
             QSize newSize = static_cast<QResizeEvent*>(evt)->size();
-            displayTarget()->resizeGL(newSize.width(), newSize.height());
+            // A resize belongs to this widget's own view. Falling back to the
+            // active view would apply an unowned widget's initial geometry
+            // (Qt's default 100x30) to an unrelated window.
+            if (auto* owner = resolveDisplay()) {
+                owner->resizeGL(newSize.width(), newSize.height());
+            }
             if (m_scaleBar) {
                 if (!m_scaleBar->isLayoutReady() && isVisible() &&
                     newSize.width() > 1 && newSize.height() > 1) {

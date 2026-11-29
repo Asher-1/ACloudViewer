@@ -1385,8 +1385,10 @@ void vtkOrthoSliceViewWidget::connectExternalHighlighter(QObject* highlighter) {
                             : cvSelectionHighlighter::SelectionOverlaySurface;
             m_selectionOverlayKind = kind;
             d->selectionHighlightActor =
-                    cvSelectionHighlighter::createSelectionOverlayActor(poly,
-                                                                        kind);
+                    cvSelectionHighlighter::createSelectionOverlayActor(
+                            poly, kind,
+                            cvSelectionHighlighter::overlayStyleForMode(
+                                    cvSelectionHighlighter::SELECTED));
             if (d->selectionHighlightActor)
                 ren3D->AddActor(d->selectionHighlightActor);
         }

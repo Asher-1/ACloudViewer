@@ -24,7 +24,9 @@ struct ParsedAnswer {
 // grammar matches the official parser (visualization.py parse_predictions):
 // one ResultBox per comma-separated segment, consecutive size-4 chunks
 // (0..1000 domain, x2 > x1, y2 > y1), <OBJ> markers tracked per box;
-// <point> answers emit degenerate boxes [x1, y1, x1, y1].
+// <point> answers emit degenerate boxes [x1, y1, x1, y1] flagged `point`.
+// Every item carries the label of the <ref> immediately preceding its block
+// ("" when the answer gave none).
 ParsedAnswer parse_answer(const std::string& raw,
                           int32_t width,
                           int32_t height);

@@ -297,7 +297,7 @@ inline constexpr AssetDigestEntry kAssetDigests[] = {
         {"ppocr-rec-ch-q8_0.gguf", "7d85184357ae6ffec60633b1db8c033000940f585852b4f0af3a2b8bcc34bae2" },
         {"ppocr-rec-en-f16.gguf", "f05e08cbc81cd9863cddfc17621e788eb896278e3a36448cccecd5829c5729bf" },
         {"ppocr-rec-en-f32.gguf", "f38155dc785cbfc23f5fe37af2d6403b42cfb8fb73af130699a425834c2441dc" },
-        {"ppocr-rec-en-q8_0.gguf", "d336e48f4b53b756058fd4015270a8ae6ed10d03810fa976a558c9fd98f5bb42" },
+        {"ppocr-rec-en-q8_0.gguf", "695bdcbbce6707fb388441ed651060b6175b2580be8860942c3766d7bbac5217" },
         {"ppocr-cls-f16.gguf", "323d117aeb7bd4340f09d92d0ba53675207e761dd3e2c4883a3e9cdc84b8e2eb" },
         {"ppocr-cls-f32.gguf", "0ef8558a8de46bcb499f89c7313d7a53707061d452e5ebd2aa89512aa1b84e62" },
         {"ppocr-cls-q8_0.gguf", "8f6e0fa64205da94f5fd8a70400f838b1cb0ccb836eaf44b279553a324d136b3" },

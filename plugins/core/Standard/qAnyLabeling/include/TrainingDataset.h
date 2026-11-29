@@ -49,9 +49,9 @@ DataFileValidation validateDataFile(const QString& path);
 QString resolvePreparedDataset(const QString& dataFile,
                                const QString& datasetsDirectory,
                                QString* error);
-// general.py is_prepared_dataset: the yaml resolves to real split dirs
-bool isPreparedDataset(const QString& dataFile,
-                       const QString& datasetsDirectory);
+// True when the data file is not a mapping or carries any dataset key
+// (path/train/val/test): a names-only YAML keeps snapshot mode, these do not.
+bool dataFileDeclaresDataset(const QString& dataFile);
 
 // validators.py validate_basic_config. DirectoryExists carries the
 // existing save directory in message; Invalid carries the error text.
@@ -60,8 +60,7 @@ struct BasicConfigValidation {
     Status status = Invalid;
     QString message;
 };
-BasicConfigValidation validateBasicConfig(const QJsonObject& basic,
-                                          bool allowModelName);
+BasicConfigValidation validateBasicConfig(const QJsonObject& basic);
 // validators.py validate_task_requirements with
 // MIN_LABELED_IMAGES_THRESHOLD = 0; empty result means valid.
 QString validateTaskRequirements(const QString& task,

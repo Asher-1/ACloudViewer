@@ -197,6 +197,14 @@ public:
                              bool resetLayers = true);
 
     /**
+     * @brief Toggle ParaView InsideOut on the authoritative selection.
+     *
+     * The stored IDs stay the base condition S; consumers resolve U\\S through
+     * cvSelectionPipeline. Notifies selectionChanged without copying IDs.
+     */
+    void setSelectionInsideOut(bool insideOut);
+
+    /**
      * @brief Check if there is a current selection
      * @return True if selection exists and is not empty
      */

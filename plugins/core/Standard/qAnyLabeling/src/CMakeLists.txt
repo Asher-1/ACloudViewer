@@ -4,10 +4,12 @@ target_sources(${PROJECT_NAME}
         ${CMAKE_CURRENT_LIST_DIR}/AnnotationWindow.cpp
         ${CMAKE_CURRENT_LIST_DIR}/AnnotationClassifier.cpp
         ${CMAKE_CURRENT_LIST_DIR}/AnnotationChat.cpp
+                ${CMAKE_CURRENT_LIST_DIR}/AnnotationChatStyles.cpp
         ${CMAKE_CURRENT_LIST_DIR}/ChatServiceClient.cpp
         ${CMAKE_CURRENT_LIST_DIR}/LocalChatEngine.cpp
         ${CMAKE_CURRENT_LIST_DIR}/LLMBatchCommand.cpp
         ${CMAKE_CURRENT_LIST_DIR}/AnnotationDocument.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/AnnotationImageTags.cpp
         ${CMAKE_CURRENT_LIST_DIR}/AnnotationShapeBatch.cpp
         ${CMAKE_CURRENT_LIST_DIR}/AnnotationShapeManager.cpp
         ${CMAKE_CURRENT_LIST_DIR}/AnnotationCanvas.cpp
@@ -43,11 +45,15 @@ target_sources(${PROJECT_NAME}
         ${CMAKE_CURRENT_LIST_DIR}/VideoFrameExtraction.cpp
         ${CMAKE_CURRENT_LIST_DIR}/VideoMaskImport.cpp
         ${CMAKE_CURRENT_LIST_DIR}/VideoAnnotationDialog.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/VideoTimelineWidget.cpp
         ${CMAKE_CURRENT_LIST_DIR}/PointCloudCuboid.cpp
         ${CMAKE_CURRENT_LIST_DIR}/PointCloudCuboidView.cpp
         ${CMAKE_CURRENT_LIST_DIR}/PointCloudCamera.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/PointCloudIcons.cpp
         ${CMAKE_CURRENT_LIST_DIR}/PointCloudCameraPanel.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/PointCloudControls.cpp
         ${CMAKE_CURRENT_LIST_DIR}/PointCloudDocument.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/PointCloudTaskDialog.cpp
         ${CMAKE_CURRENT_LIST_DIR}/PointCloudWindow.cpp
         ${CMAKE_CURRENT_LIST_DIR}/PointCloudDatasetExporter.cpp
         ${CMAKE_CURRENT_LIST_DIR}/PointCloudDatasetImporter.cpp
@@ -58,6 +64,7 @@ target_sources(${PROJECT_NAME}
         ${CMAKE_CURRENT_LIST_DIR}/TrainingWorker.cpp
         ${CMAKE_CURRENT_LIST_DIR}/TrainingDataset.cpp
         ${CMAKE_CURRENT_LIST_DIR}/UltralyticsTrainDialog.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/WeVisOneLabeling.cpp
         ${CMAKE_CURRENT_LIST_DIR}/../../qSAM3/src/VideoCanvas.cpp
         ${CMAKE_CURRENT_LIST_DIR}/../../qSAM3/src/VideoTimeline.cpp
         ${CMAKE_CURRENT_LIST_DIR}/../../qSAM3/src/VideoWorker.cpp

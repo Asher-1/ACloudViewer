@@ -164,8 +164,9 @@ struct ImageBuf {
 };
 
 // Collects result `index` of the most recent run/run_batch through the
-// indexed getters (run_image holds exactly one result at index 0).
-void collect_result(aicore_wevisone_ctx* ctx, int32_t index, RunOutcome* out) {
+// indexed getters (run_image holds exactly one result at index 0). Returns
+// false when the typed item getter disagrees with the coordinate getter.
+bool collect_result(aicore_wevisone_ctx* ctx, int32_t index, RunOutcome* out) {
     const char* answer = aicore_wevisone_result_answer_at(ctx, index);
     out->answer = answer ? answer : "";
     const int32_t n = aicore_wevisone_result_box_count_at(ctx, index);
@@ -174,6 +175,23 @@ void collect_result(aicore_wevisone_ctx* ctx, int32_t index, RunOutcome* out) {
         aicore_wevisone_result_box_at(ctx, index, i, b.data());
         out->boxes.push_back(b);
     }
+    // The typed getter must describe exactly the same items (pixels, count,
+    // in range) as the coordinate getter; out of range must be rejected.
+    aicore_wevisone_result_item item{};
+    item.struct_size = sizeof(item);
+    bool typed_ok = aicore_wevisone_result_item_at(ctx, index, n, &item) != 0;
+    for (int32_t i = 0; typed_ok && i < n; ++i) {
+        typed_ok = aicore_wevisone_result_item_at(ctx, index, i, &item) == 0 &&
+                   item.label != nullptr &&
+                   (item.kind == AICORE_WEVISONE_RESULT_ITEM_BOX ||
+                    item.kind == AICORE_WEVISONE_RESULT_ITEM_POINT) &&
+                   (item.kind != AICORE_WEVISONE_RESULT_ITEM_POINT ||
+                    (item.x1 == item.x2 && item.y1 == item.y2)) &&
+                   item.x1 == out->boxes[i][0] && item.y1 == out->boxes[i][1] &&
+                   item.x2 == out->boxes[i][2] && item.y2 == out->boxes[i][3];
+    }
+    item.struct_size = 0;
+    typed_ok = typed_ok && aicore_wevisone_result_item_at(ctx, index, 0, &item) != 0;
     out->has_masks = aicore_wevisone_result_has_masks_at(ctx, index);
     out->matte_count = aicore_wevisone_result_matte_count_at(ctx, index);
     if (out->matte_count > 0 &&
@@ -199,6 +217,7 @@ void collect_result(aicore_wevisone_ctx* ctx, int32_t index, RunOutcome* out) {
         out->postprocess_ms = t.postprocess_ms;
         out->e2e_ms = t.e2e_ms;
     }
+    return typed_ok;
 }
 
 bool run_once(aicore_wevisone_ctx* ctx,
@@ -228,7 +247,10 @@ bool run_once(aicore_wevisone_ctx* ctx,
         *error = err ? err : "run failed";
         return false;
     }
-    collect_result(ctx, 0, out);
+    if (!collect_result(ctx, 0, out)) {
+        *error = "typed result items disagree with result_box_at";
+        return false;
+    }
     return true;
 }
 
@@ -767,8 +789,11 @@ int main(int argc, char** argv) {
             return 1;
         }
         RunOutcome b0, b1;
-        collect_result(ctx, 0, &b0);
-        collect_result(ctx, 1, &b1);
+        if (!collect_result(ctx, 0, &b0) || !collect_result(ctx, 1, &b1)) {
+            std::fprintf(stderr,
+                         "[fail] batch typed result items disagree\n");
+            return 1;
+        }
         batch_b0 = b0;
         batch_b1 = b1;
         batch_index0_match =

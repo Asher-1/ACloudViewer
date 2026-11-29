@@ -16,6 +16,7 @@
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -25,7 +26,6 @@
 #include <QFormLayout>
 #include <QFrame>
 #include <QGraphicsDropShadowEffect>
-#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QImageReader>
@@ -82,20 +82,6 @@
 namespace {
 QString chatTr(const char* text) {
     return QCoreApplication::translate("AnnotationChat", text);
-}
-
-QString chatStyle(const char* name, bool dark) {
-    static const struct {
-        const char* name;
-        const char* light;
-        const char* dark;
-    } styles[] = {
-#include "AnnotationChatStyles.inc"
-    };
-    for (const auto& style : styles)
-        if (qstrcmp(style.name, name) == 0)
-            return QString::fromUtf8(dark ? style.dark : style.light);
-    return {};
 }
 
 QString vqaPythonString(const QString& text) {
@@ -1007,10 +993,9 @@ private:
 
 // Chatbot and VQA share provider selection and OpenAI-compatible transport.
 // This is endpoint configuration, not a second local model catalog/cache.
-class ServicePanel final : public QGroupBox {
+class ServicePanel final : public QWidget {
 public:
-    explicit ServicePanel(QWidget* parent)
-        : QGroupBox(chatTr("Model settings"), parent) {
+    explicit ServicePanel(QWidget* parent) : QWidget(parent) {
         client->setObjectName("ChatCompletionClient");
         m_modelClient->setObjectName("ChatModelDiscoveryClient");
         auto* form = new QFormLayout(this);
@@ -1261,7 +1246,6 @@ public:
     void useChatSettingsTabs(QWidget* previewSettingsPanel) {
         m_popupAnchor = previewSettingsPanel;
         setObjectName("ChatSettingsPanel");
-        setTitle({});
         auto* form = qobject_cast<QFormLayout*>(layout());
         // QFormLayout owns generated labels, not the reusable input controls.
         while (form->count()) {
@@ -1284,17 +1268,42 @@ public:
         tabs->setUsesScrollButtons(false);
         tabs->setDocumentMode(true);
         tabs->setElideMode(Qt::ElideNone);
-        tabs->tabBar()->setExpanding(true);
         auto* backend = new QWidget(tabs);
         auto* connection = new QVBoxLayout(backend);
         connection->setContentsMargins(24, 24, 24, 24);
-        connection->setSpacing(16);
-        connection->addWidget(new QLabel(chatTr("API Address"), backend));
-        address->setMinimumHeight(40);
+        connection->setSpacing(12);
+        // Upstream pairs each settings label with a "?" link to the
+        // selected provider's documentation, hidden while no URL is declared.
+        const auto labelled = [backend](QVBoxLayout* column, const char* text,
+                                        const char* name) {
+            auto* row = new QHBoxLayout;
+            row->setContentsMargins(0, 0, 0, 0);
+            row->setSpacing(4);
+            row->addWidget(new QLabel(chatTr(text), backend), 0,
+                           Qt::AlignVCenter);
+            auto* help = new QPushButton(backend);
+            help->setObjectName(QString::fromLatin1(name));
+            help->setIcon(
+                    QIcon(":/CC/plugin/qAnyLabeling/images/help-circle.svg"));
+            help->setIconSize(QSize(14, 14));
+            help->setFixedSize(16, 16);
+            help->setCursor(Qt::PointingHandCursor);
+            help->hide();
+            connect(help, &QPushButton::clicked, help, [help]() {
+                QDesktopServices::openUrl(
+                        QUrl(help->property("helpUrl").toString()));
+            });
+            row->addWidget(help, 0, Qt::AlignVCenter);
+            row->addStretch();
+            column->addLayout(row);
+            return help;
+        };
+        m_apiHelp = labelled(connection, "API Address", "api_help_btn");
         connection->addWidget(address);
-        connection->addWidget(new QLabel(chatTr("API Key"), backend));
+        m_keyHelp = labelled(connection, "API Key", "api_key_help_btn");
         auto* secret = new QHBoxLayout;
-        key->setMinimumHeight(40);
+        secret->setSpacing(12);
+        key->setPlaceholderText(chatTr("Enter API key"));
         secret->addWidget(key, 1);
         auto* visibility = new QPushButton(backend);
         visibility->setObjectName("ChatApiKeyVisibility");
@@ -1302,7 +1311,7 @@ public:
         visibility->setFixedSize(32, 32);
         visibility->setIcon(
                 QIcon(":/CC/plugin/qAnyLabeling/images/eye-off.svg"));
-        visibility->setToolTip(chatTr("Show API key"));
+        visibility->setIconSize(QSize(16, 16));
         connect(visibility, &QPushButton::toggled, key,
                 [key = key, visibility](bool visible) {
                     key->setEchoMode(visible ? QLineEdit::Normal
@@ -1313,10 +1322,11 @@ public:
                 });
         secret->addWidget(visibility);
         connection->addLayout(secret);
-        connection->addWidget(new QLabel(chatTr("Model Name"), backend));
+        m_modelHelp = labelled(connection, "Model Name", "model_help_btn");
         m_browse->setMinimumHeight(40);
         connection->addWidget(m_browse);
         // Custom providers accept a model name without a discovery endpoint.
+        model->setMinimumHeight(40);
         connection->addWidget(model);
         const auto showModel = [this](const QString& name) {
             model->setVisible(name == "custom");
@@ -1329,6 +1339,19 @@ public:
         };
         connect(model, &QComboBox::currentTextChanged, this, showSelection);
         showSelection(model->currentText());
+        const auto showHelp = [this](const QString& name) {
+            const auto links = m_providers.value(name).toObject();
+            const auto bind = [&links](QPushButton* button, const char* key) {
+                const auto url = QUrl(links.value(key).toString());
+                button->setProperty("helpUrl", url.toString());
+                button->setVisible(url.isValid() && !url.isEmpty());
+            };
+            bind(m_apiHelp, "api_docs_url");
+            bind(m_keyHelp, "api_key_url");
+            bind(m_modelHelp, "model_docs_url");
+        };
+        connect(provider, &QComboBox::currentTextChanged, this, showHelp);
+        showHelp(provider->currentText());
         connection->addStretch();
         auto* generation = new QWidget(tabs);
         auto* parameters = new QVBoxLayout(generation);
@@ -1380,6 +1403,8 @@ public:
 
 private:
     QPushButton *m_browse = nullptr, *m_refresh = nullptr;
+    QPushButton *m_apiHelp = nullptr, *m_keyHelp = nullptr,
+                *m_modelHelp = nullptr;
     QWidget* m_popupAnchor = nullptr;
     void refreshModels(bool force) {
         const auto name = provider->currentText();
@@ -1885,30 +1910,30 @@ public:
         auto* navigation = new QHBoxLayout;
         previewLayout->addLayout(navigation);
         const auto mediaButton = [preview](const QString& name,
-                                           const QString& icon,
-                                           const QString& tooltip) {
+                                           const QString& icon) {
             auto* button = new QPushButton(preview);
             button->setObjectName(name);
             button->setFixedSize(32, 32);
             button->setIcon(
                     QIcon(":/CC/plugin/qAnyLabeling/images/" + icon + ".svg"));
-            button->setToolTip(tooltip);
             return button;
         };
-        auto* previous = mediaButton("ChatPreviousImage", "arrow-left",
-                                     chatTr("Previous Image"));
-        auto* next = mediaButton("ChatNextImage", "arrow-right",
-                                 chatTr("Next Image"));
-        auto* image = mediaButton("ChatOpenImage", "image",
-                                  chatTr("Open Image File"));
-        auto* folder = mediaButton("ChatOpenFolder", "folder-chatbot",
-                                   chatTr("Open Image Folder"));
+        auto* previous = mediaButton("ChatPreviousImage", "arrow-left");
+        auto* next = mediaButton("ChatNextImage", "arrow-right");
+        auto* image = mediaButton("ChatOpenImage", "image");
+        auto* folder = mediaButton("ChatOpenFolder", "open");
+        m_autoRun = mediaButton("ChatAutoRun", "run");
+        auto* importExport = mediaButton("ChatImportExport", "import-export");
         navigation->addWidget(previous);
         navigation->addStretch();
         navigation->addWidget(image);
         navigation->addWidget(folder);
+        navigation->addWidget(m_autoRun);
+        navigation->addWidget(importExport);
         navigation->addStretch();
         navigation->addWidget(next);
+        m_mediaButtons = {previous, next, m_autoRun, importExport};
+        for (auto* button : m_mediaButtons) button->setVisible(false);
         connect(previous, &QPushButton::clicked, this,
                 [navigate]() { navigate(-1); });
         connect(next, &QPushButton::clicked, this,
@@ -1917,6 +1942,29 @@ public:
                 [openMedia]() { openMedia(false); });
         connect(folder, &QPushButton::clicked, this,
                 [openMedia]() { openMedia(true); });
+        // The source groups dataset actions behind one "Dataset Operations"
+        // dialog; chat JSON history moves there so no entry is lost.
+        auto* operations = new QDialog(this);
+        operations->setObjectName(QStringLiteral("ChatDatasetOperations"));
+        operations->setWindowTitle(chatTr("Dataset Operations"));
+        operations->setFixedSize(400, 200);
+        auto* operationsLayout = new QVBoxLayout(operations);
+        operationsLayout->setContentsMargins(40, 40, 40, 40);
+        operationsLayout->setSpacing(20);
+        operationsLayout->setAlignment(Qt::AlignCenter);
+        const auto operationButton = [operations, operationsLayout](
+                                             const QString& name,
+                                             const QString& label) {
+            auto* button = new QPushButton(label, operations);
+            button->setObjectName(name);
+            button->setCursor(Qt::PointingHandCursor);
+            operationsLayout->addWidget(button);
+            return button;
+        };
+        connect(importExport, &QPushButton::clicked, this, [this, operations]() {
+            if (m_batchActive || m_service->client->busy()) return;
+            operations->exec();
+        });
         auto* settings = new ServicePanel(rightSplitter);
         m_service = settings;
         settings->useChatSettingsTabs(right);
@@ -1993,25 +2041,26 @@ public:
         inputFrameLayout->addLayout(controls);
         controls->setContentsMargins(0, 4, 0, 0);
         controls->setSpacing(8);
-        auto* importButton = new QPushButton(chatTr("Import"), this);
-        auto* exportButton = new QPushButton(chatTr("Export"), this);
-        auto* exportDataset = new QPushButton(chatTr("Export Dataset"), this);
-        exportDataset->setObjectName("ChatExportDataset");
+        auto* importButton =
+                operationButton("ChatImportHistory", chatTr("Import Chat"));
+        auto* exportButton =
+                operationButton("ChatExportHistory", chatTr("Export Chat"));
+        auto* exportDataset =
+                operationButton("ChatExportDataset", chatTr("Export Dataset"));
         auto* importDatasetButton =
-                new QPushButton(chatTr("Import Dataset"), this);
-        importDatasetButton->setObjectName("ChatImportDataset");
-        m_autoRun = new QPushButton(chatTr("AutoRun"), this);
-        m_autoRun->setObjectName("ChatAutoRun");
+                operationButton("ChatImportDataset", chatTr("Import Dataset"));
         auto* clear = new QPushButton(chatTr("Clear"), this);
         clear->setObjectName("ChatClear");
         m_send = new QPushButton(chatTr("Send"), this);
         m_send->setObjectName(QStringLiteral("ChatSend"));
         for (auto* button : {clear, m_send}) {
-            button->setToolTip(button->text());
             button->setText({});
             button->setFixedSize(16, 16);
             button->setIconSize(QSize(16, 16));
         }
+        // Upstream shows no button tooltips; the streaming state and its
+        // tests read the Send tooltip.
+        m_send->setToolTip(chatTr("Send"));
         clear->setIcon(QIcon(":/CC/plugin/qAnyLabeling/images/eraser.svg"));
         clear->installEventFilter(this);
         connect(m_input, &QTextEdit::textChanged, this, [this]() {
@@ -2037,25 +2086,11 @@ public:
             m_input->setTextCursor(original);
             m_input->blockSignals(blocked);
         });
-        // Dataset operations stay with image/settings controls, leaving the
-        // expanding conversation column available for messages and input.
-        auto* datasets = new QHBoxLayout;
-        previewLayout->addLayout(datasets);
-        const QVector<QPair<QPushButton*, QString>> datasetButtons{
-                {importButton, "open"},
-                {exportButton, "export"},
-                {importDatasetButton, "import-export"},
-                {exportDataset, "download"},
-                {m_autoRun, "run"}};
-        for (const auto& item : datasetButtons) {
-            auto* button = item.first;
-            button->setToolTip(button->text());
-            button->setText({});
-            button->setFixedSize(32, 32);
-            button->setIcon(QIcon(":/CC/plugin/qAnyLabeling/images/" +
-                                  item.second + ".svg"));
-            datasets->addWidget(button);
-        }
+        // Every dataset entry closes the operations dialog before its own
+        // file chooser opens, as the source does.
+        for (auto* button : {importButton, exportButton, importDatasetButton,
+                            exportDataset})
+            connect(button, &QPushButton::clicked, operations, &QDialog::accept);
         controls->addWidget(clear);
         controls->addStretch();
         controls->addWidget(m_send);
@@ -2221,6 +2256,8 @@ public:
                 m_service->status->property("configurationError").toString());
         m_current = m_source();
         updatePreview();
+        const bool hasImages = !m_files().isEmpty();
+        for (auto* button : m_mediaButtons) button->setVisible(hasImages);
         for (auto* widget : m_messageViews) {
             m_messages->removeWidget(widget);
             widget->hide();
@@ -2329,10 +2366,6 @@ private:
         apply("ChatApiKey", "settings_edit");
         apply("ChatSystemPrompt", "settings_edit");
         apply("ChatTemperatureSlider", "slider");
-        if (auto* panel = findChild<QGroupBox*>("ChatSettingsPanel"))
-            panel->setStyleSheet(
-                    "QGroupBox { border: none; margin: 0; "
-                    "padding: 0; }");
         if (auto* tabs = findChild<QTabWidget*>("ChatSettingsTabs")) {
             tabs->setStyleSheet(chatStyle("tab_widget", dark));
             tabs->tabBar()->setStyleSheet(chatStyle("settings_tabs", dark));
@@ -2343,6 +2376,10 @@ private:
                             ? "provider_button"
                             : "button",
                     dark));
+        for (const char* name :
+             {"api_help_btn", "api_key_help_btn", "model_help_btn"})
+            if (auto* help = findChild<QPushButton*>(name))
+                help->setStyleSheet(chatStyle("help_btn", dark));
         apply("ChatBrowseModels", "model_button");
         apply("ChatSend", "send_button");
         apply("ChatClear", "send_button");
@@ -2668,6 +2705,7 @@ private:
     ChatServiceClient::Settings m_batchSettings;
     QProgressDialog* m_progress;
     QPushButton* m_autoRun;
+    QList<QPushButton*> m_mediaButtons;
     quint64 m_batchGeneration = 0;
     int m_batchNext = 0, m_batchDone = 0, m_batchFailures = 0, m_batchLimit = 1;
     bool m_batchActive = false;
@@ -2856,7 +2894,6 @@ public:
               std::function<void(int)> navigate,
               std::function<QStringList()> files,
               Read read,
-              std::function<void()> openFolder,
               std::function<QString(const QString&)> labelPath,
               Migrate migrate)
         : QDialog(parent),
@@ -2889,15 +2926,11 @@ public:
         auto* leftLayout = new QVBoxLayout(left);
         leftLayout->setContentsMargins(0, 0, 10, 0);
         leftLayout->setSpacing(10);
-        auto* folder = new QPushButton(chatTr("Open Folder"), left);
-        folder->setObjectName("VQAOpenFolder");
-        leftLayout->addWidget(folder);
-        connect(folder, &QPushButton::clicked, this,
-                [openFolder]() { openFolder(); });
         m_filename = new QLabel(left);
         m_filename->setObjectName("VQAFilename");
         m_filename->setAlignment(Qt::AlignCenter);
         m_filename->setFixedHeight(32);
+        m_filename->setText(chatTr("No image loaded"));
         auto* header = new QHBoxLayout;
         header->setContentsMargins(0, 0, 0, 0);
         header->setSpacing(4);
@@ -2934,7 +2967,6 @@ public:
         m_preview = new QLabel(imageContainer);
         m_preview->setObjectName("VQAImagePreview");
         m_preview->setAlignment(Qt::AlignCenter);
-        m_preview->setMinimumSize(200, 200);
         imageLayout->addWidget(m_preview, 1);
         leftLayout->addWidget(imageContainer, 1);
         auto* navigation = new QHBoxLayout;
@@ -2949,13 +2981,10 @@ public:
         for (auto* button : {previous, next}) {
             button->setText({});
             button->setFixedSize(32, 32);
-            button->setIconSize(QSize(32, 32));
         }
         previous->setIcon(
                 QIcon(":/CC/plugin/qAnyLabeling/images/arrow-left.svg"));
-        previous->setToolTip(chatTr("Previous"));
         next->setIcon(QIcon(":/CC/plugin/qAnyLabeling/images/arrow-right.svg"));
-        next->setToolTip(chatTr("Next"));
         navigation->addWidget(previous);
         navigation->addStretch();
         auto* pageContainer = new QWidget(this);
@@ -3015,10 +3044,19 @@ public:
         auto* layout = new QVBoxLayout(right);
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(10);
+        // Upstream VQA has no model form: it reuses the Chat configuration.
+        // The hidden panel only owns the client and the persisted settings.
         m_service = new ServicePanel(right);
-        layout->addWidget(m_service);
-        auto* controls = new QHBoxLayout;
-        layout->addLayout(controls);
+        m_service->hide();
+        // Transport and migration errors must stay visible.
+        layout->addWidget(m_service->status);
+        auto* actions = new QWidget(right);
+        actions->setObjectName("VQAActions");
+        actions->setFixedHeight(44);
+        auto* controls = new QHBoxLayout(actions);
+        controls->setContentsMargins(10, 4, 10, 4);
+        controls->setSpacing(8);
+        layout->addWidget(actions);
         m_refreshRight = new QPushButton(right);
         m_refreshRight->setObjectName("VQARefreshRight");
         m_refreshRight->setIcon(refreshButton->icon());
@@ -3048,15 +3086,21 @@ public:
         };
         connect(toggle, &QPushButton::clicked, this, toggleSidebar);
         connect(m_toggleRight, &QPushButton::clicked, this, toggleSidebar);
-        auto* add = new QPushButton(chatTr("Add Component"), right);
-        add->setObjectName("VQAAddComponent");
-        controls->addWidget(add);
-        auto* exportButton = new QPushButton(chatTr("Export"), right);
+        auto* exportButton = new QPushButton(chatTr("Export Labels"), right);
         exportButton->setObjectName("VQAExport");
-        controls->addWidget(exportButton);
+        controls->addWidget(exportButton, 1);
         auto* clear = new QPushButton(chatTr("Clear All"), right);
         clear->setObjectName("VQAClearCurrent");
-        controls->addWidget(clear);
+        controls->addWidget(clear, 1);
+        auto* add = new QPushButton(chatTr("Add Compo"), right);
+        add->setObjectName("VQAAddComponent");
+        controls->addWidget(add, 1);
+        auto* removeComponents =
+                new QPushButton(chatTr("Del Compo"), right);
+        removeComponents->setObjectName("VQADeleteCompo");
+        controls->addWidget(removeComponents, 1);
+        connect(removeComponents, &QPushButton::clicked, this,
+                &VqaDialog::deleteComponents);
         connect(clear, &QPushButton::clicked, this, [this]() {
             const auto source = m_source();
             if (QMessageBox::question(this, chatTr("Confirm Clear"),
@@ -3078,64 +3122,17 @@ public:
                                             : QJsonValue(QJsonValue::Null));
             this->write();
         });
-        auto* config = new QHBoxLayout;
-        layout->addLayout(config);
-        auto* importConfig =
-                new QPushButton(chatTr("Import Components"), right);
-        importConfig->setObjectName("VQAImportComponents");
-        auto* exportConfig =
-                new QPushButton(chatTr("Export Components"), right);
-        exportConfig->setObjectName("VQAExportComponents");
-        config->addWidget(importConfig);
-        config->addWidget(exportConfig);
-        connect(importConfig, &QPushButton::clicked, this, [this]() {
-            const auto path = QFileDialog::getOpenFileName(
-                    this, chatTr("Import Components"), {}, "JSON (*.json)");
-            if (path.isEmpty()) return;
-            QFile file(path);
-            if (!file.open(QIODevice::ReadOnly)) {
-                m_service->status->setText(file.errorString());
-                return;
-            }
-            QJsonParseError error;
-            const auto json = QJsonDocument::fromJson(file.readAll(), &error);
-            if (!validVqaComponents(json)) {
-                m_service->status->setText(
-                        chatTr("Invalid component configuration."));
-                return;
-            }
-            // Import changes the schema only. Existing annotation keys survive.
-            m_config = json.object().value("components").toArray();
-            m_configWritable =
-                    true;  // Explicit import replaces invalid config.
-            saveConfig();
-            rebuild();
-            loadValues();
-        });
-        connect(exportConfig, &QPushButton::clicked, this, [this]() {
-            const auto path = QFileDialog::getSaveFileName(
-                    this, chatTr("Export Components"), "components.json",
-                    "JSON (*.json)");
-            if (path.isEmpty()) return;
-            QSaveFile file(path);
-            const auto bytes =
-                    QJsonDocument(QJsonObject{{"components", m_config}})
-                            .toJson();
-            if (!file.open(QIODevice::WriteOnly) ||
-                file.write(bytes) != bytes.size() || !file.commit())
-                m_service->status->setText(file.errorString());
-        });
         auto* scroll = new QScrollArea(right);
         scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
         auto* components = new QWidget(scroll);
         m_layout = new QVBoxLayout(components);
+        m_layout->setContentsMargins(10, 10, 10, 10);
+        m_layout->setSpacing(15);
         m_layout->setAlignment(Qt::AlignTop);
         scroll->setWidget(components);
         layout->addWidget(scroll, 1);
         layout->addLayout(navigation);
-        auto* stop = new QPushButton(chatTr("Stop"), right);
-        stop->setObjectName("VQAStop");
-        layout->addWidget(stop);
         splitter->setSizes({600, 600});
         QSettings saved;
         m_config = QJsonDocument::fromJson(
@@ -3150,27 +3147,21 @@ public:
                     componentFile.open(QIODevice::ReadOnly)
                             ? QJsonDocument::fromJson(componentFile.readAll())
                             : QJsonDocument();
-            m_configWritable = validVqaComponents(json);
-            if (m_configWritable) {
+            componentFile.close();
+            if (validVqaComponents(json)) {
                 m_config = json.object().value("components").toArray();
                 saved.setValue("qAnyLabeling/vqa/components",
                                json.toJson(QJsonDocument::Compact));
-            } else
-                m_service->status->setText(chatTr(
-                        "Invalid component configuration; file preserved. "
-                        "Import a valid configuration to replace it."));
-        } else {
-            saveConfig();
+            } else {
+                // Upstream load_config removes an unreadable file and saves
+                // a fresh one seeded from the settings above.
+                QFile::remove(componentFile.fileName());
+            }
         }
-        add->setEnabled(m_configWritable);
-        m_addComponent = add;
+        saveConfig();
         rebuild();
         connect(add, &QPushButton::clicked, this,
                 [this]() { editComponent(-1); });
-        connect(stop, &QPushButton::clicked, this, [this]() {
-            cancelRequest();
-            m_service->status->setText(chatTr("Cancelled"));
-        });
         connect(exportButton, &QPushButton::clicked, this,
                 [this]() { exportLabels(); });
         connect(m_service->client, &ChatServiceClient::finished, this,
@@ -3303,6 +3294,17 @@ private:
         apply("VQAAddComponent", "vqa_dialog_button_primary");
         apply("VQAExport", "vqa_dialog_button_success");
         apply("VQAClearCurrent", "vqa_dialog_button_secondary");
+        apply("VQADeleteCompo", "vqa_dialog_button_danger");
+        // One icon pair per component, so the single-widget lookup above
+        // cannot reach them.
+        const auto applyAll = [this](const char* name, const char* style) {
+            const auto qss = vqaStyle(style, this);
+            for (auto* widget :
+                 findChildren<QWidget*>(QString::fromLatin1(name)))
+                if (widget->styleSheet() != qss) widget->setStyleSheet(qss);
+        };
+        applyAll("VQAAssistant", "vqa_panel_button");
+        applyAll("VQAEditComponent", "vqa_panel_button");
         m_styling = false;
     }
     void finishLoading() {
@@ -3549,7 +3551,6 @@ private:
     }
     void rebuild() {
         cancelRequest();
-        m_addComponent->setEnabled(m_configWritable);
         m_components.clear();
         while (auto* item = m_layout->takeAt(0)) {
             delete item->widget();
@@ -3568,8 +3569,37 @@ private:
             if (c.title.isEmpty()) continue;
             for (const auto& option : config.value("options").toArray())
                 c.options.append(option.toString());
-            auto* group = new QGroupBox(c.title, this);
+            auto* group = new QWidget(this);
             auto* layout = new QVBoxLayout(group);
+            layout->setContentsMargins(0, 0, 0, 0);
+            auto* heading = new QHBoxLayout;
+            heading->setContentsMargins(0, 0, 0, 0);
+            heading->setSpacing(4);
+            auto* title = new QLabel(c.title, group);
+            title->setObjectName("VQAComponentHeading");
+            heading->addWidget(title);
+            heading->addStretch();
+            const auto panelButton = [group](const char* icon) {
+                auto* button = new QPushButton(group);
+                button->setIcon(QIcon(QStringLiteral(
+                        ":/CC/plugin/qAnyLabeling/images/") +
+                                        icon));
+                button->setIconSize(QSize(16, 16));
+                button->setFixedSize(28, 28);
+                return button;
+            };
+            auto* ai = panelButton("wand.svg");
+            ai->setObjectName("VQAAssistant");
+            ai->setProperty("title", c.title);
+            ai->setToolTip(chatTr("AI Assistant"));
+            ai->setVisible(type == "QLineEdit");
+            heading->addWidget(ai);
+            auto* edit = panelButton("edit.svg");
+            edit->setObjectName("VQAEditComponent");
+            edit->setProperty("title", c.title);
+            edit->setToolTip(chatTr("Edit Content"));
+            heading->addWidget(edit);
+            layout->addLayout(heading);
             if (type == "QLineEdit") {
                 auto* edit = new QPlainTextEdit(group);
                 edit->setMaximumHeight(110);
@@ -3601,84 +3631,173 @@ private:
             c.widget->setObjectName("VQAComponent");
             c.widget->setProperty("title", c.title);
             layout->addWidget(c.widget);
-            auto* actions = new QHBoxLayout;
-            layout->addLayout(actions);
-            auto* edit = new QPushButton(chatTr("Edit"), group);
-            edit->setObjectName("VQAEditComponent");
-            edit->setProperty("title", c.title);
-            auto* remove = new QPushButton(chatTr("Delete"), group);
-            remove->setObjectName("VQADeleteComponent");
-            remove->setProperty("title", c.title);
-            edit->setEnabled(m_configWritable);
-            remove->setEnabled(m_configWritable);
-            auto* up = new QPushButton(chatTr("Up"), group);
-            up->setObjectName("VQAComponentUp");
-            up->setProperty("title", c.title);
-            up->setEnabled(m_configWritable && i > 0);
-            auto* down = new QPushButton(chatTr("Down"), group);
-            down->setObjectName("VQAComponentDown");
-            down->setProperty("title", c.title);
-            down->setEnabled(m_configWritable && i + 1 < m_config.size());
-            auto* ai = new QPushButton(chatTr("AI Assistant"), group);
-            ai->setObjectName("VQAAssistant");
-            ai->setProperty("title", c.title);
-            actions->addWidget(edit);
-            actions->addWidget(remove);
-            actions->addWidget(up);
-            actions->addWidget(down);
-            actions->addWidget(ai);
-            ai->setVisible(type == "QLineEdit");
             connect(edit, &QPushButton::clicked, this,
                     [this, i]() { editComponent(i); });
-            connect(remove, &QPushButton::clicked, this,
-                    [this, i, title = c.title]() {
-                        if (QMessageBox::question(
-                                    this, chatTr("Confirm Delete"),
-                                    chatTr("Deleting component '%1' will "
-                                           "remove all related annotation data "
-                                           "from the current task.\nDo you "
-                                           "want to continue?")
-                                            .arg(title),
-                                    QMessageBox::Yes | QMessageBox::No,
-                                    QMessageBox::No) != QMessageBox::Yes)
-                            return;
-                        QString error;
-                        if (!m_migrate(
-                                    [title](QJsonObject values) {
-                                        values.remove(title);
-                                        return values;
-                                    },
-                                    &error)) {
-                            m_service->status->setText(error);
-                            return;
-                        }
-                        m_current = m_source();
-                        m_config.removeAt(i);
-                        saveConfig();
-                        QTimer::singleShot(0, this, [this]() {
-                            rebuild();
-                            loadValues();
-                        });
-                    });
-            const auto move = [this, i](int step) {
-                const auto component = m_config.takeAt(i);
-                m_config.insert(i + step, component);
-                saveConfig();
-                QTimer::singleShot(0, this, [this]() {
-                    rebuild();
-                    loadValues();
-                });
-            };
-            connect(up, &QPushButton::clicked, this, [move]() { move(-1); });
-            connect(down, &QPushButton::clicked, this, [move]() { move(1); });
+            if (m_ready) applyStyles();
             connect(ai, &QPushButton::clicked, this,
                     [this, title = c.title]() { ask(title); });
             m_layout->addWidget(group);
             m_components.append(c);
         }
     }
+    void deleteComponents() {
+        if (m_config.isEmpty()) {
+            QMessageBox::information(this, chatTr("Delete Components"),
+                                     chatTr("No custom components to delete!"));
+            return;
+        }
+        const int count = static_cast<int>(m_config.size());
+        QDialog dialog(this);
+        dialog.setObjectName("VQADeleteComponents");
+        dialog.setWindowTitle(chatTr("Delete Components"));
+        dialog.setFixedSize(
+                520, qMin(600, 200 + qMax(150, count * 35 + 50)));
+        auto* layout = new QVBoxLayout(&dialog);
+        auto* top = new QHBoxLayout;
+        top->addStretch();
+        auto* allLabel = new QLabel(chatTr("Select All:"), &dialog);
+        allLabel->setStyleSheet(vqaStyle("vqa_filename_label", &dialog));
+        top->addWidget(allLabel);
+        auto* all = new QCheckBox(&dialog);
+        all->setObjectName("VQADeleteSelectAll");
+        all->setToolTip(chatTr("Select/Deselect All Components"));
+        all->setTristate(true);
+        top->addWidget(all);
+        layout->addLayout(top);
+        auto* table = new QTableWidget(count, 3, &dialog);
+        table->setObjectName("VQADeleteComponentTable");
+        table->setHorizontalHeaderLabels(
+                {chatTr("Type"), chatTr("Title"), chatTr("Select")});
+        table->setSelectionMode(QAbstractItemView::NoSelection);
+        table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        table->setAlternatingRowColors(true);
+        table->setFocusPolicy(Qt::NoFocus);
+        table->verticalHeader()->setVisible(false);
+        table->verticalHeader()->setDefaultSectionSize(32);
+        auto* header = table->horizontalHeader();
+        header->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+        header->setSectionResizeMode(1, QHeaderView::Stretch);
+        header->setSectionResizeMode(2, QHeaderView::Fixed);
+        table->setColumnWidth(2, 80);
+        const QMap<QString, QColor> typeColors{
+                {"QLineEdit", QColor("#4299e1")},
+                {"QRadioButton", QColor("#48bb78")},
+                {"QComboBox", QColor("#ed8936")},
+                {"QCheckBox", QColor("#9f7aea")}};
+        auto* deleteButton = new QPushButton(chatTr("Delete"), &dialog);
+        deleteButton->setObjectName("VQADeleteComponentsConfirm");
+        deleteButton->setStyleSheet(vqaStyle("vqa_dialog_button_danger", &dialog));
+        auto* cancelButton = new QPushButton(chatTr("Cancel"), &dialog);
+        cancelButton->setStyleSheet(
+                vqaStyle("vqa_dialog_button_secondary", &dialog));
+        auto* status = new QLabel(&dialog);
+        status->setObjectName("VQADeleteStatus");
+        QVector<QCheckBox*> boxes;
+        const auto update = [&]() {
+            int selected = 0;
+            for (auto* box : boxes) selected += box->isChecked();
+            deleteButton->setEnabled(selected > 0);
+            all->blockSignals(true);
+            all->setCheckState(selected == 0      ? Qt::Unchecked
+                               : selected == count
+                                       ? Qt::Checked
+                                       : Qt::PartiallyChecked);
+            all->blockSignals(false);
+            status->setText(selected == 0 ? chatTr("No components selected")
+                               : selected == 1
+                                       ? chatTr("1 component selected")
+                                       : chatTr("%1 components selected")
+                                             .arg(selected));
+        };
+        const auto selectAll = [&]() {
+            const bool checked = all->checkState() == Qt::Checked;
+            for (auto* box : boxes) {
+                box->blockSignals(true);
+                box->setChecked(checked);
+                box->blockSignals(false);
+            }
+            update();
+        };
+        connect(all, &QCheckBox::toggled, this, [selectAll](bool) {
+            selectAll();
+        });
+        for (int row = 0; row < count; ++row) {
+            const auto config = m_config[row].toObject();
+            const auto type = config.value("type").toString();
+            auto* typeItem = new QTableWidgetItem(type);
+            typeItem->setTextAlignment(Qt::AlignCenter);
+            typeItem->setForeground(typeColors.value(type, QColor("#718096")));
+            table->setItem(row, 0, typeItem);
+            auto* titleItem =
+                    new QTableWidgetItem(config.value("title").toString());
+            titleItem->setTextAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+            table->setItem(row, 1, titleItem);
+            auto* cell = new QWidget(table);
+            auto* cellLayout = new QHBoxLayout(cell);
+            cellLayout->setContentsMargins(0, 0, 0, 0);
+            auto* box = new QCheckBox(cell);
+            cellLayout->addWidget(box, 0, Qt::AlignCenter);
+            table->setCellWidget(row, 2, cell);
+            boxes.append(box);
+            connect(box, &QCheckBox::toggled, this,
+                    [update](bool) { update(); });
+        }
+        update();
+        layout->addWidget(table, 1);
+        auto* buttons = new QHBoxLayout;
+        buttons->addWidget(status);
+        buttons->addStretch();
+        buttons->addWidget(deleteButton);
+        buttons->addWidget(cancelButton);
+        layout->addLayout(buttons);
+        connect(deleteButton, &QPushButton::clicked, &dialog, &QDialog::accept);
+        connect(cancelButton, &QPushButton::clicked, &dialog, &QDialog::reject);
+        if (dialog.exec() != QDialog::Accepted) return;
+        QStringList titles;
+        for (int row = 0; row < count; ++row)
+            if (boxes[row]->isChecked())
+                titles.append(m_config[row].toObject().value("title").toString());
+        if (titles.isEmpty()) return;
+        const QString message =
+                titles.size() == 1
+                        ? chatTr("Deleting component '%1' will remove all "
+                                 "related annotation data from the current "
+                                 "task.\nDo you want to continue?")
+                                  .arg(titles.first())
+                        : chatTr("Deleting %1 components (%2) will remove "
+                                 "all related annotation data from the "
+                                 "current task.\nDo you want to continue?")
+                                  .arg(static_cast<int>(titles.size()))
+                                  .arg("'" + titles.join("', '") + "'");
+        if (QMessageBox::question(this, chatTr("Confirm Delete"), message,
+                                  QMessageBox::Yes | QMessageBox::No,
+                                  QMessageBox::No) != QMessageBox::Yes)
+            return;
+        removeComponents(titles);
+    }
+    void removeComponents(const QStringList& titles) {
+        QString error;
+        if (!m_migrate(
+                    [titles](QJsonObject values) {
+                        for (const auto& title : titles) values.remove(title);
+                        return values;
+                    },
+                    &error)) {
+            m_service->status->setText(error);
+            return;
+        }
+        m_current = m_source();
+        for (int i = static_cast<int>(m_config.size()) - 1; i >= 0; --i)
+            if (titles.contains(
+                        m_config[i].toObject().value("title").toString()))
+                m_config.removeAt(i);
+        saveConfig();
+        QTimer::singleShot(0, this, [this]() {
+            rebuild();
+            loadValues();
+        });
+    }
     void saveConfig() {
-        if (!m_configWritable) return;
         const QJsonDocument json(QJsonObject{{"components", m_config}});
         QString error;
         if (!writeVqaJson(vqaConfigPath("components.json"), json.toJson(),
@@ -3924,14 +4043,12 @@ private:
     QPushButton *m_previous, *m_next, *m_toggleRight, *m_refreshRight;
     QLineEdit* m_page;
     QIntValidator* m_pageValidator;
-    QPushButton* m_addComponent = nullptr;
     QPointer<VqaLoadingDialog> m_loading;
     QVBoxLayout* m_layout;
     QJsonArray m_config;
     QVector<Component> m_components;
     QString m_pendingTitle;
     bool m_updating = false;
-    bool m_configWritable = true;
     bool m_ready = false;
     bool m_styling = false;
     bool m_stylePending = false;
@@ -3959,7 +4076,8 @@ QJsonArray AnnotationChatRequest::messages(const QString& imagePath,
 bool configureAnnotationChatRequest(QWidget* parent,
                                     const QString& title,
                                     const QString& prompt,
-                                    AnnotationChatRequest* request) {
+                                    AnnotationChatRequest* request,
+                                    int* concurrency) {
     QDialog dialog(parent);
     dialog.setObjectName(QStringLiteral("AnnotationClassifierPrompt"));
     dialog.setWindowTitle(title);
@@ -3975,6 +4093,18 @@ bool configureAnnotationChatRequest(QWidget* parent,
     auto* buttons = new QDialogButtonBox(
             QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     content->addWidget(buttons);
+    QSpinBox* parallel = nullptr;
+    if (concurrency) {
+        auto* row = new QHBoxLayout;
+        row->addWidget(new QLabel(chatTr("Concurrent requests"), &dialog));
+        parallel = new QSpinBox(&dialog);
+        parallel->setObjectName(QStringLiteral("ClassifierConcurrency"));
+        parallel->setRange(1, 8);
+        parallel->setValue(2);
+        row->addWidget(parallel);
+        row->addStretch();
+        content->addLayout(row);
+    }
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog,
                      &QDialog::reject);
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&]() {
@@ -3990,6 +4120,7 @@ bool configureAnnotationChatRequest(QWidget* parent,
         request->settings = config;
         request->prompt = text->toPlainText();
         request->systemPrompt = service->system->text();
+        if (concurrency) *concurrency = parallel->value();
         dialog.accept();
     });
     return dialog.exec() == QDialog::Accepted;
@@ -4168,7 +4299,6 @@ void AnnotationWindow::openVqa() {
                 return loadAnnotationDocument(file, m_outputDir,
                                               m_exifScanEnabled);
             },
-            [this]() { openDirectory(); },
             [this](const QString& path) { return sidecarPathFor(path); },
             [this](const VqaDialog::Transform& transform, QString* error) {
                 if (m_sidecarBlocked || m_inferenceRunning || m_batchRunning) {

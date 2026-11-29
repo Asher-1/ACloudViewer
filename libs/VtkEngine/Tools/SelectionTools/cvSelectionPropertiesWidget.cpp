@@ -70,6 +70,7 @@
 #include <vtkDataArray.h>
 #include <vtkDataSetMapper.h>
 #include <vtkFieldData.h>
+#include <vtkIdList.h>
 #include <vtkIdTypeArray.h>
 #include <vtkMapper.h>
 #include <vtkNew.h>
@@ -86,6 +87,7 @@
 
 // Qt
 #include <QAbstractButton>
+#include <QAbstractTableModel>
 #include <QApplication>
 #include <QBrush>
 #include <QCheckBox>
@@ -95,6 +97,7 @@
 #include <QDoubleSpinBox>
 #include <QEvent>
 #include <QFileDialog>
+#include <QFontMetrics>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QGroupBox>
@@ -114,6 +117,7 @@
 #include <QSpinBox>
 #include <QStyle>
 #include <QTabWidget>
+#include <QTableView>
 #include <QTableWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -149,7 +153,344 @@ cvSelectionData applyToDisplayedSelection(const cvSelectionData& selection,
     return result;
 }
 
+// The spreadsheet observes one attribute association. A selection of the
+// other association is converted through the geometry: reusing the same
+// number as an index into the other domain would read a foreign element.
+QVector<qint64> observedIds(vtkPolyData* poly,
+                            const QVector<qint64>& ids,
+                            bool selectedPoints,
+                            bool observePoints) {
+    if (selectedPoints == observePoints) return ids;
+    QVector<qint64> result;
+    QSet<qint64> seen;
+    if (observePoints) {
+        // Cells -> the points those cells actually use.
+        for (qint64 id : ids) {
+            if (id < 0 || id >= poly->GetNumberOfCells()) continue;
+            vtkIdList* points = poly->GetCell(id)->GetPointIds();
+            for (vtkIdType i = 0; i < points->GetNumberOfIds(); ++i) {
+                const qint64 point = points->GetId(i);
+                if (seen.contains(point)) continue;
+                seen.insert(point);
+                result.append(point);
+            }
+        }
+    } else {
+        // Points -> the cells that use them.
+        poly->BuildLinks();
+        for (qint64 id : ids) {
+            if (id < 0 || id >= poly->GetNumberOfPoints()) continue;
+            vtkIdType count = 0;
+            vtkIdType* cells = nullptr;
+            poly->GetPointCells(id, count, cells);
+            for (vtkIdType i = 0; i < count; ++i) {
+                const qint64 cell = cells[i];
+                if (seen.contains(cell)) continue;
+                seen.insert(cell);
+                result.append(cell);
+            }
+        }
+    }
+    return result;
+}
+
 }  // namespace
+
+// On-demand Selected Data spreadsheet. Rows address the effective local IDs
+// of every selected block and columns are descriptors resolved once per
+// update, so showing a page costs O(visible rows x columns) instead of
+// allocating one item per cell of the whole result.
+class cvSelectionSpreadsheetModel : public QAbstractTableModel {
+public:
+    // Keep the panel's translation context for these user-visible strings.
+    static QString tr(const char* text) {
+        return cvSelectionPropertiesWidget::tr(text);
+    }
+
+    /// One producer block: its display geometry, its effective local IDs and
+    /// the identity shown when several blocks share the same local ID space.
+    struct Block {
+        vtkSmartPointer<vtkPolyData> poly;
+        QVector<qint64> ids;
+        QString label;
+        int offset = 0;
+    };
+
+    struct Column {
+        enum Kind {
+            ElementId,
+            BlockIdentity,
+            CellType,
+            CellPointCount,
+            ArrayComponent,
+            ArrayMagnitude,
+            PointCoordinate,
+            PointMagnitude,
+            FieldRow,
+            FieldValue,
+            Message
+        };
+        Kind kind = ElementId;
+        QString header;
+        vtkSmartPointer<vtkAbstractArray> array;
+        int component = 0;
+    };
+
+    void reset() {
+        beginResetModel();
+        m_blocks.clear();
+        m_columns.clear();
+        m_rows = 0;
+        endResetModel();
+    }
+
+    void setSelection(const QVector<Block>& blocks, bool pointData) {
+        beginResetModel();
+        m_blocks = blocks;
+        m_pointData = pointData;
+        m_columns.clear();
+        m_rows = 0;
+        for (Block& block : m_blocks) {
+            block.offset = m_rows;
+            m_rows += static_cast<int>(block.ids.size());
+        }
+        vtkPolyData* primary = m_blocks.isEmpty()
+                                       ? nullptr
+                                       : m_blocks.front().poly.GetPointer();
+        m_columns.append({Column::ElementId,
+                          pointData ? tr("Point ID") : tr("Cell ID"), nullptr,
+                          0});
+        // Identical local IDs from different producers must stay tellable.
+        if (m_blocks.size() > 1)
+            m_columns.append({Column::BlockIdentity, tr("Source"), nullptr, 0});
+        if (pointData) {
+            appendArrayColumns(primary ? primary->GetPointData() : nullptr);
+            for (int c = 0; c < 3; ++c)
+                m_columns.append(
+                        {Column::PointCoordinate, tr("Points"), nullptr, c});
+            m_columns.append({Column::PointMagnitude, tr("Points_Magnitude"),
+                              nullptr, 0});
+        } else {
+            m_columns.append({Column::CellType, tr("Type"), nullptr, 0});
+            m_columns.append(
+                    {Column::CellPointCount, tr("Num Points"), nullptr, 0});
+            appendArrayColumns(primary ? primary->GetCellData() : nullptr);
+        }
+        endResetModel();
+    }
+
+    /// Display geometry of a row, so a clicked element is highlighted in its
+    /// own block instead of in the primary one.
+    vtkPolyData* polyDataAtRow(int row) const {
+        if (row < 0 || row >= m_rows || m_blocks.isEmpty()) return nullptr;
+        return blockAt(row).poly.GetPointer();
+    }
+
+    void setFieldData(vtkPolyData* poly) {
+        beginResetModel();
+        m_blocks.clear();
+        m_columns.clear();
+        m_rows = 0;
+        vtkFieldData* fieldData = poly->GetFieldData();
+        const int arrays = fieldData ? fieldData->GetNumberOfArrays() : 0;
+        if (arrays == 0) {
+            m_columns.append({Column::Message, tr("Field Data"), nullptr, 0});
+            m_message = tr("No field data available");
+            m_rows = 1;
+            endResetModel();
+            return;
+        }
+        m_columns.append({Column::FieldRow, tr("Index"), nullptr, 0});
+        for (int i = 0; i < arrays; ++i) {
+            vtkAbstractArray* arr = fieldData->GetAbstractArray(i);
+            if (!arr || !arr->GetName()) continue;
+            m_columns.append({Column::FieldValue,
+                              QString::fromStdString(arr->GetName()), arr, 0});
+            m_rows = std::max(m_rows,
+                              static_cast<int>(arr->GetNumberOfTuples()));
+        }
+        endResetModel();
+    }
+
+    int rowCount(const QModelIndex& = QModelIndex()) const override {
+        return m_rows;
+    }
+    int columnCount(const QModelIndex& = QModelIndex()) const override {
+        return m_columns.size();
+    }
+
+    QVariant headerData(int section,
+                        Qt::Orientation orientation,
+                        int role) const override {
+        if (role != Qt::DisplayRole || orientation != Qt::Horizontal ||
+            section < 0 || section >= m_columns.size())
+            return {};
+        // Identical adjacent names are merged by cvMultiColumnHeaderView.
+        return m_columns[section].header;
+    }
+
+    QVariant data(const QModelIndex& index, int role) const override {
+        if (!index.isValid() || index.row() >= m_rows ||
+            index.column() >= m_columns.size())
+            return {};
+        const Column& column = m_columns[index.column()];
+        const int row = index.row();
+        switch (column.kind) {
+            case Column::Message:
+                return role == Qt::DisplayRole ? m_message : QVariant();
+            case Column::FieldRow:
+                return role == Qt::DisplayRole ? QString::number(row)
+                                               : QVariant();
+            case Column::FieldValue:
+                return role == Qt::DisplayRole ? fieldValue(column, row)
+                                               : QVariant();
+            default:
+                break;
+        }
+        if (m_blocks.isEmpty()) return {};
+        const Block& block = blockAt(row);
+        const qint64 id = block.ids.at(row - block.offset);
+        if (role == Qt::UserRole)
+            return column.kind == Column::ElementId
+                           ? QVariant(static_cast<qlonglong>(id))
+                           : QVariant();
+        if (role != Qt::DisplayRole) return {};
+
+        switch (column.kind) {
+            case Column::ElementId:
+                return QString::number(id);
+            case Column::BlockIdentity:
+                return block.label;
+            default:
+                break;
+        }
+        if (!block.poly) return tr("N/A");
+        switch (column.kind) {
+            case Column::CellType:
+                return id >= 0 && id < block.poly->GetNumberOfCells()
+                               ? cellTypeName(
+                                         block.poly->GetCell(id)->GetCellType())
+                               : tr("N/A");
+            case Column::CellPointCount:
+                return id >= 0 && id < block.poly->GetNumberOfCells()
+                               ? QString::number(block.poly->GetCell(id)
+                                                         ->GetNumberOfPoints())
+                               : tr("N/A");
+            case Column::ArrayComponent:
+            case Column::ArrayMagnitude:
+                return arrayValue(column, block, id);
+            case Column::PointCoordinate:
+            case Column::PointMagnitude: {
+                if (id < 0 || id >= block.poly->GetNumberOfPoints())
+                    return tr("N/A");
+                double pt[3];
+                block.poly->GetPoint(id, pt);
+                return QString::number(
+                        column.kind == Column::PointCoordinate
+                                ? pt[column.component]
+                                : std::sqrt(pt[0] * pt[0] + pt[1] * pt[1] +
+                                            pt[2] * pt[2]),
+                        'g', 6);
+            }
+            default:
+                return {};
+        }
+    }
+
+private:
+    static QString cellTypeName(int type) {
+        switch (type) {
+            case VTK_TRIANGLE:
+                return tr("Triangle");
+            case VTK_QUAD:
+                return tr("Quad");
+            case VTK_POLYGON:
+                return tr("Polygon");
+            case VTK_LINE:
+                return tr("Line");
+            case VTK_VERTEX:
+                return tr("Vertex");
+            default:
+                return tr("Unknown");
+        }
+    }
+
+    static QString fieldValue(const Column& column, int row) {
+        if (!column.array || row >= column.array->GetNumberOfTuples())
+            return QString();
+        if (auto* values = vtkDataArray::SafeDownCast(column.array))
+            return QString::number(values->GetTuple1(row), 'g', 6);
+        return QString::fromStdString(
+                column.array->GetVariantValue(row).ToString());
+    }
+
+    /// Blocks are ordered by row offset, so the owning block is located
+    /// without scanning rows.
+    const Block& blockAt(int row) const {
+        int lo = 0;
+        int hi = m_blocks.size() - 1;
+        while (lo < hi) {
+            const int mid = (lo + hi + 1) / 2;
+            if (m_blocks[mid].offset <= row)
+                lo = mid;
+            else
+                hi = mid - 1;
+        }
+        return m_blocks[lo];
+    }
+
+    QString arrayValue(const Column& column,
+                       const Block& block,
+                       qint64 id) const {
+        auto* values = vtkDataArray::SafeDownCast(column.array);
+        if (values && block.poly && block.poly != m_blocks.front().poly) {
+            // Read this block's own array of the same name; a block that does
+            // not carry it reads N/A instead of a foreign block's values.
+            vtkDataSetAttributes* attributes =
+                    m_pointData ? static_cast<vtkDataSetAttributes*>(
+                                          block.poly->GetPointData())
+                                : static_cast<vtkDataSetAttributes*>(
+                                          block.poly->GetCellData());
+            values = attributes ? attributes->GetArray(values->GetName())
+                                : nullptr;
+        }
+        if (!values || id < 0 || id >= values->GetNumberOfTuples())
+            return tr("N/A");
+        if (column.kind == Column::ArrayComponent)
+            return QString::number(values->GetComponent(id, column.component),
+                                   'g', 6);
+        double sum = 0.0;
+        for (int c = 0; c < values->GetNumberOfComponents(); ++c) {
+            const double v = values->GetComponent(id, c);
+            sum += v * v;
+        }
+        return QString::number(std::sqrt(sum), 'g', 6);
+    }
+
+    void appendArrayColumns(vtkDataSetAttributes* attributes) {
+        if (!attributes) return;
+        for (int i = 0; i < attributes->GetNumberOfArrays(); ++i) {
+            vtkDataArray* arr = attributes->GetArray(i);
+            if (!arr || !arr->GetName()) continue;
+            const QString name = QString::fromStdString(arr->GetName());
+            // Internal identity arrays are not user attributes; skipping them
+            // here AND in the header keeps columns aligned.
+            if (name.startsWith("vtk", Qt::CaseInsensitive)) continue;
+            const int components = arr->GetNumberOfComponents();
+            for (int c = 0; c < components; ++c)
+                m_columns.append({Column::ArrayComponent, name, arr, c});
+            if (components > 1)
+                m_columns.append(
+                        {Column::ArrayMagnitude, name + "_Magnitude", arr, 0});
+        }
+    }
+
+    QVector<Block> m_blocks;
+    QVector<Column> m_columns;
+    QString m_message;
+    bool m_pointData = true;
+    int m_rows = 0;
+};
 
 // ParaView-style selection colors palette
 const QColor cvSelectionPropertiesWidget::s_selectionColors[] = {
@@ -208,6 +549,8 @@ cvSelectionPropertiesWidget::cvSelectionPropertiesWidget(QWidget* parent)
       m_clearButton(nullptr),
       m_queriesLayout(nullptr),
       m_tabWidget(nullptr),
+      m_spreadsheetTable(nullptr),
+      m_spreadsheetModel(nullptr),
       // Legacy UI elements (kept for backward compatibility)
       m_selectionTableWidget(nullptr),
       m_listInfoLabel(nullptr),
@@ -1539,7 +1882,10 @@ void cvSelectionPropertiesWidget::setupSelectedDataSpreadsheet() {
 
     // Row 2: Spreadsheet table (ParaView: pqSpreadSheetViewWidget, spans all 5
     // columns)
-    m_spreadsheetTable = new QTableWidget();
+    m_spreadsheetTable = new QTableView();
+    m_spreadsheetModel = new cvSelectionSpreadsheetModel();
+    m_spreadsheetModel->setParent(this);
+    m_spreadsheetTable->setModel(m_spreadsheetModel);
     m_spreadsheetTable->setSizePolicy(QSizePolicy::Preferred,
                                       QSizePolicy::MinimumExpanding);
     m_spreadsheetTable->setMinimumHeight(120);  // ParaView: minimumHeight=120
@@ -1562,7 +1908,7 @@ void cvSelectionPropertiesWidget::setupSelectedDataSpreadsheet() {
     QFont headerFont = m_spreadsheetTable->horizontalHeader()->font();
     headerFont.setBold(false);
     m_spreadsheetTable->horizontalHeader()->setFont(headerFont);
-    connect(m_spreadsheetTable, &QTableWidget::itemClicked, this,
+    connect(m_spreadsheetTable, &QTableView::clicked, this,
             &cvSelectionPropertiesWidget::onSpreadsheetItemClicked);
     dataLayout->addWidget(m_spreadsheetTable, 2, 0, 1,
                           5);  // Row 2, spanning all 5 columns
@@ -1637,32 +1983,12 @@ bool cvSelectionPropertiesWidget::updateSelection(
         const cvSelectionData& selectionData, vtkPolyData* polyData) {
     m_selectionData = selectionData;
 
-    // ParaView-style: Only clear original selection for truly NEW selections
-    // A new selection is determined by comparing IDs
-    bool isNewSelection = m_originalSelectionIds.isEmpty() ||
-                          m_originalSelectionIds != selectionData.ids();
-
-    if (isNewSelection) {
-        // This is a brand new selection from user interaction
-        // Clear original selection and reset invert checkbox
-        m_originalSelectionIds.clear();
-        if (m_invertSelectionCheck) {
-            m_invertSelectionCheck->blockSignals(true);
-            m_invertSelectionCheck->setChecked(false);
-            m_invertSelectionCheck->blockSignals(false);
-        }
-    }
-    // If not a new selection, preserve m_originalSelectionIds and checkbox
-    // state
+    // InsideOut lives in the selection itself, so the checkbox only mirrors it.
+    syncInvertSelectionCheck();
 
     if (m_selectionData.isEmpty()) {
         clearSelection();
         return false;
-    }
-
-    // Enable invert selection checkbox when there's an active selection
-    if (m_invertSelectionCheck) {
-        m_invertSelectionCheck->setEnabled(true);
     }
 
     // ParaView behavior: Auto-update element type combo based on selection type
@@ -1733,6 +2059,16 @@ bool cvSelectionPropertiesWidget::updateSelection(
         return false;
     }
 
+    if (localSelection.isEmpty()) {
+        // An empty effective set (inverting a full selection) clears every
+        // display, but the condition stays authoritative and reversible.
+        const cvSelectionData condition = m_selectionData;
+        clearSelection();
+        m_selectionData = condition;
+        syncInvertSelectionCheck();
+        return false;
+    }
+
     // Validate polyData before using
     try {
         vtkIdType numPoints = polyData->GetNumberOfPoints();
@@ -1748,11 +2084,11 @@ bool cvSelectionPropertiesWidget::updateSelection(
     }
 
     // Update statistics and list
-    updateStatistics(polyData, &localSelection);
+    updateStatistics(polyData, &displayed);
     updateSelectionList(polyData);
 
     // Update spreadsheet data (ParaView-style: auto-update on selection change)
-    updateSpreadsheetData(polyData, &localSelection);
+    updateSpreadsheetData(polyData, &displayed);
 
     // Enable export buttons
     bool isCells =
@@ -1830,16 +2166,8 @@ void cvSelectionPropertiesWidget::clearSelection() {
     m_selectionCount = 0;
     m_selectionType = tr("None");
 
-    // Clear original selection IDs for invert toggle
-    m_originalSelectionIds.clear();
-
-    // Disable and reset invert selection checkbox when selection is cleared
-    if (m_invertSelectionCheck) {
-        m_invertSelectionCheck->blockSignals(true);
-        m_invertSelectionCheck->setChecked(false);
-        m_invertSelectionCheck->setEnabled(false);
-        m_invertSelectionCheck->blockSignals(false);
-    }
+    // The cleared selection has no InsideOut condition left to mirror.
+    syncInvertSelectionCheck();
 
     // CRITICAL: Clear labels from the 3D scene when selection is cleared
     if (m_highlighter) {
@@ -1884,10 +2212,8 @@ void cvSelectionPropertiesWidget::clearSelection() {
     }
 
     // Clear spreadsheet table (ParaView-style Selected Data)
-    if (m_spreadsheetTable) {
-        m_spreadsheetTable->clear();
-        m_spreadsheetTable->setRowCount(0);
-        m_spreadsheetTable->setColumnCount(0);
+    if (m_spreadsheetModel) {
+        m_spreadsheetModel->reset();
     }
 
     // Disable header action buttons
@@ -1938,7 +2264,34 @@ void cvSelectionPropertiesWidget::updateStatistics(
     const cvSelectionData& selection =
             customSelection ? *customSelection : m_selectionData;
 
-    m_selectionCount = selection.count();
+    // Count and bounds describe the same effective set: every selected block
+    // contributes its own local IDs, never the primary block alone.
+    m_selectionCount = 0;
+    m_bounds[0] = m_bounds[2] = m_bounds[4] =
+            std::numeric_limits<double>::max();
+    m_bounds[1] = m_bounds[3] = m_bounds[5] =
+            std::numeric_limits<double>::lowest();
+    for (const auto& info : selection.actorInfos()) {
+        if (!info.polyData || info.selectedIds.isEmpty()) continue;
+        const cvSelectionData local(info.selectedIds,
+                                    selection.fieldAssociation());
+        m_selectionCount += local.count();
+        double blockBounds[6];
+        computeBoundingBox(info.polyData, local, blockBounds);
+        if (blockBounds[0] > blockBounds[1]) continue;
+        for (int axis = 0; axis < 3; ++axis) {
+            m_bounds[2 * axis] =
+                    qMin(m_bounds[2 * axis], blockBounds[2 * axis]);
+            m_bounds[2 * axis + 1] =
+                    qMax(m_bounds[2 * axis + 1], blockBounds[2 * axis + 1]);
+        }
+    }
+    if (m_selectionCount == 0) {
+        // No per-block geometry: the caller's dataset carries the local IDs.
+        m_selectionCount = selection.count();
+        if (m_selectionCount > 0)
+            computeBoundingBox(polyData, selection, m_bounds);
+    }
     m_selectionType = selection.fieldTypeString();
 
     // Update labels (may be nullptr in simplified UI)
@@ -1949,10 +2302,8 @@ void cvSelectionPropertiesWidget::updateStatistics(
         m_typeLabel->setText(m_selectionType);
     }
 
-    // Compute bounding box
+    // Bounds were accumulated above from the same effective set.
     if (m_selectionCount > 0) {
-        computeBoundingBox(polyData, m_bounds);
-
         // Bounds
         if (m_boundsLabel) {
             m_boundsLabel->setText(formatBounds(m_bounds));
@@ -2161,15 +2512,26 @@ void cvSelectionPropertiesWidget::updateSelectionList(vtkPolyData* polyData) {
 }
 
 //-----------------------------------------------------------------------------
-void cvSelectionPropertiesWidget::computeBoundingBox(vtkPolyData* polyData,
-                                                     double bounds[6]) {
+void cvSelectionPropertiesWidget::syncInvertSelectionCheck() {
+    if (!m_invertSelectionCheck) return;
+    QSignalBlocker blocker(m_invertSelectionCheck);
+    m_invertSelectionCheck->setChecked(m_selectionData.insideOut());
+    m_invertSelectionCheck->setEnabled(!m_selectionData.isEmpty());
+}
+
+//-----------------------------------------------------------------------------
+void cvSelectionPropertiesWidget::computeBoundingBox(
+        vtkPolyData* polyData,
+        const cvSelectionData& selection,
+        double bounds[6]) {
     // Initialize bounds
     bounds[0] = bounds[2] = bounds[4] = std::numeric_limits<double>::max();
     bounds[1] = bounds[3] = bounds[5] = std::numeric_limits<double>::lowest();
 
-    QVector<qint64> ids = m_selectionData.ids();
+    // Same effective local set the statistics and spreadsheet report.
+    const QVector<qint64> ids = selection.ids();
 
-    if (m_selectionData.fieldAssociation() == cvSelectionData::POINTS) {
+    if (selection.fieldAssociation() == cvSelectionData::POINTS) {
         // Points: compute bounds from selected point coordinates
         for (qint64 id : ids) {
             if (id >= 0 && id < polyData->GetNumberOfPoints()) {
@@ -2346,9 +2708,14 @@ void cvSelectionPropertiesWidget::onExportToMeshClicked() {
             cvSelectionExporter::ExportOptions options;
             ccMesh* mesh = nullptr;
 
+            // Export the effective set: an InsideOut condition contributes its
+            // complement, exactly like the highlight and the spreadsheet.
+            const cvSelectionData sourceSelection(displayInfo.sourceIds,
+                                                  displayed.fieldAssociation());
+
             try {
                 mesh = cvSelectionExporter::exportFromSourceMesh(
-                        sourceMesh, m_selectionData, options);
+                        sourceMesh, sourceSelection, options);
             } catch (const std::exception& e) {
                 CVLog::Error(QString("[cvSelectionPropertiesWidget] Exception "
                                      "during direct export: %1")
@@ -2538,13 +2905,14 @@ void cvSelectionPropertiesWidget::onExportToPointCloudClicked() {
                                                  ? sourceCloud->getName()
                                                  : "nullptr"));
         if (sourceCloud && sourceCloud->getViewId() == displayInfo.sourceId) {
+            // Export the effective set, not the base condition: an InsideOut
+            // selection must yield its complement here too.
             // For cell selection on point cloud, convert to point selection
-            cvSelectionData exportSelection = m_selectionData;
-            if (m_selectionData.fieldAssociation() == cvSelectionData::CELLS) {
-                // Converting cell selection to point selection
-                exportSelection = cvSelectionData(m_selectionData.ids(),
-                                                  cvSelectionData::POINTS);
-            }
+            cvSelectionData exportSelection(
+                    displayInfo.sourceIds,
+                    displayed.fieldAssociation() == cvSelectionData::CELLS
+                            ? cvSelectionData::POINTS
+                            : displayed.fieldAssociation());
 
             cvSelectionExporter::ExportOptions options;
             ccPointCloud* cloud = nullptr;
@@ -2804,15 +3172,18 @@ qint64 cvSelectionPropertiesWidget::extractIdFromItemText(
 }
 
 //-----------------------------------------------------------------------------
-void cvSelectionPropertiesWidget::highlightSingleItem(qint64 id) {
+void cvSelectionPropertiesWidget::highlightSingleItem(qint64 id,
+                                                      vtkPolyData* polyData,
+                                                      int fieldAssociation) {
     if (!m_highlighter) {
         CVLog::Warning(
                 "[cvSelectionPropertiesWidget] Highlighter not available");
         return;
     }
 
-    // Get polyData using centralized ParaView-style method
-    vtkPolyData* polyData = getPolyDataForSelection(&m_selectionData);
+    // A spreadsheet row names its own block; otherwise use the centralized
+    // ParaView-style lookup.
+    if (!polyData) polyData = getPolyDataForSelection(&m_selectionData);
 
     if (!polyData) {
         CVLog::Warning(
@@ -2822,8 +3193,9 @@ void cvSelectionPropertiesWidget::highlightSingleItem(qint64 id) {
     }
 
     // Determine the data type and validate ID
-    bool isPointData =
-            (m_selectionData.fieldAssociation() == cvSelectionData::POINTS);
+    if (fieldAssociation < 0)
+        fieldAssociation = m_selectionData.fieldAssociation();
+    bool isPointData = (fieldAssociation == cvSelectionData::POINTS);
     QString dataType = isPointData ? tr("Point") : tr("Cell");
 
     if (isPointData) {
@@ -2860,8 +3232,7 @@ void cvSelectionPropertiesWidget::highlightSingleItem(qint64 id) {
                                      cvSelectionHighlighter::PRESELECTED);
 
     // Highlight this single item with RED using PRESELECTED mode
-    m_highlighter->highlightSelection(singleIdArray,
-                                      m_selectionData.fieldAssociation(),
+    m_highlighter->highlightSelection(polyData, singleIdArray, fieldAssociation,
                                       cvSelectionHighlighter::PRESELECTED);
 
     // Store for later restoration
@@ -3433,7 +3804,13 @@ void cvSelectionPropertiesWidget::onAddActiveSelectionClicked() {
     // QMessageBox::warning runs a nested event loop that may allow other
     // callbacks to modify m_selectionData (ParaView avoids this by deep-copying
     // the proxy before showing the dialog).
-    cvSelectionData capturedData = m_selectionData;
+    // A saved selection is a snapshot of the effective set: an InsideOut
+    // condition must not keep depending on the producer domain afterwards.
+    cvSelectionData capturedData =
+            m_selectionData.insideOut()
+                    ? cvSelectionPipeline::resolveSelectionForView(
+                              m_selectionData, getVtkVis())
+                    : m_selectionData;
 
     bool newIsCell =
             (capturedData.fieldAssociation() == cvSelectionData::CELLS);
@@ -4095,46 +4472,13 @@ void cvSelectionPropertiesWidget::onAttributeTypeChanged(int index) {
 
 //-----------------------------------------------------------------------------
 void cvSelectionPropertiesWidget::onInvertSelectionToggled(bool checked) {
-    // ParaView-style invert selection implementation
-    // Reference: ParaView/Qt/Components/pqFindDataCurrentSelectionFrame.cxx
-    // line 377-397
-    //
-    // Key principle: NEVER modify m_originalSelectionIds during invert toggle
-    // Only modify display (highlight + spreadsheet), not the underlying
-    // selection state
-
-    CVLog::PrintVerbose(
-            QString("[cvSelectionPropertiesWidget] Invert selection: %1")
-                    .arg(checked ? "ON" : "OFF"));
-
-    // Inversion is a display preview, not a mutation of the authoritative
-    // source selection. Each displayed source has its own local ID domain.
-    const auto preview = applyToDisplayedSelection(
-            m_selectionData, getVtkVis(),
-            [checked](vtkPolyData* poly, const cvSelectionData& local) {
-                if (!checked) return local;
-                QSet<qint64> original;
-                for (auto id : local.ids()) original.insert(id);
-                const auto count =
-                        local.fieldAssociation() == cvSelectionData::CELLS
-                                ? poly->GetNumberOfCells()
-                                : poly->GetNumberOfPoints();
-                QVector<qint64> inverted;
-                for (vtkIdType id = 0; id < count; ++id)
-                    if (!original.contains(id)) inverted.append(id);
-                return cvSelectionData(inverted, local.fieldAssociation());
-            });
-    if (m_highlighter)
-        m_highlighter->highlightSelection(preview,
-                                          cvSelectionHighlighter::SELECTED);
-
-    if (!preview.isEmpty()) {
-        const auto info = preview.actorInfo();
-        const cvSelectionData local(info.selectedIds,
-                                    preview.fieldAssociation());
-        updateSpreadsheetData(info.polyData, &local);
-        updateStatistics(info.polyData, &local);
-    }
+    // InsideOut is an authoritative condition on the selection, not a widget
+    // preview: highlight, spreadsheet, statistics, freeze and extract all
+    // resolve the same effective set from it.
+    cvViewSelectionManager* mgr = m_selectionManager
+                                          ? m_selectionManager
+                                          : cvViewSelectionManager::instance();
+    if (mgr) mgr->setSelectionInsideOut(checked);
 
     emit invertSelectionRequested();
 }
@@ -4156,7 +4500,13 @@ void cvSelectionPropertiesWidget::onFreezeClicked() {
     // will merge with (or replace) it depending on the selection modifier.
 
     if (m_selectionManager) {
-        cvSelectionData frozen(m_selectionData);
+        // Freeze materialises the effective set: an InsideOut condition must
+        // not keep depending on the producer domain after freezing.
+        cvSelectionData frozen =
+                m_selectionData.insideOut()
+                        ? cvSelectionPipeline::resolveSelectionForView(
+                                  m_selectionData, getVtkVis())
+                        : m_selectionData;
         m_selectionManager->setCurrentSelection(frozen, false);
     }
 
@@ -4424,8 +4774,11 @@ void cvSelectionPropertiesWidget::onToggleColumnVisibility() {
     // Create a menu to toggle column visibility
     QMenu menu(this);
 
-    for (int col = 0; col < m_spreadsheetTable->columnCount(); ++col) {
-        QString header = m_spreadsheetTable->horizontalHeaderItem(col)->text();
+    for (int col = 0; col < m_spreadsheetModel->columnCount(); ++col) {
+        QString header =
+                m_spreadsheetModel
+                        ->headerData(col, Qt::Horizontal, Qt::DisplayRole)
+                        .toString();
         ecvAddMenuButton<QCheckBox>(
                 &menu, header, !m_spreadsheetTable->isColumnHidden(col), this,
                 [this, col](bool visible) {
@@ -4442,7 +4795,7 @@ void cvSelectionPropertiesWidget::onToggleFieldDataClicked(bool checked) {
     // ParaView: When enabled, shows vtkFieldData arrays instead of selection
     // IDs
 
-    if (!m_spreadsheetTable) {
+    if (!m_spreadsheetModel) {
         return;
     }
 
@@ -4452,77 +4805,11 @@ void cvSelectionPropertiesWidget::onToggleFieldDataClicked(bool checked) {
         return;
     }
 
-    m_spreadsheetTable->clear();
-    m_spreadsheetTable->setRowCount(0);
-
     if (checked) {
-        // Show field data arrays (global data, not per-point/cell)
-        vtkFieldData* fieldData = polyData->GetFieldData();
-        if (!fieldData || fieldData->GetNumberOfArrays() == 0) {
-            // No field data available
-            m_spreadsheetTable->setColumnCount(1);
-            m_spreadsheetTable->setHorizontalHeaderLabels(QStringList()
-                                                          << tr("Field Data"));
-            m_spreadsheetTable->setRowCount(1);
-            m_spreadsheetTable->setItem(
-                    0, 0, new QTableWidgetItem(tr("No field data available")));
-            return;
-        }
-
-        // Build column headers from field data array names
-        QStringList headers;
-        headers << tr("Index");
-        for (int i = 0; i < fieldData->GetNumberOfArrays(); ++i) {
-            vtkAbstractArray* arr = fieldData->GetAbstractArray(i);
-            if (arr && arr->GetName()) {
-                headers << QString::fromStdString(arr->GetName());
-            }
-        }
-
-        m_spreadsheetTable->setColumnCount(headers.size());
-        m_spreadsheetTable->setHorizontalHeaderLabels(headers);
-
-        // Find max number of tuples across all arrays
-        vtkIdType maxTuples = 0;
-        for (int i = 0; i < fieldData->GetNumberOfArrays(); ++i) {
-            vtkAbstractArray* arr = fieldData->GetAbstractArray(i);
-            if (arr) {
-                maxTuples = std::max(maxTuples, arr->GetNumberOfTuples());
-            }
-        }
-
-        int rowCount = static_cast<int>(maxTuples);
-        m_spreadsheetTable->setRowCount(rowCount);
-
-        // Populate rows
-        for (int row = 0; row < rowCount; ++row) {
-            int col = 0;
-
-            // Index column
-            m_spreadsheetTable->setItem(
-                    row, col++, new QTableWidgetItem(QString::number(row)));
-
-            // Data columns
-            for (int i = 0; i < fieldData->GetNumberOfArrays(); ++i) {
-                vtkAbstractArray* arr = fieldData->GetAbstractArray(i);
-                if (arr && arr->GetName()) {
-                    QString valueStr;
-                    if (row < arr->GetNumberOfTuples()) {
-                        vtkDataArray* dataArr = vtkDataArray::SafeDownCast(arr);
-                        if (dataArr) {
-                            valueStr = QString::number(dataArr->GetTuple1(row),
-                                                       'g', 6);
-                        } else {
-                            // String array or other type
-                            vtkVariant v = arr->GetVariantValue(row);
-                            valueStr = QString::fromStdString(v.ToString());
-                        }
-                    }
-                    m_spreadsheetTable->setItem(row, col++,
-                                                new QTableWidgetItem(valueStr));
-                }
-            }
-        }
+        // Field data is global: its row domain is the array tuple count, not
+        // the selection, so it gets its own descriptors.
+        m_spreadsheetModel->setFieldData(polyData);
+        resizeSpreadsheetColumns();
     } else {
         // Show normal selection data (Point/Cell data)
         updateSpreadsheetData(polyData);
@@ -4613,10 +4900,10 @@ void cvSelectionPropertiesWidget::onFindDataClicked() {
         QString op = row.operatorCombo->currentText();
 
         if (attribute.isEmpty()) {
-            QMessageBox::warning(
-                    this, tr("Find Data"),
-                    tr("Please select an attribute in query row %1.")
-                            .arg(i + 1));
+            CVLog::Warning(QString("[Find Data] %1")
+                                   .arg(tr("Please select an attribute in "
+                                           "query row %1.")
+                                                .arg(i + 1)));
             return;
         }
 
@@ -4634,10 +4921,11 @@ void cvSelectionPropertiesWidget::onFindDataClicked() {
             cond.valueMin = row.valueMinEdit ? row.valueMinEdit->text() : "";
             cond.valueMax = row.valueMaxEdit ? row.valueMaxEdit->text() : "";
             if (cond.valueMin.isEmpty() || cond.valueMax.isEmpty()) {
-                QMessageBox::warning(this, tr("Find Data"),
-                                     tr("Please enter min and max values for "
-                                        "range in query row %1.")
-                                             .arg(i + 1));
+                CVLog::Warning(QString("[Find Data] %1")
+                                       .arg(tr("Please enter min and max "
+                                               "values for range in query "
+                                               "row %1.")
+                                                    .arg(i + 1)));
                 return;
             }
             // Store as comma-separated for backward compatibility
@@ -4651,10 +4939,10 @@ void cvSelectionPropertiesWidget::onFindDataClicked() {
             QString zStr = row.valueZEdit ? row.valueZEdit->text() : "";
 
             if (xStr.isEmpty() || yStr.isEmpty() || zStr.isEmpty()) {
-                QMessageBox::warning(
-                        this, tr("Find Data"),
-                        tr("Please enter X, Y, Z coordinates in query row %1.")
-                                .arg(i + 1));
+                CVLog::Warning(QString("[Find Data] %1")
+                                       .arg(tr("Please enter X, Y, Z "
+                                               "coordinates in query row %1.")
+                                                    .arg(i + 1)));
                 return;
             }
 
@@ -4664,10 +4952,10 @@ void cvSelectionPropertiesWidget::onFindDataClicked() {
             cond.z = zStr.toDouble(&okZ);
 
             if (!okX || !okY || !okZ) {
-                QMessageBox::warning(
-                        this, tr("Find Data"),
-                        tr("Invalid coordinate values in query row %1.")
-                                .arg(i + 1));
+                CVLog::Warning(QString("[Find Data] %1")
+                                       .arg(tr("Invalid coordinate values in "
+                                               "query row %1.")
+                                                    .arg(i + 1)));
                 return;
             }
 
@@ -4675,19 +4963,19 @@ void cvSelectionPropertiesWidget::onFindDataClicked() {
                 QString tolStr =
                         row.toleranceEdit ? row.toleranceEdit->text() : "";
                 if (tolStr.isEmpty()) {
-                    QMessageBox::warning(this, tr("Find Data"),
-                                         tr("Please enter tolerance (epsilon) "
-                                            "in query row %1.")
-                                                 .arg(i + 1));
+                    CVLog::Warning(QString("[Find Data] %1")
+                                           .arg(tr("Please enter tolerance "
+                                                   "(epsilon) in query row %1.")
+                                                        .arg(i + 1)));
                     return;
                 }
                 bool okTol;
                 cond.tolerance = tolStr.toDouble(&okTol);
                 if (!okTol || cond.tolerance < 0) {
-                    QMessageBox::warning(
-                            this, tr("Find Data"),
-                            tr("Invalid tolerance value in query row %1.")
-                                    .arg(i + 1));
+                    CVLog::Warning(QString("[Find Data] %1")
+                                           .arg(tr("Invalid tolerance value in "
+                                                   "query row %1.")
+                                                        .arg(i + 1)));
                     return;
                 }
                 valueDesc = QString("(%1, %2, %3) epsilon=%4")
@@ -4711,9 +4999,10 @@ void cvSelectionPropertiesWidget::onFindDataClicked() {
             // Single value
             cond.value = row.valueEdit ? row.valueEdit->text() : "";
             if (cond.value.isEmpty()) {
-                QMessageBox::warning(
-                        this, tr("Find Data"),
-                        tr("Please enter a value in query row %1.").arg(i + 1));
+                CVLog::Warning(QString("[Find Data] %1")
+                                       .arg(tr("Please enter a value in query "
+                                               "row %1.")
+                                                    .arg(i + 1)));
                 return;
             }
             valueDesc = cond.value;
@@ -4775,8 +5064,14 @@ void cvSelectionPropertiesWidget::onFindDataClicked() {
                          .arg(conditions.size()));
 
     if (combinedResult.isEmpty()) {
-        QMessageBox::information(this, tr("Find Data"),
-                                 tr("No elements match the query criteria."));
+        // ParaView reports query results only in the panel and console; an
+        // empty result clears the displayed selection instead of a dialog.
+        CVLog::Print(QString("[cvSelectionPropertiesWidget] Find Data: no "
+                             "elements match %1 condition(s)")
+                             .arg(conditions.size()));
+        m_selectionData = cvSelectionData();
+        updateSelection(m_selectionData, nullptr);
+        if (m_selectionManager) m_selectionManager->clearSelection();
         return;
     }
 
@@ -4808,10 +5103,10 @@ void cvSelectionPropertiesWidget::onFindDataClicked() {
         querySource = id;
     }
     if (!queryActor) {
-        QMessageBox::warning(
-                this, tr("Find Data"),
-                tr("The query data producer cannot be uniquely resolved "
-                   "in this view. Activate a view displaying that source."));
+        CVLog::Warning(
+                "[cvSelectionPropertiesWidget] Find Data: the query data "
+                "producer cannot be uniquely resolved in this view; activate "
+                "a view displaying that source");
         return;
     }
     cvActorSelectionInfo info;
@@ -4871,12 +5166,6 @@ void cvSelectionPropertiesWidget::onFindDataClicked() {
     if (pclVis) {
         pclVis->UpdateScreen();
     }
-
-    QMessageBox::information(this, tr("Find Data"),
-                             tr("Selected %1 %2(s) matching %3 condition(s)")
-                                     .arg(combinedResult.count())
-                                     .arg(isCell ? tr("cell") : tr("point"))
-                                     .arg(conditions.size()));
 }
 
 //-----------------------------------------------------------------------------
@@ -4941,7 +5230,6 @@ void cvSelectionPropertiesWidget::onClearClicked() {
 
     // Clear the current selection data
     m_selectionData.clear();
-    m_originalSelectionIds.clear();
 
     // Clear all selection highlights
     if (m_highlighter) {
@@ -4949,19 +5237,12 @@ void cvSelectionPropertiesWidget::onClearClicked() {
     }
 
     // Clear spreadsheet data
-    if (m_spreadsheetTable) {
-        m_spreadsheetTable->clear();
-        m_spreadsheetTable->setRowCount(0);
-        m_spreadsheetTable->setColumnCount(0);
+    if (m_spreadsheetModel) {
+        m_spreadsheetModel->reset();
     }
 
     // Reset invert selection checkbox
-    if (m_invertSelectionCheck) {
-        m_invertSelectionCheck->blockSignals(true);
-        m_invertSelectionCheck->setChecked(false);
-        m_invertSelectionCheck->setEnabled(false);
-        m_invertSelectionCheck->blockSignals(false);
-    }
+    syncInvertSelectionCheck();
 
     // Update viewer to reflect cleared selection
     Visualization::VtkVis* pclVis = getVtkVis();
@@ -6334,8 +6615,7 @@ void cvSelectionPropertiesWidget::performFindData(const QString& attribute,
         polyData = getPolyDataForSelection(&m_selectionData);
     }
     if (!polyData) {
-        QMessageBox::warning(this, tr("Find Data"),
-                             tr("No data available to query."));
+        CVLog::Warning("[Find Data] No data available to query");
         return;
     }
 
@@ -6452,9 +6732,9 @@ void cvSelectionPropertiesWidget::performFindData(const QString& attribute,
         }
 
         if (!dataArray) {
-            QMessageBox::warning(
-                    this, tr("Find Data"),
-                    tr("Attribute '%1' not found.").arg(arrayName));
+            CVLog::Warning(QString("[Find Data] %1")
+                                   .arg(tr("Attribute '%1' not found.")
+                                                .arg(arrayName)));
             return;
         }
     }
@@ -6465,8 +6745,9 @@ void cvSelectionPropertiesWidget::performFindData(const QString& attribute,
         bool ok;
         queryValue = value.toDouble(&ok);
         if (!ok) {
-            QMessageBox::warning(this, tr("Find Data"),
-                                 tr("Invalid numeric value: %1").arg(value));
+            CVLog::Warning(
+                    QString("[Find Data] %1")
+                            .arg(tr("Invalid numeric value: %1").arg(value)));
             return;
         }
     }
@@ -6562,8 +6843,10 @@ void cvSelectionPropertiesWidget::performFindData(const QString& attribute,
                          .arg(matchingIds.size()));
 
     if (matchingIds.isEmpty()) {
-        QMessageBox::information(this, tr("Find Data"),
-                                 tr("No elements match the query criteria."));
+        // Results are reported in the panel/console only (ParaView alignment).
+        m_selectionData = cvSelectionData();
+        updateSelection(m_selectionData, nullptr);
+        if (m_selectionManager) m_selectionManager->clearSelection();
         return;
     }
 
@@ -6590,29 +6873,23 @@ void cvSelectionPropertiesWidget::performFindData(const QString& attribute,
 
     // Update the Selected Data spreadsheet table with the query results
     updateSpreadsheetData(polyData);
-
-    QMessageBox::information(this, tr("Find Data"),
-                             tr("Selected %1 %2(s) matching '%3 %4 %5'")
-                                     .arg(matchingIds.size())
-                                     .arg(isCell ? tr("cell") : tr("point"))
-                                     .arg(attribute)
-                                     .arg(op)
-                                     .arg(value.isEmpty() ? QString() : value));
 }
 
 //-----------------------------------------------------------------------------
 void cvSelectionPropertiesWidget::onSpreadsheetItemClicked(
-        QTableWidgetItem* item) {
-    if (!item) return;
+        const QModelIndex& index) {
+    if (!index.isValid() || !m_spreadsheetModel) return;
 
-    int row = item->row();
-
-    // Get the ID from the first column
-    QTableWidgetItem* idItem = m_spreadsheetTable->item(row, 0);
-    if (idItem) {
-        qint64 id = idItem->data(Qt::UserRole).toLongLong();
-        highlightSingleItem(id);
-    }
+    // Column 0 carries the element ID; any column of the row highlights it.
+    const qint64 id =
+            index.sibling(index.row(), 0).data(Qt::UserRole).toLongLong();
+    const int association = m_attributeTypeCombo
+                                    ? (m_attributeTypeCombo->currentIndex() == 0
+                                               ? cvSelectionData::POINTS
+                                               : cvSelectionData::CELLS)
+                                    : m_selectionData.fieldAssociation();
+    highlightSingleItem(id, m_spreadsheetModel->polyDataAtRow(index.row()),
+                        association);
 }
 
 // ============================================================================
@@ -6720,288 +6997,88 @@ void cvSelectionPropertiesWidget::refreshDataProducers() {
 //-----------------------------------------------------------------------------
 void cvSelectionPropertiesWidget::updateSpreadsheetData(
         vtkPolyData* polyData, const cvSelectionData* customSelection) {
-    if (!polyData || !m_spreadsheetTable) {
+    if (!m_spreadsheetModel) {
         return;
     }
 
-    bool isPointData = m_attributeTypeCombo
-                               ? (m_attributeTypeCombo->currentIndex() == 0)
-                               : true;
-
-    // Clear existing data
-    m_spreadsheetTable->clear();
-    m_spreadsheetTable->setRowCount(0);
-
-    // Use custom selection if provided, otherwise use m_selectionData
-    const cvSelectionData& selection =
+    const cvSelectionData& condition =
             customSelection ? *customSelection : m_selectionData;
+    // Read the same effective condition as every other consumer. Callers that
+    // already resolved for this view pass it in so it is not resolved twice.
+    const cvSelectionData displayed =
+            customSelection ? condition
+                            : cvSelectionPipeline::resolveSelectionForView(
+                                      condition, getVtkVis());
 
-    // Get selection IDs
-    if (selection.isEmpty()) {
+    const bool observePoints =
+            m_attributeTypeCombo ? (m_attributeTypeCombo->currentIndex() == 0)
+                                 : true;
+    const bool selectedPoints =
+            condition.fieldAssociation() == cvSelectionData::POINTS;
+
+    // Every selected block contributes its own rows, so identical local IDs
+    // from different producers never share a row.
+    QVector<cvSelectionSpreadsheetModel::Block> blocks;
+    for (const auto& info : displayed.actorInfos()) {
+        if (!info.polyData || info.selectedIds.isEmpty()) continue;
+        blocks.append({info.polyData.GetPointer(),
+                       observedIds(info.polyData, info.selectedIds,
+                                   selectedPoints, observePoints),
+                       info.blockIndex > 0 ? QString("%1 [%2]")
+                                                     .arg(info.sourceId)
+                                                     .arg(info.blockIndex)
+                                           : info.sourceId,
+                       0});
+    }
+    if (blocks.isEmpty() && polyData && !condition.ids().isEmpty()) {
+        // Attribute queries index the caller's display dataset directly.
+        blocks.append({polyData,
+                       observedIds(polyData, condition.ids(), selectedPoints,
+                                   observePoints),
+                       QString(), 0});
+    }
+    if (blocks.isEmpty()) {
+        m_spreadsheetModel->reset();
         return;
     }
 
-    const QVector<qint64>& ids = selection.ids();
-    if (ids.isEmpty()) {
-        return;
-    }
-
-    // Helper lambda to generate column headers for multi-component arrays
-    // ParaView-style: Each component gets the SAME base name for header merging
-    // cvMultiColumnHeaderView will merge adjacent columns with same name
-    auto getArrayHeaders = [](vtkDataArray* arr) -> QStringList {
-        QStringList headers;
-        if (!arr || !arr->GetName()) return headers;
-
-        QString baseName = QString::fromStdString(arr->GetName());
-        int numComponents = arr->GetNumberOfComponents();
-
-        // Skip VTK internal arrays
-        if (baseName.startsWith("vtk", Qt::CaseInsensitive)) {
-            return headers;
-        }
-
-        if (numComponents == 1) {
-            // Single component: just the array name
-            headers << baseName;
-        } else {
-            // Multi-component arrays: ALL components use the SAME base name
-            // This allows cvMultiColumnHeaderView to merge them visually
-            // ParaView approach: adjacent columns with same DisplayRole text
-            // are merged
-            for (int c = 0; c < numComponents; ++c) {
-                headers << baseName;  // Same name for all components
-            }
-            // Add magnitude column with _Magnitude suffix (won't be merged)
-            headers << QString("%1_Magnitude").arg(baseName);
-        }
-        return headers;
-    };
-
-    // Build column headers
-    QStringList headers;
-    headers << (isPointData ? tr("Point ID") : tr("Cell ID"));
-
-    if (isPointData) {
-        // Add point data arrays with ParaView-style multi-component handling
-        vtkPointData* pointData = polyData->GetPointData();
-        if (pointData) {
-            for (int i = 0; i < pointData->GetNumberOfArrays(); ++i) {
-                vtkDataArray* arr = pointData->GetArray(i);
-                headers << getArrayHeaders(arr);
-            }
-        }
-        // Add Points columns at the end (ParaView-style: separate X, Y, Z
-        // columns + magnitude) All three components use "Points" for header
-        // merging
-        headers << tr("Points") << tr("Points") << tr("Points")
-                << tr("Points_Magnitude");
-    } else {
-        headers << tr("Type") << tr("Num Points");
-
-        // Add cell data arrays with ParaView-style multi-component handling
-        vtkCellData* cellData = polyData->GetCellData();
-        if (cellData) {
-            for (int i = 0; i < cellData->GetNumberOfArrays(); ++i) {
-                vtkDataArray* arr = cellData->GetArray(i);
-                headers << getArrayHeaders(arr);
-            }
-        }
-    }
-
-    m_spreadsheetTable->setColumnCount(headers.size());
-    m_spreadsheetTable->setHorizontalHeaderLabels(headers);
-
-    // Resize columns to fit content
-    m_spreadsheetTable->horizontalHeader()->setSectionResizeMode(
-            QHeaderView::ResizeToContents);
-
-    // Populate rows
-    int rowCount = static_cast<int>(ids.size());
-    m_spreadsheetTable->setRowCount(rowCount);
-
-    for (int row = 0; row < rowCount; ++row) {
-        qint64 id = ids[row];
-        int col = 0;
-
-        // ID column
-        QTableWidgetItem* idItem = new QTableWidgetItem(QString::number(id));
-        idItem->setData(Qt::UserRole, static_cast<qlonglong>(id));
-        m_spreadsheetTable->setItem(row, col++, idItem);
-
-        if (isPointData) {
-            // Point data arrays (ParaView-style: separate columns for
-            // each component)
-            if (id >= 0 && id < polyData->GetNumberOfPoints()) {
-                vtkPointData* pointData = polyData->GetPointData();
-                if (pointData) {
-                    for (int i = 0; i < pointData->GetNumberOfArrays(); ++i) {
-                        vtkDataArray* arr = pointData->GetArray(i);
-                        if (arr && arr->GetName() &&
-                            id < arr->GetNumberOfTuples()) {
-                            int numComponents = arr->GetNumberOfComponents();
-                            QString baseName =
-                                    QString::fromStdString(arr->GetName());
-
-                            // Skip VTK internal arrays
-                            if (baseName.startsWith("vtk",
-                                                    Qt::CaseInsensitive)) {
-                                continue;
-                            }
-
-                            if (numComponents == 1) {
-                                double value = arr->GetTuple1(id);
-                                m_spreadsheetTable->setItem(
-                                        row, col++,
-                                        new QTableWidgetItem(QString::number(
-                                                value, 'g', 6)));
-                            } else {
-                                // ParaView-style: All multi-component arrays -
-                                // separate column for each component
-                                double* tuple = arr->GetTuple(id);
-
-                                // Add each component as a separate column
-                                for (int c = 0; c < numComponents; ++c) {
-                                    m_spreadsheetTable->setItem(
-                                            row, col++,
-                                            new QTableWidgetItem(
-                                                    QString::number(tuple[c],
-                                                                    'g', 6)));
-                                }
-
-                                // Add magnitude column
-                                double magnitude = 0.0;
-                                for (int c = 0; c < numComponents; ++c) {
-                                    magnitude += tuple[c] * tuple[c];
-                                }
-                                magnitude = std::sqrt(magnitude);
-                                m_spreadsheetTable->setItem(
-                                        row, col++,
-                                        new QTableWidgetItem(QString::number(
-                                                magnitude, 'g', 6)));
-                            }
-                        } else if (arr && arr->GetName()) {
-                            QString baseName =
-                                    QString::fromStdString(arr->GetName());
-                            // Skip VTK internal arrays
-                            if (baseName.startsWith("vtk",
-                                                    Qt::CaseInsensitive)) {
-                                continue;
-                            }
-                            // Fill N/A for all columns of this array
-                            QStringList arrayHeaders = getArrayHeaders(arr);
-                            for (int c = 0; c < arrayHeaders.size(); ++c) {
-                                m_spreadsheetTable->setItem(
-                                        row, col++,
-                                        new QTableWidgetItem(tr("N/A")));
-                            }
-                        }
-                    }
-                }
-
-                // Points columns (ParaView-style: separate X, Y, Z columns +
-                // magnitude)
-                double pt[3];
-                polyData->GetPoint(id, pt);
-                // Separate column for each coordinate component
-                m_spreadsheetTable->setItem(
-                        row, col++,
-                        new QTableWidgetItem(QString::number(pt[0], 'g', 6)));
-                m_spreadsheetTable->setItem(
-                        row, col++,
-                        new QTableWidgetItem(QString::number(pt[1], 'g', 6)));
-                m_spreadsheetTable->setItem(
-                        row, col++,
-                        new QTableWidgetItem(QString::number(pt[2], 'g', 6)));
-                // Points magnitude
-                double mag = std::sqrt(pt[0] * pt[0] + pt[1] * pt[1] +
-                                       pt[2] * pt[2]);
-                m_spreadsheetTable->setItem(
-                        row, col++,
-                        new QTableWidgetItem(QString::number(mag, 'g', 6)));
-            }
-        } else {
-            // Cell data
-            if (id >= 0 && id < polyData->GetNumberOfCells()) {
-                vtkCell* cell = polyData->GetCell(id);
-                if (cell) {
-                    // Type
-                    QString typeName;
-                    switch (cell->GetCellType()) {
-                        case VTK_TRIANGLE:
-                            typeName = tr("Triangle");
-                            break;
-                        case VTK_QUAD:
-                            typeName = tr("Quad");
-                            break;
-                        case VTK_POLYGON:
-                            typeName = tr("Polygon");
-                            break;
-                        case VTK_LINE:
-                            typeName = tr("Line");
-                            break;
-                        case VTK_VERTEX:
-                            typeName = tr("Vertex");
-                            break;
-                        default:
-                            typeName = tr("Unknown");
-                            break;
-                    }
-                    m_spreadsheetTable->setItem(row, col++,
-                                                new QTableWidgetItem(typeName));
-
-                    // Num Points
-                    m_spreadsheetTable->setItem(
-                            row, col++,
-                            new QTableWidgetItem(QString::number(
-                                    cell->GetNumberOfPoints())));
-                }
-
-                // Cell data arrays with multi-component handling
-                vtkCellData* cellData = polyData->GetCellData();
-                if (cellData) {
-                    for (int i = 0; i < cellData->GetNumberOfArrays(); ++i) {
-                        vtkDataArray* arr = cellData->GetArray(i);
-                        if (arr && arr->GetName() &&
-                            id < arr->GetNumberOfTuples()) {
-                            int numComponents = arr->GetNumberOfComponents();
-                            if (numComponents == 1) {
-                                double value = arr->GetTuple1(id);
-                                m_spreadsheetTable->setItem(
-                                        row, col++,
-                                        new QTableWidgetItem(QString::number(
-                                                value, 'g', 6)));
-                            } else {
-                                // For multi-component arrays, show as tuple
-                                // format
-                                QStringList values;
-                                for (int c = 0; c < numComponents; ++c) {
-                                    values << QString::number(
-                                            arr->GetComponent(id, c), 'g', 6);
-                                }
-                                m_spreadsheetTable->setItem(
-                                        row, col++,
-                                        new QTableWidgetItem(
-                                                QString("(%1)").arg(
-                                                        values.join(", "))));
-                            }
-                        } else if (arr && arr->GetName()) {
-                            // Single N/A column since we use tuple format
-                            m_spreadsheetTable->setItem(
-                                    row, col++,
-                                    new QTableWidgetItem(tr("N/A")));
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    m_spreadsheetTable->resizeColumnsToContents();
+    // Only the column descriptors are built here; cell values are resolved on
+    // demand for the visible page.
+    m_spreadsheetModel->setSelection(blocks, observePoints);
+    resizeSpreadsheetColumns();
 
     CVLog::PrintVerbose(QString("[cvSelectionPropertiesWidget] Updated "
                                 "spreadsheet with %1 rows")
-                                .arg(rowCount));
+                                .arg(m_spreadsheetModel->rowCount()));
+}
+
+//-----------------------------------------------------------------------------
+void cvSelectionPropertiesWidget::resizeSpreadsheetColumns() {
+    if (!m_spreadsheetTable || !m_spreadsheetModel) return;
+
+    // Sizing from a bounded first page keeps the first paint independent of
+    // the result size; scanning every row would walk the whole selection.
+    const int sampledRows = std::min(m_spreadsheetModel->rowCount(), 32);
+    const QFontMetrics metrics(m_spreadsheetTable->font());
+    const int padding = 2 * m_spreadsheetTable->style()->pixelMetric(
+                                    QStyle::PM_FocusFrameHMargin) +
+                        8;
+    for (int col = 0; col < m_spreadsheetModel->columnCount(); ++col) {
+        int width = metrics.horizontalAdvance(
+                m_spreadsheetModel
+                        ->headerData(col, Qt::Horizontal, Qt::DisplayRole)
+                        .toString());
+        for (int row = 0; row < sampledRows; ++row) {
+            width = std::max(
+                    width,
+                    metrics.horizontalAdvance(
+                            m_spreadsheetModel
+                                    ->data(m_spreadsheetModel->index(row, col),
+                                           Qt::DisplayRole)
+                                    .toString()));
+        }
+        m_spreadsheetTable->setColumnWidth(col, width + padding);
+    }
 }
 
 //-----------------------------------------------------------------------------

@@ -416,6 +416,15 @@ TEST(PpocrDocumentTest, DocumentServiceAndEditors) {
     QByteArray prediction =
             QJsonDocument(QJsonObject{{"success", true}, {"data", remoteData}})
                     .toJson();
+    // Joint document inference (upstream 66ef84a0) answers one request with
+    // one layout result per page plus a document-level markdown.
+    QByteArray documentResponse;
+    const QJsonObject documentData{
+            {"layoutParsingResults", QJsonArray{rawRemotePage, rawRemotePage}},
+            {"markdown", QJsonObject{{"text", "whole document"}}}};
+    documentResponse = QJsonDocument(QJsonObject{{"success", true},
+                                                 {"data", documentData}})
+                               .toJson();
     int remoteMode = 0;
     QObject::connect(
             &remoteServer, &QTcpServer::newConnection, &remoteServer, [&]() {
@@ -448,12 +457,16 @@ TEST(PpocrDocumentTest, DocumentServiceAndEditors) {
                                     "GET /v1/models ");
                             const bool predict = request.headers.startsWith(
                                     "POST /v1/predict ");
-                            const auto body = models    ? modelResponse
-                                              : predict ? prediction
-                                                        : QByteArray("{}");
-                            const QByteArray status = models || predict
-                                                              ? "200 OK"
-                                                              : "404 Not Found";
+                            const bool document = request.headers.startsWith(
+                                    "POST /v1/predict/document ");
+                            const auto body = models     ? modelResponse
+                                              : predict  ? prediction
+                                              : document ? documentResponse
+                                                         : QByteArray("{}");
+                            const QByteArray status =
+                                    models || predict || document
+                                            ? "200 OK"
+                                            : "404 Not Found";
                             socket->write(
                                     "HTTP/1.1 " + status +
                                     "\r\nContent-Type: "
@@ -597,6 +610,56 @@ TEST(PpocrDocumentTest, DocumentServiceAndEditors) {
     REQUIRE(waitFor([&]() { return probes > previousProbes; }) &&
             probeError.contains("No PPOCR pipeline model"));
     modelResponse = goodModels;
+    // Joint multi-page document inference: a model whose
+    // capabilities.document_inference is exactly true sends every page in one
+    // POST /v1/predict/document request with empty params.
+    modelResponse =
+            R"({"data":{"unlimited":{"display_name":"Unlimited-OCR-2","capabilities":{"ppocr_pipeline":true,"document_inference":true}},"truthy":{"capabilities":{"ppocr_pipeline":true,"document_inference":"true"}}}})";
+    client.parseRemoteFile(pdfPath, remote, "unlimited");
+    REQUIRE(waitFor([&]() { return finished == 17; }) && failure.isEmpty());
+    REQUIRE(remoteRequests.last().headers.startsWith(
+            "POST /v1/predict/document "));
+    const auto joint =
+            QJsonDocument::fromJson(remoteRequests.last().body).object();
+    REQUIRE(joint.value("model") == "unlimited" &&
+            joint.value("images").toArray().size() == 2 &&
+            joint.value("params").toObject().isEmpty());
+    REQUIRE(received.value("markdown").toObject().value("text") ==
+            "whole document");
+    const auto jointMeta = received.value("_ppocr_meta").toObject();
+    REQUIRE(jointMeta.value("api_mode") == "document" &&
+            jointMeta.value("api_job_id") == "" &&
+            jointMeta.value("pipeline_model") == "unlimited");
+    const auto jointPages = received.value("layoutParsingResults").toArray();
+    REQUIRE(jointPages.size() == 2 &&
+            received.value("dataInfo").toObject().value("numPages") == 2);
+    for (const auto& value : jointPages)
+        REQUIRE(value.toObject()
+                        .value("prunedResult")
+                        .toObject()
+                        .value("model_settings")
+                        .toObject()
+                        .value("api_mode") == "document");
+    // Upstream tests `is True`: any other spelling keeps the per-page path.
+    client.parseRemoteFile(transparentPath, remote, "truthy");
+    REQUIRE(waitFor([&]() { return finished == 18; }) && failure.isEmpty());
+    REQUIRE(remoteRequests.last().headers.startsWith("POST /v1/predict "));
+    REQUIRE(!received.contains("markdown"));
+    // A page count mismatch is not saved.
+    documentResponse =
+            QJsonDocument(
+                    QJsonObject{
+                            {"success", true},
+                            {"data", QJsonObject{{"layoutParsingResults",
+                                                  QJsonArray{rawRemotePage}}}}})
+                    .toJson();
+    client.parseRemoteFile(pdfPath, remote, "unlimited");
+    REQUIRE(waitFor([&]() { return finished == 19; }) &&
+            failure.contains("page count"));
+    documentResponse = QJsonDocument(QJsonObject{{"success", true},
+                                                 {"data", documentData}})
+                               .toJson();
+    modelResponse = goodModels;
     if (argc == 2) {
         const QString artifactRoot =
                 QFileInfo(QString::fromLocal8Bit(argv[1])).absolutePath();
@@ -657,17 +720,19 @@ TEST(PpocrDocumentTest, DocumentServiceAndEditors) {
     dialog->findChild<QPushButton*>("PpocrSettings")->click();
     dialog->importFiles({imagePath, imagePath});
     auto* records = dialog->findChild<QListWidget*>("PpocrRecords");
-    REQUIRE(records && records->count() == 2);
+    // Upstream tail item ("No Data" / "No More Data") is always present and
+    // never selectable, so the record count includes one extra row.
+    REQUIRE(records && records->count() == 3);
     auto* typeFilter = dialog->findChild<QComboBox*>("PpocrTypeFilter");
     typeFilter->setCurrentIndex(typeFilter->findData("pdf"));
-    REQUIRE(records->count() == 0);
+    REQUIRE(records->count() == 1);
     typeFilter->setCurrentIndex(typeFilter->findData("image"));
-    REQUIRE(records->count() == 2);
+    REQUIRE(records->count() == 3);
     typeFilter->setCurrentIndex(0);
     auto* sort = dialog->findChild<QComboBox*>("PpocrSort");
     REQUIRE(sort && sort->currentData() == "newest");
     sort->setCurrentIndex(sort->findData("oldest"));
-    REQUIRE(records->count() == 2);
+    REQUIRE(records->count() == 3);
     const auto name = records->currentItem()->data(Qt::UserRole).toString();
     REQUIRE(PpocrDocument::save(
             work + "/xanylabeling_data/paddleocr/jsons/" + name + ".json",
@@ -737,7 +802,7 @@ TEST(PpocrDocumentTest, DocumentServiceAndEditors) {
     delete dialog;
     auto* reopened = new PpocrDialog(nullptr, work);
     auto* reopenedRecords = reopened->findChild<QListWidget*>("PpocrRecords");
-    REQUIRE(reopenedRecords->count() == 2);
+    REQUIRE(reopenedRecords->count() == 3);
     // Upstream initially selects the newest file; select the saved document
     // by identity, independently of filesystem timestamp granularity.
     for (int i = 0; i < reopenedRecords->count(); ++i)

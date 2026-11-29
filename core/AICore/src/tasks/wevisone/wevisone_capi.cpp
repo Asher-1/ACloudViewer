@@ -424,6 +424,29 @@ int aicore_wevisone_result_box_at(const aicore_wevisone_ctx* ctx,
     return 0;
 }
 
+int aicore_wevisone_result_item_at(const aicore_wevisone_ctx* ctx,
+                                   int32_t index,
+                                   int32_t item_index,
+                                   aicore_wevisone_result_item* out) {
+    const RunResult* res = batch_result(ctx, index);
+    if (res == nullptr || out == nullptr || item_index < 0 ||
+        item_index >= static_cast<int32_t>(res->boxes.size()) ||
+        out->struct_size < sizeof(aicore_wevisone_result_item)) {
+        return -1;
+    }
+    const size_t i = static_cast<size_t>(item_index);
+    const ResultBox& b = res->boxes[i];
+    out->x1 = b.x1;
+    out->y1 = b.y1;
+    out->x2 = b.x2;
+    out->y2 = b.y2;
+    out->kind = b.point ? AICORE_WEVISONE_RESULT_ITEM_POINT
+                        : AICORE_WEVISONE_RESULT_ITEM_BOX;
+    out->has_obj = i < res->has_obj.size() && res->has_obj[i] ? 1 : 0;
+    out->label = b.label.c_str();
+    return 0;
+}
+
 int aicore_wevisone_result_has_masks_at(const aicore_wevisone_ctx* ctx,
                                         int32_t index) {
     const RunResult* res = batch_result(ctx, index);

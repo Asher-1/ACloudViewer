@@ -9,6 +9,7 @@
 #include <QColor>
 #include <QPointF>
 #include <QWidget>
+#include <algorithm>
 #include <functional>
 
 #include "PointCloudDocument.h"
@@ -42,7 +43,15 @@ public:
         return m_hasEditPreview ? &m_editPreview : nullptr;
     }
     void setCreating(bool creating);
+    // Upstream CuboidViewport.creating: a cuboid is being drawn.
+    bool creating() const { return m_creating; }
     void focusCuboid(bool animate = false);
+    // Upstream CuboidViewport._scale_limits of the orthographic side views
+    // (0.5 / 20, 0.5 / 0.01).
+    static double minimumScale() { return .025; }
+    static double maximumScale() { return 50.0; }
+    // World units per half-height, the scale the limits apply to.
+    double scale() const { return std::max(1, height()) / (2 * m_scale); }
 
 protected:
     bool event(QEvent*) override;

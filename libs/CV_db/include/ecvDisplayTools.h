@@ -1829,11 +1829,14 @@ public:  // visualization matrix transformation
     static void drawCross();
     static void drawTrihedron();
 
-    //! Renders screen to a file
+    //! Renders screen to a file. When \p view is null the effective view is
+    //! used; callers that own a specific view must pass it so the snapshot
+    //! cannot leak into another view's pipeline.
     static bool RenderToFile(QString filename,
                              float zoomFactor = 1.0f,
                              bool dontScaleFeatures = false,
-                             bool renderOverlayItems = false);
+                             bool renderOverlayItems = false,
+                             ecvGenericGLDisplay* view = nullptr);
 
     inline static QImage RenderToImage(int zoomFactor = 1,
                                        bool renderOverlayItems = false,
@@ -2468,6 +2471,11 @@ public slots:
         m_pickingTargetView = view;
     }
 
+    //! The view owning the next deferred pick; null once it is unregistered.
+    ecvGenericGLDisplay* pickingTargetView() const {
+        return m_pickingTargetView;
+    }
+
     // called when receiving mouse wheel is rotated
     void onWheelEvent(float wheelDelta_deg);
 
@@ -2490,7 +2498,8 @@ public:
     void update2DLabels(bool immediateUpdate = false) override;
     bool renderToFile(const QString& filename,
                       float zoomFactor = 1.0f,
-                      bool dontScale = false) override;
+                      bool dontScale = false,
+                      bool renderOverlayItems = false) override;
     void removeBB(const QString& viewId) override;
     void removeBB(const ccGLDrawContext& context) override;
     void setExclusiveFullScreenFlag(bool state) override;

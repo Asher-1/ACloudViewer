@@ -392,10 +392,12 @@ void cvViewSelectionManager::setCurrentSelection(
     // a complete notification.
     const auto previousInfos = m_storedSelectionData.actorInfos();
     const auto incomingInfos = selectionData.actorInfos();
-    bool changed = m_storedSelectionData.fieldAssociation() !=
-                           selectionData.fieldAssociation() ||
-                   m_storedSelectionData.ids() != selectionData.ids() ||
-                   previousInfos.size() != incomingInfos.size();
+    bool changed =
+            m_storedSelectionData.fieldAssociation() !=
+                    selectionData.fieldAssociation() ||
+            m_storedSelectionData.insideOut() != selectionData.insideOut() ||
+            m_storedSelectionData.ids() != selectionData.ids() ||
+            previousInfos.size() != incomingInfos.size();
     for (int i = 0; !changed && i < previousInfos.size(); ++i) {
         const auto& previous = previousInfos[i];
         const auto& incoming = incomingInfos[i];
@@ -436,6 +438,16 @@ void cvViewSelectionManager::setCurrentSelection(
         bool resetLayers) {
     setCurrentSelection(cvSelectionData(selection, fieldAssociation),
                         resetLayers);
+}
+
+//-----------------------------------------------------------------------------
+void cvViewSelectionManager::setSelectionInsideOut(bool insideOut) {
+    if (m_storedSelectionData.insideOut() == insideOut) return;
+    m_storedSelectionData.setInsideOut(insideOut);
+    // The base condition is untouched, so publish without copying the IDs.
+    const cvSelectionData published = m_storedSelectionData.sharedCopy();
+    emit selectionChanged(published);
+    emit selectionChanged();
 }
 
 //-----------------------------------------------------------------------------

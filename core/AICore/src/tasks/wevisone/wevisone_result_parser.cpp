@@ -40,6 +40,33 @@ std::vector<int32_t> coords_between(const std::string& s,
     return out;
 }
 
+// Returns the trimmed "<ref>label</ref>" text that immediately precedes the
+// block starting at `block` (only whitespace between the two), "" when the
+// answer gave none. Same pairing as the upstream REF_RE in
+// visualization.py (a <ref> separated from its block by other text labels
+// nothing).
+std::string ref_label_before(const std::string& s, size_t block) {
+    size_t end = block;
+    while (end > 0 && std::isspace(static_cast<unsigned char>(s[end - 1])) != 0)
+        --end;
+    if (end < 6 || s.compare(end - 6, 6, "</ref>") != 0)
+        return std::string();
+    const size_t close = end - 6;
+    const size_t open = s.rfind("<ref>", close);
+    if (open == std::string::npos || s.find("</ref>", open + 5) != close)
+        return std::string();
+    const size_t label_begin = open + 5;
+    size_t label_end = close;
+    while (label_end > label_begin &&
+           std::isspace(static_cast<unsigned char>(s[label_end - 1])) != 0)
+        --label_end;
+    size_t first = label_begin;
+    while (first < label_end &&
+           std::isspace(static_cast<unsigned char>(s[first])) != 0)
+        ++first;
+    return s.substr(first, label_end - first);
+}
+
 }  // namespace
 
 ParsedAnswer parse_answer(const std::string& raw,
@@ -63,6 +90,8 @@ ParsedAnswer parse_answer(const std::string& raw,
         const size_t body_end =
                 close == std::string::npos ? text.size() : close;
         const std::string body = text.substr(box + 5, body_end - (box + 5));
+        // Every box of the block carries the label of its <ref>.
+        const std::string label = ref_label_before(text, box);
         // One ResultBox per comma-separated segment, matching the official
         // parser (visualization.py parse_predictions: body.split(","),
         // consecutive size-4 chunks per segment) — a single <box> block
@@ -92,6 +121,7 @@ ParsedAnswer parse_answer(const std::string& raw,
                     rb.y1 = static_cast<float>(y1) / 1000.0f * fh;
                     rb.x2 = static_cast<float>(x2) / 1000.0f * fw;
                     rb.y2 = static_cast<float>(y2) / 1000.0f * fh;
+                    rb.label = label;
                     out.boxes_px.push_back(rb);
                     out.has_obj.push_back(has_obj);
                 }
@@ -104,11 +134,11 @@ ParsedAnswer parse_answer(const std::string& raw,
     }
 
     // <point> answers (visualization.py REF_RE, shape=="point"): size-2
-    // chunks per comma-separated segment. ResultBox has no point type, so
-    // each point is emitted as the DEGENERATE box [x1, y1, x1, y1] — the
-    // same payload convention the python benchmark adapter uses
-    // (python_infer.py: chunk = [x, y, x, y]). The box pass above skips
-    // 2-value segments, so the two passes never double-count.
+    // chunks per comma-separated segment. ResultBox has no separate point
+    // type, so each point is emitted as the DEGENERATE box [x1, y1, x1, y1]
+    // flagged `point` — the same payload convention the python benchmark
+    // adapter uses (python_infer.py: chunk = [x, y, x, y]). The box pass
+    // above skips 2-value segments, so the two passes never double-count.
     pos = 0;
     while (true) {
         const size_t pt = find_token(text, pos, "<point>");
@@ -117,6 +147,7 @@ ParsedAnswer parse_answer(const std::string& raw,
         const size_t body_end =
                 close == std::string::npos ? text.size() : close;
         const std::string body = text.substr(pt + 7, body_end - (pt + 7));
+        const std::string label = ref_label_before(text, pt);
         size_t seg = 0;
         while (seg <= body.size()) {
             size_t stop = body.find(',', seg);
@@ -131,6 +162,8 @@ ParsedAnswer parse_answer(const std::string& raw,
                     rb.y1 = static_cast<float>(py) / 1000.0f * fh;
                     rb.x2 = rb.x1;
                     rb.y2 = rb.y1;
+                    rb.label = label;
+                    rb.point = true;
                     out.boxes_px.push_back(rb);
                     out.has_obj.push_back(false);
                 }

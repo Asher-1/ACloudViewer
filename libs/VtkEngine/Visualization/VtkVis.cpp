@@ -5678,6 +5678,39 @@ bool VtkVis::selectionRepresentation(const std::string& sourceId,
            actor->GetPickable() && renderer && renderer->HasViewProp(actor);
 }
 
+std::vector<VtkVis::SelectionDomainBlock> VtkVis::selectionDomain(
+        const std::string& sourceId) {
+    std::vector<SelectionDomainBlock> result;
+    auto* renderer = getCurrentRenderer();
+    if (!renderer) return result;
+    if (m_compositeRegistry.containsLeaf(sourceId)) {
+        const auto group = m_compositeRegistry.groupOfLeaf(sourceId);
+        auto* actor = m_compositeRegistry.groupActor(group);
+        if (!actor || !actor->GetVisibility() || !actor->GetPickable() ||
+            !renderer->HasViewProp(actor))
+            return result;
+        // The producer owns every leaf slot, not only the hit ones.
+        for (vtkIdType b = 0; b < m_compositeRegistry.leafSlotCount(group);
+             ++b) {
+            if (!m_compositeRegistry.blockVisible(group, b) ||
+                !m_compositeRegistry.blockPickable(group, b))
+                continue;
+            auto* poly = vtkPolyData::SafeDownCast(
+                    m_compositeRegistry.blockAtFlatIndex(group, b));
+            if (!poly) continue;
+            result.push_back({m_compositeRegistry.leafAtFlatIndex(group, b),
+                              actor, poly, static_cast<unsigned int>(b)});
+        }
+        return result;
+    }
+    vtkActor* actor = nullptr;
+    vtkPolyData* polyData = nullptr;
+    unsigned int blockIndex = 0;
+    if (selectionRepresentation(sourceId, actor, polyData, blockIndex))
+        result.push_back({sourceId, actor, polyData, blockIndex});
+    return result;
+}
+
 std::string VtkVis::getIdByActor(vtkProp* actor) {
     if (!actor) {
         return std::string();
@@ -6832,12 +6865,14 @@ QImage VtkVis::renderToImage(int zoomFactor,
                              int viewport) {
     bool coords_changed = false;
     bool lengend_changed = false;
+    bool orient_changed = false;
     bool coords_shown = pclMarkerAxesShown();
+    bool orient_shown = IsCameraOrientationWidgetShown();
     bool lengend_shown =
             m_ownerDisplay && m_ownerDisplay->viewContext()
                     ? m_ownerDisplay->viewContext()->displayOverlayEntities
                     : false;
-    if (lengend_shown) {
+    if (!renderOverlayItems && lengend_shown) {
         if (m_ownerDisplay && m_ownerDisplay->viewContext()) {
             m_ownerDisplay->viewContext()->displayOverlayEntities = false;
         }
@@ -6850,6 +6885,10 @@ QImage VtkVis::renderToImage(int zoomFactor,
             }
             coords_changed = true;
         }
+        if (!orient_shown) {
+            ToggleCameraOrientationWidget(true);
+            orient_changed = true;
+        }
     } else {
         if (coords_shown) {
             if (m_ownerDisplay) {
@@ -6857,6 +6896,16 @@ QImage VtkVis::renderToImage(int zoomFactor,
             }
             coords_changed = true;
         }
+        if (orient_shown) {
+            ToggleCameraOrientationWidget(false);
+            orient_changed = true;
+        }
+    }
+    // The overlay flag only gates the next draw pass, so the hot zone /
+    // message actors of the previous frame are still in the renderer. Redraw
+    // through the owning view to make the suppression take effect.
+    if (lengend_changed && m_ownerDisplay) {
+        m_ownerDisplay->redraw(false, true);
     }
 
     vtkSmartPointer<vtkWindowToImageFilter> windowToImageFilter =
@@ -6873,44 +6922,42 @@ QImage VtkVis::renderToImage(int zoomFactor,
     windowToImageFilter->Update();
 
     vtkImageData* imageData = windowToImageFilter->GetOutput();
-    if (!imageData) {
-        if (!silent)
-            CVLog::Error("[VtkVis::renderToImage] invalid vtkImageData!");
-        return QImage();
-    }
-    int width = imageData->GetDimensions()[0];
-    int height = imageData->GetDimensions()[1];
+    unsigned char* colorsPtr = imageData
+                                       ? reinterpret_cast<unsigned char*>(
+                                                 imageData->GetScalarPointer())
+                                       : nullptr;
 
-    QImage outputImage(width, height, QImage::Format_RGB32);
-    QRgb* rgbPtr =
-            reinterpret_cast<QRgb*>(outputImage.bits()) + width * (height - 1);
-    unsigned char* colorsPtr =
-            reinterpret_cast<unsigned char*>(imageData->GetScalarPointer());
+    QImage outputImage;
     if (!colorsPtr) {
         if (!silent)
             CVLog::Error(
-                    "[VtkVis::renderToImage] invalid scalar pointer of "
-                    "vtkImageData!");
-        return QImage();
-    }
+                    "[VtkVis::renderToImage] invalid vtkImageData or scalar "
+                    "pointer!");
+    } else {
+        int width = imageData->GetDimensions()[0];
+        int height = imageData->GetDimensions()[1];
 
-    // Loop over the vtkImageData contents.
-    for (int row = 0; row < height; row++) {
-        for (int col = 0; col < width; col++) {
-            // Swap the vtkImageData RGB values with an equivalent QColor
-            *(rgbPtr++) =
-                    QColor(colorsPtr[0], colorsPtr[1], colorsPtr[2]).rgb();
-            colorsPtr += imageData->GetNumberOfScalarComponents();
+        outputImage = QImage(width, height, QImage::Format_RGB32);
+        QRgb* rgbPtr = reinterpret_cast<QRgb*>(outputImage.bits()) +
+                       width * (height - 1);
+
+        // Loop over the vtkImageData contents.
+        for (int row = 0; row < height; row++) {
+            for (int col = 0; col < width; col++) {
+                // Swap the vtkImageData RGB values with an equivalent QColor
+                *(rgbPtr++) =
+                        QColor(colorsPtr[0], colorsPtr[1], colorsPtr[2]).rgb();
+                colorsPtr += imageData->GetNumberOfScalarComponents();
+            }
+
+            rgbPtr -= width * 2;
         }
 
-        rgbPtr -= width * 2;
-    }
-
-    if (outputImage.isNull()) {
-        if (!silent)
+        if (outputImage.isNull() && !silent) {
             CVLog::Error(
                     "[VtkVis::renderToImage] Direct screen capture failed! "
                     "(not enough memory?)");
+        }
     }
 
     if (lengend_changed) {
@@ -6924,6 +6971,14 @@ QImage VtkVis::renderToImage(int zoomFactor,
         if (m_ownerDisplay) {
             m_ownerDisplay->toggleOrientationMarker(coords_shown);
         }
+    }
+
+    if (orient_changed) {
+        ToggleCameraOrientationWidget(orient_shown);
+    }
+
+    if (lengend_changed && m_ownerDisplay) {
+        m_ownerDisplay->redraw(false, true);
     }
 
     return outputImage;
@@ -7299,7 +7354,7 @@ void VtkVis::SetDataAxesGridProperties(const std::string& viewID,
     // alone leaves the remaining face actors with stale colors.
     vtkNew<vtkProperty> gridProperty;
     if (auto* currentProp = dataAxesGrid->GetProperty()) {
-        gridProperty->DeepCopy(currentProp);
+        VtkUtils::copyPropertyAppearance(gridProperty, currentProp);
     }
     double colorR = props.color.x / 255.0;
     double colorG = props.color.y / 255.0;

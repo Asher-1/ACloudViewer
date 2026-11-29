@@ -39,15 +39,24 @@ void AnnotationWindow::editShapes() {
     dialog.setFixedSize(480, 240);
     auto* layout = new QVBoxLayout(&dialog);
     layout->setContentsMargins(24, 24, 24, 24);
+    layout->setSpacing(16);
     const QStringList names{tr("Delete All Annotations"),
                             tr("Delete All Images with Annotations"),
                             tr("Remove Selected Shapes"),
                             tr("Add Selected Shapes")};
+    const QStringList tips{
+            tr("Delete annotation files in the selected frame range"),
+            tr("Delete both image and annotation files in the selected frame "
+               "range"),
+            tr("Remove shapes matching selected objects from frames in the "
+               "range"),
+            tr("Add selected shapes to frames in the selected range")};
     QVector<QCheckBox*> choices;
     for (int i = 0; i < names.size(); ++i) {
         auto* choice = new QCheckBox(names[i], &dialog);
         choice->setObjectName(
                 QStringLiteral("AnnotationShapeOperation%1").arg(i));
+        choice->setToolTip(tips[i]);
         choice->setEnabled(i < 2 || !selected.isEmpty());
         layout->addWidget(choice);
         choices.append(choice);
@@ -61,6 +70,8 @@ void AnnotationWindow::editShapes() {
                 });
     layout->addStretch();
     auto* range = new QHBoxLayout;
+    range->setContentsMargins(0, 0, 0, 0);
+    range->setSpacing(8);
     auto* from = new QSpinBox(&dialog);
     from->setObjectName(QStringLiteral("AnnotationShapeFrom"));
     from->setRange(1, images.size());
@@ -77,6 +88,8 @@ void AnnotationWindow::editShapes() {
     range->addWidget(to);
     auto* go = new QPushButton(tr("Go"), &dialog);
     go->setObjectName(QStringLiteral("AnnotationShapeGo"));
+    go->setFixedSize(124, 36);
+    range->addStretch();
     range->addWidget(go);
     layout->addLayout(range);
     AnnotationShapeBatchResult result;

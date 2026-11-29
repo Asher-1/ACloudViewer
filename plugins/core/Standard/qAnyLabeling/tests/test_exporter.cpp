@@ -415,6 +415,18 @@ TEST_F(AnnotationExporterTest,
                          .error.isEmpty());
 }
 
+TEST_F(AnnotationExporterTest, YoloImportDropsLeadingUtf8Bom) {
+    // Upstream LabelConverter.read_lines() reads UTF-8 input as utf-8-sig;
+    // the literal is split so the hex escape cannot swallow the class id.
+    const YoloImport imported = importYolo(
+            "\xEF\xBB\xBF"
+            "0 0.5 0.5 0.2 0.2\n",
+            classes, YoloFormat::Boxes, QStringLiteral("image.png"),
+            QSize(100, 100));
+    ASSERT_TRUE(imported.error.isEmpty()) << imported.error.toStdString();
+    ASSERT_EQ(imported.count, 1);
+}
+
 TEST_F(AnnotationExporterTest,
        YoloPoseRoundTripPreservesGroupingAndVisibilityPadding) {
     document.insert(QStringLiteral("shapes"), QJsonArray{poseBox, nose});
@@ -751,6 +763,17 @@ TEST_F(AnnotationExporterTest,
               QStringLiteral("rotation"));
     ASSERT_EQ(dotaShape.value(QStringLiteral("direction")).toDouble(), 0.0);
     ASSERT_FALSE(importDota("10 20 50 20 50 60 10 60 bus nope\n",
+                            QStringLiteral("image.png"), QSize(100, 100))
+                         .error.isEmpty());
+    // Official DOTA labelTxt files start with imagesource/gsd headers.
+    const AnnotationImport withHeaders = importDota(
+            "imagesource: Google Earth\ngsd: 0.14634457542245261\n"
+            "10 20 50 20 50 60 10 60 bus 0\n",
+            QStringLiteral("image.png"), QSize(100, 100));
+    ASSERT_TRUE(withHeaders.error.isEmpty()) << withHeaders.error.toStdString();
+    ASSERT_EQ(withHeaders.count, 1);
+    // Upstream 788b191f keeps validation errors for malformed rows.
+    ASSERT_FALSE(importDota("imagesource: Google Earth\ngsd: 0.1\nnot a box\n",
                             QStringLiteral("image.png"), QSize(100, 100))
                          .error.isEmpty());
 }

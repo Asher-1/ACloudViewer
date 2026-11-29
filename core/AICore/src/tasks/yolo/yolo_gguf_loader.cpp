@@ -199,8 +199,16 @@ std::unique_ptr<ModelDef> load_gguf(const std::string& path) {
             model->detect_op_index = (int)i;
             model->meta.reg_max =
                     (int)key_or(g, (prefix + ".reg_max").c_str(), 16);
-            model->meta.end2end =
-                    key_or(g, (prefix + ".end2end").c_str(), 0) != 0;
+            // Upstream resolve_end2end (X-AnyLabeling __base__/yolo.py):
+            // operator metadata wins, otherwise end2end defaults on for the
+            // yolo26 / yolov10 families (general.name is the release stem).
+            // Published assets always carry the key, so this default only
+            // affects a legacy export that omits it.
+            const bool end2end_family =
+                    model->meta.name.rfind("yolo26", 0) == 0 ||
+                    model->meta.name.rfind("yolov10", 0) == 0;
+            model->meta.end2end = key_or(g, (prefix + ".end2end").c_str(),
+                                         end2end_family ? 1 : 0) != 0;
             model->meta.max_det =
                     (int)key_or(g, (prefix + ".max_det").c_str(), 300);
         }

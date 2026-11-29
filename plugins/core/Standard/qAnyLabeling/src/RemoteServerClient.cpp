@@ -9,6 +9,7 @@
 
 // aicore-boundary: remote-inference-transport
 #include <QBuffer>
+#include <QColor>
 #include <QEventLoop>
 #include <QFile>
 #include <QHash>
@@ -19,6 +20,7 @@
 #include <QNetworkRequest>
 #include <QPointer>
 #include <QStringList>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QUrl>
 
@@ -52,6 +54,19 @@ QJsonObject parseJsonObject(const QByteArray& body, QString& error) {
 QString stripPromptSuffix(QString text) {
     while (text.endsWith(QLatin1Char('.'))) text.chop(1);
     return text;
+}
+
+// Upstream: wevisone_vl keeps its prompt verbatim.
+QString normalizedPrompt(const QString& modelId, const QString& text) {
+    return modelId == QLatin1String("wevisone_vl") ? text
+                                                   : stripPromptSuffix(text);
+}
+
+QByteArray encodePng(const QImage& image) {
+    QByteArray png;
+    QBuffer buffer(&png);
+    buffer.open(QIODevice::WriteOnly);
+    return image.save(&buffer, "PNG") ? png : QByteArray();
 }
 
 }  // namespace
@@ -171,6 +186,16 @@ void RemoteServerClient::predict(const QImage& image,
         params.insert(QStringLiteral("reset_tracker"), true);
         m_resetTracker = false;
     }
+    // Upstream params: conf/iou/epsilon by the caller, then an optional
+    // text prompt (verbatim for wevisone_vl), marks, reset_tracker, the
+    // selected task and the model's filter_classes (only when not null).
+    const auto textPrompt = params.find(QStringLiteral("text_prompt"));
+    if (textPrompt != params.end() && textPrompt->isString())
+        *textPrompt = normalizedPrompt(modelId, textPrompt->toString());
+    if (!m_taskId.isEmpty())
+        params.insert(QStringLiteral("current_task"), m_taskId);
+    if (!m_filterClasses.isUndefined() && !m_filterClasses.isNull())
+        params.insert(QStringLiteral("filter_classes"), m_filterClasses);
     QJsonObject payload;
     payload.insert(QStringLiteral("model"), modelId);
     payload.insert(QStringLiteral("image"), imageUri);
@@ -190,27 +215,172 @@ void RemoteServerClient::predict(const QImage& image,
     timeout->setSingleShot(true);
     QObject::connect(timeout, &QTimer::timeout, reply, &QNetworkReply::abort);
     timeout->start(m_settings.timeoutSec * 1000);
-    QObject::connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        reply->deleteLater();
-        QString error;
-        if (reply->error() != QNetworkReply::NoError)
-            error = QStringLiteral("Remote prediction failed: %1")
-                            .arg(reply->errorString());
-        QJsonObject body;
-        if (error.isEmpty()) body = parseJsonObject(reply->readAll(), error);
-        QJsonArray shapes;
-        if (error.isEmpty()) {
-            const QJsonObject data =
-                    body.value(QStringLiteral("data")).toObject();
-            shapes = data.value(QStringLiteral("shapes")).toArray();
-            if (shapes.isEmpty() && !data.contains(QStringLiteral("shapes")))
-                error = QStringLiteral("Remote server returned no shapes");
+    QObject::connect(
+            reply, &QNetworkReply::finished, this, [this, reply, imagePath]() {
+                reply->deleteLater();
+                QString error;
+                if (reply->error() != QNetworkReply::NoError)
+                    error = QStringLiteral("Remote prediction failed: %1")
+                                    .arg(reply->errorString());
+                QJsonObject body;
+                if (error.isEmpty())
+                    body = parseJsonObject(reply->readAll(), error);
+                QJsonArray shapes;
+                QJsonObject data;
+                if (error.isEmpty()) {
+                    // data.get("shapes", []): a result without shapes (for
+                    // example a matting task returning only image artifacts)
+                    // is not an error.
+                    data = body.value(QStringLiteral("data")).toObject();
+                    shapes = data.value(QStringLiteral("shapes")).toArray();
+                }
+                // Upstream preview_paths: the previous preview of this (model,
+                // task, image) key is dropped first, and a result with
+                // artifacts exports a new one. An export failure is a
+                // prediction error (upstream raises inside predict_shapes).
+                if (error.isEmpty()) {
+                    const QString key = m_modelId + QLatin1Char('|') +
+                                        m_taskId + QLatin1Char('|') +
+                                        QFileInfo(imagePath).absoluteFilePath();
+                    m_previewPaths.remove(key);
+                    const auto artifacts =
+                            data.value(QStringLiteral("artifacts"));
+                    // Python truthiness: an empty list means no export.
+                    if (artifacts.isArray() && !artifacts.toArray().isEmpty()) {
+                        const QString preview =
+                                saveArtifacts(artifacts.toArray(), imagePath);
+                        if (preview.isEmpty())
+                            error = QStringLiteral(
+                                    "Invalid remote image artifacts");
+                        else
+                            m_previewPaths.insert(key, preview);
+                    }
+                }
+                if (!error.isEmpty())
+                    qany_log::log(
+                            QStringLiteral("[Error] Remote prediction: %1")
+                                    .arg(error));
+                emit predictResult(data, error);
+                emit predictFinished(shapes, error);
+            });
+}
+
+void RemoteServerClient::setModelId(const QString& modelId,
+                                    const QJsonObject& modelInfo) {
+    m_modelId = modelId;
+    m_modelInfo = modelInfo;
+    m_filterClasses = modelInfo.value(QStringLiteral("filter_classes"));
+}
+
+void RemoteServerClient::setTask(const QString& taskId) { m_taskId = taskId; }
+
+QString RemoteServerClient::batchProcessingMode() const {
+    if (m_modelId.isEmpty()) return QStringLiteral("default");
+    const auto tasks =
+            m_modelInfo.value(QStringLiteral("available_tasks")).toArray();
+    for (const auto& value : tasks) {
+        const QJsonObject task = value.toObject();
+        if (task.value(QStringLiteral("id")).toString() != m_taskId) continue;
+        if (task.contains(QStringLiteral("batch_processing_mode")))
+            return task.value(QStringLiteral("batch_processing_mode"))
+                    .toString();
+        break;
+    }
+    return m_modelInfo.value(QStringLiteral("batch_processing_mode"))
+            .toString(QStringLiteral("default"));
+}
+
+QString RemoteServerClient::previewPath(const QString& imagePath) const {
+    return m_previewPaths.value(m_modelId + QLatin1Char('|') + m_taskId +
+                                QLatin1Char('|') +
+                                QFileInfo(imagePath).absoluteFilePath());
+}
+
+QString RemoteServerClient::saveArtifacts(const QJsonArray& artifacts,
+                                          const QString& imagePath) {
+    // Validate every artifact before creating the output folder so an
+    // invalid list leaves no directory behind (upstream test contract).
+    struct Entry {
+        QString kind;
+        QByteArray content;
+        QImage cutout;  // null unless kind == cutout
+    };
+    QVector<Entry> images;
+    QImage preview;
+    for (const auto& value : artifacts) {
+        const QJsonObject artifact = value.toObject();
+        Entry entry;
+        entry.kind = artifact.value(QStringLiteral("kind")).toString();
+        if (entry.kind != QLatin1String("alpha") &&
+            entry.kind != QLatin1String("mask") &&
+            entry.kind != QLatin1String("cutout"))
+            return {};
+        // base64.b64decode(validate=True): a malformed payload decodes to
+        // nothing and fails the PNG magic check below.
+        entry.content = QByteArray::fromBase64(
+                artifact.value(QStringLiteral("png_base64"))
+                        .toString()
+                        .toLatin1());
+        static const QByteArray kPngMagic =
+                QByteArray::fromHex("89504e470d0a1a0a");
+        if (!entry.content.startsWith(kPngMagic)) return {};
+        if (!entry.cutout.loadFromData(entry.content)) return {};
+        images.append(entry);
+        if (entry.kind != QLatin1String("cutout")) continue;
+        if (entry.cutout.format() != QImage::Format_RGBA8888 &&
+            entry.cutout.format() != QImage::Format_ARGB32)
+            return {};
+    }
+    // tempfile.mkdtemp(prefix=...) analogue: a fresh folder per export.
+    const QFileInfo source(imagePath);
+    const QString prefix =
+            imagePath.isEmpty()
+                    ? QStringLiteral("remote_outputs_")
+                    : source.completeBaseName() + QStringLiteral("_outputs_");
+    const QString directory =
+            imagePath.isEmpty() ? QDir::tempPath() : source.absolutePath();
+    QTemporaryDir output(
+            QDir(directory).filePath(prefix + QStringLiteral("XXXXXXXX")));
+    if (!output.isValid()) return {};
+    output.setAutoRemove(false);
+    for (int i = 0; i < images.size(); ++i) {
+        const QString name = QStringLiteral("%1_%2.png")
+                                     .arg(i, 3, 10, QLatin1Char('0'))
+                                     .arg(images[i].kind);
+        QFile file(QDir(output.path()).filePath(name));
+        if (!file.open(QIODevice::WriteOnly) ||
+            file.write(images[i].content) != images[i].content.size())
+            return {};
+    }
+    bool hasCutout = false;
+    for (const Entry& entry : images) {
+        if (entry.kind != QLatin1String("cutout")) continue;
+        if (!hasCutout) {
+            preview = entry.cutout;
+            hasCutout = true;
+            continue;
         }
-        if (!error.isEmpty())
-            qany_log::log(
-                    QStringLiteral("[Error] Remote prediction: %1").arg(error));
-        emit predictFinished(shapes, error);
-    });
+        if (entry.cutout.size() != preview.size()) return {};
+        if (preview.format() != QImage::Format_RGBA8888)
+            preview = preview.convertToFormat(QImage::Format_RGBA8888);
+        const QImage incoming =
+                entry.cutout.convertToFormat(QImage::Format_RGBA8888);
+        for (int y = 0; y < preview.height(); ++y) {
+            auto* target = reinterpret_cast<QRgb*>(preview.scanLine(y));
+            const auto* source =
+                    reinterpret_cast<const QRgb*>(incoming.constScanLine(y));
+            for (int x = 0; x < preview.width(); ++x)
+                if (qAlpha(source[x]) > qAlpha(target[x]))
+                    target[x] = source[x];
+        }
+    }
+    if (hasCutout) {
+        QFile file(QDir(output.path()).filePath(QStringLiteral("preview.png")));
+        if (!file.open(QIODevice::WriteOnly)) return {};
+        const QByteArray png = encodePng(preview);
+        if (png.isEmpty() || file.write(png) != png.size()) return {};
+    }
+    return QDir(output.path()).filePath(QStringLiteral("preview.png"));
 }
 
 void RemoteServerClient::setResetTracker() { m_resetTracker = true; }
@@ -310,7 +480,7 @@ void RemoteServerClient::videoPromptText(const QString& textPrompt,
     payload.insert(QStringLiteral("session_id"), m_videoSessionId);
     payload.insert(QStringLiteral("model"), modelId);
     payload.insert(QStringLiteral("text_prompt"),
-                   stripPromptSuffix(textPrompt));
+                   normalizedPrompt(modelId, textPrompt));
     payload.insert(QStringLiteral("frame_index"), frameIndex);
     QJsonObject paramsJson;
     for (auto it = params.constBegin(); it != params.constEnd(); ++it)

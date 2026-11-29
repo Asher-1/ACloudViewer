@@ -26,10 +26,15 @@
 #include <aicore/sam3_capi.h>
 #include <aicore/yolo_capi.h>
 
+#include <QEventLoop>
 #include <QFile>
 #include <QJsonArray>
 
+#include "AnnotationChatConfig.h"
+#include "AnnotationClassifierPrompt.h"
+#include "AnnotationDocument.h"
 #include "AnnotationWorker.h"
+#include "ChatPromptDialog.h"
 #include "ecvAICoreBatchCommand.h"
 #endif
 
@@ -47,13 +52,21 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
                  "choice:detect|segment|semantic|pose|obb|classify|"
                  "world|yoloe|rfdetr-detect|rfdetr-segment|sam3-pvs|"
                  "sam3-pcs|rmbg|gkd|facedetect|facedetect-dense|ocr|"
-                 "depth|depth-nested|deeplsd|aliked|attribute",
+                 "depth|depth-nested|deeplsd|aliked|attribute|classify-vlm",
                  "detect", "qAnyLabeling inference workflow"},
+                {"SINGLE_LABEL", "bool", "0",
+                 "classify-vlm: exactly one class per image"},
+                {"URL", "string", "",
+                 "classify-vlm: chat service address (default: saved GUI "
+                 "selection)"},
+                {"API_KEY", "string", "",
+                 "classify-vlm: bearer token (default: saved GUI key)"},
                 {"METRIC_MODEL", "string", "",
                  "Dependency: nested metric / face landmark / OCR detector"},
                 {"TEXT_MODEL", "string", "", "YOLO-World/YOLOE text encoder"},
                 {"CONFIDENCE", "float", "0.5", "Generic score threshold"},
-                {"TEXT", "string", "", "Text/classes/keypoint names"},
+                {"TEXT", "string", "",
+                 "Text/classes/keypoint names/classification classes"},
                 {"LABEL", "string", "object", "SAM prompt result label"},
                 {"POINT", "list", "", "Positive point x,y (repeatable)"},
                 {"NEG_POINT", "list", "", "Negative point x,y (repeatable)"},
@@ -91,7 +104,8 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
                 "facedetect",    "facedetect-dense",
                 "ocr",           "depth",
                 "depth-nested",  "deeplsd",
-                "aliked",        "attribute"};
+                "aliked",        "attribute",
+                "classify-vlm"};
         return allowed.contains(value) ? value : QString();
     }
 
@@ -334,6 +348,128 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
         return out;
     }
 
+    // Upstream auto_run_batch against a chat service: the saved GUI chat
+    // selection is the default and URL/API_KEY/MODEL override it. There is
+    // no AICore catalog, so LIST_MODELS asks the service itself.
+    static bool classifyVlm(ccCommandLineInterface& cmd,
+                            ecvAICoreBatch::Session& s,
+                            const QString& taskName) {
+        namespace B = ecvAICoreBatch;
+        AnnotationChatConfig::Selection selection;
+        QString error;
+        if (!AnnotationChatConfig::selection(&selection, &error))
+            return cmd.error(error);
+        ChatServiceClient::Settings settings;
+        const bool explicitUrl = s.args.has("URL");
+        const QString address =
+                explicitUrl ? s.args.str("URL") : selection.apiAddress;
+        if (!address.isEmpty()) settings.baseUrl = QUrl(address);
+        settings.apiKey =
+                s.args.has("API_KEY")
+                        ? s.args.str("API_KEY")
+                        : (explicitUrl ? settings.apiKey : selection.apiKey);
+        settings.model = s.args.str("MODEL", selection.model);
+        settings.temperature = selection.temperature;
+        settings.maxTokens = selection.maxLength;
+        const bool singleLabel = s.args.toBool("SINGLE_LABEL", false);
+        if (!s.args.ok()) return cmd.error(s.args.error());
+        if (s.listModels) {
+            ChatServiceClient client;
+            QJsonArray models;
+            QString failure;
+            bool received = false;
+            QEventLoop loop;
+            QObject::connect(&client, &ChatServiceClient::modelsReady, &client,
+                             [&](const QJsonArray& data, const QString& e) {
+                                 models = data;
+                                 failure = e;
+                                 received = true;
+                                 loop.quit();
+                             });
+            client.fetchModels(settings);
+            if (!received) loop.exec();
+            if (!failure.isEmpty()) return cmd.error(failure);
+            const QJsonObject out{{"task", s.task}, { "models", models }};
+            cmd.print(QStringLiteral("[%1] models: %2")
+                              .arg(s.keyword,
+                                   QString::fromUtf8(QJsonDocument(out).toJson(
+                                           QJsonDocument::Compact))));
+            const QString target = s.args.str("RESULT_JSON");
+            if (!target.isEmpty() && !B::saveJson(out, target, &error))
+                return cmd.error(error);
+            return true;
+        }
+        if (settings.model.trimmed().isEmpty())
+            return cmd.error(QStringLiteral("TASK classify-vlm needs MODEL"));
+        QStringList labels;
+        QSet<QString> seen;
+        for (const QString& part :
+             s.args.str("TEXT").split(',', QtCompat::SkipEmptyParts)) {
+            const QString label = part.trimmed();
+            if (label.isEmpty()) continue;
+            seen.insert(label);
+            labels.append(label);
+        }
+        if (labels.isEmpty())
+            return cmd.error(
+                    QStringLiteral("TASK classify-vlm needs TEXT <classes>"));
+        if (seen.size() != labels.size())
+            return cmd.error(QStringLiteral("TEXT has duplicate classes"));
+        AnnotationChatRequest request;
+        request.settings = settings;
+        request.prompt = annotationClassifierPrompt(labels, singleLabel);
+        request.systemPrompt = selection.systemPrompt;
+        std::vector<B::Item> items;
+        if (!B::collectItems(s.args, &items, &error)) return cmd.error(error);
+
+        B::Manifest manifest(s);
+        manifest.set("task_name", taskName);
+        manifest.set("model", settings.model);
+        manifest.set("url", settings.baseUrl.toString());
+        B::runBatch(
+                cmd, s, items, manifest,
+                [&](const B::Item& item, QJsonObject& rec,
+                    QString& err) -> bool {
+                    const QJsonArray messages =
+                            request.messages(item.path, &err);
+                    if (!err.isEmpty()) return false;
+                    QString answer, failure;
+                    bool received = false;
+                    QEventLoop loop;
+                    ChatServiceClient client;
+                    QObject::connect(
+                            &client, &ChatServiceClient::finished, &client,
+                            [&](const QString& text, const QString& e) {
+                                answer = text;
+                                failure = e;
+                                received = true;
+                                loop.quit();
+                            });
+                    client.complete(settings, messages, false);
+                    if (!received) loop.exec();
+                    if (!failure.isEmpty()) {
+                        err = failure;
+                        return false;
+                    }
+                    QJsonObject flags;
+                    if (!classifierBatchFlags(answer, labels, singleLabel,
+                                              &flags)) {
+                        err = QStringLiteral("Failed to parse AI result");
+                        return false;
+                    }
+                    if (commitAnnotationFlags(item.path, s.outDir, flags, &err)
+                                .isEmpty())
+                        return false;
+                    rec["input"] = item.path;
+                    rec["flags"] = flags;
+                    rec["outputs"] = QJsonObject{
+                            { "annotation",
+                              B::outPath(s, item.stem, ".json") }};
+                    return true;
+                });
+        return B::finish(cmd, s, manifest);
+    }
+
     bool process(ccCommandLineInterface& cmd) override {
         namespace B = ecvAICoreBatch;
         B::Session s;
@@ -351,6 +487,8 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
         const QString taskName = task(s.args);
         if (taskName.isEmpty())
             return cmd.error(QStringLiteral("Invalid TASK"));
+        if (taskName == QLatin1String("classify-vlm"))
+            return classifyVlm(cmd, s, taskName);
         const QString cache = cacheDir(taskName);
         const std::vector<B::CatalogRow> catalog = rows(taskName, cache);
         if (s.listModels) return B::listModels(cmd, s, catalog);

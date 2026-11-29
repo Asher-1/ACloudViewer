@@ -53,6 +53,10 @@ struct ResultBox {
     float y1 = 0.f;
     float x2 = 0.f;
     float y2 = 0.f;
+    // "<ref>" text the answer attached to this item ("" when none).
+    std::string label;
+    // True for a "<point>" item (the degenerate box [x, y, x, y]).
+    bool point = false;
 };
 
 }  // namespace wwv

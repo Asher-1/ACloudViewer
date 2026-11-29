@@ -180,7 +180,7 @@ cvSelectionData cvGenericSelectionTool::hardwareSelectInRegion(
                     break;
             }
             newSelection = cvSelectionPipeline::combineSelections(
-                    m_currentSelection, newSelection, operation);
+                    m_currentSelection, newSelection, operation, getVtkVis());
         }
 
         // Store as current selection
@@ -375,8 +375,8 @@ cvSelectionData cvGenericSelectionTool::applyModifier(
     // The fallback picker must preserve the same actor/block-local ID
     // semantics as the pipeline path. Duplicating only the source-ID set
     // operation here would let selected overlays diverge between the paths.
-    return cvSelectionPipeline::combineSelections(currentSelection,
-                                                  newSelection, operation);
+    return cvSelectionPipeline::combineSelections(
+            currentSelection, newSelection, operation, getVtkVis());
 }
 
 //-----------------------------------------------------------------------------
@@ -621,6 +621,6 @@ cvSelectionData cvGenericSelectionTool::applySelectionModifierUnified(
     }
 
     // Use Pipeline's unified combination logic
-    return cvSelectionPipeline::combineSelections(currentSelection,
-                                                  newSelection, operation);
+    return cvSelectionPipeline::combineSelections(
+            currentSelection, newSelection, operation, getVtkVis());
 }

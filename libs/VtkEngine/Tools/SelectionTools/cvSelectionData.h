@@ -206,6 +206,23 @@ public:
     FieldAssociation fieldAssociation() const { return m_fieldAssociation; }
 
     /**
+     * @brief True when the effective selection is U\\S (ParaView InsideOut).
+     *
+     * The stored IDs stay the base condition S; consumers must resolve the
+     * effective set through cvSelectionPipeline instead of reading ids().
+     */
+    bool insideOut() const { return m_insideOut; }
+    void setInsideOut(bool insideOut) { m_insideOut = insideOut; }
+
+    /**
+     * @brief Read-only snapshot sharing the ID array (O(1) publish copy).
+     *
+     * Only for immutable publication (e.g. an InsideOut toggle where the IDs
+     * do not change). Never mutate the array of a shared snapshot.
+     */
+    cvSelectionData sharedCopy() const;
+
+    /**
      * @brief Get primary-source IDs (copy); other sources live in actorInfos.
      */
     QVector<qint64> ids() const;
@@ -305,6 +322,7 @@ private:
     vtkSmartPointer<vtkIdTypeArray>
             m_vtkArray;  ///< Internal VTK array (smart pointer managed)
     FieldAssociation m_fieldAssociation;  ///< Field association
+    bool m_insideOut = false;  ///< Effective selection is the complement in U
 
     /// Actor/representation information (ParaView-style)
     /// Sorted by Z-value (front to back)

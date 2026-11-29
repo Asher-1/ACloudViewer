@@ -11,6 +11,7 @@
 // skipped (exit 77) instead of downloading.
 
 #include <aicore/attribute_capi.h>
+#include <aicore/wevisone_capi.h>
 #include <ecvStdPluginInterface.h>
 
 #include <QAction>
@@ -39,6 +40,7 @@
 #include <QPointer>
 #include <QProgressDialog>
 #include <QPushButton>
+#include <QSlider>
 #include <QSettings>
 #include <QSpinBox>
 #include <QTableWidget>
@@ -52,15 +54,30 @@
 
 namespace {
 
-/** Explicit AICore catalog cache path for a converted PULC weight (no
- *  environment injection: the catalog owns the cache directory). */
-QString attributeCatalogWeight(const char* filename) {
-    char* raw = aicore_attribute_model_cache_dir();
+/** Explicit AICore catalog cache path of a published file (no
+ *  environment injection: each task catalog owns its cache directory). */
+template <typename Directory, typename Release>
+QString catalogWeight(const char* filename,
+                     Directory directory,
+                     Release release) {
+    char* raw = directory();
     if (!raw) return {};
     const QByteArray owned(raw);
-    aicore_attribute_free_buffer(raw);
+    release(raw);
     return QDir(QString::fromUtf8(owned))
             .filePath(QString::fromLatin1(filename));
+}
+
+/** Converted PULC weight of the attribute catalog. */
+QString attributeCatalogWeight(const char* filename) {
+    return catalogWeight(filename, aicore_attribute_model_cache_dir,
+                        aicore_attribute_free_buffer);
+}
+
+/** WeVisOne-VL catalog weight (VLM, mmproj or mask decoder). */
+QString wevisoneCatalogWeight(const char* filename) {
+    return catalogWeight(filename, aicore_wevisone_model_cache_dir,
+                        aicore_wevisone_free_buffer);
 }
 
 bool check(bool condition, const char* message) {
@@ -621,7 +638,7 @@ int runClassifier(QMainWindow* window,
                    "classifier dialog opened"))
             return;
         auto* ai = dialog->findChild<QPushButton*>("ClassifierAI");
-        auto* page = dialog->findChild<QSpinBox*>("ClassifierPage");
+        auto* page = dialog->findChild<QLineEdit*>("ClassifierPage");
         if (!check(ai && page, "classifier controls available")) {
             dialog->reject();
             return;
@@ -1014,7 +1031,16 @@ int runAttribute(QMainWindow* window,
     if (!check(statusLabel->text().startsWith("Running"),
                "Real inference is submitted before teardown"))
         return 1;
+    // Closing hides the workspace for reuse; the in-flight teardown
+    // contract belongs to destruction, which waits for the worker and
+    // discards the late result.
     window->close();
+    QCoreApplication::processEvents();
+    if (!check(!lifetime.isNull() && !window->isVisible() &&
+                       readJson(work.filePath("other.json")) == beforeClose,
+               "Closing during a run hides the workspace without saving"))
+        return 1;
+    delete window;
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     if (!check(lifetime.isNull() &&
                        readJson(work.filePath("other.json")) == beforeClose,
@@ -1031,6 +1057,254 @@ int runAttribute(QMainWindow* window,
 }
 }  // namespace
 
+// WeVisOne-VL through the real workspace: catalog family in the picker,
+// upstream task selector and prompt rules, then real detection, OCR and
+// matting with the published 2b q8_0 set. Missing inputs fail: the caller
+// resolved them from the AICore catalog cache before any override.
+int runWeVisOne(QMainWindow* window,
+               const QTemporaryDir& work,
+               const QString& root,
+               const QString& vlmWeights,
+               const QString& device) {
+    const QString fixture = root + "wevisone_vl_test_data/";
+    const QString livingroom = work.filePath("livingroom.jpg");
+    const QString seabreeze = work.filePath("seabreeze.jpg");
+    if (!check(QFile::copy(fixture + "livingroom.jpg", livingroom) &&
+                       QFile::copy(fixture + "seabreeze.jpg", seabreeze),
+               "copy WeVisOne-VL fixtures"))
+        return 1;
+    // A reviewed sidecar with one manual shape: the model result must
+    // replace it and send the image back to unchecked, like upstream.
+    const QString sidecar = work.filePath("livingroom.json");
+    {
+        QFile manual(sidecar);
+        const QJsonObject shape{
+                {"label", "manual"},
+                {"shape_type", "rectangle"},
+                {"points", QJsonArray{QJsonArray{1, 1}, QJsonArray{10, 10}}}};
+        if (!check(manual.open(QIODevice::WriteOnly) &&
+                          manual.write(QJsonDocument(
+                                               {{"imagePath", "livingroom.jpg"},
+                                                {"checked", true},
+                                                {"shapes", QJsonArray{shape}}})
+                                               .toJson()) > 0,
+                   "write a pre-existing manual shape"))
+            return 1;
+    }
+    // The worker loads mmproj and the mask decoder next to the selected VLM
+    // file; both must already be the published catalog files.
+    const QString directory = QFileInfo(vlmWeights).absolutePath();
+    for (const char* partner : {"mmproj-wevisone-vlm-2b-f16.gguf",
+                                "wevisone-mask-decoder-2b-f32.gguf"}) {
+        const QString path = directory + "/" + partner;
+        if (!check(QFileInfo(path).isFile() &&
+                           path == wevisoneCatalogWeight(partner),
+                   "WeVisOne-VL partner weights come from the catalog cache"))
+            return 1;
+    }
+    QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, livingroom));
+    if (!check(selectModel(window, "wevisone-vlm-2b",
+                           "wevisone-vlm-2b-q8_0.gguf"),
+               "The catalog WeVisOne-VL family must be selectable"))
+        return 1;
+    auto* backend = window->findChild<QComboBox*>("AnnotationBackend");
+    int deviceIndex = -1;
+    for (int i = 0; backend && i < backend->count(); ++i)
+        if (backend->itemData(i).toString().contains(device,
+                                                     Qt::CaseInsensitive)) {
+            deviceIndex = i;
+            break;
+        }
+    if (!check(deviceIndex >= 0, "WeVisOne-VL requested backend is enumerated"))
+        return 1;
+    backend->setCurrentIndex(deviceIndex);
+    auto* tasks = window->findChild<QComboBox*>("WeVisOneTask");
+    auto* text = window->findChild<QLineEdit*>("SamTextPrompt");
+    auto* confidence =
+            window->findChild<QDoubleSpinBox*>("AnnotationConfidence");
+    auto* iou = window->findChild<QDoubleSpinBox*>("AnnotationIou");
+    if (!check(tasks && tasks->count() == 11 && !tasks->isHidden() &&
+                   tasks->currentData().toString() == "detection" && text &&
+                   !text->isHidden() && text->isEnabled() &&
+                   text->placeholderText() == "Classes, comma separated",
+               "The WeVisOne-VL panel exposes the upstream task selector and "
+               "a class prompt"))
+        return 1;
+    if (!check(confidence && !confidence->isEnabled() && iou && iou->isHidden(),
+               "WeVisOne-VL has no confidence or IoU control upstream"))
+        return 1;
+    // Upstream remote_server declares the mask fineness slider (default
+    // 10 -> 0.001) and the Replace toggle (Replace (On) = overwrite).
+    auto* fineness = window->findChild<QSlider*>("AnnotationMaskFineness");
+    auto* finenessValue =
+            window->findChild<QLabel*>("AnnotationMaskFinenessValue");
+    auto* replace = window->findChild<QPushButton*>("AnnotationReplaceToggle");
+    if (!check(fineness && !fineness->isHidden() && fineness->minimum() == 1 &&
+                       fineness->maximum() == 100 && fineness->value() == 10 &&
+                       finenessValue && finenessValue->text() == "0.0010" &&
+                       replace && !replace->isHidden() &&
+                       replace->isCheckable() && !replace->isChecked() &&
+                       replace->text() == "Replace (On)" &&
+                       replace->toolTip().contains("overwritten"),
+               "WeVisOne-VL shows the upstream fineness slider and Replace "
+               "toggle in their default state"))
+        return 1;
+    fineness->setValue(100);
+    const QString coarsestLabel = finenessValue->text();
+    fineness->setValue(10);
+    if (!check(coarsestLabel == "0.0100" && finenessValue->text() == "0.0010",
+               "The fineness label follows the upstream epsilon mapping"))
+        return 1;
+    QString status;
+    text->clear();
+    if (!check(runAndWait(window, &status, nullptr) &&
+                       status == "Enter a category or expression",
+               "An empty detection prompt is refused before inference"))
+        return 1;
+
+    // Real detection: deterministic greedy output of the published set. A
+    // pre-existing manual shape must be replaced (upstream replace=true).
+    text->setText("sofa, pillow, lamp");
+    qint64 elapsed = 0;
+    if (!check(runAndWait(window, &status, &elapsed) &&
+                       status.contains("annotations on"),
+               "run real WeVisOne-VL detection")) {
+        std::fprintf(stderr, "%s\n", status.toUtf8().constData());
+        return 1;
+    }
+    if (!check(waitFor(
+                       [&]() {
+                           return !readJson(sidecar)["shapes"]
+                                   .toArray()
+                                   .isEmpty();
+                       },
+                       20000),
+               "WeVisOne-VL detection saves its boxes"))
+        return 1;
+    const QJsonArray shapes = readJson(sidecar)["shapes"].toArray();
+    bool onlyClasses = true;
+    bool hasSofa = false;
+    bool inBounds = true;
+    const QSize source = QImage(livingroom).size();
+    for (const auto& value : shapes) {
+        const auto shape = value.toObject();
+        const QString label = shape["label"].toString();
+        onlyClasses &= shape["shape_type"] == "rectangle" &&
+                        (label == "sofa" || label == "pillow" ||
+                           label == "lamp");
+        hasSofa |= label == "sofa";
+        const auto points = shape["points"].toArray();
+        inBounds &= points.size() == 4 && !source.isEmpty();
+        for (const auto& point : points) {
+            const auto xy = point.toArray();
+            inBounds &= xy.size() == 2 && xy[0].toDouble() >= 0 &&
+                       xy[0].toDouble() <= source.width() &&
+                       xy[1].toDouble() >= 0 &&
+                       xy[1].toDouble() <= source.height();
+        }
+    }
+    if (!check(onlyClasses && hasSofa && inBounds &&
+                       !readJson(sidecar)["checked"].toBool(),
+               "Detection boxes carry the queried labels in source pixels, "
+               "replace the prior shapes and save unchecked"))
+        return 1;
+
+    // Replace (Off) (upstream preserve_existing_annotations): the rerun
+    // appends its boxes to the existing shapes instead of clearing them.
+    replace->click();
+    if (!check(replace->isChecked() && replace->text() == "Replace (Off)" &&
+                       replace->toolTip().contains("preserved"),
+               "The Replace toggle advertises preserving when checked"))
+        return 1;
+    if (!check(runAndWait(window, &status, nullptr) &&
+                       status.contains("annotations on"),
+               "rerun WeVisOne-VL detection with Replace (Off)")) {
+        std::fprintf(stderr, "%s\n", status.toUtf8().constData());
+        return 1;
+    }
+    if (!check(waitFor(
+                       [&]() {
+                           return readJson(sidecar)["shapes"]
+                                          .toArray()
+                                          .size() == 2 * shapes.size();
+                       },
+                       20000),
+               "Replace (Off) appends the rerun boxes to the prior shapes"))
+        return 1;
+    replace->click();
+    if (!check(!replace->isChecked() && replace->text() == "Replace (On)",
+               "The Replace toggle returns to overwriting"))
+        return 1;
+
+    // OCR takes no prompt upstream: the editor is disabled, the run proceeds
+    // with an empty query.
+    tasks->setCurrentIndex(tasks->findData("ocr"));
+    if (!check(!text->isEnabled() && text->placeholderText() ==
+                       "Category or expression",
+               "OCR disables the prompt editor"))
+        return 1;
+    if (!check(runAndWait(window, &status, nullptr) &&
+                       status.contains("annotations on"),
+               "run real WeVisOne-VL OCR without a prompt")) {
+        std::fprintf(stderr, "%s\n", status.toUtf8().constData());
+        return 1;
+    }
+
+    // Matting: the first <OBJ> item becomes a polygon with its binary mask.
+    QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, seabreeze));
+    tasks->setCurrentIndex(tasks->findData("matting"));
+    if (!check(text->isEnabled(), "Matting enables the prompt editor"))
+        return 1;
+    text->setText("person");
+    if (!check(runAndWait(window, &status, nullptr) &&
+                       status.contains("annotations on"),
+               "run real WeVisOne-VL matting")) {
+        std::fprintf(stderr, "%s\n", status.toUtf8().constData());
+        return 1;
+    }
+    const QJsonObject matteDocument = readJson(work.filePath("seabreeze.json"));
+    const QJsonArray mattes = matteDocument["shapes"].toArray();
+    const QJsonObject matte = mattes.isEmpty() ? QJsonObject{} : mattes[0].toObject();
+    const QImage mask = QImage::fromData(
+            QByteArray::fromBase64(
+                    matte["acloudviewer_mask_png"].toString().toLatin1()),
+            "PNG");
+    if (!check(mattes.size() == 1 && matte["shape_type"] == "polygon" &&
+                       matte["points"].toArray().size() >= 3 &&
+                       !mask.isNull() &&
+                       !matteDocument["checked"].toBool(),
+               "Matting saves one polygon with its decoded mask"))
+        return 1;
+    // A coarser mask fineness (slider 100 -> 0.01) simplifies the polygon
+    // further than the default 0.001.
+    fineness->setValue(100);
+    if (!check(runAndWait(window, &status, nullptr) &&
+                       status.contains("annotations on"),
+               "rerun WeVisOne-VL matting at the coarsest fineness")) {
+        std::fprintf(stderr, "%s\n", status.toUtf8().constData());
+        return 1;
+    }
+    const QJsonArray coarseShapes =
+            readJson(work.filePath("seabreeze.json"))["shapes"].toArray();
+    if (!check(coarseShapes.size() == 1 &&
+                       coarseShapes[0].toObject()["points"].toArray().size() <
+                               matte["points"].toArray().size(),
+               "A coarser mask fineness yields a simpler matting polygon"))
+        return 1;
+    fineness->setValue(10);
+
+    // Visual prompting needs a reference rectangle; none is selected here.
+    tasks->setCurrentIndex(tasks->findData("visual_prompt"));
+    if (!check(!text->isEnabled() && runAndWait(window, &status, nullptr) &&
+                       status == "Select a reference box for Visual Prompting",
+               "Visual prompting is refused without a reference box"))
+        return 1;
+    std::fprintf(stderr,
+                 "wevisone run path: detection+ocr+matting %lld ms, backend %s\n",
+                 elapsed, device.toUtf8().constData());
+    return 0;
+}
+
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
     QTemporaryDir settingsDir;
@@ -1043,9 +1317,11 @@ int main(int argc, char** argv) {
     const bool ocrOnly = argc >= 3 && QByteArray(argv[2]) == "--ocr";
     const bool attributeOnly =
             argc >= 3 && QByteArray(argv[2]) == "--attribute";
-    if (argc >= 3 && !taggedOnly && !classifierOnly && !ocrOnly &&
-        !attributeOnly)
-        return 2;
+    const bool wevisoneOnly =
+            argc >= 3 && QByteArray(argv[2]) == "--wevisone";
+    const bool explicitMode = taggedOnly || classifierOnly || ocrOnly ||
+                              attributeOnly || wevisoneOnly;
+    if (argc >= 3 && !explicitMode) return 2;
     QCoreApplication::setOrganizationName(QStringLiteral("ACloudViewerTests"));
     QCoreApplication::setApplicationName(QStringLiteral("qAnyLabelingRunPath"));
     QSettings::setDefaultFormat(QSettings::IniFormat);
@@ -1060,7 +1336,15 @@ int main(int argc, char** argv) {
     const QString horse =
             root + QStringLiteral("relate_datasets/demo_images/horse.jpg");
     const QStringList required =
-            attributeOnly ? QStringList{attributeCatalogWeight(
+            wevisoneOnly
+            ? QStringList{wevisoneCatalogWeight("wevisone-vlm-2b-q8_0.gguf"),
+                          wevisoneCatalogWeight(
+                                  "mmproj-wevisone-vlm-2b-f16.gguf"),
+                          wevisoneCatalogWeight(
+                                  "wevisone-mask-decoder-2b-f32.gguf"),
+                          root + "wevisone_vl_test_data/livingroom.jpg",
+                          root + "wevisone_vl_test_data/seabreeze.jpg"}
+            : attributeOnly ? QStringList{attributeCatalogWeight(
                                                 "pulc-person-f32.gguf"),
                                         attributeCatalogWeight(
                                                 "pulc-vehicle-f32.gguf"),
@@ -1091,11 +1375,13 @@ int main(int argc, char** argv) {
         if (!QFileInfo::exists(needed)) {
             std::fprintf(
                     stderr, "%s: missing %s\n",
-                    taggedOnly || classifierOnly || ocrOnly || attributeOnly
+                    taggedOnly || classifierOnly || ocrOnly || attributeOnly ||
+                                    wevisoneOnly
                             ? "FAIL"
                             : "SKIP",
                     needed.toLocal8Bit().constData());
-            return taggedOnly || classifierOnly || ocrOnly || attributeOnly
+            return taggedOnly || classifierOnly || ocrOnly || attributeOnly ||
+                           wevisoneOnly
                            ? 1
                            : 77;
         }
@@ -1156,6 +1442,10 @@ int main(int argc, char** argv) {
                             personWeights, vehicleWeights, imageSource);
     }
     if (classifierOnly) return runClassifier(window, workDir, root);
+    if (wevisoneOnly)
+        return runWeVisOne(window, workDir, root, required.first(),
+                           argc == 4 ? QString::fromLocal8Bit(argv[3])
+                                     : QStringLiteral("cuda"));
     if (ocrOnly)
         return runOcr(window, workDir, root,
                       argc == 4 ? QString::fromLocal8Bit(argv[3])
@@ -1217,8 +1507,12 @@ int main(int argc, char** argv) {
                "RAM must not create object shapes"))
         return 1;
     auto* tagList =
-            window->findChild<QListWidget*>(QStringLiteral("ImageTags"));
-    if (!check(tagList && tagList->count() == tags.size(),
+            window->findChild<QFrame*>(QStringLiteral("imageTagsPanel"));
+    QStringList shownTags;
+    if (tagList)
+        QMetaObject::invokeMethod(tagList, "tags",
+                                  Q_RETURN_ARG(QStringList, shownTags));
+    if (!check(tagList && shownTags.size() == tags.size(),
                "The image-tags strip must show exactly the stored tags"))
         return 1;
     std::fprintf(stdout, "RAM status: %s\n", status.toLocal8Bit().constData());
@@ -1245,9 +1539,15 @@ int main(int argc, char** argv) {
                "RAM Chinese output and keep-only option reach the real worker "
                "and sidecar"))
         return 1;
-    auto* reviewed = window->findChild<QCheckBox*>("AnnotationChecked");
-    if (!check(reviewed, "review checkbox is exposed")) return 1;
-    reviewed->setChecked(true);
+    // Upstream has no permanent status-bar checkbox; the review state is
+    // driven by the toggle_annotation_checked action.
+    QAction* reviewed = nullptr;
+    for (auto* action : window->findChildren<QAction*>())
+        if (action->property("qAnyShortcutId").toString() ==
+            QLatin1String("toggle_annotation_checked"))
+            reviewed = action;
+    if (!check(reviewed, "review toggle action is exposed")) return 1;
+    reviewed->trigger();
     if (!check(runAndWait(window, &status, &secondMs) &&
                        readJson(ramSidecar)["checked"].toBool(),
                "unchanged normalized Chinese tags preserve reviewed state"))
@@ -1575,10 +1875,10 @@ int main(int argc, char** argv) {
         return 1;
 
     // Display-only edges leave a reviewed image checked and unsaved.
-    QCheckBox* checkedBox = nullptr;
-    for (auto* box : window->findChildren<QCheckBox*>())
-        if (box->text() == QStringLiteral("Checked")) checkedBox = box;
-    if (!check(checkedBox && checkedBox->isChecked() &&
+    // Upstream has no status-bar checkbox; the reviewed state is carried
+    // by the window title marker and the sidecar flag.
+    if (!check(window->windowTitle().contains(
+                       QStringLiteral("[Check Passed]")) &&
                        readJson(relSidecar)
                                .value(QStringLiteral("checked"))
                                .toBool(),

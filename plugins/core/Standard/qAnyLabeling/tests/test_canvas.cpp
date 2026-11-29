@@ -8,13 +8,21 @@
 #include <gtest/gtest.h>
 
 #include <QApplication>
+#include <QContextMenuEvent>
 #include <QCoreApplication>
+#include <QEventLoop>
+#include <QFont>
+#include <QFontMetrics>
 #include <QJsonArray>
 #include <QKeyEvent>
+#include <QLineEdit>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QSettings>
+#include <QSlider>
 #include <QTemporaryDir>
+#include <QTimer>
+#include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -29,9 +37,26 @@ void mouse(AnnotationCanvas& canvas,
            Qt::MouseButton button = Qt::LeftButton,
            Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
     const Qt::MouseButtons buttons =
-            type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton;
+            type == QEvent::MouseButtonRelease ? Qt::NoButton : button;
     QMouseEvent event(type, point, button, buttons, modifiers);
     QCoreApplication::sendEvent(&canvas, &event);
+}
+
+void wheel(QWidget& widget,
+           const QPointF& point,
+           int delta,
+           Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+    QWheelEvent event(point.toPoint(), point.toPoint(), QPoint(),
+                      QPoint(0, delta), Qt::NoButton, modifiers,
+                      Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(&widget, &event);
+}
+
+// Source zoom animation: 90 ms OutCubic; run the loop past its end.
+void settleZoom() {
+    QEventLoop loop;
+    QTimer::singleShot(250, &loop, &QEventLoop::quit);
+    loop.exec();
 }
 
 void drag(AnnotationCanvas& canvas,
@@ -64,8 +89,10 @@ protected:
         rectangle.points = {QPointF(10, 10), QPointF(30, 10), QPointF(30, 30),
                             QPointF(10, 30)};
     }
-    static QPointF screen(double x, double y) {
-        return QPointF(12 + x * 3.76, 12 + y * 3.76);
+    QPointF screen(double x, double y) const {
+        // Source scale_fit_window: (400 - 2) / 100 with a 2 px margin.
+        const double scale = editor.zoomFactor();
+        return QPointF(200 + (x - 50) * scale, 200 + (y - 50) * scale);
     }
 };
 }  // namespace
@@ -83,17 +110,19 @@ TEST(AnnotationCanvas, NavigatorPreservesFractionalBoundaryCoordinates) {
                          ++navigationCount;
                          navigation = point;
                      });
-    QMouseEvent outside(QEvent::MouseButtonPress, QPointF(9.75, 50.25),
+    // Source NavigatorDialog: the 24 px zoom row sits above the thumbnail
+    // area, which keeps a 10 px margin: 156 x 156 at (22, 34).
+    QMouseEvent outside(QEvent::MouseButtonPress, QPointF(21.75, 100.25),
                         Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
     QCoreApplication::sendEvent(&navigator, &outside);
     ASSERT_TRUE((navigationCount == 0))
             << "Navigator must reject fractional clicks outside the image";
-    QMouseEvent inside(QEvent::MouseButtonPress, QPointF(10.25, 50.25),
+    QMouseEvent inside(QEvent::MouseButtonPress, QPointF(22.25, 100.25),
                        Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
     QCoreApplication::sendEvent(&navigator, &inside);
     ASSERT_TRUE((navigationCount == 1 &&
-                 std::abs(navigation.x() - 0.25 / 180.0) < 1e-9 &&
-                 std::abs(navigation.y() - 40.25 / 180.0) < 1e-9))
+                 std::abs(navigation.x() - 0.25 / 156.0) < 1e-9 &&
+                 std::abs(navigation.y() - 66.25 / 156.0) < 1e-9))
             << "Navigator must normalize the original fractional coordinates";
 }
 
@@ -213,6 +242,41 @@ TEST(AnnotationCanvas, GeometryToolsCreateSerializableShapes) {
     }
 }
 
+TEST(AnnotationCanvas, BrushPolygonModeSamplesStrokeAndClosesAtStart) {
+    AnnotationCanvas canvas;
+    canvas.resize(400, 400);
+    canvas.setImage(QImage(100, 100, QImage::Format_RGB32));
+    canvas.show();
+    QCoreApplication::processEvents();
+    canvas.setCurrentLabel(QStringLiteral("object"));
+    canvas.setTool(QStringLiteral("polygon"));
+    canvas.setBrushPolygonMode(true);
+
+    // One press starts the stroke; the freehand stroke appends a vertex only
+    // after brush_point_distance screen pixels (25 at scale 4).
+    mouse(canvas, QEvent::MouseButtonPress, QPointF(100, 100));
+    mouse(canvas, QEvent::MouseButtonRelease, QPointF(100, 100));
+    mouse(canvas, QEvent::MouseMove, QPointF(110, 100));
+    ASSERT_TRUE((canvas.shapes().last().points.size() == 1))
+            << "A short move must not append a vertex";
+    mouse(canvas, QEvent::MouseMove, QPointF(150, 100));
+    mouse(canvas, QEvent::MouseMove, QPointF(150, 150));
+    mouse(canvas, QEvent::MouseMove, QPointF(100, 150));
+    ASSERT_TRUE((canvas.shapes().last().points.size() == 4))
+            << "The stroke must sample a vertex per 25 screen pixels";
+
+    // Returning to the start point closes the polygon and latches the mode.
+    mouse(canvas, QEvent::MouseMove, QPointF(104, 100));
+    ASSERT_TRUE((!canvas.creating() && canvas.shapes().size() == 1 &&
+                 canvas.shapes().first().points.size() == 4))
+            << "Reaching the start must close the brush polygon";
+    ASSERT_TRUE(canvas.brushPolygonMode())
+            << "Brush polygon mode must stay on across strokes";
+    canvas.setTool(QStringLiteral("edit"));
+    ASSERT_TRUE((!canvas.brushPolygonMode()))
+            << "The edit tool must leave brush polygon mode";
+}
+
 TEST(AnnotationCanvas, LegacyRectangleMetadataAndVisibilityRoundTrip) {
     QJsonObject source;
     source.insert(QStringLiteral("label"), QStringLiteral("person"));
@@ -267,7 +331,7 @@ TEST_F(AnnotationCanvasTest, GeometryEditsEmitUndoOnlyForChanges) {
                        QPointF(20, 40)};
     editor.setShapes({rotation});
     editor.selectShape(0);
-    drag(editor, screen(30, 20 - 32.0 / 3.76), screen(48.5, 30));
+    drag(editor, screen(30, 20) - QPointF(0, 32), screen(48.5, 30));
     const AnnotationShape turned = editor.shapes().first();
     const double angle =
             turned.toJson().value(QStringLiteral("direction")).toDouble();
@@ -312,7 +376,11 @@ TEST_F(AnnotationCanvasTest,
     editor.setTool(QStringLiteral("magic_wand"));
     mouse(editor, QEvent::MouseButtonPress, screen(20, 20));
     mouse(editor, QEvent::MouseButtonRelease, screen(20, 20));
+    // Source mouseReleaseEvent: a right release finishes the magic wand.
     mouse(editor, QEvent::MouseButtonPress, screen(20, 20), Qt::RightButton);
+    ASSERT_TRUE((editor.shapes().isEmpty()))
+            << "Right press must not finish the magic wand";
+    mouse(editor, QEvent::MouseButtonRelease, screen(20, 20), Qt::RightButton);
     ASSERT_TRUE((editor.shapes().size() == 1 &&
                  editor.shapes()[0].type == QStringLiteral("polygon") &&
                  editor.shapes()[0].points.size() == 4 &&
@@ -420,12 +488,14 @@ TEST_F(AnnotationCanvasTest,
     editor.setBrushLabel(QStringLiteral("ring"));
     ASSERT_TRUE((editor.setBrushEditing(true)))
             << "Brush must enter before right-click exit test";
+    // Source _brush_mouse_release: the right release leaves brush mode;
+    // a right drag that pans keeps it (the armed press is consumed first).
     mouse(editor, QEvent::MouseButtonPress, screen(20, 20), Qt::RightButton);
-    ASSERT_TRUE((!editor.brushEditing()))
-            << "Right press must exit brush mode immediately";
+    ASSERT_TRUE((editor.brushEditing()))
+            << "Right press must keep brush mode until the release";
     mouse(editor, QEvent::MouseButtonRelease, screen(20, 20), Qt::RightButton);
     ASSERT_TRUE((!editor.brushEditing()))
-            << "Right release must keep brush mode closed";
+            << "Right click release must exit brush mode";
 
     QImage tiny(100, 100, QImage::Format_ARGB32);
     tiny.fill(Qt::transparent);
@@ -648,7 +718,10 @@ TEST(AnnotationCanvas, MetadataOverlaysRemainViewOnlyAndRespectHiddenShapes) {
     value.points = {QPointF(60, 30), QPointF(80, 30), QPointF(80, 50),
                     QPointF(60, 50)};
     value.extra = QJsonObject{{QStringLiteral("group_id"), 2}};
-    overlays.setShapes({key, value});
+    AnnotationShape mate = value;
+    mate.points = {QPointF(60, 60), QPointF(80, 60), QPointF(80, 80),
+                   QPointF(60, 80)};
+    overlays.setShapes({key, value, mate});
     overlays.setShowShapes(false);
     overlays.setShowMasks(false);
     overlays.setShowLabels(false);
@@ -696,6 +769,135 @@ TEST(AnnotationCanvas, MetadataOverlaysRemainViewOnlyAndRespectHiddenShapes) {
             << "Hidden source shapes must not draw KIE links";
 }
 
+TEST(AnnotationCanvas, GroupOverlayFollowsUpstreamPaintGroups) {
+    // Source test_groups: a group of one shape draws nothing, the box is the
+    // #EEEEEE dashed rect of the visible members, and the label sits on the
+    // group color at a screen-constant size.
+    QImage image(100, 100, QImage::Format_RGB32);
+    image.fill(Qt::black);
+    AnnotationCanvas canvas;
+    canvas.resize(400, 400);
+    canvas.setImage(image);
+    AnnotationShape left;
+    left.type = QStringLiteral("rectangle");
+    left.points = {QPointF(10, 40), QPointF(30, 40), QPointF(30, 60),
+                   QPointF(10, 60)};
+    left.extra.insert(QStringLiteral("group_id"), 3);
+    AnnotationShape right = left;
+    right.points = {QPointF(60, 50), QPointF(90, 50), QPointF(90, 70),
+                    QPointF(60, 70)};
+    AnnotationShape single = left;
+    single.extra.insert(QStringLiteral("group_id"), 9);
+    canvas.setShowShapes(false);
+    canvas.setShowMasks(false);
+    canvas.setShowLabels(false);
+    canvas.setShowScores(false);
+    canvas.setShowTexts(false);
+    canvas.setShowAttributes(false);
+    canvas.setShowLinking(false);
+    canvas.setShowGroups(true);
+    const auto render = [&canvas](const QVector<AnnotationShape>& shapes) {
+        return canvas.renderVisualizationImage(shapes);
+    };
+    const QImage empty = render({});
+    ASSERT_TRUE((render({single}) == empty))
+            << "A group of one shape must not draw (upstream len < 2)";
+    left.visible = false;
+    right.visible = false;
+    ASSERT_TRUE((render({left, right}) == empty))
+            << "A group without visible members must not draw";
+    left.visible = true;
+    right.visible = true;
+    const QImage grouped = render({left, right});
+    ASSERT_TRUE((grouped != empty)) << "A two-member group must draw";
+
+    // Colormap entry 3 of the upstream label_colormap.
+    const QColor groupColor(170, 255, 170);
+    const QRectF groupRect(10, 40, 80, 30);
+    const QRectF label = AnnotationCanvas::groupLabelRect(
+            3, 2, groupRect, canvas.attributeFontSize(), 1.0);
+    const QColor labelPixel =
+            grouped.pixelColor(int(label.right()) - 2, int(label.center().y()));
+    ASSERT_LE(qAbs(labelPixel.red() - groupColor.red()), 3)
+            << labelPixel.name().toStdString();
+    ASSERT_LE(qAbs(labelPixel.green() - groupColor.green()), 3)
+            << labelPixel.name().toStdString();
+    ASSERT_LE(qAbs(labelPixel.blue() - groupColor.blue()), 3)
+            << labelPixel.name().toStdString();
+    // The leader anchor sits on the top centre of the group rect.
+    const QColor anchorPixel = grouped.pixelColor(50, 40);
+    ASSERT_LE(qAbs(anchorPixel.red() - groupColor.red()), 3)
+            << anchorPixel.name().toStdString();
+    ASSERT_LE(qAbs(anchorPixel.green() - groupColor.green()), 3)
+            << anchorPixel.name().toStdString();
+    ASSERT_LE(qAbs(anchorPixel.blue() - groupColor.blue()), 3)
+            << anchorPixel.name().toStdString();
+
+    // Source _group_label_rect: centred above the box, screen-constant.
+    const QFontMetrics metrics(QFont(QStringLiteral("Arial"), 8));
+    const int width =
+            metrics.tightBoundingRect(QStringLiteral("G3 · S2")).width() + 8;
+    const int height = metrics.height() + 4;
+    EXPECT_NEAR(label.left(), 50 - width / 2.0, 1e-6);
+    EXPECT_NEAR(label.width(), width, 1e-6);
+    EXPECT_NEAR(label.top(), 40 - 2 * height, 1e-6);
+    EXPECT_NEAR(label.height(), height, 1e-6);
+    const QRectF zoomed =
+            AnnotationCanvas::groupLabelRect(3, 2, groupRect, 8, 4.0);
+    EXPECT_NEAR(zoomed.width() * 4, width, 1e-6);
+    EXPECT_NEAR(zoomed.height() * 4, height, 1e-6);
+    EXPECT_NEAR(zoomed.top(), 40 - 2 * height / 4.0, 1e-6);
+    // Source _group_label_text_color: WCAG relative luminance.
+    EXPECT_EQ(AnnotationCanvas::groupLabelTextColor(groupColor).name(),
+              QColor(Qt::black).name());
+    EXPECT_EQ(AnnotationCanvas::groupLabelTextColor(QColor(0, 0, 128)).name(),
+              QColor(Qt::white).name());
+}
+
+TEST(AnnotationCanvas, LinkingEndsAtTheLastVisibleMemberCentre) {
+    // Source KIE linking: each link ends at the centre of the last visible
+    // member of its group, in the group orange (255, 128, 0).
+    QImage image(100, 100, QImage::Format_RGB32);
+    image.fill(Qt::black);
+    AnnotationCanvas canvas;
+    canvas.resize(400, 400);
+    canvas.setImage(image);
+    AnnotationShape key;
+    key.type = QStringLiteral("rectangle");
+    key.points = {QPointF(10, 10), QPointF(30, 10), QPointF(30, 30),
+                  QPointF(10, 30)};
+    key.extra.insert(QStringLiteral("group_id"), 1);
+    key.extra.insert(QStringLiteral("kie_linking"),
+                     QJsonArray{QJsonValue(QJsonArray{1, 2})});
+    AnnotationShape mate = key;
+    mate.extra.remove(QStringLiteral("kie_linking"));
+    mate.points = {QPointF(30, 10), QPointF(50, 10), QPointF(50, 30),
+                   QPointF(30, 30)};
+    AnnotationShape value = key;
+    value.extra = QJsonObject{{QStringLiteral("group_id"), 2}};
+    value.points = {QPointF(60, 60), QPointF(80, 60), QPointF(80, 80),
+                    QPointF(60, 80)};
+    canvas.setShapes({key, mate, value});
+    canvas.setShowShapes(false);
+    canvas.setShowMasks(false);
+    canvas.setShowLabels(false);
+    canvas.setShowScores(false);
+    canvas.setShowTexts(false);
+    canvas.setShowAttributes(false);
+    canvas.setShowLinking(true);
+    const QImage linked = canvas.renderVisualizationImage(canvas.shapes());
+    // (40, 20) -> (70, 70) passes through (55, 45).
+    const QColor onLink = linked.pixelColor(55, 45);
+    EXPECT_GT(onLink.red(), 200) << onLink.name().toStdString();
+    EXPECT_NEAR(onLink.green() / double(onLink.red()), 0.5, 0.1)
+            << onLink.name().toStdString();
+    EXPECT_LT(onLink.blue(), 20) << onLink.name().toStdString();
+    // A link from the centre of the union of the group members (30, 20)
+    // would miss this pixel.
+    const QColor offLink = linked.pixelColor(50, 45);
+    EXPECT_LT(offLink.red(), 40) << offLink.name().toStdString();
+}
+
 TEST_F(AnnotationCanvasTest, GroupBoundsSelectAndMoveMembersOnlyWhenVisible) {
     QImage visibilityImage(100, 100, QImage::Format_RGB32);
     visibilityImage.fill(Qt::black);
@@ -722,6 +924,14 @@ TEST_F(AnnotationCanvasTest, GroupBoundsSelectAndMoveMembersOnlyWhenVisible) {
     ASSERT_TRUE((groups.shapes()[0].points[0] == QPointF(15, 15) &&
                  groups.shapes()[1].points[0] == QPointF(45, 15)))
             << "Dragging empty group bounds must move every member";
+    const QRectF label = AnnotationCanvas::groupLabelRect(
+            7, 2, QRectF(15, 15, 40, 10), groups.attributeFontSize(),
+            groups.zoomFactor());
+    groups.selectShape(-1);
+    mouse(groups, QEvent::MouseButtonPress,
+          screen(label.center().x(), label.center().y()));
+    ASSERT_TRUE((groups.selectedIndices() == QSet<int>({0, 1})))
+            << "Clicking the group label must select the group";
     groups.setShowGroups(false);
     groups.selectShape(-1);
     mouse(groups, QEvent::MouseButtonPress, screen(35, 20));
@@ -957,6 +1167,405 @@ TEST(AnnotationCanvas,
                 << "A locked polygon must open the label editor instead of "
                    "losing vertices";
     }
+}
+
+// Upstream ecd44cb7 Shape.reset_rotation_within_bounds: a rotation box with
+// any corner outside [0, w-1] x [0, h-1] becomes the axis-aligned box of its
+// clipped extents; an in-bounds box (up to the last pixel) is untouched.
+TEST(AnnotationCanvas, ResetRotationWithinBoundsUsesClippedExtents) {
+    AnnotationShape shape;
+    shape.type = QStringLiteral("rotation");
+    shape.points = {QPointF(-20, 20), QPointF(20, -20), QPointF(60, 20),
+                    QPointF(20, 60)};
+    EXPECT_TRUE(AnnotationCanvas::resetRotationWithinBounds(shape, 100, 80));
+    EXPECT_EQ(shape.points,
+              (QVector<QPointF>{QPointF(0, 0), QPointF(60, 0), QPointF(60, 60),
+                                QPointF(0, 60)}));
+    EXPECT_DOUBLE_EQ(
+            shape.toJson().value(QStringLiteral("direction")).toDouble(), 0.0);
+
+    // Touching the last pixel column and row is still inside.
+    shape.points = {QPointF(0, 0), QPointF(99, 0), QPointF(99, 79),
+                    QPointF(0, 79)};
+    const QVector<QPointF> untouched = shape.points;
+    EXPECT_FALSE(AnnotationCanvas::resetRotationWithinBounds(shape, 100, 80));
+    EXPECT_EQ(shape.points, untouched);
+    // One pixel past the last column is clipped, not rebuilt.
+    shape.points = {QPointF(0, 0), QPointF(100, 0), QPointF(100, 79),
+                    QPointF(0, 79)};
+    EXPECT_TRUE(AnnotationCanvas::resetRotationWithinBounds(shape, 100, 80));
+    EXPECT_EQ(shape.points, untouched);
+
+    // Entirely beyond the right edge: the box keeps its size against it.
+    shape.points = {QPointF(120, 10), QPointF(150, 10), QPointF(150, 30),
+                    QPointF(120, 30)};
+    EXPECT_TRUE(AnnotationCanvas::resetRotationWithinBounds(shape, 100, 80));
+    EXPECT_EQ(shape.points,
+              (QVector<QPointF>{QPointF(69, 10), QPointF(99, 10),
+                                QPointF(99, 30), QPointF(69, 30)}));
+
+    // Other shape types and vertex counts are left alone.
+    shape.type = QStringLiteral("rectangle");
+    shape.points = {QPointF(-5, -5), QPointF(50, -5), QPointF(50, 50),
+                    QPointF(-5, 50)};
+    const QVector<QPointF> rectangle = shape.points;
+    EXPECT_FALSE(AnnotationCanvas::resetRotationWithinBounds(shape, 100, 80));
+    EXPECT_EQ(shape.points, rectangle);
+    shape.type = QStringLiteral("rotation");
+    shape.points = {QPointF(-5, -5), QPointF(50, 50)};
+    const QVector<QPointF> twoPoints = shape.points;
+    EXPECT_FALSE(AnnotationCanvas::resetRotationWithinBounds(shape, 100, 80));
+    EXPECT_EQ(shape.points, twoPoints);
+}
+
+// Canvas.reset_rotation_within_bounds follows the rotation drag only while
+// the setting is on (default off).
+TEST_F(AnnotationCanvasTest, RotationDragResetsOutOfBoundsOnlyWhenEnabled) {
+    AnnotationShape rotation;
+    rotation.type = QStringLiteral("rotation");
+    rotation.points = {QPointF(0, 60), QPointF(60, 60), QPointF(60, 99),
+                       QPointF(0, 99)};
+    for (const bool enabled : {false, true}) {
+        editor.setShapes({rotation});
+        editor.selectShape(0);
+        editor.setResetOutOfBoundsRotation(enabled);
+        // The handle sits above the top edge; the drag turns the box by 90
+        // degrees so its height (60) lands past the last row (99).
+        drag(editor, screen(30, 60) - QPointF(0, 32), screen(60, 79.5));
+        const AnnotationShape turned = editor.shapes().first();
+        ASSERT_EQ(turned.points.size(), 4u);
+        double maxY = 0.0;
+        for (const QPointF& point : turned.points)
+            maxY = std::max(maxY, point.y());
+        if (enabled) {
+            EXPECT_NEAR(maxY, 99.0, 1e-6);
+            EXPECT_NEAR(turned.toJson()
+                                .value(QStringLiteral("direction"))
+                                .toDouble(),
+                        0.0, 1e-9);
+        } else {
+            EXPECT_GT(maxY, 109.0);
+        }
+    }
+}
+
+// Source scale_fit_window / add_zoom: the fit leaves a 2 px margin and
+// the Zoom In/Out steps are whole percents (ceil in, floor out).
+TEST_F(AnnotationCanvasTest, ZoomInAndOutStepWholePercentsFromFitWindow) {
+    EXPECT_NEAR(editor.zoomFactor(), 3.98, 1e-12);
+    ASSERT_EQ(editor.zoomMode(), AnnotationCanvas::ZoomMode::FitWindow);
+    editor.zoomBy(1.1);  // 398 * 1.1 = 437.8 -> 438
+    EXPECT_NEAR(editor.zoomFactor(), 4.38, 1e-12);
+    EXPECT_EQ(editor.zoomMode(), AnnotationCanvas::ZoomMode::Manual);
+    editor.fitImage();
+    editor.zoomBy(0.9);  // 398 * 0.9 = 358.2 -> 358
+    EXPECT_NEAR(editor.zoomFactor(), 3.58, 1e-12);
+    editor.zoomOriginal();
+    EXPECT_NEAR(editor.zoomFactor(), 1.0, 1e-12);
+    // fit width keeps the limiting axis only
+    editor.resize(400, 200);
+    editor.fitWidth();
+    EXPECT_NEAR(editor.zoomFactor(), 3.98, 1e-12);
+    EXPECT_EQ(editor.zoomMode(), AnnotationCanvas::ZoomMode::FitWidth);
+}
+
+// Source test_navigation: zoom keeps the image point under the cursor, and
+// rapid wheel events accumulate on the end value so alternating deltas
+// return to exactly the previous scale.
+TEST_F(AnnotationCanvasTest, ZoomRequestAnchorsAtCursorAndAccumulates) {
+    const double start = editor.zoomFactor();
+    const QPointF anchor = screen(25, 40);
+    const auto anchoredPoint = [&]() {
+        const QRectF visible = editor.viewportImageRect();
+        const double scale = editor.zoomFactor();
+        return QPointF((25.0 - visible.left()) * scale,
+                       (40.0 - visible.top()) * scale);
+    };
+    editor.zoomRequest(120, anchor);
+    settleZoom();
+    EXPECT_NEAR(editor.zoomFactor(), start * 1.1, 1e-9);
+    EXPECT_NEAR(anchoredPoint().x(), anchor.x(), 1e-6);
+    EXPECT_NEAR(anchoredPoint().y(), anchor.y(), 1e-6);
+    for (int index = 0; index < 8; ++index) {
+        editor.zoomRequest(15, anchor);
+        editor.zoomRequest(-15, anchor);
+    }
+    settleZoom();
+    EXPECT_NEAR(editor.zoomFactor(), start * 1.1, 1e-9);
+    editor.setZoomFactor(9.99);
+    editor.zoomRequest(1200, anchor);
+    settleZoom();
+    EXPECT_NEAR(editor.zoomFactor(), 10.0, 1e-9);
+    editor.setZoomFactor(0.1001);
+    editor.zoomRequest(-1200, anchor);
+    settleZoom();
+    EXPECT_NEAR(editor.zoomFactor(), 0.1, 1e-9);
+}
+
+// Source set_zoom(value) without a position: the image point under the
+// viewport center keeps its place, so the pan is scaled, not reset; the fit
+// modes start from a zero pan (adjust_scale).
+TEST_F(AnnotationCanvasTest, SetZoomFactorKeepsViewportCenterImagePoint) {
+    editor.setZoomFactor(5.0);
+    editor.panBy(QPointF(40, 0));
+    // Nothing between the pan and the zoom refreshes the transform: scale 5
+    // with the 40 px pan puts image point (42, 50) under the viewport center,
+    // and the zoom to 8 must keep it there.
+    editor.setZoomFactor(8.0);
+    const QPointF center = editor.viewportImageRect().center();
+    EXPECT_NEAR(center.x(), 42.0, 1e-6);
+    EXPECT_NEAR(center.y(), 50.0, 1e-6);
+    editor.fitImage();
+    ASSERT_EQ(editor.zoomMode(), AnnotationCanvas::ZoomMode::FitWindow);
+    // A fit view shows the whole image with the 1 px margin on each side
+    // (398 px of a 400 px viewport), so the clamped viewport covers it all.
+    EXPECT_EQ(editor.viewportImageRect(), QRectF(0.0, 0.0, 100.0, 100.0));
+}
+
+// Source constrain_canvas_pan: traditional mode bounds the pan by the image
+// extent; direct mode pans freely.
+TEST_F(AnnotationCanvasTest, TraditionalNavigationBoundsPanToImageExtent) {
+    editor.setZoomFactor(5.0);
+    editor.panBy(QPointF(1000, 1000));
+    EXPECT_TRUE(editor.viewportImageRect().isEmpty())
+            << "Direct mode pans freely";
+    editor.setWheelNavigationMode(QStringLiteral("traditional"));
+    editor.panBy(QPointF(0, 0));
+    const QRectF visible = editor.viewportImageRect();
+    EXPECT_NEAR(visible.left(), 0.0, 1e-9);
+    EXPECT_NEAR(visible.top(), 0.0, 1e-9);
+    EXPECT_NEAR(visible.width(), 80.0, 1e-9);
+    EXPECT_NEAR(visible.height(), 80.0, 1e-9);
+}
+
+// Source test_navigation: a right drag pans without a menu or a copy, and
+// the plain right click selects what is under the cursor before the menu.
+TEST_F(AnnotationCanvasTest, RightDragPansAndRightClickSelectsBeforeMenu) {
+    editor.setContextMenuPolicy(Qt::CustomContextMenu);
+    editor.setShapes({rectangle});
+    int menus = 0;
+    QObject::connect(&editor, &QWidget::customContextMenuRequested,
+                     [&menus](const QPoint&) { ++menus; });
+    const QRectF before = editor.viewportImageRect();
+    mouse(editor, QEvent::MouseButtonPress, screen(60, 60), Qt::RightButton);
+    mouse(editor, QEvent::MouseMove, screen(70, 62), Qt::RightButton);
+    mouse(editor, QEvent::MouseButtonRelease, screen(70, 62), Qt::RightButton);
+    EXPECT_TRUE((!editor.shapesCopyActive() && editor.selectedIndex() < 0))
+            << "A right drag neither copies nor selects";
+    // The drag moved the image by (10, 2) image pixels; the right and bottom
+    // edges leave the viewport by that amount less the 1 px fit margin
+    // ((400 - 1 - 39.8) / 3.98 and (400 - 1 - 7.96) / 3.98).
+    const QRectF after = editor.viewportImageRect();
+    EXPECT_DOUBLE_EQ(after.left(), before.left());
+    EXPECT_DOUBLE_EQ(after.top(), before.top());
+    EXPECT_NEAR(after.right(), 90.0 + 1.0 / 3.98, 1e-6);
+    EXPECT_NEAR(after.bottom(), 98.0 + 1.0 / 3.98, 1e-6);
+    QContextMenuEvent dragged(QContextMenuEvent::Mouse,
+                              screen(70, 62).toPoint());
+    QCoreApplication::sendEvent(&editor, &dragged);
+    EXPECT_EQ(menus, 0) << "A right drag must not open the context menu";
+
+    mouse(editor, QEvent::MouseButtonPress, screen(20, 20), Qt::RightButton);
+    mouse(editor, QEvent::MouseButtonRelease, screen(20, 20), Qt::RightButton);
+    QContextMenuEvent clicked(QContextMenuEvent::Mouse,
+                              screen(20, 20).toPoint());
+    QCoreApplication::sendEvent(&editor, &clicked);
+    EXPECT_EQ(menus, 1) << "A right click opens the context menu";
+    EXPECT_EQ(editor.selectedIndex(), 0)
+            << "Right click selects under the cursor";
+    EXPECT_FALSE(editor.shapesCopyActive());
+}
+
+// Source Ctrl+right drag: the first move creates the shadow copy, later moves
+// move it, and the context menu decides between copy and move (end_move).
+TEST_F(AnnotationCanvasTest, CtrlRightDragMovesShadowCopyUntilCommit) {
+    editor.setShapes({rectangle});
+    editor.selectShape(0);
+    mouse(editor, QEvent::MouseButtonPress, screen(20, 20), Qt::RightButton,
+          Qt::ControlModifier);
+    mouse(editor, QEvent::MouseMove, screen(25, 30), Qt::RightButton,
+          Qt::ControlModifier);
+    EXPECT_TRUE(editor.shapesCopyActive());
+    mouse(editor, QEvent::MouseMove, screen(30, 35), Qt::RightButton,
+          Qt::ControlModifier);
+    mouse(editor, QEvent::MouseButtonRelease, screen(30, 35), Qt::RightButton,
+          Qt::ControlModifier);
+    EXPECT_TRUE((editor.shapes().size() == 1 &&
+                 editor.shapes().first().points == rectangle.points))
+            << "The shadow copy never edits the saved shapes before commit";
+    const QVector<QPointF> moved = {QPointF(20, 25), QPointF(40, 25),
+                                    QPointF(40, 45), QPointF(20, 45)};
+    editor.commitShapesCopy(true);
+    EXPECT_TRUE((!editor.shapesCopyActive() && editor.shapes().size() == 2 &&
+                 editor.shapes()[0].points == rectangle.points &&
+                 editor.shapes()[1].points == moved))
+            << "Copy here keeps the original and appends the moved copy";
+
+    editor.setShapes({rectangle});
+    editor.selectShape(0);
+    mouse(editor, QEvent::MouseButtonPress, screen(20, 20), Qt::RightButton,
+          Qt::ControlModifier);
+    mouse(editor, QEvent::MouseMove, screen(25, 30), Qt::RightButton,
+          Qt::ControlModifier);
+    mouse(editor, QEvent::MouseMove, screen(30, 35), Qt::RightButton,
+          Qt::ControlModifier);
+    mouse(editor, QEvent::MouseButtonRelease, screen(30, 35), Qt::RightButton,
+          Qt::ControlModifier);
+    editor.commitShapesCopy(false);
+    EXPECT_TRUE((editor.shapes().size() == 1 &&
+                 editor.shapes().first().points == moved))
+            << "Move here applies the shadow positions to the selection";
+
+    editor.setShapes({rectangle});
+    editor.selectShape(0);
+    mouse(editor, QEvent::MouseButtonPress, screen(20, 20), Qt::RightButton,
+          Qt::ControlModifier);
+    mouse(editor, QEvent::MouseMove, screen(25, 30), Qt::RightButton,
+          Qt::ControlModifier);
+    mouse(editor, QEvent::MouseButtonRelease, screen(25, 30), Qt::RightButton,
+          Qt::ControlModifier);
+    editor.cancelShapesCopy();
+    EXPECT_TRUE((!editor.shapesCopyActive() && editor.shapes().size() == 1 &&
+                 editor.shapes().first().points == rectangle.points))
+            << "Dismissing the menu cancels the shadow copy";
+}
+
+// Source test_shape_boundary: shapes drawn past the image are clipped when
+// finished; a polygon enclosing the image keeps the four corners.
+TEST(AnnotationCanvas, ClipShapeToPixmapMatchesSourceBoundaryClipping) {
+    AnnotationShape line;
+    line.type = QStringLiteral("line");
+    line.points = {QPointF(-20, 10), QPointF(120, 66)};
+    EXPECT_TRUE(AnnotationCanvas::clipShapeToPixmap(line, 100, 80));
+    EXPECT_EQ(line.points,
+              (QVector<QPointF>{QPointF(0, 18), QPointF(100, 58)}));
+
+    AnnotationShape enclosing;
+    enclosing.type = QStringLiteral("polygon");
+    enclosing.points = {QPointF(-10, -10), QPointF(110, -10), QPointF(110, 90),
+                        QPointF(-10, 90)};
+    EXPECT_TRUE(AnnotationCanvas::clipShapeToPixmap(enclosing, 100, 80));
+    ASSERT_EQ(enclosing.points.size(), 4u);
+    for (const QPointF& corner :
+         {QPointF(0, 0), QPointF(100, 0), QPointF(100, 80), QPointF(0, 80)})
+        EXPECT_TRUE(enclosing.points.contains(corner));
+
+    AnnotationShape outside;
+    outside.type = QStringLiteral("line");
+    outside.points = {QPointF(120, 10), QPointF(150, 66)};
+    EXPECT_FALSE(AnnotationCanvas::clipShapeToPixmap(outside, 100, 80));
+
+    AnnotationShape quadrilateral;
+    quadrilateral.type = QStringLiteral("quadrilateral");
+    quadrilateral.points = {QPointF(-10, -10), QPointF(110, -10),
+                            QPointF(110, 90), QPointF(-10, 90)};
+    EXPECT_TRUE(AnnotationCanvas::clipShapeToPixmap(quadrilateral, 100, 80));
+    EXPECT_EQ(quadrilateral.points,
+              (QVector<QPointF>{QPointF(0, 0), QPointF(100, 0),
+                                QPointF(100, 80), QPointF(0, 80)}));
+}
+
+// Source bounded_move_shapes: the selection stops at the image border instead
+// of following the cursor out of the pixmap.
+TEST_F(AnnotationCanvasTest, ShapeDragStopsAtPixmapBorder) {
+    editor.setShapes({rectangle});
+    editor.selectShape(0);
+    // The cursor ends 8.5 px past the right and 2.5 px past the bottom border
+    // of the shape; the source int() correction pulls it back to (90.5, 90.5).
+    drag(editor, screen(20, 20), screen(98.5, 92.5));
+    const auto& corners = editor.shapes().first().points;
+    EXPECT_NEAR(corners[0].x(), 80.5, 1e-6);
+    EXPECT_NEAR(corners[0].y(), 80.5, 1e-6);
+    EXPECT_NEAR(corners[2].x(), 100.5, 1e-6);
+    EXPECT_NEAR(corners[2].y(), 100.5, 1e-6)
+            << "The bottom-right corner stops at the pixmap edge instead of "
+               "following the cursor";
+}
+
+// Source wheelEvent: Alt+wheel edits the selected rectangle only when the
+// setting is on; inside it scales around the center, outside it moves the
+// nearest edge.
+TEST_F(AnnotationCanvasTest, WheelRectangleEditingIsOptIn) {
+    editor.setShapes({rectangle});
+    editor.selectShape(0);
+    const double zoom = editor.zoomFactor();
+    wheel(editor, screen(20, 20), 120, Qt::AltModifier);
+    EXPECT_TRUE((editor.shapes().first().points == rectangle.points &&
+                 editor.zoomFactor() == zoom))
+            << "Disabled by default: Alt+wheel neither edits nor zooms";
+
+    editor.setWheelRectangleEditing(true, 1.0, 0.1);
+    wheel(editor, screen(20, 20), 120, Qt::AltModifier);
+    EXPECT_EQ(editor.shapes().first().points,
+              (QVector<QPointF>{QPointF(9, 9), QPointF(31, 9), QPointF(31, 31),
+                                QPointF(9, 31)}))
+            << "Alt+wheel inside the rectangle scales it by the step";
+    editor.setShapes({rectangle});
+    editor.selectShape(0);
+    wheel(editor, screen(40, 20), 120, Qt::AltModifier);
+    const AnnotationShape edge = editor.shapes().first();
+    EXPECT_TRUE((edge.points[1] == QPointF(31, 10) &&
+                 edge.points[2] == QPointF(31, 30) &&
+                 edge.points[0] == QPointF(10, 10)))
+            << "Alt+wheel right of the rectangle moves the right edge out";
+}
+
+// Source NavigatorDialog zoom controls: the slider and the input emit the
+// clamped percent, the wheel steps by one percent anchored on the thumbnail.
+TEST(AnnotationCanvas, NavigatorZoomControlsClampAndEmit) {
+    AnnotationNavigator navigator;
+    navigator.resize(200, 200);
+    navigator.setImage(QImage(100, 100, QImage::Format_RGB32));
+    auto* slider = navigator.findChild<QSlider*>(
+            QStringLiteral("AnnotationNavigatorZoomSlider"));
+    auto* input = navigator.findChild<QLineEdit*>(
+            QStringLiteral("AnnotationNavigatorZoomInput"));
+    ASSERT_TRUE((slider && input));
+    EXPECT_EQ(slider->minimum(), 10);
+    EXPECT_EQ(slider->maximum(), 1000);
+    int emitted = -1;
+    QPointF anchored;
+    int anchoredZoom = -1;
+    int anchoredCount = 0;
+    QObject::connect(&navigator, &AnnotationNavigator::zoomChanged,
+                     [&emitted](int value) { emitted = value; });
+    QObject::connect(&navigator, &AnnotationNavigator::zoomChangedAt,
+                     [&](int value, const QPointF& ratio) {
+                         ++anchoredCount;
+                         anchoredZoom = value;
+                         anchored = ratio;
+                     });
+    navigator.setZoomValue(-1);
+    EXPECT_TRUE((input->text() == QStringLiteral("10") && emitted == -1))
+            << "set_zoom_value blocks the signals and clamps to 10";
+    navigator.setZoomValue(1);
+    EXPECT_EQ(input->text(), QStringLiteral("10"));
+    navigator.setZoomValue(2000);
+    EXPECT_EQ(input->text(), QStringLiteral("1000"));
+    navigator.setZoomValue(100);
+
+    slider->setValue(250);
+    EXPECT_TRUE((emitted == 250 && input->text() == QStringLiteral("250")));
+    input->setText(QStringLiteral("2000"));
+    emit input->returnPressed();
+    EXPECT_TRUE((emitted == 1000 && input->text() == QStringLiteral("1000")))
+            << "The input clamps into the slider range";
+    input->setText(QStringLiteral("abc"));
+    emit input->returnPressed();
+    EXPECT_EQ(input->text(), QStringLiteral("1000"))
+            << "A non-numeric input restores the current zoom";
+    navigator.setZoomValue(100);
+
+    wheel(navigator, QPointF(100, 100), 120);
+    EXPECT_TRUE((anchoredCount == 1 && anchoredZoom == 101 &&
+                 std::abs(anchored.x() - 0.5) < 1e-9 &&
+                 std::abs(anchored.y() - 66.0 / 156.0) < 1e-9))
+            << "A wheel notch on the thumbnail zooms by one percent at the "
+               "cursor ratio";
+    emitted = -1;
+    wheel(navigator, QPointF(5, 5), -120);
+    EXPECT_TRUE((anchoredCount == 1 && emitted == 100))
+            << "A wheel notch outside the thumbnail zooms around the center";
 }
 
 int main(int argc, char** argv) {

@@ -384,6 +384,32 @@ goldens).
   factors such as concurrency/VRAM pressure (see "Vulkan latency dispersion"
   below) rather than numeric instability.
 
+### 2026-11-29: `ppocr-rec-en-q8_0.gguf` republished and repinned
+
+The published Q8_0 English recognizer had drifted from the repository's
+own `ocr_quantization_policies.json`: the policy pins
+`ocr.conv2d_161.w_0` (480x480) to F16, but the published file (SHA-256
+`d336e48f…`, 3,571,968 bytes) still carried that tensor as Q8_0. A GGUF
+tensor-type diff of the old file against a fresh conversion with the
+current policy shows exactly one differing tensor (`ocr.conv2d_161.w_0`
+Q8_0 -> F16; 234 tensors otherwise identical). The residual Q8_0 rounding
+failed the source GT gate on both English SROIE receipt rows only, and only
+through the word-level metrics (`wer_delta` +0.006834 / +0.006208 and
+`e2e_wer_delta` +0.008936 / +0.006584 against the 0.005 limit, while
+`cer_delta`, `hmean_delta` and `e2e_cer_delta` stayed within it), which is
+the signature of a few hard crops whose `argmax` flips a whole word; the
+recognition fixture probe (`probe_ocr_rec_en`) still passed on the old file
+(`max_diff` 0.0039). The asset was reconverted with the unchanged policy,
+republished under the same release and name, and `asset_digests.h` was
+repinned to the new SHA-256 (`695bdcbb…`, 3,787,968 bytes). With the new
+file the three English q8_0 source GT rows pass with negative WER deltas
+(public SROIE -0.005432, heldout SROIE -0.003198, labelled scenes -0.009804)
+and `probe_ocr_rec_en` reports `max_diff` 0.0024 on CPU. The complete OCR
+matrix (`validate_all.py --tasks ocr --full`, 161 rows per backend with the
+Paddle original-source comparison enabled through the reference interpreter)
+was rerun on CUDA/Vulkan/CPU; the per-backend row counts are recorded in the
+qAnyLabeling `UPSTREAM_PARITY_AUDIT.md` 2026-11-29 section.
+
 ## Vulkan latency dispersion
 
 Root cause (corrected 2026-10-12): it is not CPU down-clocking. The RTX 4090 host
@@ -470,7 +496,11 @@ reads the actual ONNX topology/shapes/constants, rejects unsupported operators o
 attributes, and the recognizer embeds the source dictionary and its SHA-256 into
 the GGUF; the installation package needs no additional OCR dictionary. The source
 program and dictionaries come from the pinned X-AnyLabeling-GGML commit
-`4601c0e0c4ce0941874e8de55a8db2d1815c9ba4`, and the models come from the
+`52017c623014d5c8f23bce90761d9f1df9a8a9e1` (repinned 2026-11-29 from
+`4601c0e0c4ce0941874e8de55a8db2d1815c9ba4`; the OCR source tree
+`anylabeling/services/auto_labeling/ppocr*` and `configs/ppocr` have no
+change between the two commits, so the reference truth is unchanged), and the
+models come from the
 CVHub520 v0.2.2/v2.4.0/v3.0.0 resources named in its configuration. The
 conversion preserves provenance and does not change the licenses of the source
 project and checkpoints. F16/Q8 are candidates pending verification; the

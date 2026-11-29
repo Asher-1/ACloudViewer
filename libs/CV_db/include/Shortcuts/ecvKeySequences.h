@@ -193,6 +193,11 @@ private:
             const QList<QPair<QString, QPointer<QAction>>>& listeners) const;
     void refreshCommandShortcuts();
     void reconcileModalShortcuts(ecvModalShortcut* preferred = nullptr);
+    // Relevance probes for the application-wide event filter: only widgets
+    // hosting a registered command action or a modal shortcut owner can
+    // change shortcut availability or scope.
+    bool hostsShortcutOwner(QWidget* widget) const;
+    bool hostsShortcutOwnerInTree(QWidget* widget) const;
     QList<QPointer<ecvModalShortcut>> m_modalPriority;
     QStringList m_runtimeConflicts;
     bool m_rebindingCommands = false;

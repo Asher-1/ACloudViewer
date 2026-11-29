@@ -26,6 +26,7 @@ class QScrollArea;
 class QSlider;
 class QTabWidget;
 class QTableWidget;
+class QTemporaryDir;
 class QTextEdit;
 class QVBoxLayout;
 class AnnotationWindow;
@@ -45,6 +46,8 @@ public:
     QJsonValue selectedEnd2end() const;
     void setExporting(bool canStop);
     void resetExport();
+    /** "export", "stop" or "exporting": the primary action state. */
+    QString actionState() const { return m_actionState; }
 
 signals:
     void exportRequested(const QString& format);
@@ -81,6 +84,12 @@ public:
     /** Application shutdown hook: asks to stop a running background task.
      *  False keeps the application open. */
     bool prepareForApplicationClose();
+
+    /** One-click test fill: consumes the prepared official test-data
+     *  session, selects Detect, builds a ready-to-train dataset and fills
+     *  the Config options so Next -> Start Training works without manual
+     *  input. Called by the window after TestDataTarget::Training. */
+    void fillFromTestData();
 
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -125,7 +134,11 @@ private:
     void saveCurrentConfig();
     void importConfig();
     void startTraining();
-    bool usesExistingDataset(const QString& dataPath) const;
+    /** Sets *error when a custom dataset YAML names a dataset (path/train/
+     *  val/test) that does not resolve: upstream 74f6da12 rejects it instead
+     *  of building a dataset from the workspace snapshot. */
+    bool usesExistingDataset(const QString& dataPath,
+                             QString* error = nullptr) const;
 
     // Train tab
     void initTrainTab();
@@ -157,6 +170,9 @@ private:
     QString m_outputDir;
     QString m_workDirectory;
     QString m_dataDirectory;  // trainer root (datasets/weights/runs)
+    // Session staging for the test-data train copy; keeps the shared
+    // test-data cache byte-identical to the pinned archive.
+    QTemporaryDir* m_testDataStaging = nullptr;
 
     QString m_selectedTask;
     QHash<QString, QPushButton*> m_taskButtons;

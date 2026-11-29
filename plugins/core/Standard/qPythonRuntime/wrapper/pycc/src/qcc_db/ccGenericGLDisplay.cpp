@@ -154,6 +154,7 @@ Example:
              "filename"_a,
              "zoomFactor"_a = 1.0f,
              "dontScale"_a = false,
+             "renderOverlayItems"_a = false,
              R"doc(Render the view to an image file. Returns True on success.)doc")
 
         .def("displayNewMessage",

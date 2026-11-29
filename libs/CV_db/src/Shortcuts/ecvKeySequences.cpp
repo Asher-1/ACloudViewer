@@ -13,6 +13,7 @@
 #include <CVLog.h>
 
 #include <QAction>
+#include <QActionEvent>
 #include <QApplication>
 #include <QEvent>
 #include <QJsonArray>
@@ -314,22 +315,81 @@ bool ecvKeySequences::eventFilter(QObject* watched, QEvent* event) {
     // QWidget ownership and QAction associations can change without a binding
     // transaction (dock, fullscreen and plugin lifecycles). Qt still owns key
     // dispatch; reconcile scope and availability before subsequent key events.
+    // Only events that can change a registered owner's availability or scope
+    // are relevant: reconciling every widget lifecycle event against all
+    // commands makes unrelated UI construction quadratic in command count.
+    auto* widget = qobject_cast<QWidget*>(watched);
+    if (!widget) return QObject::eventFilter(watched, event);
+    bool relevant = false;
     switch (event->type()) {
-        case QEvent::ParentChange:
         case QEvent::ActionAdded:
-        case QEvent::ActionRemoved:
+        case QEvent::ActionRemoved: {
+            auto* action = static_cast<QActionEvent*>(event)->action();
+            relevant =
+                    action &&
+                    !action->property("shortcutCommandId").toString().isEmpty();
+            if (!relevant && action) {
+                for (const auto& guarded : m_modalPriority)
+                    if (guarded && guarded->m_action == action) {
+                        relevant = true;
+                        break;
+                    }
+            }
+            break;
+        }
+        case QEvent::ParentChange:
+            // Reparenting changes the window scope and ancestor availability
+            // of every descendant owner, and does not propagate to children.
+            relevant = hostsShortcutOwner(widget);
+            if (!relevant) {
+                const auto children = widget->children();
+                for (auto* child : children) {
+                    auto* childWidget = qobject_cast<QWidget*>(child);
+                    if (childWidget && hostsShortcutOwnerInTree(childWidget)) {
+                        relevant = true;
+                        break;
+                    }
+                }
+            }
+            break;
         case QEvent::Show:
         case QEvent::Hide:
         case QEvent::EnabledChange:
-            if (qobject_cast<QWidget*>(watched)) {
-                reconcileModalShortcuts();
-                refreshCommandShortcuts();
-            }
+            // Qt propagates these events to child widgets, so an affected
+            // owner receives its own event; only direct owners matter here.
+            relevant = hostsShortcutOwner(widget);
             break;
         default:
             break;
     }
+    if (relevant) {
+        reconcileModalShortcuts();
+        refreshCommandShortcuts();
+    }
     return QObject::eventFilter(watched, event);
+}
+
+bool ecvKeySequences::hostsShortcutOwner(QWidget* widget) const {
+    // actions() is a const reference: no allocation on the common empty case.
+    const auto& actions = widget->actions();
+    for (auto* action : actions)
+        if (!action->property("shortcutCommandId").toString().isEmpty())
+            return true;
+    for (const auto& guarded : m_modalPriority) {
+        if (!guarded || !guarded->m_shortcut) continue;
+        if (guarded->m_shortcut->parent() == widget) return true;
+    }
+    return false;
+}
+
+bool ecvKeySequences::hostsShortcutOwnerInTree(QWidget* widget) const {
+    if (hostsShortcutOwner(widget)) return true;
+    const auto children = widget->children();
+    for (auto* child : children) {
+        auto* childWidget = qobject_cast<QWidget*>(child);
+        if (childWidget && hostsShortcutOwnerInTree(childWidget)) return true;
+    }
+    return false;
 }
 
 bool ecvKeySequences::registerCommand(const QString& id,

@@ -364,6 +364,10 @@ In addition to using menu options and shortcuts, you can zoom dynamically by hol
 
 To maintain the current zoom level when switching between images, enable `View` > `Keep Previous Zoom Ratio`.
 
+In qAnyLabeling the zoom factor is limited to 10%–1000% in both the canvas and the navigator. `Ctrl` + wheel zooms around the cursor (×1.1 per wheel step, with a short animation); without `Ctrl` the wheel zooms the same way unless the wheel navigation mode is set to traditional scrolling. `Zoom In` (`Ctrl` + `+`) multiplies the factor by 1.1 and `Zoom Out` (`Ctrl` + `-`) by 0.9.
+
+To copy or move a selection, select one or more shapes in edit mode, hold `Ctrl` and drag with the right mouse button: a preview follows the cursor and the menu shown on release offers `Copy here` (duplicate the shapes at the new position) or `Move here` (move the shapes); dismissing the menu cancels. A copy or move that extends past the image border is clipped to the image.
+
 ### 3.2 Image Display
 
 X-AnyLabeling allows you to adjust the appearance of the current image and the visibility of annotations:
@@ -620,6 +624,8 @@ Supports importing and exporting labels for PaddleOCR (PPOCR) tasks.
 **Tasks Supported:**
 - **Text Detection and Recognition:** Locates text boxes and recognizes content.
 - **Key Information Extraction (KIE):** Extracts entities and relations from text regions.
+
+A text detection becomes a rectangle only when its quadrilateral is axis-aligned; a tilted detection is kept as it is.
 
 **Importing:**
 1. Select `Import Annotations` > `Import PPOCR Annotations`.
@@ -884,7 +890,7 @@ You can also update shortcuts in the GUI: open Settings with `Ctrl+0`, then edit
 | `Ctrl+Shift+a`        | Previous Unchecked Annotation                    | Uses the label JSON `checked` field        |
 | `Ctrl+Alt+k`          | Toggle Annotation Check Status                   | Saved as `checked` in the label JSON        |
 | `p`                   | Create Polygon Shape                             | Shortcut might vary (check interface)      |
-| `Ctrl+n`              | Create Brush Polygon                             | Toggle brush mode for polygon drawing      |
+| `Ctrl+n`              | Create Brush Polygons                            | Freehand polygon: a vertex every 25 screen px, closes at the start point |
 | `o`                   | Create Rotated Rectangle Shape                   | Shortcut might vary                        |
 | `r`                   | Create Rectangle Shape                           | Shortcut might vary                        |
 | `Ctrl+r`              | Create Cuboid Shape                              | From rectangle                             |
@@ -1056,6 +1062,8 @@ shape:
   line_width: 4  # Width of shape outlines
 ```
 
+**Reset Out-of-Bounds Rotation Boxes** (canvas settings page, stored as `canvas/rotation/reset_out_of_bounds`): when enabled, a rotation box produced by a model whose corners leave the image is reset to an axis-aligned rotation box inside the image.
+
 ### 7.7 Model Download Source
 
 `X-AnyLabeling` downloads pre-trained models used for AI-assisted features (like SAM or detection models). You can configure the download source (Model Hub). The source is determined in the following order of priority:
@@ -1141,6 +1149,7 @@ X-AnyLabeling supports various annotation tasks. Follow the links below for spec
 ### 8.11 Vision-Language Tasks
   - Rex-Omni: [Link](../../examples/vision_language/rexomni/README.md)
   - Florence 2: [Link](../../examples/vision_language/florence2/README.md)
+  - WeVisOne-VL (qAnyLabeling local models): see the plugin README [Model panel](../../README.md#model-panel)
 
 ### 8.12 Zero-Shot Counting
   - GeCo Counting by Detection/Segmentation: [Link](../../examples/counting/geco/README.md)
@@ -1154,6 +1163,8 @@ X-AnyLabeling supports various annotation tasks. Follow the links below for spec
 ## 9. Custom Models
 
 For details on integrating and using your own custom AI models within X-AnyLabeling for assisted annotation, refer to the [Custom Models](./custom_model.md) guide.
+
+Two controls of the qAnyLabeling model panel apply to several tasks and are described in the plugin README [Model panel](../../README.md#model-panel): **Replace (On/Off)** decides whether loading model results clears the unlocked shapes on the canvas, and the **Mask fineness** slider (1–100, default 10) sets how closely segmentation polygons follow the mask contour (a Douglas-Peucker tolerance; higher values give fewer vertices).
 
 ## 10. Advanced Features
 

@@ -11,9 +11,15 @@
 #include <QImage>
 #include <QJsonObject>
 #include <QSize>
+#include <QStringList>
 #include <QVector>
 
 #include "AnnotationExporter.h"
+
+// Splits UTF-8 label or class-file text into lines. Mirrors upstream
+// LabelConverter.read_lines(): a leading UTF-8 BOM (written by Windows
+// Notepad) is dropped so it does not stick to the first class name.
+QStringList splitLabelTextLines(const QByteArray& bytes);
 
 struct YoloImport {
     QJsonObject document;

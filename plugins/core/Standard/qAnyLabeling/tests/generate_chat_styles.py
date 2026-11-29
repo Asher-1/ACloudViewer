@@ -1,4 +1,4 @@
-"""Embed the source Chat/VQA Qt styles without a runtime Python dependency.
+"""Embed the source Chat/VQA/Classifier Qt styles without a runtime dependency.
 
 Only pure style methods, theme dictionaries and string constants are executed.
 The generated data is linked into the existing plugin on every platform.
@@ -7,6 +7,7 @@ import argparse
 import ast
 import hashlib
 from pathlib import Path
+from typing import Optional
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--upstream", type=Path, required=True)
@@ -45,7 +46,8 @@ for cls in ast.parse(style.read_text()).body:
         methods[cls.name][method.name] = namespace[method.name]
 names = ["dialog", "menu", "main_splitter", "provider_button", "left_widget",
          "middle_widget", "chat_scroll_area", "image_preview", "button",
-         "model_button", "settings_edit", "tab_widget", "settings_tabs",
+         "model_button", "settings_edit", "help_btn",
+         "tab_widget", "settings_tabs",
          "slider", "right_splitter", "right_widget", "chat_container",
          "input_container", "input_frame", "message_input", "send_button"]
 entries = [(name, methods["ChatbotDialogStyle"]["get_" + name + "_style"], ())
@@ -79,59 +81,182 @@ for name, method, arguments in entries:
         assert ")chatstyle\"" not in value
         values.append('R"chatstyle(' + value + ')chatstyle"')
     lines.append('{"%s", %s, %s},' % (name, *values))
-# VQA has separate constants and button colors. Keep its namespace isolated
-# from Chat so a source configuration change cannot change another window.
-vqa_config = base / "vqa/config.py"
-vqa_style = base / "vqa/style.py"
-vqa_namespace = dict(constants, Dict=dict)
-vqa_namespace["get_theme"] = lambda: vqa_namespace["THEME"]
-color_assignment = None
-for node in ast.parse(vqa_config.read_text()).body:
-    if not isinstance(node, ast.Assign):
-        continue
-    if any(isinstance(target, ast.Name) and target.id == "BUTTON_COLORS"
-           for target in node.targets):
-        color_assignment = node
-    else:
+
+
+# VQA and Image Classifier own separate constants and button colors. Keep each
+# namespace isolated so a source configuration change cannot change another
+# window's styles.
+def emit_window_styles(
+    lines, prefix, config, style, entries, hooks=None, url_prefix=None
+):
+    module = dict(constants, Dict=dict)
+    module["get_theme"] = lambda: module["THEME"]
+    # hooks(mode) injects per-theme helpers (e.g. get_mode / _is_dark_mode).
+    if hooks:
+        module.update(hooks("LIGHT"))
+    color_assignment = None
+    for node in ast.parse(config.read_text()).body:
+        if not isinstance(node, ast.Assign):
+            continue
+        if any(
+                isinstance(target, ast.Name) and target.id == "BUTTON_COLORS"
+                for target in node.targets):
+            color_assignment = node
+            continue
         try:
             value = ast.literal_eval(node.value)
         except (ValueError, TypeError):
             continue
         for target in node.targets:
             if isinstance(target, ast.Name):
-                vqa_namespace[target.id] = value
-assert color_assignment is not None
-for node in ast.parse(vqa_style.read_text()).body:
-    if isinstance(node, ast.FunctionDef) and node.name.startswith("get_"):
-        module = ast.Module(body=[node], type_ignores=[])
-        exec(compile(ast.fix_missing_locations(module), str(vqa_style), "exec"),
-             vqa_namespace)
-for path in (vqa_config, vqa_style):
-    lines.append("// %s SHA-256 %s" %
-                 (path.relative_to(args.upstream),
-                  hashlib.sha256(path.read_bytes()).hexdigest()))
-vqa_entries = [(name, "get_" + name + "_style", ()) for name in
-               ("filename_label", "image_label", "image_container",
-                "page_input", "main_splitter", "panel_button", "button",
-                "title_label", "message_label", "prompt_input")]
-vqa_entries += [("dialog_button_" + variant, "get_dialog_button_style",
-                 (variant, "medium")) for variant in
-                ("primary", "secondary", "success", "danger")]
-for name, method, arguments in vqa_entries:
-    values = []
-    for mode in ("LIGHT", "DARK"):
-        vqa_namespace["THEME"] = constants[mode]
-        module = ast.Module(body=[color_assignment], type_ignores=[])
-        exec(compile(ast.fix_missing_locations(module), str(vqa_config), "exec"),
-             vqa_namespace)
-        value = vqa_namespace[method](*arguments)
-        assert ")chatstyle\"" not in value
-        values.append('R"chatstyle(' + value + ')chatstyle"')
-    lines.append('{"vqa_%s", %s, %s},' % (name, *values))
+                module[target.id] = value
+    # vqa/classifier compose BUTTON_COLORS from the active theme.
+    if any(
+            isinstance(target, ast.Name) and target.id == "BUTTON_COLORS"
+            for node in ast.parse(config.read_text()).body
+            if isinstance(node, ast.Assign)
+            for target in node.targets):
+        assert color_assignment is not None
+    for node in ast.parse(style.read_text()).body:
+        if isinstance(node, ast.FunctionDef):
+            tree = ast.Module(body=[node], type_ignores=[])
+            exec(compile(ast.fix_missing_locations(tree), str(style), "exec"),
+                 module)
+    for path in (config, style):
+        lines.append("// %s SHA-256 %s" % (path.relative_to(
+            args.upstream), hashlib.sha256(path.read_bytes()).hexdigest()))
+    for name, method, arguments in entries:
+        values = []
+        for mode in ("LIGHT", "DARK"):
+            module["THEME"] = constants[mode]
+            if hooks:
+                module.update(hooks(mode))
+            if color_assignment is not None:
+                tree = ast.Module(body=[color_assignment], type_ignores=[])
+                exec(compile(ast.fix_missing_locations(tree), str(config),
+                             "exec"), module)
+            value = module[method](*arguments)
+            assert ")chatstyle\"" not in value
+            if url_prefix:
+                # Qt resource paths differ from the upstream bundle.
+                value = value.replace(":/images/images/", url_prefix)
+            values.append('R"chatstyle(' + value + ')chatstyle"')
+        lines.append('{"%s%s", %s, %s},' % (prefix, name, *values))
+
+
+emit_window_styles(
+    lines, "vqa_", base / "vqa/config.py", base / "vqa/style.py",
+    [(name, "get_" + name + "_style", ())
+     for name in ("filename_label", "image_label", "image_container",
+                  "page_input", "main_splitter", "panel_button", "button",
+                  "title_label", "message_label", "prompt_input")] +
+    [("dialog_button_" + variant, "get_dialog_button_style",
+      (variant, "medium"))
+     for variant in ("primary", "secondary", "success", "danger")])
+emit_window_styles(lines, "cls_", base / "classifier/config.py",
+                   base / "classifier/style.py",
+                   [(name, "get_" + name + "_style", ())
+                    for name in ("filename_label", "image_container", "button",
+                                 "panel_button", "main_splitter")] +
+                   [("dialog_button_" + variant, "get_dialog_button_style",
+                     (variant, "medium"))
+                    for variant in ("primary", "secondary", "light_green")])
+# Theme colors composed into the classifier's indicator and preview styles.
+for key in ("text", "text_secondary", "background", "surface_pressed",
+            "primary", "success", "error"):
+    lines.append('{"cls_theme_%s", "%s", "%s"},' %
+                 (key, constants["LIGHT"][key], constants["DARK"][key]))
+# Document Parser (ppocr). Its style module derives colors from get_mode() and
+# points combo arrows at the upstream image bundle; both are remapped here.
+def ppocr_hooks(mode):
+    return {
+        "get_mode": (lambda name: (lambda: name))(mode.lower()),
+        "_is_dark_mode": (lambda dark: (lambda: dark))(mode == "DARK"),
+    }
+
+
+emit_window_styles(
+    lines, "ppocr_", base / "ppocr/config.py", base / "ppocr/style.py",
+    [(name, "get_" + name + "_style", ())
+     for name in ("dialog", "primary_button", "secondary_button",
+                  "danger_button", "icon_button", "sidebar_icon_button",
+                  "sidebar_panel", "sidebar_search", "chip_button",
+                  "floating_action_bar", "floating_action_button",
+                  "section_panel", "preview_panel", "source_file_info",
+                  "model_combo", "result_header", "page_control",
+                  "overlay_label")] +
+    [("recents_item" + suffix, "get_recents_item_style", (flag,))
+     for suffix, flag in (("", False), ("_selected", True))] +
+    [("sidebar_tab" + suffix, "get_sidebar_tab_style", (flag,))
+     for suffix, flag in (("", False), ("_active", True))] +
+    [("card" + suffix, "get_card_style", ("transparent", edited, active))
+     for suffix, edited, active in (("", False, False),
+                                   ("_active", False, True),
+                                   ("_edited", True, False))] +
+    [("card_label_" + name, "get_card_label_style", (color,))
+     for name, color in (
+             ("text", "rgb(70, 88, 255)"),
+             ("table", "rgb(47, 189, 113)"),
+             ("image", "rgb(189, 76, 255)"),
+             ("header", "rgb(182, 178, 241)"),
+             ("formula", "rgb(250, 219, 20)"))],
+    hooks=ppocr_hooks,
+    url_prefix=":/CC/plugin/qAnyLabeling/images/")
+for key in ("text", "text_secondary", "background", "background_secondary",
+            "surface", "surface_pressed", "surface_hover", "border",
+            "scrollbar", "primary"):
+    lines.append('{"ppocr_theme_%s", "%s", "%s"},' %
+                 (key, constants["LIGHT"][key], constants["DARK"][key]))
+# Point Cloud. get_pointcloud_style() composes the shared dialog and checkbox
+# indicator styles, so every pure function of utils/style.py is executed
+# into the same namespace (ast.walk also lifts helpers nested in blocks).
+# Resource paths are remapped to the plugin bundle, and the styled list
+# selector becomes a dynamic property because the tests keep their own list
+# object names.
+pointcloud_sources = (theme, base / "utils/style.py",
+                      base / "pointcloud/style.py")
+pointcloud_module = dict(constants, Dict=dict, Optional=Optional)
+pointcloud_module["get_theme"] = lambda: pointcloud_module["THEME"]
+pointcloud_module["new_icon_path"] = lambda icon, ext: (
+    ":/CC/plugin/qAnyLabeling/images/%s.%s" % (icon, ext))
+for path in pointcloud_sources:
+    for node in ast.walk(ast.parse(path.read_text())):
+        if isinstance(node, ast.FunctionDef):
+            # Lifted definitions keep only their bodies; annotations stay lazy so
+            # imported Qt types are never evaluated.
+            future = ast.ImportFrom(
+                module="__future__", names=[ast.alias(name="annotations")],
+                level=0)
+            exec(compile(ast.fix_missing_locations(
+                ast.Module(body=[future, node], type_ignores=[])), str(path),
+                "exec"),
+                pointcloud_module)
+# The lifted theme helpers read module state; the explicit hook wins.
+pointcloud_module["get_theme"] = lambda: pointcloud_module["THEME"]
+for path in pointcloud_sources:
+    lines.append("// %s SHA-256 %s" % (path.relative_to(
+        args.upstream), hashlib.sha256(path.read_bytes()).hexdigest()))
+values = []
+for mode in ("LIGHT", "DARK"):
+    pointcloud_module["THEME"] = constants[mode]
+    value = pointcloud_module["get_pointcloud_style"]()
+    assert ")chatstyle\"" not in value
+    value = value.replace(":/images/images/",
+                           ":/CC/plugin/qAnyLabeling/images/")
+    value = value.replace("QListWidget#pointcloudList",
+                          'QListWidget[pointcloudList="true"]')
+    values.append('R"chatstyle(' + value + ')chatstyle"')
+lines.append('{"pointcloud", %s, %s},' % tuple(values))
+for key in ("text", "text_secondary", "background", "background_secondary",
+            "surface", "surface_hover", "surface_pressed", "border",
+            "scrollbar", "scrollbar_hover", "primary", "primary_hover",
+            "primary_pressed", "highlight", "selection", "selection_text"):
+    lines.append('{"pointcloud_theme_%s", "%s", "%s"},' %
+                 (key, constants["LIGHT"][key], constants["DARK"][key]))
 text = "\n".join(lines) + "\n"
 if args.check:
     assert args.output.read_text() == text, "Regenerate Chat source styles"
 else:
     args.output.write_text(text)
 print("Verified %d original light/dark style pairs" %
-      (len(entries) + len(vqa_entries)))
+      sum(line.startswith("{") for line in lines))

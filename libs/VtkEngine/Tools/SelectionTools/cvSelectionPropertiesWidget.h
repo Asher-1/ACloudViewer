@@ -18,10 +18,12 @@
 #include <QtGui/QColor>
 #include <QtWidgets/QGroupBox>
 #include <QtWidgets/QLabel>
+#include <QtCore/QModelIndex>
 #include <QtCore/QObject>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QScrollArea>
 #include <QtWidgets/QSpinBox>
+#include <QtWidgets/QTableView>
 #include <QtWidgets/QTableWidget>
 #include <QtWidgets/QToolButton>
 #include <QtWidgets/QWidget>
@@ -58,6 +60,8 @@ class QVBoxLayout;
 class QSpinBox;
 class ccHObject;
 class QScrollArea;
+class QAbstractTableModel;
+class cvSelectionSpreadsheetModel;
 
 /**
  * @class cvSelectionPropertiesWidget
@@ -226,7 +230,7 @@ private slots:
                                          double tolerance,
                                          bool isCell);
     vtkPolyData* getPolyDataForDataProducer() const;
-    void onSpreadsheetItemClicked(QTableWidgetItem* item);
+    void onSpreadsheetItemClicked(const QModelIndex& index);
 
     // Legacy slots (existing functionality)
     void onHoverColorClicked();
@@ -275,12 +279,22 @@ private:
     void updateSpreadsheetData(
             vtkPolyData* polyData,
             const cvSelectionData* customSelection = nullptr);
-    void computeBoundingBox(vtkPolyData* polyData, double bounds[6]);
+    void computeBoundingBox(vtkPolyData* polyData,
+                            const cvSelectionData& selection,
+                            double bounds[6]);
+    /// Mirror the authoritative InsideOut condition onto the checkbox.
+    void syncInvertSelectionCheck();
+    /// Size columns from the header and a bounded first-page sample only.
+    void resizeSpreadsheetColumns();
     QString formatBounds(const double bounds[6]);
     void showColorDialog(const QString& title,
                          double currentColor[3],
                          int mode);
-    void highlightSingleItem(qint64 id);
+    /// Highlight one element. @p polyData names the row's own block when the
+    /// caller knows it; @p fieldAssociation < 0 means the selection's own.
+    void highlightSingleItem(qint64 id,
+                             vtkPolyData* polyData = nullptr,
+                             int fieldAssociation = -1);
     qint64 extractIdFromItemText(const QString& itemText);
     // updateBookmarkCombo removed - UI not implemented
     void updateSelectionEditorTable();
@@ -316,8 +330,6 @@ private:
     cvTooltipFormatter* m_tooltipFormatter;
     cvViewSelectionManager* m_selectionManager;
     cvSelectionData m_selectionData;
-    QVector<qint64>
-            m_originalSelectionIds;  // Store original IDs for invert toggle
 
     // Label properties are now stored in cvSelectionHighlighter (single source
     // of truth) Local copies only used for dialog initialization before
@@ -434,7 +446,8 @@ private:
     QToolButton* m_toggleFieldDataButton;  // ParaView-style: toggle field data
                                            // visibility
     QCheckBox* m_invertSelectionCheck;
-    QTableWidget* m_spreadsheetTable;
+    QTableView* m_spreadsheetTable;
+    cvSelectionSpreadsheetModel* m_spreadsheetModel;
 
     // === Compact Statistics Section (ParaView-style: no tabs) ===
     cvExpanderButton* m_compactStatsExpander;

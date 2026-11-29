@@ -15,6 +15,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QObject>
+#include <QSaveFile>
 
 AnnotationDocument loadAnnotationDocument(const QString& filename,
                                           const QString& outputDirectory,
@@ -94,4 +95,44 @@ AnnotationDocument loadAnnotationDocument(const QString& filename,
     }
     result.imagePath = QDir::cleanPath(result.imagePath);
     return result;
+}
+
+QByteArray commitAnnotationFlags(const QString& image,
+                                 const QString& outputDirectory,
+                                 const QJsonObject& flags,
+                                 QString* error,
+                                 bool autoTransform) {
+    // Read the latest document at commit time. Preserve shapes, unknown
+    // metadata and embedded image data; never repair or overwrite malformed
+    // existing sidecars as a batch side effect.
+    const auto document =
+            loadAnnotationDocument(image, outputDirectory, autoTransform);
+    if (!document.error.isEmpty()) {
+        *error = document.error;
+        return {};
+    }
+    QJsonObject data = document.json;
+    if (data.isEmpty()) {
+        data = QJsonObject{{"version", annotationFormatVersion()},
+                           {"shapes", QJsonArray()},
+                           {"imagePath", QFileInfo(image).fileName()},
+                           {"imageData", QJsonValue::Null},
+                           {"imageWidth", document.image.width()},
+                           {"imageHeight", document.image.height()}};
+    }
+    const QJsonObject existing = data.value(QStringLiteral("flags")).toObject();
+    bool changed = false;
+    for (auto it = flags.constBegin(); it != flags.constEnd(); ++it)
+        changed |= existing.value(it.key()) != it.value();
+    if (changed) data.insert(QStringLiteral("checked"), false);
+    data.insert(QStringLiteral("flags"), flags);
+    QSaveFile file(document.labelPath);
+    const QByteArray bytes = QJsonDocument(data).toJson();
+    if (!QDir().mkpath(QFileInfo(file.fileName()).absolutePath()) ||
+        !file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() ||
+        !file.commit()) {
+        *error = file.errorString();
+        return {};
+    }
+    return bytes;
 }

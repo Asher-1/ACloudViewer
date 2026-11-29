@@ -220,6 +220,35 @@ AICORE_CAPI int aicore_wevisone_result_box_at(const aicore_wevisone_ctx* ctx,
                                               int32_t index,
                                               int32_t box_index,
                                               float* out);
+
+/** A parsed item of the answer: one box or point in original-image
+ *  pixels with the "<ref>" label the answer attached to it and the <OBJ>
+ *  marker that makes it a mask target. */
+#define AICORE_WEVISONE_RESULT_ITEM_BOX 0
+#define AICORE_WEVISONE_RESULT_ITEM_POINT 1
+
+typedef struct aicore_wevisone_result_item {
+    uint32_t struct_size; /**< caller sets sizeof(aicore_wevisone_result_item) */
+    float x1;
+    float y1;
+    float x2;
+    float y2;
+    int32_t kind; /**< AICORE_WEVISONE_RESULT_ITEM_BOX or
+                      AICORE_WEVISONE_RESULT_ITEM_POINT (a point item carries
+                      the degenerate [x, y, x, y]) */
+    int32_t has_obj; /**< 1 when the answer attached <OBJ> to this item */
+    const char* label; /**< borrowed "<ref>" text, "" when none; valid until
+                          the next run/run_batch */
+} aicore_wevisone_result_item;
+
+/** Per-index typed item. The item count is aicore_wevisone_result_box_count_at.
+ *  Returns 0 on success, -1 when out of range or `out->struct_size` is too
+ *  small. */
+AICORE_CAPI int aicore_wevisone_result_item_at(
+        const aicore_wevisone_ctx* ctx,
+        int32_t index,
+        int32_t item_index,
+        aicore_wevisone_result_item* out);
 /** Per-index: 1 when the answer carried <OBJ> tokens and the decoder ran. */
 AICORE_CAPI int aicore_wevisone_result_has_masks_at(
         const aicore_wevisone_ctx* ctx, int32_t index);

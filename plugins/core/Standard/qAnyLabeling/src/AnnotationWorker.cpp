@@ -24,6 +24,7 @@
 #include "MaskPolygon.h"
 #include "RelateAnythingDecode.h"
 #include "SlicedDetection.h"
+#include "WeVisOneLabeling.h"
 #include "aicore/aliked_capi.h"
 #include "aicore/attribute_capi.h"
 #include "aicore/deeplsd_capi.h"
@@ -37,6 +38,7 @@
 #include "aicore/rmbg_capi.h"
 #include "aicore/sam3_capi.h"
 #include "aicore/tagging_capi.h"
+#include "aicore/wevisone_capi.h"
 #include "aicore/yolo_capi.h"
 
 namespace {
@@ -125,6 +127,8 @@ AnnotationWorker::~AnnotationWorker() {
         aicore_tagging_free(static_cast<aicore_tagging_ctx*>(m_context));
     else if (m_kind == ModelKind::RelateAnything)
         aicore_relation_free(static_cast<aicore_relation_ctx*>(m_context));
+    else if (m_kind == ModelKind::WeVisOne)
+        aicore_wevisone_free(static_cast<aicore_wevisone_ctx*>(m_context));
     else
         aicore_yolo_free(static_cast<aicore_yolo_ctx*>(m_context));
 }
@@ -156,9 +160,9 @@ void AnnotationWorker::infer(const QString& modelPath,
     }
     const bool rfdetr = task.startsWith(QStringLiteral("rfdetr-"));
     const bool world = task == QStringLiteral("world");
-    result.replaceShapes = !prompt.objectTaggingModelPath.isEmpty() &&
-                           (world || task == QStringLiteral("detect"));
     const bool yoloe = task == QStringLiteral("yoloe");
+    result.replaceShapes =
+            !prompt.preserveShapes && annotationHasReplaceToggle(task);
     const bool visualPrompt = yoloe && !prompt.visualPrompts.isEmpty();
     QStringList vocabulary;
     if (world || yoloe) {
@@ -176,10 +180,11 @@ void AnnotationWorker::infer(const QString& modelPath,
             : task == QStringLiteral("gkd")            ? ModelKind::GKD
             : task.startsWith(QStringLiteral("facedetect"))
                     ? ModelKind::FaceDetect
-            : task == QStringLiteral("ocr")       ? ModelKind::Ocr
-            : task == QStringLiteral("attribute") ? ModelKind::Attribute
-            : task == QStringLiteral("deeplsd")   ? ModelKind::DeepLSD
-            : task == QStringLiteral("aliked")    ? ModelKind::ALIKED
+            : task == QStringLiteral("ocr")               ? ModelKind::Ocr
+            : task == QStringLiteral("attribute")         ? ModelKind::Attribute
+            : task == QStringLiteral("deeplsd")           ? ModelKind::DeepLSD
+            : task.startsWith(WeVisOneLabeling::prefix()) ? ModelKind::WeVisOne
+            : task == QStringLiteral("aliked")            ? ModelKind::ALIKED
             : (task == QStringLiteral("ram") ||
                task.startsWith(QStringLiteral("ram-")))
                     ? ModelKind::Ram
@@ -238,6 +243,8 @@ void AnnotationWorker::infer(const QString& modelPath,
             aicore_tagging_free(static_cast<aicore_tagging_ctx*>(m_context));
         else if (m_kind == ModelKind::RelateAnything)
             aicore_relation_free(static_cast<aicore_relation_ctx*>(m_context));
+        else if (m_kind == ModelKind::WeVisOne)
+            aicore_wevisone_free(static_cast<aicore_wevisone_ctx*>(m_context));
         else
             aicore_yolo_free(static_cast<aicore_yolo_ctx*>(m_context));
         m_context = nullptr;
@@ -331,6 +338,51 @@ void AnnotationWorker::infer(const QString& modelPath,
                         QString::fromUtf8(aicore_rmbg_last_error(nullptr));
                 if (result.error.isEmpty())
                     result.error = tr("Unable to load RMBG model");
+                emit finished(result);
+                return;
+            }
+            m_modelPath = modelPath;
+            m_device = device;
+            m_kind = kind;
+        } else if (kind == ModelKind::WeVisOne) {
+            const QByteArray nameBytes =
+                    QFileInfo(modelPath).fileName().toUtf8();
+            const auto* entry =
+                    aicore_wevisone_model_by_filename(nameBytes.constData());
+            if (!entry || !entry->family || !entry->quantization) {
+                result.error = tr("Unknown WeVisOne-VL model");
+                emit finished(result);
+                return;
+            }
+            aicore_wevisone_options* options = aicore_wevisone_options_new();
+            if (!options) {
+                result.error = tr("Unable to create WeVisOne-VL options");
+                emit finished(result);
+                return;
+            }
+            // The three-file set is loaded from the directory of the selected
+            // VLM file (mmproj f16 and the f32 decoder are its catalog
+            // partners, fetched next to it by the window).
+            const QByteArray directoryBytes =
+                    QFileInfo(modelPath).absolutePath().toUtf8();
+            aicore_wevisone_options_set_device(options,
+                                               deviceBytes.constData());
+            aicore_wevisone_options_set_size(options, entry->family);
+            aicore_wevisone_options_set_precision(options, entry->quantization);
+            aicore_wevisone_options_set_models_dir(options,
+                                                   directoryBytes.constData());
+            m_context = aicore_wevisone_load_opts(options);
+            aicore_wevisone_options_free(options);
+            if (!m_context ||
+                !aicore_wevisone_is_ready(
+                        static_cast<aicore_wevisone_ctx*>(m_context))) {
+                result.error = QString::fromUtf8(aicore_wevisone_last_error(
+                        static_cast<aicore_wevisone_ctx*>(m_context)));
+                aicore_wevisone_free(
+                        static_cast<aicore_wevisone_ctx*>(m_context));
+                m_context = nullptr;
+                if (result.error.isEmpty())
+                    result.error = tr("Unable to load WeVisOne-VL model");
                 emit finished(result);
                 return;
             }
@@ -735,9 +787,12 @@ void AnnotationWorker::infer(const QString& modelPath,
                 for (int i = 0; i < aicore_sam3_seg_det_count(segment); ++i) {
                     const aicore_sam3_plane_view mask =
                             aicore_sam3_seg_mask_at(segment, i);
-                    const QVector<QPointF> polygon = largestMaskPolygon(
-                            static_cast<const uint8_t*>(mask.data), mask.width,
-                            mask.height, mask.row_stride_bytes);
+                    const QVector<QPointF> polygon = simplifyMaskPolygon(
+                            largestMaskPolygon(
+                                    static_cast<const uint8_t*>(mask.data),
+                                    mask.width, mask.height,
+                                    mask.row_stride_bytes),
+                            prompt.maskEpsilon);
                     if (polygon.size() < 3) continue;
                     AnnotationShape shape;
                     shape.type = QStringLiteral("polygon");
@@ -1018,11 +1073,6 @@ void AnnotationWorker::infer(const QString& modelPath,
             // rec score gate is the model's drop_score (0.5) - upstream
             // does not wire the generic confidence slider for OCR.
             constexpr float kOcrDropScore = 0.5f;
-            auto squareDist = [](const QPoint& a, const QPoint& b) {
-                const qint64 dx = qint64(a.x()) - b.x();
-                const qint64 dy = qint64(a.y()) - b.y();
-                return dx * dx + dy * dy;
-            };
             const int count = aicore_ocr_box_count(ocr);
             int textGroup = 0;
             for (int i = 0; i < count; ++i) {
@@ -1037,17 +1087,12 @@ void AnnotationWorker::infer(const QString& modelPath,
                         QPoint(int(box->quad[2][0]), int(box->quad[2][1])),
                         QPoint(int(box->quad[3][0]), int(box->quad[3][1]))};
                 AnnotationShape shape;
-                // Upstream is_possible_rectangle: the two smallest
-                // consecutive edge lengths equal the two largest.
-                qint64 edges[4];
-                for (int e = 0; e < 4; ++e)
-                    edges[e] = squareDist(corners[e], corners[(e + 1) % 4]);
-                std::sort(edges, edges + 4);
-                if (edges[0] == edges[1] && edges[2] == edges[3]) {
+                if (annotationQuadIsAxisAligned(corners)) {
                     shape.type = QStringLiteral("rectangle");
                     // Upstream rebuilds the four corners from the first
-                    // and third points so the axis-aligned rectangle
-                    // round-trips through the two-point editors.
+                    // and third points; equal for an axis-aligned quad, kept
+                    // so the rectangle round-trips through the two-point
+                    // editors.
                     shape.points = {corners[0],
                                     QPointF(corners[2].x(), corners[0].y()),
                                     corners[2],
@@ -1697,6 +1742,90 @@ void AnnotationWorker::infer(const QString& modelPath,
         emit finished(result);
         return;
     }
+    if (kind == ModelKind::WeVisOne) {
+        auto* context = static_cast<aicore_wevisone_ctx*>(m_context);
+        const QString taskId = WeVisOneLabeling::subTask(task);
+        const QByteArray query = WeVisOneLabeling::query(taskId, prompt.text);
+        std::vector<float> refBoxes;
+        for (const QRectF& box : prompt.visualPrompts) {
+            refBoxes.insert(refBoxes.end(),
+                            {float(box.left()), float(box.top()),
+                             float(box.right()), float(box.bottom())});
+        }
+        const QByteArray taskBytes = taskId.toUtf8();
+        if (aicore_wevisone_run_image(
+                    context, &view, taskBytes.constData(), query.constData(),
+                    refBoxes.empty() ? nullptr : refBoxes.data(),
+                    int32_t(refBoxes.size() / 4)) != 0) {
+            result.error =
+                    QString::fromUtf8(aicore_wevisone_last_error(context));
+            if (result.error.isEmpty())
+                result.error = tr("WeVisOne-VL inference failed");
+        } else {
+            const QString fallback = prompt.text.trimmed().isEmpty()
+                                             ? tr("object")
+                                             : prompt.text.trimmed();
+            // The contract retains matte 0 only: it is the mask of the first
+            // <OBJ> item of the answer.
+            bool firstObject = true;
+            const int32_t count =
+                    aicore_wevisone_result_box_count_at(context, 0);
+            result.shapes.reserve(count);
+            for (int32_t i = 0; i < count; ++i) {
+                aicore_wevisone_result_item item{};
+                item.struct_size = sizeof(item);
+                if (aicore_wevisone_result_item_at(context, 0, i, &item) != 0)
+                    continue;
+                AnnotationShape shape =
+                        WeVisOneLabeling::shapeFor(item, fallback);
+                if (item.has_obj && firstObject) {
+                    firstObject = false;
+                    int32_t width = 0, height = 0;
+                    if (aicore_wevisone_result_matte_size_at(
+                                context, 0, 0, &width, &height) == 0 &&
+                        width > 0 && height > 0) {
+                        const float* alpha =
+                                aicore_wevisone_result_matte_data_at(context, 0,
+                                                                     0);
+                        if (alpha) {
+                            std::vector<uint8_t> binary(size_t(width) * height);
+                            for (size_t k = 0; k < binary.size(); ++k)
+                                binary[k] = alpha[k] >= 0.5f ? 255 : 0;
+                            QVector<QPointF> polygon =
+                                    largestMaskPolygon(binary.data(), width,
+                                                       height, size_t(width));
+                            if (polygon.size() >= 3) {
+                                for (QPointF& point : polygon) {
+                                    point.setX(point.x() * pixels.width() /
+                                               width);
+                                    point.setY(point.y() * pixels.height() /
+                                               height);
+                                }
+                                polygon = simplifyMaskPolygon(
+                                        polygon, prompt.maskEpsilon);
+                                shape.type = QStringLiteral("polygon");
+                                shape.points = polygon;
+                                shape.mask = instanceMask(binary.data(), width,
+                                                          height, size_t(width),
+                                                          pixels.size());
+                            }
+                        }
+                    }
+                }
+                result.shapes.append(shape);
+            }
+            const char* answer = aicore_wevisone_result_answer_at(context, 0);
+            if (WeVisOneLabeling::hasDescription(taskId) && answer) {
+                result.description = WeVisOneLabeling::descriptionText(
+                        QString::fromUtf8(answer));
+                result.hasDescription = !result.description.isEmpty();
+            }
+        }
+        const char* resolved = aicore_wevisone_context_device(context);
+        result.device = resolved ? QString::fromUtf8(resolved) : device;
+        emit finished(result);
+        return;
+    }
     if (rfdetr) {
         auto* context = static_cast<aicore_rfdetr_ctx*>(m_context);
         if (aicore_rfdetr_detect_image(context, &view, float(confidence),
@@ -1739,6 +1868,8 @@ void AnnotationWorker::infer(const QString& modelPath,
                                     point.setY(point.y() * pixels.height() /
                                                height);
                                 }
+                                polygon = simplifyMaskPolygon(
+                                        polygon, prompt.maskEpsilon);
                                 shape.type = QStringLiteral("polygon");
                                 shape.points = polygon;
                                 shape.mask = instanceMask(

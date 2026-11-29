@@ -13,21 +13,31 @@
 #include <QMap>
 #include <QPointer>
 #include <QSet>
+#include <QTimer>
 #include <atomic>
+#include <initializer_list>
 
 #include "PointCloudCamera.h"
 #include "PointCloudDatasetImporter.h"
 #include "PointCloudDocument.h"
 
+class QAction;
 class QListWidget;
+class QListWidgetItem;
+class QBoxLayout;
 class QComboBox;
-class QSpinBox;
 class QLabel;
 class QListWidgetItem;
+class QSplitter;
+class QTabWidget;
+class QToolButton;
+class QVBoxLayout;
 class PointCloudView;
 class PointCloudCuboidView;
 class PointCloudCameraPanel;
-class QVBoxLayout;
+class PointCloudPointSizePopup;
+class PointCloudToolScrollArea;
+class PointCloudListWidget;
 class QProgressDialog;
 
 class PointCloudWindow final : public QMainWindow {
@@ -55,34 +65,77 @@ public:
     bool applyDatasetImport(const PointCloudDatasetImportPlan& plan,
                             const std::function<bool(int, int)>& progress = {},
                             QString* error = nullptr);
+    // Upstream save_work: writes the dirty labels and cuboids of the current
+    // frame; with onlyChanged a clean frame is left alone.
+    bool saveWork(bool onlyChanged = false);
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
 
 private:
-    void openDirectory();
+    void buildFileToolbar();
+    QWidget* buildFramesPanel();
+    QWidget* buildCenter(QWidget* parent);
+    void buildViewToolbar(QWidget* parent);
+    QWidget* buildTaskPanel();
+    // Upstream _list_panel: the panel body with the header row at index 0;
+    // the caller inserts its list widget at index 1.
+    QVBoxLayout* buildListPanel(QWidget* page,
+                                const QString& headingName,
+                                QLabel** heading,
+                                std::initializer_list<QAction*> headerActions);
+    void createTask();
+    void showShortcuts();
+    void showHelp();
+    void togglePanel(int index);
+    void toggleCameraControls(bool visible);
+    void toggleThreeViews(bool visible);
+    void moveCamera(const QString& command);
+    void layoutCameraControls();
+    void setColorMode(int index);
+    void updateFrameItems();
+    void taskChanged();
+    void syncRenderActions();
+    void syncListActions();
+    void toggleListVisibility(QListWidget* list);
+    void startCreation(bool checked);
+    void cancelCreation();
+    void lockAllCuboids();
+    // Upstream detection._set_locked: toggles the given objects between fully
+    // locked and fully unlocked.
+    void setCuboidsLocked(const QVector<int>& ids);
+    // Upstream _delete_ids for one object; a locked object is left alone.
+    void deleteCuboid(int id);
+    // Upstream _toggle_seg_lock: a class lock (instance 0) or an instance lock.
+    void toggleSegLock(quint16 semantic, quint16 instance);
+    // Upstream _toggle_all_class_locks.
+    void toggleAllClassLocks();
+    // Upstream _delete_instance: the instance ID is dropped, the semantic
+    // class of its points is retained.
+    void deleteInstance(quint16 semantic, quint16 instance);
+    void focusInstance();
+    void mergeInstances();
+    void updateWindowTitle();
+    quint16 currentSemantic() const;
+    // Upstream _current_instance: the (class, ID) of the selected current
+    // instance, (0, 0) without one.
+    QPair<quint16, quint16> currentInstanceKey() const;
+    quint16 currentInstance() const;
     void selectFrame(int index);
     void schedulePrefetch(int index);
     bool loadFrame(const QStringList& files, int index);
-    void save();
     void saveAs();
+    // Upstream _leave_decision: autosaves first and asks only when that fails.
     bool confirmSaved();
+    void scheduleAutosave();
+    bool autosave();
+    bool creationActive() const;
     void applySelection(const QVector<int>& indices);
     void refresh();
     void updateVisibility();
-    void loadClasses();
-    void saveClasses();
-    void addClass();
-    void editClass();
-    void removeClass();
-    void editClassDefinition(bool editing);
-    void refreshClassCombo(quint16 selected = 0);
-    bool classConfigDirty() const;
     bool writeClassDefinitions(const QString& path, QString* error) const;
-    void setupCuboids(QWidget* center,
-                      QVBoxLayout* layout,
-                      QVBoxLayout* rightLayout);
-    void configureCamera();
+    void setupCuboids(QSplitter* workspace);
     void updateCamera();
     void refreshCuboids();
     void setCuboidDepthCropEnabled(bool enabled);
@@ -92,10 +145,16 @@ private:
     void previewCuboid(const PointCloudCuboid* box,
                        PointCloudCuboidView* source = nullptr);
     void editCuboidProperties();
+    // Upstream detection.from_instance: an axis-aligned box of the class of
+    // the current instance around its points.
+    void createCuboidFromInstance();
     const PointCloudCuboid* selectedCuboid() const;
-    bool saveAnnotations(const QString& labelPath);
+    // Upstream _save_labels / _save_cuboids; onlyChanged writes the labels only
+    // when they are dirty (save_work).
+    bool saveAnnotations(const QString& labelPath, bool onlyChanged = false);
     void datasetDialog(bool importing);
     void switchTaskClasses(bool detection);
+    void navigateFrame(int delta);
     bool datasetFrames(QVector<PointCloudFrame>* frames,
                        QString* error,
                        const std::function<bool(int, int)>& progress) const;
@@ -108,47 +167,88 @@ private:
     PointCloudDocument m_document;
     QStringList m_files;
     QListWidget* m_fileList = nullptr;
-    QListWidget* m_classList = nullptr;
-    QListWidget* m_instanceList = nullptr;
+    PointCloudListWidget* m_classList = nullptr;
+    PointCloudListWidget* m_instanceList = nullptr;
     PointCloudView* m_view = nullptr;
-    QComboBox* m_class = nullptr;
-    QComboBox* m_operation = nullptr;
-    QSpinBox* m_instance = nullptr;
+    QSplitter* m_splitter = nullptr;
+    // Vertical splitter: 3D viewport over the three orthographic views.
+    QSplitter* m_workspace = nullptr;
+    QTabWidget* m_tabs = nullptr;
     QLabel* m_status = nullptr;
+    QLabel* m_summary = nullptr;
+    QLabel* m_frameProgress = nullptr;
+    QLabel* m_classHeading = nullptr;
+    QLabel* m_labelHeading = nullptr;
+    QLabel* m_objectsHeading = nullptr;
+    QLabel* m_instanceHeading = nullptr;
+    QVBoxLayout* m_classHost = nullptr;
+    QVBoxLayout* m_labelHost = nullptr;
+    QWidget* m_framesPanel = nullptr;
+    QWidget* m_leftEntry = nullptr;
+    QWidget* m_rightEntry = nullptr;
+    PointCloudToolScrollArea* m_viewToolbar = nullptr;
+    QBoxLayout* m_toolLayout = nullptr;
+    PointCloudPointSizePopup* m_pointSizePopup = nullptr;
+    QToolButton* m_drawButton = nullptr;
+    QToolButton* m_viewsButton = nullptr;
+    QWidget* m_cameraPanels[2] = {nullptr, nullptr};
+    QList<int> m_panelWidths{280, 720, 280};
     QString m_outputDirectory;
     bool m_changingFile = false;
     bool m_loading = false;
     QProgressDialog* m_loadProgress = nullptr;
     QSet<quint16> m_hiddenSemantics;
     QSet<quint16> m_hiddenInstances;
+    // The task classes: m_classNames/m_classColors belong to the active task
+    // and m_other* to the other one (upstream class_definitions).
     QMap<quint16, QString> m_classNames{{0, QStringLiteral("Unlabeled")}};
     QMap<quint16, QColor> m_classColors{{0, QColor(QStringLiteral("#808080"))}};
-    QMap<quint16, QString> m_savedClassNames{{0, QStringLiteral("Unlabeled")}};
-    QMap<quint16, QColor> m_savedClassColors{
-            {0, QColor(QStringLiteral("#808080"))}};
     QString m_classConfigPath;
     bool m_detectionClassesActive = false;
     QMap<quint16, QString> m_otherClassNames;
     QMap<quint16, QColor> m_otherClassColors;
-    QMap<quint16, QString> m_otherSavedClassNames;
-    QMap<quint16, QColor> m_otherSavedClassColors;
     QSet<quint16> m_otherHiddenSemantics;
-    QComboBox* m_task = nullptr;
+    // Upstream _autosave_timer: a single 350 ms shot after each edit.
+    QTimer m_autosave;
     QComboBox* m_colorMode = nullptr;
-    int m_taskColorModes[2] = {0, 2};
+    // Indexed by tab: 0 = Det (Original), 1 = Seg (Semantic).
+    int m_taskColorModes[2] = {2, 0};
+    bool m_taskLocked = false;
+    int m_lockedTab = 0;
     int m_pointSize = 2;
-    QListWidget* m_cuboidList = nullptr;
-    QWidget* m_cuboidPanel = nullptr;
+    QVector<QAction*> m_toolActions;
+    QVector<QAction*> m_operationActions;
+    QVector<QAction*> m_renderActions;
+    QAction* m_through = nullptr;
+    QAction* m_drawAction = nullptr;
+    QAction* m_segmentationTool = nullptr;
+    QAction* m_finishAction = nullptr;
+    QAction* m_cancelAction = nullptr;
+    QAction* m_cameraControls = nullptr;
+    QToolButton* m_cameraControlsButton = nullptr;
+    QAction* m_classVisibility = nullptr;
+    QAction* m_instanceVisibility = nullptr;
+    QAction* m_lockObjects = nullptr;
+    QAction* m_lockClasses = nullptr;
+    QAction* m_objectVisibility = nullptr;
+    QAction* m_fitAction = nullptr;
+    QAction* m_undoAction = nullptr;
+    QAction* m_redoAction = nullptr;
+    QAction* m_saveAsAction = nullptr;
+    QAction* m_uploadAction = nullptr;
+    QAction* m_exportAction = nullptr;
+    QAction* m_createTaskAction = nullptr;
+    QVector<QAction*> m_viewActions;
+    QVector<QAction*> m_cameraMoveActions;
+    PointCloudListWidget* m_cuboidList = nullptr;
     QWidget* m_cuboidViews = nullptr;
     QVector<PointCloudCuboidView*> m_orthographic;
     QList<int> m_savedCuboidViewSizes;
+    QList<int> m_threeViewSizes;
     PointCloudCuboidView* m_expandedCuboidView = nullptr;
     QAction* m_cropDepthAction = nullptr;
     QVector<QAction*> m_cuboidActions;
-    QVector<QAction*> m_segmentationActions;
-    QVector<QWidget*> m_segmentationControls;
-    QLabel* m_classHeading = nullptr;
-    QSpinBox* m_brushSizeControl = nullptr;
+    bool m_threeViewsVisible = true;
     int m_selectedCuboid = 0;
     PointCloudCuboid m_cuboidClipboard;
     bool m_hasCuboidClipboard = false;

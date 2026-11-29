@@ -63,6 +63,7 @@ cvSelectionData::cvSelectionData(const QVector<qint64>& ids,
 cvSelectionData::cvSelectionData(const cvSelectionData& other)
     : m_vtkArray(nullptr),
       m_fieldAssociation(other.m_fieldAssociation),
+      m_insideOut(other.m_insideOut),
       m_actorInfos(other.m_actorInfos) {
     if (other.m_vtkArray) {
         // CRITICAL FIX: Validate array before DeepCopy
@@ -87,6 +88,7 @@ cvSelectionData& cvSelectionData::operator=(const cvSelectionData& other) {
     if (this != &other) {
         // Copy new data (smart pointer handles cleanup automatically)
         m_fieldAssociation = other.m_fieldAssociation;
+        m_insideOut = other.m_insideOut;
         m_actorInfos = other.m_actorInfos;
 
         if (other.m_vtkArray) {
@@ -113,6 +115,16 @@ cvSelectionData& cvSelectionData::operator=(const cvSelectionData& other) {
 //-----------------------------------------------------------------------------
 cvSelectionData::~cvSelectionData() {
     // Smart pointer handles cleanup automatically
+}
+
+//-----------------------------------------------------------------------------
+cvSelectionData cvSelectionData::sharedCopy() const {
+    cvSelectionData snapshot;
+    snapshot.m_vtkArray = m_vtkArray;
+    snapshot.m_fieldAssociation = m_fieldAssociation;
+    snapshot.m_insideOut = m_insideOut;
+    snapshot.m_actorInfos = m_actorInfos;
+    return snapshot;
 }
 
 //-----------------------------------------------------------------------------
@@ -147,6 +159,7 @@ QVector<qint64> cvSelectionData::ids() const {
 void cvSelectionData::clear() {
     m_vtkArray = nullptr;  // Smart pointer handles cleanup automatically
     m_actorInfos.clear();
+    m_insideOut = false;
 }
 
 //-----------------------------------------------------------------------------

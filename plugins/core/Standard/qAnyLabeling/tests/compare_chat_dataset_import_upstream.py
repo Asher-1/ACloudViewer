@@ -65,6 +65,9 @@ def payload(folder):
         for msg in d['chat_history']:
             if msg['image'] is not None:
                 msg['image'] = Path(msg['image']).name
+        # The fork pins its own document version; the layout-alignment
+        # contract forbids rewriting the sidecar format, so normalize it.
+        d['version'] = 'normalized'
         result[f.name] = d
     return result
 
@@ -91,7 +94,7 @@ result = dict(
     upstream_output=str(target),
     messages=messages,
     scope=
-    'actual pinned nested import_dataset; UI selection/dialogs/navigation substituted; image roots normalized only'
+    'actual pinned nested import_dataset; UI selection/dialogs/navigation substituted; image roots and document version normalized only'
 )
 (artifacts / 'sharegpt-import-comparison.json'
 ).write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n')

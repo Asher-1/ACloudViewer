@@ -179,6 +179,13 @@ void ecvViewManager::unregisterView(ecvGenericGLDisplay* view) {
     int idx = m_views.indexOf(view);
     if (idx < 0) return;
 
+    // A deferred pick or the 2D-label timer may still resolve state through
+    // the picking target after this view is gone; drop the identity here so
+    // no singleton reader dereferences a destroyed display.
+    if (m_displayTools && m_displayTools->m_pickingTargetView == view) {
+        m_displayTools->m_pickingTargetView = nullptr;
+    }
+
     detachEntitiesFromView(view);
 
     // Disconnect per-view signal relay.

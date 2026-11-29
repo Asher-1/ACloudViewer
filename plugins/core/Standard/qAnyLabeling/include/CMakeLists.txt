@@ -9,6 +9,7 @@ target_sources(${PROJECT_NAME}
         ${CMAKE_CURRENT_LIST_DIR}/ChatPromptDialog.h
         ${CMAKE_CURRENT_LIST_DIR}/AnnotationClassifierPrompt.h
         ${CMAKE_CURRENT_LIST_DIR}/AnnotationDocument.h
+        ${CMAKE_CURRENT_LIST_DIR}/AnnotationImageTags.h
         ${CMAKE_CURRENT_LIST_DIR}/AnnotationShapeBatch.h
         ${CMAKE_CURRENT_LIST_DIR}/AnnotationConfig.h
         ${CMAKE_CURRENT_LIST_DIR}/AnnotationDefaults.inc
@@ -46,11 +47,15 @@ target_sources(${PROJECT_NAME}
         ${CMAKE_CURRENT_LIST_DIR}/VideoFrameExtraction.h
         ${CMAKE_CURRENT_LIST_DIR}/VideoMaskImport.h
         ${CMAKE_CURRENT_LIST_DIR}/VideoAnnotationDialog.h
+        ${CMAKE_CURRENT_LIST_DIR}/VideoTimelineWidget.h
         ${CMAKE_CURRENT_LIST_DIR}/PointCloudCuboid.h
         ${CMAKE_CURRENT_LIST_DIR}/PointCloudCuboidView.h
         ${CMAKE_CURRENT_LIST_DIR}/PointCloudCamera.h
+        ${CMAKE_CURRENT_LIST_DIR}/PointCloudIcons.h
         ${CMAKE_CURRENT_LIST_DIR}/PointCloudCameraPanel.h
+        ${CMAKE_CURRENT_LIST_DIR}/PointCloudControls.h
         ${CMAKE_CURRENT_LIST_DIR}/PointCloudDocument.h
+        ${CMAKE_CURRENT_LIST_DIR}/PointCloudTaskDialog.h
         ${CMAKE_CURRENT_LIST_DIR}/PointCloudColors.h
         ${CMAKE_CURRENT_LIST_DIR}/PointCloudWindow.h
         ${CMAKE_CURRENT_LIST_DIR}/PointCloudViewTransform.h

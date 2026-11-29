@@ -17,6 +17,7 @@
 #include <QClipboard>
 #include <QColorDialog>
 #include <QComboBox>
+#include <QCompleter>
 #include <QContextMenuEvent>
 #include <QCryptographicHash>
 #include <QDialog>
@@ -31,6 +32,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFrame>
 #include <QIcon>
 #include <QImage>
 #include <QInputDialog>
@@ -41,6 +43,7 @@
 #include <QKeySequence>
 #include <QKeySequenceEdit>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMainWindow>
@@ -49,10 +52,13 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QMouseEvent>
+#include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPluginLoader>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSet>
 #include <QSettings>
 #include <QSlider>
@@ -61,6 +67,7 @@
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTemporaryDir>
+#include <QTextEdit>
 #include <QThread>
 #include <QTimer>
 #include <QToolBar>
@@ -132,9 +139,17 @@ bool reviewStatusRoundTrip(QMainWindow* window) {
     for (const auto& transition : transitions) {
         transition.first->trigger();
         const auto json = read(sidecarPath);
+        // Upstream _window_title carries the review state as a [marker].
+        const QString marker =
+                transition.second == QJsonValue(true)
+                        ? QStringLiteral("[Check Passed]")
+                : transition.second == QJsonValue(QStringLiteral("failed"))
+                        ? QStringLiteral("[Check Failed]")
+                        : QStringLiteral("[Unchecked]");
         if (json.value("checked") != transition.second ||
             json.value("custom") != QJsonValue("preserve") ||
-            window->windowTitle().endsWith(" *")) {
+            window->windowTitle().endsWith(" *") ||
+            !window->windowTitle().contains(marker)) {
             std::fprintf(stderr,
                          "Review regression: status action did not save "
                          "atomically\n");
@@ -337,7 +352,10 @@ int main(int argc, char** argv) {
             QStringLiteral("Group ID Manager"),
             QStringLiteral("Shape Manager"),
             QString(),
-            QStringLiteral("Shape Converter")};
+            QStringLiteral("Shape Converter"),
+            QString(),
+            QStringLiteral("Clear SAM prompts"),
+            QStringLiteral("Brush settings")};
     QStringList actualTools;
     if (toolMenu) {
         for (QAction* action : toolMenu->actions())
@@ -586,7 +604,7 @@ int main(int argc, char** argv) {
     // object commands, undo, coordinates/merge, then the mode toggles.
     const QStringList expectedEditPrefix = {
             QStringLiteral("Polygon"),
-            QStringLiteral("Create brush polygon"),
+            QStringLiteral("Create Brush Polygons"),
             QStringLiteral("Magic wand"),
             QStringLiteral("Rectangle"),
             QStringLiteral("Cuboid"),
@@ -1034,7 +1052,7 @@ int main(int argc, char** argv) {
             keepPreviousContrast = action;
         if (action->text() == QStringLiteral("Auto use last label"))
             autoUseLastLabel = action;
-        if (action->text() == QStringLiteral("Create brush polygon"))
+        if (action->text() == QStringLiteral("Create Brush Polygons"))
             createBrush = action;
         if (action->text() == QStringLiteral("Image Tags")) imageTags = action;
         if (action->text() == QStringLiteral("Image Flags"))
@@ -1343,29 +1361,112 @@ int main(int argc, char** argv) {
     QTimer::singleShot(0, window, [window]() {
         QDialog* modal =
                 qobject_cast<QDialog*>(QApplication::activeModalWidget());
-        if (!modal || modal->windowTitle() != QStringLiteral("Label object")) {
+        // Upstream LabelDialog sets no window title; identify by objectName.
+        if (!modal || modal->objectName() != QStringLiteral("LabelDialog")) {
             std::fprintf(stderr, "Label dialog fixture: dialog missing\n");
             if (modal) modal->reject();
             return;
         }
         auto* list = modal->findChild<QListWidget*>(
                 QStringLiteral("AnnotationLabelDialogList"));
-        auto* edit = modal->findChild<QLineEdit*>();
+        QLineEdit* edit = nullptr;
+        QLineEdit* groupEdit = nullptr;
+        QLineEdit* linkingInput = nullptr;
+        for (auto* lineEdit : modal->findChildren<QLineEdit*>()) {
+            const QString placeholder = lineEdit->placeholderText();
+            if (placeholder == QStringLiteral("Enter object label"))
+                edit = lineEdit;
+            else if (placeholder == QStringLiteral("Group ID"))
+                groupEdit = lineEdit;
+            else if (placeholder ==
+                     QStringLiteral("Enter linking, e.g., [0,1]"))
+                linkingInput = lineEdit;
+        }
         if (!list || list->count() != 1 ||
             list->item(0)->text() != QStringLiteral("vehicle")) {
             std::fprintf(stderr, "Label dialog fixture: list content wrong\n");
             modal->reject();
             return;
         }
-        if (edit) {
-            edit->setText(QStringLiteral("veh"));
-            if (list->count() != 1) {
-                std::fprintf(stderr,
-                             "Label dialog fixture: completion filter wrong\n");
-                modal->reject();
-                return;
-            }
-            edit->setText(QStringLiteral("vehicle"));
+        // Upstream completion: the label list is never filtered by typing;
+        // a completer on the edit provides startswith/contains completion.
+        if (!edit || !edit->completer()) {
+            std::fprintf(
+                    stderr,
+                    "Label dialog fixture: label edit/completer missing\n");
+            modal->reject();
+            return;
+        }
+        edit->setText(QStringLiteral("veh"));
+        if (list->count() != 1) {
+            std::fprintf(stderr,
+                         "Label dialog fixture: list must not filter on "
+                         "typing\n");
+            modal->reject();
+            return;
+        }
+        edit->setText(QStringLiteral("vehicle"));
+        // Upstream pop_up fields: Group ID prefilled from the shape, the
+        // linking input plus Add button, a 50px description field and the
+        // useDifficult checkbox next to the icon-bearing OK/Cancel buttons.
+        QPushButton* okButton = nullptr;
+        QPushButton* cancelButton = nullptr;
+        QPushButton* addButton = nullptr;
+        QRadioButton* missedRadio = nullptr;
+        QCheckBox* difficult = nullptr;
+        for (auto* button : modal->findChildren<QPushButton*>()) {
+            if (button->text() == QStringLiteral("OK")) okButton = button;
+            if (button->text() == QStringLiteral("Cancel"))
+                cancelButton = button;
+            if (button->text() == QStringLiteral("Add")) addButton = button;
+        }
+        for (auto* radio : modal->findChildren<QRadioButton*>())
+            if (radio->text() == QStringLiteral("Missed")) missedRadio = radio;
+        for (auto* box : modal->findChildren<QCheckBox*>())
+            if (box->text() == QStringLiteral("useDifficult")) difficult = box;
+        auto* description = modal->findChild<QTextEdit*>();
+        auto* linkingList = modal->findChild<QListWidget*>(
+                QString(), Qt::FindDirectChildrenOnly);
+        auto* labelPanel =
+                modal->findChild<QFrame*>(QStringLiteral("labelChoicesPanel"));
+        const auto margins = modal->layout()->contentsMargins();
+        if (!groupEdit || groupEdit->text() != QStringLiteral("7") ||
+            !linkingInput || !addButton || !description ||
+            description->height() != 50 || !difficult ||
+            difficult->isChecked() || !okButton || !cancelButton ||
+            okButton->icon().isNull() || cancelButton->icon().isNull() ||
+            !linkingList || linkingList->isVisible() || !missedRadio ||
+            !labelPanel || list->parentWidget() != labelPanel ||
+            edit->height() != 24 || okButton->height() != 24 ||
+            !labelPanel->styleSheet().contains(
+                    QStringLiteral("border-radius: 8px")) ||
+            !modal->styleSheet().contains(QStringLiteral("min-width: 72px")) ||
+            okButton->y() <= missedRadio->y() ||
+            okButton->x() != missedRadio->x() || margins.left() != 10 ||
+            margins.top() != 10) {
+            std::fprintf(stderr,
+                         "Label dialog fixture: upstream layout mismatch\n");
+            modal->reject();
+            return;
+        }
+        // Context round trip: add a linking pair and flip useDifficult,
+        // keeping the shape's group id untouched.
+        linkingInput->setText(QStringLiteral("[0,1]"));
+        addButton->click();
+        difficult->setChecked(true);
+        if (linkingList->count() != 1 || linkingList->isHidden()) {
+            std::fprintf(stderr,
+                         "Label dialog fixture: linking pair not added\n");
+            modal->reject();
+            return;
+        }
+        const QString artifactDir =
+                QString::fromLocal8Bit(qgetenv("QAL_UI_ARTIFACT_DIR"));
+        if (!artifactDir.isEmpty()) {
+            QDir dir(artifactDir);
+            dir.mkpath(QStringLiteral("."));
+            modal->grab().save(
+                    dir.filePath(QStringLiteral("label-dialog.png")));
         }
         modal->accept();
     });
@@ -1375,11 +1476,87 @@ int main(int argc, char** argv) {
         QDialog* leftover =
                 qobject_cast<QDialog*>(QApplication::activeModalWidget());
         if (leftover &&
-            leftover->windowTitle() == QStringLiteral("Label object")) {
+            leftover->objectName() == QStringLiteral("LabelDialog")) {
             std::fprintf(stderr, "Label dialog fixture: dialog stayed open\n");
             leftover->reject();
             return 1;
         }
+    }
+    save->trigger();
+    if (!sidecar.open(QIODevice::ReadOnly)) return 1;
+    const QJsonObject contextShape = QJsonDocument::fromJson(sidecar.readAll())
+                                             .object()
+                                             .value(QStringLiteral("shapes"))
+                                             .toArray()
+                                             .at(0)
+                                             .toObject();
+    sidecar.close();
+    if (contextShape.value(QStringLiteral("group_id")).toInt() != 7 ||
+        contextShape.value(QStringLiteral("difficult")).toBool() != true ||
+        contextShape.value(QStringLiteral("kie_linking")).toArray() !=
+                QJsonArray{QJsonArray{0, 1}}) {
+        std::fprintf(stderr,
+                     "Label dialog context did not persist to the sidecar\n");
+        return 1;
+    }
+    // Second pass: Delete removes the selected linking pair and clearing
+    // useDifficult restores the serialized defaults (toJson fills the
+    // labelme-style default fields explicitly).
+    QTimer::singleShot(0, window, [window]() {
+        QDialog* modal =
+                qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!modal || modal->objectName() != QStringLiteral("LabelDialog")) {
+            if (modal) modal->reject();
+            return;
+        }
+        auto* linkingList = modal->findChild<QListWidget*>(
+                QString(), Qt::FindDirectChildrenOnly);
+        QCheckBox* difficult = nullptr;
+        for (auto* box : modal->findChildren<QCheckBox*>())
+            if (box->text() == QStringLiteral("useDifficult")) difficult = box;
+        if (!linkingList || linkingList->isHidden() ||
+            linkingList->count() != 1 || !difficult ||
+            !difficult->isChecked()) {
+            std::fprintf(stderr,
+                         "Label dialog fixture: context not restored\n");
+            modal->reject();
+            return;
+        }
+        linkingList->setCurrentRow(0);
+        QKeyEvent deletePress(QEvent::KeyPress, Qt::Key_Delete, Qt::NoModifier);
+        QApplication::sendEvent(modal, &deletePress);
+        difficult->setChecked(false);
+        if (linkingList->count() != 0) {
+            std::fprintf(stderr,
+                         "Label dialog fixture: Delete kept the linking "
+                         "pair\n");
+            modal->reject();
+            return;
+        }
+        modal->accept();
+    });
+    editLabel->trigger();
+    QCoreApplication::processEvents();
+    save->trigger();
+    if (!sidecar.open(QIODevice::ReadOnly)) return 1;
+    const QJsonObject clearedShape = QJsonDocument::fromJson(sidecar.readAll())
+                                             .object()
+                                             .value(QStringLiteral("shapes"))
+                                             .toArray()
+                                             .at(0)
+                                             .toObject();
+    sidecar.close();
+    if (clearedShape.contains(QStringLiteral("kie_linking")) ||
+        clearedShape.value(QStringLiteral("difficult")).toBool() != false ||
+        !clearedShape.value(QStringLiteral("description"))
+                 .toString()
+                 .isEmpty() ||
+        clearedShape.value(QStringLiteral("group_id")).toInt() != 7) {
+        std::fprintf(stderr,
+                     "Label dialog defaults must return to the serialized "
+                     "defaults: %s\n",
+                     QJsonDocument(clearedShape).toJson().constData());
+        return 1;
     }
     // Loop Select Labels walks the object list and clears the selection at
     // the end, matching the source loop_select_labels behavior.
@@ -1458,10 +1635,10 @@ int main(int argc, char** argv) {
                 loaded ? catalog.translate("AnnotationWindow", "File")
                        : QString();
         if (!loaded || translated != QStringLiteral("文件") ||
-            catalog.translate("PointCloudWindow", "Perspective") !=
-                    QStringLiteral("透视投影") ||
-            catalog.translate("PointCloudWindow", "Dataset") !=
-                    QStringLiteral("数据集") ||
+            catalog.translate("PointCloudWindow", "Assign semantic") !=
+                    QStringLiteral("赋予语义类别") ||
+            catalog.translate("PointCloudTaskDialog", "Create task") !=
+                    QStringLiteral("创建任务") ||
             catalog.translate("AnnotationChat", "Model settings") !=
                     QStringLiteral("模型设置") ||
             catalog.translate("ChatServiceClient", "Chat request timed out.") !=
@@ -1555,6 +1732,7 @@ int main(int argc, char** argv) {
             auto* buttons = dialog->findChild<QDialogButtonBox*>();
             if (!radius || !opacity || !scores || !files || !configure ||
                 !navigation || navigation->count() != 4 || !buttons ||
+                dialog->minimumSize() != QSize(920, 600) ||
                 dialog->findChild<QTableWidget*>("AnnotationShortcutTable")) {
                 dialog->reject();
                 return;
@@ -1749,21 +1927,26 @@ int main(int argc, char** argv) {
                 search->clear();
                 classifierStage = 5;
                 save->trigger();
-                auto* page = dialog->findChild<QSpinBox*>(
+                auto* page = dialog->findChild<QLineEdit*>(
                         QStringLiteral("ClassifierPage"));
                 if (!page || files->count() < 2) {
                     dialog->reject();
                     return;
                 }
-                const int originalPage = page->value();
+                // Upstream jump_to_page: the Return key opens the typed page.
+                const auto jumpToPage = [page](int number) {
+                    page->setText(QString::number(number));
+                    QMetaObject::invokeMethod(page, "returnPressed");
+                };
+                const int originalPage = page->text().toInt();
                 classifierStage = 6;
-                page->setValue(originalPage == 1 ? 2 : 1);
+                jumpToPage(originalPage == 1 ? 2 : 1);
                 if (files->currentRow() + 1 == originalPage) {
                     dialog->reject();
                     return;
                 }
                 classifierStage = 7;
-                page->setValue(originalPage);
+                jumpToPage(originalPage);
                 if (files->currentRow() + 1 != originalPage ||
                     !categories[0]->isChecked() ||
                     !categories[1]->isChecked()) {
@@ -1863,51 +2046,161 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "Embedded image data was not saved\n");
         return 1;
     }
-    auto* tags = window->findChild<QListWidget*>(QStringLiteral("ImageTags"));
-    auto* tagInput =
-            window->findChild<QLineEdit*>(QStringLiteral("ImageTagInput"));
-    auto* addTag =
-            window->findChild<QPushButton*>(QStringLiteral("AddImageTag"));
-    auto* editTag =
-            window->findChild<QPushButton*>(QStringLiteral("EditImageTag"));
-    auto* deleteTags =
-            window->findChild<QPushButton*>(QStringLiteral("DeleteImageTags"));
-    auto* copyTags =
-            window->findChild<QPushButton*>(QStringLiteral("CopyImageTags"));
-    auto* batchTags = window->findChild<QPushButton*>(
-            QStringLiteral("BatchDeleteImageTags"));
-    if (!tags || !tagInput || !addTag || !editTag || !deleteTags || !copyTags ||
-        !batchTags || !imageTags->isChecked() || !tags->isVisible() ||
+    // Upstream widgets/image_tags_widget.py contract: rounded flow chips
+    // with inline round action buttons, inline add/edit editors and a batch
+    // selection mode (no full-width button row, no QListWidget).
+    auto* tags = window->findChild<QFrame*>(QStringLiteral("imageTagsPanel"));
+    // The plugin is loaded through QPluginLoader, so reach the tag model
+    // via the meta object instead of linking the widget class.
+    const auto tagTexts = [tags]() {
+        QStringList list;
+        if (tags)
+            QMetaObject::invokeMethod(tags, "tags",
+                                      Q_RETURN_ARG(QStringList, list));
+        return list;
+    };
+    // render() rebuilds the buttons on every mode change, so look them up
+    // fresh instead of caching pointers across interactions.
+    const auto tagButton = [tags](const char* name) {
+        return tags ? tags->findChild<QPushButton*>(QLatin1String(name))
+                    : nullptr;
+    };
+    const auto tagChip = [tags](const QString& text) -> QFrame* {
+        if (!tags) return nullptr;
+        const auto chips =
+                tags->findChildren<QFrame*>(QStringLiteral("imageTagChip"));
+        for (QFrame* chip : chips)
+            if (chip->accessibleName() == text) return chip;
+        return nullptr;
+    };
+    const auto clickChip = [](QFrame* chip) {
+        const QPointF center(chip->width() / 2.0, chip->height() / 2.0);
+        QMouseEvent press(QEvent::MouseButtonPress, center, Qt::LeftButton,
+                          Qt::LeftButton, Qt::NoModifier);
+        QMouseEvent release(QEvent::MouseButtonRelease, center, Qt::LeftButton,
+                            Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(chip, &press);
+        QApplication::sendEvent(chip, &release);
+    };
+    QPushButton* addTag = tagButton("addImageTagButton");
+    QPushButton* batchTags = tagButton("batchDeleteImageTagsButton");
+    QPushButton* copyTags = tagButton("copyAllImageTagsButton");
+    const auto chips =
+            tags ? tags->findChildren<QFrame*>(QStringLiteral("imageTagChip"))
+                 : QList<QFrame*>();
+    bool chipGeometry = chips.size() == 2;
+    for (QFrame* chip : chips)
+        chipGeometry = chipGeometry && chip->minimumHeight() == 28 &&
+                       chip->maximumHeight() == 28 &&
+                       chip->styleSheet().contains(
+                               QStringLiteral("border-radius: 14px"));
+    if (!tags || !addTag || !batchTags || !copyTags ||
+        !imageTags->isChecked() || !tags->isVisible() ||
         imageTags->shortcut() !=
                 QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_T) ||
-        tags->count() != 2 ||
-        tags->item(0)->text() != QStringLiteral("machine") ||
-        tags->item(1)->text() != QStringLiteral("camera")) {
+        tagTexts() != QStringList{QStringLiteral("machine"),
+                                  QStringLiteral("camera")} ||
+        !chipGeometry || addTag->minimumSize() != QSize(28, 28) ||
+        addTag->maximumSize() != QSize(28, 28) ||
+        window->findChild<QCheckBox*>(QStringLiteral("AnnotationChecked"))) {
         std::fprintf(stderr,
-                     "Image tag panel failed: tags=%p input=%p add=%p edit=%p "
-                     "delete=%p copy=%p checked=%d visible=%d shortcut=%s "
-                     "count=%d\n",
-                     static_cast<void*>(tags), static_cast<void*>(tagInput),
-                     static_cast<void*>(addTag), static_cast<void*>(editTag),
-                     static_cast<void*>(deleteTags),
+                     "Image tag panel failed: panel=%p add=%p batch=%p "
+                     "copy=%p checked=%d visible=%d shortcut=%s count=%d\n",
+                     static_cast<void*>(tags), static_cast<void*>(addTag),
+                     static_cast<void*>(batchTags),
                      static_cast<void*>(copyTags), imageTags->isChecked(),
                      tags && tags->isVisible(),
                      imageTags->shortcut().toString().toLocal8Bit().constData(),
-                     tags ? tags->count() : -1);
+                     tags ? tagTexts().size() : -1);
         return 1;
     }
+    // Capture the bottom tag bar in idle / hover / batch states for the
+    // layout-alignment visual record (offscreen grab). QEvent::Enter/Leave
+    // drives QWidget::enterEvent/leaveEvent on both Qt5 and Qt6.
+    {
+        const QString artifactDir =
+                QString::fromLocal8Bit(qgetenv("QAL_UI_ARTIFACT_DIR"));
+        const QDir dir(artifactDir.isEmpty() ? QDir::tempPath() : artifactDir);
+        dir.mkpath(QStringLiteral("."));
+        const auto grabTags = [&](const QString& name) {
+            QApplication::processEvents();
+            tags->grab().save(dir.filePath(name));
+        };
+        grabTags(QStringLiteral("image-tags-idle.png"));
+        if (!chips.isEmpty()) {
+            QEvent enter(QEvent::Enter);
+            QApplication::sendEvent(chips.first(), &enter);
+            grabTags(QStringLiteral("image-tags-hover.png"));
+            QEvent leave(QEvent::Leave);
+            QApplication::sendEvent(chips.first(), &leave);
+            QApplication::processEvents();
+        }
+        if (batchTags) {
+            batchTags->click();
+            QApplication::processEvents();
+            QFrame* firstChip = tagChip(QStringLiteral("machine"));
+            if (firstChip) clickChip(firstChip);
+            grabTags(QStringLiteral("image-tags-batch.png"));
+            QPushButton* cancel = tagButton("imageTagsCancelButton");
+            if (cancel) cancel->click();
+            QApplication::processEvents();
+        }
+    }
+    // Upstream central layout order: canvas RoundedPanel, then the inline
+    // CompareViewSlider, then the image-tags panel; the slider stays hidden
+    // until a compare directory is opened.
+    {
+        auto* canvasPanel =
+                window->findChild<QFrame*>(QStringLiteral("sidebarPanel"));
+        auto* compareBar = window->findChild<QWidget*>(
+                QStringLiteral("CompareViewSlider"));
+        QLayout* centralLayout =
+                tags->parentWidget() ? tags->parentWidget()->layout() : nullptr;
+        if (!canvasPanel || !compareBar || compareBar->isVisible() ||
+            !centralLayout || centralLayout->indexOf(canvasPanel) < 0 ||
+            centralLayout->indexOf(canvasPanel) >=
+                    centralLayout->indexOf(compareBar) ||
+            centralLayout->indexOf(compareBar) >=
+                    centralLayout->indexOf(tags)) {
+            std::fprintf(stderr, "Central canvas/compare/tags order failed\n");
+            return 1;
+        }
+    }
     addTag->click();
+    QApplication::processEvents();
+    auto* tagInput =
+            tags->findChild<QLineEdit*>(QStringLiteral("imageTagEditor"));
+    if (!tagInput || !tagInput->isVisible() ||
+        tagInput->text() != QStringLiteral("tag")) {
+        std::fprintf(stderr, "Image tag default value failed\n");
+        return 1;
+    }
     tagInput->setText(QStringLiteral("  inspected  "));
-    addTag->click();
-    if (tags->count() != 3 ||
-        tags->item(2)->text() != QStringLiteral("inspected")) {
-        std::fprintf(stderr, "Image tag add failed: count=%d\n", tags->count());
+    QKeyEvent acceptAdd(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+    QApplication::sendEvent(tagInput, &acceptAdd);
+    QApplication::processEvents();
+    if (tagTexts() != QStringList{QStringLiteral("machine"),
+                                  QStringLiteral("camera"),
+                                  QStringLiteral("inspected")}) {
+        std::fprintf(stderr, "Image tag add failed: count=%d\n",
+                     tagTexts().size());
         return 1;
     }
-    tags->setCurrentRow(2);
-    editTag->click();
-    auto* tagEditor = tags->findChild<QLineEdit*>();
-    if (!tagEditor) {
+    QFrame* inspectedChip = tagChip(QStringLiteral("inspected"));
+    if (!inspectedChip) {
+        std::fprintf(stderr, "Image tag chip missing after add\n");
+        return 1;
+    }
+    const QPointF chipCenter(inspectedChip->width() / 2.0,
+                             inspectedChip->height() / 2.0);
+    QMouseEvent editClick(QEvent::MouseButtonDblClick, chipCenter,
+                          Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(inspectedChip, &editClick);
+    QApplication::processEvents();
+    auto* tagEditor =
+            tags->findChild<QLineEdit*>(QStringLiteral("imageTagEditor"));
+    if (!tagEditor || tagEditor->text() != QStringLiteral("inspected") ||
+        tagEditor->hasSelectedText()) {
         std::fprintf(stderr, "Image tag inline editor did not open\n");
         return 1;
     }
@@ -1915,46 +2208,75 @@ int main(int argc, char** argv) {
     QKeyEvent acceptTag(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
     QApplication::sendEvent(tagEditor, &acceptTag);
     QApplication::processEvents();
-    if (tags->count() != 3 ||
-        tags->item(2)->text() != QStringLiteral("reviewed")) {
+    if (tagTexts() != QStringList{QStringLiteral("machine"),
+                                  QStringLiteral("camera"),
+                                  QStringLiteral("reviewed")}) {
         std::fprintf(stderr, "Image tag rename failed\n");
         return 1;
     }
-    copyTags->click();
+    tagButton("copyAllImageTagsButton")->click();
     if (QApplication::clipboard()->text() !=
         QStringLiteral("machine,camera,reviewed")) {
         std::fprintf(stderr, "Image tag copy failed\n");
         return 1;
     }
-    batchTags->click();
-    if (addTag->isEnabled() || batchTags->text() != QStringLiteral("x")) {
+    tagButton("batchDeleteImageTagsButton")->click();
+    QApplication::processEvents();
+    QPushButton* selectAll = tagButton("imageTagsSelectAllButton");
+    QPushButton* deleteSelected = tagButton("imageTagsDeleteSelectedButton");
+    QPushButton* cancelBatch = tagButton("imageTagsCancelButton");
+    if (tagButton("addImageTagButton") || !selectAll || !deleteSelected ||
+        !cancelBatch || selectAll->text() != QStringLiteral("Select All") ||
+        deleteSelected->text() != QStringLiteral("Delete") ||
+        deleteSelected->isEnabled() ||
+        cancelBatch->text() != QStringLiteral("Cancel")) {
         std::fprintf(stderr, "Image tag batch mode did not start\n");
         return 1;
     }
-    tags->item(0)->setSelected(true);
-    if (!tags->item(0)->font().strikeOut()) {
+    QFrame* machineChip = tagChip(QStringLiteral("machine"));
+    if (!machineChip) {
+        std::fprintf(stderr, "Image tag chip missing in batch mode\n");
+        return 1;
+    }
+    clickChip(machineChip);
+    if (!deleteSelected->isEnabled()) {
+        std::fprintf(stderr, "Image tag batch selection was not registered\n");
+        return 1;
+    }
+    // The selected chip paints a strikethrough across its text; grabbing
+    // before/after deselection proves the batch rendering changed.
+    const QImage struckThrough = machineChip->grab().toImage();
+    clickChip(machineChip);
+    if (deleteSelected->isEnabled()) {
+        std::fprintf(stderr, "Image tag batch deselection failed\n");
+        return 1;
+    }
+    if (struckThrough == machineChip->grab().toImage()) {
         std::fprintf(stderr, "Image tag batch selection was not rendered\n");
         return 1;
     }
-    batchTags->click();
-    if (!addTag->isEnabled() || batchTags->text() != QStringLiteral("-")) {
+    clickChip(machineChip);
+    cancelBatch->click();
+    QApplication::processEvents();
+    if (!tagButton("addImageTagButton") ||
+        tagButton("imageTagsSelectAllButton") || tagTexts().size() != 3) {
         std::fprintf(stderr, "Image tag batch mode did not cancel\n");
         return 1;
     }
-    tags->clearSelection();
-    tags->setCurrentItem(tags->item(0));
-    tags->item(0)->setSelected(true);
+    tagButton("batchDeleteImageTagsButton")->click();
+    QApplication::processEvents();
+    clickChip(tagChip(QStringLiteral("machine")));
     QTimer::singleShot(0, window, [] {
         for (QWidget* widget : QApplication::topLevelWidgets()) {
             if (auto* dialog = qobject_cast<QMessageBox*>(widget))
                 dialog->button(QMessageBox::Yes)->click();
         }
     });
-    deleteTags->click();
-    if (tags->count() != 2 ||
-        tags->item(0)->text() != QStringLiteral("camera")) {
+    tagButton("imageTagsDeleteSelectedButton")->click();
+    if (tagTexts() !=
+        QStringList{QStringLiteral("camera"), QStringLiteral("reviewed")}) {
         std::fprintf(stderr, "Image tag delete failed: count=%d\n",
-                     tags->count());
+                     tagTexts().size());
         return 1;
     }
     save->trigger();
@@ -1972,23 +2294,34 @@ int main(int argc, char** argv) {
     }
     if (!QMetaObject::invokeMethod(window, "openImage", Qt::DirectConnection,
                                    Q_ARG(QString, imagePath)) ||
-        tags->count() != 2 ||
-        tags->item(1)->text() != QStringLiteral("reviewed")) {
+        tagTexts() != QStringList{QStringLiteral("camera"),
+                                  QStringLiteral("reviewed")}) {
         std::fprintf(stderr, "Image tag reopen failed\n");
         return 1;
     }
-    addTag->click();
-    if (tagInput->text() != QStringLiteral("tag") || tagInput->isHidden()) {
+    tagButton("addImageTagButton")->click();
+    QApplication::processEvents();
+    tagInput = tags->findChild<QLineEdit*>(QStringLiteral("imageTagEditor"));
+    if (!tagInput || tagInput->text() != QStringLiteral("tag") ||
+        !tagInput->isVisible()) {
         std::fprintf(stderr, "Image tag default value failed\n");
         return 1;
     }
     QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
     QApplication::sendEvent(tagInput, &escape);
-    if (!tagInput->isHidden() || tags->count() != 2) {
+    QApplication::processEvents();
+    if (tags->findChild<QLineEdit*>(QStringLiteral("imageTagEditor")) ||
+        tagTexts().size() != 2) {
         std::fprintf(stderr, "Image tag Escape cancel failed\n");
         return 1;
     }
-    addTag->click();
+    tagButton("addImageTagButton")->click();
+    QApplication::processEvents();
+    tagInput = tags->findChild<QLineEdit*>(QStringLiteral("imageTagEditor"));
+    if (!tagInput) {
+        std::fprintf(stderr, "Image tag editor missing before switch\n");
+        return 1;
+    }
     tagInput->setText(QStringLiteral("pending-switch"));
     QTimer::singleShot(0, window, [] {
         for (QWidget* widget : QApplication::topLevelWidgets()) {
@@ -1998,15 +2331,15 @@ int main(int argc, char** argv) {
     });
     if (!QMetaObject::invokeMethod(window, "openImage", Qt::DirectConnection,
                                    Q_ARG(QString, checkedImagePath)) ||
-        !tagInput->isHidden() || tags->count() != 0 ||
-        !imageTags->isChecked()) {
+        tags->findChild<QLineEdit*>(QStringLiteral("imageTagEditor")) ||
+        !tagTexts().isEmpty() || !imageTags->isChecked()) {
         // Upstream v4.2.1 keeps the image-tags panel visible by default;
         // switching to a tag-less image clears the tags but not the panel.
         std::fprintf(stderr,
-                     "Image tag switch failed: inputHidden=%d "
-                     "count=%d checked=%d visible=%d\n",
-                     tagInput->isHidden(), tags->count(),
-                     imageTags->isChecked(), tags->isVisible());
+                     "Image tag switch failed: count=%d checked=%d "
+                     "visible=%d\n",
+                     tagTexts().size(), imageTags->isChecked(),
+                     tags->isVisible());
         return 1;
     }
     if (!sidecar.open(QIODevice::ReadOnly)) return 1;
@@ -2023,12 +2356,35 @@ int main(int argc, char** argv) {
     }
     if (!QMetaObject::invokeMethod(window, "openImage", Qt::DirectConnection,
                                    Q_ARG(QString, imagePath)) ||
-        tags->count() != 3 || !imageTags->isChecked()) {
+        tagTexts().size() != 3 || !imageTags->isChecked()) {
         std::fprintf(stderr, "Image tag switch-back failed\n");
         return 1;
     }
-    QListWidgetItem* reorderedTag = tags->takeItem(0);
-    tags->insertItem(3, reorderedTag);
+    // Let the flow layout place the rebuilt chips before reading geometry.
+    QApplication::processEvents();
+    // Drag reorder through the real drop path: dropping chip 0 past the
+    // last chip moves it to the end (upstream mime contract).
+    auto* tagScroll = tags->findChild<QScrollArea*>();
+    QFrame* lastChip = tagChip(QStringLiteral("pending-switch"));
+    if (!tagScroll || !tagScroll->widget() || !lastChip) {
+        std::fprintf(stderr, "Image tag drop target missing\n");
+        return 1;
+    }
+    const QPoint dropPoint = lastChip->geometry().bottomRight() + QPoint(8, 8);
+    QMimeData tagMime;
+    tagMime.setData(QStringLiteral("application/x-xanylabeling-image-tag"),
+                    QByteArrayLiteral("0"));
+    // QApplication only routes a drop to a widget that accepted the enter.
+    QDragEnterEvent tagEnter(dropPoint, Qt::MoveAction, &tagMime,
+                             Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(tagScroll->widget(), &tagEnter);
+    if (!tagEnter.isAccepted()) {
+        std::fprintf(stderr, "Image tag drag was not accepted\n");
+        return 1;
+    }
+    QDropEvent tagDrop(QPointF(dropPoint), Qt::MoveAction, &tagMime,
+                       Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(tagScroll->widget(), &tagDrop);
     QApplication::processEvents();
     save->trigger();
     if (!sidecar.open(QIODevice::ReadOnly)) return 1;
@@ -2043,6 +2399,26 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "Image tag reorder was not saved\n");
         return 1;
     }
+    // Upstream kTagMaxRows=3: the bar caps at 3*28+2*6=96px and scrolls
+    // vertically instead of growing without bound.
+    QStringList manyTags;
+    for (int i = 0; i < 24; ++i) manyTags << QStringLiteral("tag-%1").arg(i);
+    QMetaObject::invokeMethod(tags, "setTags", Q_ARG(QStringList, manyTags));
+    tags->setFixedWidth(180);
+    QApplication::processEvents();
+    if (tagScroll->maximumHeight() > 96) {
+        std::fprintf(stderr, "Image tag bar exceeded the 3-row cap: %d\n",
+                     tagScroll->maximumHeight());
+        return 1;
+    }
+    tags->setMinimumWidth(0);
+    tags->setMaximumWidth(QWIDGETSIZE_MAX);
+    const QStringList restoredTags{QStringLiteral("reviewed"),
+                                   QStringLiteral("pending-switch"),
+                                   QStringLiteral("camera")};
+    QMetaObject::invokeMethod(tags, "setTags",
+                              Q_ARG(QStringList, restoredTags));
+    QApplication::processEvents();
     if (editLabel->shortcut() != QKeySequence(Qt::CTRL | Qt::Key_E) ||
         editLabel->shortcutContext() != Qt::WindowShortcut ||
         labelManager->shortcut() != QKeySequence(Qt::ALT | Qt::Key_L) ||
@@ -2098,13 +2474,65 @@ int main(int argc, char** argv) {
             QStringLiteral("AnnotationSidebarToggle"));
     auto* annotationToolbar =
             window->findChild<QToolBar*>(QStringLiteral("AnnotationToolbar"));
-    if (!toolbarScroll || toolbarScroll->width() != 46 || !canvasScroll ||
-        !workspaceSplitter || !rightSidebar || !sidebarToggle ||
-        !rightSidebar->isVisible() || sidebarToggle->width() != 26 ||
-        !annotationToolbar) {
+    // Upstream toolbar_scroll_area(): the strip is 26px tall and grows by
+    // six pixels only while the horizontal scrollbar has a live range.
+    const int expectedStripHeight =
+            toolbarScroll
+                    ? 26 + (toolbarScroll->horizontalScrollBar()->maximum() >
+                                            toolbarScroll->horizontalScrollBar()
+                                                    ->minimum()
+                                    ? 6
+                                    : 0)
+                    : -1;
+    if (!toolbarScroll || toolbarScroll->height() != expectedStripHeight ||
+        !canvasScroll || !workspaceSplitter || !rightSidebar ||
+        !sidebarToggle || !rightSidebar->isVisible() ||
+        sidebarToggle->width() != 26 || !annotationToolbar ||
+        annotationToolbar->orientation() != Qt::Horizontal) {
         std::fprintf(stderr,
-                     "Upstream workspace layout failed to initialize\n");
+                     "Upstream workspace layout failed to initialize: "
+                     "stripHeight=%d expected=%d\n",
+                     toolbarScroll ? toolbarScroll->height() : -1,
+                     expectedStripHeight);
         return 1;
+    }
+    // Upstream hides the instruction label and builds the strip from fixed
+    // 26x26 cells with a 2px gap (widgets/toolbar.py).
+    auto* instructionLabel = window->findChild<QLabel*>(
+            QStringLiteral("AnnotationInstructions"));
+    QToolButton* firstToolCell = nullptr;
+    for (QAction* action : annotationToolbar->actions()) {
+        if (action->isSeparator()) continue;
+        firstToolCell = qobject_cast<QToolButton*>(
+                annotationToolbar->widgetForAction(action));
+        if (firstToolCell) break;
+    }
+    if (!instructionLabel || instructionLabel->isVisible() || !firstToolCell ||
+        firstToolCell->width() != 26 || firstToolCell->height() != 26 ||
+        annotationToolbar->layout()->spacing() != 2) {
+        std::fprintf(stderr,
+                     "Upstream tool strip metrics failed to initialize: "
+                     "instruction=%p visible=%d cell=%p size=%dx%d "
+                     "spacing=%d\n",
+                     static_cast<void*>(instructionLabel),
+                     instructionLabel ? instructionLabel->isVisible() : -1,
+                     static_cast<void*>(firstToolCell),
+                     firstToolCell ? firstToolCell->width() : -1,
+                     firstToolCell ? firstToolCell->height() : -1,
+                     annotationToolbar->layout()->spacing());
+        return 1;
+    }
+    // Visual record of the aligned tool strip (offscreen grab).
+    {
+        const QString artifactDir =
+                QString::fromLocal8Bit(qgetenv("QAL_UI_ARTIFACT_DIR"));
+        if (!artifactDir.isEmpty()) {
+            QDir dir(artifactDir);
+            dir.mkpath(QStringLiteral("."));
+            QApplication::processEvents();
+            annotationToolbar->grab().save(
+                    dir.filePath(QStringLiteral("toolbar-strip.png")));
+        }
     }
     QStringList toolbarIds;
     for (QAction* action : annotationToolbar->actions()) {
@@ -2113,8 +2541,10 @@ int main(int argc, char** argv) {
     }
     const QStringList upstreamToolbarIds = {
             QStringLiteral("open_dir"),
+            QStringLiteral("jump_next_images"),
             QStringLiteral("open_next"),
             QStringLiteral("open_prev"),
+            QStringLiteral("jump_prev_images"),
             QStringLiteral("save"),
             QStringLiteral("delete_file"),
             QStringLiteral("tool_polygon"),
@@ -2130,20 +2560,18 @@ int main(int argc, char** argv) {
             QStringLiteral("tool_linestrip"),
             QStringLiteral("edit_brush_mode"),
             QStringLiteral("tool_edit"),
+            QStringLiteral("create_relation"),
             QStringLiteral("delete_polygon"),
             QStringLiteral("undo"),
             QStringLiteral("loop_thru_labels"),
             QStringLiteral("loop_select_labels"),
             QStringLiteral("select_toggle_shapes"),
-            QStringLiteral("auto_run"),
+            QStringLiteral("fit_image"),
+            QStringLiteral("fit_width"),
             QStringLiteral("auto_label"),
-            QStringLiteral("open_chatbot"),
-            QStringLiteral("open_vqa"),
-            QStringLiteral("open_pointcloud"),
-            QStringLiteral("open_image_classifier"),
-            QStringLiteral("open_video_classifier"),
-            QStringLiteral("open_paddleocr"),
-            QStringLiteral("fit_width")};
+            QStringLiteral("auto_run"),
+            QStringLiteral("group_selected_shapes"),
+            QStringLiteral("ungroup_selected_shapes")};
     if (toolbarIds.size() < upstreamToolbarIds.size() ||
         toolbarIds.mid(0, upstreamToolbarIds.size()) != upstreamToolbarIds) {
         std::fprintf(stderr, "Upstream toolbar action order drifted: %s\n",
@@ -2172,7 +2600,8 @@ int main(int argc, char** argv) {
     }
     auto* zoomWidget = window->findChild<QSpinBox*>(
             QStringLiteral("AnnotationZoomWidget"));
-    if (!zoomWidget || zoomWidget->minimum() != 1 ||
+    // Upstream widgets/zoom_widget.py: setRange(10, 1000) + "%" suffix.
+    if (!zoomWidget || zoomWidget->minimum() != 10 ||
         zoomWidget->maximum() != 1000 ||
         zoomWidget->suffix() != QStringLiteral("%")) {
         std::fprintf(stderr, "Source zoom widget contract failed\n");
@@ -2226,14 +2655,21 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "Object and image descriptions were mixed\n");
         return 1;
     }
-    brushTarget->setEditText(QStringLiteral("new-mask"));
+    // Upstream create_brush_polygon: the action switches to the polygon tool
+    // and latches freehand drawing; a second press returns to edit mode.
     createBrush->trigger();
     QCoreApplication::processEvents();
-    if (!brushTool->isChecked() || !objects->selectedItems().isEmpty()) {
-        std::fprintf(stderr, "New brush polygon edited the selected object\n");
+    if (!createBrush->isChecked() || !polygonTool->isChecked() ||
+        brushTool->isChecked()) {
+        std::fprintf(stderr, "Brush polygons did not latch drawing\n");
         return 1;
     }
-    brushTool->setChecked(false);
+    createBrush->trigger();
+    QCoreApplication::processEvents();
+    if (createBrush->isChecked() || polygonTool->isChecked()) {
+        std::fprintf(stderr, "Brush polygons did not return to edit\n");
+        return 1;
+    }
     openVideo->trigger();
     QCoreApplication::processEvents();
     QDialog* embeddedVideo = nullptr;
@@ -2643,7 +3079,7 @@ int main(int argc, char** argv) {
                 dialog ? dialog->findChild<QDialogButtonBox*>(
                                  QStringLiteral("AnnotationLabelButtons"))
                        : nullptr;
-        if (table && from && to && buttons && table->columnCount() == 5 &&
+        if (table && from && to && buttons && table->columnCount() == 6 &&
             table->rowCount() >= 1) {
             int vehicleRow = -1;
             for (int row = 0; row < table->rowCount(); ++row)
@@ -2654,9 +3090,12 @@ int main(int argc, char** argv) {
                         table->cellWidget(vehicleRow, 2));
                 auto* visible = table->cellWidget(vehicleRow, 3)
                                         ->findChild<QCheckBox*>();
-                if (replacement && visible) {
+                auto* lock = table->cellWidget(vehicleRow, 4)
+                                     ->findChild<QCheckBox*>();
+                if (replacement && visible && lock) {
                     replacement->setText(QStringLiteral("car"));
                     visible->setChecked(false);
+                    lock->setChecked(true);
                     for (int row = 0; row < files->count(); ++row)
                         if (files->item(row)->data(Qt::UserRole).toString() ==
                             imagePath) {
@@ -2695,6 +3134,22 @@ int main(int argc, char** argv) {
                      "Label manager lost sidecar fields or visibility\n");
         return 1;
     }
+    // Upstream Lock column: the toggle targets the current canvas shapes
+    // of the (possibly renamed) label, independent of the file range. The
+    // plugin's moc symbols are not linked into this loader test, so locate
+    // the canvas by class name instead of findChild<AnnotationCanvas*>.
+    bool lockApplied = false;
+    for (auto* widget : window->findChildren<QWidget*>()) {
+        if (!widget->inherits("AnnotationCanvas")) continue;
+        const auto* canvas = static_cast<const AnnotationCanvas*>(widget);
+        for (const AnnotationShape& shape : canvas->shapes())
+            if (shape.label == QStringLiteral("car") && shape.locked)
+                lockApplied = true;
+    }
+    if (!lockApplied) {
+        std::fprintf(stderr, "Label manager lock column did not apply\n");
+        return 1;
+    }
     QImage ring(8, 8, QImage::Format_ARGB32);
     ring.fill(Qt::transparent);
     for (int y = 1; y < 7; ++y)
@@ -2722,6 +3177,14 @@ int main(int argc, char** argv) {
                         .toJson()) < 0)
         return 1;
     checkedSidecar.close();
+    // The Lock column leaves the canvas dirty; dismiss the save prompt so
+    // the next manager pass can open.
+    QTimer::singleShot(0, window, [] {
+        if (auto* prompt = qobject_cast<QMessageBox*>(
+                    QApplication::activeModalWidget()))
+            if (auto* discard = prompt->button(QMessageBox::Discard))
+                discard->click();
+    });
     bool colorChanged = false;
     QTimer::singleShot(0, window, [&] {
         auto* dialog = window->findChild<QDialog*>(
@@ -2748,7 +3211,7 @@ int main(int argc, char** argv) {
             if (table->item(row, 0)->text() == QStringLiteral("ring"))
                 ringRow = row;
         auto* swatch = ringRow >= 0 ? qobject_cast<QPushButton*>(
-                                              table->cellWidget(ringRow, 4))
+                                              table->cellWidget(ringRow, 5))
                                     : nullptr;
         if (!swatch) {
             dialog->reject();
@@ -2803,6 +3266,81 @@ int main(int argc, char** argv) {
         colorDocument.value(QStringLiteral("checked")).toBool() != true) {
         std::fprintf(stderr,
                      "Label color change lost mask alpha or metadata\n");
+        return 1;
+    }
+    // Upstream GroupIDModifyDialog: cross-file remap and delete by ID.
+    QJsonObject gidKeep{
+            {QStringLiteral("label"), QStringLiteral("keep")},
+            {QStringLiteral("shape_type"), QStringLiteral("rectangle")},
+            {QStringLiteral("points"),
+             QJsonArray{QJsonArray{0, 0}, QJsonArray{2, 2}}},
+            {QStringLiteral("group_id"), 1}};
+    QJsonObject gidDrop = gidKeep;
+    gidDrop.insert(QStringLiteral("label"), QStringLiteral("drop"));
+    gidDrop.insert(QStringLiteral("group_id"), 2);
+    QJsonObject gidNone = gidKeep;
+    gidNone.insert(QStringLiteral("label"), QStringLiteral("none"));
+    gidNone.remove(QStringLiteral("group_id"));
+    if (!checkedSidecar.open(QIODevice::WriteOnly | QIODevice::Truncate) ||
+        checkedSidecar.write(
+                QJsonDocument(
+                        QJsonObject{{QStringLiteral("shapes"),
+                                     QJsonArray{gidKeep, gidDrop, gidNone}}})
+                        .toJson()) < 0)
+        return 1;
+    checkedSidecar.close();
+    QAction* gidManager = nullptr;
+    for (auto* action : window->findChildren<QAction*>())
+        if (action->text() == QStringLiteral("Group ID Manager"))
+            gidManager = action;
+    if (!gidManager) {
+        std::fprintf(stderr, "Group ID Manager action missing\n");
+        return 1;
+    }
+    bool gidChecked = false;
+    QTimer::singleShot(0, window, [&] {
+        auto* dialog = window->findChild<QDialog*>(
+                QStringLiteral("AnnotationGroupManager"));
+        auto* table = dialog ? dialog->findChild<QTableWidget*>(
+                                       QStringLiteral("AnnotationGroupTable"))
+                             : nullptr;
+        auto* go = dialog ? dialog->findChild<QPushButton*>(
+                                    QStringLiteral("AnnotationGroupApplyRange"))
+                          : nullptr;
+        if (table && go && table->columnCount() == 3) {
+            for (int row = 0; row < table->rowCount(); ++row) {
+                const QString id = table->item(row, 0)->text();
+                if (id == QStringLiteral("1")) {
+                    auto* edit =
+                            table->cellWidget(row, 1)->findChild<QLineEdit*>();
+                    if (edit) edit->setText(QStringLiteral("7"));
+                } else if (id == QStringLiteral("2")) {
+                    auto* remove =
+                            table->cellWidget(row, 2)->findChild<QCheckBox*>();
+                    if (remove) remove->setChecked(true);
+                }
+            }
+            gidChecked = true;
+            go->click();
+        }
+        if (dialog && !gidChecked) dialog->reject();
+    });
+    gidManager->trigger();
+    if (!gidChecked || !checkedSidecar.open(QIODevice::ReadOnly)) {
+        std::fprintf(stderr, "Group ID manager did not apply changes\n");
+        return 1;
+    }
+    const QJsonArray gidShapes =
+            QJsonDocument::fromJson(checkedSidecar.readAll())
+                    .object()
+                    .value(QStringLiteral("shapes"))
+                    .toArray();
+    checkedSidecar.close();
+    if (gidShapes.size() != 2 ||
+        gidShapes.at(0).toObject().value(QStringLiteral("group_id")).toInt() !=
+                7 ||
+        gidShapes.at(1).toObject().contains(QStringLiteral("group_id"))) {
+        std::fprintf(stderr, "Group ID manager remap/delete mismatch\n");
         return 1;
     }
     const QByteArray screenshot = qgetenv("QANYLABELING_SCREENSHOT");
@@ -3371,6 +3909,71 @@ int main(int argc, char** argv) {
                      "Use Test Data warm fill skipped (dataset not cached; "
                      "the repository test owns cold transport)\n");
     }
+    // Train one-click fill: with the warm cache, the Data tab's Use Test
+    // Data button must load the official Detect sample, build a real
+    // dataset and fill Data/Model/epochs so Config > Next passes the
+    // data-file validation without any manual input.
+    if (ecvTestDataRepository::instance().isDatasetAvailable(
+                ecvTestDataRepository::Dataset::AnyLabeling)) {
+        QMenu* trainMenuForFill = nullptr;
+        for (QAction* action : window->menuBar()->actions())
+            if (action->text() == QStringLiteral("Train"))
+                trainMenuForFill = action->menu();
+        if (!trainMenuForFill) {
+            std::fprintf(stderr, "Train fill: Train menu missing\n");
+            return 1;
+        }
+        trainMenuForFill->actions().first()->trigger();
+        QCoreApplication::processEvents();
+        QDialog* fillDialog = nullptr;
+        for (QDialog* dialog : window->findChildren<QDialog*>())
+            if (qstrcmp(dialog->metaObject()->className(),
+                        "UltralyticsTrainDialog") == 0)
+                fillDialog = dialog;
+        QPushButton* fillButton = nullptr;
+        if (fillDialog)
+            for (QPushButton* button : fillDialog->findChildren<QPushButton*>())
+                if (button->text() == QStringLiteral("Use Test Data"))
+                    fillButton = button;
+        if (!fillDialog || !fillButton) {
+            std::fprintf(stderr,
+                         "Train fill: dialog or Use Test Data button "
+                         "missing\n");
+            return 1;
+        }
+        fillButton->click();
+        QCoreApplication::processEvents();
+        QTabWidget* fillTabs = fillDialog->findChild<QTabWidget*>();
+        QLineEdit* dataEdit = nullptr;
+        QLineEdit* modelEdit = nullptr;
+        QSpinBox* epochsSpin = nullptr;
+        for (QLineEdit* edit : fillDialog->findChildren<QLineEdit*>()) {
+            if (edit->text().endsWith(QStringLiteral("data.yaml")))
+                dataEdit = edit;
+        }
+        for (QLineEdit* edit : fillDialog->findChildren<QLineEdit*>()) {
+            if (edit->text().endsWith(QStringLiteral(".pt"))) modelEdit = edit;
+        }
+        for (QSpinBox* spin : fillDialog->findChildren<QSpinBox*>())
+            if (spin->value() == 3) epochsSpin = spin;
+        if (!fillTabs || fillTabs->currentIndex() != 1 || !dataEdit ||
+            !QFileInfo::exists(dataEdit->text()) || !modelEdit || !epochsSpin) {
+            std::fprintf(stderr,
+                         "Train fill failed: tab=%d data=\"%s\" model=%d "
+                         "epochs=%d\n",
+                         fillTabs ? fillTabs->currentIndex() : -1,
+                         dataEdit ? dataEdit->text().toUtf8().constData() : "",
+                         modelEdit != nullptr, epochsSpin != nullptr);
+            return 1;
+        }
+        std::fprintf(stdout, "Train one-click fill: data=\"%s\" model=\"%s\"\n",
+                     dataEdit->text().toUtf8().constData(),
+                     modelEdit->text().toUtf8().constData());
+        fillDialog->close();
+        QCoreApplication::processEvents();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCoreApplication::processEvents();
+    }
     // Close the heavyweight test-data windows (the point-cloud renderer
     // and the SAM3 video tab) before the app teardown, mirroring the user
     // flow: their worker threads must not outlive the QApplication.
@@ -3400,5 +4003,22 @@ int main(int argc, char** argv) {
     }
     window->close();
     QCoreApplication::processEvents();
+    // Reopen reuse: closing hides the workspace; a second trigger must
+    // restore the same window instead of rebuilding the widget tree.
+    {
+        pluginActions.first()->trigger();
+        QCoreApplication::processEvents();
+        QMainWindow* reopened = nullptr;
+        for (QWidget* widget : QApplication::topLevelWidgets()) {
+            if (widget->objectName() == QStringLiteral("qAnyLabelingWorkspace"))
+                reopened = qobject_cast<QMainWindow*>(widget);
+        }
+        if (reopened) {
+            // The reused workspace has no parent in this harness; delete it
+            // explicitly so its worker thread cannot outlive QApplication.
+            delete reopened;
+            QCoreApplication::processEvents();
+        }
+    }
     return 0;
 }

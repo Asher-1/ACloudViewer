@@ -7,12 +7,14 @@
 
 #pragma once
 
+#include <QFont>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QKeySequence>
 #include <QMainWindow>
 #include <QPair>
+#include <QPixmap>
 #include <QPointer>
 #include <QStringList>
 #include <QThread>
@@ -22,6 +24,7 @@
 #include "AnnotationCanvas.h"
 #include "AnnotationExporter.h"
 #include "AnnotationImporter.h"
+#include "AnnotationLabelDialog.h"
 #include "AnnotationMask.h"
 #include "AnnotationMot.h"
 #include "AnnotationOdvg.h"
@@ -32,6 +35,7 @@
 #include "RelationFilterWidget.h"
 
 class QActionGroup;
+class AnnotationImageTags;
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
@@ -92,6 +96,7 @@ protected:
     void dragMoveEvent(QDragMoveEvent* event) override;
     void dropEvent(QDropEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
 
 private:
     struct Model {
@@ -110,6 +115,12 @@ private:
     void createActions();
     void populateModels();
     void refreshQuantizations();
+    // Prompt field state of the selected WeVisOne-VL task.
+    void updateWeVisOnePrompt();
+    // Upstream toggle_preserve_existing_annotations: checked = preserve.
+    void updateReplaceToggle(bool preserve);
+    // Upstream on_mask_fineness_changed: slider 1..100 -> epsilon 0.0001..0.01.
+    double maskEpsilon() const;
     void openFile(const QString& file);
     void openVideoTracking();
     void openImageClassifier();
@@ -134,7 +145,8 @@ private:
         PointCloudSegmentation,
         VideoTracking,
         VideoClassification,
-        CompareView
+        CompareView,
+        Training
     };
     void useTestData(TestDataTarget target);
     void applyTestData(TestDataTarget target);
@@ -153,6 +165,7 @@ private:
     /** Recursively copy a directory tree (demo session preparation). */
     static bool copyDirectoryTree(const QString& from, const QString& to);
     void editLabels();
+    void editGroupIds();
     void editShapes();
     void updateRecentMenu();
     void rememberRecentFile(const QString& file);
@@ -206,6 +219,7 @@ private:
     void exportPpocr(PpocrMode mode);
     bool confirmSave();
     void setDirty(bool dirty);
+    void updateWindowTitle();
     void updateObjects();
     void updateDescriptionEditor();
     void updateFileStatus();
@@ -215,6 +229,10 @@ private:
     // reads checked when any shape is locked.
     void toggleAllShapesVisibility();
     void toggleAllShapesLock();
+    // Upstream label_widget.py: bulk visibility/lock scoped to the labels
+    // listed in the Labels panel, mirroring the shapes toggles.
+    void toggleAllLabelsVisibility();
+    void toggleAllLabelsLock();
     void refreshShapeBulkButtons();
     void undo();
     void redo();
@@ -248,19 +266,42 @@ private:
     bool validateLabel(const QString& label) const;
     void updateFlags();
     void updateTags();
-    void setTagBatchMode(bool enabled);
     void finishTagEditing();
+    void updateThumbnailDisplay();
+    void updateThumbnailPixmap();
+    void openThumbnailPreview();
     void syncTagsToDocument();
-    void commitTagInput();
-    void cancelTagInput();
     void updateNavigator();
     void toggleCompareView();
     void closeCompareView();
     void closeCompareView(bool confirm);
     void loadCompareImage();
-    void openSettings();
+    void openSettings(int page = 0);
+    /** Upstream _relation_dialog: create a directed edge between two shapes,
+     *  or edit/delete the saved relation at a sidecar index (index >= 0). */
+    void relationDialog(int index);
+    /** Upstream manage_relations: list, preview and edit saved relations. */
+    void manageRelations();
+    /** Upstream delete_selected_relation: remove the saved relation at a
+     *  sidecar index and uncheck the annotation. */
+    void deleteRelation(int index);
+    /** Sidecar index of the relation drawn at a canvas overlay row (-1 when
+     *  the row is filtered out). */
+    int relationIndexAt(int row) const;
+    /** Republish m_document["relations"] through the filter and canvas. */
+    void syncRelations();
+    /** Resolve the persisted subject_id/object_id pairs to canvas overlay
+     *  rows; unresolvable edges are skipped like upstream _relation_segments.
+     */
+    QJsonArray relationOverlay() const;
     void updateInstruction();
     void applyTheme(const QString& mode);
+    // Upstream label_widget.py _update_ui_density: derive the UI scale from
+    // the window size, rescale the workspace font, the tool strip and the
+    // right sidebar.
+    void updateUiDensity();
+    // Upstream widgets/toolbar.py ToolBar.setUiScale for every tool cell.
+    void applyToolbarScale();
     QIcon newIcon(const QString& name) const;
     void restoreShortcuts();
     void configureDigitShortcuts();
@@ -274,13 +315,17 @@ private:
     /** Source-compatible label editing dialog honoring sort_labels,
      *  show_label_text_field, label_completion and fit_to_content. When
      *  flagsOut is given the dialog renders the Label Flags template fields
-     *  for the chosen label and returns the checked states. */
+     *  for the chosen label and returns the checked states. The label
+     *  context carries group_id/description/difficult/kie_linking both ways
+     *  like the upstream pop_up result tuple. */
     QString openLabelDialog(const QString& initial,
                             bool* accepted,
                             QJsonObject* flagsOut = nullptr,
                             const QJsonObject& currentFlags = {},
                             const QString& reviewStatus = {},
-                            QString* reviewOut = nullptr);
+                            QString* reviewOut = nullptr,
+                            const AnnotationLabelContext& context = {},
+                            AnnotationLabelContext* contextOut = nullptr);
     /** Upload template editors (source Upload menu). */
     void uploadLabelFlags();
     void uploadShapeAttributes();
@@ -302,14 +347,22 @@ private:
     AnnotationCanvas* m_canvas = nullptr;
     QWidget* m_workspace = nullptr;
     QWidget* m_toolbarHost = nullptr;
-    QVBoxLayout* m_toolbarHostLayout = nullptr;
+    QHBoxLayout* m_toolbarHostLayout = nullptr;
     QScrollArea* m_toolbarScrollArea = nullptr;
+    int m_toolbarHeight = 26;
+    qreal m_uiScale = 1.0;
+    QFont m_baseFont;
+    QTimer* m_uiResizeTimer = nullptr;
     QSplitter* m_workspaceSplitter = nullptr;
     QScrollArea* m_canvasScrollArea = nullptr;
+    QFrame* m_canvasPanel = nullptr;
     QWidget* m_rightSidebar = nullptr;
     QVBoxLayout* m_rightSidebarLayout = nullptr;
     QToolButton* m_sidebarToggle = nullptr;
+    QToolButton* m_settingsButton = nullptr;
+    QAction* m_createRelationAction = nullptr;
     int m_rightSidebarWidth = 320;
+    int m_sidebarBaseWidth = 260;
     AnnotationNavigator* m_navigator = nullptr;
     QDockWidget* m_navigatorDock = nullptr;
     // The auto-labeling controls are a plain central-widget section between
@@ -322,6 +375,8 @@ private:
     QString m_createdReviewStatus;
     QToolButton* m_objectsVisibilityButton = nullptr;
     QToolButton* m_objectsLockButton = nullptr;
+    QToolButton* m_labelsVisibilityButton = nullptr;
+    QToolButton* m_labelsLockButton = nullptr;
     QListWidget* m_flags = nullptr;
     QDockWidget* m_flagsDock = nullptr;
     RelateOptions m_relateOptions;
@@ -331,11 +386,12 @@ private:
     QStringList m_imageFlagNames;
     QPlainTextEdit* m_description = nullptr;
     QLabel* m_descriptionTitle = nullptr;
-    QListWidget* m_tags = nullptr;
-    QLineEdit* m_tagInput = nullptr;
-    QWidget* m_tagsPanel = nullptr;
+    AnnotationImageTags* m_tagsPanel = nullptr;
     QAction* m_tagsAction = nullptr;
-    bool m_tagBatchMode = false;
+    // Upstream thumbnail_container: hidden preview strip atop the sidebar.
+    QWidget* m_thumbnailContainer = nullptr;
+    QLabel* m_thumbnailLabel = nullptr;
+    QPixmap m_thumbnailPixmap;
     QLineEdit* m_fileFilter = nullptr;
     QComboBox* m_model = nullptr;
     QComboBox* m_quant = nullptr;
@@ -355,6 +411,10 @@ private:
     QSpinBox* m_brushRadius = nullptr;
     QSpinBox* m_zoomWidget = nullptr;
     QLineEdit* m_samText = nullptr;
+    QComboBox* m_wevisoneTask = nullptr;
+    QSlider* m_maskFineness = nullptr;
+    QLabel* m_maskFinenessLabel = nullptr;
+    QPushButton* m_replaceToggle = nullptr;
     QPushButton* m_gkdSupportButton = nullptr;
     QDoubleSpinBox* m_confidence = nullptr;
     QDoubleSpinBox* m_iou = nullptr;
@@ -363,7 +423,6 @@ private:
     QSpinBox* m_sliceHeight = nullptr;
     QDoubleSpinBox* m_sliceOverlap = nullptr;
     QDoubleSpinBox* m_sliceMergeThreshold = nullptr;
-    QCheckBox* m_checked = nullptr;
     QLabel* m_instruction = nullptr;
     QLabel* m_status = nullptr;
     ecvModelDownloader* m_downloader = nullptr;
@@ -379,6 +438,7 @@ private:
     int m_vlmDescribeDone = 0;
     int m_vlmDescribeTotal = 0;
     QString m_remoteModelId;
+    QString m_remoteTaskId;
     QAction* m_testDataAction = nullptr;
     QPushButton* m_testDataButton = nullptr;
     // True only between a Use Test Data cache miss and its datasetReady
@@ -440,7 +500,9 @@ private:
     QAction* m_showLinkingAction = nullptr;
     QAction* m_settingsAction = nullptr;
     QMenu* m_recentMenu = nullptr;
-    QToolBar* m_compareBar = nullptr;
+    // Upstream CompareViewSlider: an inline central-layout strip between the
+    // canvas panel and the image tags, not a dockable toolbar.
+    QWidget* m_compareBar = nullptr;
     QSlider* m_compareSlider = nullptr;
     QLabel* m_compareValue = nullptr;
     QFrame* m_adjustmentPanel = nullptr;
@@ -548,6 +610,7 @@ private:
     double m_crosshairOpacity = 0.5;
     double m_rotationLargeIncrement = 1.0;
     double m_rotationSmallIncrement = 0.1;
+    bool m_resetOutOfBoundsRotation = false;
     double m_brushPointDistance = 25.0;
     double m_brushSimplifyEpsilon = 2.0;
     int m_brushMaxUndoSteps = 30;

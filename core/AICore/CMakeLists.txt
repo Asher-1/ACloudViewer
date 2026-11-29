@@ -829,6 +829,9 @@ if(AICore_BUILD_TESTS)
             ${AICORE_REID_SOURCES}
             ${AICORE_OPENPCDET_SOURCES}
             ${AICORE_SAM3D_SOURCES}
+            # asset-free answer parser contract only; the rest of the task
+            # needs its GGUF runtime and is covered by test_wevisone_probe
+            ${AICORE_WEVISONE_SRC_DIR}/wevisone_result_parser.cpp
         )
         list(FILTER AICORE_TEST_SOURCES EXCLUDE REGEX
              ".*/(capi|image_depth)\\.cpp$")

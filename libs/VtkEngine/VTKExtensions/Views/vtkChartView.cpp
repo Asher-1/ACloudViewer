@@ -2184,16 +2184,22 @@ void vtkChartView::applySourceSelection(const cvSelectionData& selection) {
                                    : nullptr;
             if (!source || !original) continue;
             QSet<qint64> selected;
+            bool sourceTouched = false;
             if (selection.fieldAssociation() ==
                 (m_useCellData ? cvSelectionData::CELLS
                                : cvSelectionData::POINTS))
                 for (const auto& info : selection.actorInfos())
                     if (info.sourceId ==
-                        QString::fromStdString(source->GetValue(0)))
+                        QString::fromStdString(source->GetValue(0))) {
+                        sourceTouched = true;
                         for (qint64 id : info.sourceIds) selected.insert(id);
+                    }
+            // An InsideOut condition selects the complement inside its own
+            // producer domain, which for this plot is its source-ID list.
+            const bool inverted = selection.insideOut() && sourceTouched;
             vtkNew<vtkIdTypeArray> rows;
             for (vtkIdType row = 0; row < original->GetNumberOfValues(); ++row)
-                if (selected.contains(original->GetValue(row)))
+                if (selected.contains(original->GetValue(row)) != inverted)
                     rows->InsertNextValue(row);
             vtkNew<vtkSelectionNode> node;
             node->SetContentType(vtkSelectionNode::INDICES);
@@ -2212,19 +2218,30 @@ void vtkChartView::applySourceSelection(const cvSelectionData& selection) {
             m_vtkWidget->renderWindow()->Render();
         return;
     }
+    const unsigned count = m_useCellData
+                                   ? (m_genericMesh ? m_genericMesh->size() : 0)
+                                   : (m_cloud ? m_cloud->size() : 0);
     QSet<qint64> ids;
+    bool sourceTouched = false;
     if (selection.fieldAssociation() ==
         (m_useCellData ? cvSelectionData::CELLS : cvSelectionData::POINTS)) {
         for (const auto& source : selection.actorInfos()) {
             if (source.sourceId != m_currentEntity->getViewId()) continue;
+            sourceTouched = true;
             for (qint64 id : source.sourceIds)
                 if (id >= 0) ids.insert(id);
         }
     }
+    // Materialise the InsideOut complement once, over this chart's own source
+    // domain, so rows, histogram bins and the annotation link all agree with
+    // the 3D highlight.
+    if (selection.insideOut() && sourceTouched) {
+        QSet<qint64> complement;
+        for (unsigned id = 0; id < count; ++id)
+            if (!ids.contains(id)) complement.insert(id);
+        ids = complement;
+    }
     vtkNew<vtkIdTypeArray> rows;
-    const unsigned count = m_useCellData
-                                   ? (m_genericMesh ? m_genericMesh->size() : 0)
-                                   : (m_cloud ? m_cloud->size() : 0);
     for (qint64 id : ids) {
         if (id < count && id % m_sampleStride == 0)
             rows->InsertNextValue(static_cast<vtkIdType>(id / m_sampleStride));

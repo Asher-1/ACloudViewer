@@ -23,3 +23,11 @@ QVector<QVector<QPointF>> maskPolygons(const uint8_t* data,
                                        int width,
                                        int height,
                                        size_t rowStride);
+
+// Douglas-Peucker simplification with a tolerance in pixels.
+QVector<QPointF> simplifyPolygon(const QVector<QPointF>& points, double epsilon);
+
+// Upstream refine_contours: the tolerance is `epsilonFactor` times the closed
+// contour perimeter (the "mask fineness" slider, default 0.001).
+QVector<QPointF> simplifyMaskPolygon(const QVector<QPointF>& points,
+                                     double epsilonFactor);

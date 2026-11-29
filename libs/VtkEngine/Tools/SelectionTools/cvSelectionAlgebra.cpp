@@ -1490,10 +1490,12 @@ cvSelectionData cvSelectionFilter::combineOR(const cvSelectionData& a,
 //-----------------------------------------------------------------------------
 cvSelectionData cvSelectionFilter::invert(vtkPolyData* polyData,
                                           const cvSelectionData& input) {
-    if (!polyData || input.isEmpty()) {
+    if (!polyData) {
         return cvSelectionData();
     }
 
+    // The domain is the producer's dataset, not the hit list: inverting an
+    // empty condition inside a known domain yields the whole domain.
     QSet<qint64> selectedSet = qSetFromVector(input.ids());
     QVector<qint64> invertedIds;
 

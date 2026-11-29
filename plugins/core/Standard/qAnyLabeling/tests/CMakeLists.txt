@@ -27,12 +27,19 @@ cloudviewer_add_plugin_test(test_qanylabeling_ppocr_document
         ${QAL_DIR}/src/PpocrDialog.cpp
         ${QAL_DIR}/src/PpocrTableEditor.cpp
         ${QAL_DIR}/src/PpocrRichTextEditor.cpp
+        # PpocrDialog consumes the shared style table, the SVG icon helper and
+        # the bundled icon resources (a missing icon changes QPushButton size
+        # hints, which would make the geometry assertions meaningless).
+        ${QAL_DIR}/src/AnnotationChatStyles.cpp
+        ${QAL_DIR}/src/PointCloudIcons.cpp
+        ${QAL_DIR}/qAnyLabeling.qrc
         ${QAL_DIR}/include/PpocrServiceClient.h
         ${QAL_DIR}/include/PpocrDialog.h
         ${QAL_DIR}/include/PpocrTableEditor.h
         ${QAL_DIR}/include/PpocrRichTextEditor.h
     INCLUDES ${QAL_DIR}/include ${CMAKE_SOURCE_DIR}/core/include
-    LIBS CV_DB_LIB ${QAL_ARCHIVE_ZLIB} Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Network)
+    LIBS CV_DB_LIB ${QAL_ARCHIVE_ZLIB} Qt${QT_VERSION_MAJOR}::Widgets
+        Qt${QT_VERSION_MAJOR}::Network Qt${QT_VERSION_MAJOR}::Svg)
 cloudviewer_add_test(NAME test_qanylabeling_ppocr_document COMMAND test_qanylabeling_ppocr_document)
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_ppocr_document)
 
@@ -82,6 +89,17 @@ cloudviewer_add_plugin_test(test_qanylabeling_chat
 cloudviewer_add_test(NAME test_qanylabeling_chat
     COMMAND test_qanylabeling_chat $<TARGET_FILE:QANYLABELING_PLUGIN>)
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_chat)
+
+# Loads the real plugin and drives the Ultralytics training dialog through
+# its UI: project-directory retention across Data > Next (upstream
+# b123e692) and export stop recovery (upstream 53a902db). Worker events are
+# injected through the TrainingWorker signal, so no training process runs.
+cloudviewer_add_plugin_test(test_qanylabeling_training_dialog
+    SOURCES test_training_dialog.cpp
+    LIBS AICore CVPluginAPI CVPluginStub Qt${QT_VERSION_MAJOR}::Widgets)
+cloudviewer_add_test(NAME test_qanylabeling_training_dialog
+    COMMAND test_qanylabeling_training_dialog $<TARGET_FILE:QANYLABELING_PLUGIN>)
+cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_training_dialog)
 
 cloudviewer_add_plugin_test(test_qanylabeling_tagging
     SOURCES probe_tagging.cpp ${QAL_DIR}/qAnyLabeling.qrc
@@ -194,15 +212,23 @@ if(TARGET 3rdparty_opencv)
     cloudviewer_add_plugin_test(test_qanylabeling_video_ui
         SOURCES test_video_ui.cpp
             ${QAL_DIR}/src/VideoAnnotationDialog.cpp
+            ${QAL_DIR}/src/VideoTimelineWidget.cpp
             ${QAL_DIR}/src/VideoSidecar.cpp
             ${QAL_DIR}/src/VideoSegmentExporter.cpp
             ${QAL_DIR}/src/VideoDatasetExporter.cpp
             ${QAL_DIR}/src/AnnotationArchive.cpp
+            ${QAL_DIR}/src/ChatServiceClient.cpp
+            ${QAL_DIR}/src/LocalChatEngine.cpp
+            ${QAL_DIR}/include/ChatServiceClient.h
+            ${QAL_DIR}/include/LocalChatEngine.h
             ${QAL_DIR}/include/VideoAnnotationDialog.h
+            ${QAL_DIR}/include/VideoTimelineWidget.h
             ${QAL_DIR}/qAnyLabeling.qrc
         INCLUDES ${QAL_DIR}/include)
     target_link_libraries(test_qanylabeling_video_ui PRIVATE
-        video_base CV_DB_LIB ${QAL_ARCHIVE_ZLIB} Qt${QT_VERSION_MAJOR}::Widgets)
+        video_base CV_DB_LIB ${QAL_ARCHIVE_ZLIB} Qt${QT_VERSION_MAJOR}::Widgets
+        Qt${QT_VERSION_MAJOR}::Svg Qt${QT_VERSION_MAJOR}::Network
+        Threads::Threads AICore CVPluginAPI CVPluginStub)
     # NO_LINK: the shared helper links with the PLAIN signature (it also
     # serves all-plain targets), while cloudviewer_add_plugin_test already
     # linked this target with the KEYWORD signature — CMake forbids mixing,
@@ -328,6 +354,9 @@ cloudviewer_add_plugin_test(test_qanylabeling_pointcloud_camera
     SOURCES test_pointcloud_camera.cpp
         ${QAL_DIR}/src/PointCloudCamera.cpp
         ${QAL_DIR}/include/PointCloudCamera.h
+        # PointCloudCuboid.cpp resolves source aliases through
+        # pointCloudSameFile (PointCloudDocument.cpp).
+        ${QAL_DIR}/src/PointCloudDocument.cpp
         ${QAL_DIR}/src/PointCloudCuboid.cpp
         ${QAL_DIR}/include/PointCloudCuboid.h
     # core/include: QtCompat.h (QList->QSet conversion); it pulls in
@@ -350,8 +379,10 @@ if(QANYLABELING_XVFB_RUN)
             ${QAL_DIR}/src/PointCloudCamera.cpp
             ${QAL_DIR}/include/PointCloudCuboid.h
             ${QAL_DIR}/include/PointCloudCamera.h
+            ${QAL_DIR}/qAnyLabeling.qrc
         INCLUDES ${QAL_DIR}/include
-        LIBS Qt${QT_VERSION_MAJOR}::Widgets Qt::OpenGL
+        LIBS Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Svg
+            Qt::OpenGL
             Qt${QT_VERSION_MAJOR}::Concurrent)
     if(QT_VERSION_MAJOR GREATER_EQUAL 6)
         target_link_libraries(test_qanylabeling_pointcloud_ui PRIVATE
@@ -387,12 +418,27 @@ cloudviewer_add_test(NAME test_qanylabeling_sliced_detection
     COMMAND test_qanylabeling_sliced_detection)
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_sliced_detection)
 
+# WeVisOne-VL panel contract: upstream task/prompt table, catalog partners
+# and the typed-result mapping. Loads no weights.
+cloudviewer_add_plugin_test(test_qanylabeling_wevisone
+    SOURCES test_wevisone_labeling.cpp ${QAL_DIR}/src/WeVisOneLabeling.cpp
+        ${QAL_DIR}/include/WeVisOneLabeling.h
+    # core/include: QtCompat.h (Qt 5.12 regex split behavior).
+    INCLUDES ${QAL_DIR}/include ${CMAKE_SOURCE_DIR}/libs/CV_db/include
+        ${CMAKE_SOURCE_DIR}/core/AICore/include ${CMAKE_SOURCE_DIR}/core/include
+    LIBS Qt${QT_VERSION_MAJOR}::Widgets AICore gtest_main)
+cloudviewer_add_test(NAME test_qanylabeling_wevisone
+    COMMAND test_qanylabeling_wevisone)
+cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_wevisone)
+
 # Real-checkpoint smoke probe: requires explicit MODEL and IMAGE arguments,
 # so it is intentionally not a ctest row.
 cloudviewer_add_plugin_test(test_qanylabeling_inference
     SOURCES test_inference.cpp
         ${QAL_DIR}/qAnyLabeling.qrc
         ${QAL_DIR}/src/AnnotationWorker.cpp
+        ${QAL_DIR}/src/WeVisOneLabeling.cpp
+        ${QAL_DIR}/include/WeVisOneLabeling.h
         ${QAL_DIR}/src/AnnotationSemantic.cpp
         ${QAL_DIR}/src/SlicedDetection.cpp
         ${QAL_DIR}/src/MaskPolygon.cpp
@@ -450,8 +496,16 @@ if(TARGET test_qanylabeling_pointcloud_ui)
         ${QAL_DIR}/src/PointCloudCuboidView.cpp
         ${QAL_DIR}/src/PointCloudCameraPanel.cpp
         ${QAL_DIR}/include/PointCloudCameraPanel.h
+        ${QAL_DIR}/src/PointCloudIcons.cpp
+        ${QAL_DIR}/include/PointCloudIcons.h
         ${QAL_DIR}/src/PointCloudDatasetExporter.cpp
-        ${QAL_DIR}/src/PointCloudDatasetImporter.cpp)
+        ${QAL_DIR}/src/PointCloudDatasetImporter.cpp
+        # Shared style table (chatStyle) and the shared point cloud widgets.
+        ${QAL_DIR}/src/AnnotationChatStyles.cpp
+        ${QAL_DIR}/src/PointCloudControls.cpp
+        ${QAL_DIR}/include/PointCloudControls.h
+        ${QAL_DIR}/src/PointCloudTaskDialog.cpp
+        ${QAL_DIR}/include/PointCloudTaskDialog.h)
     cloudviewer_plugin_link_zlib_minizip(test_qanylabeling_pointcloud_ui
         PLUGIN_NAME test_qanylabeling_pointcloud_ui NO_LINK)
     target_link_libraries(test_qanylabeling_pointcloud_ui PRIVATE 3rdparty_zlib)
@@ -488,6 +542,7 @@ cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_pointcloud_cuboid)
 cloudviewer_add_plugin_test(test_qanylabeling_pointcloud_dataset
     SOURCES test_pointcloud_dataset.cpp
         ${QAL_DIR}/src/PointCloudDatasetExporter.cpp
+        ${QAL_DIR}/src/PointCloudDocument.cpp
         ${QAL_DIR}/src/PointCloudCuboid.cpp
     INCLUDES ${QAL_DIR}/include ${QAL_DIR}/../qRelateAnything/include
         ${CMAKE_SOURCE_DIR}/core/AICore/include
@@ -501,6 +556,7 @@ cloudviewer_add_plugin_test(test_qanylabeling_pointcloud_dataset_importer
     SOURCES test_pointcloud_dataset_importer.cpp
         ${QAL_DIR}/src/PointCloudDatasetImporter.cpp
         ${QAL_DIR}/src/PointCloudDatasetExporter.cpp
+        ${QAL_DIR}/src/PointCloudDocument.cpp
         ${QAL_DIR}/src/PointCloudCuboid.cpp
     INCLUDES ${QAL_DIR}/include ${QAL_DIR}/../qRelateAnything/include
         ${CMAKE_SOURCE_DIR}/core/AICore/include
@@ -573,10 +629,34 @@ cloudviewer_add_test(NAME test_qanylabeling_attribute_run_path
 set_property(TEST test_qanylabeling_attribute_run_path APPEND PROPERTY LABELS "model;e2e")
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_attribute_run_path)
 set_tests_properties(test_qanylabeling_attribute_run_path PROPERTIES TIMEOUT 600)
+# WeVisOne-VL through the real workspace with the published catalog set and
+# the pinned wevisone_vl_test_data images; missing weights fail rather than
+# download. Device defaults to cuda (argv[3] overrides).
+cloudviewer_add_test(NAME test_qanylabeling_wevisone_run_path
+    COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN> --wevisone)
+set_property(TEST test_qanylabeling_wevisone_run_path APPEND PROPERTY LABELS "model;e2e")
+cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_wevisone_run_path)
+set_tests_properties(test_qanylabeling_wevisone_run_path PROPERTIES TIMEOUT 900)
+
+# Headless TASK classify-vlm against an in-process chat-service mock: saved
+# GUI selection as default, explicit override, strict result validation,
+# sidecar flags persistence and credential redaction. Loads no model.
+cloudviewer_add_plugin_test(test_qanylabeling_classify_batch
+    SOURCES test_classify_batch.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/BatchCommandHost.h
+    INCLUDES ${QAL_DIR}/include
+    LIBS gtest Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Network
+         CVPluginAPI CVPluginStub AICore)
+cloudviewer_add_test(NAME test_qanylabeling_classify_batch
+    COMMAND test_qanylabeling_classify_batch $<TARGET_FILE:QANYLABELING_PLUGIN>)
+cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_classify_batch)
+set_tests_properties(test_qanylabeling_classify_batch PROPERTIES
+    TIMEOUT 120 LABELS "contract;cvpluginapi;network")
 
 # Exercise the plugin's native command; missing local models or inputs fail.
 cloudviewer_add_plugin_test(test_qanylabeling_attribute_batch
     SOURCES test_attribute_batch.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/BatchCommandHost.h
     INCLUDES ${CMAKE_SOURCE_DIR}/core/AICore/include
     LIBS Qt${QT_VERSION_MAJOR}::Widgets CVPluginAPI CVPluginStub AICore)
 cloudviewer_add_test(NAME test_qanylabeling_attribute_batch
@@ -670,6 +750,7 @@ endforeach()
 # Migrated unit suites with custom Qt/CLI entry points own their main.
 foreach(_qal_contract_target IN ITEMS
     test_qanylabeling_cuboid test_qanylabeling_chat
+    test_qanylabeling_training_dialog
     test_qanylabeling_ppocr_rich test_qanylabeling_ppocr_table
     test_qanylabeling_ppocr_document test_qanylabeling_config
     test_qanylabeling_tagging test_qanylabeling_canvas
@@ -693,6 +774,7 @@ foreach(_qal_unit_target IN ITEMS
     test_qanylabeling_pointcloud test_qanylabeling_pointcloud_camera
     test_qanylabeling_sliced_detection test_qanylabeling_semantic
     test_qanylabeling_mask_polygon test_qanylabeling_sam3_archive
+    test_qanylabeling_wevisone
     test_qanylabeling_shape_batch test_qanylabeling_document
     test_qanylabeling_pointcloud_cuboid test_qanylabeling_pointcloud_dataset
     test_qanylabeling_pointcloud_dataset_importer)

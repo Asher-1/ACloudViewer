@@ -118,6 +118,7 @@ public:
 #include "VTKExtensions/InteractionStyle/vtkPVTrackballRotate.h"
 #include "VTKExtensions/Widgets/QVTKWidgetCustom.h"
 #include "VtkDisplayTools.h"
+#include "VtkUtils/vtkutils.h"
 #include "VtkVis.h"
 
 namespace {
@@ -620,12 +621,13 @@ void vtkGLView::redraw(bool only2D, bool forceRedraw) {
     ccRenderingTools::DrawColorRamp(context);
 
     // --- Scale bar ---
-    if (m_ctx.displayOverlayEntities && m_vtkWidget) {
-        m_vtkWidget->setScaleBarVisible(!m_ctx.viewportParams.perspectiveView);
+    if (m_vtkWidget) {
+        m_vtkWidget->setScaleBarVisible(m_ctx.displayOverlayEntities &&
+                                        !m_ctx.viewportParams.perspectiveView);
     }
 
     // --- Messages overlay (per-view) ---
-    if (m_ctx.displayOverlayEntities && !m_messagesToDisplay.empty()) {
+    if (!m_messagesToDisplay.empty()) {
         int currentTime = m_timer.elapsed() / 1000;
 
         // Remove expired messages and clean up their VTK text actors
@@ -642,7 +644,16 @@ void vtkGLView::redraw(bool only2D, bool forceRedraw) {
             }
         }
 
-        if (!m_messagesToDisplay.empty()) {
+        if (!m_ctx.displayOverlayEntities) {
+            // Overlays off: drop the text actors but keep the messages so they
+            // come back when overlays are enabled again.
+            for (const auto& message : m_messagesToDisplay) {
+                WIDGETS_PARAMETER rmParam(WIDGETS_TYPE::WIDGET_T2D,
+                                          message.message);
+                rmParam.context.display = this;
+                removeWidgets(rmParam);
+            }
+        } else if (!m_messagesToDisplay.empty()) {
             QFont font = m_font;
             QFontMetrics fm(font);
             int margin = fm.height() / 4;
@@ -691,6 +702,11 @@ void vtkGLView::redraw(bool only2D, bool forceRedraw) {
         int yStart = 0;
         ecvDisplayTools::DrawClickableItems(0, yStart, m_hotZone,
                                             m_clickableItems, this);
+    } else {
+        // Overlays off must also drop the actors drawn by the previous frame,
+        // otherwise they stay in the renderer and leak into snapshots.
+        m_clickableItems.clear();
+        ecvDisplayTools::ClearBubbleView(this);
     }
 
     // The draw pass may have changed source visibility, transforms or native
@@ -1238,7 +1254,8 @@ vtkGLView::createVisibleRepresentationActors(const QStringList& entityViewIds,
                     mapper->SetClippingPlanes(planes);
                     auto actor = vtkSmartPointer<vtkActor>::New();
                     actor->SetMapper(mapper);
-                    actor->GetProperty()->DeepCopy(sourceActor->GetProperty());
+                    VtkUtils::copyPropertyAppearance(
+                            actor->GetProperty(), sourceActor->GetProperty());
                     state.apply(mapper, actor->GetProperty(), extendedScalars);
                     actor->SetPickable(sourceActor->GetPickable());
                     result.push_back(actor);
@@ -1273,7 +1290,7 @@ vtkGLView::createVisibleRepresentationActors(const QStringList& entityViewIds,
             actor->ShallowCopy(source);
             actor->SetMapper(mapper);
             vtkNew<vtkProperty> property;
-            property->DeepCopy(source->GetProperty());
+            VtkUtils::copyPropertyAppearance(property, source->GetProperty());
             actor->SetProperty(property);
             SliceBlockState(source).apply(mapper, property, false);
             actor->PickableOff();
@@ -1535,7 +1552,8 @@ void vtkGLView::updateMultiSlices() {
                             mapper->SetClippingPlanes(planes);
                             auto sliceActor = vtkSmartPointer<vtkActor>::New();
                             sliceActor->SetMapper(mapper);
-                            sliceActor->GetProperty()->DeepCopy(
+                            VtkUtils::copyPropertyAppearance(
+                                    sliceActor->GetProperty(),
                                     sourceActor->GetProperty());
                             state.apply(mapper, sliceActor->GetProperty(),
                                         extendedScalars);
@@ -2708,10 +2726,12 @@ void vtkGLView::update2DLabels(bool immediateUpdate) {
 
 bool vtkGLView::renderToFile(const QString& filename,
                              float zoomFactor,
-                             bool dontScale) {
-    return m_displayTools ? m_displayTools->renderToFile(filename, zoomFactor,
-                                                         dontScale)
-                          : false;
+                             bool dontScale,
+                             bool renderOverlayItems) {
+    // Pass this view explicitly: the display tools are shared by every view,
+    // so resolving them again would snapshot whichever view they are bound to.
+    return ecvDisplayTools::RenderToFile(filename, zoomFactor, dontScale,
+                                         renderOverlayItems, this);
 }
 
 void vtkGLView::removeBB(const QString& viewId) {
@@ -2840,7 +2860,9 @@ void vtkGLView::updateZoom(float zoomFactor) {
 }
 
 void vtkGLView::resizeGL(int w, int h) {
-    if (m_displayTools) m_displayTools->resizeGL(w, h);
+    // Resize this view's own context: the display tools are shared, so going
+    // through them would resize whichever view happens to be active.
+    ecvDisplayTools::ResizeGL(m_ctx, w, h);
 }
 
 void vtkGLView::setViewportDefaultPointSize(float size) {

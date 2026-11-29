@@ -748,6 +748,28 @@ of the public C ABI, the basic UI, the common runner and release is in
 [MODEL_MATRIX.md](MODEL_MATRIX.md); a local recipe is not treated as a published
 asset.
 
+`ANYLABEL_INFER TASK classify-vlm` is the headless form of the upstream
+`auto_run_batch` chat classification: the saved GUI chat selection (provider,
+API address, key, model, temperature, max length, system prompt) is the
+default; `URL`, `API_KEY` and `MODEL` override it. `TEXT` is the comma-separated
+class list, `SINGLE_LABEL 1` requires exactly one true class, and every image
+is sent as `@image` with the shared classifier prompt. The answer is parsed
+strictly (key set equal to the class list, boolean values) and the flags are
+committed to `OUT_DIR/<stem>.json` as unchecked, exactly like the GUI batch; an
+invalid answer fails the item without writing. `LIST_MODELS 1` asks the
+service `/models` endpoint; there is no AICore catalog. `API_KEY` is written as
+`***` into `RESULT_JSON`.
+
+```bash
+ACloudViewer -SILENT -ANYLABEL_INFER TASK classify-vlm HELP RESULT_JSON schema.json
+ACloudViewer -SILENT -ANYLABEL_INFER TASK classify-vlm LIST_MODELS 1 RESULT_JSON models.json
+ACloudViewer -SILENT -ANYLABEL_INFER TASK classify-vlm TEXT cat,dog SINGLE_LABEL 1 \
+  IMAGE /path/to/image.jpg OUT_DIR /path/to/output RESULT_JSON result.json
+```
+
+`test_qanylabeling_classify_batch <absolute-plugin-path>` runs the task against
+an in-process OpenAI-compatible mock and loads no model.
+
 The current source also registers the independent `LLM_GENERATE` command,
 consuming the public LLM/VLM C ABI rather than an `ANYLABEL_INFER TASK`.
 Use the agent toolchain to discover the selected binary's schema before running
@@ -791,8 +813,12 @@ labelled-page gates; gate ownership lives in the structured
 reports under `build_app/Testing/aicore_validation_ocr_*.json`) and the open
 rows are listed in the "Open parity gap ledger" of
 [UPSTREAM_PARITY_AUDIT.md](UPSTREAM_PARITY_AUDIT.md). These candidates
-require the named source checkout and its pinned ONNX assets and remain
-unpublished.
+require the named source checkout and its pinned ONNX assets. Corrected
+2026-11-28: the F16/Q8_0 candidates are published PP-OCR release assets in the
+OCR catalog with the shared automatic cache; what stays open is the
+original-source Paddle comparison, which needs the reference interpreter
+(`{reference:ocr_paddle}` / `{reference:ocr_paddle_gpu}`; an unconfigured
+reference makes those probes exit 77).
 
 `images/` carries only the icons the plugin actually resolves at runtime.
 Upstream-named files come from X-AnyLabeling-GGML commit
@@ -893,3 +919,39 @@ Evidence is under `build_app/Testing/qanylabeling-service-*`,
 The full-window dark snapshots (`qanylabeling-window-dark.png` and
 `qanylabeling-upstream-window-dark.png`) retain visible layout/font differences;
 passing style/default gates are not a full-window parity verdict.
+
+## 2026-11-29: window-level proofs, upstream point-cloud map, OCR reference contract
+
+`test_qanylabeling_training_dialog` (`tests/`) loads the real plugin with
+`QPluginLoader`, opens the Ultralytics training dialog and drives the three
+`proceed_to_config` cases plus the export/stop/recover flow through the
+worker's real `eventReceived` connections. Mutation proofs on
+`UltralyticsTrainDialog.cpp`: M1 always replace the project directory, M2
+replace only when empty, M3 `stopExport` without recovery, M4 `export_stopped`
+without the dialog reset — all killed. The Replace toggle / mask fineness
+mutants (M1 `replaceShapes` ignores `preserveShapes`, M2 constant mask
+epsilon, M3 `annotationHasMaskFineness` without the WeVisOne term) are killed
+by `test_qanylabeling_wevisone_run_path`. Restoring a header after a mutation
+must `touch` it: a `copy2` restore keeps the backup mtime, the build then
+skips recompiling objects compiled from the mutant and the relinked binary
+keeps the mutated behaviour. The full `ctest -R qanylabeling` suite is 50/50.
+
+`tests/upstream_pointcloud_test_map.json` maps the 368 tests of the upstream
+`pointcloud` suite at `52017c62` to local counterparts (77 covered, 82
+adapted, 205 gap, 4 excluded). `tests/check_pointcloud_upstream_map.py`
+validates it (every upstream id exactly once, referenced local tests exist in
+the CTest set, every gap row names a reason). The 205 gap rows are the
+backlog, not a parity claim.
+
+OCR `--full` matrix references: `--reference ocr_paddle=<venv>/bin/python`
+and `ocr_paddle_gpu=<venv>/bin/python` take the Paddle interpreter, while
+`ocr_cuda` is consumed as `--source-benchmark-root` / `--source-root` and
+takes the onnxruntime-gpu **venv directory** (`parse_references` re-appends
+the final path component, so passing its `bin/python` yields
+`bin/python/bin/python` and the row fails with "GPU accuracy requires a
+working original-source CUDA interpreter"). The orientation rows also
+read `{reference:xanylabeling}` (the upstream checkout that owns the OCR
+dictionaries; pass its repository root) and fail with rc=1 when it is absent,
+while the source-pipeline rows exit 77 (skipped) without it. An
+unconfigured `ocr_cuda` makes the 113 ONNX rows fail with rc=1 rather than
+skip.

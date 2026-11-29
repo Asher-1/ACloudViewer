@@ -342,7 +342,7 @@ class GpuPageReferenceTest(unittest.TestCase):
         session = Mock()
         for actual in (["CPUExecutionProvider"], ["CUDAExecutionProvider", "CPUExecutionProvider"]):
             session.get_providers.return_value = actual
-            with patch.object(source.ort, "InferenceSession", return_value=session) as create:
+            with patch("onnxruntime.InferenceSession", return_value=session) as create:
                 if actual[0] == "CPUExecutionProvider":
                     with self.assertRaisesRegex(RuntimeError, "silently fell back"):
                         source.source_session(Path("source.onnx"), 4, True)

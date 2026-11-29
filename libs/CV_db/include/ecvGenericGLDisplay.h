@@ -426,10 +426,12 @@ public:
 
     virtual bool renderToFile(const QString& filename,
                               float zoomFactor = 1.0f,
-                              bool dontScale = false) {
+                              bool dontScale = false,
+                              bool renderOverlayItems = false) {
         Q_UNUSED(filename);
         Q_UNUSED(zoomFactor);
         Q_UNUSED(dontScale);
+        Q_UNUSED(renderOverlayItems);
         return false;
     }
     virtual void removeBB(const QString& viewId) { Q_UNUSED(viewId); }

@@ -26,6 +26,12 @@
 #include "AnnotationDocument.h"
 #include "MaskPolygon.h"
 
+QStringList splitLabelTextLines(const QByteArray& bytes) {
+    QByteArray text = bytes;
+    if (text.startsWith("\xEF\xBB\xBF")) text.remove(0, 3);
+    return QString::fromUtf8(text).split(QLatin1Char('\n'));
+}
+
 namespace {
 
 bool decodeCocoRle(const QJsonObject& rle,
@@ -149,8 +155,7 @@ YoloImport importYolo(const QByteArray& labels,
             maxKeypoints = std::max(maxKeypoints,
                                     qtCompatSizeInt(poseClass.keypoints));
         const int stride = poseConfig->hasVisible ? 3 : 2;
-        const QStringList lines =
-                QString::fromUtf8(labels).split(QLatin1Char('\n'));
+        const QStringList lines = splitLabelTextLines(labels);
         const QRegularExpression whitespace(QStringLiteral("\\s+"));
         for (int lineIndex = 0; lineIndex < lines.size(); ++lineIndex) {
             const QString line = lines[lineIndex].trimmed();
@@ -245,8 +250,7 @@ YoloImport importYolo(const QByteArray& labels,
         return result;
     }
     QJsonArray shapes;
-    const QStringList lines =
-            QString::fromUtf8(labels).split(QLatin1Char('\n'));
+    const QStringList lines = splitLabelTextLines(labels);
     const QRegularExpression whitespace(QStringLiteral("\\s+"));
     for (int lineIndex = 0; lineIndex < lines.size(); ++lineIndex) {
         const QString line = lines[lineIndex].trimmed();
@@ -456,11 +460,16 @@ AnnotationImport importDota(const QByteArray& text,
     }
     QJsonArray shapes;
     const QRegularExpression whitespace(QStringLiteral("\\s+"));
-    const QStringList lines = QString::fromUtf8(text).split(QLatin1Char('\n'));
+    const QStringList lines = splitLabelTextLines(text);
     for (int line = 0; line < lines.size(); ++line) {
         const QStringList fields = lines[line].trimmed().split(
                 whitespace, QtCompat::SkipEmptyParts);
         if (fields.isEmpty()) continue;
+        // Official DOTA labelTxt files start with imagesource/gsd headers.
+        if (fields.first().startsWith("imagesource:") ||
+            fields.first().startsWith("gsd:")) {
+            continue;
+        }
         if (fields.size() != 10) {
             result.error = QStringLiteral(
                                    "Line %1: DOTA needs 8 coordinates, label, "

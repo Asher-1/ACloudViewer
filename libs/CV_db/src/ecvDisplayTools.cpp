@@ -469,22 +469,39 @@ void ecvDisplayTools::doPicking() {
         ecvGenericGLDisplay* itemView = m_pickingTargetView;
         if (!itemView) itemView = ecvViewManager::instance().getEffectiveView();
         if (!itemView) itemView = primaryDT();
-        std::list<ccInteractor*>& activeItems = itemView->activeItemsRef();
 
         if (iFlags & INTERACT_2D_ITEMS) {
             UpdateActiveItemsList(x, y, false);
+            std::list<ccInteractor*>& activeItems = itemView->activeItemsRef();
             if (!activeItems.empty() && activeItems.size() == 1) {
                 ccInteractor* pickedObj = activeItems.front();
                 cc2DLabel* label = dynamic_cast<cc2DLabel*>(pickedObj);
                 if (label && !label->isSelected()) {
                     emit primaryDT() -> entitySelectionChanged(label);
                     QApplication::processEvents();
+                    // processEvents can close and destroy the pick view;
+                    // re-resolve the identity instead of keeping a list
+                    // reference into a freed display.
+                    auto& vm = ecvViewManager::instance();
+                    itemView = vm.getAllViews().contains(itemView)
+                                       ? itemView
+                                       : vm.getEffectiveView();
+                    if (!itemView) itemView = primaryDT();
+                    if (!itemView) {
+                        m_pickingTargetView = nullptr;
+                        return;
+                    }
+                    // ctx points into the view object; refresh it together
+                    // with the identity so StartPicking never reads freed
+                    // state.
+                    ctx = itemView->viewContext();
                 }
             }
         } else {
-            assert(activeItems.empty());
+            assert(itemView->activeItemsRef().empty());
         }
 
+        std::list<ccInteractor*>& activeItems = itemView->activeItemsRef();
         if (activeItems.empty() && pickMode != NO_PICKING) {
             PICKING_MODE effectiveMode = pickMode;
 
@@ -1450,18 +1467,22 @@ void ecvDisplayTools::SetPivotVisibility(PivotVisibility vis) {
 void ecvDisplayTools::ResizeGL(ecvViewContext& ctx, int w, int h) {
     SetGLViewport(ctx, QRect(0, 0, w, h));
 
-    InvalidateVisualization();
+    // Everything here belongs to the resized context. Resolving the effective
+    // view instead would let one window's resize clobber another window's
+    // viewport, projection and messages.
+    ctx.validModelviewMatrix = false;
     Deprecate3DLayer();
 
     if (ecvGenericGLDisplay* owner = displayOwningContext(&ctx)) {
         ecvHotZone*& hzRef = owner->hotZonePtrRef();
         if (hzRef) hzRef->topCorner = QPoint(0, 0);
-    }
 
-    DisplayNewMessage(QString("New size = %1 * %2 (px)")
-                              .arg(ctx.glViewport.width())
-                              .arg(ctx.glViewport.height()),
-                      LOWER_LEFT_MESSAGE, false, 2, SCREEN_SIZE_MESSAGE);
+        owner->displayNewMessage(QString("New size = %1 * %2 (px)")
+                                         .arg(ctx.glViewport.width())
+                                         .arg(ctx.glViewport.height()),
+                                 LOWER_LEFT_MESSAGE, false, 2,
+                                 SCREEN_SIZE_MESSAGE);
+    }
 }
 
 void ecvDisplayTools::ResizeGL(int w, int h) {
@@ -2826,23 +2847,28 @@ void ecvDisplayTools::GetContext(CC_DRAW_CONTEXT& CONTEXT) {
 bool ecvDisplayTools::RenderToFile(QString filename,
                                    float zoomFactor /*=1.0*/,
                                    bool dontScaleFeatures /*=false*/,
-                                   bool renderOverlayItems /*=false*/) {
+                                   bool renderOverlayItems /*=false*/,
+                                   ecvGenericGLDisplay* view /*=nullptr*/) {
     if (filename.isEmpty() || zoomFactor < 1.0e-2f) {
         return false;
     }
 
-    QImage outputImage = RenderToImage(static_cast<int>(zoomFactor),
-                                       renderOverlayItems, false, 0);
+    if (!view) {
+        view = ecvViewManager::instance().getEffectiveView();
+    }
+    if (!view) {
+        return false;
+    }
+
+    // Per-view virtual dispatch: never resolve the shared display-tools
+    // singleton here, or a secondary view's snapshot would silently capture
+    // whichever pipeline the singleton happens to be bound to.
+    QImage outputImage = view->renderToImage(static_cast<int>(zoomFactor),
+                                             renderOverlayItems, false, 0);
 
     if (outputImage.isNull()) {
         // an error occurred (message should have already been issued!)
         return false;
-    }
-
-    if (GetDisplayParameters().drawRoundedPoints) {
-        // convert the image to plain RGB to avoid issues with points
-        // transparency when saving to PNG
-        outputImage = outputImage.convertToFormat(QImage::Format_RGB32);
     }
 
     bool success =
@@ -3397,7 +3423,7 @@ void ecvDisplayTools::RedrawDisplay(bool only2D /*=false*/,
 void ecvDisplayTools::SetGLViewport(ecvViewContext& ctx, const QRect& rect) {
     const double dpr = static_cast<double>(GetDevicePixelRatio());
     ctx.glViewport = ecvDisplayCoordinates::toPhysical(rect, dpr);
-    InvalidateViewport();
+    ctx.validProjectionMatrix = false;
 }
 
 void ecvDisplayTools::SetGLViewport(const QRect& rect) {
@@ -4621,8 +4647,10 @@ void ecvDisplayTools::update2DLabels(bool immediateUpdate /*= false*/) {
 
 bool ecvDisplayTools::renderToFile(const QString& filename,
                                    float zoomFactor,
-                                   bool dontScale) {
-    return RenderToFile(filename, zoomFactor, dontScale);
+                                   bool dontScale,
+                                   bool renderOverlayItems) {
+    return RenderToFile(filename, zoomFactor, dontScale, renderOverlayItems,
+                        this);
 }
 
 void ecvDisplayTools::removeBB(const QString& viewId) { RemoveBB(viewId); }

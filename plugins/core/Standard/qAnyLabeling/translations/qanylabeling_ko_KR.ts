@@ -1164,8 +1164,20 @@
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="2728" />
-            <source>Wheel edits rectangles</source>
-            <translation>휠로 사각형 편집</translation>
+            <source>Enable Wheel Rectangle Editing</source>
+            <translation>마우스 휠 사각형 편집 활성화</translation>
+        </message>
+        <message>
+            <source>Use Alt+Wheel to adjust rectangle geometry while editing. Disabled by default.</source>
+            <translation>편집 중 Alt+휠로 사각형의 모양을 조절합니다. 기본적으로 비활성화되어 있습니다.</translation>
+        </message>
+        <message>
+            <source>Copy here</source>
+            <translation>여기에 복생</translation>
+        </message>
+        <message>
+            <source>Move here</source>
+            <translation>여기로 이동</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="2738" />
@@ -1228,6 +1240,14 @@
             <source>Rotation small increment</source>
             <translation>회전 작은 증분</translation>
         </message>
+            <message>
+                <source>Reset Out-of-Bounds Rotation Boxes</source>
+                <translation>이미지 밖의 회전 상자를 이미지 안으로 재설정</translation>
+            </message>
+            <message>
+                <source>Reset rotation boxes outside the image to axis-aligned rotation boxes within the image.</source>
+                <translation>이미지 경계를 벗어난 회전 상자를 이미지 안에 들어오는 0° 회전 상자로 재설정합니다.</translation>
+            </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="2810" />
             <source>Cuboid minimum depth</source>
@@ -2181,8 +2201,12 @@ AICore GGML 작업으로 구동됩니다.</translation>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4717" />
             <location filename="../src/AnnotationWindow.cpp" line="4735" />
-            <source>Create brush polygon</source>
-            <translation>브러시 폴리곤 만들기</translation>
+            <source>Create Brush Polygons</source>
+            <translation>브러시 다각형 만들기</translation>
+        </message>
+        <message>
+            <source>Toggle brush mode for drawing polygons</source>
+            <translation>다각형을 그리기 위해 브러시 모드 전환</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4759" />
@@ -2789,13 +2813,28 @@ AICore GGML 작업으로 구동됩니다.</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="6817" />
-            <source>Save with images</source>
-            <translation>이미지와 함께 저장</translation>
+            <source>Save with images?</source>
+            <translation>이미지도 함께 저장하시겠습니까?</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="6818" />
-            <source>Skip empty labels</source>
-            <translation>빈 레이블 건너뛰기</translation>
+            <source>Skip empty labels?</source>
+            <translation>빈 레이블을 건너뛰시겠습니까?</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="6819" />
+            <source>Skip unchecked?</source>
+            <translation>미검수 건너뛰기?</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="6820" />
+            <source>Skip passed?</source>
+            <translation>합격 건너뛰기?</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="6821" />
+            <source>Skip failed?</source>
+            <translation>불합격 건너뛰기?</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="6819" />
@@ -4108,6 +4147,139 @@ AICore GGML 작업으로 구동됩니다.</translation>
             <source>X: %1, Y: %2 | R: %3 px | C: %4 px</source>
             <translation>X: %1, Y: %2 | 반지름: %3 px | 둘레: %4 px</translation>
         </message>
+        <message>
+            <source>MultiTask</source>
+            <translation>멀티태스크</translation>
+        </message>
+        <message>
+            <source>Attributes...</source>
+            <translation>속성...</translation>
+        </message>
+        <message>
+            <source>Previous object (Shift+A)</source>
+            <translation>이전 객체 (Shift+A)</translation>
+        </message>
+        <message>
+            <source>Next object (Shift+D)</source>
+            <translation>다음 객체 (Shift+D)</translation>
+        </message>
+        <message>
+            <source>%1 (%2)</source>
+            <comment>object label (group id)</comment>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>Please load an object attributes configuration file first.</source>
+            <translation>먼저 객체 속성 구성 파일을 불러오세요.</translation>
+        </message>
+        <message>
+            <source>Object (%1/%2)</source>
+            <translation>객체 (%1/%2)</translation>
+        </message>
+        <message>
+            <source>Select an object with configured attributes first.</source>
+            <translation>먼저 속성이 구성된 객체를 선택하세요.</translation>
+        </message>
+        <message>
+            <source>All objects</source>
+            <translation>모든 객체</translation>
+        </message>
+        <message>
+            <source>Use AI to process objects in all images</source>
+            <translation>AI로 모든 이미지의 객체 처리</translation>
+        </message>
+        <message>
+            <source>Use AI to automatically classify all images in batch</source>
+            <translation>AI로 모든 이미지를 일괄 자동 분류</translation>
+        </message>
+        <message>
+            <source>No images loaded!</source>
+            <translation>이미지가 로드되지 않았습니다!</translation>
+        </message>
+        <message>
+            <source>Confirm</source>
+            <translation>확인</translation>
+        </message>
+        <message>
+            <source>Don&#x27;t show again</source>
+            <translation>다시 표시하지 않음</translation>
+        </message>
+        <message>
+            <source>Completed: %1
+Skipped: %2
+Failed: %3</source>
+            <translation>완료: %1
+건너뜀: %2
+실패: %3</translation>
+        </message>
+        <message>
+            <source>Processing cancelled.</source>
+            <translation>처리가 취소되었습니다.</translation>
+        </message>
+        <message>
+            <source>Processing objects...</source>
+            <translation>객체 처리 중...</translation>
+        </message>
+        <message>
+            <source>Processed %1 / %2 objects</source>
+            <translation>%1 / %2개 객체 처리됨</translation>
+        </message>
+        <message>
+            <source>Processed %1 / %2 images</source>
+            <translation>%1 / %2개 이미지 처리됨</translation>
+        </message>
+        <message>
+            <source>No valid attributes</source>
+            <translation>유효한 속성 없음</translation>
+        </message>
+        <message>
+            <source>The selected object is no longer available.</source>
+            <translation>선택한 객체를 더 이상 사용할 수 없습니다.</translation>
+        </message>
+        <message>
+            <source>Object changed during processing</source>
+            <translation>처리 중 객체가 변경됨</translation>
+        </message>
+        <message>
+            <source>Cannot crop the selected object.</source>
+            <translation>선택한 객체를 잘라낼 수 없습니다.</translation>
+        </message>
+        <message>
+            <source>Skipped attributes:</source>
+            <translation>건너뛴 속성:</translation>
+        </message>
+        <message>
+            <source>AI results will overwrite existing classification values for images in the selected range.</source>
+            <translation>AI 결과가 선택 범위 이미지의 기존 분류 값을 덮어씁니다.</translation>
+        </message>
+        <message>
+            <source>AI results will overwrite existing attribute values for all objects in the selected range.</source>
+            <translation>AI 결과가 선택 범위 내 모든 객체의 기존 속성 값을 덮어씁니다.</translation>
+        </message>
+        <message>
+            <source>AI results will overwrite existing values for the selected object&#x27;s attributes.</source>
+            <translation>AI 결과가 선택한 객체 속성의 기존 값을 덮어씁니다.</translation>
+        </message>
+        <message>
+            <source>Previous object</source>
+            <translation>이전 객체</translation>
+        </message>
+        <message>
+            <source>Next object</source>
+            <translation>다음 객체</translation>
+        </message>
+        <message>
+            <source>Mask Background</source>
+            <translation>배경 마스크</translation>
+        </message>
+        <message>
+            <source>Search options...</source>
+            <translation>옵션 검색...</translation>
+        </message>
+        <message>
+            <source>Annotation changed during processing</source>
+            <translation>처리 중 어노테이션이 변경됨</translation>
+        </message>
     </context>
     <context>
         <name>AnnotationWorker</name>
@@ -4429,6 +4601,121 @@ AICore GGML 작업으로 구동됩니다.</translation>
             <source>Unable to load the RelateAnything detector</source>
             <translation>RelateAnything 검출기를 로드할 수 없습니다</translation>
         </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2064" />
+            <source>WeVisOne-VL task</source>
+            <translation>WeVisOne-VL 작업</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2068" />
+            <source>Object Detection</source>
+            <translation>객체 감지</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2070" />
+            <source>Referring Localization</source>
+            <translation>지시 표현 위치 찾기</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2071" />
+            <source>Pointing</source>
+            <translation>포인팅</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2072" />
+            <source>Counting with Boxes</source>
+            <translation>박스로 개수 세기</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2074" />
+            <source>Counting with Points</source>
+            <translation>점으로 개수 세기</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2082" />
+            <source>OCR</source>
+            <translation>문자 인식 (OCR)</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2075" />
+            <source>Text Grounding</source>
+            <translation>텍스트 위치 찾기</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2077" />
+            <source>Text Segmentation</source>
+            <translation>텍스트 분할</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2078" />
+            <source>Text Matting</source>
+            <translation>텍스트 매팅</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2080" />
+            <source>Visual Prompting</source>
+            <translation>시각 프롬프트</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2081" />
+            <source>Freeform</source>
+            <translation>자유 질의</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2083" />
+            <source>Text to find</source>
+            <translation>찾을 텍스트</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2084" />
+            <source>Category or expression</source>
+            <translation>범주 또는 표현</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="12950" />
+            <source>Enter a category or expression</source>
+            <translation>범주 또는 표현을 입력하십시오</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="12956" />
+            <source>Select a reference box for Visual Prompting</source>
+            <translation>시각 프롬프트용 참조 사각형을 하나 선택하십시오</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="13241" />
+            <source>WeVisOne-VL partner model unavailable</source>
+            <translation>WeVisOne-VL 짝 모델을 사용할 수 없습니다</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="13585" />
+            <source>Select at least one visible rectangle for a visual prompt</source>
+            <translation>시각 프롬프트에 대해 표시되는 사각형을 하나 이상 선택하십시오</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2137" />
+            <source>Adjust mask fineness: lower=finer, higher=coarser [Default: 0.001]</source>
+            <translation>마스크 정밀도 조정: 낮을수록 세밀, 높을수록 굵음 [기본값: 0.001]</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="8116" />
+            <source>Replace (Off)</source>
+            <translation>바꾸기 (끔)</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="8117" />
+            <source>Replace (On)</source>
+            <translation>바꾸기 (켬)</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="8119" />
+            <source>Existing shapes will be preserved during updates. Click to switch to overwriting.</source>
+            <translation>업데이트 중 기존 도형이 유지됩니다. 클릭하면 덮어쓰기로 전환됩니다.</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="8121" />
+            <source>Existing shapes will be overwritten by new shapes during updates. Click to switch to preserving.</source>
+            <translation>업데이트 중 기존 도형이 새 도형으로 덮어쓰기됩니다. 클릭하면 유지로 전환됩니다.</translation>
+        </message>
     </context>
     <context>
         <name>LomaBridgeDialog</name>
@@ -4594,12 +4881,825 @@ AICore GGML 작업으로 구동됩니다.</translation>
             <source>Select a published matching model for each role</source>
             <translation>각 역할에 게시된 매칭 모델을 선택하세요</translation>
         </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="353" />
+            <source>Unknown WeVisOne-VL model</source>
+            <translation>알 수 없는 WeVisOne-VL 모델입니다</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="359" />
+            <source>Unable to create WeVisOne-VL options</source>
+            <translation>WeVisOne-VL 옵션을 만들 수 없습니다</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="384" />
+            <source>Unable to load WeVisOne-VL model</source>
+            <translation>WeVisOne-VL 모델을 로드할 수 없습니다</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="1771" />
+            <source>WeVisOne-VL inference failed</source>
+            <translation>WeVisOne-VL 추론에 실패했습니다</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="1774" />
+            <source>object</source>
+            <translation>객체</translation>
+        </message>
+    </context>
+    <context>
+        <name>PointCloudCameraConfigurationDialog</name>
+        <message>
+            <source>Remove camera</source>
+            <translation>카메라 삭제</translation>
+        </message>
+        <message>
+            <source>Browse…</source>
+            <translation>찾아보기…</translation>
+        </message>
+        <message>
+            <source>JSON files (*.json)</source>
+            <translation>JSON 파일 (*.json)</translation>
+        </message>
+        <message>
+            <source>Camera image</source>
+            <translation>카메라 이미지</translation>
+        </message>
+        <message>
+            <source>Add camera</source>
+            <translation>카메라 추가</translation>
+        </message>
+        <message>
+            <source>Cancel</source>
+            <translation>취소</translation>
+        </message>
+        <message>
+            <source>OK</source>
+            <translation>확인</translation>
+        </message>
+        <message>
+            <source>Camera %1</source>
+            <translation>카메라 %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>PointCloudCameraPanel</name>
+        <message>
+            <source>Wheel: zoom · Arrows: switch camera</source>
+            <translation>휠: 확대/축소 · 화살표: 카메라 전환</translation>
+        </message>
+        <message>
+            <source>Drag to resize camera image</source>
+            <translation>드래그하여 카메라 이미지 표시 크기 조정</translation>
+        </message>
+        <message>
+            <source>Projected points</source>
+            <translation>투영 포인트</translation>
+        </message>
+        <message>
+            <source>Load calibration to overlay points.</source>
+            <translation>포인트 클라우드를 겹쳐 표시하려면 캘리브레이션을 불러오세요.</translation>
+        </message>
+        <message>
+            <source>Projected 3D boxes</source>
+            <translation>3D 박스 투영</translation>
+        </message>
+        <message>
+            <source>Projection settings</source>
+            <translation>투영 설정</translation>
+        </message>
+        <message>
+            <source>Point cloud colors</source>
+            <translation>포인트 클라우드 색상</translation>
+        </message>
+        <message>
+            <source>Depth</source>
+            <translation>깊이</translation>
+        </message>
+        <message>
+            <source>Color</source>
+            <translation>색상</translation>
+        </message>
+        <message>
+            <source>Point size</source>
+            <translation>포인트 크기</translation>
+        </message>
+        <message>
+            <source>Reset point size (1 px)</source>
+            <translation>포인트 크기 초기화 (1 px)</translation>
+        </message>
+        <message>
+            <source>Opacity</source>
+            <translation>불투명도</translation>
+        </message>
+        <message>
+            <source>Reset opacity (65%)</source>
+            <translation>불투명도 초기화 (65%)</translation>
+        </message>
+        <message>
+            <source>Near → Far</source>
+            <translation>가까움 → 멂</translation>
+        </message>
+        <message>
+            <source>Fit image</source>
+            <translation>이미지 맞춤</translation>
+        </message>
+        <message>
+            <source>Image size %1 x %2 does not match calibration %3 x %4. Projection disabled.</source>
+            <translation>이미지 크기(%1 x %2)와 캘리브레이션 크기(%3 x %4)가 일치하지 않아 투영이 비활성화되었습니다.</translation>
+        </message>
+        <message>
+            <source>Near %1 → Far %2</source>
+            <translation>가까움 %1 → 멂 %2</translation>
+        </message>
+        <message>
+            <source>Camera depth in point-cloud units. Colors use the 2nd–98th percentile of this frame; values outside the range are clipped.</source>
+            <translation>카메라 깊이는 포인트 클라우드와 같은 단위를 사용합니다. 색상 범위는 현재 프레임의 2~98 백분위수를 사용하며, 범위를 벗어난 값은 양 끝값으로 제한됩니다.</translation>
+        </message>
+        <message>
+            <source>No matching camera image for this frame.</source>
+            <translation>이 프레임에 해당하는 카메라 이미지가 없습니다.</translation>
+        </message>
+        <message>
+            <source>Open a point cloud to view its camera image.</source>
+            <translation>해당 카메라 이미지를 보려면 포인트 클라우드를 여세요.</translation>
+        </message>
+    </context>
+    <context>
+        <name>PointCloudControls</name>
+        <message>
+            <source>Keyboard shortcuts</source>
+            <translation>키보드 단축키</translation>
+        </message>
+        <message>
+            <source>Search shortcuts</source>
+            <translation>단축키 검색</translation>
+        </message>
+        <message>
+            <source>No matching shortcuts</source>
+            <translation>일치하는 단축키가 없습니다</translation>
+        </message>
+    </context>
+    <context>
+        <name>PointCloudCuboidView</name>
+        <message>
+            <source>Restore view</source>
+            <translation>뷰 복원</translation>
+        </message>
+        <message>
+            <source>Expand view</source>
+            <translation>뷰 확장</translation>
+        </message>
+    </context>
+    <context>
+        <name>PointCloudListWidget</name>
+        <message>
+            <source>Unlock</source>
+            <translation>잠금 해제</translation>
+        </message>
+        <message>
+            <source>Lock</source>
+            <translation>잠금</translation>
+        </message>
+        <message>
+            <source>Hide</source>
+            <translation>숨기기</translation>
+        </message>
+        <message>
+            <source>Show</source>
+            <translation>표시</translation>
+        </message>
+        <message>
+            <source>Unlock before deleting</source>
+            <translation>삭제하기 전에 잠금을 해제하세요</translation>
+        </message>
+        <message>
+            <source>This item cannot be deleted</source>
+            <translation>이 항목은 삭제할 수 없습니다</translation>
+        </message>
+    </context>
+    <context>
+        <name>PointCloudPointSizePopup</name>
+        <message>
+            <source>Scroll to adjust point size</source>
+            <translation>스크롤하여 점 크기 조정</translation>
+        </message>
+        <message>
+            <source>Point size (%1 px)</source>
+            <translation>점 크기(%1 px)</translation>
+        </message>
+    </context>
+    <context>
+        <name>PointCloudPointSizeSlider</name>
+        <message>
+            <source>Point size (px)</source>
+            <translation>점 크기(px)</translation>
+        </message>
+    </context>
+    <context>
+        <name>PointCloudTaskDialog</name>
+        <message>
+            <source>Create task</source>
+            <translation>작업 만들기</translation>
+        </message>
+        <message>
+            <source>Task and classes</source>
+            <translation>작업 및 클래스</translation>
+        </message>
+        <message>
+            <source>Point clouds</source>
+            <translation>포인트 클라우드</translation>
+        </message>
+        <message>
+            <source>Camera images</source>
+            <translation>카메라 이미지</translation>
+        </message>
+        <message>
+            <source>This step is optional. You can create the task now.</source>
+            <translation>이 단계는 선택 사항입니다. 지금 바로 작업을 만들 수 있습니다.</translation>
+        </message>
+        <message>
+            <source>Save labels</source>
+            <translation>레이블 저장</translation>
+        </message>
+        <message>
+            <source>Back</source>
+            <translation>뒤로</translation>
+        </message>
+        <message>
+            <source>Next</source>
+            <translation>다음</translation>
+        </message>
+        <message>
+            <source>Task:</source>
+            <translation>작업:</translation>
+        </message>
+        <message>
+            <source>Det</source>
+            <translation>검출</translation>
+        </message>
+        <message>
+            <source>Seg</source>
+            <translation>분할</translation>
+        </message>
+        <message>
+            <source>Classes:</source>
+            <translation>클래스:</translation>
+        </message>
+        <message>
+            <source>New class</source>
+            <translation>새 클래스</translation>
+        </message>
+        <message>
+            <source>Load classes</source>
+            <translation>클래스 불러오기</translation>
+        </message>
+        <message>
+            <source>Class 1</source>
+            <translation>클래스 1</translation>
+        </message>
+        <message>
+            <source>Point cloud directory</source>
+            <translation>포인트 클라우드 폴더</translation>
+        </message>
+        <message>
+            <source>Optional — defaults to the point cloud directory</source>
+            <translation>선택 사항이며 기본값은 포인트 클라우드 폴더입니다</translation>
+        </message>
+        <message>
+            <source>Save directory</source>
+            <translation>저장 폴더</translation>
+        </message>
+        <message>
+            <source>Browse…</source>
+            <translation>찾아보기…</translation>
+        </message>
+        <message>
+            <source>Class definitions (*.json)</source>
+            <translation>클래스 정의 (*.json)</translation>
+        </message>
+        <message>
+            <source>This file does not contain classes for the selected task.</source>
+            <translation>이 파일에는 선택한 작업의 클래스가 포함되어 있지 않습니다.</translation>
+        </message>
+        <message>
+            <source>Replace all %1 classes in this setup with this file?</source>
+            <translation>현재 설정의 클래스 %1개를 모두 이 파일로 바꾸시겠습니까?</translation>
+        </message>
+        <message>
+            <source>Each class needs a name and a unique ID.</source>
+            <translation>각 클래스에는 이름과 고유 ID가 필요합니다.</translation>
+        </message>
+        <message>
+            <source>Detection class names must be unique</source>
+            <translation>검출 클래스 이름은 고유해야 합니다</translation>
+        </message>
+        <message>
+            <source>Add at least one class.</source>
+            <translation>클래스를 하나 이상 추가하세요.</translation>
+        </message>
+        <message>
+            <source>Choose a point cloud directory.</source>
+            <translation>포인트 클라우드 폴더를 선택하세요.</translation>
+        </message>
+        <message>
+            <source>Choose a writable save directory.</source>
+            <translation>쓰기 가능한 저장 폴더를 선택하세요.</translation>
+        </message>
     </context>
     <context>
         <name>PointCloudWindow</name>
         <message>
+            <source>Reviewed</source>
+            <translation>검토 완료</translation>
+        </message>
+        <message>
+            <source>Not reviewed</source>
+            <translation>검토 전</translation>
+        </message>
+        <message>
+            <source> [locked]</source>
+            <translation>(잠김)</translation>
+        </message>
+        <message>
+            <source>3D</source>
+            <translation>3D</translation>
+        </message>
+        <message>
+            <source>The OpenGL viewport is not ready for selection.</source>
+            <translation>OpenGL 뷰포트가 선택할 준비가 되지 않았습니다.</translation>
+        </message>
+        <message>
+            <source>Point Cloud</source>
+            <translation>포인트 클라우드</translation>
+        </message>
+        <message>
+            <source>Point cloud files</source>
+            <translation>포인트 클라우드 파일</translation>
+        </message>
+        <message>
+            <source>Create task</source>
+            <translation>작업 만들기</translation>
+        </message>
+        <message>
+            <source>Save as</source>
+            <translation>다른 이름으로 저장</translation>
+        </message>
+        <message>
+            <source>Save point labels and associated 3D cuboids to another location.</source>
+            <translation>점 레이블과 관련 3D 직육면체를 다른 위치에 저장합니다.</translation>
+        </message>
+        <message>
+            <source>Upload</source>
+            <translation>업로드</translation>
+        </message>
+        <message>
+            <source>Import 3D objects into the current sequence.</source>
+            <translation>3D 객체를 현재 시퀀스로 가져옵니다.</translation>
+        </message>
+        <message>
+            <source>Export</source>
+            <translation>내보내기</translation>
+        </message>
+        <message>
+            <source>Export 3D objects from all frames.</source>
+            <translation>모든 프레임의 3D 객체를 내보냅니다.</translation>
+        </message>
+        <message>
+            <source>Keyboard shortcuts</source>
+            <translation>키보드 단축키</translation>
+        </message>
+        <message>
+            <source>Help</source>
+            <translation>도움말</translation>
+        </message>
+        <message>
+            <source>Toggle Frames panel</source>
+            <translation>프레임 패널 전환</translation>
+        </message>
+        <message>
+            <source>Frames</source>
+            <translation>프레임</translation>
+        </message>
+        <message>
+            <source>Mark as not reviewed</source>
+            <translation>검토 전으로 표시</translation>
+        </message>
+        <message>
+            <source>Mark as reviewed</source>
+            <translation>검토 완료로 표시</translation>
+        </message>
+        <message>
+            <source>Open this frame before marking it as reviewed.</source>
+            <translation>검토 완료로 표시하기 전에 이 프레임을 여세요.</translation>
+        </message>
+        <message>
+            <source>Show camera controls</source>
+            <translation>카메라 컨트롤 표시</translation>
+        </message>
+        <message>
+            <source>Show camera images</source>
+            <translation>카메라 이미지 표시</translation>
+        </message>
+        <message>
+            <source>Hide camera images</source>
+            <translation>카메라 이미지 숨기기</translation>
+        </message>
+        <message>
+            <source>Hide three views</source>
+            <translation>3면도 숨기기</translation>
+        </message>
+        <message>
+            <source>Toggle task panel</source>
+            <translation>작업 패널 전환</translation>
+        </message>
+        <message>
+            <source>Move camera up</source>
+            <translation>카메라 위로 이동</translation>
+        </message>
+        <message>
+            <source>Zoom camera in</source>
+            <translation>카메라 줌인</translation>
+        </message>
+        <message>
+            <source>Move camera down</source>
+            <translation>카메라 아래로 이동</translation>
+        </message>
+        <message>
+            <source>Move camera left</source>
+            <translation>카메라 왼쪽으로 이동</translation>
+        </message>
+        <message>
+            <source>Zoom camera out</source>
+            <translation>카메라 줌아웃</translation>
+        </message>
+        <message>
+            <source>Move camera right</source>
+            <translation>카메라 오른쪽으로 이동</translation>
+        </message>
+        <message>
+            <source>Tilt camera up</source>
+            <translation>카메라 위로 기울이기</translation>
+        </message>
+        <message>
+            <source>Rotate camera left</source>
+            <translation>카메라 왼쪽으로 회전</translation>
+        </message>
+        <message>
+            <source>Tilt camera down</source>
+            <translation>카메라 아래로 기울이기</translation>
+        </message>
+        <message>
+            <source>Rotate camera right</source>
+            <translation>카메라 오른쪽으로 회전</translation>
+        </message>
+        <message>
+            <source>Point cloud view</source>
+            <translation>포인트 클라우드 보기</translation>
+        </message>
+        <message>
+            <source>Browse: left drag to rotate; right drag to pan</source>
+            <translation>탐색: 왼쪽 드래그로 회전, 오른쪽 드래그로 이동</translation>
+        </message>
+        <message>
+            <source>Brush (Ctrl+wheel adjusts size)</source>
+            <translation>브러시(Ctrl+휠로 크기 조정)</translation>
+        </message>
+        <message>
+            <source>Polygon (Ctrl+left drag pans; wheel zooms)</source>
+            <translation>폴리곤(Ctrl+왼쪽 드래그로 이동, 휠로 확대/축소)</translation>
+        </message>
+        <message>
+            <source>Finish polygon selection</source>
+            <translation>폴리곤 선택 완료</translation>
+        </message>
+        <message>
+            <source>Cancel unfinished selection</source>
+            <translation>완료되지 않은 선택 취소</translation>
+        </message>
+        <message>
+            <source>Undo</source>
+            <translation>실행 취소</translation>
+        </message>
+        <message>
+            <source>Redo</source>
+            <translation>다시 실행</translation>
+        </message>
+        <message>
+            <source>Fit all points</source>
+            <translation>모든 점에 맞추기</translation>
+        </message>
+        <message>
+            <source>Top view</source>
+            <translation>Top 보기</translation>
+        </message>
+        <message>
+            <source>Front view</source>
+            <translation>Front 보기</translation>
+        </message>
+        <message>
+            <source>Side view</source>
+            <translation>Side 보기</translation>
+        </message>
+        <message>
+            <source>Reset view</source>
+            <translation>보기 초기화</translation>
+        </message>
+        <message>
+            <source>Assign semantic</source>
+            <translation>시맨틱 레이블 할당</translation>
+        </message>
+        <message>
+            <source>Create instance</source>
+            <translation>인스턴스 생성</translation>
+        </message>
+        <message>
+            <source>Add to current instance</source>
+            <translation>현재 인스턴스에 추가</translation>
+        </message>
+        <message>
+            <source>Remove from current instance</source>
+            <translation>현재 인스턴스에서 제거</translation>
+        </message>
+        <message>
+            <source>Split current instance</source>
+            <translation>현재 인스턴스 분할</translation>
+        </message>
+        <message>
+            <source>Through selection: select all depths; off selects the surface</source>
+            <translation>관통 선택: 모든 깊이를 선택하며, 끄면 표면만 선택합니다</translation>
+        </message>
+        <message>
+            <source>Color</source>
+            <translation>색상</translation>
+        </message>
+        <message>
+            <source>Semantic</source>
+            <translation>시맨틱</translation>
+        </message>
+        <message>
+            <source>Intensity</source>
+            <translation>반사 강도</translation>
+        </message>
+        <message>
+            <source>Original</source>
+            <translation>원본</translation>
+        </message>
+        <message>
+            <source>Instance</source>
+            <translation>인스턴스</translation>
+        </message>
+        <message>
+            <source>Rendering mode</source>
+            <translation>렌더링 모드</translation>
+        </message>
+        <message>
+            <source>Point size (px)</source>
+            <translation>포인트 크기 (px)</translation>
+        </message>
+        <message>
+            <source>Toggle all classes</source>
+            <translation>모든 클래스 전환</translation>
+        </message>
+        <message>
+            <source>Classes</source>
+            <translation>클래스</translation>
+        </message>
+        <message>
+            <source>Classes: ID / name / full-frame points</source>
+            <translation>클래스: ID / 이름 / 전체 프레임 점 수</translation>
+        </message>
+        <message>
+            <source>Locate instance</source>
+            <translation>인스턴스 찾기</translation>
+        </message>
+        <message>
+            <source>Merge into current instance</source>
+            <translation>현재 인스턴스로 병합</translation>
+        </message>
+        <message>
+            <source>Toggle all instances</source>
+            <translation>모든 인스턴스 전환</translation>
+        </message>
+        <message>
+            <source>Instances</source>
+            <translation>인스턴스</translation>
+        </message>
+        <message>
+            <source>Delete instance</source>
+            <translation>인스턴스 삭제</translation>
+        </message>
+        <message>
+            <source>Instances: class / ID / full-frame points</source>
+            <translation>인스턴스: 클래스 / ID / 전체 프레임 점 수</translation>
+        </message>
+        <message>
+            <source>Segmentation</source>
+            <translation>분할</translation>
+        </message>
+        <message>
+            <source>Lock all classes</source>
+            <translation>모든 클래스 잠금</translation>
+        </message>
+        <message>
+            <source>Labels</source>
+            <translation>레이블</translation>
+        </message>
+        <message>
+            <source>Lock all objects</source>
+            <translation>모든 객체 잠금</translation>
+        </message>
+        <message>
+            <source>Toggle all objects</source>
+            <translation>모든 객체 전환</translation>
+        </message>
+        <message>
+            <source>Objects</source>
+            <translation>객체</translation>
+        </message>
+        <message>
+            <source>Delete object</source>
+            <translation>객체 삭제</translation>
+        </message>
+        <message>
+            <source>Detection</source>
+            <translation>검출</translation>
+        </message>
+        <message>
+            <source>3D Detection</source>
+            <translation>3D 검출</translation>
+        </message>
+        <message>
+            <source>Draw cuboid</source>
+            <translation>직육면체 그리기</translation>
+        </message>
+        <message>
+            <source>Focus cuboid</source>
+            <translation>직육면체 포커스</translation>
+        </message>
+        <message>
+            <source>Delete cuboid</source>
+            <translation>직육면체 삭제</translation>
+        </message>
+        <message>
+            <source>Duplicate cuboid</source>
+            <translation>직육면체 복제</translation>
+        </message>
+        <message>
+            <source>Copy / Paste cuboid</source>
+            <translation>직육면체 복사 / 붙여넣기</translation>
+        </message>
+        <message>
+            <source>Pan 3D view</source>
+            <translation>3D 보기 이동</translation>
+        </message>
+        <message>
+            <source>Right drag</source>
+            <translation>오른쪽 드래그</translation>
+        </message>
+        <message>
+            <source>Rotate 3D view</source>
+            <translation>3D 보기 회전</translation>
+        </message>
+        <message>
+            <source>Left drag</source>
+            <translation>왼쪽 드래그</translation>
+        </message>
+        <message>
+            <source>Edit cuboid in side views</source>
+            <translation>측면 보기에서 직육면체 편집</translation>
+        </message>
+        <message>
+            <source>Left or right drag on the box or handles</source>
+            <translation>상자나 핸들을 왼쪽/오른쪽 드래그</translation>
+        </message>
+        <message>
+            <source>Move cuboid</source>
+            <translation>직육면체 이동</translation>
+        </message>
+        <message>
+            <source>Arrow keys</source>
+            <translation>방향키</translation>
+        </message>
+        <message>
+            <source>3D camera</source>
+            <translation>3D 카메라</translation>
+        </message>
+        <message>
+            <source>Tools</source>
+            <translation>도구</translation>
+        </message>
+        <message>
+            <source>Editing</source>
+            <translation>편집</translation>
+        </message>
+        <message>
+            <source>Navigation</source>
+            <translation>탐색</translation>
+        </message>
+        <message>
+            <source>Previous frame</source>
+            <translation>이전 프레임</translation>
+        </message>
+        <message>
+            <source>Next frame</source>
+            <translation>다음 프레임</translation>
+        </message>
+        <message>
+            <source>Mouse controls</source>
+            <translation>마우스 조작</translation>
+        </message>
+        <message>
+            <source>Pan (Browse)</source>
+            <translation>이동(탐색)</translation>
+        </message>
+        <message>
+            <source>Middle drag</source>
+            <translation>가운데 드래그</translation>
+        </message>
+        <message>
+            <source>Rotate</source>
+            <translation>회전</translation>
+        </message>
+        <message>
+            <source>Zoom</source>
+            <translation>확대/축소</translation>
+        </message>
+        <message>
+            <source>Wheel</source>
+            <translation>휠</translation>
+        </message>
+        <message>
+            <source>Adjust brush size</source>
+            <translation>브러시 크기 조정</translation>
+        </message>
+        <message>
+            <source>Ctrl+Wheel</source>
+            <translation>Ctrl+휠</translation>
+        </message>
+        <message>
+            <source>Pan (Polygon)</source>
+            <translation>이동(폴리곤)</translation>
+        </message>
+        <message>
+            <source>Ctrl+Left drag</source>
+            <translation>Ctrl+왼쪽 드래그</translation>
+        </message>
+        <message>
+            <source>Double-click</source>
+            <translation>두 번 클릭</translation>
+        </message>
+        <message>
+            <source>Hide camera controls</source>
+            <translation>카메라 컨트롤 숨기기</translation>
+        </message>
+        <message>
+            <source>Show three views</source>
+            <translation>3면도 표시</translation>
+        </message>
+        <message>
+            <source>Move the preview in 3D and double-click to create; or draw a rectangle in Top, Front or Side. Esc cancels.</source>
+            <translation>3D 보기에서 미리보기를 이동하고 두 번 클릭하여 만들거나, Top, Front, Side 보기에서 사각형을 그립니다. Esc로 취소합니다.</translation>
+        </message>
+        <message>
+            <source>Unlock the class before unlocking its instances.</source>
+            <translation>인스턴스 잠금을 해제하기 전에 클래스 잠금을 해제하세요.</translation>
+        </message>
+        <message>
+            <source>Unlock the class or instance before deleting it.</source>
+            <translation>삭제하기 전에 클래스 또는 인스턴스의 잠금을 해제하세요.</translation>
+        </message>
+        <message>
+            <source>Delete instance %1 of class %2 from all %3 points, including %4 hidden points? Semantic labels are retained.</source>
+            <translation>클래스 %2의 인스턴스 %1을(를) 숨겨진 %4점을 포함한 전체 %3점에서 삭제하시겠습니까? 의미 레이블은 유지됩니다.</translation>
+        </message>
+        <message>
+            <source>Adjust display filters to reveal the entire current instance?</source>
+            <translation>현재 인스턴스 전체가 보이도록 표시 필터를 조정하시겠습니까?</translation>
+        </message>
+        <message>
+            <source>Select at least two instances. The current row is the retained target.</source>
+            <translation>인스턴스를 두 개 이상 선택하세요. 현재 행이 유지되는 대상입니다.</translation>
+        </message>
+        <message>
+            <source>Instances from different semantic classes cannot be merged.</source>
+            <translation>서로 다른 의미 클래스의 인스턴스는 병합할 수 없습니다.</translation>
+        </message>
+        <message>
+            <source>Merge %1 points, including %2 hidden points, into instance %3? The target ID is retained.</source>
+            <translation>숨겨진 %2점을 포함한 %1점을 인스턴스 %3에 병합하시겠습니까? 대상 ID는 유지됩니다.</translation>
+        </message>
+        <message>
+            <source>Create a new task to change the task type.</source>
+            <translation>작업 유형을 변경하려면 새 작업을 만드세요.</translation>
+        </message>
+        <message>
             <source>Loading and validating point cloud…</source>
             <translation>포인트 클라우드를 불러오고 검증하는 중…</translation>
+        </message>
+        <message>
+            <source>Cancel</source>
+            <translation>취소</translation>
         </message>
         <message>
             <source>Point-cloud loading failed</source>
@@ -4614,552 +5714,308 @@ AICore GGML 작업으로 구동됩니다.</translation>
             <translation>불러오는 동안 포인트 클라우드 작업 공간이 변경되었습니다</translation>
         </message>
         <message>
-            <source>Wait for point-cloud loading to finish</source>
-            <translation>포인트 클라우드 불러오기가 완료될 때까지 기다려 주세요</translation>
+            <source>Save complete frame labels</source>
+            <translation>전체 프레임 레이블 저장</translation>
         </message>
         <message>
-            <source>The OpenGL viewport is not ready for selection.</source>
-            <translation>OpenGL 뷰포트가 선택할 준비가 되지 않았습니다.</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="414" />
-            <source>Point cloud annotation</source>
-            <translation>점군 어노테이션</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="416" />
-            <source>Point cloud files</source>
-            <translation>포인트 클라우드 파일</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="417" />
-            <source>Open file</source>
-            <translation>파일 열기</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="419" />
-            <source>Open point cloud</source>
-            <translation>포인트 클라우드 열기</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="420" />
-            <source>Point clouds (*.bin *.ply)</source>
-            <translation>포인트 클라우드 (*.bin *.ply)</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="423" />
-            <source>Open dir</source>
-            <translation>폴더 열기</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="424" />
-            <source>Output dir</source>
-            <translation>출력 폴더</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="426" />
-            <source>Label output directory</source>
-            <translation>레이블 출력 디렉터리</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="429" />
-            <source>Load classes</source>
-            <translation>클래스 불러오기</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="431" />
-            <source>Save classes</source>
-            <translation>클래스 저장</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="433" />
-            <location filename="../src/PointCloudWindow.cpp" line="974" />
-            <source>New class</source>
-            <translation>새 클래스</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="434" />
-            <location filename="../src/PointCloudWindow.cpp" line="974" />
-            <source>Edit class</source>
-            <translation>클래스 편집</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="435" />
-            <source>Remove class</source>
-            <translation>클래스 제거</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="438" />
-            <source>Save</source>
-            <translation>저장</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="440" />
-            <source>Save as</source>
-            <translation>다른 이름으로 저장</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="441" />
-            <source>Undo</source>
-            <translation>실행 취소</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="445" />
-            <source>Redo</source>
-            <translation>다시 실행</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="464" />
-            <source>Semantic class</source>
-            <translation>시맨틱 클래스</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="469" />
-            <source>Operation</source>
-            <translation>작업</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="471" />
-            <source>Assign semantic</source>
-            <translation>시맨틱 레이블 할당</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="473" />
-            <source>Create instance</source>
-            <translation>인스턴스 생성</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="475" />
-            <source>Add to instance</source>
-            <translation>인스턴스에 추가</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="477" />
-            <source>Remove from instance</source>
-            <translation>인스턴스에서 제거</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="479" />
-            <source>Split instance</source>
-            <translation>인스턴스 분할</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="482" />
-            <source>Instance ID</source>
-            <translation>인스턴스 ID</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="486" />
-            <source>Class visibility</source>
-            <translation>클래스 표시</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="490" />
-            <source>Instance visibility</source>
-            <translation>인스턴스 표시</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="533" />
-            <source>Finish polygon</source>
-            <translation>폴리곤 완료</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="535" />
-            <source>Cancel polygon</source>
-            <translation>폴리곤 취소</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="537" />
-            <source>Fit</source>
-            <translation>맞춤</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="542" />
-            <source>Through selection</source>
-            <translation>관통 선택</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="547" />
-            <source>Semantic</source>
-            <translation>시맨틱</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="547" />
-            <source>Intensity</source>
-            <translation>반사 강도</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="547" />
-            <source>RGB</source>
-            <translation>RGB</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="547" />
-            <source>Instance</source>
-            <translation>인스턴스</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="556" />
-            <source>Point size (px)</source>
-            <translation>포인트 크기 (px)</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="563" />
-            <source>Brush size (px)</source>
-            <translation>브러시 크기(px)</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="606" />
-            <source>Open point cloud directory</source>
-            <translation>포인트 클라우드 폴더 열기</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="616" />
-            <source>No BIN or PLY files found</source>
-            <translation>BIN 또는 PLY 파일이 없습니다</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="662" />
-            <source>Save point labels</source>
-            <translation>점 레이블 저장</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="663" />
             <source>Point labels (*.label)</source>
             <translation>포인트 레이블 (*.label)</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="679" />
+            <source>Save labels for %1 as %2? Keep this association when reopening.</source>
+            <translation>%1의 레이블을 %2(으)로 저장하시겠습니까? 다시 열 때 이 연결을 유지합니다.</translation>
+        </message>
+        <message>
+            <source>Labels: %1. Class definitions: %2.</source>
+            <translation>레이블: %1. 클래스 정의: %2.</translation>
+        </message>
+        <message>
+            <source>Unlabeled only</source>
+            <translation>레이블 없는 항목만</translation>
+        </message>
+        <message>
+            <source>Unsaved point cloud work</source>
+            <translation>저장되지 않은 포인트 클라우드 작업</translation>
+        </message>
+        <message>
             <source>Labels or class definitions have unsaved changes. Save before leaving?</source>
             <translation>레이블 또는 클래스 정의에 저장하지 않은 변경 사항이 있습니다. 나가기 전에 저장할까요?</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="702" />
-            <source>Semantic ID must be from 0 to 65535</source>
-            <translation>시맨틱 ID는 0에서 65535 사이여야 합니다</translation>
+            <source>No editable points selected.</source>
+            <translation>편집 가능한 점이 선택되지 않았습니다.</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="717" />
-            <source>%1 points  |  %2</source>
-            <translation>%1개 점  |  %2</translation>
+            <source>Modified %1 points.</source>
+            <translation>%1개 점을 수정했습니다.</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="720" />
-            <source>Unsaved</source>
-            <translation>저장 안 됨</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="722" />
-            <source>Point cloud annotation - %1%2</source>
-            <translation>점군 어노테이션 - %1%2</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="747" />
-            <location filename="../src/PointCloudWindow.cpp" line="987" />
-            <location filename="../src/PointCloudWindow.cpp" line="998" />
             <source>Class %1</source>
             <translation>클래스 %1</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="749" />
-            <source>%1 (%2) - %3 points</source>
-            <translation>%1 (%2) - %3개 점</translation>
+            <source>%1 (%2)</source>
+            <translation>%1(%2)</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="776" />
-            <source>Instance %1</source>
-            <translation>인스턴스 %1</translation>
+            <source>%1 (%2) · %3</source>
+            <translation>%1(%2) · %3</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="818" />
-            <source>%1  (%2)</source>
-            <translation>%1  (%2)</translation>
+            <source>%1 · #%2 · %3</source>
+            <translation>%1 · #%2 · %3</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="826" />
-            <source>Load class definitions</source>
-            <translation>클래스 정의 불러오기</translation>
+            <source>Classes (%1)</source>
+            <translation>클래스(%1)</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="827" />
-            <location filename="../src/PointCloudWindow.cpp" line="940" />
-            <source>Class definitions (*.json)</source>
-            <translation>클래스 정의 (*.json)</translation>
+            <source>Instances (%1)</source>
+            <translation>인스턴스(%1)</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="832" />
-            <source>Replace unsaved class definitions? Point labels retain their original IDs.</source>
-            <translation>저장되지 않은 클래스 정의를 교체하시겠습니까? 점 레이블은 원래 ID를 유지합니다.</translation>
+            <source>Unlock all classes</source>
+            <translation>모든 클래스 잠금 해제</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="852" />
+            <source>Unlock all objects</source>
+            <translation>모든 객체 잠금 해제</translation>
+        </message>
+        <message>
+            <source>Labels (%1)</source>
+            <translation>레이블(%1)</translation>
+        </message>
+        <message>
+            <source>Objects (%1)</source>
+            <translation>객체(%1)</translation>
+        </message>
+        <message>
+            <source>Modified</source>
+            <translation>수정됨</translation>
+        </message>
+        <message>
+            <source>Saved</source>
+            <translation>저장됨</translation>
+        </message>
+        <message>
+            <source>No result file</source>
+            <translation>결과 파일 없음</translation>
+        </message>
+        <message>
+            <source>%1 points · %2 visible · %3 unlabeled · %4</source>
+            <translation>%1점 · %2개 표시 · %3개 레이블 없음 · %4</translation>
+        </message>
+        <message>
+            <source> · %1 cuboids</source>
+            <translation> · 직육면체 %1개</translation>
+        </message>
+        <message>
+            <source>No points match the display filters. Check the class and instance eye icons.</source>
+            <translation>표시 필터와 일치하는 점이 없습니다. 클래스와 인스턴스의 눈 아이콘을 확인하세요.</translation>
+        </message>
+        <message>
+            <source>Wait for point-cloud loading to finish</source>
+            <translation>포인트 클라우드 불러오기가 완료될 때까지 기다려 주세요</translation>
+        </message>
+        <message>
             <source>Invalid class configuration JSON</source>
             <translation>클래스 구성 JSON이 잘못되었습니다</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="859" />
             <source>Class configuration requires version 1</source>
             <translation>클래스 구성에는 버전 1이 필요합니다</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="876" />
-            <source>Invalid or duplicate class entry</source>
-            <translation>클래스 항목이 잘못되었거나 중복됩니다</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="884" />
-            <source>Class configuration needs ID 0</source>
-            <translation>클래스 구성에는 ID 0이 필요합니다</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="911" />
-            <source>Class definitions must use a separate JSON file.</source>
-            <translation>클래스 정의는 별도의 JSON 파일을 사용해야 합니다.</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="938" />
-            <source>Save class definitions</source>
-            <translation>클래스 정의 저장</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="945" />
-            <source>Class configuration must use .json</source>
-            <translation>클래스 구성은 .json을 사용해야 합니다</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="969" />
-            <source>Select a class to edit</source>
-            <translation>편집할 클래스 선택</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1001" />
-            <location filename="../src/PointCloudWindow.cpp" line="1004" />
-            <source>Choose color</source>
-            <translation>색상 선택</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1012" />
-            <source>Semantic ID</source>
-            <translation>시맨틱 ID</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1013" />
-            <source>Name</source>
-            <translation>이름</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1014" />
-            <source>Color</source>
-            <translation>색상</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1031" />
-            <source>Class name cannot be empty</source>
-            <translation>클래스 이름은 비어 있을 수 없습니다</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1036" />
-            <source>Color must use #RRGGBB</source>
-            <translation>색상은 #RRGGBB 형식이어야 합니다</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1041" />
-            <source>Semantic ID already exists</source>
-            <translation>시맨틱 ID가 이미 존재합니다</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1064" />
-            <source>Select a removable class</source>
-            <translation>제거 가능한 클래스 선택</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1074" />
-            <source>Remove class %1 and clear %2 points in the current frame?</source>
-            <translation>클래스 %1을(를) 제거하고 현재 프레임의 점 %2개를 지우시겠습니까?</translation>
-        </message>
-        <message>
-            <source> (locked)</source>
-            <translation> (잠김)</translation>
-        </message>
-        <message>
-            <source>3D object detection</source>
-            <translation>3D 객체 탐지</translation>
-        </message>
-        <message>
-            <source>3D objects</source>
-            <translation>3D 객체</translation>
-        </message>
-        <message>
-            <source>Add camera</source>
-            <translation>카메라 추가</translation>
-        </message>
-        <message>
-            <source>Applying point-cloud annotations</source>
-            <translation>포인트 클라우드 주석 적용 중</translation>
-        </message>
-        <message>
-            <source>Browse</source>
-            <translation>찾아보기</translation>
-        </message>
-        <message>
-            <source>Calibration (*.json)</source>
-            <translation>보정 파일 (*.json)</translation>
-        </message>
-        <message>
-            <source>Calibration JSON (optional)</source>
-            <translation>보정 JSON (선택 사항)</translation>
-        </message>
-        <message>
-            <source>Camera calibration</source>
-            <translation>카메라 보정</translation>
-        </message>
-        <message>
-            <source>Camera image directory</source>
-            <translation>카메라 이미지 디렉터리</translation>
-        </message>
-        <message>
-            <source>Camera overlay</source>
-            <translation>카메라 오버레이</translation>
-        </message>
-        <message>
-            <source>Cancel</source>
-            <translation>취소</translation>
-        </message>
-        <message>
-            <source>Center</source>
-            <translation>중심</translation>
-        </message>
-        <message>
-            <source>Class configuration</source>
-            <translation>클래스 설정</translation>
         </message>
         <message>
             <source>Class configuration requires detection or segmentation classes</source>
             <translation>클래스 설정에 탐지 또는 분할 클래스가 필요합니다</translation>
         </message>
         <message>
-            <source>Configure camera</source>
-            <translation>카메라 설정</translation>
+            <source>Class definitions must use a separate JSON file.</source>
+            <translation>클래스 정의는 별도의 JSON 파일을 사용해야 합니다.</translation>
         </message>
         <message>
-            <source>Configure camera images</source>
-            <translation>카메라 이미지 설정</translation>
+            <source>Top</source>
+            <translation>상단</translation>
         </message>
         <message>
-            <source>Copy</source>
-            <translation>복사</translation>
-        </message>
-        <message>
-            <source>Dataset</source>
-            <translation>데이터셋</translation>
-        </message>
-        <message>
-            <source>Delete</source>
-            <translation>삭제</translation>
-        </message>
-        <message>
-            <source>Delete this class and its %1 objects in the current frame? Point segmentation and other frames are preserved.</source>
-            <translation>이 클래스와 현재 프레임의 객체 %1개를 삭제하시겠습니까? 포인트 분할과 다른 프레임은 유지됩니다.</translation>
-        </message>
-        <message>
-            <source>Detection class names must be unique</source>
-            <translation>탐지 클래스 이름은 중복될 수 없습니다</translation>
-        </message>
-        <message>
-            <source>Draw a rectangle in Top, Side or Front. Esc cancels.</source>
-            <translation>상단, 측면 또는 정면 뷰에서 사각형을 그리세요. Esc 키로 취소합니다.</translation>
-        </message>
-        <message>
-            <source>Draw cuboid</source>
-            <translation>직육면체 그리기</translation>
-        </message>
-        <message>
-            <source>Duplicate</source>
-            <translation>복제</translation>
-        </message>
-        <message>
-            <source>Edit object</source>
-            <translation>객체 편집</translation>
-        </message>
-        <message>
-            <source>Export 3D cuboids</source>
-            <translation>3D 직육면체 내보내기</translation>
-        </message>
-        <message>
-            <source>Export 3D cuboids from all frames. Point segmentation is not included.</source>
-            <translation>모든 프레임의 3D 직육면체를 내보냅니다. 포인트 분할은 포함되지 않습니다.</translation>
-        </message>
-        <message>
-            <source>Export point-cloud dataset</source>
-            <translation>포인트 클라우드 데이터셋 내보내기</translation>
-        </message>
-        <message>
-            <source>Exporting point-cloud dataset</source>
-            <translation>포인트 클라우드 데이터셋 내보내는 중</translation>
-        </message>
-        <message>
-            <source>Fit to points</source>
-            <translation>포인트에 맞추기</translation>
-        </message>
-        <message>
-            <source>Focus</source>
-            <translation>초점 맞추기</translation>
-        </message>
-        <message>
-            <source>Format</source>
-            <translation>형식</translation>
+            <source>Side</source>
+            <translation>측면</translation>
         </message>
         <message>
             <source>Front</source>
             <translation>정면</translation>
         </message>
         <message>
-            <source>Image directory</source>
-            <translation>이미지 디렉터리</translation>
+            <source>Select a nonzero class before drawing a cuboid.</source>
+            <translation>직육면체를 그리기 전에 0이 아닌 클래스를 선택하세요.</translation>
         </message>
         <message>
-            <source>Import %1 cuboids into %2 matched frames, replacing %3 objects and adding %4 classes?</source>
-            <translation>직육면체 %1개를 일치하는 프레임 %2개에 가져와 객체 %3개를 바꾸고 클래스 %4개를 추가하시겠습니까?</translation>
+            <source>Draw cuboid (N)</source>
+            <translation>직육면체 그리기(N)</translation>
         </message>
         <message>
-            <source>Import 3D cuboids</source>
-            <translation>3D 직육면체 가져오기</translation>
+            <source>Crop depth to selected cuboid</source>
+            <translation>선택한 직육면체 깊이에 맞춰 자르기</translation>
         </message>
         <message>
-            <source>Import plan does not match this point-cloud sequence</source>
-            <translation>가져오기 계획이 이 포인트 클라우드 시퀀스와 일치하지 않습니다</translation>
+            <source>Edit object</source>
+            <translation>객체 편집</translation>
         </message>
         <message>
-            <source>Import point-cloud dataset</source>
-            <translation>포인트 클라우드 데이터셋 가져오기</translation>
+            <source>Focus</source>
+            <translation>초점 맞추기</translation>
         </message>
         <message>
-            <source>Include point-cloud files</source>
-            <translation>포인트 클라우드 파일 포함</translation>
+            <source>Fit to points</source>
+            <translation>포인트에 맞추기</translation>
         </message>
         <message>
-            <source>Lock / Unlock</source>
-            <translation>잠금 / 해제</translation>
+            <source>Duplicate</source>
+            <translation>복제</translation>
         </message>
         <message>
-            <source>Locked</source>
-            <translation>잠김</translation>
+            <source>Delete</source>
+            <translation>삭제</translation>
+        </message>
+        <message>
+            <source>Copy</source>
+            <translation>복사</translation>
+        </message>
+        <message>
+            <source>Paste</source>
+            <translation>붙여넣기</translation>
         </message>
         <message>
             <source>Object class</source>
             <translation>객체 클래스</translation>
         </message>
         <message>
+            <source>Center</source>
+            <translation>중심</translation>
+        </message>
+        <message>
+            <source>Size</source>
+            <translation>크기</translation>
+        </message>
+        <message>
+            <source>Rotation (deg)</source>
+            <translation>회전 (도)</translation>
+        </message>
+        <message>
             <source>Occluded</source>
             <translation>가려짐</translation>
+        </message>
+        <message>
+            <source>Locked</source>
+            <translation>잠김</translation>
+        </message>
+        <message>
+            <source>Replace the existing cuboid file at %1?</source>
+            <translation>%1의 기존 직육면체 파일을 바꾸시겠습니까?</translation>
+        </message>
+        <message>
+            <source>Saved %1 labels to %2.</source>
+            <translation>레이블 %1개를 %2에 저장했습니다.</translation>
+        </message>
+        <message>
+            <source>Saved %1 cuboids to %2.</source>
+            <translation>직육면체 %1개를 %2에 저장했습니다.</translation>
         </message>
         <message>
             <source>Open a point-cloud sequence first</source>
             <translation>먼저 포인트 클라우드 시퀀스를 여세요</translation>
         </message>
         <message>
-            <source>Paste</source>
-            <translation>붙여넣기</translation>
+            <source>Point-cloud dataset operation cancelled.</source>
+            <translation>포인트 클라우드 데이터셋 작업을 취소했습니다.</translation>
+        </message>
+        <message>
+            <source>Select a class configuration for the import</source>
+            <translation>가져오기에 사용할 클래스 설정을 선택하세요</translation>
+        </message>
+        <message>
+            <source>The point-cloud workspace changed during import preview</source>
+            <translation>가져오기 미리 보기 중 포인트 클라우드 작업 공간이 변경되었습니다</translation>
+        </message>
+        <message>
+            <source>The point-cloud workspace changed after import preview</source>
+            <translation>가져오기 미리 보기 이후 포인트 클라우드 작업 공간이 변경되었습니다</translation>
+        </message>
+        <message>
+            <source>Import plan does not match this point-cloud sequence</source>
+            <translation>가져오기 계획이 이 포인트 클라우드 시퀀스와 일치하지 않습니다</translation>
+        </message>
+        <message>
+            <source>The point-cloud workspace changed during import</source>
+            <translation>가져오는 중 포인트 클라우드 작업 공간이 변경되었습니다</translation>
+        </message>
+        <message>
+            <source>Import 3D cuboids</source>
+            <translation>3D 직육면체 가져오기</translation>
+        </message>
+        <message>
+            <source>Export 3D cuboids</source>
+            <translation>3D 직육면체 내보내기</translation>
+        </message>
+        <message>
+            <source>Format</source>
+            <translation>형식</translation>
+        </message>
+        <message>
+            <source>Browse</source>
+            <translation>찾아보기</translation>
+        </message>
+        <message>
+            <source>ZIP archive</source>
+            <translation>ZIP 압축 파일</translation>
+        </message>
+        <message>
+            <source>Import point-cloud dataset</source>
+            <translation>포인트 클라우드 데이터셋 가져오기</translation>
+        </message>
+        <message>
+            <source>ZIP archive (*.zip)</source>
+            <translation>ZIP 압축 파일 (*.zip)</translation>
+        </message>
+        <message>
+            <source>Export point-cloud dataset</source>
+            <translation>포인트 클라우드 데이터셋 내보내기</translation>
+        </message>
+        <message>
+            <source>Include point-cloud files</source>
+            <translation>포인트 클라우드 파일 포함</translation>
+        </message>
+        <message>
+            <source>Class configuration</source>
+            <translation>클래스 설정</translation>
+        </message>
+        <message>
+            <source>Replace cuboids in matched frames. Point segmentation and unmatched frames are preserved.</source>
+            <translation>일치하는 프레임의 직육면체를 바꿉니다. 포인트 분할과 일치하지 않는 프레임은 유지됩니다.</translation>
+        </message>
+        <message>
+            <source>Export 3D cuboids from all frames. Point segmentation is not included.</source>
+            <translation>모든 프레임의 3D 직육면체를 내보냅니다. 포인트 분할은 포함되지 않습니다.</translation>
+        </message>
+        <message>
+            <source>Replace the existing archive at %1?</source>
+            <translation>%1의 기존 압축 파일을 바꾸시겠습니까?</translation>
+        </message>
+        <message>
+            <source>Reading point-cloud annotations</source>
+            <translation>포인트 클라우드 주석 읽는 중</translation>
+        </message>
+        <message>
+            <source>Exporting point-cloud dataset</source>
+            <translation>포인트 클라우드 데이터셋 내보내는 중</translation>
+        </message>
+        <message>
+            <source>Import %1 cuboids into %2 matched frames, replacing %3 objects and adding %4 classes?</source>
+            <translation>직육면체 %1개를 일치하는 프레임 %2개에 가져와 객체 %3개를 바꾸고 클래스 %4개를 추가하시겠습니까?</translation>
+        </message>
+        <message>
+            <source>Applying point-cloud annotations</source>
+            <translation>포인트 클라우드 주석 적용 중</translation>
         </message>
         <message>
             <source>Point-cloud annotations imported</source>
@@ -5168,142 +6024,6 @@ AICore GGML 작업으로 구동됩니다.</translation>
         <message>
             <source>Point-cloud dataset exported</source>
             <translation>포인트 클라우드 데이터셋을 내보냈습니다</translation>
-        </message>
-        <message>
-            <source>Point-cloud dataset operation cancelled.</source>
-            <translation>포인트 클라우드 데이터셋 작업을 취소했습니다.</translation>
-        </message>
-        <message>
-            <source>Reading point-cloud annotations</source>
-            <translation>포인트 클라우드 주석 읽는 중</translation>
-        </message>
-        <message>
-            <source>Remove camera</source>
-            <translation>카메라 제거</translation>
-        </message>
-        <message>
-            <source>Replace cuboids in matched frames. Point segmentation and unmatched frames are preserved.</source>
-            <translation>일치하는 프레임의 직육면체를 바꿉니다. 포인트 분할과 일치하지 않는 프레임은 유지됩니다.</translation>
-        </message>
-        <message>
-            <source>Replace the existing archive at %1?</source>
-            <translation>%1의 기존 압축 파일을 바꾸시겠습니까?</translation>
-        </message>
-        <message>
-            <source>Replace the existing cuboid file at %1?</source>
-            <translation>%1의 기존 직육면체 파일을 바꾸시겠습니까?</translation>
-        </message>
-        <message>
-            <source>Rotation (deg)</source>
-            <translation>회전 (도)</translation>
-        </message>
-        <message>
-            <source>Segmentation</source>
-            <translation>분할</translation>
-        </message>
-        <message>
-            <source>Select a class configuration for the import</source>
-            <translation>가져오기에 사용할 클래스 설정을 선택하세요</translation>
-        </message>
-        <message>
-            <source>Select a nonzero class before drawing a cuboid.</source>
-            <translation>직육면체를 그리기 전에 0이 아닌 클래스를 선택하세요.</translation>
-        </message>
-        <message>
-            <source>Show projected points and cuboids</source>
-            <translation>투영 포인트와 직육면체 표시</translation>
-        </message>
-        <message>
-            <source>Side</source>
-            <translation>측면</translation>
-        </message>
-        <message>
-            <source>Size</source>
-            <translation>크기</translation>
-        </message>
-        <message>
-            <source>The point-cloud workspace changed after import preview</source>
-            <translation>가져오기 미리 보기 이후 포인트 클라우드 작업 공간이 변경되었습니다</translation>
-        </message>
-        <message>
-            <source>The point-cloud workspace changed during import</source>
-            <translation>가져오는 중 포인트 클라우드 작업 공간이 변경되었습니다</translation>
-        </message>
-        <message>
-            <source>The point-cloud workspace changed during import preview</source>
-            <translation>가져오기 미리 보기 중 포인트 클라우드 작업 공간이 변경되었습니다</translation>
-        </message>
-        <message>
-            <source>Top</source>
-            <translation>상단</translation>
-        </message>
-        <message>
-            <source>Unlock the objects before removing this class</source>
-            <translation>이 클래스를 제거하기 전에 객체의 잠금을 해제하세요</translation>
-        </message>
-        <message>
-            <source>ZIP archive</source>
-            <translation>ZIP 압축 파일</translation>
-        </message>
-        <message>
-            <source>ZIP archive (*.zip)</source>
-            <translation>ZIP 압축 파일 (*.zip)</translation>
-        </message>
-        <message>
-            <source>Perspective</source>
-            <translation>원근 투영</translation>
-        </message>
-        <message>
-            <source>%1 (%2) - %3 objects</source>
-            <translation>%1 (%2) - 객체 %3개</translation>
-        </message>
-        <message>
-            <source>Camera preview</source>
-            <translation>카메라 미리보기</translation>
-        </message>
-        <message>
-            <source>Previous camera</source>
-            <translation>이전 카메라</translation>
-        </message>
-        <message>
-            <source>Next camera</source>
-            <translation>다음 카메라</translation>
-        </message>
-        <message>
-            <source>Double-click a point in the main view, or draw in Top, Side or Front. Esc cancels.</source>
-            <translation>기본 뷰의 점을 두 번 클릭하거나 평면도, 측면도, 정면도에서 그리세요. Esc로 취소합니다.</translation>
-        </message>
-        <message>
-            <source>Show camera images</source>
-            <translation>카메라 이미지 표시</translation>
-        </message>
-        <message>
-            <source>Hide camera images</source>
-            <translation>카메라 이미지 숨기기</translation>
-        </message>
-        <message>
-            <source>Crop depth to selected cuboid</source>
-            <translation>선택한 직육면체 깊이에 맞춰 자르기</translation>
-        </message>
-        <message>
-            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PointCloudWindow.cpp" line="1219" />
-            <source>Create cuboid from selection</source>
-            <translation>선택 항목에서 큐보이드 생성</translation>
-        </message>
-        <message>
-            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PointCloudWindow.cpp" line="1983" />
-            <source>Cuboid %1 created from %2 points</source>
-            <translation>큐보이드 %1이(가) %2개 점에서 생성되었습니다</translation>
-        </message>
-        <message>
-            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PointCloudWindow.cpp" line="1949" />
-            <source>Cuboids need a class ID of 1 or higher</source>
-            <translation>큐보이드에는 1 이상의 클래스 ID가 필요합니다</translation>
-        </message>
-        <message>
-            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PointCloudWindow.cpp" line="1944" />
-            <source>Select points to create a cuboid</source>
-            <translation>큐보이드를 생성하려면 점을 선택하세요</translation>
         </message>
     </context>
     <context>
@@ -5985,105 +6705,6 @@ AICore GGML 작업으로 구동됩니다.</translation>
         </message>
     </context>
     <context>
-        <name>PointCloudCameraPanel</name>
-        <message>
-            <source>Fit image</source>
-            <translation>이미지 맞춤</translation>
-        </message>
-        <message>
-            <source>Camera</source>
-            <translation>카메라</translation>
-        </message>
-        <message>
-            <source>Color</source>
-            <translation>색상</translation>
-        </message>
-        <message>
-            <source>Configure a camera image directory</source>
-            <translation>카메라 이미지 디렉터리를 설정하세요</translation>
-        </message>
-        <message>
-            <source>Depth</source>
-            <translation>깊이</translation>
-        </message>
-        <message>
-            <source>Image size %1 x %2 does not match calibration %3 x %4. Projection disabled.</source>
-            <translation>이미지 크기 %1 x %2이(가) 보정 크기 %3 x %4와 일치하지 않습니다. 투영이 비활성화되었습니다.</translation>
-        </message>
-        <message>
-            <source>Next camera</source>
-            <translation>다음 카메라</translation>
-        </message>
-        <message>
-            <source>No matching camera image</source>
-            <translation>일치하는 카메라 이미지가 없습니다</translation>
-        </message>
-        <message>
-            <source>Opacity</source>
-            <translation>불투명도</translation>
-        </message>
-        <message>
-            <source>Point cloud colors</source>
-            <translation>포인트 클라우드 색상</translation>
-        </message>
-        <message>
-            <source>Point size</source>
-            <translation>포인트 크기</translation>
-        </message>
-        <message>
-            <source>Previous camera</source>
-            <translation>이전 카메라</translation>
-        </message>
-        <message>
-            <source>Projected 3D boxes</source>
-            <translation>투영 3D 상자</translation>
-        </message>
-        <message>
-            <source>Projected points</source>
-            <translation>투영 포인트</translation>
-        </message>
-        <message>
-            <source>Projection settings</source>
-            <translation>투영 설정</translation>
-        </message>
-        <message>
-            <source>Wheel: zoom · Arrows: switch camera</source>
-            <translation>휠: 확대/축소 · 화살표: 카메라 전환</translation>
-        </message>
-        <message>
-            <source>Drag to resize camera image</source>
-            <translation>드래그하여 카메라 이미지 크기 조절</translation>
-        </message>
-        <message>
-            <source>Reset point size (1 px)</source>
-            <translation>점 크기 초기화 (1 px)</translation>
-        </message>
-        <message>
-            <source>Reset opacity (65%)</source>
-            <translation>불투명도 초기화 (65%)</translation>
-        </message>
-        <message>
-            <source>Near → Far</source>
-            <translation>가까움 → 멂</translation>
-        </message>
-        <message>
-            <source>Near %1 → Far %2</source>
-            <translation>가까움 %1 → 멂 %2</translation>
-        </message>
-        <message>
-            <source>Camera depth in point-cloud units. Colors use the 2nd–98th percentile of this frame; values outside the range are clipped.</source>
-            <translation>포인트 클라우드 단위의 카메라 깊이입니다. 현재 프레임의 2~98 백분위수로 색상을 지정하며 범위를 벗어난 값은 잘립니다.</translation>
-        </message>
-        <message>
-            <source>Open a point cloud to view its camera image.</source>
-            <translation>포인트 클라우드를 열어 카메라 이미지를 확인하세요.</translation>
-        </message>
-        <message>
-            <source>No matching camera image for this frame.</source>
-            <translation>이 프레임에 일치하는 카메라 이미지가 없습니다.</translation>
-        </message>
-    </context>
-    <context>
         <name>AnnotationChat</name>
         <message>
             <source>%1 models</source>
@@ -6333,30 +6954,6 @@ AICore GGML 작업으로 구동됩니다.</translation>
             <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/ChatServiceClient.cpp" line="139" />
             <source>Running local model %1</source>
             <translation>로컬 모델 %1 실행 중</translation>
-        </message>
-    </context>
-    <context>
-        <name>PointCloudCuboidView</name>
-        <message>
-            <source>Expand view</source>
-            <translation>뷰 확장</translation>
-        </message>
-        <message>
-            <source>Restore view</source>
-            <translation>뷰 복원</translation>
-        </message>
-    </context>
-    <context>
-        <name>PointCloudView</name>
-        <message>
-            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PointCloudWindow.cpp" line="480" />
-            <source> [locked]</source>
-            <translation> [잠김]</translation>
-        </message>
-        <message>
-            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PointCloudWindow.cpp" line="484" />
-            <source>3D</source>
-            <translation>3D</translation>
         </message>
     </context>
     <context>
@@ -6803,6 +7400,21 @@ AICore GGML 작업으로 구동됩니다.</translation>
             <source>Submitting document…</source>
             <translation>문서 제출 중…</translation>
         </message>
+        <message>
+            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PpocrServiceClient.cpp" line="990" />
+            <source>Document inference failed</source>
+            <translation>문서 추론 실패</translation>
+        </message>
+        <message>
+            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PpocrServiceClient.cpp" line="999" />
+            <source>Parsed page count does not match input document</source>
+            <translation>분석된 페이지 수가 입력 문서와 일치하지 않습니다</translation>
+        </message>
+        <message>
+            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PpocrServiceClient.cpp" line="1031" />
+            <source>Parsing %1 pages jointly…</source>
+            <translation>%1페이지를 일괄 분석 중…</translation>
+        </message>
     </context>
     <context>
         <name>PpocrTableEditor</name>
@@ -7209,6 +7821,11 @@ AICore GGML 작업으로 구동됩니다.</translation>
             <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/RemoteServerDialog.cpp" line="44" />
             <source>Timeout</source>
             <translation>시간 초과</translation>
+        </message>
+        <message>
+            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/RemoteServerDialog.cpp" line="59" />
+            <source>Task</source>
+            <translation>작업</translation>
         </message>
     </context>
 </TS>

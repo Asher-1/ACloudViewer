@@ -46,3 +46,21 @@ TEST(MaskPolygon, RejectsInvalidMaskViews) {
     EXPECT_TRUE(largestMaskPolygon(nullptr, width, height, stride).isEmpty());
     EXPECT_TRUE(largestMaskPolygon(mask.data(), width, height, 2).isEmpty());
 }
+
+TEST(MaskPolygon, SimplifiesWithinTheFinenessFractionOfThePerimeter) {
+    // A square with a 1 px bump on its top edge (closed perimeter 400.11).
+    const QVector<QPointF> points{QPointF(0, 0),     QPointF(10, 1),
+                                  QPointF(20, 1),    QPointF(100, 0),
+                                  QPointF(100, 100), QPointF(0, 100)};
+    // Upstream refine_contours: epsilon = factor * arcLength(contour, True).
+    EXPECT_EQ(simplifyMaskPolygon(points, 0.0001).size(), points.size());
+    EXPECT_EQ(simplifyMaskPolygon(points, 0.01),
+              (QVector<QPointF>{QPointF(0, 0), QPointF(100, 0),
+                                QPointF(100, 100), QPointF(0, 100)}));
+    // The pixel tolerance overload keeps the bump above its tolerance.
+    EXPECT_EQ(simplifyPolygon(points, 1.5).size(), 4);
+    EXPECT_EQ(simplifyPolygon(points, 0.05).size(), points.size());
+    // A non-positive tolerance leaves the contour untouched.
+    EXPECT_EQ(simplifyMaskPolygon(points, 0.0), points);
+    EXPECT_EQ(simplifyPolygon(points, -1.0), points);
+}

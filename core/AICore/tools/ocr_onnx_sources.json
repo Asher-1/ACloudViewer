@@ -130,7 +130,7 @@
       }
     }
   ],
-  "upstream_commit": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4",
+  "upstream_commit": "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
   "identical_source_aliases": [
     {
       "name": "ch_ppocr_mobile_v2.0_cls_infer.onnx",

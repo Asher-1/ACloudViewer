@@ -38,7 +38,7 @@ ActorExporter::ActorExporter(vtkActor* actor, const QString& file)
         }
         if (actor->GetProperty()) {
             m_property = vtkSmartPointer<vtkProperty>::New();
-            m_property->DeepCopy(actor->GetProperty());
+            VtkUtils::copyPropertyAppearance(m_property, actor->GetProperty());
         }
     }
 }

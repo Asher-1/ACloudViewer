@@ -196,7 +196,7 @@ void PointCloudCuboidView::focusCuboid(bool animate) {
                 std::clamp(std::max(box->size[m_v] * h / (h - 2 * padding),
                                     box->size[m_h] * h / (w - 2 * padding)) /
                                    2,
-                           .025, 50.0);
+                           minimumScale(), maximumScale());
         m_scale = h / (2 * scale);
     } else {
         m_origin = {};
@@ -596,8 +596,8 @@ void PointCloudCuboidView::wheelEvent(QWheelEvent* e) {
     }
     const double h = std::max(1, height());
     const double scale = std::clamp(
-            h / (2 * m_scale) * std::exp(-e->angleDelta().y() / 900.0), .025,
-            50.0);
+            h / (2 * m_scale) * std::exp(-e->angleDelta().y() / 900.0),
+            minimumScale(), maximumScale());
     m_scale = h / (2 * scale);
     update();
     e->accept();

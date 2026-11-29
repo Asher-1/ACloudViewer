@@ -25,6 +25,7 @@
 #include <ecvDisplayTools.h>
 
 #include "Visualization/VtkVis.h"
+#include "cvSelectionAlgebra.h"
 #include "cvSelectionData.h"
 
 // CV_CORE_LIB
@@ -289,10 +290,6 @@ vtkSmartPointer<vtkSelection> cvSelectionPipeline::executePolygonSelection(
                                   m_pointPickingRadius, m_renderer)) {
         return vtkSmartPointer<vtkSelection>::New();
     }
-    minX = bbox[0];
-    minY = bbox[1];
-    maxX = bbox[2];
-    maxY = bbox[3];
 
     // Step 2: Get render window
     vtkRenderWindow* renderWindow = m_viewer->getRenderWindow();
@@ -309,7 +306,6 @@ vtkSmartPointer<vtkSelection> cvSelectionPipeline::executePolygonSelection(
     }
 
     m_hardwareSelector->SetRenderer(m_renderer);
-    m_hardwareSelector->SetArea(minX, minY, maxX, maxY);
 
     // Set field association
     if (fieldAssoc == FIELD_ASSOCIATION_CELLS) {
@@ -320,41 +316,27 @@ vtkSmartPointer<vtkSelection> cvSelectionPipeline::executePolygonSelection(
                 vtkDataObject::FIELD_ASSOCIATION_POINTS);
     }
 
-    // Step 4: Capture pixel buffers (ParaView-style)
-    // This renders the scene with special color encoding for selection
+    // Step 4: one capture/query lifecycle shared with the rectangle path.
+    // PolygonSelect captures the viewport only when the buffers are stale and
+    // then tests pixels against the polygon; the polygon itself is a query, not
+    // a reason to re-render the ID buffers.
     m_hardwareSelector->SetSelectableProps(dataSelectionProps(m_viewer));
-    bool captureSuccess = m_hardwareSelector->CaptureBuffers();
-    if (!captureSuccess) {
-        CVLog::Warning(
-                "[cvSelectionPipeline] Failed to capture buffers for polygon");
-        // Try once more after forcing a render
-        renderWindow->Render();
-        captureSuccess = m_hardwareSelector->CaptureBuffers();
-        if (!captureSuccess) {
-            emit errorOccurred("Buffer capture failed");
-            return {};
-        }
-    }
 
-    // Step 5: Generate polygon selection with pixel-level testing
-    // Reference: vtkHardwareSelector::GeneratePolygonSelection
-    // This tests each pixel in the bounding box to see if it's inside the
-    // polygon
     std::vector<int> polygonArray(numPoints * 2);
     for (vtkIdType i = 0; i < numPoints * 2; ++i) {
         polygonArray[i] = polygon->GetValue(i);
     }
 
-    vtkSelection* selection = m_hardwareSelector->GeneratePolygonSelection(
+    vtkSelection* selection = m_hardwareSelector->PolygonSelect(
             polygonArray.data(), static_cast<vtkIdType>(numPoints * 2));
 
     if (!selection) {
-        // This is not an error - just no items selected
-        vtkSmartPointer<vtkSelection> emptySelection =
-                vtkSmartPointer<vtkSelection>::New();
-        m_lastSelection = emptySelection;
-        emit selectionCompleted(emptySelection);
-        return emptySelection;
+        // GeneratePolygonSelection always returns a selection object, even an
+        // empty one; a null result means the ID buffers could not be captured.
+        CVLog::Warning(
+                "[cvSelectionPipeline] Failed to capture buffers for polygon");
+        emit errorOccurred("Buffer capture failed");
+        return {};
     }
 
     // Wrap in smart pointer for automatic cleanup
@@ -585,14 +567,13 @@ void cvSelectionPipeline::exitSelectionMode() {
 
     m_inSelectionMode = false;
 
-    // ParaView-style: Reset hardware selector to release cached buffers
-    // We create a fresh selector on next selection rather than trying to
-    // call protected ReleasePixBuffers()
-    // Reference: vtkPVRenderView doesn't explicitly release buffers,
-    // it just lets them be overwritten on next selection
-    // Note: vtkSmartPointer uses = nullptr instead of Reset() (unlike
-    // std::shared_ptr)
-    m_hardwareSelector = nullptr;
+    // Leaving selection mode releases the viewport-sized pixel buffers but
+    // keeps the selector and its prop identities. Released buffers are not
+    // reusable, so the next query must capture again.
+    if (m_hardwareSelector) {
+        m_hardwareSelector->ClearBuffers();
+        m_hardwareSelector->Modified();
+    }
 }
 
 //-----------------------------------------------------------------------------
@@ -682,10 +663,6 @@ vtkSmartPointer<vtkSelection> cvSelectionPipeline::performHardwareSelection(
 
     // Configure selector
     m_hardwareSelector->SetRenderer(m_renderer);
-
-    // ParaView vtkPVRenderView::PrepareSelect: render full scene before HW pick
-    m_hardwareSelector->Modified();
-    m_viewer->UpdateScreen();
     m_hardwareSelector->SetSelectableProps(dataSelectionProps(m_viewer));
 
     // Set field association
@@ -1023,6 +1000,33 @@ cvSelectionData cvSelectionPipeline::resolveSelectionForActor(
                 if (wanted.contains(id)) info.selectedIds.append(local);
             }
         }
+        // A complement needs a seed that resolved into THIS representation.
+        // When the condition carries IDs but none of them map here (geometry
+        // rebuilt without vtkOriginalPointIds, IDs from another domain), the
+        // seed is lost: inverting it would silently select the whole domain.
+        // An empty condition is different -- it legitimately inverts to U.
+        const bool lostSeed =
+                !source.sourceIds.isEmpty() && info.selectedIds.isEmpty();
+        if (selection.insideOut() && !lostSeed) {
+            // InsideOut: the effective set is U\\S, U being this producer's
+            // whole display domain. Materialise it through the single invert
+            // owner so every consumer sees the same complement.
+            const cvSelectionData base(info.selectedIds,
+                                       selection.fieldAssociation());
+            const auto complement = cvSelectionFilter::invert(polyData, base);
+            info.selectedIds = complement.ids();
+            auto sourceIds =
+                    remapToSourceIds(complement.vtkArray(), polyData, cells);
+            info.sourceIds.clear();
+            QSet<qint64> unique;
+            for (vtkIdType j = 0;
+                 sourceIds && j < sourceIds->GetNumberOfTuples(); ++j) {
+                const qint64 id = sourceIds->GetValue(j);
+                if (id < 0 || unique.contains(id)) continue;
+                unique.insert(id);
+                info.sourceIds.append(id);
+            }
+        }
         if (info.selectedIds.isEmpty()) continue;
         if (result.isEmpty())
             result = cvSelectionData(info.sourceIds,
@@ -1037,6 +1041,7 @@ cvSelectionData cvSelectionPipeline::resolveSelectionForView(
         const cvSelectionData& selection, Visualization::VtkVis* viewer) {
     if (!viewer || !viewer->getCurrentRenderer()) return {};
     cvSelectionData result;
+    QSet<QString> expandedDomains;
     for (const auto& source : selection.actorInfos()) {
         vtkActor* actor = source.actor;
         vtkPolyData* polyData = source.polyData;
@@ -1050,17 +1055,62 @@ cvSelectionData cvSelectionPipeline::resolveSelectionForView(
             // Legacy actor-local selections cannot cross render windows.
             continue;
         }
-        cvSelectionData single(
-                source.sourceIds.isEmpty() ? selection.ids() : source.sourceIds,
-                selection.fieldAssociation());
-        single.addActorInfo(source);
-        const auto resolved = resolveSelectionForActor(
-                single, source.sourceId, actor, polyData, blockIndex);
-        for (const auto& info : resolved.actorInfos()) {
-            if (result.isEmpty())
-                result = cvSelectionData(info.sourceIds,
-                                         selection.fieldAssociation());
-            result.addActorInfo(info);
+        // InsideOut complements inside the producer's whole domain, so blocks
+        // the condition never hit still contribute their full contents.
+        std::vector<Visualization::VtkVis::SelectionDomainBlock> domain;
+        if (selection.insideOut() && !source.sourceId.isEmpty()) {
+            domain = viewer->selectionDomain(source.sourceId.toStdString());
+            // One producer domain is expanded once, however many of its
+            // blocks the condition hit.
+            const QString key =
+                    domain.empty()
+                            ? source.sourceId
+                            : QString::fromStdString(domain.front().sourceId);
+            if (expandedDomains.contains(key)) continue;
+            expandedDomains.insert(key);
+        }
+        if (domain.empty())
+            domain.push_back({source.sourceId.toStdString(), actor, polyData,
+                              blockIndex});
+
+        for (const auto& block : domain) {
+            cvActorSelectionInfo probe = source;
+            probe.actor = block.actor;
+            probe.polyData = block.polyData;
+            probe.blockIndex = block.blockIndex;
+            probe.sourceId = QString::fromStdString(block.sourceId);
+            if (probe.actor != source.actor ||
+                probe.polyData != source.polyData ||
+                probe.blockIndex != source.blockIndex)
+                probe.selectedIds.clear();
+
+            QVector<qint64> blockIds;
+            if (selection.insideOut() && !source.sourceId.isEmpty()) {
+                // Only the condition belonging to this block seeds its
+                // complement; sibling blocks keep their own ID domain.
+                for (const auto& other : selection.actorInfos()) {
+                    if (other.sourceId != probe.sourceId) continue;
+                    blockIds += other.sourceIds.isEmpty() ? selection.ids()
+                                                          : other.sourceIds;
+                }
+            } else {
+                blockIds = source.sourceIds.isEmpty() ? selection.ids()
+                                                      : source.sourceIds;
+            }
+            probe.sourceIds = blockIds;
+
+            cvSelectionData single(blockIds, selection.fieldAssociation());
+            single.setInsideOut(selection.insideOut());
+            single.addActorInfo(probe);
+            const auto resolved = resolveSelectionForActor(
+                    single, probe.sourceId, probe.actor, probe.polyData,
+                    probe.blockIndex);
+            for (const auto& info : resolved.actorInfos()) {
+                if (result.isEmpty())
+                    result = cvSelectionData(info.sourceIds,
+                                             selection.fieldAssociation());
+                result.addActorInfo(info);
+            }
         }
     }
     return result;
@@ -1392,9 +1442,21 @@ cvSelectionData cvSelectionPipeline::selectPointsInPolygon(
 //-----------------------------------------------------------------------------
 
 cvSelectionData cvSelectionPipeline::combineSelections(
-        const cvSelectionData& sel1,
-        const cvSelectionData& sel2,
-        CombineOperation operation) {
+        const cvSelectionData& left,
+        const cvSelectionData& right,
+        CombineOperation operation,
+        Visualization::VtkVis* viewer) {
+    // An InsideOut operand contributes its effective complement to the algebra,
+    // never its base IDs. Materialising here keeps every combination path on
+    // the same effective set the highlight, spreadsheet and statistics show. A
+    // plain operand is only shared, never deep-copied: the algebra below reads
+    // IDs.
+    const cvSelectionData sel1 = viewer && left.insideOut()
+                                         ? resolveSelectionForView(left, viewer)
+                                         : left.sharedCopy();
+    const cvSelectionData sel2 =
+            viewer && right.insideOut() ? resolveSelectionForView(right, viewer)
+                                        : right.sharedCopy();
     if (operation == OPERATION_DEFAULT) return sel2;
     if (sel2.isEmpty()) return sel1;
     if (sel1.isEmpty()) {
@@ -1566,14 +1628,19 @@ vtkSmartPointer<vtkSelection> cvSelectionPipeline::refinePolygonSelection(
         vtkDataSet* data = mapper->GetInput();
         if (!data) continue;
 
-        int fieldAssociation = node->GetFieldType();
+        // The node carries a vtkSelectionNode::SelectionField, where CELL == 0
+        // and POINT == 1 -- the opposite of vtkDataObject's association enum.
+        // Comparing across the two enums projected point IDs as cell centres
+        // and cell IDs as points.
+        const bool isPointNode =
+                node->GetFieldType() == vtkSelectionNode::POINT;
 
         for (vtkIdType i = 0; i < selectionList->GetNumberOfTuples(); ++i) {
             vtkIdType id = selectionList->GetValue(i);
 
             // Get world coordinates
             double worldPos[3] = {0, 0, 0};
-            if (fieldAssociation == vtkDataObject::FIELD_ASSOCIATION_POINTS) {
+            if (isPointNode) {
                 if (id >= 0 && id < data->GetNumberOfPoints()) {
                     data->GetPoint(id, worldPos);
                 } else {

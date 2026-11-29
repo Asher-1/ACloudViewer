@@ -393,6 +393,7 @@ if(TARGET AICore_test)
     aicore_add_whitebox_test(test_pose gaussian)
     aicore_add_whitebox_test(test_gaussian_path_util gaussian)
     aicore_add_whitebox_test(test_parity gaussian LABELS model)
+    aicore_add_whitebox_test(test_wevisone_result_parser wevisone LABELS capi)
 endif()
 
 # --- depth (C API / libAICore) ---

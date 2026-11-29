@@ -938,12 +938,8 @@ void cvRenderViewSelectionReaction::onWheelRotate() {
     // Reference: pqRenderViewSelectionReaction::onWheelRotate()
     // lines 1063-1069
     if (ActiveReaction == this) {
-        // CRITICAL: Invalidate selection cache after zoom
-        // Camera changed, so cached selection buffer is no longer valid
-        cvSelectionPipeline* pipeline = getSelectionPipeline();
-        if (pipeline) {
-            pipeline->invalidateCachedSelection();
-        }
+        // The camera is a recorded dependency of the captured buffers, so the
+        // selector invalidates itself on the next query.
         onMouseMove();
     }
 }
@@ -960,13 +956,6 @@ void cvRenderViewSelectionReaction::onRightButtonRelease() {
     // Reference: pqRenderViewSelectionReaction::onRightButtonRelease()
     // lines 1077-1080
     m_disablePreSelection = false;
-
-    // CRITICAL: Invalidate selection cache after rotate/zoom
-    // Camera changed, so cached selection buffer is no longer valid
-    cvSelectionPipeline* pipeline = getSelectionPipeline();
-    if (pipeline) {
-        pipeline->invalidateCachedSelection();
-    }
 }
 
 //-----------------------------------------------------------------------------
@@ -979,13 +968,6 @@ void cvRenderViewSelectionReaction::onMiddleButtonPressed() {
 void cvRenderViewSelectionReaction::onMiddleButtonRelease() {
     // Middle button released after panning
     m_disablePreSelection = false;
-
-    // CRITICAL: Invalidate selection cache after pan
-    // Camera changed, so cached selection buffer is no longer valid
-    cvSelectionPipeline* pipeline = getSelectionPipeline();
-    if (pipeline) {
-        pipeline->invalidateCachedSelection();
-    }
 }
 
 //-----------------------------------------------------------------------------
@@ -1553,23 +1535,6 @@ void cvRenderViewSelectionReaction::cleanupObservers() {
 }
 
 //-----------------------------------------------------------------------------
-void cvRenderViewSelectionReaction::prepareHardwareSelectionPick() {
-    if (cvSelectionHighlighter* highlighter = getSelectionHighlighter()) {
-        highlighter->setHighlightsVisible(false);
-    }
-    if (cvSelectionPipeline* pipeline = getSelectionPipeline()) {
-        pipeline->invalidateCachedSelection();
-    }
-    if (Visualization::VtkVis* vis = getVtkVis()) {
-        vis->UpdateScreen();
-    } else if (m_renderer) {
-        if (vtkRenderWindow* rw = m_renderer->GetRenderWindow()) {
-            rw->Render();
-        }
-    }
-}
-
-//-----------------------------------------------------------------------------
 void cvRenderViewSelectionReaction::uncheckSelectionModifiers() {
     if (m_modifierGroup) {
         QAction* checkedAction = m_modifierGroup->checkedAction();
@@ -1593,15 +1558,10 @@ void cvRenderViewSelectionReaction::selectCellsOnSurface(
         return;
     }
 
-    prepareHardwareSelectionPick();
-
-    cvSelectionHighlighter* highlighter = getSelectionHighlighter();
+    // No pre-hide/pre-render: cvHardwareSelector::CaptureBuffers already hides
+    // every non-data prop for the duration of the capture, and PrepareSelect
+    // renders only when the recorded scene dependencies changed.
     cvSelectionData selection = pipeline->selectCellsOnSurface(region);
-
-    if (highlighter) {
-        highlighter->setHighlightsVisible(true);
-    }
-
     finalizeSelection(selection, selectionModifier, "SurfaceCells");
 }
 
@@ -1616,15 +1576,7 @@ void cvRenderViewSelectionReaction::selectPointsOnSurface(
         return;
     }
 
-    prepareHardwareSelectionPick();
-
-    cvSelectionHighlighter* highlighter = getSelectionHighlighter();
     cvSelectionData selection = pipeline->selectPointsOnSurface(region);
-
-    if (highlighter) {
-        highlighter->setHighlightsVisible(true);
-    }
-
     finalizeSelection(selection, selectionModifier, "SurfacePoints");
 }
 
@@ -1639,11 +1591,7 @@ void cvRenderViewSelectionReaction::selectFrustumCells(int region[4],
         return;
     }
 
-    prepareHardwareSelectionPick();
-    cvSelectionHighlighter* highlighter = getSelectionHighlighter();
     cvSelectionData selection = pipeline->selectCellsInFrustum(region);
-    if (highlighter) highlighter->setHighlightsVisible(true);
-
     finalizeSelection(selection, selectionModifier, "FrustumCells");
 }
 
@@ -1658,11 +1606,7 @@ void cvRenderViewSelectionReaction::selectFrustumPoints(int region[4],
         return;
     }
 
-    prepareHardwareSelectionPick();
-    cvSelectionHighlighter* highlighter = getSelectionHighlighter();
     cvSelectionData selection = pipeline->selectPointsInFrustum(region);
-    if (highlighter) highlighter->setHighlightsVisible(true);
-
     finalizeSelection(selection, selectionModifier, "FrustumPoints");
 }
 
@@ -1707,11 +1651,14 @@ void cvRenderViewSelectionReaction::finalizeSelection(
             break;
     }
 
-    cvSelectionData combined = cvSelectionPipeline::combineSelections(
-            currentSel, newSelection, combineOp);
-
     // Update source object from VtkVis for direct extraction
     Visualization::VtkVis* pclVis = getVtkVis();
+
+    // The stored selection may be an InsideOut condition: the modifier algebra
+    // must see the same effective set the views show.
+    cvSelectionData combined = cvSelectionPipeline::combineSelections(
+            currentSel, newSelection, combineOp, pclVis);
+
     manager->setSourceObject(nullptr);
     if (pclVis && combined.hasActorInfo()) {
         const auto sourceId = combined.actorInfo(0).sourceId.toStdString();
@@ -1741,11 +1688,7 @@ void cvRenderViewSelectionReaction::selectPolygonCells(vtkIntArray* polygon,
     cvSelectionPipeline* pipeline = getSelectionPipeline();
     if (!pipeline || !polygon) return;
 
-    prepareHardwareSelectionPick();
-    cvSelectionHighlighter* highlighter = getSelectionHighlighter();
     cvSelectionData selection = pipeline->selectCellsInPolygon(polygon);
-    if (highlighter) highlighter->setHighlightsVisible(true);
-
     finalizeSelection(selection, selectionModifier, "PolygonCells");
 }
 
@@ -1755,11 +1698,7 @@ void cvRenderViewSelectionReaction::selectPolygonPoints(vtkIntArray* polygon,
     cvSelectionPipeline* pipeline = getSelectionPipeline();
     if (!pipeline || !polygon) return;
 
-    prepareHardwareSelectionPick();
-    cvSelectionHighlighter* highlighter = getSelectionHighlighter();
     cvSelectionData selection = pipeline->selectPointsInPolygon(polygon);
-    if (highlighter) highlighter->setHighlightsVisible(true);
-
     finalizeSelection(selection, selectionModifier, "PolygonPoints");
 }
 
@@ -1774,11 +1713,7 @@ void cvRenderViewSelectionReaction::selectBlock(int region[4],
         return;
     }
 
-    prepareHardwareSelectionPick();
-    cvSelectionHighlighter* highlighter = getSelectionHighlighter();
     cvSelectionData selection = pipeline->selectBlocksOnSurface(region);
-    if (highlighter) highlighter->setHighlightsVisible(true);
-
     finalizeSelection(selection, selectionModifier, "BlockSurface");
 }
 
@@ -1793,11 +1728,7 @@ void cvRenderViewSelectionReaction::selectFrustumBlocks(int region[4],
         return;
     }
 
-    prepareHardwareSelectionPick();
-    cvSelectionHighlighter* highlighter = getSelectionHighlighter();
     cvSelectionData selection = pipeline->selectBlocksInFrustum(region);
-    if (highlighter) highlighter->setHighlightsVisible(true);
-
     finalizeSelection(selection, selectionModifier, "FrustumBlocks");
 }
 

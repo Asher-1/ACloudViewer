@@ -54,6 +54,9 @@ layout-parity baselines for this port.
   PPOCR / ODVG / VLM-R1 / Datumaro import and export.
 * **Headless automation** — `-ANYLABEL_INFER` and `LLM_GENERATE` batch
   commands with `HELP` / `RESULT_JSON` schemas for scripts and CI.
+  `-ANYLABEL_INFER TASK classify-vlm` runs image classification against the
+  saved chat service (or an explicit `URL` / `API_KEY`); it downloads no
+  model and writes the class flags into the sidecar JSON.
 
 ## Model panel
 
@@ -62,6 +65,9 @@ the runtime catalog remains the single source of truth for selectable
 files. The task→model mapping (object detection, instance/semantic
 segmentation, pose, OBB, VLM captioning and more) is documented in
 [MODEL_MATRIX.md](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qAnyLabeling/MODEL_MATRIX.md).
+The WeVisOne-VL local families, the panel **Replace (On/Off)** toggle and the
+**Mask fineness** slider are documented in the plugin
+[README](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qAnyLabeling/README.md#model-panel).
 
 ## Documentation
 

@@ -5025,7 +5025,8 @@ void MainWindow::doActionScreenShot() {
         QApplication::processEvents();
         if (auto* view = ecvViewManager::instance().getEffectiveView()) {
             view->renderToFile(rtfDlg.getFilename(), rtfDlg.getZoom(),
-                               rtfDlg.dontScalePoints());
+                               rtfDlg.dontScalePoints(),
+                               rtfDlg.renderOverlayItems());
         }
     }
 }
@@ -7901,11 +7902,10 @@ void MainWindow::onSelectionFinished(const cvSelectionData& selectionData) {
         if (acts.clearSelection) acts.clearSelection->setEnabled(hasSelection);
     }
 
-    // Update Find Data dock widget with selection data
-    // (Selection properties are now in standalone cvFindDataDockWidget)
-    if (m_findDataDock) {
-        m_findDataDock->updateSelection(selectionData);
-    }
+    // The Find Data dock is updated by its own cvViewSelectionManager::
+    // selectionChanged connection (cvFindDataDockWidget::configure); calling
+    // updateSelection here as well ran the whole resolve/statistics/spreadsheet
+    // path twice per commit.
 
     // Every registered view resolves the SAME source IDs against its OWN
     // actors, filtering and transforms, never a copied overlay or another

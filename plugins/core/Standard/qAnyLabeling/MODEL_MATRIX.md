@@ -1,9 +1,11 @@
 # qAnyLabeling AICore model matrix
 
 The model picker is driven directly by the public AICore catalogs at runtime.
-Unpublished OCR/attribute models are described separately by public task-owned
-recipes; local-file support does not create a download catalog and does not prove
-quantization accuracy or release qualification.
+The unpublished attribute (PULC) models are described separately by the public
+task-owned recipe; local-file support does not create a download catalog and does
+not prove quantization accuracy or release qualification. The OCR catalog
+weights are published PP-OCR release assets with the shared automatic cache
+(corrected 2026-11-28; see "Current OCR scope").
 For supported task roles it exposes every published user-selectable weight and
 quantization, plus the paired text/metric dependency when required. Every
 backend returned by `aicore_device_count/at` is available. There is no second
@@ -237,7 +239,10 @@ explicitly for a missing model without a URL. The real isolated plugin's HELP
 schema, two models / two images, confidence not altering attributes, and the bad
 manifest test all pass on CPU/CUDA/Vulkan; the GPU receipts are
 `shared-owner-acceptance/attribute-batch-{cuda,vulkan}-v2/receipt.json`, which is
-not an official rebuild or a release.
+not an official rebuild or a release. The same command also carries the remote
+`classify-vlm` TASK: it has no local model, catalog row or GGUF gate, so it is
+covered only by the model-free mock test `test_qanylabeling_classify_batch`
+(see ENGINEERING.md).
 `shared-owner-acceptance/attribute-ui-lifecycle-{cpu,cuda,vulkan}-v1/` adds real
 window acceptance, passing on all three backends for two-image Auto Run,
 in-flight cancellation without scheduling the next image, rerun after cancel,
@@ -534,9 +539,23 @@ conversion work:
    because their architectures need operators outside the current ggml
    set (deformable attention for the DETR families; the Florence-2
    DaViT encoder plus its encoder-decoder language head).
+   Corrected 2026-11-29: the deformable-attention prerequisite no longer holds
+   for `grounding_dino` / `dfine`. The task-private
+   `core/AICore/src/tasks/rfdetr/decoder.hpp` already implements the
+   multi-scale deformable cross-attention (`MSDeformAttn`) of the DETR
+   decoder, so these two families need a task contract, a first-party
+   converter and their own numeric gates, not a new ggml operator. A second
+   real consumer may then promote that helper into shared AICore code.
+   Refined 2026-11-29: the rfdetr operator is task-private and bound to the
+   LWDETR layout (post-LN, 16 heads / 2 points, `rfdetr::Model` tensor
+   names); it proves the operator exists in ggml terms, but a D-FINE task
+   (pre-LN decoder, FGL/GOID distribution heads, HGNetv2 backbone) still
+   needs its own graph, and the sampling kernel is promoted to shared code
+   only when `dfine` becomes the second consumer.
 
-Summary: **25 wired, 28 composite, 4 remote/policy, 3 confirmed missing
-families, 40 served-by-equivalent (no conversion planned)**.
+Summary: **25 wired, 28 composite, 3 remote/policy, 4 confirmed missing
+families, 40 served-by-equivalent (no conversion planned)** (corrected 2026-11-28:
+`open_vision` moved from the remote table to the missing local families).
 
 ### Wired through public AICore catalogs
 
@@ -576,16 +595,16 @@ families, 40 served-by-equivalent (no conversion planned)**.
 |---|---|
 | `remote_server` | RemoteServerClient (upstream protocol) |
 | `grounding_dino_api` | Remote text-prompted detection API via the remote channel |
-| `open_vision` | Partial (remote channel exists; workflow details unfinished) |
 | `cuda` | Configuration placeholder, not a model |
 
 ### Confirmed missing families (P0 converter, P1 task contract, P2 numeric gates, P3 picker)
 
 | Source type | Gap |
 |---|---|
-| `grounding_dino`, `groundingdino_swinb_cogcoor`, `groundingdino_swint_ogc` | Local text-prompted detector: BERT text tower plus a deformable-DETR head; needs the deformable-attention operator in ggml before conversion can be gated |
-| `dfine`, `dfine_seg` | D-FINE dense o2o detector; same deformable-attention prerequisite, then the P0-P3 ladder |
+| `grounding_dino`, `groundingdino_swinb_cogcoor`, `groundingdino_swint_ogc` | Local text-prompted detector: BERT text tower plus a deformable-DETR head; the deformable attention is already implemented task-privately in the `rfdetr` decoder (corrected 2026-11-29), so the open items are the first-party converter, task contract and gates |
+| `dfine`, `dfine_seg` | D-FINE dense o2o detector; same deformable-attention implementation (already present, corrected 2026-11-29), then the P0-P3 ladder |
 | `florence2` | Local VLM: DaViT vision encoder with an encoder-decoder language head; libmtmd does not carry the architecture, so this is a first-party converter plus task contract, gated on the upstream framework checkpoints |
+| `open_vision` | Local counting / visual-prompting model: `open_vision_fsc147.pth` with the SAM2.1 ONNX encoder/decoder and a BERT text encoder (`configs/auto_labeling/open_vision.yaml`); needs the first-party converter plus a composed task contract, gated on the upstream checkpoints. Corrected 2026-11-28: it was listed as a remote/policy type |
 
 ### Served by catalog equivalent (no conversion planned)
 
@@ -645,8 +664,11 @@ config `type` values or exact source model families.
 Current OCR scope (2026-10-17): qOCR keeps its merged workflow; the public OCR
 task now also supports the optional direction classifier, all six active source
 OCR presets as local F32 recipes, and selected arbitrary polygons as described
-in the final section. PP-OCR KIE annotation format is implemented. New-model
-publication, quantization and dataset/release gates remain open. The following dated OCR
+in the final section. PP-OCR KIE annotation format is implemented. Corrected 2026-11-28: no OCR
+weight is unpublished — the classifier, the CDLA/PPLCNet layout families and the
+source presets are published PP-OCR release assets in the catalog with the shared
+automatic cache; the dataset/release gates stay with the manifest rows, and the
+original-source Paddle comparison rows need a reference interpreter. The following dated OCR
 port/accuracy narrative records historical experiments and is not current
 acceptance evidence.
 
@@ -1399,12 +1421,15 @@ cpp} (namespace aicore::img); facedetect keeps a using-shim header (its
   quantized-conv verification round would be needed first. Landing notes: spec node names must be
   the ONNX OUTPUT names (not node names), gguf-py reverses shapes on
   write (pass ONNX-shaped arrays), and ints arrays land as INT32.
-- [ ] `open_vision` and source-specific multi-model combinations are
-  external dependencies by design: `open_vision` composes provider-specific
-  model runs that no AICore task contract expresses, so it stays disabled
-  with its official name; mapping it onto AICore would require defining an
-  external-transport contract that violates the ownership map (the plugin
-  must not implement a private downloader, backend, or scheduler).
+- [ ] `open_vision`: corrected 2026-11-28 — it is not a remote pipeline.
+  Upstream `open_vision.yaml` is a local model (`open_vision_fsc147.pth`,
+  SAM2.1 ONNX encoder/decoder, `bert-base-uncased` text encoder), so it is a
+  confirmed-missing local family (see the type-coverage tables above): a
+  first-party converter plus a composed task contract are required before a
+  picker entry can exist. Source-specific multi-model combinations that no
+  AICore task contract expresses stay disabled with their official name; mapping
+  one onto AICore must not add a private downloader, backend or scheduler to
+  the plugin.
   (remote_server was previously listed here but is fully landed — see the
   remote-server parity entry below.)
 - [x] OCR fixture pin-chain repair (DONE 2026-10-08): the 15 regenerated

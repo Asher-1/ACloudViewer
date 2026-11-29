@@ -40,6 +40,9 @@ static std::vector<int> IntersectionVector(std::vector<int>& a,
 
 static std::vector<int> UnionVector(std::vector<int>& a, std::vector<int>& b) {
     std::vector<int> c;
+    // set_union requires sorted ranges; pick slices arrive in selection order.
+    sort(a.begin(), a.end());
+    sort(b.begin(), b.end());
     set_union(a.begin(), a.end(), b.begin(), b.end(), back_inserter(c));
     return c;
 }

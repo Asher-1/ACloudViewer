@@ -205,7 +205,8 @@ public:
     void update2DLabels(bool immediateUpdate = false) override;
     bool renderToFile(const QString& filename,
                       float zoomFactor = 1.0f,
-                      bool dontScale = false) override;
+                      bool dontScale = false,
+                      bool renderOverlayItems = false) override;
     void removeBB(const QString& viewId) override;
     void removeBB(const ccGLDrawContext& context) override;
     void setExclusiveFullScreenFlag(bool state) override;

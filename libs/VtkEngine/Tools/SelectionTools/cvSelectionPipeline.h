@@ -487,11 +487,15 @@ public:
      * @param sel1 First selection
      * @param sel2 Second selection
      * @param operation Combine operation
+     * @param viewer View whose producer domains materialise an InsideOut
+     *               operand; without it the operands are taken as plain sets
      * @return Combined selection
      */
-    static cvSelectionData combineSelections(const cvSelectionData& sel1,
-                                             const cvSelectionData& sel2,
-                                             CombineOperation operation);
+    static cvSelectionData combineSelections(
+            const cvSelectionData& sel1,
+            const cvSelectionData& sel2,
+            CombineOperation operation,
+            Visualization::VtkVis* viewer = nullptr);
     ///@}
 
 signals:

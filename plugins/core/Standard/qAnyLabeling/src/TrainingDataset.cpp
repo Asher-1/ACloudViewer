@@ -101,6 +101,13 @@ QString mappingScalar(const AnnotationYamlNode& mapping, const QString& key) {
     return {};
 }
 
+const AnnotationYamlNode* mappingNode(const AnnotationYamlNode& mapping,
+                                      const QString& key) {
+    for (const auto& entry : mapping.mapping)
+        if (entry.first == key) return &entry.second;
+    return nullptr;
+}
+
 // os.symlink with a copy fallback. QFile::link creates a real symlink on
 // Unix for absolute targets; on Windows it would create a .lnk shortcut,
 // so images are copied there (upstream falls back to copy2 as well when
@@ -306,33 +313,79 @@ QString resolvePreparedDataset(const QString& dataFile,
     }
     for (const QString& split :
          {QStringLiteral("train"), QStringLiteral("val")}) {
-        QString splitPath = expandUserEnvPath(mappingScalar(root, split));
-        if (splitPath.isEmpty()) {
+        // Upstream cb59b833: a split is a path or a list of paths, and a
+        // .txt listing file counts like a directory.
+        const AnnotationYamlNode* splitNode = mappingNode(root, split);
+        const bool list =
+                splitNode && splitNode->type == AnnotationYamlNode::Sequence;
+        QStringList splitPaths;
+        if (splitNode && splitNode->type == AnnotationYamlNode::Scalar)
+            splitPaths.append(splitNode->scalar);
+        else if (list) {
+            for (const AnnotationYamlNode& item : splitNode->sequence)
+                splitPaths.append(item.type == AnnotationYamlNode::Scalar
+                                          ? item.scalar
+                                          : QString());
+        }
+        if (!splitNode) {
             if (error)
                 *error = QObject::tr("Dataset YAML must define '%1': %2")
                                  .arg(split, dataFile);
             return {};
         }
-        if (!QDir::isAbsolutePath(splitPath))
-            splitPath = QDir(datasetRoot).filePath(splitPath);
-        if (!QFileInfo(splitPath).isDir()) {
-            const QString mapped = mapWslAbsolutePath(splitPath, wslRoot);
-            if (mapped.isEmpty() || !QFileInfo(mapped).isDir()) {
+        bool pathsValid = !splitPaths.isEmpty();
+        for (const QString& splitPath : splitPaths) {
+            const QString trimmed = splitPath.trimmed();
+            pathsValid &= !trimmed.isEmpty() &&
+                          trimmed != QLatin1String("null") &&
+                          trimmed != QLatin1String("~");
+        }
+        if (!pathsValid) {
+            if (error)
+                *error = QObject::tr(
+                                 "Dataset YAML '%1' must be a path or a "
+                                 "list of paths: %2")
+                                 .arg(split, dataFile);
+            return {};
+        }
+        QStringList mapped = splitPaths;
+        bool remapped = false;
+        for (int index = 0; index < splitPaths.size(); ++index) {
+            QString splitPath = expandUserEnvPath(splitPaths.at(index));
+            if (!QDir::isAbsolutePath(splitPath))
+                splitPath = QDir(datasetRoot).filePath(splitPath);
+            const QFileInfo info(splitPath);
+            if (info.isDir() || info.isFile()) continue;
+            const QString mappedPath = mapWslAbsolutePath(splitPath, wslRoot);
+            const QFileInfo mappedInfo(mappedPath);
+            if (mappedPath.isEmpty() ||
+                (!mappedInfo.isDir() && !mappedInfo.isFile())) {
                 if (error)
                     *error =
                             QObject::tr(
                                     "Dataset split '%1' does not exist: %2%3")
                                     .arg(split, splitPath,
-                                         mapped.isEmpty()
+                                         mappedPath.isEmpty()
                                                  ? QString()
                                                  : QObject::tr(
                                                            "; also checked: %1")
-                                                           .arg(mapped));
+                                                           .arg(mappedPath));
                 return {};
             }
-            setMappingValue(&root, split, yamlScalarNode(mapped));
-            normalized = true;
+            mapped[index] = mappedPath;
+            remapped = true;
         }
+        if (!remapped) continue;
+        AnnotationYamlNode value;
+        if (list) {
+            value.type = AnnotationYamlNode::Sequence;
+            for (const QString& path : mapped)
+                value.sequence.append(yamlScalarNode(path));
+        } else {
+            value = yamlScalarNode(mapped.first());
+        }
+        setMappingValue(&root, split, value);
+        normalized = true;
     }
     if (!normalized) return dataFile;
 
@@ -379,15 +432,23 @@ QString resolvePreparedDataset(const QString& dataFile,
     return resolvedPath;
 }
 
-bool isPreparedDataset(const QString& dataFile,
-                       const QString& datasetsDirectory) {
-    QString error;
-    return !resolvePreparedDataset(dataFile, datasetsDirectory, &error)
-                    .isEmpty();
+bool dataFileDeclaresDataset(const QString& dataFile) {
+    QFile file(dataFile);
+    if (!file.open(QIODevice::ReadOnly)) return true;
+    QByteArray content = file.readAll();
+    if (content.startsWith("\xef\xbb\xbf")) content.remove(0, 3);
+    const AnnotationYamlResult parsed =
+            parseAnnotationYaml(QString::fromUtf8(content));
+    if (!parsed.error.isEmpty() ||
+        parsed.root.type != AnnotationYamlNode::Mapping)
+        return true;
+    for (const char* key : {"path", "train", "val", "test"}) {
+        if (mappingNode(parsed.root, QLatin1String(key))) return true;
+    }
+    return false;
 }
 
-BasicConfigValidation validateBasicConfig(const QJsonObject& basic,
-                                          bool allowModelName) {
+BasicConfigValidation validateBasicConfig(const QJsonObject& basic) {
     BasicConfigValidation result;
     const QString project =
             basic.value(QStringLiteral("project")).toString().trimmed();
@@ -409,8 +470,12 @@ BasicConfigValidation validateBasicConfig(const QJsonObject& basic,
     }
     const QString model =
             basic.value(QStringLiteral("model")).toString().trimmed();
+    // A bare ".pt" name resolves inside the trainer weights directory:
+    // worker.run_train chdirs there before YOLO(model) and ultralytics
+    // downloads a missing release asset on the first run, in every
+    // environment.
     const bool bareModelName =
-            allowModelName && QFileInfo(model).fileName() == model &&
+            QFileInfo(model).fileName() == model &&
             model.endsWith(QLatin1String(".pt"), Qt::CaseInsensitive);
     if (model.isEmpty() || (!QFileInfo::exists(model) && !bareModelName)) {
         result.message = QObject::tr("Valid model file is required");

@@ -10,9 +10,44 @@
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QPoint>
 #include <QObject>
 
 #include "AnnotationCanvas.h"
+#include "WeVisOneLabeling.h"
+
+// Upstream Meta.widgets membership, by plugin task id: the models declaring
+// toggle_preserve_existing_annotations (they return replace=self.replace, so
+// Replace (On) overwrites the canvas) and the mask fineness slider.
+inline bool annotationHasReplaceToggle(const QString& task) {
+    return task == QStringLiteral("world") || task == QStringLiteral("yoloe") ||
+           task == QStringLiteral("detect") ||
+           task == QStringLiteral("segment") ||
+           task == QStringLiteral("semantic") ||
+           task == QStringLiteral("pose") || task == QStringLiteral("obb") ||
+           task == QStringLiteral("remote-server") ||
+           task.startsWith(QStringLiteral("rfdetr-")) ||
+           task.startsWith(QStringLiteral("sam3-")) ||
+           task.startsWith(QStringLiteral("facedetect")) ||
+           task.startsWith(WeVisOneLabeling::prefix());
+}
+
+inline bool annotationHasMaskFineness(const QString& task) {
+    return task == QStringLiteral("remote-server") ||
+           task == QStringLiteral("rfdetr-segment") ||
+           task.startsWith(QStringLiteral("sam3-")) ||
+           task.startsWith(WeVisOneLabeling::prefix());
+}
+
+// Upstream 1b820ca2 (ppocr_v4): a detected quad is a rectangle only when
+// its four integer corners are exactly axis-aligned. A tilted box keeps its
+// geometry as a quadrilateral; the older edge-length test turned diamonds
+// into rectangles.
+inline bool annotationQuadIsAxisAligned(const QPoint (&corners)[4]) {
+    return corners[0].y() == corners[1].y() &&
+           corners[1].x() == corners[2].x() &&
+           corners[2].y() == corners[3].y() && corners[3].x() == corners[0].x();
+}
 
 struct AnnotationInference {
     quint64 generation = 0;
@@ -84,7 +119,8 @@ private:
         ALIKED,
         Ram,             // Recognize Anything Model (image-level tagging)
         RelateAnything,  // Scene relation inference (object + relation edges)
-        Attribute
+        Attribute,
+        WeVisOne  // WeVisOne-VL unified perception (one task per run)
     };
     void* m_context = nullptr;
     void* m_landmarkContext = nullptr;

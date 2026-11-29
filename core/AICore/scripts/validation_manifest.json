@@ -21464,7 +21464,7 @@
    "accuracy_gate": "Independent original-source ONNX probabilities on 10 real inputs (cls); max error < 0.001, plus mean error for detection or exact per-step argmax for recognition/classification. Independently check dequantized stored weights. Local converted artifacts; not release or dataset-accuracy evidence. Native CPU comparisons are diagnostic only; release additionally compares native GPU probabilities and latency with the original-source CUDA graph.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
     "checks": [
      {
       "metric": "json0/max_diff",
@@ -21551,7 +21551,7 @@
    "accuracy_gate": "Independent original-source ONNX probabilities on 2 real inputs (det); max error < 0.001, plus mean error for detection or exact per-step argmax for recognition/classification. Independently check dequantized stored weights. Local converted artifacts; not release or dataset-accuracy evidence. Native CPU comparisons are diagnostic only; release additionally compares native GPU probabilities and latency with the original-source CUDA graph.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ef79783d7db8ca8058b3499689c0b762d44417b4b18d5b42a441a5ee87b935cc",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ef79783d7db8ca8058b3499689c0b762d44417b4b18d5b42a441a5ee87b935cc",
     "checks": [
      {
       "metric": "json0/max_diff",
@@ -21640,7 +21640,7 @@
    "accuracy_gate": "Independent original-source ONNX probabilities on 5 real inputs (rec); max error < 0.001, plus mean error for detection or exact per-step argmax for recognition/classification. Independently check dequantized stored weights. Local converted artifacts; not release or dataset-accuracy evidence. Native CPU comparisons are diagnostic only; release additionally compares native GPU probabilities and latency with the original-source CUDA graph.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:821797e052c74eed8add29893b878cca77d3fb3791c058d041c96e09edc18ed2",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:821797e052c74eed8add29893b878cca77d3fb3791c058d041c96e09edc18ed2",
     "checks": [
      {
       "metric": "json0/max_diff",
@@ -21727,7 +21727,7 @@
    "accuracy_gate": "Independent original-source ONNX probabilities on 2 real inputs (det); max error < 0.001, plus mean error for detection or exact per-step argmax for recognition/classification. Independently check dequantized stored weights. Local converted artifacts; not release or dataset-accuracy evidence. Native CPU comparisons are diagnostic only; release additionally compares native GPU probabilities and latency with the original-source CUDA graph.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:eb13b44b25bb36f89528b68720af8a61d9cf381176107f465db1757b65d086e1",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:eb13b44b25bb36f89528b68720af8a61d9cf381176107f465db1757b65d086e1",
     "checks": [
      {
       "metric": "json0/max_diff",
@@ -21805,7 +21805,7 @@
    "accuracy_gate": "Independent original-source ONNX probabilities on 4 real inputs (rec); max error < 0.001, plus mean error for detection or exact per-step argmax for recognition/classification. Independently check dequantized stored weights. Local converted artifacts; not release or dataset-accuracy evidence. Native CPU comparisons are diagnostic only; release additionally compares native GPU probabilities and latency with the original-source CUDA graph.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba",
     "checks": [
      {
       "metric": "json0/max_diff",
@@ -21892,7 +21892,7 @@
    "accuracy_gate": "Independent original-source ONNX probabilities on 2 real inputs (det); max error < 0.001, plus mean error for detection or exact per-step argmax for recognition/classification. Independently check dequantized stored weights. Local converted artifacts; not release or dataset-accuracy evidence. Native CPU comparisons are diagnostic only; release additionally compares native GPU probabilities and latency with the original-source CUDA graph.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e",
     "checks": [
      {
       "metric": "json0/max_diff",
@@ -21970,7 +21970,7 @@
    "accuracy_gate": "Independent original-source ONNX probabilities on 4 real inputs (rec); max error < 0.001, plus mean error for detection or exact per-step argmax for recognition/classification. Independently check dequantized stored weights. Local converted artifacts; not release or dataset-accuracy evidence. Native CPU comparisons are diagnostic only; release additionally compares native GPU probabilities and latency with the original-source CUDA graph.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
     "checks": [
      {
       "metric": "json0/max_diff",
@@ -22057,7 +22057,7 @@
    "accuracy_gate": "Independent original-source ONNX probabilities on 2 real inputs (det); max error < 0.001, plus mean error for detection or exact per-step argmax for recognition/classification. Independently check dequantized stored weights. Local converted artifacts; not release or dataset-accuracy evidence. Native CPU comparisons are diagnostic only; release additionally compares native GPU probabilities and latency with the original-source CUDA graph.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8",
     "checks": [
      {
       "metric": "json0/max_diff",
@@ -22135,7 +22135,7 @@
    "accuracy_gate": "Independent original-source ONNX probabilities on 4 real inputs (rec); max error < 0.001, plus mean error for detection or exact per-step argmax for recognition/classification. Independently check dequantized stored weights. Local converted artifacts; not release or dataset-accuracy evidence. Native CPU comparisons are diagnostic only; release additionally compares native GPU probabilities and latency with the original-source CUDA graph.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:9ef676d6ed3c88256a2d92c640c44f25b0c40947e111b14b8be8f594091563e6",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:9ef676d6ed3c88256a2d92c640c44f25b0c40947e111b14b8be8f594091563e6",
     "checks": [
      {
       "metric": "json0/max_diff",
@@ -22227,7 +22227,7 @@
    "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
     "checks": [
      {
       "metric": "failures",
@@ -22303,7 +22303,7 @@
    "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
     "checks": [
      {
       "metric": "failures",
@@ -22379,7 +22379,7 @@
    "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
     "checks": [
      {
       "metric": "failures",
@@ -22455,7 +22455,7 @@
    "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
     "checks": [
      {
       "metric": "failures",
@@ -22514,7 +22514,7 @@
    "accuracy_gate": "One pinned real page vs unmodified source TextSystem: same retained count and exact text, max quad coordinate error <=2 pixels, two calls through padded BGR C ABI. Not dataset accuracy or release performance.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ppocr_testdata/tables/ppstructure_table.jpg",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ppocr_testdata/tables/ppstructure_table.jpg",
     "checks": [
      {
       "metric": "json0/missing_or_extra",
@@ -22591,7 +22591,7 @@
    "accuracy_gate": "One pinned real page vs unmodified source TextSystem: same retained count and exact text, max quad coordinate error <=2 pixels, two calls through padded BGR C ABI. Not dataset accuracy or release performance.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ppocr_testdata/tables/ppstructure_table.jpg",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ppocr_testdata/tables/ppstructure_table.jpg",
     "checks": [
      {
       "metric": "json0/missing_or_extra",
@@ -22668,7 +22668,7 @@
    "accuracy_gate": "One pinned real page vs unmodified source TextSystem: same retained count and exact text, max quad coordinate error <=2 pixels, two calls through padded BGR C ABI. Not dataset accuracy or release performance.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ppocr_testdata/tables/ppstructure_table.jpg",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ppocr_testdata/tables/ppstructure_table.jpg",
     "checks": [
      {
       "metric": "json0/missing_or_extra",
@@ -22745,7 +22745,7 @@
    "accuracy_gate": "One pinned real page vs unmodified source TextSystem: same retained count and exact text, max quad coordinate error <=2 pixels, two calls through padded BGR C ABI. Not dataset accuracy or release performance.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ppocr_testdata/tables/ppstructure_table.jpg",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ppocr_testdata/tables/ppstructure_table.jpg",
     "checks": [
      {
       "metric": "json0/missing_or_extra",
@@ -23093,7 +23093,7 @@
    "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
     "checks": [
      {
       "metric": "failures",
@@ -23152,7 +23152,7 @@
    "accuracy_gate": "One pinned real page vs unmodified source TextSystem: same retained count and exact text, max quad coordinate error <=2 pixels, two calls through padded BGR C ABI. Not dataset accuracy or release performance.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ppocr_testdata/tables/ppstructure_table.jpg",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ppocr_testdata/tables/ppstructure_table.jpg",
     "checks": [
      {
       "metric": "json0/missing_or_extra",
@@ -23246,7 +23246,7 @@
    "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
     "checks": [
      {
       "metric": "failures",
@@ -23305,7 +23305,7 @@
    "accuracy_gate": "One pinned real page vs unmodified source TextSystem: same retained count and exact text, max quad coordinate error <=2 pixels, two calls through padded BGR C ABI. Not dataset accuracy or release performance.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ppocr_testdata/tables/ppstructure_table.jpg",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ppocr_testdata/tables/ppstructure_table.jpg",
     "checks": [
      {
       "metric": "json0/missing_or_extra",
@@ -23383,7 +23383,7 @@
    "accuracy_gate": "Ten selected real-page regions vs source TextSystem: skewed quad, triangle, polygon, fractional and border-crossing coordinates, reversed input/reading order; exact text, quad error <=0.001, two calls. Reject nonfinite/out-of-int32/short polygons and preserve degenerate slots. Not dataset accuracy or release performance.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ppocr_testdata/tables/ppstructure_table.jpg",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ppocr_testdata/tables/ppstructure_table.jpg",
     "checks": [
      {
       "metric": "json0/missing_or_extra",
@@ -23461,7 +23461,7 @@
    "accuracy_gate": "Ten selected real-page regions vs source TextSystem: skewed quad, triangle, polygon, fractional and border-crossing coordinates, reversed input/reading order; exact text, quad error <=0.001, two calls. Reject nonfinite/out-of-int32/short polygons and preserve degenerate slots. Not dataset accuracy or release performance.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ppocr_testdata/tables/ppstructure_table.jpg",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ppocr_testdata/tables/ppstructure_table.jpg",
     "checks": [
      {
       "metric": "json0/missing_or_extra",
@@ -23539,7 +23539,7 @@
    "accuracy_gate": "Ten selected real-page regions vs source TextSystem: skewed quad, triangle, polygon, fractional and border-crossing coordinates, reversed input/reading order; exact text, quad error <=0.001, two calls. Reject nonfinite/out-of-int32/short polygons and preserve degenerate slots. Not dataset accuracy or release performance.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ppocr_testdata/tables/ppstructure_table.jpg",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ppocr_testdata/tables/ppstructure_table.jpg",
     "checks": [
      {
       "metric": "json0/missing_or_extra",
@@ -23617,7 +23617,7 @@
    "accuracy_gate": "Ten selected real-page regions vs source TextSystem: skewed quad, triangle, polygon, fractional and border-crossing coordinates, reversed input/reading order; exact text, quad error <=0.001, two calls. Reject nonfinite/out-of-int32/short polygons and preserve degenerate slots. Not dataset accuracy or release performance.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ppocr_testdata/tables/ppstructure_table.jpg",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ppocr_testdata/tables/ppstructure_table.jpg",
     "checks": [
      {
       "metric": "json0/missing_or_extra",
@@ -23695,7 +23695,7 @@
    "accuracy_gate": "Ten selected real-page regions vs source TextSystem: skewed quad, triangle, polygon, fractional and border-crossing coordinates, reversed input/reading order; exact text, quad error <=0.001, two calls. Reject nonfinite/out-of-int32/short polygons and preserve degenerate slots. Not dataset accuracy or release performance.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ppocr_testdata/tables/ppstructure_table.jpg",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ppocr_testdata/tables/ppstructure_table.jpg",
     "checks": [
      {
       "metric": "json0/missing_or_extra",
@@ -23773,7 +23773,7 @@
    "accuracy_gate": "Ten selected real-page regions vs source TextSystem: skewed quad, triangle, polygon, fractional and border-crossing coordinates, reversed input/reading order; exact text, quad error <=0.001, two calls. Reject nonfinite/out-of-int32/short polygons and preserve degenerate slots. Not dataset accuracy or release performance.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ppocr_testdata/tables/ppstructure_table.jpg",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ppocr_testdata/tables/ppstructure_table.jpg",
     "checks": [
      {
       "metric": "json0/missing_or_extra",
@@ -23869,7 +23869,7 @@
    "accuracy_gate": "F16/Q8 raw original-source probability and argmax metrics are diagnostic; stored-weight maximum error remains gated, and real labelled page/region accuracy consumers determine task quality. Complete fixture coverage is mandatory.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
     "checks": [
      {
       "metric": "json0/stored_max_diff",
@@ -23950,7 +23950,7 @@
    "accuracy_gate": "F16/Q8 raw original-source probability and argmax metrics are diagnostic; stored-weight maximum error remains gated, and real labelled page/region accuracy consumers determine task quality. Complete fixture coverage is mandatory.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
     "checks": [
      {
       "metric": "json0/stored_max_diff",
@@ -24026,7 +24026,7 @@
    "accuracy_gate": "F16/Q8 raw original-source probability and argmax metrics are diagnostic; stored-weight maximum error remains gated, and real labelled page/region accuracy consumers determine task quality. Complete fixture coverage is mandatory.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ef79783d7db8ca8058b3499689c0b762d44417b4b18d5b42a441a5ee87b935cc",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ef79783d7db8ca8058b3499689c0b762d44417b4b18d5b42a441a5ee87b935cc",
     "checks": [
      {
       "metric": "json0/stored_max_diff",
@@ -24100,7 +24100,7 @@
    "accuracy_gate": "F16/Q8 raw original-source probability and argmax metrics are diagnostic; stored-weight maximum error remains gated, and real labelled page/region accuracy consumers determine task quality. Complete fixture coverage is mandatory.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ef79783d7db8ca8058b3499689c0b762d44417b4b18d5b42a441a5ee87b935cc",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ef79783d7db8ca8058b3499689c0b762d44417b4b18d5b42a441a5ee87b935cc",
     "checks": [
      {
       "metric": "json0/stored_max_diff",
@@ -24187,7 +24187,7 @@
    "accuracy_gate": "F16/Q8 raw original-source probability and argmax metrics are diagnostic; stored-weight maximum error remains gated, and real labelled page/region accuracy consumers determine task quality. Complete fixture coverage is mandatory.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:821797e052c74eed8add29893b878cca77d3fb3791c058d041c96e09edc18ed2",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:821797e052c74eed8add29893b878cca77d3fb3791c058d041c96e09edc18ed2",
     "checks": [
      {
       "metric": "json0/stored_max_diff",
@@ -24276,7 +24276,7 @@
    "accuracy_gate": "F16/Q8 raw original-source probability and argmax metrics are diagnostic; stored-weight maximum error remains gated, and real labelled page/region accuracy consumers determine task quality. Complete fixture coverage is mandatory.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:821797e052c74eed8add29893b878cca77d3fb3791c058d041c96e09edc18ed2",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:821797e052c74eed8add29893b878cca77d3fb3791c058d041c96e09edc18ed2",
     "checks": [
      {
       "metric": "json0/stored_max_diff",
@@ -24352,7 +24352,7 @@
    "accuracy_gate": "F16/Q8 raw original-source probability and argmax metrics are diagnostic; stored-weight maximum error remains gated, and real labelled page/region accuracy consumers determine task quality. Complete fixture coverage is mandatory.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:eb13b44b25bb36f89528b68720af8a61d9cf381176107f465db1757b65d086e1",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:eb13b44b25bb36f89528b68720af8a61d9cf381176107f465db1757b65d086e1",
     "checks": [
      {
       "metric": "json0/stored_max_diff",
@@ -24426,7 +24426,7 @@
    "accuracy_gate": "F16/Q8 raw original-source probability and argmax metrics are diagnostic; stored-weight maximum error remains gated, and real labelled page/region accuracy consumers determine task quality. Complete fixture coverage is mandatory.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:eb13b44b25bb36f89528b68720af8a61d9cf381176107f465db1757b65d086e1",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:eb13b44b25bb36f89528b68720af8a61d9cf381176107f465db1757b65d086e1",
     "checks": [
      {
       "metric": "json0/stored_max_diff",
@@ -24502,7 +24502,7 @@
    "accuracy_gate": "F16/Q8 raw original-source probability and argmax metrics are diagnostic; stored-weight maximum error remains gated, and real labelled page/region accuracy consumers determine task quality. Complete fixture coverage is mandatory.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba",
     "checks": [
      {
       "metric": "json0/stored_max_diff",
@@ -24580,7 +24580,7 @@
    "accuracy_gate": "F16/Q8 raw original-source probability and argmax metrics are diagnostic; stored-weight maximum error remains gated, and real labelled page/region accuracy consumers determine task quality. Complete fixture coverage is mandatory.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba",
     "checks": [
      {
       "metric": "json0/stored_max_diff",
@@ -24656,7 +24656,7 @@
    "accuracy_gate": "F16/Q8 raw original-source probability and argmax metrics are diagnostic; stored-weight maximum error remains gated, and real labelled page/region accuracy consumers determine task quality. Complete fixture coverage is mandatory.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e",
     "checks": [
      {
       "metric": "json0/stored_max_diff",
@@ -24730,7 +24730,7 @@
    "accuracy_gate": "F16/Q8 raw original-source probability and argmax metrics are diagnostic; stored-weight maximum error remains gated, and real labelled page/region accuracy consumers determine task quality. Complete fixture coverage is mandatory.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e",
     "checks": [
      {
       "metric": "json0/stored_max_diff",
@@ -24806,7 +24806,7 @@
    "accuracy_gate": "F16/Q8 raw original-source probability and argmax metrics are diagnostic; stored-weight maximum error remains gated, and real labelled page/region accuracy consumers determine task quality. Complete fixture coverage is mandatory.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
     "checks": [
      {
       "metric": "json0/stored_max_diff",
@@ -24884,7 +24884,7 @@
    "accuracy_gate": "F16/Q8 raw original-source probability and argmax metrics are diagnostic; stored-weight maximum error remains gated, and real labelled page/region accuracy consumers determine task quality. Complete fixture coverage is mandatory.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
     "checks": [
      {
       "metric": "json0/stored_max_diff",
@@ -24962,7 +24962,7 @@
    "accuracy_gate": "F16/Q8 raw original-source probability and argmax metrics are diagnostic; stored-weight maximum error remains gated, and real labelled page/region accuracy consumers determine task quality. Complete fixture coverage is mandatory.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:9ef676d6ed3c88256a2d92c640c44f25b0c40947e111b14b8be8f594091563e6",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:9ef676d6ed3c88256a2d92c640c44f25b0c40947e111b14b8be8f594091563e6",
     "checks": [
      {
       "metric": "json0/stored_max_diff",
@@ -25492,7 +25492,7 @@
    "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -25586,7 +25586,7 @@
    "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -25680,7 +25680,7 @@
    "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -25774,7 +25774,7 @@
    "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -25868,7 +25868,7 @@
    "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -25962,7 +25962,7 @@
    "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -26056,7 +26056,7 @@
    "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -26150,7 +26150,7 @@
    "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -26244,7 +26244,7 @@
    "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -26338,7 +26338,7 @@
    "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -26433,7 +26433,7 @@
    "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -26527,7 +26527,7 @@
    "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -26621,7 +26621,7 @@
    "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -26715,7 +26715,7 @@
    "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -26809,7 +26809,7 @@
    "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -26903,7 +26903,7 @@
    "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -26997,7 +26997,7 @@
    "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:ocr-det-labelled-50:deeae0207fa5f2d9dddce390f7343b54cb6c073bada75b25653c91c87bba9209",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -28427,7 +28427,7 @@
    "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
     "checks": [
      {
       "metric": "failures",
@@ -28503,7 +28503,7 @@
    "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
     "checks": [
      {
       "metric": "failures",
@@ -28578,7 +28578,7 @@
    "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
     "checks": [
      {
       "metric": "failures",
@@ -28654,7 +28654,7 @@
    "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
     "checks": [
      {
       "metric": "failures",
@@ -28730,7 +28730,7 @@
    "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
     "checks": [
      {
       "metric": "failures",
@@ -28806,7 +28806,7 @@
    "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
     "checks": [
      {
       "metric": "failures",
@@ -28882,7 +28882,7 @@
    "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
     "checks": [
      {
       "metric": "failures",
@@ -28958,7 +28958,7 @@
    "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
     "checks": [
      {
       "metric": "failures",
@@ -29034,7 +29034,7 @@
    "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
     "checks": [
      {
       "metric": "failures",
@@ -29110,7 +29110,7 @@
    "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
     "checks": [
      {
       "metric": "failures",
@@ -29186,7 +29186,7 @@
    "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
     "checks": [
      {
       "metric": "failures",
@@ -29352,7 +29352,7 @@
    "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -29545,7 +29545,7 @@
    "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -29738,7 +29738,7 @@
    "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -29931,7 +29931,7 @@
    "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -30124,7 +30124,7 @@
    "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -30317,7 +30317,7 @@
    "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -30510,7 +30510,7 @@
    "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -30703,7 +30703,7 @@
    "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -30896,7 +30896,7 @@
    "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -31089,7 +31089,7 @@
    "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -31283,7 +31283,7 @@
    "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -31476,7 +31476,7 @@
    "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -31669,7 +31669,7 @@
    "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -31862,7 +31862,7 @@
    "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -32055,7 +32055,7 @@
    "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -32248,7 +32248,7 @@
    "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
     "checks": [
      {
       "metric": "hmean_delta",
@@ -32441,7 +32441,7 @@
    "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
    "accuracy": {
     "reference": "upstream",
-    "reference_id": "4601c0e0c4ce0941874e8de55a8db2d1815c9ba4:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
+    "reference_id": "52017c623014d5c8f23bce90761d9f1df9a8a9e1:sroie-27be4271b251c256f695acbade9a801bffe85994:receipts-000-049:2d1c39b5fc6d44ce1565439f05adf7b23f1357542bf15ea0a80e11b5ae60ef4e",
     "checks": [
      {
       "metric": "hmean_delta",

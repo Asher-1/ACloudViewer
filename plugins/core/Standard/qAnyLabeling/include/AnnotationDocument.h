@@ -29,3 +29,14 @@ struct AnnotationDocument {
 AnnotationDocument loadAnnotationDocument(const QString& filename,
                                           const QString& outputDirectory = {},
                                           bool autoTransform = true);
+
+// Upstream ClassificationBatch.result commit: re-read the latest sidecar of
+// \p image (OUT_DIR/<stem>.json with an output directory, otherwise beside the
+// image), keep shapes and unknown metadata, and return a reviewed image to
+// unchecked when a flag changed. Returns the written bytes, or empty with
+// \p error set (nothing is written for a malformed existing sidecar).
+QByteArray commitAnnotationFlags(const QString& image,
+                                 const QString& outputDirectory,
+                                 const QJsonObject& flags,
+                                 QString* error,
+                                 bool autoTransform = true);

@@ -33,6 +33,9 @@ private:
     void applyPersistedLanguage();
     QAction* m_action = nullptr;
     QPointer<AnnotationWindow> m_window;
+    // Language catalog the live workspace was built with; a persisted change
+    // forces a rebuild on the next open, otherwise the workspace is reused.
+    QString m_windowLanguage;
     // Source language-menu parity: the persisted translation catalog stays
     // installed for the process lifetime.
     QTranslator m_translator;

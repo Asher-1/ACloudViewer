@@ -919,6 +919,17 @@ public:
                                  vtkActor*& actor,
                                  vtkPolyData*& polyData,
                                  unsigned int& blockIndex);
+    /// One selectable block of the producer domain that owns a source.
+    struct SelectionDomainBlock {
+        std::string sourceId;
+        vtkActor* actor;
+        vtkPolyData* polyData;
+        unsigned int blockIndex;
+    };
+    /// Every visible/pickable block of that producer, including blocks the
+    /// current selection never hit (the U of an InsideOut condition).
+    std::vector<SelectionDomainBlock> selectionDomain(
+            const std::string& sourceId);
     /** Resolve cloud id when HW pick prop differs from registered actor
      * pointer. */
     std::string getIdByPolyData(vtkPolyData* polyData);

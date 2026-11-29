@@ -105,10 +105,12 @@ bool upstreamReference(const QString& filename) {
     return true;
 }
 
+// The canvas fits the image (source scale_fit_window, int(100 * scale)) and
+// the zooms below keep it centred, so the image origin follows the scale.
 void mouse(AnnotationCanvas& canvas,
            QEvent::Type type,
-           const QPointF& imagePoint,
-           double scale = 1.0) {
+           const QPointF& imagePoint) {
+    const double scale = canvas.zoomFactor();
     const QPointF origin((canvas.width() - 400 * scale) / 2.0,
                          (canvas.height() - 400 * scale) / 2.0);
     QMouseEvent event(
@@ -118,13 +120,10 @@ void mouse(AnnotationCanvas& canvas,
     QCoreApplication::sendEvent(&canvas, &event);
 }
 
-void drag(AnnotationCanvas& canvas,
-          const QPointF& from,
-          const QPointF& to,
-          double scale = 1.0) {
-    mouse(canvas, QEvent::MouseButtonPress, from, scale);
-    mouse(canvas, QEvent::MouseMove, to, scale);
-    mouse(canvas, QEvent::MouseButtonRelease, to, scale);
+void drag(AnnotationCanvas& canvas, const QPointF& from, const QPointF& to) {
+    mouse(canvas, QEvent::MouseButtonPress, from);
+    mouse(canvas, QEvent::MouseMove, to);
+    mouse(canvas, QEvent::MouseButtonRelease, to);
 }
 
 bool interactions() {
@@ -286,14 +285,14 @@ bool interactions() {
     reset();
     // Control editing remains valid outside image bounds and at another zoom.
     canvas.setZoomFactor(2);
-    drag(canvas, QPointF(80, 100), QPointF(-20, 80), 2);
+    drag(canvas, QPointF(80, 100), QPointF(-20, 80));
     if (!check(canvas.shapes().first().points[0] == QPointF(-20, 80),
                "Cuboid control edits must use unclipped image coordinates at "
                "any zoom"))
         return false;
 
     reset();
-    drag(canvas, QPointF(145, 170), QPointF(-55, 170), 2);
+    drag(canvas, QPointF(145, 170), QPointF(-55, 170));
     if (!check(canvas.shapes().first().points[0] == QPointF(-120, 100),
                "Whole cuboids must remain movable beyond the image boundary"))
         return false;

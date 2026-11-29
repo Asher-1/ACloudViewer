@@ -9,19 +9,34 @@
 
 #include <QDialog>
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonObject>
+#include <QVariant>
 
+class QCheckBox;
 class QLineEdit;
 class QListWidget;
 class QRadioButton;
+class QTextEdit;
 class QVBoxLayout;
 
-/** Source-compatible label editing dialog: the text field doubles as the
- *  list filter (label_completion), the list can be sorted (sort_labels),
- *  the text field can be hidden (show_label_text_field), and the dialog
- *  resizes to content (fit_to_content.column/row). When a Label Flags
- *  template defines flags for a label, checkbox fields are rendered for
- *  the shape being labeled, mirroring the source label dialog. */
+/** Upstream label_dialog.py pop_up shape context: group id, description,
+ *  difficult flag and KIE linking pairs travel with the label edit. */
+struct AnnotationLabelContext {
+    QVariant groupId;  // int when set, invalid otherwise
+    QString description;
+    bool difficult = false;
+    QJsonArray kieLinking;
+};
+
+/** Source-compatible label editing dialog: the text field completes against
+ *  the label list (label_completion: startswith inline / contains popup),
+ *  the list can be sorted (sort_labels), the text field can be hidden
+ *  (show_label_text_field), and the dialog resizes to content
+ *  (fit_to_content.column/row). Group ID, linking pairs, description and
+ *  useDifficult mirror the upstream fields; when a Label Flags template
+ *  defines flags for a label, checkbox fields are rendered for the shape
+ *  being labeled. */
 class AnnotationLabelDialog final : public QDialog {
     Q_OBJECT
 public:
@@ -44,14 +59,24 @@ public:
     // (pending/missed/false_positive); pending stays the default.
     void setReviewStatus(const QString& status);
     QString selectedReviewStatus() const;
+    // Upstream pop_up()/get_* accessors for the non-label shape fields.
+    void setLabelContext(const AnnotationLabelContext& context);
+    AnnotationLabelContext labelContext() const;
 
 protected:
     void keyPressEvent(QKeyEvent* event) override;
 
 private:
-    void rebuildList();
+    void populateList();
+    void validate();
+    void addLinkingPair();
 
     QLineEdit* m_edit = nullptr;
+    QLineEdit* m_groupEdit = nullptr;
+    QLineEdit* m_linkingInput = nullptr;
+    QListWidget* m_linkingList = nullptr;
+    QTextEdit* m_description = nullptr;
+    QCheckBox* m_difficult = nullptr;
     QListWidget* m_list = nullptr;
     QVBoxLayout* m_flagLayout = nullptr;
     QHash<QString, QRadioButton*> m_reviewButtons;

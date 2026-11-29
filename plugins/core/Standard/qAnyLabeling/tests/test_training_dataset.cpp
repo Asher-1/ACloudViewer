@@ -121,6 +121,31 @@ TEST_F(TrainingDatasetTest, ValidateDataFileNamesDictAndList) {
     EXPECT_FALSE(missing.error.isEmpty());
 }
 
+TEST_F(TrainingDatasetTest, ValidateBasicConfigAcceptsBareStarterWeight) {
+    // The Use Test Data fill leaves the bare upstream starter release name in
+    // the model field; worker.run_train resolves it inside the trainer
+    // weights directory, so it must validate in every environment.
+    QFile data(QDir(temp.path()).filePath("data.yaml"));
+    ASSERT_TRUE(data.open(QIODevice::WriteOnly));
+    data.write("names:\n  0: cat\n");
+    data.close();
+    const QJsonObject basic{
+            {QStringLiteral("project"),
+             QDir(temp.path()).filePath(QStringLiteral("runs"))},
+            {QStringLiteral("name"), QStringLiteral("exp")},
+            {QStringLiteral("model"), QStringLiteral("yolo11n.pt")},
+            {QStringLiteral("data"), data.fileName()}};
+    const auto bare = TrainingDataset::validateBasicConfig(basic);
+    EXPECT_EQ(bare.status, TrainingDataset::BasicConfigValidation::Valid);
+
+    QJsonObject absent = basic;
+    absent.insert(QStringLiteral("model"),
+                  QDir(temp.path()).filePath(QStringLiteral("missing.pt")));
+    const auto missing = TrainingDataset::validateBasicConfig(absent);
+    EXPECT_EQ(missing.status, TrainingDataset::BasicConfigValidation::Invalid);
+    EXPECT_FALSE(missing.message.isEmpty());
+}
+
 TEST_F(TrainingDatasetTest, DetectDatasetSplitBackgroundAndLabels) {
     const QString dir = temp.path();
     const QJsonObject catDoc = document(QJsonArray{rect("cat", 4, 6)});
@@ -278,6 +303,89 @@ TEST_F(TrainingDatasetTest, ParseDigitListAndPreparedDatasetResolution) {
                     broken.fileName(), QDir(dir).filePath("datasets"), &error)
                     .isEmpty());
     EXPECT_FALSE(error.isEmpty());
+}
+
+// Upstream cb59b833: train/val accept a path or a list of paths, and a .txt
+// listing file validates like a directory.
+TEST_F(TrainingDatasetTest, PreparedDatasetAcceptsSplitListsAndListingFiles) {
+    const QString dir = temp.path();
+    QDir().mkpath(QDir(dir).filePath("root/images/train"));
+    QDir().mkpath(QDir(dir).filePath("root/images/extra"));
+    QFile listing(QDir(dir).filePath("root/listings/train.txt"));
+    ASSERT_TRUE(QDir().mkpath(QFileInfo(listing).absolutePath()));
+    ASSERT_TRUE(listing.open(QIODevice::WriteOnly));
+    listing.write("images/train/a.jpg\n");
+    listing.close();
+
+    const auto write = [&](const QString& name, const char* body) {
+        QFile yaml(QDir(dir).filePath(name));
+        EXPECT_TRUE(yaml.open(QIODevice::WriteOnly));
+        yaml.write(QString::fromLatin1(body).arg(dir).toUtf8());
+        yaml.close();
+        return yaml.fileName();
+    };
+    QString error;
+    // A list resolves to itself unchanged when every member exists.
+    const QString listYaml = write(
+            "list.yaml",
+            "path: %1/root\ntrain:\n  - images/train\n  - listings/train.txt\n"
+            "val: images/extra\nnames: [a]\n");
+    EXPECT_EQ(TrainingDataset::resolvePreparedDataset(
+                      listYaml, QDir(dir).filePath("datasets"), &error),
+              listYaml);
+    EXPECT_TRUE(error.isEmpty()) << error.toStdString();
+    // A list member that exists nowhere fails like a scalar path.
+    const QString missingMember =
+            write("missing_member.yaml",
+                  "path: %1/root\ntrain:\n  - images/train\n  - images/nope\n"
+                  "val: images/extra\nnames: [a]\n");
+    error.clear();
+    EXPECT_TRUE(TrainingDataset::resolvePreparedDataset(
+                        missingMember, QDir(dir).filePath("datasets"), &error)
+                        .isEmpty());
+    EXPECT_TRUE(error.contains(QStringLiteral("train"))) << error.toStdString();
+    // Empty and placeholder values are not paths.
+    for (const char* body :
+         {"path: %1/root\ntrain: []\nval: images/extra\nnames: [a]\n",
+          "path: %1/root\ntrain: images/train\nval: null\nnames: [a]\n"}) {
+        error.clear();
+        EXPECT_TRUE(TrainingDataset::resolvePreparedDataset(
+                            write("invalid.yaml", body),
+                            QDir(dir).filePath("datasets"), &error)
+                            .isEmpty())
+                << body;
+        EXPECT_TRUE(error.contains(QStringLiteral("list of paths")))
+                << error.toStdString();
+    }
+    // A missing split key is reported by name.
+    error.clear();
+    EXPECT_TRUE(TrainingDataset::resolvePreparedDataset(
+                        write("no_val.yaml",
+                              "path: %1/root\ntrain: images/train\n"),
+                        QDir(dir).filePath("datasets"), &error)
+                        .isEmpty());
+    EXPECT_TRUE(error.contains(QStringLiteral("'val'"))) << error.toStdString();
+}
+
+// Upstream 74f6da12 _uses_existing_dataset: only a names-only YAML keeps the
+// snapshot path; a declared dataset that fails to resolve is an error.
+TEST_F(TrainingDatasetTest, NamesOnlyDataFileDoesNotDeclareADataset) {
+    const QString dir = temp.path();
+    const auto write = [&](const QString& name, const char* body) {
+        QFile yaml(QDir(dir).filePath(name));
+        EXPECT_TRUE(yaml.open(QIODevice::WriteOnly));
+        yaml.write(body);
+        yaml.close();
+        return yaml.fileName();
+    };
+    EXPECT_FALSE(TrainingDataset::dataFileDeclaresDataset(
+            write("names.yaml", "names:\n  0: cat\n  1: dog\n")));
+    EXPECT_TRUE(TrainingDataset::dataFileDeclaresDataset(
+            write("declared.yaml", "names: [cat]\npath: missing\n")));
+    EXPECT_TRUE(TrainingDataset::dataFileDeclaresDataset(
+            write("invalid.yaml", "[not, a, mapping]\n")));
+    EXPECT_TRUE(TrainingDataset::dataFileDeclaresDataset(
+            QDir(dir).filePath("absent.yaml")));
 }
 
 // The vendored worker.py rejects any options field on probe payloads; the

@@ -122,6 +122,19 @@ runtime catalog remains the single source of truth for selectable files
 | OCR | PP-OCRv4 (ch / en), PP-OCRv3 (ja), PP-OCRv5, PP-OCRv6 Tiny/Small/Medium |
 | Relation recognition | RelateAnything (relsgg families) |
 | Vision-language | AI Describe (local `llm` catalog, SmolVLM by default); Chatbot / VQA over OpenAI-compatible endpoints |
+| WeVisOne-VL | Local `wevisone-vlm-2b` / `wevisone-vlm-4b` families: detection, referring localization, pointing, counting, OCR, text grounding / segmentation / matting, visual prompting, freeform VQA |
+
+The WeVisOne-VL families and their mmproj / mask-decoder partners are
+published catalog rows (`aicore/wevisone_capi.h`, `aicore/asset_digests.h`)
+cached by the shared downloader under `extract/wevisone_models`; selecting a
+family downloads its partners next to it, nothing is republished.
+
+Panel controls that follow the upstream model `Meta.widgets` membership:
+
+| Control | Shown for | Behaviour |
+| :--- | :--- | :--- |
+| **Replace (On) / Replace (Off)** | YOLO family, RF-DETR, SAM 3, FaceDetect, YOLOE, YOLO-World, WeVisOne-VL, remote server | Replace (On) clears the unlocked canvas shapes before loading results (upstream `replace=self.replace`, the default); Replace (Off) appends. Attribute and OCR always replace; RMBG, GKD, RAM and RelateAnything never do. |
+| **Mask fineness** slider (1–100, default 10) | SAM 3, RF-DETR-Seg, WeVisOne-VL matting, remote server | Douglas-Peucker tolerance factor `0.0001 + (v - 1) * (0.01 - 0.0001) / 99` of the contour perimeter; lower is finer. The remote server receives it as `epsilon_factor`. |
 
 ## Data interchange
 

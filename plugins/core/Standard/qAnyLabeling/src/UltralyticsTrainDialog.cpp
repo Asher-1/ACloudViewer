@@ -40,6 +40,7 @@
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QTableWidget>
+#include <QTemporaryDir>
 #include <QTextEdit>
 #include <QThread>
 #include <QUrl>
@@ -52,6 +53,20 @@
 #include "TrainingWorker.h"
 
 namespace {
+
+// os.path.normcase(normpath(p)) for the default-project comparison:
+// separators unified, '.' and '..' collapsed, no trailing separator, and
+// case-folded only on Windows where the file system is case-insensitive.
+QString normalizedPath(const QString& path) {
+    QString normalized = QDir::cleanPath(QDir::fromNativeSeparators(path));
+    while (normalized.size() > 1 && normalized.endsWith(QLatin1Char('/')))
+        normalized.chop(1);
+#ifdef Q_OS_WIN
+    return normalized.toLower();
+#else
+    return normalized;
+#endif
+}
 
 // config.py DEFAULT_TRAINING_CONFIG (42 entries).
 QJsonObject defaultTrainingConfig() {
@@ -452,6 +467,7 @@ UltralyticsTrainDialog::~UltralyticsTrainDialog() {
     m_envWorker->stop();
     m_trainWorker->stop();
     m_exportWorker->stop();
+    delete m_testDataStaging;
 }
 
 void UltralyticsTrainDialog::closeEvent(QCloseEvent* event) {
@@ -643,6 +659,15 @@ void UltralyticsTrainDialog::initDataTab() {
     connect(loadButton, &QPushButton::clicked, this,
             &UltralyticsTrainDialog::loadImages);
     actions->addWidget(loadButton);
+    auto* testDataButton = new QPushButton(tr("Use Test Data"));
+    testDataButton->setToolTip(
+            tr("Fill the official detection sample and all training options "
+               "for a one-click test run"));
+    connect(testDataButton, &QPushButton::clicked, this, [this]() {
+        if (m_window)
+            m_window->useTestData(AnnotationWindow::TestDataTarget::Training);
+    });
+    actions->addWidget(testDataButton);
     actions->addStretch();
     auto* nextButton = new QPushButton(tr("Next"));
     connect(nextButton, &QPushButton::clicked, this,
@@ -799,13 +824,176 @@ void UltralyticsTrainDialog::proceedToConfig() {
         return;
     }
     ensureConfigTabInitialized();
-    const QString project =
-            QDir(TrainingDataset::defaultProjectDir(m_workDirectory))
-                    .filePath(m_selectedTask.toLower());
+    // Upstream b123e692/e725c365: a custom project directory survives Next;
+    // only an empty field or one of the default task directories is
+    // replaced, compared on normalized paths.
+    const QDir defaultDir(TrainingDataset::defaultProjectDir(m_workDirectory));
     if (auto* edit = qobject_cast<QLineEdit*>(
-                m_configWidgets.value(QStringLiteral("project"))))
-        edit->setText(project);
+                m_configWidgets.value(QStringLiteral("project")))) {
+        const QString current = edit->text().trimmed();
+        bool isDefault = current.isEmpty();
+        for (const QString& task : TrainingDataset::taskTypes()) {
+            isDefault |= normalizedPath(current) ==
+                         normalizedPath(defaultDir.filePath(task.toLower()));
+        }
+        if (isDefault)
+            edit->setText(defaultDir.filePath(m_selectedTask.toLower()));
+    }
     goToTab(1);
+}
+
+void UltralyticsTrainDialog::fillFromTestData() {
+    if (!m_window || !m_window->m_files) return;
+    // The official test data ships its annotations next to the images and
+    // the staged train copy carries its sidecar in the staging directory,
+    // so this flow always resolves sidecars adjacent to each image.
+    const auto sidecarFor = [](const QString& image) {
+        const QFileInfo info(image);
+        return QDir(info.absolutePath())
+                .filePath(info.completeBaseName() + QStringLiteral(".json"));
+    };
+    const auto hasRectangle = [&sidecarFor](const QString& image) {
+        QFile file(sidecarFor(image));
+        if (!file.open(QIODevice::ReadOnly)) return false;
+        const QJsonArray shapes = QJsonDocument::fromJson(file.readAll())
+                                          .object()
+                                          .value(QStringLiteral("shapes"))
+                                          .toArray();
+        for (const QJsonValue& value : shapes)
+            if (value.toObject()
+                        .value(QStringLiteral("shape_type"))
+                        .toString() == QLatin1String("rectangle"))
+                return true;
+        return false;
+    };
+    // The official demo ships a single labeled Detect image; duplicate it
+    // once per session so both train and val splits hold a labeled sample
+    // after the ratio partition. The copy lives in a dialog-owned staging
+    // directory: the shared test-data cache stays byte-identical to the
+    // pinned archive and the window file list keeps its original count.
+    QString stagedCopy;
+    for (int i = 0; i < m_window->m_files->count(); ++i) {
+        const QString image =
+                m_window->m_files->item(i)->data(Qt::UserRole).toString();
+        if (!hasRectangle(image)) continue;
+        if (!m_testDataStaging) m_testDataStaging = new QTemporaryDir;
+        if (!m_testDataStaging->isValid()) break;
+        const QFileInfo info(image);
+        const QString copy = m_testDataStaging->filePath(
+                info.completeBaseName() + QStringLiteral("_train_copy.") +
+                info.suffix());
+        if (!QFileInfo::exists(copy)) {
+            QFile::copy(image, copy);
+            QFile::copy(sidecarFor(image),
+                        m_testDataStaging->filePath(
+                                info.completeBaseName() +
+                                QStringLiteral("_train_copy.json")));
+        }
+        stagedCopy = copy;
+        break;
+    }
+    m_images.clear();
+    for (int i = 0; i < m_window->m_files->count(); ++i)
+        m_images << m_window->m_files->item(i)->data(Qt::UserRole).toString();
+    if (!stagedCopy.isEmpty()) m_images << stagedCopy;
+    m_outputDir = m_window->m_outputDir;
+    clearCache();
+    if (m_selectedTask != QLatin1String("Detect"))
+        onTaskTypeSelected(QStringLiteral("Detect"));
+    refreshDatasetSummary();
+    updateLabeledImagesHint();
+    proceedToConfig();
+    if (m_tabs->currentIndex() != 1) return;
+
+    // Class names come from the session sidecars; the seed yaml feeds the
+    // shared createYoloDataset builder exactly like a user-provided file.
+    QStringList classes;
+    for (const QString& image : m_images) {
+        QFile file(sidecarFor(image));
+        if (!file.open(QIODevice::ReadOnly)) continue;
+        const QJsonArray shapes = QJsonDocument::fromJson(file.readAll())
+                                          .object()
+                                          .value(QStringLiteral("shapes"))
+                                          .toArray();
+        for (const QJsonValue& value : shapes) {
+            const QJsonObject shape = value.toObject();
+            if (shape.value(QStringLiteral("shape_type")).toString() !=
+                QLatin1String("rectangle"))
+                continue;
+            const QString label =
+                    shape.value(QStringLiteral("label")).toString();
+            if (!label.isEmpty() && !classes.contains(label))
+                classes.append(label);
+        }
+    }
+    if (classes.isEmpty()) {
+        appendTrainingLog(QStringLiteral(
+                "Test data fill: no labeled detection sample found"));
+        return;
+    }
+    const QString datasetsDirectory =
+            TrainingDataset::datasetsDir(m_workDirectory);
+    const QString seedPath =
+            QDir(datasetsDirectory)
+                    .filePath(QStringLiteral("anylabeling_test_seed.yaml"));
+    QString yaml = QStringLiteral("names:\n");
+    for (int i = 0; i < classes.size(); ++i)
+        yaml += QStringLiteral("  %1: %2\n").arg(i).arg(classes.at(i));
+    QSaveFile seed(seedPath);
+    if (!seed.open(QIODevice::WriteOnly) ||
+        seed.write(yaml.toUtf8()) != yaml.toUtf8().size() || !seed.commit()) {
+        appendTrainingLog(
+                QStringLiteral("Test data fill: cannot write seed yaml %1")
+                        .arg(seedPath));
+        return;
+    }
+    TrainingDataset::DatasetRequest request;
+    request.images = m_images;
+    request.taskType = m_selectedTask;
+    request.ratio = 0.5;
+    request.dataFile = seedPath;
+    // Adjacent resolution: the bundled demo sidecars and the staged copy
+    // sidecar both live next to their images (see sidecarFor above).
+    request.outputDir = QString();
+    request.datasetsDirectory = datasetsDirectory;
+    QString error;
+    const QString datasetDir =
+            TrainingDataset::createYoloDataset(request, &error);
+    if (datasetDir.isEmpty()) {
+        appendTrainingLog(QStringLiteral("Test data fill: %1").arg(error));
+        return;
+    }
+    appendTrainingLog(QStringLiteral("Test data fill: created dataset %1")
+                              .arg(datasetDir));
+    if (auto* edit = qobject_cast<QLineEdit*>(
+                m_configWidgets.value(QStringLiteral("data"))))
+        edit->setText(QDir(datasetDir).filePath(QStringLiteral("data.yaml")));
+    // Upstream-recommended starter weight. A cached local weight wins when
+    // present; otherwise the bare release name is left in place and
+    // worker.run_train downloads it into the trainer weights directory on
+    // the first run.
+    QString model = QStringLiteral("yolo11n.pt");
+    const QDir weightsDir(
+            QDir(m_dataDirectory).filePath(QStringLiteral("weights")));
+    const QStringList cached = weightsDir.entryList({QStringLiteral("*.pt")},
+                                                    QDir::Files, QDir::Name);
+    if (!cached.isEmpty()) model = weightsDir.filePath(cached.first());
+    if (auto* edit = qobject_cast<QLineEdit*>(
+                m_configWidgets.value(QStringLiteral("model"))))
+        edit->setText(model);
+    // A fresh run name keeps repeated one-click fills from hitting the
+    // "Directory Exists" confirmation for a previous test run.
+    const QDir runDir(QDir(TrainingDataset::defaultProjectDir(m_workDirectory))
+                              .filePath(m_selectedTask.toLower()));
+    QString runName = QStringLiteral("anylabeling_test");
+    for (int suffix = 2; QFileInfo::exists(runDir.filePath(runName)); ++suffix)
+        runName = QStringLiteral("anylabeling_test_%1").arg(suffix);
+    if (auto* edit = qobject_cast<QLineEdit*>(
+                m_configWidgets.value(QStringLiteral("name"))))
+        edit->setText(runName);
+    if (auto* spin = qobject_cast<QSpinBox*>(
+                m_configWidgets.value(QStringLiteral("epochs"))))
+        spin->setValue(3);
 }
 
 // ---------------------------------------------------------------------------
@@ -1563,12 +1751,20 @@ void UltralyticsTrainDialog::importConfig() {
     }
 }
 
-bool UltralyticsTrainDialog::usesExistingDataset(
-        const QString& dataPath) const {
-    return (m_selectedTask == QLatin1String("Classify") &&
-            QFileInfo(dataPath).isDir()) ||
-           TrainingDataset::isPreparedDataset(
-                   dataPath, TrainingDataset::datasetsDir(m_workDirectory));
+bool UltralyticsTrainDialog::usesExistingDataset(const QString& dataPath,
+                                                 QString* error) const {
+    if (m_selectedTask == QLatin1String("Classify") &&
+        QFileInfo(dataPath).isDir())
+        return true;
+    QString resolveError;
+    if (!TrainingDataset::resolvePreparedDataset(
+                 dataPath, TrainingDataset::datasetsDir(m_workDirectory),
+                 &resolveError)
+                 .isEmpty())
+        return true;
+    if (TrainingDataset::dataFileDeclaresDataset(dataPath) && error)
+        *error = resolveError;
+    return false;
 }
 
 void UltralyticsTrainDialog::startTraining() {
@@ -1594,7 +1790,14 @@ void UltralyticsTrainDialog::startTraining() {
 
     const QString dataPath =
             basic.value(QStringLiteral("data")).toString().trimmed();
-    const bool existingDataset = usesExistingDataset(dataPath);
+    QString datasetError;
+    const bool existingDataset = usesExistingDataset(dataPath, &datasetError);
+    if (!datasetError.isEmpty()) {
+        QMessageBox::warning(this, tr("Validation Error"), datasetError);
+        appendTrainingLog(QStringLiteral("Validation Error: %1")
+                                  .arg(datasetError));
+        return;
+    }
     const bool classifyDir = m_selectedTask == QLatin1String("Classify") &&
                              QFileInfo(dataPath).isDir();
     if (!classifyDir) {
@@ -1634,7 +1837,7 @@ void UltralyticsTrainDialog::startTraining() {
     }
 
     const TrainingDataset::BasicConfigValidation validation =
-            TrainingDataset::validateBasicConfig(basic, m_externalEnvironment);
+            TrainingDataset::validateBasicConfig(basic);
     if (validation.status ==
         TrainingDataset::BasicConfigValidation::DirectoryExists) {
         const QString projectDir = validation.message;
@@ -2048,7 +2251,12 @@ QJsonObject UltralyticsTrainDialog::getTrainingArgs(const QJsonObject& config,
     QString dataPath = basic.value(QStringLiteral("data")).toString();
     const QString datasetsDirectory =
             TrainingDataset::datasetsDir(m_workDirectory);
-    if (!usesExistingDataset(dataPath)) {
+    QString resolveError;
+    if (!usesExistingDataset(dataPath, &resolveError)) {
+        if (!resolveError.isEmpty()) {
+            *error = resolveError;
+            return {};
+        }
         TrainingDataset::DatasetRequest request;
         request.images = m_images;
         request.taskType = m_selectedTask;
@@ -2072,10 +2280,13 @@ QJsonObject UltralyticsTrainDialog::getTrainingArgs(const QJsonObject& config,
                            : QDir(datasetDir)
                                      .filePath(QStringLiteral("data.yaml"));
     } else if (m_selectedTask != QLatin1String("Classify")) {
-        QString resolveError;
         const QString resolved = TrainingDataset::resolvePreparedDataset(
                 dataPath, datasetsDirectory, &resolveError);
-        if (!resolved.isEmpty()) dataPath = resolved;
+        if (resolved.isEmpty()) {
+            *error = resolveError;
+            return {};
+        }
+        dataPath = resolved;
     }
 
     QJsonValue device = basic.value(QStringLiteral("device"));
@@ -2369,6 +2580,13 @@ void UltralyticsTrainDialog::stopExport() {
         m_exportWorker->stop();
     } else {
         appendTrainingLog(tr("No export is in progress"));
+        // Upstream 53a902db: a stop that lands after the worker already
+        // ended still recovers a dialog left in its stop/exporting state.
+        if (m_exportDialog && (m_exportDialog->actionState() ==
+                                      QLatin1String("stop") ||
+                              m_exportDialog->actionState() ==
+                                      QLatin1String("exporting")))
+            m_exportDialog->resetExport();
         resetExportButton();
     }
 }
@@ -2415,7 +2633,13 @@ void UltralyticsTrainDialog::onExportEvent(const QString& type,
         resetExportButton();
     } else if (type == QLatin1String("export_stopped")) {
         appendTrainingLog(tr("Export stopped by user"));
-        if (m_exportDialog) m_exportDialog->resetExport();
+        // Upstream 53a902db: only a dialog still waiting on the stop resets;
+        // one that already completed or errored keeps its recovered state.
+        if (m_exportDialog && (m_exportDialog->actionState() ==
+                                      QLatin1String("stop") ||
+                              m_exportDialog->actionState() ==
+                                      QLatin1String("exporting")))
+            m_exportDialog->resetExport();
         resetExportButton();
     } else if (type == QLatin1String("export_log")) {
         const QString message =

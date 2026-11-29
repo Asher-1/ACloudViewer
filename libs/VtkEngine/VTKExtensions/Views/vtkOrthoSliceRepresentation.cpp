@@ -31,6 +31,8 @@
 #include <vtkTriangleFilter.h>
 #include <vtkWeakPointer.h>
 
+#include "VtkUtils/vtkutils.h"
+
 namespace {
 
 static bool hasValidSliceGeometry(vtkPolyData* pd) {
@@ -105,7 +107,8 @@ static void copyAppearance(vtkActor* target, vtkActor* source) {
         }
     }
     mapper->SetClippingPlanes(planes);
-    target->GetProperty()->DeepCopy(source->GetProperty());
+    VtkUtils::copyPropertyAppearance(target->GetProperty(),
+                                     source->GetProperty());
     target->SetPickable(source->GetPickable());
 }
 

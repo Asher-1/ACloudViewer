@@ -13,13 +13,18 @@
 #include <gtest/gtest.h>
 
 #include <QApplication>
+#include <QBuffer>
+#include <QDir>
 #include <QEventLoop>
+#include <QFileInfo>
 #include <QHostAddress>
 #include <QImage>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <cstdio>
 
@@ -30,6 +35,31 @@ namespace {
 bool cleanupSeen = false;
 bool predictResetTracker = false;
 bool promptCarriedObjId = false;
+QByteArray lastPredictBody;
+QJsonObject predictReply;
+QJsonObject modelsReply;
+QByteArray pngBytes(const QImage& image) {
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    return bytes;
+}
+QJsonArray cutoutArtifacts(const QList<QImage>& cutouts) {
+    QJsonArray artifacts;
+    for (const QImage& cutout : cutouts)
+        artifacts.append(QJsonObject{
+                {"kind", "cutout"},
+                {"png_base64",
+                 QString::fromLatin1(pngBytes(cutout).toBase64())}});
+    return artifacts;
+}
+QJsonObject cutoutPixels(int alpha0, int alpha1) {
+    QImage image(2, 1, QImage::Format_RGBA8888);
+    image.setPixelColor(0, 0, QColor(10, 20, 30, alpha0));
+    image.setPixelColor(1, 0, QColor(40, 50, 60, alpha1));
+    return QJsonObject{{"artifacts", cutoutArtifacts({image})}};
+}
 void writeJson(QTcpSocket* socket, const QByteArray& body) {
     // Keep-alive: QNetworkAccessManager reuses the connection for follow-up
     // requests, so the mock answers repeatedly on one socket.
@@ -67,18 +97,32 @@ void handleConnection(QTcpSocket* socket) {
         const QByteArray request = buffer.mid(processed, bodyEnd - processed);
         processed = bodyEnd;
         if (line.contains("/v1/models")) {
-            writeJson(socket,
-                      QByteArrayLiteral(
-                              "{\"data\":{\"demo-det\":{\"classes\":[\"cat\"]},"
-                              "\"demo-seg\":{\"classes\":[]}}}"));
+            writeJson(
+                    socket,
+                    modelsReply.isEmpty()
+                            ? QByteArrayLiteral(
+                                      "{\"data\":{\"demo-det\":{\"classes\":["
+                                      "\"cat\"],"
+                                      "\"filter_classes\":[\"cat\"],"
+                                      "\"batch_processing_mode\":\"default\"},"
+                                      "\"demo-seg\":{\"classes\":[]}}}")
+                            : QJsonDocument(QJsonObject{{"data", modelsReply}})
+                                      .toJson(QJsonDocument::Compact));
         } else if (line.contains("/v1/predict")) {
+            lastPredictBody = request;
             predictResetTracker = request.contains("\"reset_tracker\":true");
-            writeJson(socket,
-                      QByteArrayLiteral(
-                              "{\"data\":{\"shapes\":[{\"label\":\"cat\","
-                              "\"shape_type\":\"rectangle\","
-                              "\"points\":[[10,20],[110,120]],\"score\":0.9,"
-                              "\"group_id\":3,\"difficult\":false}]}}"));
+            writeJson(
+                    socket,
+                    predictReply.isEmpty()
+                            ? QByteArrayLiteral(
+                                      "{\"data\":{\"shapes\":[{\"label\":"
+                                      "\"cat\","
+                                      "\"shape_type\":\"rectangle\","
+                                      "\"points\":[[10,20],[110,120]],"
+                                      "\"score\":0.9,"
+                                      "\"group_id\":3,\"difficult\":false}]}}")
+                            : QJsonDocument(QJsonObject{{"data", predictReply}})
+                                      .toJson(QJsonDocument::Compact));
         } else if (line.contains("/v1/video/init")) {
             writeJson(socket,
                       QByteArrayLiteral(
@@ -128,6 +172,9 @@ protected:
     RemoteServerClient client;
     void SetUp() override {
         cleanupSeen = predictResetTracker = promptCarriedObjId = false;
+        lastPredictBody.clear();
+        predictReply = QJsonObject();
+        modelsReply = QJsonObject();
         ASSERT_TRUE(server.listen(QHostAddress::LocalHost));
         QObject::connect(&server, &QTcpServer::newConnection, &server, [&]() {
             QTcpSocket* socket = server.nextPendingConnection();
@@ -313,6 +360,206 @@ TEST_F(RemoteServerTest, TrackerResetIsConsumedByOnePrediction) {
     QTimer::singleShot(5000, &resetLoop, &QEventLoop::quit);
     resetLoop.exec();
     EXPECT_TRUE((!predictResetTracker)) << "reset_tracker must be one-shot";
+}
+
+TEST_F(RemoteServerTest, PredictionCarriesTaskFilterClassesAndModelPromptRule) {
+    // Upstream predict_shapes params: current_task when a task is selected,
+    // filter_classes when the model declares it, and a text prompt stripped
+    // of trailing periods unless the model is wevisone_vl.
+    const QImage frame(64, 48, QImage::Format_RGB888);
+    QEventLoop loop;
+    QObject::connect(&client, &RemoteServerClient::predictFinished, &loop,
+                     [&](const QJsonArray&, const QString&) { loop.quit(); });
+    modelsReply = QJsonObject{
+            {"wevisone_vl",
+             QJsonObject{{"available_tasks",
+                          QJsonArray{QJsonObject{{"id", "matting"},
+                                                 {"name", "Matting"},
+                                                 {"batch_processing_mode",
+                                                  "text_prompt"}},
+                                     QJsonObject{{"id", "detection"},
+                                                 {"name", "Detection"}}}},
+                         {"batch_processing_mode", "default"}}},
+            {"demo-det", QJsonObject{{"filter_classes", QJsonArray{"cat"}}}}};
+    QJsonObject data;
+    QObject::connect(&client, &RemoteServerClient::modelsFetched, &client,
+                     [&](const QJsonObject& value, const QString& error) {
+                         data = value;
+                         loop.quit();
+                     });
+    client.fetchModels();
+    QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+    loop.exec();
+    ASSERT_FALSE(data.isEmpty());
+    client.setModelId(QStringLiteral("wevisone_vl"),
+                      data.value(QStringLiteral("wevisone_vl")).toObject());
+    // No task selected: the model-level mode applies.
+    EXPECT_TRUE((client.batchProcessingMode() == QStringLiteral("default")))
+            << "no task must fall back to the model-level mode";
+    client.setTask(QStringLiteral("detection"));
+    EXPECT_TRUE((client.batchProcessingMode() == QStringLiteral("default")))
+            << "a task without its own mode falls back to the model mode";
+    client.setTask(QStringLiteral("matting"));
+    EXPECT_TRUE((client.batchProcessingMode() == QStringLiteral("text_prompt")))
+            << "a task-level mode wins over the model mode";
+    auto predict = [&](const QString& prompt, const QString& modelId) {
+        QVariantMap params;
+        if (!prompt.isEmpty())
+            params.insert(QStringLiteral("text_prompt"), prompt);
+        client.predict(frame, QString(), modelId, params);
+        QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+        loop.exec();
+        // The mock records the whole HTTP request: skip the headers.
+        return QJsonDocument::fromJson(
+                       lastPredictBody.mid(lastPredictBody.indexOf('{')))
+                .object();
+    };
+    QJsonObject payload = predict(QStringLiteral("a person..."),
+                                  QStringLiteral("wevisone_vl"));
+    QJsonObject params = payload.value(QStringLiteral("params")).toObject();
+    EXPECT_TRUE((params.value(QStringLiteral("text_prompt")).toString() ==
+                 QStringLiteral("a person...")))
+            << "wevisone_vl keeps its prompt verbatim";
+    EXPECT_TRUE((params.value(QStringLiteral("current_task")).toString() ==
+                 QStringLiteral("matting")))
+            << "current_task must ride the params";
+    EXPECT_TRUE((!params.contains(QStringLiteral("filter_classes"))))
+            << "no filter_classes when the model declares none";
+    payload =
+            predict(QStringLiteral("a person..."), QStringLiteral("demo-det"));
+    params = payload.value(QStringLiteral("params")).toObject();
+    EXPECT_TRUE((params.value(QStringLiteral("text_prompt")).toString() ==
+                 QStringLiteral("a person")))
+            << "other models strip trailing periods";
+    EXPECT_TRUE((params.value(QStringLiteral("current_task")).toString() ==
+                 QStringLiteral("matting")))
+            << "current_task is model-independent state (upstream "
+               "set_task)";
+    // setModelId is the only owner of filter_classes.
+    client.setModelId(QStringLiteral("demo-det"),
+                      data.value(QStringLiteral("demo-det")).toObject());
+    payload = predict(QString(), QStringLiteral("demo-det"));
+    params = payload.value(QStringLiteral("params")).toObject();
+    EXPECT_TRUE((params.value(QStringLiteral("filter_classes")).toArray() ==
+                 QJsonArray{QStringLiteral("cat")}))
+            << "filter_classes must ride the params";
+}
+
+TEST_F(RemoteServerTest, ArtifactsExportPreviewsScopedAndClearedOnEmptyResult) {
+    // Upstream test_preview_is_scoped_to_image_model_and_task_...
+    QTemporaryDir folder;
+    ASSERT_TRUE(folder.isValid());
+    const QString source = folder.filePath(QStringLiteral("image.png"));
+    ASSERT_TRUE(QImage(4, 4, QImage::Format_RGB32).save(source, "PNG"));
+    client.setModelId(QStringLiteral("wevisone_vl"), QJsonObject());
+    client.setTask(QStringLiteral("matting"));
+    QEventLoop loop;
+    QObject::connect(&client, &RemoteServerClient::predictFinished, &loop,
+                     [&](const QJsonArray&, const QString&) { loop.quit(); });
+    predictReply = cutoutPixels(128, 128);
+    QImage frame(source);
+    QString preview;
+    QObject::connect(&client, &RemoteServerClient::predictResult, &client,
+                     [&](const QJsonObject&, const QString&) {
+                         preview = client.previewPath(source);
+                     });
+    auto predict = [&]() {
+        client.predict(frame, source, QStringLiteral("wevisone_vl"),
+                       QVariantMap{});
+        QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+        loop.exec();
+    };
+    predict();
+    EXPECT_TRUE((!preview.isEmpty() && QFileInfo(preview).isFile()))
+            << "a result with artifacts exports preview.png";
+    ASSERT_FALSE(preview.isEmpty());
+    EXPECT_TRUE(
+            (QFileInfo(preview).fileName() == QStringLiteral("preview.png") &&
+             QFileInfo(preview).absolutePath().startsWith(
+                     folder.path() + QStringLiteral("/image_outputs_"))))
+            << "exports land in <stem>_outputs_XXXX next to the image";
+    EXPECT_TRUE((client.previewPath(source) == preview))
+            << "get_preview_path resolves the exported preview";
+    EXPECT_TRUE(
+            (client.previewPath(folder.filePath(QStringLiteral("other.png")))
+                     .isEmpty()))
+            << "no preview for another image";
+    client.setTask(QStringLiteral("detection"));
+    EXPECT_TRUE((client.previewPath(source).isEmpty()))
+            << "preview is scoped to the task";
+    client.setTask(QStringLiteral("matting"));
+    client.setModelId(QStringLiteral("other_model"), QJsonObject());
+    EXPECT_TRUE((client.previewPath(source).isEmpty()))
+            << "preview is scoped to the model";
+    client.setModelId(QStringLiteral("wevisone_vl"), QJsonObject());
+    EXPECT_TRUE((client.previewPath(source) == preview))
+            << "the other model key keeps the export";
+    predictReply = QJsonObject{{"shapes", QJsonArray{}}};
+    predict();
+    EXPECT_TRUE((client.previewPath(source).isEmpty()))
+            << "a result without artifacts clears the preview";
+}
+
+TEST_F(RemoteServerTest, MultipleCutoutsPreviewUsesMaximumAlpha) {
+    // Upstream test_multiple_cutouts_preview_uses_maximum_alpha.
+    QImage first(1, 2, QImage::Format_RGBA8888);
+    first.setPixelColor(0, 0, QColor(10, 20, 30, 200));
+    first.setPixelColor(0, 1, QColor(40, 50, 60, 0));
+    QImage second(1, 2, QImage::Format_RGBA8888);
+    second.setPixelColor(0, 0, QColor(10, 20, 30, 100));
+    second.setPixelColor(0, 1, QColor(40, 50, 60, 170));
+    QTemporaryDir folder;
+    ASSERT_TRUE(folder.isValid());
+    const QString previewPath = RemoteServerClient::saveArtifacts(
+            cutoutArtifacts({first, second}),
+            folder.filePath(QStringLiteral("image.jpg")));
+    ASSERT_FALSE(previewPath.isEmpty());
+    const QImage preview(previewPath);
+    ASSERT_FALSE(preview.isNull());
+    EXPECT_TRUE((QFileInfo(previewPath)
+                         .absolutePath()
+                         .startsWith(folder.path() +
+                                     QStringLiteral("/image_outputs_"))));
+    EXPECT_TRUE((preview.pixelColor(0, 0) == QColor(10, 20, 30, 200)));
+    EXPECT_TRUE((preview.pixelColor(0, 1) == QColor(40, 50, 60, 170)));
+    EXPECT_TRUE((QFileInfo(previewPath)
+                         .dir()
+                         .entryList({QStringLiteral("0*.png")}, QDir::Files)
+                         .size() == 2))
+            << "every artifact is written as NNN_kind.png";
+    // Repeated exports never collide and preserve the PNG alpha.
+    const QString again = RemoteServerClient::saveArtifacts(
+            cutoutArtifacts({first}),
+            folder.filePath(QStringLiteral("image.jpg")));
+    ASSERT_FALSE(again.isEmpty());
+    EXPECT_TRUE((QFileInfo(again).absolutePath() !=
+                 QFileInfo(previewPath).absolutePath()));
+    const QImage exported(QFileInfo(again).absolutePath() +
+                          QStringLiteral("/000_cutout.png"));
+    ASSERT_FALSE(exported.isNull());
+    EXPECT_TRUE((exported.pixelColor(0, 1) == QColor(40, 50, 60, 0)))
+            << "a fully transparent pixel keeps its RGB";
+}
+
+TEST_F(RemoteServerTest, InvalidArtifactsDoNotCreateOutput) {
+    // Upstream test_invalid_artifacts_do_not_create_output.
+    QTemporaryDir folder;
+    ASSERT_TRUE(folder.isValid());
+    const QString source = folder.filePath(QStringLiteral("image.jpg"));
+    const QJsonArray invalid{
+            QJsonObject{{"kind", "../outside"}, {"png_base64", ""}},
+            QJsonObject{
+                    {"kind", "alpha"},
+                    {"png_base64",
+                     QString::fromLatin1(QByteArray("invalid").toBase64())}},
+            cutoutArtifacts({QImage(2, 2, QImage::Format_RGB32)}).at(0)};
+    for (const auto& artifact : invalid)
+        EXPECT_TRUE((RemoteServerClient::saveArtifacts({artifact}, source)
+                             .isEmpty()));
+    EXPECT_TRUE((QDir(folder.path())
+                         .entryList(QDir::AllEntries | QDir::NoDotAndDotDot)
+                         .isEmpty()))
+            << "invalid artifacts must not create an output folder";
 }
 
 int main(int argc, char** argv) {

@@ -260,7 +260,8 @@ void define_ccDisplayTools(py::module &m)
                     "filename"_a,
                     "zoomFactor"_a = 1.0f,
                     "dontScaleFeatures"_a = false,
-                    "renderOverlayItems"_a = false)
+                    "renderOverlayItems"_a = false,
+                    "view"_a = nullptr)
         .def_static("computeActualPixelSize",
                     static_cast<double (*)()>(&ecvDisplayTools::ComputeActualPixelSize))
         .def_static("isRectangularPickingAllowed",

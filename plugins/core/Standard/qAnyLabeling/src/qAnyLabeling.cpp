@@ -26,23 +26,39 @@ qAnyLabeling::qAnyLabeling(QObject* parent)
     m_action->setIcon(QIcon(":/CC/plugin/qAnyLabeling/images/icon.png"));
     m_action->setToolTip(tr("Open the X-AnyLabeling annotation workspace"));
     connect(m_action, &QAction::triggered, this, [this]() {
+        // Re-read the persisted language so a change made in the Language
+        // menu applies on the next open (close + reopen), matching the
+        // prompt shown when the language is switched. A changed catalog
+        // requires a rebuild; otherwise the closed workspace is reused.
+        const QString language =
+                QSettings()
+                        .value(QStringLiteral("qAnyLabeling/language"),
+                               QStringLiteral("en_US"))
+                        .toString();
+        if (m_window && language != m_windowLanguage) {
+            m_window->deleteLater();
+            m_window = nullptr;
+        }
         if (!m_window) {
-            // Re-read the persisted language so a change made in the Language
-            // menu applies on the next open (close + reopen), matching the
-            // prompt shown when the language is switched.
             applyPersistedLanguage();
             m_window = new AnnotationWindow(m_app ? m_app->getMainWindow()
                                                   : nullptr);
             // Source parity: the annotation workspace is a top-level OS
             // window with its own title bar, never a child embedded inside
-            // the main-window client area.
+            // the main-window client area. Closing hides the workspace so
+            // reopening restores it without rebuilding the widget tree;
+            // the parent main window owns its final teardown.
             m_window->setWindowFlag(Qt::Window, true);
-            m_window->setAttribute(Qt::WA_DeleteOnClose);
-            connect(m_window, &QObject::destroyed, this,
-                    [this]() { m_window = nullptr; });
             m_window->setAppInterface(m_app);
+            m_windowLanguage = language;
         }
-        m_window->show();
+        // Upstream app.py opens the labeling window maximized; a hidden
+        // workspace that already carries a window state is simply reshown.
+        if (!m_window->isVisible() &&
+            m_window->windowState() == Qt::WindowNoState)
+            m_window->showMaximized();
+        else
+            m_window->show();
         m_window->raise();
         m_window->activateWindow();
     });

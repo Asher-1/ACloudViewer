@@ -66,3 +66,13 @@ uniform tier the table GT gate measures).
 - Batch automation surface: `-OCR_RECOGNIZE` headless command (RESULT_JSON
   schema in `OCRBatchCommand.h`), whitelisted through
   `AICORE_BATCH_COMMANDS` (see `agent-integration/tests/test_integration.py`).
+- 2026-11-29: `ppocr-rec-en-q8_0.gguf` republished. The previous file
+  (SHA-256 `d336e48f…`, 3,571,968 bytes) carried `ocr.conv2d_161.w_0` as
+  Q8_0 although `ocr_quantization_policies.json` pins it F16; that single
+  tensor is the only difference to the policy-faithful file
+  (`695bdcbb…`, 3,787,968 bytes, repinned in `asset_digests.h`). With the
+  old file the two English SROIE receipt source-GT rows failed the 0.005
+  gate on `wer_delta` / `e2e_wer_delta` (+0.0062 to +0.0089) while CER and
+  Hmean passed; the republished file passes with negative WER deltas.
+  Raw probability check: CPU `max_diff` 0.0039 to 0.0024, argmax match 1
+  on both files, so the fixture probe alone could not catch the drift.

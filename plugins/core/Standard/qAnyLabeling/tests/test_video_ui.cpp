@@ -9,7 +9,6 @@
 
 #include <QAction>
 #include <QApplication>
-#include <QDialogButtonBox>
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
@@ -194,8 +193,9 @@ TEST_F(VideoWorkspaceTest, LabelTimelineExportsSplitHistoryAndDropRoundTrip) {
         auto* table = editor ? editor->findChild<QTableWidget*>(QStringLiteral(
                                        "VideoLabelSettingsTable"))
                              : nullptr;
-        if (!table || !table->cellWidget(0, 2)) return;
-        qobject_cast<QLineEdit*>(table->cellWidget(0, 2))
+        // Columns: # / Category / Delete / Name / Color.
+        if (!table || !table->cellWidget(0, 3)) return;
+        qobject_cast<QLineEdit*>(table->cellWidget(0, 3))
                 ->setText(QStringLiteral("running"));
         QTimer::singleShot(0, editor, [&]() {
             auto* fileDialog = qobject_cast<QFileDialog*>(
@@ -207,8 +207,7 @@ TEST_F(VideoWorkspaceTest, LabelTimelineExportsSplitHistoryAndDropRoundTrip) {
         });
         editor->findChild<QPushButton*>(QStringLiteral("ImportVideoLabels"))
                 ->click();
-        editor->findChild<QDialogButtonBox*>()
-                ->button(QDialogButtonBox::Ok)
+        editor->findChild<QPushButton*>(QStringLiteral("XvaDialogPrimaryButton"))
                 ->click();
     });
     settings->click();
@@ -239,19 +238,22 @@ TEST_F(VideoWorkspaceTest, LabelTimelineExportsSplitHistoryAndDropRoundTrip) {
     const int trackLeft = 12;
     const int trackWidth = timeline->width() - 24;
     const int trackY = timeline->height() / 2;
-    const QPoint first(trackLeft + trackWidth * 55 / 100, trackY);
-    const QPoint last(trackLeft + trackWidth * 70 / 100, trackY);
-    QMouseEvent press(QEvent::MouseButtonPress, first, Qt::LeftButton,
-                      Qt::LeftButton, Qt::NoModifier);
-    QMouseEvent move(QEvent::MouseMove, last, Qt::NoButton, Qt::LeftButton,
+    // Upstream: right-drag on the ruler creates a segment snapped to 5 fps
+    // frame boundaries (57% -> 1200 ms, 72% -> 1400 ms for the 2 s clip).
+    const int rulerY = 15;
+    const QPoint first(trackLeft + trackWidth * 57 / 100, rulerY);
+    const QPoint last(trackLeft + trackWidth * 72 / 100, rulerY);
+    QMouseEvent press(QEvent::MouseButtonPress, first, Qt::RightButton,
+                      Qt::RightButton, Qt::NoModifier);
+    QMouseEvent move(QEvent::MouseMove, last, Qt::NoButton, Qt::RightButton,
                      Qt::NoModifier);
-    QMouseEvent release(QEvent::MouseButtonRelease, last, Qt::LeftButton,
+    QMouseEvent release(QEvent::MouseButtonRelease, last, Qt::RightButton,
                         Qt::NoButton, Qt::NoModifier);
     QApplication::sendEvent(timeline, &press);
     QApplication::sendEvent(timeline, &move);
     QApplication::sendEvent(timeline, &release);
     ASSERT_FALSE((segments->count() != 2))
-            << "timeline drag did not create a segment\n";
+            << "timeline right-drag did not create a segment\n";
     const auto sendDrag = [this](const QPoint& from, const QPoint& to) {
         QMouseEvent press(QEvent::MouseButtonPress, from, Qt::LeftButton,
                           Qt::LeftButton, Qt::NoModifier);
@@ -263,10 +265,12 @@ TEST_F(VideoWorkspaceTest, LabelTimelineExportsSplitHistoryAndDropRoundTrip) {
         QApplication::sendEvent(timeline, &move);
         QApplication::sendEvent(timeline, &release);
     };
+    // Right handle at 1400 ms (70%) -> 77% snaps to 1600 ms. The body grab
+    // snaps to 1400 ms (70%), so 80% moves 1200-1600 to 1400-1800.
     const QPoint rightHandle(trackLeft + trackWidth * 70 / 100, trackY);
-    const QPoint extendedRight(trackLeft + trackWidth * 75 / 100, trackY);
+    const QPoint extendedRight(trackLeft + trackWidth * 77 / 100, trackY);
     sendDrag(rightHandle, extendedRight);
-    const QPoint bodyStart(trackLeft + trackWidth * 64 / 100, trackY);
+    const QPoint bodyStart(trackLeft + trackWidth * 70 / 100, trackY);
     const QPoint movedBody(trackLeft + trackWidth * 80 / 100, trackY);
     sendDrag(bodyStart, movedBody);
     ASSERT_FALSE((segments->currentRow() != 1))
@@ -303,14 +307,11 @@ TEST_F(VideoWorkspaceTest, LabelTimelineExportsSplitHistoryAndDropRoundTrip) {
                           [](int, int) { return false; }, &error) ||
                   QDir(cancelled).exists()))
             << "cancelled export left output behind\n";
-    bool saved = false;
-    for (QPushButton* button : dialog.findChildren<QPushButton*>()) {
-        if (button->text() == QStringLiteral("Save")) {
-            button->click();
-            saved = true;
-            break;
-        }
-    }
+    auto* save =
+            dialog.findChild<QAction*>(QStringLiteral("VideoAnnotation_save"));
+    ASSERT_FALSE((!save)) << "video save action is unavailable\n";
+    save->trigger();
+    const bool saved = true;
     VideoSidecar reread;
     ASSERT_FALSE((!saved || !loadVideoSidecar(path, &reread, &error) ||
                   reread.segments.size() != 2 || reread.labels.size() != 2 ||
@@ -338,12 +339,7 @@ TEST_F(VideoWorkspaceTest, LabelTimelineExportsSplitHistoryAndDropRoundTrip) {
     split->click();
     ASSERT_FALSE((segments->count() != 3 || segments->currentRow() != 2))
             << "split did not select the second segment\n";
-    for (QPushButton* button : dialog.findChildren<QPushButton*>()) {
-        if (button->text() == QStringLiteral("Save")) {
-            button->click();
-            break;
-        }
-    }
+    save->trigger();
     if (!loadVideoSidecar(path, &reread, &error) ||
         reread.segments.size() != 3 || reread.segments[1].startMs != 1400 ||
         reread.segments[1].endMs != 1600 ||
@@ -381,12 +377,7 @@ TEST_F(VideoWorkspaceTest, LabelTimelineExportsSplitHistoryAndDropRoundTrip) {
     redo->click();
     ASSERT_FALSE((segments->count() != 3 || !undo->isEnabled()))
             << "video redo did not restore the split\n";
-    for (QPushButton* button : dialog.findChildren<QPushButton*>()) {
-        if (button->text() == QStringLiteral("Save")) {
-            button->click();
-            break;
-        }
-    }
+    save->trigger();
     QMimeData droppedMime;
     droppedMime.setUrls({QUrl::fromLocalFile(path)});
     QDragEnterEvent enter(QPoint(20, 20), Qt::CopyAction, &droppedMime,

@@ -10,6 +10,7 @@
 #include <QHash>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace {
 quint64 vertex(int x, int y) {
@@ -37,7 +38,72 @@ double signedArea(const QVector<QPointF>& polygon) {
     }
     return twiceArea / 2.0;
 }
+
+double dot(const QPointF& a, const QPointF& b) {
+    return a.x() * b.x() + a.y() * b.y();
+}
+
+double pointSegmentDistanceSquared(const QPointF& point,
+                                   const QPointF& first,
+                                   const QPointF& last) {
+    const QPointF segment = last - first;
+    const double lengthSquared = dot(segment, segment);
+    if (lengthSquared <= std::numeric_limits<double>::epsilon())
+        return dot(point - first, point - first);
+    const double t =
+            std::clamp(dot(point - first, segment) / lengthSquared, 0.0, 1.0);
+    const QPointF projection = first + t * segment;
+    return dot(point - projection, point - projection);
+}
+
+void simplifyRdp(const QVector<QPointF>& points,
+                 int first,
+                 int last,
+                 double epsilonSquared,
+                 QVector<bool>& keep) {
+    if (last <= first + 1) return;
+    double maximum = epsilonSquared;
+    int split = -1;
+    for (int index = first + 1; index < last; ++index) {
+        const double distance = pointSegmentDistanceSquared(
+                points[index], points[first], points[last]);
+        if (distance > maximum) {
+            maximum = distance;
+            split = index;
+        }
+    }
+    if (split < 0) return;
+    keep[split] = true;
+    simplifyRdp(points, first, split, epsilonSquared, keep);
+    simplifyRdp(points, split, last, epsilonSquared, keep);
+}
 }  // namespace
+
+QVector<QPointF> simplifyPolygon(const QVector<QPointF>& points,
+                                 double epsilon) {
+    if (points.size() < 4 || epsilon <= 0.0) return points;
+    QVector<bool> keep(points.size(), false);
+    keep.front() = true;
+    keep.back() = true;
+    simplifyRdp(points, 0, points.size() - 1, epsilon * epsilon, keep);
+    QVector<QPointF> simplified;
+    simplified.reserve(points.size());
+    for (int index = 0; index < points.size(); ++index)
+        if (keep[index]) simplified.append(points[index]);
+    return simplified.size() >= 3 ? simplified : points;
+}
+
+QVector<QPointF> simplifyMaskPolygon(const QVector<QPointF>& points,
+                                     double epsilonFactor) {
+    if (points.size() < 4 || epsilonFactor <= 0.0) return points;
+    double perimeter = 0.0;
+    for (int index = 0; index < points.size(); ++index) {
+        const QPointF edge =
+                points[(index + 1) % points.size()] - points[index];
+        perimeter += std::sqrt(dot(edge, edge));
+    }
+    return simplifyPolygon(points, epsilonFactor * perimeter);
+}
 
 QVector<QVector<QPointF>> maskPolygons(const uint8_t* data,
                                        int width,

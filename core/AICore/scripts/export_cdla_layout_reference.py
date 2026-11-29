@@ -83,7 +83,7 @@ def main():
         json.loads(args.source_pins.read_text()), "layout", args.model)
     dependencies = {str(path): sha256_file(path) for path in (
         Path(__file__), args.pins, args.source_pins, args.postprocess_py,
-        args.model, *files.values(), Path(digest.__code__.co_filename),
+        args.model, *files.values(), Path(sha256_file.__code__.co_filename),
         Path(preprocess.__code__.co_filename), Path(verified_source.__code__.co_filename))}
     args.report.parent.mkdir(parents=True, exist_ok=True)
     spec = importlib.util.spec_from_file_location("official_picodet", args.postprocess_py)

@@ -66,6 +66,19 @@ TEST(AnnotationConfigContractTest, PluginDefaultsAndAppearance) {
             window = qobject_cast<QMainWindow*>(widget);
     if (!window) FAIL();
     QJsonObject report, shortcuts, checks;
+    // A proxy action (e.g. undo_last_point) clears its own key sequence and
+    // shares the owning command's binding. Map each command id to its effective
+    // sequences so a proxy reports the binding it actually triggers.
+    QMap<QString, QJsonArray> commandSequences;
+    for (QAction* action : window->findChildren<QAction*>()) {
+        const QString command =
+                action->property("shortcutCommandId").toString();
+        if (command.isEmpty() || action->shortcuts().isEmpty()) continue;
+        QJsonArray sequences;
+        for (const QKeySequence& key : action->shortcuts())
+            sequences.append(key.toString(QKeySequence::PortableText));
+        commandSequences.insert(command, sequences);
+    }
     for (QAction* action : window->findChildren<QAction*>()) {
         const QString id = action->property("qAnyShortcutId").toString();
         if (id.isEmpty()) {
@@ -88,6 +101,12 @@ TEST(AnnotationConfigContractTest, PluginDefaultsAndAppearance) {
         QJsonArray sequences;
         for (const QKeySequence& key : action->shortcuts())
             sequences.append(key.toString(QKeySequence::PortableText));
+        if (sequences.isEmpty()) {
+            const QString command =
+                    action->property("shortcutCommandId").toString();
+            if (commandSequences.contains(command))
+                sequences = commandSequences.value(command);
+        }
         shortcuts.insert(id, sequences);
         if (action->isCheckable()) checks.insert(id, action->isChecked());
     }
