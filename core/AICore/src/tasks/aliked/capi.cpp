@@ -123,6 +123,7 @@ struct aicore_aliked_options {
     int32_t threads = 0;
     int32_t max_keypoints = 1024;
     int32_t resize_long_edge = 1024;
+    float detection_threshold = 0.2f;
 };
 
 struct aicore_aliked_ctx {
@@ -171,6 +172,13 @@ AICORE_CAPI void aicore_aliked_options_set_resize_long_edge(
     }
 }
 
+AICORE_CAPI void aicore_aliked_options_set_detection_threshold(
+        aicore_aliked_options* opts, float threshold) {
+    if (opts != nullptr) {
+        opts->detection_threshold = threshold;
+    }
+}
+
 AICORE_CAPI aicore_aliked_ctx* aicore_aliked_load_opts(
         const char* gguf_path, const aicore_aliked_options* opts) {
     if (gguf_path == nullptr) {
@@ -189,6 +197,7 @@ AICORE_CAPI aicore_aliked_ctx* aicore_aliked_load_opts(
         lg_opts.num_threads = opts->threads;
         lg_opts.max_keypoints = opts->max_keypoints;
         lg_opts.resize_long_edge = opts->resize_long_edge;
+        lg_opts.detection_threshold = opts->detection_threshold;
         ctx->device = opts->device;
     }
     std::string err;

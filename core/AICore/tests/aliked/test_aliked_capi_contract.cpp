@@ -37,6 +37,8 @@ TEST(AlikedCApiContract, OptionsLifecycle) {
     aicore_aliked_options_set_threads(opts, 1);
     aicore_aliked_options_set_max_keypoints(opts, 512);
     aicore_aliked_options_set_resize_long_edge(opts, 1024);
+    aicore_aliked_options_set_detection_threshold(opts, 0.5f);
+    aicore_aliked_options_set_detection_threshold(nullptr, 0.5f);
     aicore_aliked_options_free(opts);
 }
 

@@ -110,6 +110,8 @@ class AlikedFeatureExtractor : public FeatureExtractor {
     aicore_aliked_options_set_device(engine_options, resolved.device.c_str());
     aicore_aliked_options_set_max_keypoints(engine_options,
                                             resolved.max_num_features);
+    aicore_aliked_options_set_detection_threshold(
+            engine_options, static_cast<float>(resolved.min_score));
     ctx_ = aicore_aliked_load_opts(model_path.c_str(), engine_options);
     aicore_aliked_options_free(engine_options);
     if (ctx_ == nullptr || !aicore_aliked_is_ready(ctx_)) {
