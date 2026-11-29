@@ -7,10 +7,11 @@
 
 #include "QVTKOpenGLWidgetBase.h"
 
-#include <QEvent>
-#include <QTouchEvent>
 #include <vtkOpenGLRenderWindow.h>
 #include <vtkVersion.h>
+
+#include <QEvent>
+#include <QTouchEvent>
 
 #include "QtCompat.h"
 

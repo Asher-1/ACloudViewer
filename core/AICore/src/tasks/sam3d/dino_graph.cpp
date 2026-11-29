@@ -138,7 +138,8 @@ ggml_tensor* DinoGraph::build(ggml_tensor* img) {
     ggml_tensor* patches = ggml_get_rows(ctx, img1, tids);  // (1, kdim*n_patch)
     patches = ggml_reshape_2d(ctx, patches, kdim, n_patch);
     if (debug_stage == "patches_raw") return patches;
-    ggml_tensor* x = gb_linear(ctx, w2d, wb, patches, /*strict_f32=*/true);  // (C, n_patch)
+    ggml_tensor* x = gb_linear(ctx, w2d, wb, patches,
+                               /*strict_f32=*/true);  // (C, n_patch)
     if (debug_stage == "post_patch") return x;
     if (debug_stage == "pos_raw") return pos_probe(ctx, m, prefix);
 
@@ -237,14 +238,16 @@ ggml_tensor* DinoGraph::build(ggml_tensor* img) {
             att = ggml_cont(ctx, ggml_permute(ctx, att, 0, 2, 1, 3));
         }
         att = ggml_reshape_2d(ctx, att, C, N);
-        att = gb_linear(ctx, matmul_weight(ctx, m->get(b + ".attn.proj.weight")),
-                        m->get(b + ".attn.proj.bias"), att, /*strict_f32=*/true);
+        att = gb_linear(
+                ctx, matmul_weight(ctx, m->get(b + ".attn.proj.weight")),
+                m->get(b + ".attn.proj.bias"), att, /*strict_f32=*/true);
         att = ggml_mul(ctx, att, m->get(b + ".ls1.gamma"));  // LayerScale
         xfull = ggml_add(ctx, xfull, att);
 
         h = gb_layer_norm(ctx, xfull, m->get(b + ".norm2.weight"),
                           m->get(b + ".norm2.bias"), 1e-6f);
-        h = gb_ffn_gelu(ctx, h, matmul_weight(ctx, m->get(b + ".mlp.fc1.weight")),
+        h = gb_ffn_gelu(ctx, h,
+                        matmul_weight(ctx, m->get(b + ".mlp.fc1.weight")),
                         m->get(b + ".mlp.fc1.bias"),
                         matmul_weight(ctx, m->get(b + ".mlp.fc2.weight")),
                         m->get(b + ".mlp.fc2.bias"), /*erf=*/true,

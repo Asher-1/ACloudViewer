@@ -74,8 +74,8 @@ void qWeVisOne::showDialog() {
         // frees it. A parentless dialog is never destroyed on exit (not even
         // by ~QApplication), so the context's Metal buffers outlive the
         // ggml-metal device teardown and trip its exit-time residency assert.
-        m_dialog = new WeVisOneDialog(
-                m_app != nullptr ? m_app->getMainWindow() : nullptr);
+        m_dialog = new WeVisOneDialog(m_app != nullptr ? m_app->getMainWindow()
+                                                       : nullptr);
         connect(m_dialog, &WeVisOneDialog::runRequested, this,
                 [this](const WeVisOneWorker::Settings& settings) {
                     m_lastSettings = settings;

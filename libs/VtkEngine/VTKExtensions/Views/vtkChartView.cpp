@@ -10,7 +10,6 @@
 static constexpr unsigned kDefaultMaxChartPoints = 10000;
 
 #include <CVLog.h>
-#include "VTKExtensions/Widgets/QVTKOpenGLWidgetBase.h"
 #include <QtCompat.h>
 #include <Shortcuts/ecvKeySequences.h>
 #include <Tools/SelectionTools/cvSelectionData.h>
@@ -97,6 +96,8 @@ static constexpr unsigned kDefaultMaxChartPoints = 10000;
 #include <limits>
 #include <map>
 #include <numeric>
+
+#include "VTKExtensions/Widgets/QVTKOpenGLWidgetBase.h"
 
 static QString chartViewTypeKey(vtkChartView::ChartType type) {
     switch (type) {

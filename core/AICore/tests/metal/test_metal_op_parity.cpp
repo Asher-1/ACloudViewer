@@ -19,10 +19,10 @@
 #include <string>
 #include <vector>
 
-#include "ggml-backend.h"
 #include "ggml-alloc.h"
-#include "ggml.h"
+#include "ggml-backend.h"
 #include "ggml-cpu.h"
+#include "ggml.h"
 
 namespace {
 
@@ -64,7 +64,10 @@ struct RunResult {
 // Builds and computes one im2col_3d graph on \p be. Output written into \p
 // out as raw destination bytes.
 bool run_im2col_3d(ggml_backend_t be,
-                   int64_t iw, int64_t ih, int64_t id, int64_t ic,
+                   int64_t iw,
+                   int64_t ih,
+                   int64_t id,
+                   int64_t ic,
                    ggml_type dst_type,
                    RunResult* out) {
     const int64_t kw = 3, kh = 3, kd = 3;
@@ -79,15 +82,15 @@ bool run_im2col_3d(ggml_backend_t be,
     // a: kernel-shape proxy [KW, KH, KD, 1] — its data is never read.
     ggml_tensor* a = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, kw, kh, kd, 1);
     ggml_tensor* b = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, iw, ih, id, ic);
-    ggml_tensor* dst = ggml_im2col_3d(ctx, a, b, ic, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-                                      dst_type);
+    ggml_tensor* dst =
+            ggml_im2col_3d(ctx, a, b, ic, 1, 1, 1, 1, 1, 1, 1, 1, 1, dst_type);
 
     ggml_cgraph* gf = ggml_new_graph(ctx);
     ggml_build_forward_expand(gf, dst);
 
     // Allocate every tensor of the context on this backend.
-    ggml_backend_buffer_t buf =
-            ggml_backend_alloc_ctx_tensors_from_buft(ctx, ggml_backend_get_default_buffer_type(be));
+    ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors_from_buft(
+            ctx, ggml_backend_get_default_buffer_type(be));
     if (!buf) {
         ggml_free(ctx);
         return false;
@@ -127,7 +130,9 @@ bool run_im2col_3d(ggml_backend_t be,
 }
 
 bool run_scatter_mean(ggml_backend_t be,
-                      int64_t c, int64_t fine, int64_t coarse,
+                      int64_t c,
+                      int64_t fine,
+                      int64_t coarse,
                       RunResult* out) {
     ggml_init_params ip{};
     ip.mem_size = 4 * 1024 * 1024;
@@ -138,14 +143,14 @@ bool run_scatter_mean(ggml_backend_t be,
     ggml_tensor* features = ggml_new_tensor_2d(ctx, GGML_TYPE_F16, c, fine);
     ggml_tensor* rows = ggml_new_tensor_1d(ctx, GGML_TYPE_I32, fine);
     ggml_tensor* counts = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 1, coarse);
-    ggml_tensor* dst = ggml_sam3d_sparse_scatter_mean(ctx, features, rows,
-                                                      counts);
+    ggml_tensor* dst =
+            ggml_sam3d_sparse_scatter_mean(ctx, features, rows, counts);
 
     ggml_cgraph* gf = ggml_new_graph(ctx);
     ggml_build_forward_expand(gf, dst);
 
-    ggml_backend_buffer_t buf =
-            ggml_backend_alloc_ctx_tensors_from_buft(ctx, ggml_backend_get_default_buffer_type(be));
+    ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors_from_buft(
+            ctx, ggml_backend_get_default_buffer_type(be));
     if (!buf) {
         ggml_free(ctx);
         return false;
@@ -162,7 +167,8 @@ bool run_scatter_mean(ggml_backend_t be,
 
         const size_t n_rows = static_cast<size_t>(fine);
         std::vector<int32_t> r(n_rows);
-        for (int64_t i = 0; i < fine; ++i) r[static_cast<size_t>(i)] = int32_t(i % coarse);
+        for (int64_t i = 0; i < fine; ++i)
+            r[static_cast<size_t>(i)] = int32_t(i % coarse);
         ggml_backend_tensor_set(rows, r.data(), 0, r.size() * sizeof(int32_t));
 
         const size_t n_counts = static_cast<size_t>(coarse);
@@ -192,8 +198,9 @@ bool run_scatter_mean(ggml_backend_t be,
     return true;
 }
 
-
-bool run_cpy_q4k(ggml_backend_t be, int64_t rows, int64_t row_elems,
+bool run_cpy_q4k(ggml_backend_t be,
+                 int64_t rows,
+                 int64_t row_elems,
                  RunResult* out) {
     ggml_init_params ip{};
     ip.mem_size = 8 * 1024 * 1024;
@@ -219,8 +226,8 @@ bool run_cpy_q4k(ggml_backend_t be, int64_t rows, int64_t row_elems,
     // (d:2, dmin:2, scales:12, qs:128). CPU and Metal decode the identical
     // bytes, so the dequantized outputs must match bit-for-bit.
     {
-        const size_t n_blocks =
-                static_cast<size_t>(rows) * static_cast<size_t>(row_elems) / 256;
+        const size_t n_blocks = static_cast<size_t>(rows) *
+                                static_cast<size_t>(row_elems) / 256;
         std::vector<uint8_t> qbuf(n_blocks * 144);
         for (size_t blk = 0; blk < n_blocks; ++blk) {
             uint8_t* b = qbuf.data() + blk * 144;
@@ -258,8 +265,8 @@ bool run_cpy_q4k(ggml_backend_t be, int64_t rows, int64_t row_elems,
 // operands in float on Metal (the stock mul_mm kernel rounds them to half).
 // F32 accumulation order still differs across backends, so this case uses a
 // tight relative-RMSE band instead of bitwise equality.
-bool run_mul_mat_prec_f32(ggml_backend_t be, int64_t k, int64_t m, int64_t n,
-                          RunResult* out) {
+bool run_mul_mat_prec_f32(
+        ggml_backend_t be, int64_t k, int64_t m, int64_t n, RunResult* out) {
     ggml_init_params ip{};
     ip.mem_size = 16 * 1024 * 1024;
     ip.no_alloc = true;
@@ -274,8 +281,8 @@ bool run_mul_mat_prec_f32(ggml_backend_t be, int64_t k, int64_t m, int64_t n,
     ggml_cgraph* gf = ggml_new_graph(ctx);
     ggml_build_forward_expand(gf, dst);
 
-    ggml_backend_buffer_t buf =
-            ggml_backend_alloc_ctx_tensors_from_buft(ctx, ggml_backend_get_default_buffer_type(be));
+    ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors_from_buft(
+            ctx, ggml_backend_get_default_buffer_type(be));
     if (!buf) {
         ggml_free(ctx);
         return false;
@@ -312,8 +319,11 @@ bool run_mul_mat_prec_f32(ggml_backend_t be, int64_t k, int64_t m, int64_t n,
 // per element, so CPU and Metal must agree bit-for-bit. The wide case
 // (1024 x 4096) exercises the flat bin dispatch; the narrow pose case
 // (1024 x 4) is the control that stayed bit-exact in the tap ladder.
-bool run_modulate_chain(ggml_backend_t be, int64_t c, int64_t n,
-                        RunResult* out, int stage = 3) {
+bool run_modulate_chain(ggml_backend_t be,
+                        int64_t c,
+                        int64_t n,
+                        RunResult* out,
+                        int stage = 3) {
     ggml_init_params ip{};
     ip.mem_size = 64 * 1024 * 1024;
     ip.no_alloc = true;
@@ -332,8 +342,8 @@ bool run_modulate_chain(ggml_backend_t be, int64_t c, int64_t n,
     ggml_cgraph* gf = ggml_new_graph(ctx);
     ggml_build_forward_expand(gf, dst);
 
-    ggml_backend_buffer_t buf =
-            ggml_backend_alloc_ctx_tensors_from_buft(ctx, ggml_backend_get_default_buffer_type(be));
+    ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors_from_buft(
+            ctx, ggml_backend_get_default_buffer_type(be));
     if (!buf) {
         ggml_free(ctx);
         return false;
@@ -368,8 +378,10 @@ bool run_modulate_chain(ggml_backend_t be, int64_t c, int64_t n,
     return true;
 }
 
-int compare_f32_band(const std::vector<float>& ref, const std::vector<float>& got,
-                     const char* label, const char* backend_name,
+int compare_f32_band(const std::vector<float>& ref,
+                     const std::vector<float>& got,
+                     const char* label,
+                     const char* backend_name,
                      double max_rel_rmse) {
     if (ref.size() != got.size()) {
         std::fprintf(stderr, "[fail] %s/%s: size %zu vs %zu\n", label,
@@ -393,14 +405,16 @@ int compare_f32_band(const std::vector<float>& ref, const std::vector<float>& go
                      label, backend_name, rr, max_rel_rmse, nan_b);
         return 1;
     }
-    std::printf("[pass] %s/%s: %zu elements rel_rmse=%.6g (band %.6g)\n",
-                label, backend_name, ref.size(), rr, max_rel_rmse);
+    std::printf("[pass] %s/%s: %zu elements rel_rmse=%.6g (band %.6g)\n", label,
+                backend_name, ref.size(), rr, max_rel_rmse);
     return 0;
 }
 
 template <typename T>
-int compare(const std::vector<T>& ref, const std::vector<T>& got,
-            const char* label, const char* backend_name) {
+int compare(const std::vector<T>& ref,
+            const std::vector<T>& got,
+            const char* label,
+            const char* backend_name) {
     if (ref.size() != got.size()) {
         std::fprintf(stderr, "[fail] %s/%s: size %zu vs %zu\n", label,
                      backend_name, ref.size(), got.size());
@@ -441,16 +455,17 @@ int compare(const std::vector<T>& ref, const std::vector<T>& got,
                 const size_t dump_n = ref.size() < 8192 ? ref.size() : 8192;
                 for (size_t i = 0; i < dump_n; ++i) {
                     const float a = sizeof(T) == 4
-                            ? reinterpret_cast<const float*>(ref.data())[i]
-                            : ggml_fp16_to_fp32(ref[i]);
+                                            ? reinterpret_cast<const float*>(
+                                                      ref.data())[i]
+                                            : ggml_fp16_to_fp32(ref[i]);
                     const float b = sizeof(T) == 4
-                            ? reinterpret_cast<const float*>(got.data())[i]
-                            : ggml_fp16_to_fp32(got[i]);
+                                            ? reinterpret_cast<const float*>(
+                                                      got.data())[i]
+                                            : ggml_fp16_to_fp32(got[i]);
                     std::fprintf(f, "%zu %.9g %.9g\n", i, a, b);
                 }
                 std::fclose(f);
-                std::fprintf(stderr, "  dump -> %s (%zu)\n",
-                             dump_path, dump_n);
+                std::fprintf(stderr, "  dump -> %s (%zu)\n", dump_path, dump_n);
             }
         }
         // Shift detection: does got[i] equal ref[i+k] for one constant k?
@@ -461,8 +476,9 @@ int compare(const std::vector<T>& ref, const std::vector<T>& got,
                 if (got[i] == ref[i + k]) ++ok;
             }
             if (ok > n * 9 / 10) {
-                std::fprintf(stderr, "  shift detected: got[i] == ref[i+%zu] "
-                                     "for %zu/%zu\n",
+                std::fprintf(stderr,
+                             "  shift detected: got[i] == ref[i+%zu] "
+                             "for %zu/%zu\n",
                              k, ok, n - k);
                 break;
             }
@@ -495,13 +511,13 @@ int main(int argc, char** argv) {
     size_t n_metal = 0;
     for (const auto& b : backends) {
         if (b.name.find("Metal") == std::string::npos &&
-            b.name.find("MTL") == std::string::npos) continue;
+            b.name.find("MTL") == std::string::npos)
+            continue;
         ++n_metal;
         int rc = 0;
 
         RunResult ref32, got32;
-        if (!run_im2col_3d(cpu->handle, 8, 6, 5, 4,
-                           GGML_TYPE_F32, &ref32)) {
+        if (!run_im2col_3d(cpu->handle, 8, 6, 5, 4, GGML_TYPE_F32, &ref32)) {
             std::fprintf(stderr, "[fail] im2col_3d f32 cpu run\n");
             return 1;
         }
@@ -513,8 +529,7 @@ int main(int argc, char** argv) {
                       b.name.c_str());
 
         RunResult ref16, got16;
-        if (!run_im2col_3d(cpu->handle, 7, 5, 4, 4,
-                           GGML_TYPE_F16, &ref16)) {
+        if (!run_im2col_3d(cpu->handle, 7, 5, 4, 4, GGML_TYPE_F16, &ref16)) {
             std::fprintf(stderr, "[fail] im2col_3d f16 cpu run\n");
             return 1;
         }
@@ -572,13 +587,16 @@ int main(int argc, char** argv) {
             for (int stage = 0; stage <= 3; ++stage) {
                 RunResult refmod, gotmod;
                 char label[96];
-                snprintf(label, sizeof(label), "modulate c=%lld n=%lld stage=%d",
-                         (long long)sh[0], (long long)sh[1], stage);
-                if (!run_modulate_chain(cpu->handle, sh[0], sh[1], &refmod, stage)) {
+                snprintf(label, sizeof(label),
+                         "modulate c=%lld n=%lld stage=%d", (long long)sh[0],
+                         (long long)sh[1], stage);
+                if (!run_modulate_chain(cpu->handle, sh[0], sh[1], &refmod,
+                                        stage)) {
                     std::fprintf(stderr, "[fail] %s cpu run\n", label);
                     return 1;
                 }
-                if (!run_modulate_chain(b.handle, sh[0], sh[1], &gotmod, stage)) {
+                if (!run_modulate_chain(b.handle, sh[0], sh[1], &gotmod,
+                                        stage)) {
                     std::fprintf(stderr, "[fail] %s metal run\n", label);
                     return 1;
                 }
@@ -596,20 +614,22 @@ int main(int argc, char** argv) {
         // projects/scores only 4 tokens (partial N tile), the shape stream
         // 4096, and the manual-attention scores GEMM is batched over heads.
         const int64_t mm_shapes[][3] = {
-                {1024, 64, 128},    // original band case
-                {1024, 1024, 4},    // pose to_out / to_qkv (N=4)
-                {64, 4100, 4},      // pose self-attn scores (K=Hd, batched)
-                {64, 4, 4100},      // pose self-attn values^T x probs
-                {1024, 4096, 4096}, // shape MLP up-projection
-                {1024, 1024, 31},   // partial N tile below the 32 block
-                {1024, 1024, 33},   // partial N tile above the 32 block
+                {1024, 64, 128},     // original band case
+                {1024, 1024, 4},     // pose to_out / to_qkv (N=4)
+                {64, 4100, 4},       // pose self-attn scores (K=Hd, batched)
+                {64, 4, 4100},       // pose self-attn values^T x probs
+                {1024, 4096, 4096},  // shape MLP up-projection
+                {1024, 1024, 31},    // partial N tile below the 32 block
+                {1024, 1024, 33},    // partial N tile above the 32 block
         };
         for (const auto& sh : mm_shapes) {
             RunResult refmm, gotmm;
             char label[96];
-            snprintf(label, sizeof(label), "mul_mat f32 PREC_F32 k=%lld m=%lld n=%lld",
+            snprintf(label, sizeof(label),
+                     "mul_mat f32 PREC_F32 k=%lld m=%lld n=%lld",
                      (long long)sh[0], (long long)sh[1], (long long)sh[2]);
-            if (!run_mul_mat_prec_f32(cpu->handle, sh[0], sh[1], sh[2], &refmm)) {
+            if (!run_mul_mat_prec_f32(cpu->handle, sh[0], sh[1], sh[2],
+                                      &refmm)) {
                 std::fprintf(stderr, "[fail] %s cpu run\n", label);
                 return 1;
             }

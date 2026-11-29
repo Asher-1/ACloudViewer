@@ -28,9 +28,9 @@
 //  VTK_MODULE_INIT(vtkRenderingOpenGL2);
 //  VTK_MODULE_INIT(vtkInteractionStyle);
 
-#include "VTKExtensions/Widgets/QVTKOpenGLWidgetBase.h"
 #include <vtkSmartPointer.h>
 
+#include "VTKExtensions/Widgets/QVTKOpenGLWidgetBase.h"
 #include "qVTK.h"
 
 class vtkActor;

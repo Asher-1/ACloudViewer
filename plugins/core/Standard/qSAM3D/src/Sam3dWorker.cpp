@@ -274,7 +274,8 @@ bool Sam3dWorker::runGeneration() {
                                     m_settings.device.toUtf8().constData());
     aicore_sam3d_options_set_threads(opts, 8);
     aicore_sam3d_options_set_seed(opts, m_settings.seed);
-    aicore_sam3d_options_set_steps(opts, m_settings.steps, m_settings.slatSteps);
+    aicore_sam3d_options_set_steps(opts, m_settings.steps,
+                                   m_settings.slatSteps);
     // Bit-for-bit parity with the acceptance probe / upstream reference:
     // the MoGe point-map cache round-trip drifts the diffusion input.
     aicore_sam3d_options_set_disable_moge_cache(opts, 1);
@@ -1022,7 +1023,8 @@ bool Sam3dWorker::runSceneGeneration() {
                                     m_settings.device.toUtf8().constData());
     aicore_sam3d_options_set_threads(opts, 8);
     aicore_sam3d_options_set_seed(opts, m_settings.seed);
-    aicore_sam3d_options_set_steps(opts, m_settings.steps, m_settings.slatSteps);
+    aicore_sam3d_options_set_steps(opts, m_settings.steps,
+                                   m_settings.slatSteps);
     // Every mask shares the same RGB source: the MoGe point map is computed
     // once and reused (bit-identical replay of the same forward).
     aicore_sam3d_options_set_disable_moge_cache(opts, 0);

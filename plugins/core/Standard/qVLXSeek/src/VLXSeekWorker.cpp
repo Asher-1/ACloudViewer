@@ -280,13 +280,14 @@ bool VLXSeekWorker::runInference() {
     // reloading a 10B-class GGUF set on every click dominated the wall time.
     // Same-context repeat determinism is an invariant the test_vlx_probe
     // already enforces.
-    const QString ctxKey =
-            QStringList{m_settings.wedetectPath, m_settings.visionPath,
-                        m_settings.llmPath, m_settings.device,
-                        QString::number(m_settings.threads),
-                        QString::number(m_settings.maxNewTokens),
-                        m_settings.precision}
-                    .join(QLatin1Char('|'));
+    const QString ctxKey = QStringList{m_settings.wedetectPath,
+                                       m_settings.visionPath,
+                                       m_settings.llmPath,
+                                       m_settings.device,
+                                       QString::number(m_settings.threads),
+                                       QString::number(m_settings.maxNewTokens),
+                                       m_settings.precision}
+                                   .join(QLatin1Char('|'));
     if (m_cachedCtx && m_ctxKey != ctxKey) {
         aicore_vlx_seek_free(m_cachedCtx);
         m_cachedCtx = nullptr;
@@ -299,7 +300,8 @@ bool VLXSeekWorker::runInference() {
         aicore_vlx_seek_options_set_device(
                 opts, m_settings.device.toUtf8().constData());
         aicore_vlx_seek_options_set_threads(opts, m_settings.threads);
-        aicore_vlx_seek_options_set_max_new_tokens(opts, m_settings.maxNewTokens);
+        aicore_vlx_seek_options_set_max_new_tokens(opts,
+                                                   m_settings.maxNewTokens);
         // The precision string only feeds introspection/metadata (the explicit
         // paths above are the loading truth); keep it truthful for model_info.
         if (!m_settings.precision.isEmpty())
@@ -320,8 +322,8 @@ bool VLXSeekWorker::runInference() {
         modelLoadMs = static_cast<double>(loadTimer.elapsed());
         if (!ctx || !aicore_vlx_seek_is_ready(ctx)) {
             const char* err = ctx ? aicore_vlx_seek_last_error(ctx) : nullptr;
-            const QString error =
-                    err ? QString::fromUtf8(err) : QStringLiteral("load failed");
+            const QString error = err ? QString::fromUtf8(err)
+                                      : QStringLiteral("load failed");
             if (ctx) aicore_vlx_seek_free(ctx);  // never cache a non-ready ctx
             emit taskFinished(false);
             emit logMessage(error);

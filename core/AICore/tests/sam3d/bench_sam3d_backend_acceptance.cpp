@@ -85,9 +85,9 @@ int main(int argc, char** argv) {
     // Optional independent SLat step count (deployment-caliber A/B: SS gate 25,
     // distilled SLat 12). Defaults to the SS step count for backward parity.
     const int slat_steps = argc > 8 ? std::atoi(argv[8]) : steps;
-    // Optional condition-export directory (upstream --conditions-out semantics):
-    // attributes preprocess/condition provenance across backends and feeds the
-    // stage-bisect probe a real production condition directory.
+    // Optional condition-export directory (upstream --conditions-out
+    // semantics): attributes preprocess/condition provenance across backends
+    // and feeds the stage-bisect probe a real production condition directory.
     const std::string conditions_out = argc > 9 ? argv[9] : "";
 
     aicore_sam3d_dtype dtype = AICORE_SAM3D_DTYPE_Q4_K;
@@ -132,7 +132,8 @@ int main(int argc, char** argv) {
     aicore_sam3d_options_set_steps(options, steps, slat_steps);
     aicore_sam3d_options_set_disable_moge_cache(options, 1);
     if (!conditions_out.empty())
-        aicore_sam3d_options_set_conditions_out(options, conditions_out.c_str());
+        aicore_sam3d_options_set_conditions_out(options,
+                                                conditions_out.c_str());
 
     char err[512] = {0};
     aicore_sam3d_ctx* ctx = aicore_sam3d_load_opts(options, err, sizeof(err));

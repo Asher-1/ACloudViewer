@@ -1470,8 +1470,7 @@ int cmd_e2e(const E2eOptions& opt) {
             }
             for (int i = 0; i < ggml_graph_n_nodes(fgraph); i++) {
                 ggml_tensor* n = ggml_graph_node(fgraph, i);
-                if (n->op != GGML_OP_MUL_MAT || n->src[1] != sfg.cond)
-                    continue;
+                if (n->op != GGML_OP_MUL_MAT || n->src[1] != sfg.cond) continue;
                 KvHoist kh;
                 kh.node = n;
                 kh.cond_buf = ggml_backend_buft_alloc_buffer(

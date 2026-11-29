@@ -26,7 +26,6 @@
 //  VTK_MODULE_INIT(vtkInteractionStyle);
 
 #include "VTKExtensions/Widgets/QVTKOpenGLWidgetBase.h"
-
 #include "qVTK.h"
 
 class vtkChartXY;

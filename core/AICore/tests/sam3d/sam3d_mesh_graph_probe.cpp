@@ -51,9 +51,10 @@ struct ObjectMirror {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::fprintf(stderr,
-                     "usage: %s <models_dir> [n_tokens] [reserve_mb] [backend]\n",
-                     argv[0]);
+        std::fprintf(
+                stderr,
+                "usage: %s <models_dir> [n_tokens] [reserve_mb] [backend]\n",
+                argv[0]);
         return 1;
     }
     const std::string models_dir = argv[1];
@@ -100,8 +101,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     sam3d::GGUFModel model;
-    const std::string model_path =
-            models_dir + "/slat_decoder_mesh-q4_k.gguf";
+    const std::string model_path = models_dir + "/slat_decoder_mesh-q4_k.gguf";
     if (!model.load(model_path, backend->weights_buffer_type())) {
         std::fprintf(stderr, "model load failed: %s\n", model_path.c_str());
         return 1;
@@ -160,8 +160,7 @@ int main(int argc, char** argv) {
     graph_builder.g = &context;
     graph_builder.m = &model;
     graph_builder.tb = &tables;
-    ggml_tensor* input =
-            context.input_f32("mesh_decoder_input", {8, n_tokens});
+    ggml_tensor* input = context.input_f32("mesh_decoder_input", {8, n_tokens});
     graph_builder.x = input;
     graph_builder.inputs.push_back(input);
     graph_builder.table_data.push_back(nullptr);
@@ -172,8 +171,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    const auto* mirror =
-            reinterpret_cast<const ContextMirror*>(context.ctx());
+    const auto* mirror = reinterpret_cast<const ContextMirror*>(context.ctx());
     const auto* end =
             reinterpret_cast<const ObjectMirror*>(mirror->objects_end);
     const size_t used = end ? end->offs + end->size : 0;

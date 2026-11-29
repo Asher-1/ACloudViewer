@@ -32,12 +32,11 @@ constexpr int kDeadlineMs = 10 * 60 * 1000;
 bool runOnce(VLXSeekWorker* worker, bool* okFlag, QString* error) {
     QEventLoop loop;
     bool done = false;
-    QObject::connect(worker, &VLXSeekWorker::taskFinished,
-                     [&](bool success) {
-                         *okFlag = success;
-                         done = true;
-                         loop.quit();
-                     });
+    QObject::connect(worker, &VLXSeekWorker::taskFinished, [&](bool success) {
+        *okFlag = success;
+        done = true;
+        loop.quit();
+    });
     QObject::connect(worker, &VLXSeekWorker::logMessage,
                      [&](const QString& m) { *error = m; });
     QTimer killer;
@@ -55,10 +54,9 @@ bool runOnce(VLXSeekWorker* worker, bool* okFlag, QString* error) {
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
 
-    const QString modelsDir =
-            qEnvironmentVariable("AICORE_TEST_VLX_MODELS_DIR",
-                                 QDir::homePath() +
-                                 "/cloudViewer_data/extract/vlx_seek_models");
+    const QString modelsDir = qEnvironmentVariable(
+            "AICORE_TEST_VLX_MODELS_DIR",
+            QDir::homePath() + "/cloudViewer_data/extract/vlx_seek_models");
     const QString image = qEnvironmentVariable(
             "AICORE_TEST_VLX_IMAGE",
             modelsDir + "/../vlx_seek_test_images/demo_image.jpg");
@@ -104,8 +102,9 @@ int main(int argc, char** argv) {
                      first.modelLoadMs);
         return 1;
     }
-    std::printf("run 1: load=%.0fms e2e=%.0fms answer='%s'\n", first.modelLoadMs,
-                first.e2eMs, first.answer.toUtf8().constData());
+    std::printf("run 1: load=%.0fms e2e=%.0fms answer='%s'\n",
+                first.modelLoadMs, first.e2eMs,
+                first.answer.toUtf8().constData());
 
     // ---- run 2: same settings through the persistent worker (the dialog
     // path): the cached context must skip the load (modelLoadMs == 0) and
@@ -185,8 +184,10 @@ int main(int argc, char** argv) {
                      freshSink.answer.toUtf8().constData());
         return 1;
     }
-    std::printf("run 3/4: cross-image reuse matches fresh context "
-                "(%d boxes)\n", reused.boxes.size());
+    std::printf(
+            "run 3/4: cross-image reuse matches fresh context "
+            "(%d boxes)\n",
+            reused.boxes.size());
     std::puts("VLXSeek ctx reuse smoke: PASS (second run reuses the context)");
     return 0;
 }

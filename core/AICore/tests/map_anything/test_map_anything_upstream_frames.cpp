@@ -101,8 +101,7 @@ bool device_matches(const std::string& want, const std::string& got) {
     if (w == "auto" || w.empty()) return true;
     // ggml names Metal devices "MTL0", not "Metal0"; accept both spellings
     // of the family so a real Metal run is not misreported as a fallback.
-    if (w == "metal")
-        return g.rfind("mtl", 0) == 0 || g.rfind("metal", 0) == 0;
+    if (w == "metal") return g.rfind("mtl", 0) == 0 || g.rfind("metal", 0) == 0;
     return g.rfind(w, 0) == 0;
 }
 

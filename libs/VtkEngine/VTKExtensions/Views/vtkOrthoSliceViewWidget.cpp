@@ -9,7 +9,6 @@
 
 #include <CVLog.h>
 #include <Converters/Cc2Vtk.h>
-#include "VTKExtensions/Widgets/QVTKOpenGLWidgetBase.h"
 #include <Shortcuts/ecvKeySequences.h>
 #include <Tools/SelectionTools/cvSelectionHighlighter.h>
 #include <Tools/SelectionTools/cvSelectionPipeline.h>
@@ -99,6 +98,7 @@
 #include <cstdio>
 #include <memory>
 
+#include "VTKExtensions/Widgets/QVTKOpenGLWidgetBase.h"
 #include "vtkOrthoSliceRepresentation.h"
 
 static const char* kViewLabels[] = {"Top View", "Right Side View", "Front View",
