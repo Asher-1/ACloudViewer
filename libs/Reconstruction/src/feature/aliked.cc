@@ -37,7 +37,9 @@ const aicore_model_entry* FindExtractorModel(const std::string& role_prefix,
     return FindCatalogModel(AICORE_MODEL_FAMILY_ALIKED,
                             [&](const aicore_model_entry* entry) {
         const std::string filename(entry->filename);
-        if (filename.find(role_prefix) != 0) return false;
+        // Catalog names carry the family prefix (aliked-n16rot-f16.gguf).
+        const std::string role_tag = "aliked-" + role_prefix + "-";
+        if (filename.find(role_tag) != 0) return false;
         if (quant.empty()) return true;
         // The quant tag precedes ".gguf" (e.g. aliked-n16rot-f16.gguf).
         const std::string tag = "-" + quant + ".gguf";
