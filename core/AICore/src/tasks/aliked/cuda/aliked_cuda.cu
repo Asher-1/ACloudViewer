@@ -645,11 +645,13 @@ __global__ void UpdateMaxMaskKernel(const float *result,
     if (i >= count) {
         return;
     }
-    if (fabsf(result[i] - new_max[i]) <= 1e-6f) {
-        max_mask[i] = 1.0f;
-    } else if (supp[i] <= 0.0f) {
-        max_mask[i] = 0.0f;
+    // Upstream: max_mask |= new_max & ~supp_mask. A suppressed cell whose
+    // whole window is already zeroed compares equal to the pooled value and
+    // must not be revived as a maximum.
+    if (supp[i] > 0.0f) {
+        return;
     }
+    max_mask[i] = fabsf(result[i] - new_max[i]) <= 1e-6f ? 1.0f : 0.0f;
 }
 
 __global__ void ApplyMaxMaskKernel(const float *scores,

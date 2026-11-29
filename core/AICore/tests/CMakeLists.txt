@@ -452,6 +452,17 @@ aicore_add_capi_test(test_loma_b128_e2e_reference_gate loma LABELS capi;model;re
 aicore_add_capi_test(test_loma_matcher_reference_gate loma LABELS capi;model;validation)
 
 aicore_add_capi_test(test_aliked_capi_contract aliked)
+# Whitebox DKD decoder test (no GGUF): the score-map NMS/selection owner is
+# compiled into the test directly, the same convention as test_host_parallel.
+add_executable(test_aliked_dkd_postprocess aliked/test_aliked_dkd_postprocess.cpp
+    ../src/tasks/aliked/postprocess.cpp
+    ../src/tasks/aliked/tensor_ops.cpp)
+target_link_libraries(test_aliked_dkd_postprocess PRIVATE CVCoreLib gtest_main)
+if(TARGET OpenMP::OpenMP_CXX)
+    target_link_libraries(test_aliked_dkd_postprocess PRIVATE OpenMP::OpenMP_CXX)
+endif()
+_aicore_test_common(test_aliked_dkd_postprocess)
+set_tests_properties(test_aliked_dkd_postprocess PROPERTIES LABELS "fast;common")
 add_executable(test_host_parallel common/test_host_parallel.cpp
     ../src/tasks/aliked/tensor_ops.cpp
     ../src/tasks/aliked/deform_conv.cpp

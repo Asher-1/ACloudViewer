@@ -58,6 +58,10 @@ AICORE_CAPI void aicore_aliked_options_set_max_keypoints(
  *  (0 disables resizing). */
 AICORE_CAPI void aicore_aliked_options_set_resize_long_edge(
         aicore_aliked_options* opts, int32_t px);
+/** Keypoint score threshold in [0, 1] applied on top of max_keypoints: only
+ *  candidates above it are kept. Defaults to 0.2. */
+AICORE_CAPI void aicore_aliked_options_set_detection_threshold(
+        aicore_aliked_options* opts, float threshold);
 
 /** Loads an ALIKED feature-extractor GGUF model. Returns NULL on failure
  *  (see aicore_aliked_last_error). opts may be NULL for defaults. */

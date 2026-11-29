@@ -400,7 +400,202 @@ Each entry: **Symptom → Essence → Fix (owner) → Verification**. Append new
   snapped domain (frames) with margin, never as a percentage of an unknown
   width.
 
-## 22. macOS `USE_QT6=ON` generate fails on `$<TARGET_FILE_DIR:Qt5::Gui>`
+## 22. A hidden `QProgressDialog` pops up by itself 4 s after construction
+
+- **Symptom**: `test_qanylabeling_chat` `ProviderAndWorkspaceWorkflows`
+  on Ubuntu 20.04 (Qt 5.12.8) either hangs until the ctest timeout
+  (cuda-focal: `***Timeout 1200.10 sec`, log silent after the `R,G,p`
+  sequence) or segfaults inside `QLineEdit::setText` with XMM registers
+  full of `0x7a` ('z'). Both are the same timer.
+- **Essence**: `ChatbotDialog` constructed
+  `QProgressDialog(0, 0)` + `setWindowModality(WindowModal)` +
+  `setMinimumDuration(0)` + `hide()`. The private constructor arms
+  `forceTimer->start(showTime = 4000)`. `setMinimumDuration()` only
+  re-arms while `bar->value() == bar->minimum()`; a fresh busy bar is
+  `-1` vs minimum `0`, so the timer survives and `hide()` does not stop
+  it. ~4 s after construction `forceShow()` shows the hidden modal
+  dialog from a `QTimer::timeout`:
+  - `QWidgetPrivate::show_helper` closes every active `Qt::Popup` when a
+    non-popup top-level window is shown → the open `ChatModelPopup`
+    (`WA_DeleteOnClose`) is deleted → a raw `QLineEdit*` cached by the
+    test dangles.
+  - `showModalWindow()` prepends it to `modalWindowList`, so
+    `QApplication::activeModalWidget()` is no longer the
+    `ChatBatchOptions` dialog whose `exec()` is running → the test's
+    single-shot watchdog never clicks Ok → `exec()` never returns.
+  Proof: a 20-line program reproduces the self-show on Qt 5.12.8; an
+  in-process event filter with `backtrace()` captured
+  `show_helper ← QDialog::setVisible ← QProgressDialog::forceShow ←
+  QTimer::timeout` closing the popup; delaying the batch launch to
+  3950–4010 ms after construction hung 7/7, 3700–3940 and 4020–4100
+  passed 100 %.
+- **Fix**: call `reset()` right after construction (owner side) in
+  `ChatbotDialog` and in `AnnotationClassifier::remoteProgress`;
+  `reset()` stops `forceTimer`. Nothing else changes: `configureBatch`
+  still calls `setRange/setValue/show()` on demand.
+- **Verification**: container Qt 5.12.8, the same 3950–4010 sweep 0/6
+  hangs; 48 concurrent instances (`--cpus 2`) 0 segfaults vs 25–29 %
+  before. Green on Qt 5.14.2, 6.4.2 and 6.10.2 trees. The residual
+  `test_chat.cpp:2375` 5 s wait failure under 12× oversubscription is
+  pre-existing (A/B with the unfixed plugin: 3/45 vs 3/48) and does not
+  occur in serial CI.
+- **Rule**: a `QProgressDialog` that is created hidden must be followed by
+  `reset()` (or be created lazily at first use); `setMinimumDuration(0)`
+  + `hide()` do not cancel the constructor-armed force-show timer.
+
+## 23. `_opencv_videoio` consumer list lagged behind the plugins linking `video_base`
+
+- **Symptom**: found while repairing entry 17 on Windows: the
+  bundled OpenCV is built without `videoio`/ffmpeg whenever only
+  qAnyLabeling, qRAM or qRelateAnything need video decoding, so those
+  plugins would have no decoder at run time.
+- **Essence**: `3rdparty/opencv/opencv_build.cmake` decides whether the
+  bundled OpenCV builds `videoio` + the ffmpeg backend from a hard-coded
+  list of plugin options. qAnyLabeling, qRAM and qRelateAnything link
+  `video_base` but were not in the list (the list had not been kept in
+  sync with the `video_base` consumers).
+- **Fix**: add the three options to the `_opencv_videoio` condition (the
+  list must mirror the `video_base` consumers in the plugin CMakeLists).
+- **Verification**: Windows CI only (no local Windows toolchain); recorded
+  as a pending gate until the Windows job of the fixing SHA is green.
+
+## 24. dlib silently drops CUDA on CUDA 13 because its probe pins `sm_50`
+
+- **Symptom**: only visible in the build log of a CUDA 13 image (the
+  `cuda-resolute` cell): `CUDA was found but your compiler failed to compile
+  a simple CUDA program so dlib isn't going to use CUDA`, preceded by
+  `nvcc fatal : Unsupported gpu architecture 'sm_50'`. Nothing fails; the
+  qCanupo `ext_dlib` build just continues without CUDA.
+- **Essence**: `dlib/cmake_utils/test_for_cuda/CMakeLists.txt` appends
+  `-arch=sm_50` to the probe, and CUDA 13 removed every architecture below
+  7.5. `plugins/core/Standard/qCanupo/cmake/dlib_build.cmake` passes no
+  `DLIB_USE_CUDA`, so the probe result decides: ON with CUDA 12.x, OFF with
+  CUDA 13.x. No qCanupo source includes `dlib/cuda`, so the plugin is
+  unaffected either way.
+- **Not a failure**: the remote `cuda-resolute` jobs behave the same and
+  pass. Do not "repair" it to turn CI green.
+- **If it is ever cleaned up**: pass `-DDLIB_USE_CUDA=OFF` explicitly in
+  `dlib_build.cmake` so the result no longer depends on the toolkit, instead
+  of patching the probe to a newer architecture.
+
+## 25. CUDA wheel: the two build passes used different torch versions
+
+- **Symptom**: `Test wheel resolute` (CUDA 13.5 image, GPU-less hosted
+  runner) fails at "Test Python package (CUDA)" with
+  `OSError: .../cloudViewer/cpu/cloudViewer_torch_ops.so: undefined symbol:
+  _ZNK3c106SymInt6sym_neERKS0_`, right after the test-side branch of #18
+  installed `torch==2.9.0+cpu` ("CUDA available: False").
+- **Essence**: `build_pip_package` builds a CUDA wheel in two passes. Pass 1
+  (`BUILD_CUDA_MODULE=OFF`, plain `install_python_dependencies`) compiled
+  `lib/Release/cpu/cloudViewer_torch_ops.so` against the pinned
+  `torch==2.7.1+cpu`; pass 2 re-ran `install_python_dependencies with-cuda`
+  and compiled the `cuda/` ops against the resolved `2.9.0+cu130`.
+  `make_python_package.cmake` ships the pass-1 `cloudViewer/cpu/` tree as the
+  GPU-less fallback and copies `_build_config.py` from pass 2 only
+  (`Pytorch_VERSION=2.9.0+cu130`). `cloudViewer/ml/torch/__init__.py`
+  validates the installed torch against that record and then loads the
+  `cpu/` ops whenever `torch.cuda.is_available()` is false. Every GPU-less
+  user of that wheel is therefore pushed to torch 2.9.0 and then loads ops
+  compiled against 2.7.1 headers (`SymInt::sym_ne` is out-of-line in 2.7.1,
+  inline in 2.9.0). The CUDA ≤ 12 cells passed only because both passes
+  resolved to 2.7.1. #18 fixed the build side of one pass; the fallback ops
+  of the other pass were missed.
+- **Evidence blind spot**: the resolute build job log (and the
+  `ubuntu-wheel-build-log-*` artifact) loses stdout after the first
+  `make pip-package`; the pass-2 `Installing PyTorch: torch==2.9.0+cu130`
+  line is not in it. The proof is the test log plus the packaging and ops
+  selection code, not the build log.
+- **Fix (owner)**: `build_pip_package` resolves the CUDA-pass torch before
+  pass 1 and, when it differs from the pin, builds the CPU pass with
+  `torch==<resolved>+cpu`; after pass 2 it fails when the two passes resolved
+  differently (e.g. the index was unreachable in pass 1).
+  `cuda_toolkit_version` now owns the nvcc "release" parsing for both
+  callers. The test-side branch of #18 is correct as it stands.
+- **Verification**: stub run of `build_pip_package` (fake
+  nvcc/curl/python/cmake/make): 13.5 → pass 1 `torch==2.9.0+cpu`, pass 2
+  `torch==2.9.0+cu130`, exit 0; 12.6 → no pass-1 install, `2.7.1+cu126`
+  (unchanged); index unreachable in pass 1 only → exit 1 "would mix two
+  libtorch ABIs"; `BUILD_CUDA_MODULE=OFF` → no torch install. `bash -n`,
+  `test_ci_utils.sh` 18/18. CI gate: wheel run of `fbe5be0631a` (pending
+  when written).
+- **Residual**: a GPU-less user of a CUDA 13 wheel must install the CPU
+  build of the *resolved* torch (2.9.0), not the pinned 2.7.1; that follows
+  from recording the CUDA pass version and is reported by the import-time
+  version check.
+- **CI result**: `74f6b6800b` wheel run 46151014283 — all four "Build
+  wheel" jobs and the noble/jammy tests pass; resolute now fails later, in
+  the Python unit tests (#26).
+
+## 26. DLPack: the versioned capsule was named `dltensor`
+
+- **Symptom**: `Test wheel resolute` (run 46151014283, job 141009381050,
+  wheel built against torch 2.9.0 after #25) now passes "Test Python
+  package (CUDA)" (`PyTorch Ops library loaded: True`) and fails in "Run
+  Python unit tests (CUDA)" with 4782 passed and
+  `test_torch_integration.py::test_tensor_{from_to_pytorch,to_pytorch_scope}[device0]`
+  raising `BufferError: Unsupported device_type: 839175872` from
+  `torch/utils/dlpack.py:172` (`torch._C._from_dlpack(dlpack)`).
+- **Essence**: `Tensor.__dlpack__` in `libs/Python/pybind/core/tensor.cpp`
+  takes the versioned branch whenever the caller passes
+  `max_version.major > 0` and returns the `DLManagedTensorVersioned*`
+  in a capsule still **named `dltensor`**. torch < 2.9 calls
+  `__dlpack__()` without `max_version`, so only the unversioned branch
+  ran and the name was never exercised. torch >= 2.9 passes
+  `max_version=(1, 0)`: `aten/src/ATen/DLConvertor.h` selects the layout by
+  capsule name (`"dltensor"` → `DLManagedTensor`, `"dltensor_versioned"` →
+  `DLManagedTensorVersioned`). With the old name it reads the struct as an
+  unversioned `DLManagedTensor`, whose `dl_tensor` is at offset 0, while
+  in the DLPack 1.2 layout (vendored `libs/cloudViewer/core/DLPack.h`,
+  identical to torch's vendored copy) `dl_tensor` follows `version`,
+  `manager_ctx`, `deleter` and `flags` (offset 40). `device_type` is read
+  from the `DLPackVersion`/`manager_ctx` bytes → garbage value. The noble
+  and jammy cells stayed on torch 2.7.1, so only the resolute cell (2.9.0
+  through #25's resolution) exposed it. Open3D `main` carries the same
+  code.
+- **Fix (owner)**: the versioned branch names its capsule
+  `"dltensor_versioned"` and its destructor reads the pointer back under
+  that name. No layout change: the producer and torch 2.9 vendored the same
+  DLPack 1.2 `DLManagedTensorVersioned`; only the name was wrong.
+- **Verification**: rebuilt `pybind` in `build_app` (Qt 5.14.2 tree) and ran
+  the two test bodies plus a direct `b.__dlpack__(max_version=(1, 0))` →
+  `torch._C._from_dlpack` round trip against torch 2.13.0 (also passes
+  `max_version`): shared memory in both directions, capsule reports
+  `dltensor_versioned`, no fault after releasing the consumed capsule. CI
+  result: wheel run 46159686247 of the fixing commit `0dd32c35` is green —
+  `Test wheel resolute` (job 141033340612, torch 2.9.0+cpu) and the noble /
+  jammy cells (torch 2.7.1, unversioned branch) each pass both the CUDA
+  and the CPU pass with 4784 passed, 33 skipped; both tests report `PASSED`.
+
+## 27. CodeQL: `float * int` is evaluated in `float` before the widening
+
+- **Symptom**: the commit-level `CodeQL` check of github-advanced-security
+  (check-run 141024842617 on `0dd32c35`) fails with "1 new alert including
+  1 high" and the PR turns `mergeable_state: unstable` although all nine
+  workflow runs are green:
+  `libs/VtkEngine/VTKExtensions/Views/vtkChartView.cpp:3136`
+  "Multiplication result may overflow 'float' before it is converted to
+  'double'".
+- **Essence**: `ccImage::getAspectRatio()` returns `float`.
+  `m_image->getAspectRatio() * source.height()` is a `float` multiplication
+  (24-bit significand); only the subsequent division widens to `double`, so
+  the product has already lost its low bits. The line landed with the
+  03d8e4db7aa image-chart change of this PR, so CodeQL reports it as new.
+- **Fix (owner)**: widen the ratio first —
+  `static_cast<double>(m_image->getAspectRatio()) * source.height() /
+  static_cast<double>(source.width())`.
+- **Verification**: the object `vtkChartView.cpp.o` recompiles with exit 0
+  and no new warning on Qt 5.14.2 (`build_app`, Makefiles) and on Qt 6.4.2
+  / 6.10.2 (`build_app_qt64` / `build_app_qt610`, Ninja); clang-format 18
+  and `check_style.py` report nothing for the file. CI result: the fixing
+  commit `1549dd667f` is green — all nine workflow runs succeed and
+  the GHAS
+  `CodeQL` check-run 141073469252 reports "No new alerts in code changed by
+  this pull request". That check-run stays `neutral` ("1 configuration not
+  found") until `analyze-cpp` has uploaded, 94 min after the push; only then
+  is it evidence. The instance of alert 7109 turns `fixed` and PR #160
+  returns to `mergeable_state: clean`.
+
+## 28. macOS `USE_QT6=ON` generate fails on `$<TARGET_FILE_DIR:Qt5::Gui>`
 - **Symptom**: `cmake` configure ends with "CMake Generate step failed" and
   hundreds of `Error evaluating generator expression: $<TARGET_FILE_DIR:Qt5::Gui>
   Target "Qt5::Gui" is not an executable or library` for every AICore test
@@ -419,7 +614,7 @@ Each entry: **Symptom → Essence → Fix (owner) → Verification**. Append new
   qGKD/qVLXSeek/qWeVisOne/qQuerySplat/qInstantMesh + 4 dialog tests passes 4/4.
   Qt5 `build_app` re-configures and keeps `.../cloudViewer/lib` in the rpath.
 
-## 23. macOS Qt6 build: textured mesh not rendered, half-speed drag, distorted corner widgets
+## 29. macOS Qt6 build: textured mesh not rendered, half-speed drag, distorted corner widgets
 
 Three different owners behind one user report ("Qt6 looks nothing like Qt5").
 Ruled out first, with a standalone QVTK probe run on both conda envs (Qt 5.15.8 +
@@ -478,7 +673,7 @@ repo code that a VTK minor bump or a Retina screen exposed.
   stalls before the JSON-RPC server starts (no port 6001). Always launch with
   `< /dev/null`.
 
-## 24. macOS Qt6 build: a single-finger trackpad swipe makes every hover rotate the camera
+## 30. macOS Qt6 build: a single-finger trackpad swipe makes every hover rotate the camera
 
 - **Symptom**: with Qt6 on macOS, one finger moving on the trackpad (no button
   pressed) starts a camera rotation that persists: afterwards every hover move
@@ -527,7 +722,7 @@ repo code that a VTK minor bump or a Retina screen exposed.
   (`QVTK_ENGINE_LIB` in `build_app` / `build_app_qt6`). Lesson: an event
   filter for a widget family belongs in the family's common base, and a
   subclass must chain through its direct base, never a grandparent.
-## 25. macOS + VTK >= 9.4: first QVTK widget `initializeGL()` crashes at `pc=0x0`
+## 31. macOS + VTK >= 9.4: first QVTK widget `initializeGL()` crashes at `pc=0x0`
 
 - **Symptom**: on a macOS build linked against VTK 9.4.x (glad-based GL
   loading, e.g. the `cloudViewer_qt6` conda env: VTK 9.4.2 / PCL 1.15.1),
