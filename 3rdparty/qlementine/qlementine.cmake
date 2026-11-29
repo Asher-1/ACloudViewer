@@ -94,13 +94,15 @@ ExternalProject_Add(ext_qlementine
 
 # A completed ExternalProject stamp is not evidence that its source is intact.
 # Reuse must verify the whole patched state before configure/build, never silently
-# repair source drift. ALWAYS intentionally reruns the cheap configure step too.
+# repair source drift. ALWAYS reruns the check on every build, but nothing may
+# depend on its stamp: the rewritten stamp would rerun configure/build and
+# reinstall the archive, relinking every qlementine consumer on each build.
 ExternalProject_Add_Step(ext_qlementine verify_patch
     COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=<SOURCE_DIR>"
         "-DPATCH_FILE=${_qlementine_patch}" "-DMANIFEST_FILE=${_qlementine_manifest}"
         "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}" "-DQLEMENTINE_VERSION=${_qlementine_version}"
         -DVERIFY_ONLY=ON -P "${_qlementine_runner}"
-    DEPENDEES patch DEPENDERS configure ALWAYS 1 INDEPENDENT TRUE)
+    DEPENDEES patch ALWAYS 1 INDEPENDENT TRUE)
 
 file(MAKE_DIRECTORY "${_qlementine_install}/include")
 add_library(qlementine::qlementine STATIC IMPORTED)

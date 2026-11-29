@@ -5,8 +5,9 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 //
-// WeVisOne-VL perception dialog. Configuration area scrolls; the image
-// input, actions and progress stay visible at the minimum window size.
+// WeVisOne-VL perception dialog. The image input, actions and progress
+// share the top block with the preview; the two-column configuration area
+// scrolls only for the task-specific row.
 
 #pragma once
 
@@ -112,7 +113,9 @@ private:
     QCheckBox* m_exportDb = nullptr;
     QComboBox* m_taskCombo = nullptr;
     QPlainTextEdit* m_queryEdit = nullptr;
-    QWidget* m_refBoxesRow = nullptr;
+    /** visual_prompt row: the label and edit are separate grid cells so the
+     *  label column stays aligned; both are hidden outside visual_prompt. */
+    QLabel* m_refBoxesLabel = nullptr;
     QLineEdit* m_refBoxesEdit = nullptr;
     QComboBox* m_sizeCombo = nullptr;
     QComboBox* m_precisionCombo = nullptr;

@@ -19,6 +19,7 @@
 #include <QMessageBox>
 #include <QSettings>
 #include <QSplitter>
+#include <QStringList>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -35,6 +36,14 @@
 #endif
 
 namespace {
+
+// Catalog combo row: the compact label in the list, the full quant note and
+// download size in the tooltip (the long note would widen the whole dialog).
+void addCatalogRow(QComboBox* combo, const GKDModelEntry& entry) {
+    combo->addItem(GKDHelpers::modelDisplayLabel(entry), entry.filename);
+    combo->setItemData(combo->count() - 1, GKDHelpers::modelToolTip(entry),
+                       Qt::ToolTipRole);
+}
 
 // QListWidgetItem data role carrying the QStackedWidget page index behind
 // a mode-list entry (section headers are disabled and carry no data).
@@ -55,6 +64,11 @@ ecvTestDataRepository::Dataset datasetForMode(const QString& mode) {
 
 GKDDialog::GKDDialog(QWidget* parent) : QDialog(parent) {
     setupUi();
+    // The mode list is never narrower than its widest entry, so the splitter
+    // takes it into the dialog's sizeHint: the dialog opens wide enough for
+    // the list instead of squeezing the right pane and showing a horizontal
+    // scrollbar on the first show.
+    m_modeList->setMinimumWidth(modeListIdealWidth());
     // Populate first, then restore: the persisted selections are looked up
     // in populated combos (the old single-page dialog restored into an
     // empty combo and lost the choice when populate ran afterwards).
@@ -79,16 +93,33 @@ void GKDDialog::setupUi() {
     auto* rootLayout = new QVBoxLayout(this);
     ecvAICoreUi::setupTabLayout(rootLayout);
 
-    // ---- global model group (the same GKD GGUF serves every mode) ----
+    // ---- global model group (the same GKD GGUF serves every mode); the
+    // shared device / threads ride in the same four-column grid so they line
+    // up with the model combo column ----
     auto* modelGroup = new QGroupBox(tr("Model"), this);
     auto* modelGrid = new QGridLayout(modelGroup);
-    ecvAICoreUi::setupFormGrid(modelGrid);
+    ecvAICoreUi::setupFormGrid(modelGrid, 110);
     m_modelCombo = new QComboBox(modelGroup);
-    modelGrid->addWidget(ecvAICoreUi::makeLabel(tr("GKD model:"), 110), 0, 0);
+    modelGrid->addWidget(ecvAICoreUi::makeLabel(tr("GKD model:")), 0, 0);
     modelGrid->addWidget(m_modelCombo, 0, 1);
     auto* browseModelBtn =
             ecvAICoreUi::makeBrowseBtn(tr("Custom…"), modelGroup);
-    modelGrid->addWidget(browseModelBtn, 0, 2);
+    modelGrid->addWidget(browseModelBtn, 0, 3);
+    // Device / threads configure every mode panel alike; they sit in the
+    // model grid so the device combo starts where the model combo does.
+    m_deviceCombo = new QComboBox(modelGroup);
+#ifdef AICore_ENABLED
+    ecvAICoreUi::populateDeviceCombo(m_deviceCombo);
+#endif
+    m_threads = new QSpinBox(modelGroup);
+    m_threads->setRange(0, 128);
+    m_threads->setValue(0);
+    m_threads->setToolTip(tr("0 = backend default"));
+    ecvAICoreUi::setCompactSpin(m_threads);
+    modelGrid->addWidget(ecvAICoreUi::makeLabel(tr("Device:")), 1, 0);
+    modelGrid->addWidget(m_deviceCombo, 1, 1);
+    modelGrid->addWidget(ecvAICoreUi::makeLabel(tr("Threads:")), 1, 2);
+    modelGrid->addWidget(m_threads, 1, 3);
     m_customModelPath = new QLineEdit(modelGroup);
     m_customModelPath->setReadOnly(true);
     m_customModelRow = new QWidget(modelGroup);
@@ -98,36 +129,18 @@ void GKDDialog::setupUi() {
         row->addWidget(new QLabel(tr("Custom model:"), m_customModelRow));
         row->addWidget(m_customModelPath, 1);
         m_customModelRow->setVisible(false);
-        modelGrid->addWidget(m_customModelRow, 1, 0, 1, 3);
+        modelGrid->addWidget(m_customModelRow, 2, 0, 1, 4);
     }
     rootLayout->addWidget(modelGroup);
-
-    // ---- global runtime row: rendered once above the mode list; the
-    // device / threads configure every mode panel alike (qYOLO layout) ----
-    m_deviceCombo = new QComboBox(this);
-    m_deviceCombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    m_deviceCombo->setMaximumWidth(ecvAICoreUi::dpiScaled(220));
-#ifdef AICore_ENABLED
-    ecvAICoreUi::populateDeviceCombo(m_deviceCombo);
-#endif
-    m_threads = new QSpinBox(this);
-    m_threads->setRange(0, 128);
-    m_threads->setValue(0);
-    m_threads->setToolTip(tr("0 = backend default"));
-    ecvAICoreUi::setCompactSpin(m_threads);
-    auto* runtimeRow =
-            ecvAICoreUi::makeRuntimeRow(m_deviceCombo, m_threads, this);
-    rootLayout->addWidget(runtimeRow);
 
     // ---- body: mode list on the left, one panel per mode on the right
     // (qYOLO layout). A splitter (not a fixed-width list) lets users drag
     // the pane wider for localized texts; the default split is
-    // content-driven (applyModeListDefaultWidth) and the dragged state is
-    // persisted in QSettings. ----
+    // content-driven (applyModeListDefaultWidth, minimum set in the
+    // constructor) and the dragged state is persisted in QSettings. ----
     m_bodySplitter = new QSplitter(Qt::Horizontal, this);
     m_bodySplitter->setChildrenCollapsible(false);
     m_modeList = new QListWidget(this);
-    m_modeList->setMinimumWidth(ecvAICoreUi::dpiScaled(120));
     m_modeList->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     m_modeStack = new QStackedWidget(this);
     m_bodySplitter->addWidget(m_modeList);
@@ -159,13 +172,33 @@ void GKDDialog::setupUi() {
         const bool hasRoi = mode == QStringLiteral("text");
         const bool hasYolo = GKDHelpers::modeUsesYolo(mode);
 
+        // Every row shares one label column so the fields of the mode-specific
+        // rows start at the same x as the image / min-score rows. The width is
+        // the widest row label measured with the current font (platform font,
+        // point size, translation), never a hard-coded pixel value that a
+        // wider font or translation would clip.
+        const auto configLabel = [this](const QString& text) {
+            const QStringList rowLabels = {
+                    tr("Keypoint texts:"), tr("Support image:"),
+                    tr("Support kps:"),    tr("ROI bbox:"),
+                    tr("Classes:"),        tr("Detector:"),
+                    tr("Text encoder:"),   tr("Image (or db://):"),
+                    tr("Min score:")};
+            int width = 0;
+            for (const QString& s : rowLabels) {
+                width = qMax(width, fontMetrics().horizontalAdvance(s));
+            }
+            auto* label = ecvAICoreUi::makeLabel(text);
+            label->setFixedWidth(width + ecvAICoreUi::dpiScaled(8));
+            return label;
+        };
         // Keypoint texts (text / multimodal / multi modes).
         if (hasText) {
             panel.kpsRow = new QWidget(panel.page);
             auto* row = new QHBoxLayout(panel.kpsRow);
             row->setContentsMargins(0, 0, 0, 0);
             row->setSpacing(ecvAICoreUi::hSpacing());
-            row->addWidget(ecvAICoreUi::makeLabel(tr("Keypoint texts:")));
+            row->addWidget(configLabel(tr("Keypoint texts:")));
             panel.kpsTexts = new QLineEdit(panel.kpsRow);
             panel.kpsTexts->setPlaceholderText(
                     tr("nose, left eye, right eye, left ear, right ear"));
@@ -179,7 +212,7 @@ void GKDDialog::setupUi() {
             auto* row = new QHBoxLayout(panel.supportImageRow);
             row->setContentsMargins(0, 0, 0, 0);
             row->setSpacing(ecvAICoreUi::hSpacing());
-            row->addWidget(ecvAICoreUi::makeLabel(tr("Support image:")));
+            row->addWidget(configLabel(tr("Support image:")));
             panel.supportImagePath = new QLineEdit(panel.supportImageRow);
             row->addWidget(panel.supportImagePath, 1);
             auto* browseSupportBtn = ecvAICoreUi::makeBrowseBtn(
@@ -196,7 +229,7 @@ void GKDDialog::setupUi() {
             auto* kpsRow = new QHBoxLayout(panel.supportKpsRow);
             kpsRow->setContentsMargins(0, 0, 0, 0);
             kpsRow->setSpacing(ecvAICoreUi::hSpacing());
-            kpsRow->addWidget(ecvAICoreUi::makeLabel(tr("Support kps:")));
+            kpsRow->addWidget(configLabel(tr("Support kps:")));
             panel.supportKps = new QLineEdit(panel.supportKpsRow);
             panel.supportKps->setPlaceholderText(
                     tr("x1,y1 x2,y2 … (support-image pixels)"));
@@ -210,7 +243,7 @@ void GKDDialog::setupUi() {
             auto* row = new QHBoxLayout(panel.roiRow);
             row->setContentsMargins(0, 0, 0, 0);
             row->setSpacing(ecvAICoreUi::hSpacing());
-            row->addWidget(ecvAICoreUi::makeLabel(tr("ROI bbox:")));
+            row->addWidget(configLabel(tr("ROI bbox:")));
             panel.roi = new QLineEdit(panel.roiRow);
             panel.roi->setPlaceholderText(
                     tr("x1 y1 x2 y2 (empty = whole image)"));
@@ -229,7 +262,7 @@ void GKDDialog::setupUi() {
             auto* row = new QHBoxLayout(panel.classesRow);
             row->setContentsMargins(0, 0, 0, 0);
             row->setSpacing(ecvAICoreUi::hSpacing());
-            row->addWidget(ecvAICoreUi::makeLabel(tr("Classes:")));
+            row->addWidget(configLabel(tr("Classes:")));
             panel.objectClasses = new QLineEdit(panel.classesRow);
             panel.objectClasses->setPlaceholderText(tr("cat, dog, human"));
             row->addWidget(panel.objectClasses, 1);
@@ -239,7 +272,7 @@ void GKDDialog::setupUi() {
             auto* detRow = new QHBoxLayout(panel.detectorRow);
             detRow->setContentsMargins(0, 0, 0, 0);
             detRow->setSpacing(ecvAICoreUi::hSpacing());
-            detRow->addWidget(ecvAICoreUi::makeLabel(tr("Detector:")));
+            detRow->addWidget(configLabel(tr("Detector:")));
             panel.yoloModelCombo = new QComboBox(panel.detectorRow);
             panel.yoloModelCombo->setMinimumContentsLength(16);
             panel.yoloModelCombo->setSizeAdjustPolicy(
@@ -264,7 +297,7 @@ void GKDDialog::setupUi() {
             auto* textRow = new QHBoxLayout(panel.textModelRow);
             textRow->setContentsMargins(0, 0, 0, 0);
             textRow->setSpacing(ecvAICoreUi::hSpacing());
-            textRow->addWidget(ecvAICoreUi::makeLabel(tr("Text encoder:")));
+            textRow->addWidget(configLabel(tr("Text encoder:")));
             panel.yoloTextModelCombo = new QComboBox(panel.textModelRow);
             panel.yoloTextModelCombo->setMinimumContentsLength(16);
             panel.yoloTextModelCombo->setSizeAdjustPolicy(
@@ -282,7 +315,7 @@ void GKDDialog::setupUi() {
         {
             auto* row = new QHBoxLayout;
             row->setSpacing(ecvAICoreUi::hSpacing());
-            row->addWidget(ecvAICoreUi::makeLabel(tr("Image (or db://):")));
+            row->addWidget(configLabel(tr("Image (or db://):")));
             panel.imagePath = new QLineEdit(panel.page);
             row->addWidget(panel.imagePath, 1);
             auto* browseBtn =
@@ -300,7 +333,7 @@ void GKDDialog::setupUi() {
         {
             auto* row = new QHBoxLayout;
             row->setSpacing(ecvAICoreUi::hSpacing());
-            row->addWidget(ecvAICoreUi::makeLabel(tr("Min score:")));
+            row->addWidget(configLabel(tr("Min score:")));
             panel.minScore = new QDoubleSpinBox(panel.page);
             panel.minScore->setRange(0.0, 1.0);
             panel.minScore->setSingleStep(0.05);
@@ -501,17 +534,13 @@ void GKDDialog::setupUi() {
     outGrid->addWidget(m_exportCocoBtn, 3, 0, 1, 3);
     rootLayout->addWidget(outGroup);
 
-    // ---- progress + task status + log (shared by every mode) ----
+    // ---- progress + task status (shared by every mode); plugin messages go
+    // to the global console through appendLog (no dialog-local log widget) ----
     ecvAICoreUi::setupProgressSection(rootLayout, m_downloadLabel, m_progress);
 
     m_taskStatusLabel = new QLabel(this);
     m_taskStatusLabel->setVisible(false);
     rootLayout->addWidget(m_taskStatusLabel);
-
-    m_log = new QTextEdit(this);
-    m_log->setReadOnly(true);
-    m_log->setMaximumHeight(ecvAICoreUi::dpiScaled(120));
-    rootLayout->addWidget(m_log);
 
     connect(m_modelCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &GKDDialog::onModelComboChanged);
@@ -813,7 +842,7 @@ void GKDDialog::populateModelCombo(const QString& keepFilename) {
     m_modelCombo->blockSignals(true);
     m_modelCombo->clear();
     for (const GKDModelEntry& e : models) {
-        m_modelCombo->addItem(GKDHelpers::modelDisplayLabel(e), e.filename);
+        addCatalogRow(m_modelCombo, e);
     }
     ecvAICoreUi::selectModelRow(m_modelCombo, keepFilename,
                                 GKDHelpers::catalogDefaultIndex());
@@ -830,8 +859,7 @@ void GKDDialog::populateYoloModelCombo(const QString& keepFilename) {
     if (!multi || !multi->yoloModelCombo) return;
     multi->yoloModelCombo->clear();
     for (const GKDModelEntry& e : GKDHelpers::yoloWorldModels()) {
-        multi->yoloModelCombo->addItem(GKDHelpers::modelDisplayLabel(e),
-                                       e.filename);
+        addCatalogRow(multi->yoloModelCombo, e);
     }
     ecvAICoreUi::selectModelRow(multi->yoloModelCombo, keepFilename,
                                 GKDHelpers::yoloWorldDefaultIndex());
@@ -842,8 +870,7 @@ void GKDDialog::populateYoloModelCombo(const QString& keepFilename) {
             multi->yoloTextModelCombo->currentData().toString();
     multi->yoloTextModelCombo->clear();
     for (const GKDModelEntry& e : GKDHelpers::yoloTextModels()) {
-        multi->yoloTextModelCombo->addItem(GKDHelpers::modelDisplayLabel(e),
-                                           e.filename);
+        addCatalogRow(multi->yoloTextModelCombo, e);
     }
     ecvAICoreUi::selectModelRow(multi->yoloTextModelCombo, keepText,
                                 GKDHelpers::yoloTextDefaultIndex());
@@ -1189,10 +1216,13 @@ void GKDDialog::onDbListActivated(QListWidgetItem* item) {
 }
 
 void GKDDialog::appendLog(const QString& msg) {
+    // Global console only (CVLog via the shared AICore route), like every
+    // other AICore plugin; the dialog keeps just the task status line.
 #ifdef AICore_ENABLED
     aicore_inference_log::log(msg);
+#else
+    (void)msg;
 #endif
-    m_log->append(msg);
 }
 
 void GKDDialog::setProgress(int current, int total) {

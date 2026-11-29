@@ -265,51 +265,85 @@ VLXSeekWorker::~VLXSeekWorker() {
 
 void VLXSeekWorker::releaseContextOnMainThread() {
 #ifdef AICore_ENABLED
-    if (m_pendingCtx) {
-        aicore_vlx_seek_free(m_pendingCtx);
-        m_pendingCtx = nullptr;
+    if (m_cachedCtx) {
+        aicore_vlx_seek_free(m_cachedCtx);
+        m_cachedCtx = nullptr;
     }
+    m_ctxKey.clear();
 #endif
 }
 
 #ifdef AICore_ENABLED
 bool VLXSeekWorker::runInference() {
-    // Context created and destroyed on the worker thread (AICore contract).
-    aicore_vlx_seek_options* opts = aicore_vlx_seek_options_new();
-    aicore_vlx_seek_options_set_device(opts,
-                                       m_settings.device.toUtf8().constData());
-    aicore_vlx_seek_options_set_threads(opts, m_settings.threads);
-    aicore_vlx_seek_options_set_max_new_tokens(opts, m_settings.maxNewTokens);
-    // The precision string only feeds introspection/metadata (the explicit
-    // paths above are the loading truth); keep it truthful for model_info.
-    if (!m_settings.precision.isEmpty())
-        aicore_vlx_seek_options_set_precision(
-                opts, m_settings.precision.toUtf8().constData());
-    aicore_vlx_seek_options_set_models_dir(
-            opts, QFileInfo(m_settings.visionPath).dir().path().toUtf8());
-    aicore_vlx_seek_options_set_wedetect_gguf(
-            opts, m_settings.wedetectPath.toUtf8().constData());
-    aicore_vlx_seek_options_set_vision_gguf(
-            opts, m_settings.visionPath.toUtf8().constData());
-    aicore_vlx_seek_options_set_llm_gguf(
-            opts, m_settings.llmPath.toUtf8().constData());
-    QElapsedTimer loadTimer;
-    loadTimer.start();
-    aicore_vlx_seek_ctx* ctx = aicore_vlx_seek_load_opts(opts);
-    aicore_vlx_seek_options_free(opts);
-    const double modelLoadMs = static_cast<double>(loadTimer.elapsed());
+    // Context created and freed on the worker thread (AICore contract) and
+    // cached across runs while the load-defining settings stay unchanged:
+    // reloading a 10B-class GGUF set on every click dominated the wall time.
+    // Same-context repeat determinism is an invariant the test_vlx_probe
+    // already enforces.
+    const QString ctxKey = QStringList{m_settings.wedetectPath,
+                                       m_settings.visionPath,
+                                       m_settings.llmPath,
+                                       m_settings.device,
+                                       QString::number(m_settings.threads),
+                                       QString::number(m_settings.maxNewTokens),
+                                       m_settings.precision}
+                                   .join(QLatin1Char('|'));
+    if (m_cachedCtx && m_ctxKey != ctxKey) {
+        aicore_vlx_seek_free(m_cachedCtx);
+        m_cachedCtx = nullptr;
+        m_ctxKey.clear();
+    }
+    double modelLoadMs = 0;
+    aicore_vlx_seek_ctx* ctx = m_cachedCtx;
+    if (!ctx) {
+        aicore_vlx_seek_options* opts = aicore_vlx_seek_options_new();
+        aicore_vlx_seek_options_set_device(
+                opts, m_settings.device.toUtf8().constData());
+        aicore_vlx_seek_options_set_threads(opts, m_settings.threads);
+        aicore_vlx_seek_options_set_max_new_tokens(opts,
+                                                   m_settings.maxNewTokens);
+        // The precision string only feeds introspection/metadata (the explicit
+        // paths above are the loading truth); keep it truthful for model_info.
+        if (!m_settings.precision.isEmpty())
+            aicore_vlx_seek_options_set_precision(
+                    opts, m_settings.precision.toUtf8().constData());
+        aicore_vlx_seek_options_set_models_dir(
+                opts, QFileInfo(m_settings.visionPath).dir().path().toUtf8());
+        aicore_vlx_seek_options_set_wedetect_gguf(
+                opts, m_settings.wedetectPath.toUtf8().constData());
+        aicore_vlx_seek_options_set_vision_gguf(
+                opts, m_settings.visionPath.toUtf8().constData());
+        aicore_vlx_seek_options_set_llm_gguf(
+                opts, m_settings.llmPath.toUtf8().constData());
+        QElapsedTimer loadTimer;
+        loadTimer.start();
+        ctx = aicore_vlx_seek_load_opts(opts);
+        aicore_vlx_seek_options_free(opts);
+        modelLoadMs = static_cast<double>(loadTimer.elapsed());
+        if (!ctx || !aicore_vlx_seek_is_ready(ctx)) {
+            const char* err = ctx ? aicore_vlx_seek_last_error(ctx) : nullptr;
+            const QString error = err ? QString::fromUtf8(err)
+                                      : QStringLiteral("load failed");
+            if (ctx) aicore_vlx_seek_free(ctx);  // never cache a non-ready ctx
+            emit taskFinished(false);
+            emit logMessage(error);
+            return false;
+        }
+        m_cachedCtx = ctx;
+        m_ctxKey = ctxKey;
+    }
 
     VLXSeekRunResult result;
-    result.modelLoadMs = modelLoadMs;
+    result.modelLoadMs = modelLoadMs;  // 0 on the reuse path
     QImage annotated;
     QString error;
-    const bool ok = ctx && aicore_vlx_seek_is_ready(ctx) &&
-                    runImage(ctx, m_settings, &result, &annotated, &error);
-    const char* loadErr =
-            ctx && !ok ? aicore_vlx_seek_last_error(ctx) : nullptr;
-    if (ctx) m_pendingCtx = ctx;  // freed on the main thread after the signal
+    const bool ok = runImage(ctx, m_settings, &result, &annotated, &error);
     if (!ok) {
-        if (loadErr && error.isEmpty()) error = QString::fromUtf8(loadErr);
+        // Drop the cache so the next attempt reloads from scratch; a failed
+        // run must never leave a possibly-poisoned context in place.
+        aicore_vlx_seek_free(ctx);
+        m_cachedCtx = nullptr;
+        m_ctxKey.clear();
         emit taskFinished(false);
         emit logMessage(error);
         return false;

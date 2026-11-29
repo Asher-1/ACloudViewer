@@ -630,12 +630,16 @@ bool VtkMultiTextureRenderer::ApplyPBRRendering(
 
     // 5. Configure renderer lighting (enhanced illumination)
     // Only set up lighting once per renderer to avoid repeated operations
+    //
+    // Never call UseImageBasedLightingOn() here: this repo sets no
+    // EnvironmentTexture, so IBL has no visual effect (byte-identical frames
+    // on VTK 9.2), but VTK >= 9.3 aborts vtkOpenGLRenderer::DeviceRender with
+    // "Cannot compute spherical harmonics without an image data texture" and
+    // draws nothing at all.
     if (renderer) {
         vtkLightCollection* lights = renderer->GetLights();
         int num_lights = lights ? lights->GetNumberOfItems() : 0;
 
-        // Enable IBL
-        renderer->UseImageBasedLightingOn();
         renderer->AutomaticLightCreationOn();
 
         // Significantly enhance ambient light to avoid being too dark

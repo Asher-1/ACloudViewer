@@ -25,8 +25,7 @@
 //  VTK_MODULE_INIT(vtkRenderingOpenGL2);
 //  VTK_MODULE_INIT(vtkInteractionStyle);
 
-#include <QVTKOpenGLNativeWidget.h>
-
+#include "VTKExtensions/Widgets/QVTKOpenGLWidgetBase.h"
 #include "qVTK.h"
 
 class vtkChartXY;
@@ -38,7 +37,7 @@ class VtkPlotWidgetPrivate;
 /// @class VtkPlotWidget
 /// @brief Base class for VTK chart widgets; provides OpenGL render window and
 /// context view.
-class VtkPlotWidget : public QVTKOpenGLNativeWidget {
+class VtkPlotWidget : public QVTKOpenGLWidgetBase {
     Q_OBJECT
 public:
     explicit VtkPlotWidget(QWidget* parent = nullptr);

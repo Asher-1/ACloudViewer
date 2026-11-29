@@ -6,8 +6,6 @@
 name: Windows
 permissions: {}
 
-# TODO: conda do not support python3.13 now
-
 on:
   workflow_dispatch:
     inputs:
@@ -69,11 +67,30 @@ jobs:
         exclude:
           - BUILD_SHARED_LIBS: ON
           - STATIC_RUNTIME: ON
+        # Python 3.13 app: the two installer-producing cells (CUDA and CPU
+        # Release). The installer keeps the same package name as the
+        # default one (naming is identical on every platform); only the CI
+        # artifact carries a -py313 suffix so the two uploads do not collide.
         include:
           - BUILD_SHARED_LIBS: OFF
           - STATIC_RUNTIME: OFF
+          - python_version: '3.13'
+            pkg_suffix: '-py313'
+            BUILD_SHARED_LIBS: OFF
+            STATIC_RUNTIME: OFF
+            BUILD_CUDA_MODULE: ON
+            CONFIG: Release
+          - python_version: '3.13'
+            pkg_suffix: '-py313'
+            BUILD_SHARED_LIBS: OFF
+            STATIC_RUNTIME: OFF
+            BUILD_CUDA_MODULE: OFF
+            CONFIG: Release
     env:
       CONDA_DEP_FILE_CLOUDVIEWER: ".ci/conda_windows_cloudViewer.yml"
+      # Windows ships Qt6 only (read by util/ci_utils.ps1 Build-GuiApp and
+      # Build-PipPackage -> -DUSE_QT6); one conda env file for every Python.
+      USE_QT6: ON
       # Ninja Multi-Config drives cl.exe directly (no MSBuild vcxproj
       # overhead) while keeping the VS-style bin/<Config>/ layout, the
       # per-config output-dir properties and the --config Release build
@@ -148,7 +165,7 @@ jobs:
 
       - name: Set up python version
         run: |
-          (Get-Content ${{ env.CONDA_DEP_FILE_CLOUDVIEWER }}) -replace "3.10", "${{ matrix.python_version }}" | Set-Content ${{ env.CONDA_DEP_FILE_CLOUDVIEWER }}
+          (Get-Content ${{ env.CONDA_DEP_FILE_CLOUDVIEWER }}) -replace "python=3\.[0-9]+", "python=${{ matrix.python_version }}" | Set-Content ${{ env.CONDA_DEP_FILE_CLOUDVIEWER }}
 
       # DGM: without caching, using conda on Windows takes a long time...
       - name: Set up Python environment
@@ -393,7 +410,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: windows-diagnostics-${{ matrix.CONFIG }}-cuda${{ matrix.BUILD_CUDA_MODULE }}
+          name: windows-diagnostics-${{ matrix.CONFIG }}-cuda${{ matrix.BUILD_CUDA_MODULE }}${{ matrix.pkg_suffix }}
           path: |
             ${{ runner.temp }}\windows-build.log
             ${{ runner.temp }}\build-timings.jsonl
@@ -458,14 +475,16 @@ jobs:
         if: ${{ matrix.BUILD_SHARED_LIBS == 'OFF' && matrix.STATIC_RUNTIME == 'OFF' && matrix.CONFIG == 'Release' }}
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.PACKAGE_INSTALLER_NAME }}
+          name: ${{ env.PACKAGE_INSTALLER_NAME }}${{ matrix.pkg_suffix }}
           path: ${{ env.INSTALL_DIR }}\${{ env.PACKAGE_INSTALLER_NAME }}
           if-no-files-found: error
       - name: Update devel release
         # PACKAGE_INSTALLER_NAME is only produced by the Release build step;
         # Debug matrix jobs must skip this or the gh upload runs with an empty
-        # path (and fails the job, cascading via fail-fast).
-        if: ${{ github.ref == 'refs/heads/main' && matrix.CONFIG == 'Release' }}
+        # path (and fails the job, cascading via fail-fast). Same package name
+        # for every Python: only the default interpreter publishes, the 3.13
+        # cells would overwrite the assets.
+        if: ${{ github.ref == 'refs/heads/main' && matrix.CONFIG == 'Release' && matrix.python_version == '3.12' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -473,7 +492,7 @@ jobs:
           gh release view main-devel
       - name: Public App Release
         uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/') && matrix.CONFIG == 'Release'
+        if: ${{ startsWith(github.ref, 'refs/tags/') && matrix.CONFIG == 'Release' && matrix.python_version == '3.12' }}
         with:
           fail_on_unmatched_files: false
           generate_release_notes: false
@@ -581,11 +600,11 @@ jobs:
     runs-on: windows-2022
     if: "!contains(github.event.head_commit.message, '[skip ci]')"
     strategy:
-      fail-fast: true
+      fail-fast: false
       # https://github.community/t/how-to-conditionally-include-exclude-items-in-matrix-eg-based-on-branch/16853/6
       matrix:
         BUILD_CUDA_MODULE: [ON, OFF]
-        python_version: ['3.10', '3.11', '3.12']
+        python_version: ['3.10', '3.11', '3.12', '3.13']
         is_main:
           - ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
         exclude:
@@ -602,6 +621,8 @@ jobs:
       BUILD_AZURE_KINECT: ON
       BUILD_LIBREALSENSE: ON
       CLOUDVIEWER_ML_ROOT: ${{ github.workspace }}/CloudViewer-ML
+      # Windows ships Qt6 only: util/ci_utils.ps1 Build-PipPackage -> -DUSE_QT6.
+      USE_QT6: ON
       # Ninja Multi-Config, same as the app matrix job: the CMAKE_C/CXX
       # COMPILER_LAUNCHER (sccache) is ONLY honored by Makefile/Ninja
       # generators — a Visual Studio generator routes compiles through
@@ -915,7 +936,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python_version: ['3.10', '3.11', '3.12']
+        python_version: ['3.10', '3.11', '3.12', '3.13']
         is_main:
           - ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
         exclude:
@@ -927,7 +948,6 @@ jobs:
     env:
       BUILD_PYTORCH_OPS: ON
       BUILD_TENSORFLOW_OPS: OFF
-      CONDA_DEP_FILE: ".ci/conda_windows.yml"
       CLOUDVIEWER_ML_ROOT: ${{ github.workspace }}/CloudViewer-ML
 
     steps:

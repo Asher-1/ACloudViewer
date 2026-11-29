@@ -183,21 +183,32 @@ function(cloudviewer_set_aicore_test_runtime_layout target)
             # CMake's automatic rpath computation). $<TARGET_FILE_DIR:...>
             # resolves Qt's IMPORTED_LOCATION(_<CONFIG>) whichever form the
             # Qt package ships (plain LOCATION is NOTFOUND for config-only
-            # imports, e.g. conda-forge Qt5).  The versioned targets
-            # (Qt5::Gui/Qt6::Gui) are the real shared libraries and must be
-            # checked first: conda-forge Qt5 defines Qt::Gui as an INTERFACE
-            # aggregate target with no file location, which TARGET_FILE_DIR
-            # rejects.  The unversioned Qt::Gui fallback is only usable when
-            # it resolves to a real library via ALIASED_TARGET.
-            if(TARGET Qt5::Gui)
-                list(APPEND _rpath "$<TARGET_FILE_DIR:Qt5::Gui>")
-            elseif(TARGET Qt6::Gui)
-                list(APPEND _rpath "$<TARGET_FILE_DIR:Qt6::Gui>")
-            elseif(TARGET Qt::Gui)
+            # imports, e.g. conda-forge Qt5).  Only a real shared library has
+            # a file location: conda-forge Qt5 defines Qt::Gui as an
+            # INTERFACE aggregate, and under USE_QT6 CMakeExternalLibs.cmake
+            # defines a Qt5::Gui INTERFACE alias for backward compatibility,
+            # so neither target order nor TARGET existence is enough -- the
+            # selected major comes first and every candidate is type-checked.
+            set(_qt_gui_dir "")
+            foreach(_cand Qt${QT_VERSION_MAJOR}::Gui Qt6::Gui Qt5::Gui)
+                if(TARGET ${_cand} AND NOT _qt_gui_dir)
+                    get_target_property(_cand_type ${_cand} TYPE)
+                    if(_cand_type STREQUAL "SHARED_LIBRARY")
+                        set(_qt_gui_dir "$<TARGET_FILE_DIR:${_cand}>")
+                    endif()
+                endif()
+            endforeach()
+            if(NOT _qt_gui_dir AND TARGET Qt::Gui)
                 get_target_property(_qt_gui_alias Qt::Gui ALIASED_TARGET)
                 if(_qt_gui_alias)
-                    list(APPEND _rpath "$<TARGET_FILE_DIR:${_qt_gui_alias}>")
+                    get_target_property(_cand_type ${_qt_gui_alias} TYPE)
+                    if(_cand_type STREQUAL "SHARED_LIBRARY")
+                        set(_qt_gui_dir "$<TARGET_FILE_DIR:${_qt_gui_alias}>")
+                    endif()
                 endif()
+            endif()
+            if(_qt_gui_dir)
+                list(APPEND _rpath "${_qt_gui_dir}")
             endif()
         else()
             set(_rpath "\$ORIGIN/..")

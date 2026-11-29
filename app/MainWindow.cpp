@@ -26,7 +26,6 @@
 #include <QScreen>
 #include <QSettings>
 #include <QSignalBlocker>
-#include <QSplitter>
 #include <QTabBar>
 #include <QThread>
 #include <QTimer>
@@ -1011,6 +1010,8 @@ void MainWindow::onViewClosingFromLayout(ecvGenericGLDisplay* closingDisplay) {
 
     // CloudCompare-aligned: hide properties, detach entities (display→None),
     // then refresh properties panel so the display dropdown shows "None".
+    // Deferred: the active-view switch below requests the same refresh and
+    // both collapse into one rebuild.
     if (m_ccRoot) {
         m_ccRoot->hidePropertiesView();
     }
@@ -1018,7 +1019,7 @@ void MainWindow::onViewClosingFromLayout(ecvGenericGLDisplay* closingDisplay) {
     ecvViewManager::instance().unregisterView(closingDisplay);
 
     if (m_ccRoot) {
-        m_ccRoot->updatePropertiesView();
+        m_ccRoot->schedulePropertiesRefresh();
     }
 
     // Phase M3: all views are vtkGLView. When the active view closes,
@@ -1028,19 +1029,42 @@ void MainWindow::onViewClosingFromLayout(ecvGenericGLDisplay* closingDisplay) {
             (glView && glView->asWidget() == getActiveGLWidget());
 
     if (closingActive) {
+        // Prefer a survivor of the closing view's layout: the layout's reload
+        // activates one of its own frames otherwise, switching the active
+        // view a second time.
+        auto& vm = ecvViewManager::instance();
+        ecvViewLayoutProxy* closingLayout = nullptr;
+        for (auto* layout : vm.allLayouts()) {
+            if (layout && layout->containsView(closingDisplay)) {
+                closingLayout = layout;
+                break;
+            }
+        }
+        const auto& views = vm.getAllViews();
+        auto isSurvivor = [glView](vtkGLView* gv, ecvViewLayoutProxy* in) {
+            return gv && gv != glView && gv->getVisualizer3D() &&
+                   gv->getVtkWidget() && (!in || in->containsView(gv));
+        };
         vtkGLView* survivor = nullptr;
-        const auto& views = ecvViewManager::instance().getAllViews();
         for (auto* v : views) {
             auto* gv = dynamic_cast<vtkGLView*>(v);
-            if (gv && gv != glView && gv->getVisualizer3D() &&
-                gv->getVtkWidget()) {
+            if (isSurvivor(gv, closingLayout)) {
                 survivor = gv;
                 break;
             }
         }
+        if (!survivor) {
+            for (auto* v : views) {
+                auto* gv = dynamic_cast<vtkGLView*>(v);
+                if (isSurvivor(gv, nullptr)) {
+                    survivor = gv;
+                    break;
+                }
+            }
+        }
 
         if (survivor) {
-            ecvViewManager::instance().setActiveView(survivor);
+            vm.setActiveView(survivor);
             rebindToolsToActiveView(survivor);
         } else {
             CVLog::Warning("[onViewClosingFromLayout] No surviving vtkGLView.");
@@ -3275,8 +3299,8 @@ void MainWindow::syncPivotButtonStates(ecvGenericGLDisplay* display) {
 void MainWindow::prepareViewClose(QWidget* viewFrame) {
     if (!viewFrame) return;
 
-    // Collect ALL GL views in this frame (handles QSplitter with multiple
-    // views)
+    // Collect ALL GL views in this frame (handles comparative views with
+    // multiple sub-views)
     std::vector<ecvGenericGLDisplay*> viewsToClose;
     auto* directDisplay = ecvGenericGLDisplay::FromWidget(viewFrame);
     if (directDisplay) {
@@ -4309,162 +4333,16 @@ void MainWindow::toggleMaximizeViewFrame(QWidget* frame, QToolButton* btn) {
 
     bool isMaximized = btn->property("maximized").toBool();
 
-    if (m_tabbedMultiView) {
-        auto* mvw = m_tabbedMultiView->currentMultiView();
-        if (mvw) mvw->onMaximize(frame);
-        btn->setProperty("maximized", !isMaximized);
-        btn->setIcon(frame->style()->standardIcon(
-                isMaximized ? QStyle::SP_TitleBarMaxButton
-                            : QStyle::SP_TitleBarNormalButton));
-        btn->setToolTip(isMaximized ? tr("Maximize") : tr("Restore"));
-        return;
-    }
-
-    auto* splitter = qobject_cast<QSplitter*>(frame->parentWidget());
-    if (!splitter) return;
-
-    if (isMaximized) {
-        // Restore all siblings
-        for (int i = 0; i < splitter->count(); ++i) {
-            QWidget* child = splitter->widget(i);
-            if (child != frame) child->show();
-        }
-        // Restore saved sizes
-        auto savedSizes = splitter->property("savedSizes");
-        if (savedSizes.isValid()) {
-            splitter->setSizes(savedSizes.value<QList<int>>());
-        }
-        btn->setIcon(
-                frame->style()->standardIcon(QStyle::SP_TitleBarMaxButton));
-        btn->setToolTip(tr("Maximize"));
-        btn->setProperty("maximized", false);
-    } else {
-        // Save current sizes and hide siblings
-        splitter->setProperty("savedSizes",
-                              QVariant::fromValue(splitter->sizes()));
-        for (int i = 0; i < splitter->count(); ++i) {
-            QWidget* child = splitter->widget(i);
-            if (child != frame) child->hide();
-        }
-        btn->setIcon(
-                frame->style()->standardIcon(QStyle::SP_TitleBarNormalButton));
-        btn->setToolTip(tr("Restore"));
-        btn->setProperty("maximized", true);
-    }
-}
-
-void MainWindow::splitViewFrame(QWidget* frameToSplit,
-                                Qt::Orientation orientation) {
-    // ParaView pqMultiViewWidget::splitView — splits the SPECIFIC frame
-    // with a 50/50 ratio, creating a nested QSplitter.
-    if (!frameToSplit) return;
-
-    auto* view = vtkGLView::Create(this, false, false);
-    if (!view) return;
-
-    view->setSceneDB(m_ccRoot ? m_ccRoot->getRootEntity() : nullptr);
-    copyPrimaryViewConfig(view);
-    connectViewModeIconSync(view);
-
-    QWidget* newFrame = createViewFrame(view->asWidget(), view->getTitle());
-
-    auto* splitter = new QSplitter(orientation);
-    splitter->setChildrenCollapsible(false);
-    splitter->setHandleWidth(8);
-    splitter->setOpaqueResize(true);
-
-    QWidget* parent = frameToSplit->parentWidget();
-    auto* parentSplitter = qobject_cast<QSplitter*>(parent);
-
-    QList<int> savedParentSizes;
-    int frameIdx = -1;
-    if (parentSplitter) {
-        savedParentSizes = parentSplitter->sizes();
-        frameIdx = parentSplitter->indexOf(frameToSplit);
-        parentSplitter->insertWidget(frameIdx, splitter);
-    } else {
-        QLayout* layout = parent ? parent->layout() : nullptr;
-        if (layout) {
-            layout->replaceWidget(frameToSplit, splitter);
-        } else {
-            delete newFrame;
-            view->deleteLater();
-            delete splitter;
-            return;
-        }
-    }
-
-    splitter->addWidget(frameToSplit);
-    splitter->addWidget(newFrame);
-    frameToSplit->show();
-
-    // Restore parent splitter sizes — the new splitter occupies the same
-    // slot as the original frame, so sibling sizes stay untouched.
-    if (parentSplitter && !savedParentSizes.isEmpty()) {
-        parentSplitter->setSizes(savedParentSizes);
-    }
-
-    // Set equal 50/50 split within the new splitter (ParaView fraction=0.5)
-    QTimer::singleShot(0, splitter, [splitter]() {
-        int total = (splitter->orientation() == Qt::Horizontal)
-                            ? splitter->width()
-                            : splitter->height();
-        int half = total / 2;
-        splitter->setSizes({half, half});
-    });
-
-    ecvGenericGLDisplay::RegisterGLDisplay(view->asWidget(), view);
-    ecvViewManager::instance().registerView(view);
-    Visualization::VtkCameraLink::instance().addView(view->getVisualizer3D());
-    view->asWidget()->installEventFilter(this);
-
-    connect(view, &vtkGLView::aboutToClose, this,
-            [this](vtkGLView* closingView) {
-                if (closingView && closingView->getVisualizer3D()) {
-                    Visualization::VtkCameraLink::instance().removeView(
-                            closingView->getVisualizer3D());
-                }
-                update3DViewsMenu();
-            });
-
-    connect(newFrame, &QObject::destroyed, this,
-            [view]() { view->deleteLater(); });
-
-    newFrame->show();
-
-    // Make the new view active (ParaView: makeActive on new frame)
-    ecvViewManager::instance().setActiveView(view);
-    rebindToolsToActiveView(view);
-    markActiveViewFrame(view->asWidget());
-
-    update3DViewsMenu();
-}
-
-void MainWindow::equalizeSplitter(QSplitter* splitter,
-                                  bool horizontal,
-                                  bool vertical) {
-    if (!splitter || splitter->count() < 2) return;
-
-    auto equalize = [](QSplitter* s) {
-        int total =
-                (s->orientation() == Qt::Horizontal) ? s->width() : s->height();
-        int perChild = total / s->count();
-        QList<int> sizes;
-        sizes.reserve(s->count());
-        for (int i = 0; i < s->count(); ++i) sizes << perChild;
-        s->setSizes(sizes);
-    };
-
-    if ((splitter->orientation() == Qt::Horizontal && horizontal) ||
-        (splitter->orientation() == Qt::Vertical && vertical)) {
-        equalize(splitter);
-    }
-
-    // Recurse into nested splitters
-    for (int i = 0; i < splitter->count(); ++i) {
-        auto* child = qobject_cast<QSplitter*>(splitter->widget(i));
-        if (child) equalizeSplitter(child, horizontal, vertical);
-    }
+    // The frame may live in a non-current tab or in a popout window.
+    ecvMultiViewWidget* mvw = nullptr;
+    for (QWidget* p = frame; p && !mvw; p = p->parentWidget())
+        mvw = qobject_cast<ecvMultiViewWidget*>(p);
+    if (mvw) mvw->onMaximize(frame);
+    btn->setProperty("maximized", !isMaximized);
+    btn->setIcon(frame->style()->standardIcon(
+            isMaximized ? QStyle::SP_TitleBarMaxButton
+                        : QStyle::SP_TitleBarNormalButton));
+    btn->setToolTip(isMaximized ? tr("Maximize") : tr("Restore"));
 }
 
 void MainWindow::swapViewFrames(QWidget* frameA, QWidget* frameB) {

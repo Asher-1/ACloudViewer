@@ -73,6 +73,15 @@ struct GkdModel {
     // tokenizer arrays (owned copies, extracted from GGUF)
     std::vector<std::string> bpe_vocab;
     std::vector<std::string> bpe_merges;
+
+    // Owns three raw ggml handles; without this the backend weight buffer
+    // leaks past aicore_gkd_free and trips the Metal residency-set assert on
+    // exit. Must run while the backend lease is still held (~GkdSession
+    // resets model_ before free_backend_ctx).
+    ~GkdModel();
+    GkdModel() = default;
+    GkdModel(const GkdModel&) = delete;
+    GkdModel& operator=(const GkdModel&) = delete;
 };
 
 // Load a GGUF model onto the backend described by buft. Returns nullptr on

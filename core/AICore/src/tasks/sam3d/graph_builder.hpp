@@ -67,7 +67,8 @@ ggml_tensor* gb_attention(ggml_context* ctx, ggml_tensor* q, ggml_tensor* k, ggm
 
 // FFN: Linear -> GELU -> Linear (default tanh approximation; erf = exact)
 ggml_tensor* gb_ffn_gelu(ggml_context* ctx, ggml_tensor* x, ggml_tensor* w0, ggml_tensor* b0,
-                         ggml_tensor* w2, ggml_tensor* b2, bool erf = false);
+                         ggml_tensor* w2, ggml_tensor* b2, bool erf = false,
+                         bool strict_f32 = false);
 
 // llama3 SwiGLU FFN: w2(silu(w1 x) * w3 x)
 ggml_tensor* gb_ffn_swiglu(ggml_context* ctx, ggml_tensor* x, ggml_tensor* w1, ggml_tensor* w2,

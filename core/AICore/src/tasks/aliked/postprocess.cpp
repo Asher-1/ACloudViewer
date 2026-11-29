@@ -93,10 +93,11 @@ std::vector<float> SimpleNms(const std::vector<float> &scores,
                 cloudViewer::utility::GetMaxThreads(8)))
         for (int64_t i = 0; i < count; ++i) {
             const size_t index = static_cast<size_t>(i);
-            if (result[index] == new_max[index]) {
-                max_mask[index] = 1.0f;
-            } else if (supp_mask[index] <= 0.0f) {
-                max_mask[index] = 0.0f;
+            // Upstream: max_mask |= new_max & ~supp_mask. A suppressed
+            // cell whose whole window is already zeroed compares equal to
+            // the pooled value and must not be revived as a maximum.
+            if (supp_mask[index] <= 0.0f) {
+                max_mask[index] = result[index] == new_max[index] ? 1.0f : 0.0f;
             }
         }
     }

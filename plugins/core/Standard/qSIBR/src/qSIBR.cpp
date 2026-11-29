@@ -14,6 +14,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -57,9 +58,18 @@ bool sibrCudaRuntimeAvailable() {
 #endif
 
 qSIBR::qSIBR(QObject* parent)
-    : QObject(parent), ccStdPluginInterface(":/CC/plugin/qSIBR/info.json") {}
+    : QObject(parent), ccStdPluginInterface(":/CC/plugin/qSIBR/info.json") {
+    // The host never deletes plugin objects on exit (main() only calls
+    // stop()), so ~qSIBR does not run. Join the viewer threads while the
+    // event loop is still alive; a QThread destroyed by static teardown
+    // with run() in flight aborts the process.
+    connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this,
+            &qSIBR::stopViewers);
+}
 
-qSIBR::~qSIBR() {
+qSIBR::~qSIBR() { stopViewers(); }
+
+void qSIBR::stopViewers() {
     for (auto* viewer : m_activeViewers) {
         viewer->requestStop();
         viewer->wait(3000);

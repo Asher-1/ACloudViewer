@@ -40,12 +40,21 @@ jobs:
       matrix:
         os: [macos-15]
         python_version: ['3.12']
+        include:
+          # The Python 3.13 app builds the same package name as the default
+          # one (naming is identical on every platform); only the CI artifact
+          # carries a -py313 suffix so the two uploads do not collide.
+          - os: macos-15
+            python_version: '3.13'
+            pkg_suffix: '-py313'
     env:
       BUILD_SHARED_LIBS: OFF
       BUILD_TENSORFLOW_OPS: OFF
       BUILD_PYTORCH_OPS: OFF
       LOW_MEM_USAGE: ON
       CONDA_DEP_FILE_CLOUDVIEWER: ".ci/conda_macos_cloudViewer.yml"
+      # macOS ships Qt6 only (conda-forge ships no py313 build of the Qt5 stack).
+      USE_QT6: ON
       CCACHE_DIR: ${{ github.workspace }}/.ccache
     steps:
       - name: Setup DEVELOPER_BUILD
@@ -84,7 +93,7 @@ jobs:
 
       - name: Set up Python version
         run: |
-          sed -i "" "s/3.10/${{ matrix.python_version }}/g" ${{ env.CONDA_DEP_FILE_CLOUDVIEWER }}
+          sed -i "" "s/python=3\.[0-9]*/python=${{ matrix.python_version }}/" ${{ env.CONDA_DEP_FILE_CLOUDVIEWER }}
 
       # DGM: without caching, using conda on Windows takes a long time...
       - name: Set up Python environment
@@ -174,7 +183,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: macos-build-log-${{ runner.arch }}
+          name: macos-build-log-${{ runner.arch }}${{ matrix.pkg_suffix }}
           path: |
             /tmp/macos-build.log
             build/Testing/Temporary/LastTest.log
@@ -188,13 +197,15 @@ jobs:
         uses: actions/upload-artifact@v4
         if: ${{ env.BUILD_SHARED_LIBS == 'OFF' }}
         with:
-          name: ACloudViewer-app-macosx-${{ runner.arch}}
+          name: ACloudViewer-app-macosx-${{ runner.arch}}${{ matrix.pkg_suffix }}
           path: |
             ${{ env.INSTALL_DIR }}/${{ env.DEVEL_PKG_NAME }}
           if-no-files-found: error
         
       - name: Update devel release
-        if: ${{ github.ref == 'refs/heads/main' }}
+        # Same package name for every Python: only the default interpreter
+        # publishes, the 3.13 cell would overwrite the asset.
+        if: ${{ github.ref == 'refs/heads/main' && matrix.python_version == '3.12' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -203,7 +214,7 @@ jobs:
 
       - name: Public App Release
         uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
+        if: ${{ startsWith(github.ref, 'refs/tags/') && matrix.python_version == '3.12' }}
         with:
           fail_on_unmatched_files: false
           generate_release_notes: false
@@ -286,7 +297,7 @@ jobs:
       # https://github.community/t/how-to-conditionally-include-exclude-items-in-matrix-eg-based-on-branch/16853/6
       matrix:
         os: [macos-15]
-        python_version: ['3.10', '3.11', '3.12']
+        python_version: ['3.10', '3.11', '3.12', '3.13']
         is_main:
           - ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
         exclude:
@@ -296,7 +307,10 @@ jobs:
             python_version: '3.11'
 
     env:
-      CONDA_DEP_FILE: ".ci/conda_macos.yml"
+      CONDA_DEP_FILE: .ci/conda_macos.yml
+      # Read by util/ci_utils.sh build_mac_wheel -> -DUSE_QT6. macOS ships Qt6
+      # only (conda-forge ships no py313 build of the Qt5 stack's VTK 9.2.6).
+      USE_QT6: ON
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       # Keep PyTorch builds and tests enabled on the macOS 15 Apple Silicon runner.
       BUILD_PYTORCH_OPS: ON
@@ -343,7 +357,7 @@ jobs:
 
       - name: Set up Python version
         run: |
-          sed -i "" "s/3.10/${{ matrix.python_version }}/g" ${{ env.CONDA_DEP_FILE }}
+          sed -i "" "s/python=3\.[0-9]*/python=${{ matrix.python_version }}/" ${{ env.CONDA_DEP_FILE }}
 
       - name: Set up Python environment
         uses: conda-incubator/setup-miniconda@v3
@@ -474,7 +488,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15]
-        python_version: ['3.10', '3.11', '3.12']
+        python_version: ['3.10', '3.11', '3.12', '3.13']
         is_main:
           - ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
         exclude:

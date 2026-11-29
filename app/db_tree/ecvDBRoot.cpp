@@ -432,6 +432,9 @@ ccDBRoot::ccDBRoot(ccCustomQTreeView* dbTreeWidget,
 
     // Per-view visibility: refresh checkbox states when the active view
     // changes so that checkboxes reflect the new view's visibility.
+    m_propertiesRefreshTimer.setSingleShot(true);
+    connect(&m_propertiesRefreshTimer, &QTimer::timeout, this,
+            &ccDBRoot::updatePropertiesView);
     connect(&ecvViewManager::instance(), &ecvViewManager::activeViewChanged,
             this,
             [this](ecvGenericGLDisplay* /*newActive*/,
@@ -442,11 +445,25 @@ ccDBRoot::ccDBRoot(ccCustomQTreeView* dbTreeWidget,
                 emit layoutChanged();
                 // Also refresh the properties panel so per-view properties
                 // (opacity, normals, etc.) reflect the new active view.
-                updatePropertiesView();
+                schedulePropertiesRefresh();
             });
 }
 
+void ccDBRoot::schedulePropertiesRefresh() {
+    // A rebuild instantiates an editor widget per property row (250 ms and
+    // up), and a view operation such as closing a view switches the active
+    // view several times. The panel only depends on the final state, so one
+    // deferred rebuild per event-loop iteration serves every switch.
+    m_propertiesRefreshTimer.start(0);
+}
+
 ccDBRoot::~ccDBRoot() {
+    // Both tree views are owned by MainWindow and outlive this model; detach
+    // them while the model is still intact. MainWindow::disconnect() on this
+    // object already cut the destroyed() path the view relies on, and Qt 6
+    // item views disconnect from their raw model pointer in their destructor.
+    m_dbTreeWidget->setModel(nullptr);
+    m_propertiesTreeWidget->setModel(nullptr);
     delete m_ccPropDelegate;
     delete m_propertiesModel;
     delete m_treeRoot;
@@ -1680,6 +1697,8 @@ void ccDBRoot::reflectObjectPropChange(ccHObject* obj) {
 }
 
 void ccDBRoot::updatePropertiesView() {
+    // A synchronous rebuild makes a pending deferred one redundant.
+    m_propertiesRefreshTimer.stop();
     assert(m_dbTreeWidget);
     QItemSelectionModel* qism = m_dbTreeWidget->selectionModel();
     QModelIndexList selectedIndexes = qism->selectedIndexes();

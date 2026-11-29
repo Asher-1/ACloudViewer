@@ -24,12 +24,14 @@
 #include <ecvViewManager.h>
 #include <gtest/gtest.h>
 #include <vtkActor.h>
+#include <vtkActorCollection.h>
 #include <vtkAnnotationLink.h>
 #include <vtkChart.h>
 #include <vtkCommand.h>
 #include <vtkContextActor.h>
 #include <vtkContextScene.h>
 #include <vtkIdTypeArray.h>
+#include <vtkImageData.h>
 #include <vtkIntArray.h>
 #include <vtkInteractorStyle.h>
 #include <vtkMapper.h>
@@ -37,6 +39,7 @@
 #include <vtkPlot.h>
 #include <vtkPolyData.h>
 #include <vtkPropCollection.h>
+#include <vtkProperty.h>
 #include <vtkRenderWindow.h>
 #include <vtkRenderWindowInteractor.h>
 #include <vtkRenderer.h>
@@ -45,11 +48,13 @@
 #include <vtkSelection.h>
 #include <vtkSelectionNode.h>
 #include <vtkTable.h>
+#include <vtkTexture.h>
 
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QItemSelectionModel>
 #include <QListWidget>
 #include <QLocale>
@@ -230,8 +235,10 @@ void expectSelection(ccHObject* source, const QVector<qint64>& ids) {
     const auto selected =
             cvViewSelectionManager::instance()->currentSelection();
     EXPECT_EQ(selected.fieldAssociation(), cvSelectionData::POINTS);
-    ASSERT_EQ(selected.actorInfos().size(), 1);
-    const auto& info = selected.actorInfos().front();
+    // actorInfos() returns a copy: keep it alive before taking a reference.
+    const auto infos = selected.actorInfos();
+    ASSERT_EQ(infos.size(), 1);
+    const auto& info = infos.front();
     EXPECT_EQ(info.sourceId, source->getViewId());
     EXPECT_EQ(std::set<qint64>(info.sourceIds.begin(), info.sourceIds.end()),
               std::set<qint64>(ids.begin(), ids.end()));
@@ -819,6 +826,69 @@ TEST(ViewLinkage, NativeCellChartAndFactorySpreadsheetKeepCellAssociation) {
     EXPECT_EQ(publications, 3);
     EXPECT_TRUE(manager->currentSelection().isEmpty());
     EXPECT_EQ(model->rowCount(), 0);
+}
+
+// vtkProperty::DeepCopy (VTK 9.x) stores texture pointers without Register()
+// while every later release UnRegisters them: each appearance copy made for
+// the slice actors must leave the source texture owned by the source only.
+// The slice actors render in another window, so they must not share the
+// source vtkTexture either: vtkOpenGLTexture::Load repoints one
+// vtkTextureObject's context per window and vtkTextureObject::GetTextureUnit()
+// then reads the wrong window's unit table (hot-zone and orientation widget
+// sampled the mesh texture).
+TEST(ViewLinkage, OrthographicSliceOwnsTextureObjects) {
+    scene();
+    auto* view = dynamic_cast<vtkGLView*>(
+            ecvViewManager::instance().getAllViews().first());
+    ASSERT_NE(view, nullptr);
+    auto* vis = view->getVisualizer3D();
+    ASSERT_NE(vis, nullptr);
+    vtkActor* actor = nullptr;
+    for (const auto& source : vis->sourceRepresentationActors())
+        if (source.actor && source.actor->GetMapper()) actor = source.actor;
+    ASSERT_NE(actor, nullptr);
+    vtkNew<vtkImageData> image;
+    image->SetDimensions(2, 2, 1);
+    image->AllocateScalars(VTK_UNSIGNED_CHAR, 3);
+    auto texture = vtkSmartPointer<vtkTexture>::New();
+    texture->SetInputData(image);
+    texture->UseSRGBColorSpaceOn();
+    texture->SetInterpolate(1);
+    actor->GetProperty()->SetTexture("albedoTex", texture);
+    const int owned = texture->GetReferenceCount();
+    {
+        Cell ortho("Orthographic Slice View");
+        ASSERT_TRUE(ortho.created);
+        pump();
+        auto* orthoWidget = MainWindow::TheInstance()
+                                    ->findChild<vtkOrthoSliceViewWidget*>();
+        ASSERT_NE(orthoWidget, nullptr);
+        auto* window = orthoWidget->vtkWidget()
+                               ? orthoWidget->vtkWidget()->renderWindow()
+                               : nullptr;
+        ASSERT_NE(window, nullptr);
+        int textured = 0;
+        auto* renderers = window->GetRenderers();
+        for (renderers->InitTraversal();
+             auto* renderer = renderers->GetNextItem();) {
+            auto* actors = renderer->GetActors();
+            for (actors->InitTraversal();
+                 auto* slice = actors->GetNextActor();) {
+                auto* sliceTexture =
+                        slice->GetProperty()->GetTexture("albedoTex");
+                if (!sliceTexture) continue;
+                ++textured;
+                EXPECT_NE(sliceTexture, texture.GetPointer());
+                EXPECT_EQ(sliceTexture->GetInput(), image.GetPointer());
+                EXPECT_EQ(sliceTexture->GetInterpolate(), 1);
+                EXPECT_EQ(sliceTexture->GetUseSRGBColorSpace(), 1);
+            }
+        }
+        EXPECT_GT(textured, 0);
+    }
+    EXPECT_EQ(actor->GetProperty()->GetTexture("albedoTex"),
+              texture.GetPointer());
+    EXPECT_EQ(texture->GetReferenceCount(), owned);
 }
 
 int main(int argc, char** argv) {

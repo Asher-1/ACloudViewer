@@ -114,7 +114,11 @@ ggml_tensor* linear(ggml_context* ctx,
                     ggml_tensor* weight,
                     ggml_tensor* bias,
                     ggml_tensor* x) {
-    return gb_linear(ctx, as_f32(ctx, weight), as_f32(ctx, bias), x);
+    // MoGe runs F32 end to end officially; keep the F32 GEMM contract so the
+    // Metal true-F32 PREC variant is selected instead of the half-rounding
+    // default kernel.
+    return gb_linear(ctx, as_f32(ctx, weight), as_f32(ctx, bias), x,
+                     /*strict_f32=*/true);
 }
 
 // PyTorch Conv2d(..., padding_mode="replicate") represented with standard
@@ -356,10 +360,12 @@ MogeOutputs MogeGraph::build(ggml_tensor* img) {
             ggml_cont(ctx, ggml_permute(ctx, patch_pos, 1, 0, 2, 3));
     pos_w = ggml_mul_mat(ctx, pos_x,
                          ggml_reshape_2d(ctx, pos_w, 37, hidden * 37));
+    ggml_mul_mat_set_prec(pos_w, GGML_PREC_F32);
     pos_w = ggml_reshape_3d(ctx, pos_w, patches_w, hidden, 37);
     ggml_tensor* pos_h = ggml_cont(ctx, ggml_permute(ctx, pos_w, 1, 2, 0, 3));
     pos_h = ggml_mul_mat(ctx, pos_y,
                          ggml_reshape_2d(ctx, pos_h, 37, patches_w * hidden));
+    ggml_mul_mat_set_prec(pos_h, GGML_PREC_F32);
     pos_h = ggml_reshape_3d(ctx, pos_h, patches_h, patches_w, hidden);
     patch_pos = ggml_cont(ctx, ggml_permute(ctx, pos_h, 2, 1, 0, 3));
     patch_pos = ggml_reshape_2d(ctx, patch_pos, hidden, n_patches);

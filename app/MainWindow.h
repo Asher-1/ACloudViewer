@@ -100,7 +100,6 @@ class ecvPrimitiveFactoryDlg;
 class ccPointPairRegistrationDlg;
 class ecvShortcutDialog;
 
-class QSplitter;
 class QTreeWidgetItem;
 class ecvGenericGLDisplay;
 class vtkGLView;
@@ -208,9 +207,7 @@ public:
     ecvGenericGLDisplay* getActiveGLView();
     vtkGLView* new3DView();
     void splitCurrentView(Qt::Orientation orientation);
-    void splitViewFrame(QWidget* frameToSplit, Qt::Orientation orientation);
     void toggleMaximizeViewFrame(QWidget* frame, QToolButton* btn);
-    void equalizeSplitter(QSplitter* splitter, bool horizontal, bool vertical);
     void swapViewFrames(QWidget* frameA, QWidget* frameB);
     void lockViewSize(const QSize& size);
     void copyPrimaryViewConfig(vtkGLView* view,

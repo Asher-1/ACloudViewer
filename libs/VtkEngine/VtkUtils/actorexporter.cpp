@@ -38,7 +38,9 @@ ActorExporter::ActorExporter(vtkActor* actor, const QString& file)
         }
         if (actor->GetProperty()) {
             m_property = vtkSmartPointer<vtkProperty>::New();
-            VtkUtils::copyPropertyAppearance(m_property, actor->GetProperty());
+            // Rendered in the exporter's own offscreen window on a pool thread.
+            deepCopyProperty(m_property, actor->GetProperty(),
+                             /*ownTextures=*/true);
         }
     }
 }

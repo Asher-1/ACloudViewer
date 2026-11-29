@@ -3,10 +3,12 @@ set -euo pipefail
 
 # Requirements as follows:
 # conda env create -f .ci/conda_macos_cloudViewer.yml
-# conda activate python3.10
+# conda activate cloudViewer
 
 # use lower target(11.0) version for compacibility
 export MACOSX_DEPLOYMENT_TARGET=11.0
+# the conda env file ships Qt6 only
+export USE_QT6=ON
 export DEVELOPER_BUILD=OFF
 export BUILD_SHARED_LIBS=OFF
 export BUILD_CUDA_MODULE=OFF
@@ -41,7 +43,8 @@ fi
 echo "conda env create and activate..."
 export CONDA_PREFIX="${CONDA_ROOT}/envs/${ENV_NAME}"
 cp ${CLOUDVIEWER_SOURCE_ROOT}/.ci/conda_macos_cloudViewer.yml /tmp/conda_macos_cloudViewer.yml
-sed -i "" "s/3.10/${PYTHON_VERSION}/g" /tmp/conda_macos_cloudViewer.yml
+# only the conda `python=` pin; the env name (cloudViewer) comes from the file
+sed -i "" "s/python=3\.[0-9]*/python=${PYTHON_VERSION}/" /tmp/conda_macos_cloudViewer.yml
 # mamba env create -f /tmp/conda_macos_cloudViewer.yml # just for speedup
 conda env create -f /tmp/conda_macos_cloudViewer.yml
 conda activate ${ENV_NAME} \

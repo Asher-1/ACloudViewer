@@ -23,8 +23,6 @@
 #include <vtkRenderWindow.h>
 #include <vtkRenderer.h>
 #include <vtkSphereSource.h>
-#include <vtkTexture.h>
-#include <vtkTransform.h>
 #include <vtkVRMLExporter.h>
 
 #include <QDebug>
@@ -77,53 +75,12 @@ QImage vtkWidgetSnapshot(QVTKOpenGLNativeWidget* widget) {
     return vtkImageDataToQImage(nullptr);
 }
 
-namespace {
-
-// vtkOpenGLTexture owns a single vtkTextureObject bound to one render window's
-// GL context. Sharing a vtkTexture between two views makes the view that did
-// not load it last sample a texture object owned by the other window's
-// context, which renders the whole view with the wrong texture data.
-vtkSmartPointer<vtkTexture> cloneTexture(vtkTexture* source) {
-    if (!source) return nullptr;
-    auto copy = vtkSmartPointer<vtkTexture>::New();
-    copy->SetInputData(source->GetInput());
-    copy->SetInterpolate(source->GetInterpolate());
-    copy->SetMipmap(source->GetMipmap());
-    copy->SetMaximumAnisotropicFiltering(
-            source->GetMaximumAnisotropicFiltering());
-    copy->SetQuality(source->GetQuality());
-    copy->SetColorMode(source->GetColorMode());
-    copy->SetBlendingMode(source->GetBlendingMode());
-    copy->SetPremultipliedAlpha(source->GetPremultipliedAlpha());
-    copy->SetRestrictPowerOf2ImageSmaller(
-            source->GetRestrictPowerOf2ImageSmaller());
-    copy->SetUseSRGBColorSpace(source->GetUseSRGBColorSpace());
-    copy->SetWrap(source->GetWrap());
-    copy->SetCubeMap(source->GetCubeMap());
-    if (auto* lut = source->GetLookupTable()) copy->SetLookupTable(lut);
-    if (auto* transform = source->GetTransform()) copy->SetTransform(transform);
-    return copy;
-}
-
-}  // namespace
-
 void copyPropertyAppearance(vtkProperty* target, vtkProperty* source) {
     if (!target || !source || target == source) return;
-    // Release the target's current textures while their pointers are still
-    // valid: DeepCopy's own RemoveAllTextures would otherwise unregister
-    // entries copied by a previous DeepCopy, which never registered them.
-    target->RemoveAllTextures();
-    target->DeepCopy(source);
-    // DeepCopy stores the source's texture pointers without registering
-    // them; take the reference RemoveAllTextures will later release.
-    for (auto& entry : target->GetAllTextures()) {
-        if (entry.second) entry.second->Register(target);
-    }
-    // Give the target its own texture objects: the copy may be rendered by a
-    // different view (orthographic slice, comparative view, exporter).
-    for (auto& entry : source->GetAllTextures()) {
-        target->SetTexture(entry.first.c_str(), cloneTexture(entry.second));
-    }
+    // Same balanced texture ownership as deepCopyProperty(); the copy always
+    // renders in another view (orthographic slice, comparative view, grid
+    // axes, exporter), so it always owns its texture objects.
+    deepCopyProperty(target, source, /*ownTextures=*/true);
 }
 
 void exportActorToFile(vtkActor* actor, const QString& outfile) {

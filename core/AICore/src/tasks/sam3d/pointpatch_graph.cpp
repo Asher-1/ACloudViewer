@@ -37,8 +37,11 @@ static ggml_tensor* as_f32(ggml_context* ctx, ggml_tensor* t) {
     return t;
 }
 
+// One-shot condition graph: dequantize K-quant weights to F32 so the GEMM
+// runs the strict_f32 PREC contract instead of the backend quantized kernel
+// (half-precision MMA math drifts from the official true-F32 contract).
 static ggml_tensor* matmul_weight(ggml_context* ctx, ggml_tensor* t) {
-    return ggml_is_quantized(t->type) ? t : as_f32(ctx, t);
+    return as_f32(ctx, t);
 }
 
 ggml_tensor* PointPatchGraph::build(ggml_tensor* pm) {
@@ -83,7 +86,8 @@ ggml_tensor* PointPatchGraph::build(ggml_tensor* pm) {
     }
     // point_proj: Linear(3 -> D)
     x = gb_linear(ctx, as_f32(ctx, m->get(prefix + ".point_proj.weight")),
-                  as_f32(ctx, m->get(prefix + ".point_proj.bias")), x);
+                  as_f32(ctx, m->get(prefix + ".point_proj.bias")), x,
+                  /*strict_f32=*/true);
     if (debug_stage == "post_proj") return x;
 
     // invalid-pixel replacement: x = x - (x - invalid_token) * invalid.
@@ -155,9 +159,9 @@ ggml_tensor* PointPatchGraph::build(ggml_tensor* pm) {
     ggml_tensor* bk = ggml_view_1d(ctx, bqkv, D, D * sizeof(float));
     ggml_tensor* bv = ggml_view_1d(ctx, bqkv, D, 2 * D * sizeof(float));
     // h (D, 65, n_win): mul_mat broadcasts ne[2] of src1 across src0
-    q = gb_linear(ctx, wq, bq, h);
-    k = gb_linear(ctx, wk, bk, h);
-    v = gb_linear(ctx, wv, bv, h);
+    q = gb_linear(ctx, wq, bq, h, /*strict_f32=*/true);
+    k = gb_linear(ctx, wk, bk, h, /*strict_f32=*/true);
+    v = gb_linear(ctx, wv, bv, h, /*strict_f32=*/true);
     auto to_heads4 = [&](ggml_tensor* t) {
         ggml_tensor* r =
                 ggml_reshape_4d(ctx, t, Hd, n_heads, 1 + ps * ps, n_win);
@@ -173,12 +177,15 @@ ggml_tensor* PointPatchGraph::build(ggml_tensor* pm) {
     // is cheap and exact in F32.
     auto attention = [&](ggml_tensor* qh, ggml_tensor* kh, ggml_tensor* vh) {
         ggml_tensor* sc = ggml_mul_mat(ctx, kh, qh);  // (N, N, H, B)
+        ggml_mul_mat_set_prec(sc, GGML_PREC_F32);
         sc = ggml_scale(ctx, sc, scale);
         if (debug_stage == "b0_scores") return sc;
         sc = ggml_soft_max(ctx, sc);
         if (debug_stage == "b0_probs") return sc;
         ggml_tensor* vt = ggml_cont(ctx, ggml_transpose(ctx, vh));
-        return ggml_mul_mat(ctx, vt, sc);  // (Hd, N, H, B)
+        ggml_tensor* out = ggml_mul_mat(ctx, vt, sc);  // (Hd, N, H, B)
+        ggml_mul_mat_set_prec(out, GGML_PREC_F32);
+        return out;
     };
     ggml_tensor* att = attention(q, k, v);
     // manual output is (Hd, N, H, B) with (B, H, N, D) memory; permute the
@@ -187,14 +194,17 @@ ggml_tensor* PointPatchGraph::build(ggml_tensor* pm) {
     att = ggml_reshape_3d(ctx, att, D, 1 + ps * ps, n_win);
     if (debug_stage == "b0_att") return att;
     att = gb_linear(ctx, matmul_weight(ctx, m->get(b + ".attn.proj.weight")),
-                    as_f32(ctx, m->get(b + ".attn.proj.bias")), att);
+                    as_f32(ctx, m->get(b + ".attn.proj.bias")), att,
+                    /*strict_f32=*/true);
     toks = ggml_add(ctx, toks, att);
 
     h = gb_layer_norm(ctx, toks, m->get(b + ".norm2.weight"),
                       m->get(b + ".norm2.bias"), 1e-6f);
-    h = gb_ffn_gelu(ctx, h, m->get(b + ".mlp.fc1.weight"),
-                    m->get(b + ".mlp.fc1.bias"), m->get(b + ".mlp.fc2.weight"),
-                    m->get(b + ".mlp.fc2.bias"), /*erf=*/true);
+    h = gb_ffn_gelu(ctx, h, matmul_weight(ctx, m->get(b + ".mlp.fc1.weight")),
+                    m->get(b + ".mlp.fc1.bias"),
+                    matmul_weight(ctx, m->get(b + ".mlp.fc2.weight")),
+                    m->get(b + ".mlp.fc2.bias"), /*erf=*/true,
+                    /*strict_f32=*/true);
     toks = ggml_add(ctx, toks, h);
     if (debug_stage == "post_block_full") return toks;
 

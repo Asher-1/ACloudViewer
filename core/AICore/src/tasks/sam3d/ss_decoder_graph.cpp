@@ -99,6 +99,10 @@ ggml_tensor* conv3d(Ctx& c,
     ggml_tensor* cols2d = ggml_reshape_2d(
             c.ctx, cols, cols->ne[0], cols->ne[1] * cols->ne[2] * cols->ne[3]);
     ggml_tensor* acc = ggml_mul_mat(c.ctx, w, cols2d);  // (OC, W*H*D)
+    // True-F32 GEMM contract: the decoder logits feed the occupancy
+    // threshold directly, and the default Metal f32 kernel rounds both
+    // operands to half (CPU is true F32), shifting the thresholded coords.
+    ggml_mul_mat_set_prec(acc, GGML_PREC_F32);
     if (c.debug_stage &&
         ((prefix == "dec.input_layer" && strcmp(c.debug_stage, "gemm") == 0) ||
          gemm_stage == c.debug_stage)) {

@@ -3,8 +3,10 @@ set -euo pipefail
 
 # Requirements as follows:
 # conda env create -f .ci/conda_macos.yml
-# conda activate python3.10
+# conda activate python3.13
 
+# the conda env file ships Qt6 only
+export USE_QT6=ON
 export DEVELOPER_BUILD=OFF
 export BUILD_SHARED_LIBS=OFF
 export BUILD_CUDA_MODULE=OFF
@@ -41,8 +43,9 @@ fi
 echo "conda env create and activate..."
 export CONDA_PREFIX="${CONDA_ROOT}/envs/${ENV_NAME}"
 cp ${CLOUDVIEWER_SOURCE_ROOT}/.ci/conda_macos.yml /tmp/conda_macos.yml
-sed -i "" "s/3.10/${PYTHON_VERSION}/g" /tmp/conda_macos.yml
-conda env create -f /tmp/conda_macos.yml
+# only the conda `python=` pin; the env name is given by -n (python$PYTHON_VERSION)
+sed -i "" "s/python=3\.[0-9]*/python=${PYTHON_VERSION}/" /tmp/conda_macos.yml
+conda env create -n ${ENV_NAME} -f /tmp/conda_macos.yml
 conda activate ${ENV_NAME} \
  && which python \
  && python --version

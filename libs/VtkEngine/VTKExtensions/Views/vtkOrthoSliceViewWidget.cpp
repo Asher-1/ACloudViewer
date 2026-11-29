@@ -9,7 +9,6 @@
 
 #include <CVLog.h>
 #include <Converters/Cc2Vtk.h>
-#include <QVTKOpenGLNativeWidget.h>
 #include <Shortcuts/ecvKeySequences.h>
 #include <Tools/SelectionTools/cvSelectionHighlighter.h>
 #include <Tools/SelectionTools/cvSelectionPipeline.h>
@@ -99,6 +98,7 @@
 #include <cstdio>
 #include <memory>
 
+#include "VTKExtensions/Widgets/QVTKOpenGLWidgetBase.h"
 #include "vtkOrthoSliceRepresentation.h"
 
 static const char* kViewLabels[] = {"Top View", "Right Side View", "Front View",
@@ -655,7 +655,7 @@ vtkOrthoSliceViewWidget::vtkOrthoSliceViewWidget(QWidget* parent)
     lightBar->setVisible(false);
     lightBar->setMaximumHeight(0);
 
-    d->vtkWidget = new QVTKOpenGLNativeWidget(this);
+    d->vtkWidget = new QVTKOpenGLWidgetBase(this);
     d->vtkWidget->setMinimumSize(0, 0);
     d->vtkWidget->setContextMenuPolicy(Qt::NoContextMenu);
     layout->addWidget(d->vtkWidget, 1);

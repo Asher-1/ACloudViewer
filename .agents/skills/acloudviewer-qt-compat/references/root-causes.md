@@ -47,6 +47,16 @@ Each entry: **Symptom → Essence → Fix (owner) → Verification**. Append new
   `plugins/core/Standard/qAnyLabeling/tests/CMakeLists.txt` (COMMAND override + remove
   stale `offscreen` ENVIRONMENT entry before appending `xcb`).
 - **Verification**: 452/449 GL workflow tests pass.
+- **Qt 6.4 is worse (no GL is not the only problem)**: the full GUI under
+  `QT_QPA_PLATFORM=offscreen` on Qt 6.4.2 (noble) segfaults on the first
+  expose as soon as a `QOpenGLWidget` is on screen —
+  `QPlatformBackingStore::rhiFlush` ← `QWidgetRepaintManager::flush` ←
+  `QApplicationPrivate::notify_helper` ← `processExposeEvent` (Qt's own
+  bug; Qt 6.10 and Qt 5.15 only print "QOpenGLWidget is not supported on
+  this platform" and stay up). Reproduced locally: qt64 offscreen rc=139,
+  qt64/qt610/qt5 xcb and qt610/qt5 offscreen alive after 15 s. So a step
+  that already runs inside `xvfb-run` must not force `offscreen`; owner
+  `.github/workflows/ubuntu.yml` Level 4 (`QT_QPA_PLATFORM: xcb`).
 
 ## 5. QFileDialog::selectFile() is async on Qt6 (feature 28)
 
@@ -193,8 +203,566 @@ Each entry: **Symptom → Essence → Fix (owner) → Verification**. Append new
   only the stamp dir breaks ninja's generated rule graph: "patch-info.txt missing, no
   known rule"). Then rebuild. Avoid by serializing fetch-heavy phases or per-tree caches.
 - **Verification**: reconfigure + rebuild extracts cleanly; build proceeds.
+## 15. Startup SIGSEGV on Qt 6.4 + new Mesa: precompiled bluegl symbol hijack
 
-## 15. Shared selection appearance changes miss other observers
+- **Symptom**: the installed `.run` binary segfaults at `QApplication` init
+  (`QOpenGLContext::create()` → `libqxcb-glx-integration.so` → call to `0x0`)
+  on Ubuntu 24.04/26.04 runners with Mesa ≥ 25.2; Qt5 and Qt ≥ 6.5 builds pass
+  on the same host. `LD_DEBUG=bindings` shows `libQt6Gui.so.6` binding
+  `glGetString` to the **ACloudViewer executable itself**, not libGL.
+- **Essence**: same class as entry 1, different owner: the precompiled filament
+  archive `libbluegl.a` ships real GL entry points (`glGetString`, …, ~2574
+  symbols) as globals in its assembly object. When the link pulls that member
+  in, the executable exports them and interposes Qt 6.4 Gui's direct
+  `glGetString` reference; bluegl's pointer table is still uninitialized →
+  jump to NULL. Qt ≥ 6.5 resolves GL through its own dispatch and never binds
+  the exe symbol, which is why only the 6.4-generation build crashes. Mesa
+  version is a red herring — the container's llvmpipe stack was healthy
+  (`glxinfo` OK).
+- **Fix**: `3rdparty/find_dependencies.cmake`, right after
+  `import_3rdparty_library(3rdparty_filament ...)`, adds
+  `target_link_options(3rdparty_filament INTERFACE "LINKER:--exclude-libs,libbluegl.a")`
+  for GNU on Linux — the repo's existing `import_3rdparty_library` HIDDEN
+  idiom, covering both the download and the source-build branch. Only the
+  dynamic export stops; `libbackend.a`'s references (`glInsertEventMarkerEXT`,
+  `glPushGroupMarkerEXT`, `glPopGroupMarkerEXT`) keep resolving to bluegl
+  statically. Do NOT use `--exclude-libs,ALL`: plugins legitimately consume
+  exe-exported LZ4 symbols.
+- **Failed attempt (lesson)**: `objcopy --localize-symbols` on the archive
+  (`localize-bluegl` ExternalProject step, reverted) made bluegl's symbols
+  STB_LOCAL, and a local symbol cannot satisfy references from another
+  object: CI cpu-noble/cuda-noble/cuda-resolute failed to link `CloudViewerApp`
+  with `undefined reference to glInsertEventMarkerEXT` from
+  `libbackend.a(OpenGLDriver.cpp.o)`. The dev trees passed only because the
+  host link line also carries `/usr/lib/x86_64-linux-gnu/libGL.so` (mesa
+  exports those EXT functions). A CI-equivalent check must (a) link
+  `CloudViewerApp` — the executable CI actually links; `CloudViewer` is a
+  static lib — and (b) drop the system `libGL.so` from the link line.
+- **Diagnosis tip**: `nm -D <exe> | grep " T gl"` — any hit is a hijack risk;
+  `LD_DEBUG=bindings` proves which object Qt bound to. Decisive runtime proof:
+  gdb-rewrite the exe's leaked GL wrappers to jump into real libGL → crash
+  disappears and the same CLI command produces its output file.
+- **Verification**: CI-equivalent relink of the Qt 6.4 `CloudViewerApp` without
+  system libGL: with `--exclude-libs` rc=0 and 0 gl* dynamic exports; without
+  it rc=0 and 2574 exports (the leak condition, reproduced). Three trees
+  (Qt 5.15.2 / 6.4.2 / 6.10.2): both executables export 0 gl* symbols, LZ4
+  exports intact, headless PCV rc=0 (1875-byte output), binding contracts
+  50/50. Earlier decisive proof: CI noble artifact + gdb redirect of the
+  leaked GL wrappers → PCV output produced.
+
+## 16. Qt ≥ 6.5 forces C.UTF-8: C-locale child assertions must accept both
+
+- **Symptom**: `test_binding_contracts.py` unicode-path cases assert the
+  embedded-Python child's `LC_CTYPE == "C"`; fails only on Qt ≥ 6.5 builds
+  (`C.UTF-8` observed), passes on Qt5 / Qt 6.4.
+- **Essence**: Qt ≥ 6.5 switches a C/POSIX `LC_CTYPE` to `C.UTF-8` at
+  `QCoreApplication` init ("Qt depends on a UTF-8 locale"); libQt6Core strings
+  contain the message, 6.4/Qt5 do not. Not glibc, not Python (isolated config).
+- **Fix**: accept `("C", "C.UTF-8")` for `child_locale`; keep the strict
+  `filesystem_encoding == "utf-8"` assertion — that is the real Unicode guard.
+
+## 17. Windows install: `cloudViewer_install_ext` takes ONE file per call
+
+- **Symptom**: Windows Release build compiles for ~72 min (exit 0) then the
+  install step fails with `file cannot create directory:
+  .../build/external/bin/opencv_videoio_ffmpeg470_64.dllC:/dev/cloudViewer_install/bin/ACloudViewer`.
+- **Essence**: `cloudViewer_install_ext` (`cmake/CMakeInclude.cmake`) is
+  positional: `ARGV1` = the single source file, `ARGV2` = the destination,
+  `ARGV3` = the suffix. `opencv_build.cmake` passed a two-element file list
+  (`opencv_world470.dll` + the ffmpeg plugin DLL), so the second path became
+  the destination. Not a compile error — the main job log is silent because
+  `Tee-Object` buffers; the real error is at the end of the
+  `windows-diagnostics-<Config>-cuda<ON|OFF>` artifact's `_temp/windows-build.log`
+  and `_temp/build-timings.jsonl` (`app-ON-build` exit 0,
+  `app-ON-install-and-package` exit 1).
+- **Fix**: loop `foreach(_opencv_install_file ${_opencv_install_files})`
+  with one `cloudViewer_install_ext( FILES ${_opencv_install_file}
+  ${INSTALL_DESTINATIONS} "")` per file — the form used before the ffmpeg DLL
+  was appended, and the same shape as `suitesparse_build.cmake`.
+- **Verification**: Windows-only path; no local Windows build — CI is the gate.
+
+## 18. Wheel on CUDA 13.x: `torch==<pin>+cu<toolkit>` does not exist
+
+- **Symptom**: wheel resolute (CUDA 13.5 image) `pip install` fails with
+  `No matching distribution found for torch==2.7.1+cu135`.
+- **Essence**: PyTorch publishes a fixed, version-dependent CUDA build set
+  (2.7.1: cu118/cu126/cu128; cu13x only from 2.9.0 on). Bumping the tag alone
+  is not enough: `torch.utils.cpp_extension._check_cuda_version` raises when
+  the toolkit CUDA **major** differs from the one torch was built with (a
+  minor mismatch only warns), so CUDA 13.x needs a torch with a cu13x build.
+- **Fix**: `util/ci_utils.sh` `resolve_torch_cuda_build` reads the same pip
+  index (`TORCH_REPO_URL`) and picks the lowest torch ≥ `TORCH_VER` with a
+  same-major `+cuNNN` not above the toolkit (else the lowest same-major tag);
+  unreachable index → pinned version + raw tag (old behavior). Callers that
+  only use `+cpu` (`test_wheel`, tiered unit-test lane) are unaffected.
+- **Verification**: resolver cases (118/121/126/128/129/130/132/135/112,
+  unreachable, empty) pass; `util/tests/test_ci_utils.sh` 22/22. The CUDA
+  13.5 container itself is not buildable locally (image pull blocked) — CI is
+  the gate for `CloudViewer-ML` building against the resolved torch.
+- **CI verdict (494e2fe65f, wheel resolute)**: the build now passes; the
+  failure moved to `Test wheel resolute` step "Test Python package (CUDA)":
+  `Version mismatch: CloudViewer needs PyTorch version 2.9.*, but version
+  2.7.1+cpu is installed!`. The resolver had only been applied to the build
+  side; `test_wheel` still installed the ML repo's `requirements-torch.txt`,
+  which pins `torch==2.7.1+cpu`, while the ops were compiled against 2.9 and
+  `cloudViewer/ml/torch/__init__.py` checks `_build_config["Pytorch_VERSION"]`
+  major.minor on import. Lesson: a version that one stage *derives* must be
+  read back from the artifact by every later stage, never re-derived from the
+  pin.
+- **Fix (test side)**: `test_wheel` reads
+  `cloudViewer._build_config['Pytorch_VERSION']` from the installed wheel and,
+  when it differs from `TORCH_VER`, installs a copy of the ML requirements
+  with `torch==<built>+cpu` and `torchvision` unpinned (pip picks the release
+  that requires exactly that torch: 0.24.0+cpu ↔ 2.9.0). Equal version → the
+  file is used unchanged (CPU wheel, macOS, CUDA ≤ 12 cells).
+- **Verification**: `bash -n`, `test_ci_utils.sh` 22/22, three-branch
+  simulation with a stub `cloudViewer` (2.9.0+cu135 → rewritten file;
+  2.7.1+cpu and empty → original file), and a pip dry-run of the rewritten
+  file for cp313 resolving `torch-2.9.0+cpu torchvision-0.24.0+cpu`.
+- **Open**: `util/ci_utils.ps1` still builds the raw tag; Windows CI is on
+  CUDA 12.6 (`+cu126` exists), so port the resolver when its CUDA is bumped.
+
+## 19. Windows: a file that is still open cannot be removed or replaced
+
+- **Symptom**: Windows unified headless C++ gate (343/347):
+  `test_qanylabeling_exporter` "Cannot stage existing PPOCR artifact:
+  Label.txt"; `test_qanylabeling_video_ui` "exported clip replace or JPEG
+  failed" followed by a 1200 s timeout. Green on Linux/macOS.
+- **Essence**: POSIX unlink/rename ignores open handles; Windows refuses
+  both. Both tests held the output open themselves: `test_exporter.cpp`
+  kept reading `ppocrLabels`/`ppocrGt` (`QFile`) while the replacement
+  export moved them aside (`AnnotationPpocr.cpp` `movePath` →
+  `QFile::remove`), and `test_video_ui.cpp` kept `cv::VideoCapture
+  exportedClip(clipExport)` open while the second export replaced the clip
+  through `QSaveFile`.
+- **Fix**: the test releases what it holds before asking for a replacement
+  (`ppocrLabels.close(); ppocrGt.close();` / `exportedClip.release();`).
+  Production code is unchanged — it is the caller's handle, not an exporter
+  bug. Also fixed the Windows-only runner assertion
+  `Path(...).name == "test_relate_temporal_replay"` → `.stem`
+  (`core/AICore/scripts/test_validate_all.py`; `.exe` suffix).
+- **Verification**: three test targets pass on Qt 6.4.2 and Qt 5.15.2 trees;
+  `test_validate_all` 166/166. No local Windows build — CI is the gate.
+- **The 1200 s hang is a cascade, not a second bug**: once an assertion fails,
+  the dialog is still dirty and the fixture's `TearDown() { dialog.close(); }`
+  blocks in `closeEvent → confirmSave → QMessageBox::question` (reproduced on
+  Linux with Qt 6.4; stack taken by launching the test under gdb — ptrace_scope
+  forbids attaching — and interrupting the inferior).
+  `set_tests_properties(test_qanylabeling_video_ui PROPERTIES TIMEOUT 300)`
+  bounds it; the product behaviour (ask before discarding) is unchanged.
+
+## 20. Windows: OpenCV narrow-string file APIs take the ANSI code page
+
+- **Symptom**: `test_qanylabeling_video_dataset` `ExportsUnsavedUnicodeLabel`
+  fails only on Windows ("Failed to write frame"): the RawFrames export
+  writes into `rawframes/行人/…`.
+- **Essence**: `cv::imwrite(path.toStdString(), …)` and friends call
+  `fopen` on a `const char*`; on Windows that is the ANSI code page, so a
+  UTF-8 path with non-ASCII characters cannot be opened. `QFile` uses the
+  wide API. (The Video path is safe: ffmpeg is a `QProcess` with
+  `QStringList` arguments.)
+- **Fix**: `VideoSegmentExporter.cpp` encodes with `cv::imencode(".jpg")`
+  and writes the buffer through `QFile`. No repository-wide `imwrite`
+  wrapper exists; the one `imwrite` in qAnyLabeling `src` was the only
+  writer.
+- **Verification**: 6/6 on Qt 6.4.2 and Qt 5.15.2 trees (Linux cannot fail
+  this way — it only proves no regression); CI is the gate for the Unicode
+  path.
+- **Open**: `source.openVideo(request.videoPath.toStdString())` has the
+  same narrow-path shape for a Unicode *input* video; not changed (no
+  failing test, no Windows build to validate a fix).
+
+## 21. Timeline drag test driven by pixel percentages lands on a half-frame
+
+- **Symptom**: `test_qanylabeling_video_ui`
+  `LabelTimelineExportsSplitHistoryAndDropRoundTrip` fails on Qt 6.4.2 with
+  "exported frame range is incorrect" (segment `[1600, 2000)` instead of
+  `[1400, 1800)`), then hangs (entry 19). Green on Qt 5.15.2. Never seen in
+  Linux CI: the `test-ci` label set excludes qAnyLabeling tests; only the
+  Windows unified headless gate runs them.
+- **Essence**: the test converted percentages of the timeline width into drag
+  coordinates (`trackWidth * 55 / 100`). `VideoSegmentTimeline::snapTime`
+  rounds to the nearest frame (`llround(ms / frame)`), and 55 % / 75 % are the
+  half-frame marks of a 2000 ms, 5 fps clip (1100 ms = frame 5.5, 1500 ms =
+  frame 7.5). Whether a landing point sits just below or exactly on the mark
+  depends on the widget width, which differs per Qt version: Qt 6.4 lays the
+  timeline out 904 px wide (track 880 = 20 × 44, so 55 % is exactly 1100.0 →
+  rounds up to 1200), Qt 5.15 901 px (track 877, 55 % is 1099 ms → 1000).
+  Evidence: temporary prints of `mousePressEvent` (track 12..891, hit
+  Right/1) and of `segmentEdited` (receiving `1200,1600` directly, no
+  `editRange` in between). The plugin behaves as designed.
+- **Fix**: the test maps times to pixels (`xAt(ms) = 12 + trackWidth * ms /
+  2000`) and uses landings ≥ 50 ms away from every half-frame mark (1050,
+  1250, 1450, 1150, 1650): create `[1000, 1200)`, grow the right handle to
+  1400, slide the body to `[1400, 1800)`. Assertions unchanged.
+- **Verification**: 3/3 on Qt 6.4.2, Qt 6.10.2 and Qt 5.15.2 trees.
+- **Rule**: a synthetic drag on a snapping widget must be specified in the
+  snapped domain (frames) with margin, never as a percentage of an unknown
+  width.
+
+## 22. A hidden `QProgressDialog` pops up by itself 4 s after construction
+
+- **Symptom**: `test_qanylabeling_chat` `ProviderAndWorkspaceWorkflows`
+  on Ubuntu 20.04 (Qt 5.12.8) either hangs until the ctest timeout
+  (cuda-focal: `***Timeout 1200.10 sec`, log silent after the `R,G,p`
+  sequence) or segfaults inside `QLineEdit::setText` with XMM registers
+  full of `0x7a` ('z'). Both are the same timer.
+- **Essence**: `ChatbotDialog` constructed
+  `QProgressDialog(0, 0)` + `setWindowModality(WindowModal)` +
+  `setMinimumDuration(0)` + `hide()`. The private constructor arms
+  `forceTimer->start(showTime = 4000)`. `setMinimumDuration()` only
+  re-arms while `bar->value() == bar->minimum()`; a fresh busy bar is
+  `-1` vs minimum `0`, so the timer survives and `hide()` does not stop
+  it. ~4 s after construction `forceShow()` shows the hidden modal
+  dialog from a `QTimer::timeout`:
+  - `QWidgetPrivate::show_helper` closes every active `Qt::Popup` when a
+    non-popup top-level window is shown → the open `ChatModelPopup`
+    (`WA_DeleteOnClose`) is deleted → a raw `QLineEdit*` cached by the
+    test dangles.
+  - `showModalWindow()` prepends it to `modalWindowList`, so
+    `QApplication::activeModalWidget()` is no longer the
+    `ChatBatchOptions` dialog whose `exec()` is running → the test's
+    single-shot watchdog never clicks Ok → `exec()` never returns.
+  Proof: a 20-line program reproduces the self-show on Qt 5.12.8; an
+  in-process event filter with `backtrace()` captured
+  `show_helper ← QDialog::setVisible ← QProgressDialog::forceShow ←
+  QTimer::timeout` closing the popup; delaying the batch launch to
+  3950–4010 ms after construction hung 7/7, 3700–3940 and 4020–4100
+  passed 100 %.
+- **Fix**: call `reset()` right after construction (owner side) in
+  `ChatbotDialog` and in `AnnotationClassifier::remoteProgress`;
+  `reset()` stops `forceTimer`. Nothing else changes: `configureBatch`
+  still calls `setRange/setValue/show()` on demand.
+- **Verification**: container Qt 5.12.8, the same 3950–4010 sweep 0/6
+  hangs; 48 concurrent instances (`--cpus 2`) 0 segfaults vs 25–29 %
+  before. Green on Qt 5.14.2, 6.4.2 and 6.10.2 trees. The residual
+  `test_chat.cpp:2375` 5 s wait failure under 12× oversubscription is
+  pre-existing (A/B with the unfixed plugin: 3/45 vs 3/48) and does not
+  occur in serial CI.
+- **Rule**: a `QProgressDialog` that is created hidden must be followed by
+  `reset()` (or be created lazily at first use); `setMinimumDuration(0)`
+  + `hide()` do not cancel the constructor-armed force-show timer.
+
+## 23. `_opencv_videoio` consumer list lagged behind the plugins linking `video_base`
+
+- **Symptom**: found while repairing entry 17 on Windows: the
+  bundled OpenCV is built without `videoio`/ffmpeg whenever only
+  qAnyLabeling, qRAM or qRelateAnything need video decoding, so those
+  plugins would have no decoder at run time.
+- **Essence**: `3rdparty/opencv/opencv_build.cmake` decides whether the
+  bundled OpenCV builds `videoio` + the ffmpeg backend from a hard-coded
+  list of plugin options. qAnyLabeling, qRAM and qRelateAnything link
+  `video_base` but were not in the list (the list had not been kept in
+  sync with the `video_base` consumers).
+- **Fix**: add the three options to the `_opencv_videoio` condition (the
+  list must mirror the `video_base` consumers in the plugin CMakeLists).
+- **Verification**: Windows CI only (no local Windows toolchain); recorded
+  as a pending gate until the Windows job of the fixing SHA is green.
+
+## 24. dlib silently drops CUDA on CUDA 13 because its probe pins `sm_50`
+
+- **Symptom**: only visible in the build log of a CUDA 13 image (the
+  `cuda-resolute` cell): `CUDA was found but your compiler failed to compile
+  a simple CUDA program so dlib isn't going to use CUDA`, preceded by
+  `nvcc fatal : Unsupported gpu architecture 'sm_50'`. Nothing fails; the
+  qCanupo `ext_dlib` build just continues without CUDA.
+- **Essence**: `dlib/cmake_utils/test_for_cuda/CMakeLists.txt` appends
+  `-arch=sm_50` to the probe, and CUDA 13 removed every architecture below
+  7.5. `plugins/core/Standard/qCanupo/cmake/dlib_build.cmake` passes no
+  `DLIB_USE_CUDA`, so the probe result decides: ON with CUDA 12.x, OFF with
+  CUDA 13.x. No qCanupo source includes `dlib/cuda`, so the plugin is
+  unaffected either way.
+- **Not a failure**: the remote `cuda-resolute` jobs behave the same and
+  pass. Do not "repair" it to turn CI green.
+- **If it is ever cleaned up**: pass `-DDLIB_USE_CUDA=OFF` explicitly in
+  `dlib_build.cmake` so the result no longer depends on the toolkit, instead
+  of patching the probe to a newer architecture.
+
+## 25. CUDA wheel: the two build passes used different torch versions
+
+- **Symptom**: `Test wheel resolute` (CUDA 13.5 image, GPU-less hosted
+  runner) fails at "Test Python package (CUDA)" with
+  `OSError: .../cloudViewer/cpu/cloudViewer_torch_ops.so: undefined symbol:
+  _ZNK3c106SymInt6sym_neERKS0_`, right after the test-side branch of #18
+  installed `torch==2.9.0+cpu` ("CUDA available: False").
+- **Essence**: `build_pip_package` builds a CUDA wheel in two passes. Pass 1
+  (`BUILD_CUDA_MODULE=OFF`, plain `install_python_dependencies`) compiled
+  `lib/Release/cpu/cloudViewer_torch_ops.so` against the pinned
+  `torch==2.7.1+cpu`; pass 2 re-ran `install_python_dependencies with-cuda`
+  and compiled the `cuda/` ops against the resolved `2.9.0+cu130`.
+  `make_python_package.cmake` ships the pass-1 `cloudViewer/cpu/` tree as the
+  GPU-less fallback and copies `_build_config.py` from pass 2 only
+  (`Pytorch_VERSION=2.9.0+cu130`). `cloudViewer/ml/torch/__init__.py`
+  validates the installed torch against that record and then loads the
+  `cpu/` ops whenever `torch.cuda.is_available()` is false. Every GPU-less
+  user of that wheel is therefore pushed to torch 2.9.0 and then loads ops
+  compiled against 2.7.1 headers (`SymInt::sym_ne` is out-of-line in 2.7.1,
+  inline in 2.9.0). The CUDA ≤ 12 cells passed only because both passes
+  resolved to 2.7.1. #18 fixed the build side of one pass; the fallback ops
+  of the other pass were missed.
+- **Evidence blind spot**: the resolute build job log (and the
+  `ubuntu-wheel-build-log-*` artifact) loses stdout after the first
+  `make pip-package`; the pass-2 `Installing PyTorch: torch==2.9.0+cu130`
+  line is not in it. The proof is the test log plus the packaging and ops
+  selection code, not the build log.
+- **Fix (owner)**: `build_pip_package` resolves the CUDA-pass torch before
+  pass 1 and, when it differs from the pin, builds the CPU pass with
+  `torch==<resolved>+cpu`; after pass 2 it fails when the two passes resolved
+  differently (e.g. the index was unreachable in pass 1).
+  `cuda_toolkit_version` now owns the nvcc "release" parsing for both
+  callers. The test-side branch of #18 is correct as it stands.
+- **Verification**: stub run of `build_pip_package` (fake
+  nvcc/curl/python/cmake/make): 13.5 → pass 1 `torch==2.9.0+cpu`, pass 2
+  `torch==2.9.0+cu130`, exit 0; 12.6 → no pass-1 install, `2.7.1+cu126`
+  (unchanged); index unreachable in pass 1 only → exit 1 "would mix two
+  libtorch ABIs"; `BUILD_CUDA_MODULE=OFF` → no torch install. `bash -n`,
+  `test_ci_utils.sh` 18/18. CI gate: wheel run of `fbe5be0631a` (pending
+  when written).
+- **Residual**: a GPU-less user of a CUDA 13 wheel must install the CPU
+  build of the *resolved* torch (2.9.0), not the pinned 2.7.1; that follows
+  from recording the CUDA pass version and is reported by the import-time
+  version check.
+- **CI result**: `74f6b6800b` wheel run 46151014283 — all four "Build
+  wheel" jobs and the noble/jammy tests pass; resolute now fails later, in
+  the Python unit tests (#26).
+
+## 26. DLPack: the versioned capsule was named `dltensor`
+
+- **Symptom**: `Test wheel resolute` (run 46151014283, job 141009381050,
+  wheel built against torch 2.9.0 after #25) now passes "Test Python
+  package (CUDA)" (`PyTorch Ops library loaded: True`) and fails in "Run
+  Python unit tests (CUDA)" with 4782 passed and
+  `test_torch_integration.py::test_tensor_{from_to_pytorch,to_pytorch_scope}[device0]`
+  raising `BufferError: Unsupported device_type: 839175872` from
+  `torch/utils/dlpack.py:172` (`torch._C._from_dlpack(dlpack)`).
+- **Essence**: `Tensor.__dlpack__` in `libs/Python/pybind/core/tensor.cpp`
+  takes the versioned branch whenever the caller passes
+  `max_version.major > 0` and returns the `DLManagedTensorVersioned*`
+  in a capsule still **named `dltensor`**. torch < 2.9 calls
+  `__dlpack__()` without `max_version`, so only the unversioned branch
+  ran and the name was never exercised. torch >= 2.9 passes
+  `max_version=(1, 0)`: `aten/src/ATen/DLConvertor.h` selects the layout by
+  capsule name (`"dltensor"` → `DLManagedTensor`, `"dltensor_versioned"` →
+  `DLManagedTensorVersioned`). With the old name it reads the struct as an
+  unversioned `DLManagedTensor`, whose `dl_tensor` is at offset 0, while
+  in the DLPack 1.2 layout (vendored `libs/cloudViewer/core/DLPack.h`,
+  identical to torch's vendored copy) `dl_tensor` follows `version`,
+  `manager_ctx`, `deleter` and `flags` (offset 40). `device_type` is read
+  from the `DLPackVersion`/`manager_ctx` bytes → garbage value. The noble
+  and jammy cells stayed on torch 2.7.1, so only the resolute cell (2.9.0
+  through #25's resolution) exposed it. Open3D `main` carries the same
+  code.
+- **Fix (owner)**: the versioned branch names its capsule
+  `"dltensor_versioned"` and its destructor reads the pointer back under
+  that name. No layout change: the producer and torch 2.9 vendored the same
+  DLPack 1.2 `DLManagedTensorVersioned`; only the name was wrong.
+- **Verification**: rebuilt `pybind` in `build_app` (Qt 5.14.2 tree) and ran
+  the two test bodies plus a direct `b.__dlpack__(max_version=(1, 0))` →
+  `torch._C._from_dlpack` round trip against torch 2.13.0 (also passes
+  `max_version`): shared memory in both directions, capsule reports
+  `dltensor_versioned`, no fault after releasing the consumed capsule. CI
+  result: wheel run 46159686247 of the fixing commit `0dd32c35` is green —
+  `Test wheel resolute` (job 141033340612, torch 2.9.0+cpu) and the noble /
+  jammy cells (torch 2.7.1, unversioned branch) each pass both the CUDA
+  and the CPU pass with 4784 passed, 33 skipped; both tests report `PASSED`.
+
+## 27. CodeQL: `float * int` is evaluated in `float` before the widening
+
+- **Symptom**: the commit-level `CodeQL` check of github-advanced-security
+  (check-run 141024842617 on `0dd32c35`) fails with "1 new alert including
+  1 high" and the PR turns `mergeable_state: unstable` although all nine
+  workflow runs are green:
+  `libs/VtkEngine/VTKExtensions/Views/vtkChartView.cpp:3136`
+  "Multiplication result may overflow 'float' before it is converted to
+  'double'".
+- **Essence**: `ccImage::getAspectRatio()` returns `float`.
+  `m_image->getAspectRatio() * source.height()` is a `float` multiplication
+  (24-bit significand); only the subsequent division widens to `double`, so
+  the product has already lost its low bits. The line landed with the
+  03d8e4db7aa image-chart change of this PR, so CodeQL reports it as new.
+- **Fix (owner)**: widen the ratio first —
+  `static_cast<double>(m_image->getAspectRatio()) * source.height() /
+  static_cast<double>(source.width())`.
+- **Verification**: the object `vtkChartView.cpp.o` recompiles with exit 0
+  and no new warning on Qt 5.14.2 (`build_app`, Makefiles) and on Qt 6.4.2
+  / 6.10.2 (`build_app_qt64` / `build_app_qt610`, Ninja); clang-format 18
+  and `check_style.py` report nothing for the file. CI result: the fixing
+  commit `1549dd667f` is green — all nine workflow runs succeed and
+  the GHAS
+  `CodeQL` check-run 141073469252 reports "No new alerts in code changed by
+  this pull request". That check-run stays `neutral` ("1 configuration not
+  found") until `analyze-cpp` has uploaded, 94 min after the push; only then
+  is it evidence. The instance of alert 7109 turns `fixed` and PR #160
+  returns to `mergeable_state: clean`.
+
+## 28. macOS `USE_QT6=ON` generate fails on `$<TARGET_FILE_DIR:Qt5::Gui>`
+- **Symptom**: `cmake` configure ends with "CMake Generate step failed" and
+  hundreds of `Error evaluating generator expression: $<TARGET_FILE_DIR:Qt5::Gui>
+  Target "Qt5::Gui" is not an executable or library` for every AICore test
+  target (macOS only, Qt6 build; Qt5 builds fine).
+- **Essence**: `cmake/CMakeExternalLibs.cmake` creates `Qt5::*` **INTERFACE
+  IMPORTED** aliases under `USE_QT6` for backward compatibility. The AICore test
+  rpath helper in `tests/Runtime.cmake` tested `if(TARGET Qt5::Gui)` first, so
+  under Qt6 it picked the alias — an INTERFACE library has no file location.
+  The AICore test loops (`Qt6::Core Qt5::Core` + `break()`) were already safe.
+- **Fix**: owner `tests/Runtime.cmake` — iterate
+  `Qt${QT_VERSION_MAJOR}::Gui Qt6::Gui Qt5::Gui` (the `Qt::Gui` ALIASED_TARGET
+  fallback included) and accept only a target whose `TYPE` is
+  `SHARED_LIBRARY`; never decide on target existence alone.
+- **Verification**: `build_app_qt6` (Qt 6.9.3 conda) configures with 0 errors;
+  test link lines carry `-rpath .../cloudViewer_qt6/lib`; Qt6 build of
+  qGKD/qVLXSeek/qWeVisOne/qQuerySplat/qInstantMesh + 4 dialog tests passes 4/4.
+  Qt5 `build_app` re-configures and keeps `.../cloudViewer/lib` in the rpath.
+
+## 29. macOS Qt6 build: textured mesh not rendered, half-speed drag, distorted corner widgets
+
+Three different owners behind one user report ("Qt6 looks nothing like Qt5").
+Ruled out first, with a standalone QVTK probe run on both conda envs (Qt 5.15.8 +
+VTK 9.2.6 vs Qt 6.9.3 + VTK 9.4.1): viewport pollution, `QSurfaceFormat` /
+`InitOpenGL` differences, dpr or event scaling in the QVTK adapter layer —
+**all identical**. ParaView needs no special Qt6 wiring either; its
+`QVTKInteractorAdapter` is the same code VTK ships. The real causes were
+repo code that a VTK minor bump or a Retina screen exposed.
+
+- **Symptom A**: `monkey.obj` (PBR textures) shows nothing on Qt6 while the
+  untextured `monkey_solid.obj` renders. **Essence**: `VtkMultiTextureRenderer`
+  called `renderer->UseImageBasedLightingOn()` but the repo never sets an
+  `EnvironmentTexture`. On VTK 9.2 that is a visual no-op (probe frames
+  byte-identical with/without IBL). VTK ≥ 9.3 defaults `UseSphericalHarmonics`
+  on and `vtkOpenGLRenderer::DeviceRender` does
+  `vtkErrorMacro("Cannot compute spherical harmonics without an image data texture"); return;`
+  — the **whole renderer draws nothing for that frame**; turning SH off still
+  fails in `vtkPBRPrefilterTexture` ("No input cubemap specified"). The app
+  calls `vtkObject::GlobalWarningDisplayOff()`, so the error is invisible.
+  **Fix**: delete the `UseImageBasedLightingOn()` call (owner
+  `VtkMultiTextureRenderer.cpp`). Probe: `pbr` mode 0 non-background pixels
+  on 9.4.1, renders (0.520798 coverage) on 9.2.6 and on 9.4.1 with IBL off.
+- **Symptom B**: camera rotates/pans at half speed on Retina, Ctrl/Shift
+  drags dead. **Essence**: `QVTKWidgetCustom::event()` intercepts mouse moves
+  during a drag and the 16 ms timer replays them with
+  `iren->SetEventInformationFlipY(logical)` — no device-pixel-ratio, no
+  modifiers — while every VTK-delivered event goes through
+  `QVTKInteractorAdapter` (scales by `DevicePixelRatio`, passes Ctrl/Shift/Alt).
+  ParaView-style manipulators compute `360 * dx / rendererSize` in device
+  pixels, so logical deltas are halved. Same on Qt5 (dpr ≠ 1 is the trigger,
+  not the Qt major). **Fix**: store `localPos()` as `QPointF` plus
+  `modifiers()`, scale by `devicePixelRatioF()` and forward the modifiers
+  in the timer (owner `QVTKWidgetCustom.{h,cpp}`).
+- **Symptom C**: top-right `vtkCameraOrientationWidget` is a 50-px distorted
+  ball with blurry labels. **Essence**: `VtkVis::cameraOrientationWidgetPixelSize`
+  returned a fixed 100 on `__APPLE__` on the false premise that the render
+  window reports logical pixels (`GetSize()` == device pixels on every
+  platform with QVTK HiDPI), and the label font was overridden to 10 px
+  (VTK default 128; the font only sets the label texture resolution, the
+  handle size is fixed). **Fix**: remove both Apple branches — one rule
+  `max(64, round(100 * dpr))`, keep VTK's font size (owner `VtkVis.cpp`).
+- **Diagnosis tip**: `vtkObject::GlobalWarningDisplayOff()` hides exactly this
+  class of failure. Reproduce the render sequence in a standalone probe with
+  warnings on and count non-background pixels with `vtkWindowToImageFilter`.
+- **Verification**: `test_view_linkage` passes on `build_app_qt6` (107 s) and
+  `build_app` (75 s); RPC screenshots of `monkey.obj` are visually identical
+  on Qt5 and Qt6, orientation widget sized/labelled correctly, `view orient
+  left` reflected. Symptom B is verified by code equivalence with
+  `QVTKInteractorAdapter` plus build/ctest on both (OS-level synthetic drags
+  are blocked by the macOS accessibility sandbox here; manual feel check
+  pending). Not changed: the bottom-left `vtkOrientationMarkerWidget` axes
+  render small with overlapping labels on **both** Qt5 and Qt6 — committed
+  behaviour (`CreateCoordinate(1.8)`, `SetZoom(1.0)`), not a Qt6 regression.
+- **Launch note**: starting the app from a shell with stdin **closed** makes the
+  embedded Python fail ("can't initialize sys standard streams") and the GUI
+  stalls before the JSON-RPC server starts (no port 6001). Always launch with
+  `< /dev/null`.
+
+## 30. macOS Qt6 build: a single-finger trackpad swipe makes every hover rotate the camera
+
+- **Symptom**: with Qt6 on macOS, one finger moving on the trackpad (no button
+  pressed) starts a camera rotation that persists: afterwards every hover move
+  rotates the view. Qt5 behaves normally. Qt6 cocoa synthesizes multi-touch
+  drags as real mouse drags, so the user never pressed the left button at all.
+- **Essence**: `QVTKWidgetCustom` sets `WA_AcceptTouchEvents` and its
+  `event()` handles `TouchBegin/TouchUpdate/TouchEnd` (two-finger pinch zoom)
+  and then still forwards them to `QVTKOpenGLNativeWidget::event()` →
+  `QVTKInteractorAdapter::ProcessEvent`, which maps every touch point with
+  state `Pressed` to `LeftButtonPressEvent`, `Released` to
+  `LeftButtonReleaseEvent`, `Moved` to `MouseMoveEvent` (identical code in VTK
+  9.2.6 and 9.4.x), skipping points with `id() >= VTKI_MAX_POINTERS`.
+  Qt6 cocoa reports trackpad touch points with `id=0`, so a single-finger
+  `TouchBegin` (device `trackpad`, type `TouchPad`, state `Pressed`) became a
+  VTK left press → `vtkCustomInteractorStyle::OnButtonDown` registers the
+  rotate manipulator. Qt6 delivers no `TouchEnd` for that point, so no
+  release ever arrives and the manipulator stays armed. Qt5 was immune **by
+  accident**: its cocoa plugin reported `id=33554433` (≥ `VTKI_MAX_POINTERS`),
+  so the adapter dropped the point before mapping it.
+- **Evidence** (standalone QVTK probe, same user swipe): Qt 6.9.3/VTK 9.4.2:
+  `TouchBegin dev[trackpad type=4] pt(id=0 state=Pressed)` → `VTK
+  LeftButtonPress`, no `TouchEnd`, no release. Qt 5.15.8/VTK 9.2.6:
+  `TouchBegin dev[type=1] pt(id=33554433 state=Pressed)`, 0 VTK presses,
+  all mouse moves forwarded.
+- **Fix**: a trackpad gesture already arrives as mouse / wheel events; its
+  touch events must never reach the VTK adapter. `QVTKWidgetCustom::event()`
+  keeps the pinch handling, `accept()`s touch events whose device is a
+  `TouchPad` (`qtCompatTouchEventFromTouchPad()`, `QtCompat.h` feature 29) and
+  returns without forwarding them; touch screens keep the VTK path. Probe after
+  the fix: 10 `TouchBegin` consumed, 0 touch-induced presses, 2500+ hover
+  moves still forwarded to VTK.
+- **Verification**: user-confirmed on the Qt6 app (swipe/hover no longer
+  rotate, left-button drag still rotates); `test_view_linkage` passes on
+  `build_app_qt6` (116 s) and `build_app` (84 s).
+- **Update (same symptom in the OrthographicSliceView 3D pane)**: the filter
+  lived only in `QVTKWidgetCustom::event()`, but the repo has five QVTK
+  sites — `QVTKWidgetCustom`, `VtkUtils::VtkWidget`, `VtkUtils::VtkPlotWidget`,
+  `vtkChartView` and `vtkOrthoSliceViewWidget` create a raw
+  `QVTKOpenGLWidgetBase` with `vtkInteractorStyleTrackballCamera`, which never
+  passed through the custom class. A subclass `event()` override that ends
+  with the *qualified* `QVTKOpenGLNativeWidget::event(evt)` also bypasses
+  `QVTKOpenGLWidgetBase::event()`. Fix moved to the owner: the filter now
+  lives in `QVTKOpenGLWidgetBase::event()` (every site inherits it);
+  `QVTKWidgetCustom::event()` keeps only the pinch bookkeeping and forwards
+  through `QVTKOpenGLWidgetBase::event(evt)`. Compiled on both majors
+  (`QVTK_ENGINE_LIB` in `build_app` / `build_app_qt6`). Lesson: an event
+  filter for a widget family belongs in the family's common base, and a
+  subclass must chain through its direct base, never a grandparent.
+## 31. macOS + VTK >= 9.4: first QVTK widget `initializeGL()` crashes at `pc=0x0`
+
+- **Symptom**: on a macOS build linked against VTK 9.4.x (glad-based GL
+  loading, e.g. the `cloudViewer_qt6` conda env: VTK 9.4.2 / PCL 1.15.1),
+  the first `QVTKOpenGLNativeWidget` that shows crashes inside
+  `QVTKOpenGLNativeWidget::initializeGL()` with a call to address 0. Qt5 +
+  VTK 9.2.6 (GLEW) is unaffected.
+- **Essence**: VTK 9.4 `initializeGL()` installs a symbol loader built on
+  `QOpenGLContext::getProcAddress()` and calls `OpenGLInit()`. On macOS
+  `getProcAddress` is a tail call to `dlsym(RTLD_NEXT, name)`; the whole
+  chain (VTK's loader lambda, Qt, `QCocoaGLContext`) is compiled as tail
+  calls, so dyld treats **libvtkglad** as the calling image, and RTLD_NEXT
+  from there searches only libvtkglad's dependency closure (libSystem) —
+  no GL symbol is found, every glad pointer stays NULL, `OpenGLInit()`
+  fails and the unconditional `vtkOpenGLState::Reset()` right after it
+  dereferences NULL. The same happens to VTK's own `gladLoaderLoadGL()`.
+- **Fix** (owner: every widget's shared base, `VtkEngine/VTKExtensions/
+  Widgets/QVTKOpenGLWidgetBase.{h,cpp}`): `initializeGL()` first loads the
+  render window's symbols with a `dlsym(RTLD_DEFAULT, name)` loader (flat
+  search, independent of the calling image) through the qualified call
+  `rw->vtkOpenGLRenderWindow::OpenGLInit()` — skipping the
+  `vtkGenericOpenGLRenderWindow::OpenGLInit()` override, which resets the
+  state *before* the pointers exist. The base class then sees
+  `GetInitialized() == true` and keeps these symbols. The five
+  `QVTKOpenGLNativeWidget` sites (`QVTKWidgetCustom`, `VtkWidget`,
+  `VtkPlotWidget`, `vtkChartView`, `vtkOrthoSliceViewWidget`) inherit it;
+  nothing else changes on Linux/Windows/Qt5.
+- **Version boundary**: `SetOpenGLSymbolLoader()` and the Qt-context
+  loader both appeared in **VTK 9.4.0** (absent from 9.2.6, 9.3.0, 9.3.1
+  headers; 9.2 still uses GLEW `vtk_glew.h`), so the guard is
+  `defined(Q_OS_MAC) && VTK_VERSION_NUMBER >= VTK_VERSION_CHECK(9, 4, 0)`
+  — verified with a `clang -E` probe against `vtk-9.2` (block compiled
+  out) and `vtk-9.4` (block active) include trees.
+- **Verification**: `clang -E` guard probe (above) plus the compiled
+  objects: `build_app` (VTK 9.2.6) compiles the class to the pre-change
+  code, `build_app_qt6` (VTK 9.4.2) compiles the active block;
+  `test_view_linkage` passed on `build_app_qt6` (116 s) with this class in
+  the tree. The guard-only change 9.3.0 -> 9.4.0 alters neither build (both
+  CI VTK versions evaluate it identically).
+
+## 32. Shared selection appearance changes miss other observers
 
 - **Symptom**: a property panel forwards color/opacity edits while blocking the
   shared highlighter's signals, so other panels cannot observe the update. The

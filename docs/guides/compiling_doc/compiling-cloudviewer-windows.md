@@ -38,7 +38,7 @@
 | **OS**                   | Windows 10/11 (64-bit)                                                                                                              |
 | **Visual Studio**        | 2022 (with "Desktop development with C++" workload)                                                                                 |
 | **CMake**                | ≥ 3.24 (the conda build env ships 3.31.8; a standalone install works too — early VS 2022 releases bundle an older CMake) |
-| **Python**               | 3.10 – 3.12 (via Conda)                                                                                                             |
+| **Python**               | 3.10 – 3.13 (via Conda; the env files ship Qt6)                                                                                                             |
 | **Conda**                | Miniconda or Anaconda                                                                                                               |
 | **Git**                  | [https://git-scm.com/download/win](https://git-scm.com/download/win)                                                                |
 | **AICore GPU (default)** | **Vulkan** — `AICore_USE_VULKAN=ON` on Windows (CMake default); run `.\util\vulkan\install_vulkan_sdk_windows.ps1` before configure |
@@ -59,7 +59,7 @@ Copy-Item (Join-Path $env:CLOUDVIEWER_SOURCE_ROOT ".ci\conda_windows_cloudViewer
     -Destination "$env:TEMP\conda_windows_cloudViewer.yml"
 
 (Get-Content "$env:TEMP\conda_windows_cloudViewer.yml") `
-    -replace "3.10", $env:PYTHON_VERSION |
+    -replace "python=3\.[0-9]+", "python=$env:PYTHON_VERSION" |
     Set-Content "$env:TEMP\conda_windows_cloudViewer.yml"
 
 conda env create -f "$env:TEMP\conda_windows_cloudViewer.yml"
@@ -103,6 +103,7 @@ cmake -G $env:GENERATOR -A $env:ARCHITECTURE `
     -DCMAKE_INSTALL_PREFIX="$env:CLOUDVIEWER_INSTALL_DIR" `
     -DBUILD_WITH_CONDA=ON `
     -DCONDA_PREFIX=$env:CONDA_PREFIX `
+    -DUSE_QT6=ON `
     -DCMAKE_PREFIX_PATH=$env:CONDA_LIB_DIR `
     -DEIGEN_ROOT_DIR="$env:EIGEN_ROOT_DIR" `
     -DBUILD_UNIT_TESTS=OFF `
@@ -213,10 +214,10 @@ Copy-Item (Join-Path $env:CLOUDVIEWER_SOURCE_ROOT ".ci\conda_windows.yml") `
     -Destination "$env:TEMP\conda_windows.yml"
 
 (Get-Content "$env:TEMP\conda_windows.yml") `
-    -replace "3.10", $env:PYTHON_VERSION |
+    -replace "python=3\.[0-9]+", "python=$env:PYTHON_VERSION" |
     Set-Content "$env:TEMP\conda_windows.yml"
 
-conda env create -f "$env:TEMP\conda_windows.yml"
+conda env create -n "python$env:PYTHON_VERSION" -f "$env:TEMP\conda_windows.yml"
 conda activate python${env:PYTHON_VERSION}
 ```
 
@@ -255,6 +256,7 @@ cmake -G $env:GENERATOR -A $env:ARCHITECTURE `
     -DCMAKE_INSTALL_PREFIX="$env:CLOUDVIEWER_INSTALL_DIR" `
     -DBUILD_WITH_CONDA=ON `
     -DCONDA_PREFIX=$env:CONDA_PREFIX `
+    -DUSE_QT6=ON `
     -DCMAKE_PREFIX_PATH=$env:CONDA_LIB_DIR `
     -DBUILD_SHARED_LIBS=OFF `
     -DBUILD_UNIT_TESTS=OFF `

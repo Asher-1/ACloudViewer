@@ -140,18 +140,30 @@ def test_feature_extractor_create(recon):
 
 
 def test_feature_extractor_create_loma_options_resolve(recon):
-    # The LoMa shell must pass options.Check() with catalog-default paths
-    # (resolution only, no download); the ALIKED branch is expected to
-    # throw until its AICore ggml task lands.
+    # The LoMa shell must pass options.Check() with catalog-default paths and
+    # provision the detector/descriptor models from the shared catalog on first
+    # use (network-backed, like the ALIKED extractor below).
     options = recon.FeatureExtractionOptions(recon.FeatureExtractorType.LOMA_B)
     assert options.check()
     extractor = recon.FeatureExtractor.create(options)
     assert extractor is not None
 
 
-def test_feature_extractor_create_aliked_not_registered(recon):
+def test_feature_extractor_create_aliked_registered(recon):
+    # The ALIKED extractor resolves its N16ROT model through the shared AICore
+    # catalog (aliked-n16rot-*.gguf), so the factory constructs successfully.
     options = recon.FeatureExtractionOptions(
         recon.FeatureExtractorType.ALIKED_N16ROT)
+    assert options.check()
+    extractor = recon.FeatureExtractor.create(options)
+    assert extractor is not None
+
+
+def test_feature_extractor_create_aliked_n32_not_published(recon):
+    # The N32 extractor model has no shared catalog entry yet, so the factory
+    # reports it at create time.
+    options = recon.FeatureExtractionOptions(
+        recon.FeatureExtractorType.ALIKED_N32)
     assert options.check()
     with pytest.raises(RuntimeError):
         recon.FeatureExtractor.create(options)

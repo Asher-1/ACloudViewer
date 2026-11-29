@@ -135,9 +135,12 @@ int yoloTextDefaultIndex();
 /** Model cache directory for qGKD (aicore_gkd_model_cache_dir). */
 QString modelCacheDir();
 
-/** Build the user-facing catalog label without duplicating a quantization
- *  note that is already part of displayName. */
+/** Compact combo row: displayName plus the visible "(recommended)" marker
+ *  when the quant note carries it (the long quant note stays in the
+ *  tooltip). */
 QString modelDisplayLabel(const GKDModelEntry& entry);
+/** Combo row tooltip: display label, full quant note, size and file name. */
+QString modelToolTip(const GKDModelEntry& entry);
 
 /** Build a borrowed stride-aware AICore view. Unsupported Qt formats are
  *  converted once in-place to RGBA8888; common camera formats stay zero-copy.

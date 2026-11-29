@@ -68,6 +68,56 @@ patches:
       reduction (rounding-level only): the LingBot 12-frame stream stays
       within every parity gate band against the same-host CPU reference
       (pose_t_rmse 1.2e-4, depth_pool_rel_rmse 2.1e-3)."
-
+  - file: 0032-acv-metal-cpy-kquant.patch
+    note: "Stock Metal CPY lacks the K-quant dequantize instantiations: the
+      generic kernel_cpy_q_f32 template covers q1_0..q8_0/tq2_0 only, and
+      device supports_op rejected q4_K/q5_K/q6_K sources outright. The sam3d
+      SS-flow graph carries 48 q4_K->f32 weight dequantize CPY nodes per
+      build (48 x 4.2M elements), so the first replay aborted with
+      'unsupported op CPY'. Adds the six template instantiations
+      (q4_K/q5_K/q6_K -> f32/f16, nl = QK_NL; the generic nk0 = ne00/nl
+      dispatch semantics are already compatible) and the three supports_op
+      cases. Bit-exact against the CPU reference via the q-CPY parity probe;
+      Metal-only, CUDA/Vulkan untouched."
+  - file: 0033-acv-metal-im2col3d-scatter.patch
+    note: "Metal implementations for the two ops the sam3d mesh path builds
+      beyond the CPU fallback: IM2COL_3D ([IW,IH,ID,N*IC] F32 activations ->
+      [IC*KD*KH*KW, OW, OH, OD*N] F16/F32 patch matrix, mirroring
+      ggml_compute_forward_im2col_3d: zero padding, dilated taps, per-channel
+      source planes; one threadgroup per output voxel, threads stride the CHW
+      patch) and SAM3D_SPARSE_SCATTER_MEAN (one threadgroup per coarse row;
+      the (coarse_row, channel) pairs each keep exactly one writer thread so
+      the fine-row accumulation order stays the CPU's ascending F16
+      partial-sum semantics without a barrier, then a single F32-count
+      division). Bit-exact against the same-host CPU reference on the sam3d
+      SS-decoder shapes (max_err = 0). Metal-only, CUDA/Vulkan untouched."
+  - file: 0034-acv-metal-mulmm-prec-f32.patch
+    note: "ACV: honor GGML_PREC_F32 in Metal mul_mm (true-F32 simdgroup MMA variant for f32 x f32; stock kernel rounds operands to half)"
+  - file: 0035-acv-metal-norm-fusion-internal-operand.patch
+    note: "Stock Metal NORM(_MUL)_ADD fusion accepts an ADD whose src1 is an
+      earlier chain node: the fused kernel evaluates norm(x)*f0 + f1 in one
+      pass and never materializes the intermediate norm output, so the DiT
+      modulate pattern add(mul(norm(x), scale), norm(x)) read an unwritten
+      buffer as f1. The sam3d SS flow shape stream (4096 tokens) landed in
+      that pattern on Metal: b0_attn_in_s rel_rmse 1.57 vs CPU, exploding to
+      NaN by block 1 and corrupting the occupancy geometry, while the pose
+      stream stayed on the CPU offload path. The pattern check now rejects
+      any fused MUL/ADD operand that is an earlier chain node or a view of
+      one; external weight/bias operands (llama.cpp norm chains) are
+      unaffected. Verified by the modulate-chain cases of test_metal_op_parity
+      (stages 0-3, 1024x4096 and 1024x4) against the same-host CPU reference.
+      Metal-only, CUDA/Vulkan untouched."
+  - file: 0036-acv-metal-mulmm-prec-vectorized-loads.patch
+    note: "ACV 0034 forced scalar (element-wise) input loads for every K in
+      the true-F32 mul_mm _prec variant, fearing float2x4 device reads need
+      32-byte row alignment. A K that is a multiple of 32 already yields
+      128-byte rows, satisfying the float2x4 vector loads, so the aligned
+      case now uses the vectorized load path (bc_inp = ne00 % 32 != 0,
+      identical to the stock half variant). Pure load-width change: operands
+      and simdgroup_float8x8 accumulation stay true F32. Verified bit-exact
+      on sam3d SS/SLat 25-step stage dumps (rel_rmse = 0 vs the scalar-load
+      build) with ~2x F32 GEMM speedup (M2 Max single-object full e2e
+      290.4s -> 150.8s; SS flow 197.4s -> 84.8s). Unaligned K keeps scalar
+      loads. Metal-only, CUDA/Vulkan untouched."
   - file: 0036-acv-rms-norm-hint-api.patch
     note: "Public ggml_rms_norm_set_hint API mirroring ggml_norm_set_hint so task runtimes can tag llama LLM RMS-norm nodes with the strict-f32 hint through cp.cb_eval. Consumed by 0033 to owner-scope the pinned scalar norm to wevisone/vlx (old-pinned upstream) while the llm task (pristine-new upstream) keeps the vectorized kernel. Registered in every backend manifest because the task runtime calls it unconditionally."

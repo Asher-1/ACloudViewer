@@ -14,6 +14,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QImageReader>
+#include <QMainWindow>
 
 #include "WeVisOneBatchCommand.h"
 #include "WeVisOneModelCatalog.h"
@@ -68,7 +69,13 @@ void qWeVisOne::showDialog() {
         // signal and onResultReady never runs (no DB export, no summary).
         qRegisterMetaType<WeVisOneRunResult>("WeVisOneRunResult");
         qRegisterMetaType<WeVisOneWorker::Settings>("WeVisOneWorker::Settings");
-        m_dialog = new WeVisOneDialog(nullptr);
+        // Parent to the main window like every other AI plugin: the dialog
+        // owns the worker's cached AICore context, and only ~WeVisOneDialog
+        // frees it. A parentless dialog is never destroyed on exit (not even
+        // by ~QApplication), so the context's Metal buffers outlive the
+        // ggml-metal device teardown and trip its exit-time residency assert.
+        m_dialog = new WeVisOneDialog(m_app != nullptr ? m_app->getMainWindow()
+                                                       : nullptr);
         connect(m_dialog, &WeVisOneDialog::runRequested, this,
                 [this](const WeVisOneWorker::Settings& settings) {
                     m_lastSettings = settings;

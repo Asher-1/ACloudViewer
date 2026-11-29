@@ -44,7 +44,7 @@
 | **OS**           | macOS 13+ (Intel or Apple Silicon)                |
 | **Xcode CLI**    | `xcode-select --install`                          |
 | **CMake**        | ≥ 3.24 (the conda env from `.ci/conda_macos_cloudViewer.yml` ships 3.31.8; `brew install cmake` works standalone) |
-| **Python**       | 3.10 – 3.12 (via Conda)                           |
+| **Python**       | 3.10 – 3.13 (via Conda; the env files ship Qt6)  |
 | **Conda**        | Miniconda or Anaconda                              |
 | **AICore GPU (default)** | **Metal → CPU** (Vulkan is not supported on macOS) |
 | **Homebrew**     | https://brew.sh                                    |
@@ -74,7 +74,8 @@ brew install gcc --without-multilib
 PYTHON_VERSION=3.12
 
 cp .ci/conda_macos_cloudViewer.yml /tmp/conda_macos_cloudViewer.yml
-sed -i "" "s/3.10/${PYTHON_VERSION}/g" /tmp/conda_macos_cloudViewer.yml
+# only the conda `python=` pin; the env name (cloudViewer) comes from the file
+sed -i "" "s/python=3\.[0-9]*/python=${PYTHON_VERSION}/" /tmp/conda_macos_cloudViewer.yml
 
 conda env create -f /tmp/conda_macos_cloudViewer.yml
 conda activate cloudViewer
@@ -121,7 +122,7 @@ cmake \
     -DWITH_IPP=ON \
     -DWITH_SIMD=ON \
     -DUSE_SIMD=ON \
-    -DUSE_QT6=OFF \
+    -DUSE_QT6=ON  \
     -DPACKAGE=ON \
     -DUSE_VTK_BACKEND=ON \
     -DBUILD_WEBRTC=OFF \
@@ -224,9 +225,9 @@ make install -j"$(sysctl -n hw.logicalcpu)"
 PYTHON_VERSION=3.12
 
 cp .ci/conda_macos.yml /tmp/conda_macos.yml
-sed -i "" "s/3.10/${PYTHON_VERSION}/g" /tmp/conda_macos.yml
+sed -i "" "s/python=3\.[0-9]*/python=${PYTHON_VERSION}/" /tmp/conda_macos.yml
 
-conda env create -f /tmp/conda_macos.yml
+conda env create -n python${PYTHON_VERSION} -f /tmp/conda_macos.yml
 conda activate python${PYTHON_VERSION}
 ```
 
@@ -279,7 +280,7 @@ cmake \
     -DWITH_IPP=OFF \
     -DWITH_SIMD=ON \
     -DUSE_SIMD=ON \
-    -DUSE_QT6=OFF \
+    -DUSE_QT6=ON  \
     -DCVCORELIB_SHARED=ON \
     -DCVCORELIB_USE_CGAL=ON \
     -DCVCORELIB_USE_QT_CONCURRENT=ON \

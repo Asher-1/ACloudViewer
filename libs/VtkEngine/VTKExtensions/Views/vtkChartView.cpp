@@ -10,7 +10,6 @@
 static constexpr unsigned kDefaultMaxChartPoints = 10000;
 
 #include <CVLog.h>
-#include <QVTKOpenGLNativeWidget.h>
 #include <QtCompat.h>
 #include <Shortcuts/ecvKeySequences.h>
 #include <Tools/SelectionTools/cvSelectionData.h>
@@ -97,6 +96,8 @@ static constexpr unsigned kDefaultMaxChartPoints = 10000;
 #include <limits>
 #include <map>
 #include <numeric>
+
+#include "VTKExtensions/Widgets/QVTKOpenGLWidgetBase.h"
 
 static QString chartViewTypeKey(vtkChartView::ChartType type) {
     switch (type) {
@@ -575,7 +576,7 @@ vtkChartView::vtkChartView(ChartType type, QWidget* parent)
     connect(this, &QWidget::customContextMenuRequested, this,
             &vtkChartView::showChartContextMenu);
 
-    m_vtkWidget = new QVTKOpenGLNativeWidget(this);
+    m_vtkWidget = new QVTKOpenGLWidgetBase(this);
     m_vtkWidget->setMinimumSize(50, 50);
     m_vtkWidget->installEventFilter(this);
     vtkNew<vtkGenericOpenGLRenderWindow> renderWindow;
@@ -3150,7 +3151,8 @@ void vtkChartView::rebuildImageChart() {
     }
     // ccImage exposes no physical origin/spacing. Its native coordinates are
     // pixel indices; aspectRatio supplies the available non-square-pixel scale.
-    const double pixelWidth = m_image->getAspectRatio() * source.height() /
+    const double pixelWidth = static_cast<double>(m_image->getAspectRatio()) *
+                              source.height() /
                               static_cast<double>(source.width());
     image->SetOrigin(0.0, 0.0, 0.0);
     image->SetSpacing(

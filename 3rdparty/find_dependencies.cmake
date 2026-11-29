@@ -706,12 +706,17 @@ function(import_shared_3rdparty_library name ext_target)
             endif ()
             
             if (APPLE)
-                # fix MacOS RPATH issues with shared ${ext_target}
+                # fix MacOS RPATH issues with shared ${ext_target}. The script
+                # skips install_name_tool when the id is already correct: the
+                # phony ext target reruns this POST_BUILD on every build, and a
+                # rewritten library would relink all of its consumers.
                 add_custom_command(TARGET ${ext_target}
                     POST_BUILD
-                    COMMAND install_name_tool -id "@rpath/${library_filename}" ${arg_LIB_DIR}/${library_filename}
-                    COMMAND ${CMAKE_COMMAND} -E
-                    copy_if_different ${arg_LIB_DIR}/${library_filename} "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/"
+                    COMMAND ${CMAKE_COMMAND}
+                        -DLIBRARY=${arg_LIB_DIR}/${library_filename}
+                        -DINSTALL_ID=@rpath/${library_filename}
+                        -DDESTINATION_DIR=${CMAKE_RUNTIME_OUTPUT_DIRECTORY}
+                        -P ${CloudViewer_3RDPARTY_DIR}/CMake/DeploySharedLibrary.cmake
                 )
                 message(STATUS "install_name_tool -id @rpath/${library_filename} ${arg_LIB_DIR}/${library_filename}")
             else()
@@ -894,6 +899,19 @@ if (WITH_OPENMP)
             message(STATUS "AppleClang OpenMP: libomp not found; install it with 'conda install -c conda-forge libomp' or 'brew install libomp' to enable OpenMP")
         endif()
     endif()
+    if (MSVC)
+        # Use the LLVM OpenMP runtime (/openmp:llvm -> libomp140) everywhere,
+        # including vendored subprojects (faiss) that run their own
+        # find_package(OpenMP) against this same cache. conda's Qt5Concurrent
+        # already imports libomp140.x86_64.dll; mixing it with the default
+        # MSVC vcomp runtime in one process corrupts the heap inside faiss
+        # nested parallel regions. Presetting the FindOpenMP flag variables
+        # (the documented extension point, as on AppleClang above) makes every
+        # consumer agree on a single runtime instead of appending a flag that
+        # the imported target's own -openmp overrides (last-wins = vcomp).
+        set(OpenMP_C_FLAGS "/openmp:llvm" CACHE STRING "OpenMP C flags" FORCE)
+        set(OpenMP_CXX_FLAGS "/openmp:llvm" CACHE STRING "OpenMP CXX flags" FORCE)
+    endif()
     find_package_3rdparty_library(3rdparty_openmp
             PACKAGE OpenMP
             PACKAGE_VERSION_VAR OpenMP_CXX_VERSION
@@ -905,14 +923,6 @@ if (WITH_OPENMP)
             list(APPEND CloudViewer_3RDPARTY_EXTERNAL_MODULES "OpenMP")
         endif ()
         list(APPEND CloudViewer_3RDPARTY_PRIVATE_TARGETS_FROM_SYSTEM 3rdparty_openmp)
-        
-        # On MSVC, use LLVM-based OpenMP to support modern OpenMP features like atomic write
-        if (MSVC)
-            # Add -openmp:llvm flag to use LLVM OpenMP runtime instead of default MSVC OpenMP
-            # This is required for features like '#pragma omp atomic write'
-            target_compile_options(3rdparty_openmp INTERFACE $<$<COMPILE_LANGUAGE:CXX>:/openmp:llvm>)
-            message(STATUS "Using LLVM-based OpenMP on MSVC")
-        endif()
     else()
         set(WITH_OPENMP OFF)
     endif ()
@@ -1799,6 +1809,18 @@ if(BUILD_GUI)
         )
         set(FILAMENT_MATC "${FILAMENT_ROOT}/bin/matc")
         target_link_libraries(3rdparty_filament INTERFACE 3rdparty_threads ${CMAKE_DL_LIBS})
+        if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+            # bluegl ships real GL entry points (glGetString, ...) as global
+            # symbols in its precompiled assembly object. Exported from the
+            # executable they interpose Qt's own GL resolution: Qt 6.4 Gui
+            # binds glGetString to bluegl's pointer table before filament
+            # initializes it and segfaults at QApplication init (Qt >= 6.5
+            # resolves GL itself and is unaffected). --exclude-libs (the
+            # import_3rdparty_library HIDDEN option) only stops the dynamic
+            # export; libbackend's references keep resolving to bluegl
+            # statically, which objcopy --localize-symbols would break.
+            target_link_options(3rdparty_filament INTERFACE "LINKER:--exclude-libs,libbluegl.a")
+        endif()
         if(UNIX AND NOT APPLE)
             # For ubuntu, llvm libs are located in /usr/lib/llvm-{version}/lib.
             # We first search for these paths, and then search CMake's default
@@ -1895,6 +1917,24 @@ if (ENABLE_HEADLESS_RENDERING)
             LIBRARIES OSMESA_LIBRARY
             )
 else ()
+    if (APPLE)
+        # PREFER_OSX_HOMEBREW sets CMAKE_FIND_FRAMEWORK=LAST, under which
+        # FindOpenGL's `find_library(NAMES OpenGL GL)` resolves the GL candidate
+        # to XQuartz's /usr/X11R6/lib/libGL.dylib on machines that have it
+        # installed. An X11 libGL inside a Cocoa process cannot create a
+        # context, so every QVTKOpenGLNativeWidget dies in initializeGL. Pin
+        # the system framework (the documented OPENGL_gl_LIBRARY input) before
+        # FindOpenGL runs; the native framework serves both GL and GLU.
+        set(_acv_find_framework_backup "${CMAKE_FIND_FRAMEWORK}")
+        set(CMAKE_FIND_FRAMEWORK FIRST)
+        find_library(ACV_OPENGL_FRAMEWORK OpenGL)
+        set(CMAKE_FIND_FRAMEWORK "${_acv_find_framework_backup}")
+        unset(_acv_find_framework_backup)
+        set(OPENGL_gl_LIBRARY "${ACV_OPENGL_FRAMEWORK}" CACHE FILEPATH "OpenGL library" FORCE)
+        set(OPENGL_glu_LIBRARY "${ACV_OPENGL_FRAMEWORK}" CACHE FILEPATH "OpenGL GLU library" FORCE)
+        set(OPENGL_INCLUDE_DIR "${ACV_OPENGL_FRAMEWORK}/Headers" CACHE PATH "Include for OpenGL" FORCE)
+        set(OPENGL_GLU_INCLUDE_DIR "${ACV_OPENGL_FRAMEWORK}/Headers" CACHE PATH "Include for the OpenGL GLU library" FORCE)
+    endif ()
     find_package_3rdparty_library(3rdparty_opengl
             PACKAGE OpenGL
             TARGETS OpenGL::GL

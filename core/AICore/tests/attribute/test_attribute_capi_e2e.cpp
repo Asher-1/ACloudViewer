@@ -80,14 +80,15 @@ void verify(const aicore_attribute_result* result,
 }
 }  // namespace
 
-// The GGUF, original-source reference and image must be supplied explicitly;
-// a missing-asset skip must not replace real acceptance.
+// The GGUF, original-source reference and image are local-only assets (see
+// README); CMake binds them only once cached. A missing asset is a CTest
+// skip (77), never a pass: real acceptance stays with validate_all.py.
 int main() {
     const char* imagePath = env("AICORE_TEST_ATTRIBUTE_IMAGE");
     const char* device = env("AICORE_TEST_DEVICE");
     if (!imagePath) {
         std::fprintf(stderr, "Missing AICORE_TEST_ATTRIBUTE_IMAGE\n");
-        return 2;
+        return 77;
     }
     uint8_t* rgb = nullptr;
     int width = 0, height = 0;
@@ -116,7 +117,7 @@ int main() {
             std::fprintf(stderr,
                          "Missing the real model or the independent source "
                          "reference\n");
-            return 2;
+            return 77;
         }
         Json::Value truth;
         std::ifstream file(reference);

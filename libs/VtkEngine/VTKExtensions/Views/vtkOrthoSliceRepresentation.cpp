@@ -84,7 +84,12 @@ static void assignSliceMapper(vtkPolyDataMapper* mapper, vtkPolyData* slice) {
         mapper->SetInputData(emptySlicePolyData());
 }
 
-static void copyAppearance(vtkActor* target, vtkActor* source) {
+// The slice actors render in the slice view's window, not in the source view's:
+// share one texture-owning property copy between them instead of the source's
+// vtkTextureObject (one texture object serves one render window).
+static void copyAppearance(vtkActor* target,
+                           vtkActor* source,
+                           vtkSmartPointer<vtkProperty>& appearance) {
     if (!target || !source || !source->GetMapper()) return;
     auto* mapper = vtkPolyDataMapper::SafeDownCast(target->GetMapper());
     if (!mapper) return;
@@ -107,8 +112,12 @@ static void copyAppearance(vtkActor* target, vtkActor* source) {
         }
     }
     mapper->SetClippingPlanes(planes);
-    VtkUtils::copyPropertyAppearance(target->GetProperty(),
-                                     source->GetProperty());
+    if (!appearance) {
+        appearance = vtkSmartPointer<vtkProperty>::New();
+        VtkUtils::deepCopyProperty(appearance, source->GetProperty(),
+                                   /*ownTextures=*/true);
+    }
+    VtkUtils::deepCopyProperty(target->GetProperty(), appearance);
     target->SetPickable(source->GetPickable());
 }
 
@@ -119,6 +128,7 @@ struct vtkOrthoSliceRepresentation::Impl {
     vtkWeakPointer<vtkRenderer> perspectiveRenderer;
     vtkSmartPointer<vtkDataSet> input;
     vtkSmartPointer<vtkActor> sourceAppearance;
+    vtkSmartPointer<vtkProperty> appearance;
     vtkSmartPointer<vtkPlane> planes[3];
     vtkSmartPointer<vtkPolyDataPlaneClipper> clippers[3];
     vtkSmartPointer<vtkCutter> cutters[3];
@@ -156,6 +166,7 @@ void vtkOrthoSliceRepresentation::setInputData(vtkDataSet* input,
     removeFromRenderers(renderers, perspective);
     d->input = input;
     d->sourceAppearance = sourceAppearance;
+    d->appearance = nullptr;
     for (int axis = 0; axis < 3; ++axis) {
         d->clippers[axis] = nullptr;
         d->cutters[axis] = nullptr;
@@ -211,7 +222,7 @@ void vtkOrthoSliceRepresentation::ensureSurfaceActor() {
         d->surfaceActor3D->GetProperty()->LightingOff();
         d->surfaceActor3D->GetProperty()->SetColor(0.8, 0.8, 0.8);
     }
-    copyAppearance(d->surfaceActor3D, d->sourceAppearance);
+    copyAppearance(d->surfaceActor3D, d->sourceAppearance, d->appearance);
     d->surfaceActor3D->SetVisibility(0);
 }
 
@@ -246,10 +257,12 @@ vtkPolyData* vtkOrthoSliceRepresentation::inputPolyData() const {
 vtkDataSet* vtkOrthoSliceRepresentation::inputData() const { return d->input; }
 
 void vtkOrthoSliceRepresentation::restoreSourceAppearance() {
-    copyAppearance(d->surfaceActor3D, d->sourceAppearance);
+    // The source appearance may have changed since the copy was made.
+    d->appearance = nullptr;
+    copyAppearance(d->surfaceActor3D, d->sourceAppearance, d->appearance);
     for (int axis = 0; axis < 3; ++axis) {
-        copyAppearance(d->actors2D[axis], d->sourceAppearance);
-        copyAppearance(d->actors3D[axis], d->sourceAppearance);
+        copyAppearance(d->actors2D[axis], d->sourceAppearance, d->appearance);
+        copyAppearance(d->actors3D[axis], d->sourceAppearance, d->appearance);
     }
 }
 
@@ -295,7 +308,7 @@ void vtkOrthoSliceRepresentation::update() {
             d->actors2D[i]->GetProperty()->SetAmbient(1.0);
             d->actors2D[i]->GetProperty()->SetDiffuse(0.0);
             d->actors2D[i]->GetProperty()->LightingOff();
-            copyAppearance(d->actors2D[i], d->sourceAppearance);
+            copyAppearance(d->actors2D[i], d->sourceAppearance, d->appearance);
         } else if (auto* mapper = vtkPolyDataMapper::SafeDownCast(
                            d->actors2D[i]->GetMapper())) {
             assignSliceMapper(mapper, slice);
@@ -312,7 +325,7 @@ void vtkOrthoSliceRepresentation::update() {
             d->actors3D[i]->GetProperty()->SetAmbient(1.0);
             d->actors3D[i]->GetProperty()->SetDiffuse(0.0);
             d->actors3D[i]->GetProperty()->LightingOff();
-            copyAppearance(d->actors3D[i], d->sourceAppearance);
+            copyAppearance(d->actors3D[i], d->sourceAppearance, d->appearance);
         } else if (auto* mapper = vtkPolyDataMapper::SafeDownCast(
                            d->actors3D[i]->GetMapper())) {
             assignSliceMapper(mapper, slice);

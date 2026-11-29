@@ -22,7 +22,21 @@ else()
 endif()
 set(AICORE_TEST_ASSET_ROOT "${_aicore_default_asset_root}" CACHE PATH
     "Root of the extracted AICore test-model bundle")
-set(AICORE_TEST_DEVICE "cpu" CACHE STRING
+# Default the model-test device to the fastest backend this build actually
+# produced (same CUDA -> Vulkan -> Metal order as Auto device resolution), so
+# a GPU host never spends minutes of CPU diffusion on a test that has a GPU
+# available. Hosted CI builds no GPU backend and stays on cpu. An explicit
+# -DAICORE_TEST_DEVICE always wins.
+if(AICore_CUDA_ENABLED)
+    set(_aicore_default_test_device cuda)
+elseif(AICore_VULKAN_ENABLED)
+    set(_aicore_default_test_device vulkan)
+elseif(AICore_METAL_ENABLED)
+    set(_aicore_default_test_device metal)
+else()
+    set(_aicore_default_test_device cpu)
+endif()
+set(AICORE_TEST_DEVICE "${_aicore_default_test_device}" CACHE STRING
     "Concrete device used by model CTests (cpu, cuda, vulkan, metal)")
 set(AICORE_ALIKED_PARITY_DEVICE "all" CACHE STRING
     "GPU selector for ALIKED parity CTests (all, cuda, vulkan, metal)")
@@ -439,6 +453,17 @@ aicore_add_capi_test(test_loma_b128_e2e_reference_gate loma LABELS capi;model;re
 aicore_add_capi_test(test_loma_matcher_reference_gate loma LABELS capi;model;validation)
 
 aicore_add_capi_test(test_aliked_capi_contract aliked)
+# Whitebox DKD decoder test (no GGUF): the score-map NMS/selection owner is
+# compiled into the test directly, the same convention as test_host_parallel.
+add_executable(test_aliked_dkd_postprocess aliked/test_aliked_dkd_postprocess.cpp
+    ../src/tasks/aliked/postprocess.cpp
+    ../src/tasks/aliked/tensor_ops.cpp)
+target_link_libraries(test_aliked_dkd_postprocess PRIVATE CVCoreLib gtest_main)
+if(TARGET OpenMP::OpenMP_CXX)
+    target_link_libraries(test_aliked_dkd_postprocess PRIVATE OpenMP::OpenMP_CXX)
+endif()
+_aicore_test_common(test_aliked_dkd_postprocess)
+set_tests_properties(test_aliked_dkd_postprocess PROPERTIES LABELS "fast;common")
 add_executable(test_host_parallel common/test_host_parallel.cpp
     ../src/tasks/aliked/tensor_ops.cpp
     ../src/tasks/aliked/deform_conv.cpp
@@ -1103,6 +1128,17 @@ if(TARGET AICore_test)
         ${CMAKE_CURRENT_SOURCE_DIR}/../src/tasks/sam3d)
     aicore_apply_compile_definitions(sam3d_stage_bisect)
     cloudviewer_set_aicore_test_runtime_layout(sam3d_stage_bisect)
+
+    # White-box mesh-decoder graph-build probe: measures GraphContext pool
+    # sizing for the sparse mesh decoder without running the SS/SLat flow.
+    add_executable(sam3d_mesh_graph_probe sam3d/sam3d_mesh_graph_probe.cpp)
+    target_link_libraries(sam3d_mesh_graph_probe PRIVATE AICore_test)
+    target_include_directories(sam3d_mesh_graph_probe PRIVATE
+        ${AICORE_TEST_INC}
+        ${CMAKE_CURRENT_SOURCE_DIR}/../src
+        ${CMAKE_CURRENT_SOURCE_DIR}/../src/tasks/sam3d)
+    aicore_apply_compile_definitions(sam3d_mesh_graph_probe)
+    cloudviewer_set_aicore_test_runtime_layout(sam3d_mesh_graph_probe)
 endif()
 
 
@@ -1164,7 +1200,7 @@ if(Python3_EXECUTABLE)
     add_custom_target(aicore-yolo-model-matrix
         COMMAND "${CMAKE_COMMAND}" -DBUILD_DIR=${CMAKE_BINARY_DIR}
             -DCONFIG=$<CONFIG> -DGROUP=aicore-yolo-matrix
-            -P "${PROJECT_SOURCE_DIR}/tests/Run.cmake"
+            -P "${CMAKE_SOURCE_DIR}/tests/Run.cmake"
         USES_TERMINAL VERBATIM)
 endif()
 
@@ -1286,7 +1322,6 @@ function(aicore_configure_model_test_assets)
         "AICORE_TEST_FACEDETECT_DEVICE=${AICORE_TEST_DEVICE}"
         "AICORE_TEST_RFDETR_GGUF=${_root}/rfdetr_models/rfdetr-base-f16.gguf"
         "AICORE_TEST_RMBG_GGUF=${_root}/rmbg_models/rmbg_f16.gguf"
-        "AICORE_TEST_GKD_GGUF=${_root}/gkd_models/gkd_fullset-q4_K.gguf"
         "AICORE_TEST_GKD_IMAGE=${_root}/objects_detection_data/images/bus.jpg"
         "AICORE_TEST_TABLE_GGUF=${_root}/ocr_models/slanet-plus-table-f32.gguf"
         "AICORE_TEST_OCR_DET_GGUF=${_root}/ocr_models/ppocr-det-ch-f32.gguf"
@@ -1294,6 +1329,31 @@ function(aicore_configure_model_test_assets)
         "AICORE_TEST_OCR_LAYOUT_GGUF=${_root}/ocr_models/pplcnet-layout-f32.gguf"
         "AICORE_TEST_TABLE_IMAGE=${_root}/ppocr_testdata/test_files/table.jpg"
         "AICORE_TEST_TABLE_PAGE=${_root}/ppocr_testdata/layout/table_page_1.png")
+    # The GKD model is a ~483 MB download that is not part of the base fixture
+    # set. Without auto-download, only advertise it once it is actually cached:
+    # an env var pointing at a missing file defeats the test's own `return 77`
+    # missing-asset guard and turns a cache miss into a red gate.
+    if(AICORE_TEST_AUTO_DOWNLOAD OR
+       EXISTS "${_root}/gkd_models/gkd_fullset-q4_K.gguf")
+        list(APPEND _env "AICORE_TEST_GKD_GGUF=${_root}/gkd_models/gkd_fullset-q4_K.gguf")
+    endif()
+    # Attribute GGUFs are unpublished local recipes (see README) and the
+    # independent reference JSON is kept by run_attribute_pulc_probe.py
+    # --keep-reference. Advertise a family only once both files are cached so
+    # the e2e row skips (77) on a cache miss instead of failing.
+    if(EXISTS "${_root}/objects_detection_data/images/bus.jpg")
+        list(APPEND _env
+            "AICORE_TEST_ATTRIBUTE_IMAGE=${_root}/objects_detection_data/images/bus.jpg")
+    endif()
+    foreach(_family person vehicle)
+        if(EXISTS "${_root}/attribute_models/pulc-${_family}-f32.gguf" AND
+           EXISTS "${_root}/attribute_models/pulc-${_family}-reference.json")
+            string(TOUPPER "${_family}" _FAMILY)
+            list(APPEND _env
+                "AICORE_TEST_ATTRIBUTE_${_FAMILY}_GGUF=${_root}/attribute_models/pulc-${_family}-f32.gguf"
+                "AICORE_TEST_ATTRIBUTE_${_FAMILY}_REFERENCE=${_root}/attribute_models/pulc-${_family}-reference.json")
+        endif()
+    endforeach()
     if(AICORE_TEST_AUTO_DOWNLOAD)
         # This fixture is only selected by asset-dependent CTests. It is not a
         # build dependency, so compiling ACloudViewer cannot trigger I/O.
@@ -1320,7 +1380,8 @@ function(aicore_configure_model_test_assets)
             test_gkd_capi_load
             test_map_anything_capi_load
             test_table_capi_e2e
-            test_ocr_capi_e2e)
+            test_ocr_capi_e2e
+            test_attribute_capi_e2e)
         if(TEST ${_test})
             set_tests_properties(${_test} PROPERTIES ENVIRONMENT "${_env}")
             if(AICORE_TEST_AUTO_DOWNLOAD)
@@ -1483,7 +1544,7 @@ endif()
 add_custom_target(aicore-contract-tests
     COMMAND "${CMAKE_COMMAND}" -DBUILD_DIR=${CMAKE_BINARY_DIR}
         -DCONFIG=$<CONFIG> -DGROUP=aicore-contract
-        -P "${PROJECT_SOURCE_DIR}/tests/Run.cmake"
+        -P "${CMAKE_SOURCE_DIR}/tests/Run.cmake"
     USES_TERMINAL VERBATIM)
 
 
@@ -1540,7 +1601,7 @@ foreach(tier fast model)
     add_custom_target(aicore-${tier}-tests
         COMMAND "${CMAKE_COMMAND}" -DBUILD_DIR=${CMAKE_BINARY_DIR}
             -DCONFIG=$<CONFIG> -DGROUP=aicore-${tier}
-            -P "${PROJECT_SOURCE_DIR}/tests/Run.cmake"
+            -P "${CMAKE_SOURCE_DIR}/tests/Run.cmake"
         USES_TERMINAL VERBATIM)
 endforeach()
 
@@ -1824,6 +1885,12 @@ foreach(unit test_instantmesh_dino_convolution test_instantmesh_vae_convolution
         target_link_libraries(${unit} PRIVATE gtest)
     endif()
 endforeach()
+# Manual Metal op parity probe (im2col_3d f32/f16 + sam3d_sparse_scatter_mean,
+# CPU reference vs Metal bit-exact). Needs the real models? No - synthetic
+# tensors; run from the repo root so libggml-metal.so resolves from
+# build_app/bin.
+aicore_add_capi_tool(test_metal_op_parity metal/test_metal_op_parity.cpp
+    INCLUDE_DIRS ${GGML_INCLUDE_DIRS})
 
 # Diagnostic exporters belong beside the private implementation they exercise.
 # Their Python consumers use the stable target names, not plugin-private headers.
