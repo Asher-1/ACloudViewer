@@ -161,7 +161,7 @@ L4: the installed GUI, started unattended on Xvfb (`xcb`), serves every RPC test
 L5: MCP exposes list/schema/run and ordinary plugin passthrough
 ```
 
-L1/L2/L5 run on Ubuntu (Python 3.10–3.12), macOS and Windows (3.12) in
+L1/L2/L5 run on Ubuntu, macOS and Windows (Python 3.10–3.13) in
 `agent-integration.yml`. The Ubuntu installer job starts the packaged GUI
 with the default `xcb` platform on Xvfb (software Mesa), waits for `ping`,
 runs L4, and fails if the GUI is not serving before or is gone after.

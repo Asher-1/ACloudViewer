@@ -18,6 +18,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QStringList>
+#include <QTimer>
 #include <QWidget>
 
 class QAction;
@@ -170,6 +171,10 @@ private:
             const QList<QPair<QString, QPointer<QAction>>>& listeners) const;
     void refreshCommandShortcuts();
     void reconcileModalShortcuts(ecvModalShortcut* preferred = nullptr);
+    // One deferred reconcile+refresh per event-loop iteration for the
+    // application-event-filter path (see eventFilter).
+    void scheduleReconcile();
+    QTimer m_reconcileTimer;
     QList<QPointer<ecvModalShortcut>> m_modalPriority;
     QStringList m_runtimeConflicts;
     bool m_rebindingCommands = false;

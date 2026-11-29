@@ -118,6 +118,7 @@ public:
 #include "VTKExtensions/InteractionStyle/vtkPVTrackballRotate.h"
 #include "VTKExtensions/Widgets/QVTKWidgetCustom.h"
 #include "VtkDisplayTools.h"
+#include "VtkUtils/vtkutils.h"
 #include "VtkVis.h"
 
 namespace {
@@ -281,9 +282,14 @@ vtkGLView::~vtkGLView() {
     ecvRepresentationManager::instance().removeRepresentationsForView(this);
     ecvViewManager::instance().unregisterView(this);
 
+    // The owner unregisters what Create() registered: the destroyed() hook
+    // is not guaranteed (vtkComparativeViewWidget::destroyRenderSubViews()
+    // disconnects the widget before deleting the view), and a stale entry
+    // makes a later widget at the same address look like a render view.
+    // No setParent(nullptr): reparenting a QOpenGLWidget to a new top-level
+    // window recreates its GL context (~1 s).
     if (m_vtkWidget) {
         ecvGenericGLDisplay::UnregisterGLDisplay(m_vtkWidget);
-        m_vtkWidget->setParent(nullptr);
         delete m_vtkWidget;
         m_vtkWidget = nullptr;
     }
@@ -356,8 +362,10 @@ void vtkGLView::initVtkPipeline(QMainWindow* parent,
     m_vtkWidget = new QVTKWidgetCustom(parent, m_displayTools, stereoMode);
     m_vtkWidget->setOwnerView(this);
     m_vtkWidget->connectSignalsTo(m_displayTools);
-    connect(m_vtkWidget, &QObject::destroyed, this,
-            [this]() { m_vtkWidget = nullptr; });
+    connect(m_vtkWidget, &QObject::destroyed, this, [this]() {
+        ecvGenericGLDisplay::UnregisterGLDisplay(m_vtkWidget);
+        m_vtkWidget = nullptr;
+    });
 
     auto renderer = vtkSmartPointer<vtkRenderer>::New();
     auto renderWindow = vtkSmartPointer<vtkGenericOpenGLRenderWindow>::New();
@@ -1238,7 +1246,10 @@ vtkGLView::createVisibleRepresentationActors(const QStringList& entityViewIds,
                     mapper->SetClippingPlanes(planes);
                     auto actor = vtkSmartPointer<vtkActor>::New();
                     actor->SetMapper(mapper);
-                    actor->GetProperty()->DeepCopy(sourceActor->GetProperty());
+                    // Rendered in the slice / comparative cell's window.
+                    VtkUtils::deepCopyProperty(actor->GetProperty(),
+                                               sourceActor->GetProperty(),
+                                               /*ownTextures=*/true);
                     state.apply(mapper, actor->GetProperty(), extendedScalars);
                     actor->SetPickable(sourceActor->GetPickable());
                     result.push_back(actor);
@@ -1271,9 +1282,12 @@ vtkGLView::createVisibleRepresentationActors(const QStringList& entityViewIds,
             mapper->SetClippingPlanes(planes);
             auto actor = vtkSmartPointer<vtkActor>::New();
             actor->ShallowCopy(source);
+            // The legacy actor texture crosses the window too.
+            actor->SetTexture(VtkUtils::cloneTexture(source->GetTexture()));
             actor->SetMapper(mapper);
             vtkNew<vtkProperty> property;
-            property->DeepCopy(source->GetProperty());
+            VtkUtils::deepCopyProperty(property, source->GetProperty(),
+                                       /*ownTextures=*/true);
             actor->SetProperty(property);
             SliceBlockState(source).apply(mapper, property, false);
             actor->PickableOff();
@@ -1535,7 +1549,8 @@ void vtkGLView::updateMultiSlices() {
                             mapper->SetClippingPlanes(planes);
                             auto sliceActor = vtkSmartPointer<vtkActor>::New();
                             sliceActor->SetMapper(mapper);
-                            sliceActor->GetProperty()->DeepCopy(
+                            VtkUtils::deepCopyProperty(
+                                    sliceActor->GetProperty(),
                                     sourceActor->GetProperty());
                             state.apply(mapper, sliceActor->GetProperty(),
                                         extendedScalars);

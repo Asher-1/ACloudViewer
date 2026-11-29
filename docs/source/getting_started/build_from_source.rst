@@ -357,7 +357,7 @@ Python Environment (conda)
 .. code-block:: bash
 
    cp .ci/conda_macos_cloudViewer.yml /tmp/conda_macos_cloudViewer.yml
-   sed -i "" "s/3.10/3.12/g" /tmp/conda_macos_cloudViewer.yml
+   sed -i "" "s/python=3\.[0-9]*/python=3.12/" /tmp/conda_macos_cloudViewer.yml
    conda env create -f /tmp/conda_macos_cloudViewer.yml
    conda activate cloudViewer
 

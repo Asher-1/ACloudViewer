@@ -32,8 +32,8 @@ VTK_MODULE_INIT(vtkInteractionStyle);
 
 // VTK
 // #include <QVTKWidget.h>
-#include <QVTKOpenGLNativeWidget.h>
 #include <VTKExtensions/Views/vtkPVLODActor.h>
+#include <VTKExtensions/Widgets/QVTKOpenGLWidgetBase.h>
 #include <vtkDataSet.h>
 #include <vtkPlanes.h>
 #include <vtkPolyData.h>
@@ -85,7 +85,7 @@ class VtkWidgetPrivate;
  * @brief Custom VTK widget with multi-viewport, scale bar, and CloudViewer
  * integration.
  */
-class QVTK_ENGINE_LIB_API QVTKWidgetCustom : public QVTKOpenGLNativeWidget {
+class QVTK_ENGINE_LIB_API QVTKWidgetCustom : public QVTKOpenGLWidgetBase {
     Q_OBJECT
 
 public:
@@ -399,7 +399,8 @@ private:
 
     bool m_hasPendingMousePos = false;
     bool m_skipFirstTimerMove = false;
-    QPoint m_pendingMousePos;
+    QPointF m_pendingMousePos;
+    Qt::KeyboardModifiers m_pendingMouseModifiers = Qt::NoModifier;
     int m_renderFrameCount = 0;
     int m_timerTickCount = 0;
     qint64 m_renderTimeAccumNs = 0;

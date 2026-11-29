@@ -24,12 +24,14 @@
 #include <ecvViewManager.h>
 #include <gtest/gtest.h>
 #include <vtkActor.h>
+#include <vtkActorCollection.h>
 #include <vtkAnnotationLink.h>
 #include <vtkChart.h>
 #include <vtkCommand.h>
 #include <vtkContextActor.h>
 #include <vtkContextScene.h>
 #include <vtkIdTypeArray.h>
+#include <vtkImageData.h>
 #include <vtkIntArray.h>
 #include <vtkInteractorStyle.h>
 #include <vtkMapper.h>
@@ -37,6 +39,7 @@
 #include <vtkPlot.h>
 #include <vtkPolyData.h>
 #include <vtkPropCollection.h>
+#include <vtkProperty.h>
 #include <vtkRenderWindow.h>
 #include <vtkRenderWindowInteractor.h>
 #include <vtkRenderer.h>
@@ -45,9 +48,9 @@
 #include <vtkSelection.h>
 #include <vtkSelectionNode.h>
 #include <vtkTable.h>
+#include <vtkTexture.h>
 
 #include <QAction>
-#include <cstdio>
 #include <QApplication>
 #include <QComboBox>
 #include <QDir>
@@ -60,7 +63,6 @@
 #include <QSettings>
 #include <QSortFilterProxyModel>
 #include <QSpinBox>
-#include <QSplitter>
 #include <QTabWidget>
 #include <QTableView>
 #include <QTemporaryDir>
@@ -233,8 +235,10 @@ void expectSelection(ccHObject* source, const QVector<qint64>& ids) {
     const auto selected =
             cvViewSelectionManager::instance()->currentSelection();
     EXPECT_EQ(selected.fieldAssociation(), cvSelectionData::POINTS);
-    ASSERT_EQ(selected.actorInfos().size(), 1);
-    const auto& info = selected.actorInfos().front();
+    // actorInfos() returns a copy: keep it alive before taking a reference.
+    const auto infos = selected.actorInfos();
+    ASSERT_EQ(infos.size(), 1);
+    const auto& info = infos.front();
     EXPECT_EQ(info.sourceId, source->getViewId());
     EXPECT_EQ(std::set<qint64>(info.sourceIds.begin(), info.sourceIds.end()),
               std::set<qint64>(ids.begin(), ids.end()));
@@ -291,137 +295,6 @@ TEST(ViewLinkage, RealApplicationOwnsTheSharedSelectionCoordinator) {
     EXPECT_EQ(ecvViewManager::instance().getAllViews().size(), 1);
     ASSERT_NE(window->findChild<ecvTabbedMultiViewWidget*>(), nullptr);
     EXPECT_EQ(window->findChild<ecvTabbedMultiViewWidget*>()->tabCount(), 1);
-}
-
-// TEMP-TIMING (local diagnosis only, removed before hand-back).
-TEST(ViewLinkage, TempTimingCreateAndSplit) {
-    auto* window = MainWindow::TheInstance();
-    window->resize(1400, 900);
-    window->show();
-    scene();
-    pump();
-    auto* tabs = window->findChild<ecvTabbedMultiViewWidget*>();
-    QElapsedTimer t;
-    auto settle = [&t](const char* what) {
-        // Drain deferred work (singleShot(0) redraws, deleteLater) until quiet.
-        t.restart();
-        int quiet = 0;
-        while (quiet < 3) {
-            QApplication::processEvents(QEventLoop::AllEvents, 20);
-            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-            QApplication::processEvents(QEventLoop::AllEvents, 20);
-            quiet = QApplication::activeWindow() ? quiet + 1 : quiet + 1;
-        }
-        fprintf(stderr, "[timing] %s settle %lld ms\n", what, t.elapsed()); fflush(stderr);
-    };
-    auto frameOf = [](ecvMultiViewWidget* m) { return m ? m->activeFrame() : nullptr; };
-
-    // Standalone cost of the production view factory body.
-    t.start();
-    auto* probe = vtkGLView::Create(window, false, false);
-    fprintf(stderr, "[timing] vtkGLView::Create %lld ms\n", t.elapsed()); fflush(stderr);
-    t.start();
-    window->copyPrimaryViewConfig(probe);
-    fprintf(stderr, "[timing] copyPrimaryViewConfig %lld ms\n", t.elapsed()); fflush(stderr);
-    delete probe;
-
-    // Reparent+hide+show cost of an existing GL widget (what reload() does to
-    // every view on each layout change).
-    auto* first = dynamic_cast<vtkGLView*>(ecvViewManager::instance().getActiveView());
-    ASSERT_NE(first, nullptr);
-    QWidget* fw = first->asWidget();
-    t.start();
-    fw->setParent(nullptr);
-    fw->hide();
-    fprintf(stderr, "[timing] GL widget setParent(nullptr)+hide %lld ms\n", t.elapsed()); fflush(stderr);
-
-    // New tab + show empty cell.
-    t.start();
-    const int index = tabs->createTab();
-    fprintf(stderr, "[timing] createTab(sync) %lld ms\n", t.elapsed()); fflush(stderr);
-    tabs->setCurrentTab(index);
-    t.restart();
-    QApplication::processEvents();
-    fprintf(stderr, "[timing] setCurrentTab+processEvents %lld ms\n", t.elapsed()); fflush(stderr);
-    settle("tab");
-    auto* multi = tabs->currentMultiView();
-    ASSERT_NE(multi, nullptr);
-
-    // Click "Render View" in the empty cell (first GL view in this tab).
-    auto click = [&](const char* type) {
-        QPushButton* btn = nullptr;
-        for (auto* b : multi->findChildren<QPushButton*>())
-            if (b->property("VIEW_TYPE_ID").toString() == type && b->isEnabled()) btn = b;
-        if (!btn) return false;
-        t.start();
-        btn->click();
-        fprintf(stderr, "[timing] click(%s) sync %lld ms\n", type, t.elapsed()); fflush(stderr);
-        t.restart();
-        QApplication::processEvents();
-        fprintf(stderr, "[timing] click(%s) +processEvents %lld ms\n", type, t.elapsed()); fflush(stderr);
-        settle(type);
-        return true;
-    };
-    click("Render View");
-    // Split the cell holding the GL view: creates an empty sibling.
-    QWidget* frame = frameOf(multi);
-    ASSERT_NE(frame, nullptr);
-    t.start();
-    multi->onSplitHorizontal(frame);
-    fprintf(stderr, "[timing] split(1 GL) sync %lld ms\n", t.elapsed()); fflush(stderr);
-    t.restart();
-    QApplication::processEvents();
-    fprintf(stderr, "[timing] split(1 GL) +processEvents %lld ms\n", t.elapsed()); fflush(stderr);
-    settle("split1");
-    click("Render View");  // second GL view
-    // Now split the active (second) frame again: 2 GL views get reparented.
-    frame = frameOf(multi);
-    ASSERT_NE(frame, nullptr);
-    t.start();
-    multi->onSplitHorizontal(frame);
-    fprintf(stderr, "[timing] split(2 GL) sync %lld ms\n", t.elapsed()); fflush(stderr);
-    t.restart();
-    QApplication::processEvents();
-    fprintf(stderr, "[timing] split(2 GL) +processEvents %lld ms\n", t.elapsed()); fflush(stderr);
-    settle("split2");
-    click("Render View");  // third GL view
-    // Maximize toggles layoutChanged too.
-    frame = frameOf(multi);
-    t.start();
-    multi->onMaximize(frame);
-    fprintf(stderr, "[timing] maximize(3 GL) sync %lld ms\n", t.elapsed()); fflush(stderr);
-    settle("max");
-    frame = frameOf(multi);
-    t.start();
-    multi->onMaximize(frame);
-    fprintf(stderr, "[timing] restore(3 GL) sync %lld ms\n", t.elapsed()); fflush(stderr);
-    settle("restore");
-    // Cost of reparenting a whole frame (non-native) that contains a
-    // native GL child: the ParaView-style "reuse frames" path.
-    frame = frameOf(multi);
-    auto* splitter = qobject_cast<QSplitter*>(frame->parentWidget());
-    t.start();
-    frame->setParent(nullptr);
-    fprintf(stderr, "[timing] frame(GL) setParent(nullptr) %lld ms\n", t.elapsed()); fflush(stderr);
-    t.restart();
-    splitter->addWidget(frame);
-    frame->show();
-    fprintf(stderr, "[timing] frame(GL) splitter->addWidget+show %lld ms\n", t.elapsed()); fflush(stderr);
-    settle("framereparent");
-    click("SpreadSheet View");
-    frame = frameOf(multi);
-    t.start();
-    multi->onCloseView(frame);
-    fprintf(stderr, "[timing] close sheet sync %lld ms\n", t.elapsed()); fflush(stderr);
-    settle("close");
-    // Close a GL view.
-    frame = frameOf(multi);
-    t.start();
-    multi->onCloseView(frame);
-    fprintf(stderr, "[timing] close GL sync %lld ms\n", t.elapsed()); fflush(stderr);
-    settle("closeGL");
-    // Put the first view back so later tests see the initial state.
-    fw->setParent(window);
 }
 
 class FactoryViews : public ::testing::TestWithParam<const char*> {};
@@ -953,6 +826,69 @@ TEST(ViewLinkage, NativeCellChartAndFactorySpreadsheetKeepCellAssociation) {
     EXPECT_EQ(publications, 3);
     EXPECT_TRUE(manager->currentSelection().isEmpty());
     EXPECT_EQ(model->rowCount(), 0);
+}
+
+// vtkProperty::DeepCopy (VTK 9.x) stores texture pointers without Register()
+// while every later release UnRegisters them: each appearance copy made for
+// the slice actors must leave the source texture owned by the source only.
+// The slice actors render in another window, so they must not share the
+// source vtkTexture either: vtkOpenGLTexture::Load repoints one
+// vtkTextureObject's context per window and vtkTextureObject::GetTextureUnit()
+// then reads the wrong window's unit table (hot-zone and orientation widget
+// sampled the mesh texture).
+TEST(ViewLinkage, OrthographicSliceOwnsTextureObjects) {
+    scene();
+    auto* view = dynamic_cast<vtkGLView*>(
+            ecvViewManager::instance().getAllViews().first());
+    ASSERT_NE(view, nullptr);
+    auto* vis = view->getVisualizer3D();
+    ASSERT_NE(vis, nullptr);
+    vtkActor* actor = nullptr;
+    for (const auto& source : vis->sourceRepresentationActors())
+        if (source.actor && source.actor->GetMapper()) actor = source.actor;
+    ASSERT_NE(actor, nullptr);
+    vtkNew<vtkImageData> image;
+    image->SetDimensions(2, 2, 1);
+    image->AllocateScalars(VTK_UNSIGNED_CHAR, 3);
+    auto texture = vtkSmartPointer<vtkTexture>::New();
+    texture->SetInputData(image);
+    texture->UseSRGBColorSpaceOn();
+    texture->SetInterpolate(1);
+    actor->GetProperty()->SetTexture("albedoTex", texture);
+    const int owned = texture->GetReferenceCount();
+    {
+        Cell ortho("Orthographic Slice View");
+        ASSERT_TRUE(ortho.created);
+        pump();
+        auto* orthoWidget = MainWindow::TheInstance()
+                                    ->findChild<vtkOrthoSliceViewWidget*>();
+        ASSERT_NE(orthoWidget, nullptr);
+        auto* window = orthoWidget->vtkWidget()
+                               ? orthoWidget->vtkWidget()->renderWindow()
+                               : nullptr;
+        ASSERT_NE(window, nullptr);
+        int textured = 0;
+        auto* renderers = window->GetRenderers();
+        for (renderers->InitTraversal();
+             auto* renderer = renderers->GetNextItem();) {
+            auto* actors = renderer->GetActors();
+            for (actors->InitTraversal();
+                 auto* slice = actors->GetNextActor();) {
+                auto* sliceTexture =
+                        slice->GetProperty()->GetTexture("albedoTex");
+                if (!sliceTexture) continue;
+                ++textured;
+                EXPECT_NE(sliceTexture, texture.GetPointer());
+                EXPECT_EQ(sliceTexture->GetInput(), image.GetPointer());
+                EXPECT_EQ(sliceTexture->GetInterpolate(), 1);
+                EXPECT_EQ(sliceTexture->GetUseSRGBColorSpace(), 1);
+            }
+        }
+        EXPECT_GT(textured, 0);
+    }
+    EXPECT_EQ(actor->GetProperty()->GetTexture("albedoTex"),
+              texture.GetPointer());
+    EXPECT_EQ(texture->GetReferenceCount(), owned);
 }
 
 int main(int argc, char** argv) {

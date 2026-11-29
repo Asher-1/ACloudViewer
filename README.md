@@ -378,7 +378,7 @@ User guides: [AICore plugins overview](https://github.com/Asher-1/ACloudViewer/b
 ## Python quick start
 
 Pre-built pip packages support Ubuntu 20.04+, macOS 10.15+ and Windows 10+
-(64-bit) with Python 3.10-3.12 and cuda12.x.
+(64-bit) with Python 3.10-3.13 and cuda12.x.
 
 ```bash
 # Install
@@ -407,8 +407,8 @@ cloudViewer example reconstruction/gui
   <img width="640" src="https://raw.githubusercontent.com/Asher-1/ACloudViewer/main/docs/images/MainUI.png">
 </p>
 
-ACloudViewer is a standalone 3D viewer app based on QT5 available on Ubuntu and Windows.
-Please stay tuned for MacOS. Download ACloudViewer from the [release page](https://github.com/Asher-1/ACloudViewer/releases).
+ACloudViewer is a standalone 3D viewer app based on Qt5/Qt6 available on Ubuntu, macOS and Windows.
+Download ACloudViewer from the [release page](https://github.com/Asher-1/ACloudViewer/releases).
 
 Or install via npm (Windows / macOS / Linux), which downloads and launches the
 matching official installer for your platform automatically:
@@ -498,8 +498,8 @@ version scheme.)
 </tr>
 </table>
 
-**CloudViewer App** — A standalone 3D viewer app available on Ubuntu and Windows.
-Please stay tuned for MacOS. Download from the
+**CloudViewer App** — A standalone 3D viewer app available on Ubuntu, macOS and
+Windows. Download from the
 [release page](https://github.com/Asher-1/ACloudViewer/releases).
 
 **CloudViewer-ML** — An extension of CloudViewer for 3D machine learning tasks. It builds on

@@ -1368,7 +1368,8 @@ function(aicore_configure_model_test_assets)
             test_gkd_capi_load
             test_map_anything_capi_load
             test_table_capi_e2e
-            test_ocr_capi_e2e)
+            test_ocr_capi_e2e
+            test_attribute_capi_e2e)
         if(TEST ${_test})
             set_tests_properties(${_test} PROPERTIES ENVIRONMENT "${_env}")
             if(AICORE_TEST_AUTO_DOWNLOAD)

@@ -318,7 +318,7 @@ static const int CC_MAX_PICKING_CLICK_DURATION_MS = 200;
 QVTKWidgetCustom::QVTKWidgetCustom(QMainWindow* parentWindow,
                                    ecvDisplayTools* /*tools*/,
                                    bool stereoMode)
-    : QVTKOpenGLNativeWidget(parentWindow),
+    : QVTKOpenGLWidgetBase(parentWindow),
       m_render(nullptr),
       m_win(parentWindow),
       m_dataObject(nullptr),
@@ -365,8 +365,29 @@ QVTKWidgetCustom::QVTKWidgetCustom(QMainWindow* parentWindow,
             if (auto* rw = this->renderWindow()) {
                 auto* iren = rw->GetInteractor();
                 if (iren) {
-                    iren->SetEventInformationFlipY(m_pendingMousePos.x(),
-                                                   m_pendingMousePos.y());
+                    // The interactor works in device pixels (its size is the
+                    // HiDPI render-window size) and QVTKInteractorAdapter
+                    // scales every Qt event by the device pixel ratio. The
+                    // deferred drag move must go through the same mapping,
+                    // otherwise the manipulators see half-scale deltas on
+                    // Retina and lose Ctrl/Shift/Alt held during the drag.
+                    const double dpr = devicePixelRatioF();
+                    iren->SetEventInformationFlipY(
+                            static_cast<int>(m_pendingMousePos.x() * dpr +
+                                             1e-5),
+                            static_cast<int>(m_pendingMousePos.y() * dpr +
+                                             1e-5),
+                            (m_pendingMouseModifiers & Qt::ControlModifier) > 0
+                                    ? 1
+                                    : 0,
+                            (m_pendingMouseModifiers & Qt::ShiftModifier) > 0
+                                    ? 1
+                                    : 0,
+                            0, 0);
+                    iren->SetAltKey(
+                            (m_pendingMouseModifiers & Qt::AltModifier) > 0
+                                    ? 1
+                                    : 0);
                     if (m_skipFirstTimerMove) {
                         m_skipFirstTimerMove = false;
                     } else {
@@ -2473,7 +2494,8 @@ bool QVTKWidgetCustom::event(QEvent* evt) {
                 m_interactionRenderTimer->isActive() &&
                 !isVtkToolInteractorStyle(m_interactor)) {
                 m_hasPendingMousePos = true;
-                m_pendingMousePos = me->pos();
+                m_pendingMousePos = me->localPos();
+                m_pendingMouseModifiers = me->modifiers();
                 evt->accept();
                 return true;
             }
@@ -2485,7 +2507,8 @@ bool QVTKWidgetCustom::event(QEvent* evt) {
             }
         } break;
 
-        // Gesture start/stop
+        // Gesture start/stop. Trackpad touch events are consumed by
+        // QVTKOpenGLWidgetBase::event().
         case QEvent::TouchBegin:
         case QEvent::TouchEnd: {
             QTouchEvent* touchEvent = static_cast<QTouchEvent*>(evt);
@@ -2618,7 +2641,7 @@ bool QVTKWidgetCustom::event(QEvent* evt) {
         } break;
     }
 
-    return QVTKOpenGLNativeWidget::event(evt);
+    return QVTKOpenGLWidgetBase::event(evt);
 }
 
 void QVTKWidgetCustom::keyPressEvent(QKeyEvent* event) {

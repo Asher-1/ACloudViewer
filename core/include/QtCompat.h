@@ -159,6 +159,11 @@
 //      reports the stale directory and accept() validates the selection
 //    - Function: qtCompatFileDialogSelectAndAccept()
 //
+// 29. Touch Event Device:
+//    - QTouchEvent::device() (Qt5, QTouchDevice::TouchPad) /
+//      pointingDevice() (Qt6, QInputDevice::DeviceType::TouchPad)
+//    - Function: qtCompatTouchEventFromTouchPad()
+//
 // Module boundary: this header only includes QtCore/QtWidgets headers, which
 // every consumer already links. Helpers needing another Qt module (e.g. Svg)
 // belong to the consuming library's own compatibility surface, not here.
@@ -532,22 +537,27 @@ public:
         QMutexLocker lock(&mutex);
         auto found = codecs.find(key);
         if (found != codecs.end()) return &found->second;
-        unsigned codePage = 0;
-        if (!encoding) {
-#ifdef Q_OS_WIN
-            codePage = windowsCodePage(key);
-            if (!codePage) return nullptr;
-#else
-            iconv_t encoder = iconv_open(key.constData(), utf16Name());
-            if (encoder == reinterpret_cast<iconv_t>(-1)) return nullptr;
-            iconv_close(encoder);
-            iconv_t decoder = iconv_open(utf16Name(), key.constData());
-            if (decoder == reinterpret_cast<iconv_t>(-1)) return nullptr;
-            iconv_close(decoder);
-#endif
+        if (encoding) {
+            return &codecs.emplace(key, QtCompatTextCodec(key, encoding))
+                            .first->second;
         }
+#ifdef Q_OS_WIN
+        // Win32 identifies a legacy charset by code page.
+        const unsigned codePage = windowsCodePage(key);
+        if (!codePage) return nullptr;
         return &codecs.emplace(key, QtCompatTextCodec(key, encoding, codePage))
                         .first->second;
+#else
+        // iconv identifies it by name; both directions must exist.
+        iconv_t encoder = iconv_open(key.constData(), utf16Name());
+        if (encoder == reinterpret_cast<iconv_t>(-1)) return nullptr;
+        iconv_close(encoder);
+        iconv_t decoder = iconv_open(utf16Name(), key.constData());
+        if (decoder == reinterpret_cast<iconv_t>(-1)) return nullptr;
+        iconv_close(decoder);
+        return &codecs.emplace(key, QtCompatTextCodec(key, encoding))
+                        .first->second;
+#endif
     }
 
     QByteArray name() const { return m_name; }
@@ -677,10 +687,16 @@ public:
     }
 
 private:
+#ifdef Q_OS_WIN
     QtCompatTextCodec(QByteArray name,
                       std::optional<QStringConverter::Encoding> encoding,
                       unsigned codePage = 0)
         : m_name(std::move(name)), m_encoding(encoding), m_codePage(codePage) {}
+#else
+    QtCompatTextCodec(QByteArray name,
+                      std::optional<QStringConverter::Encoding> encoding)
+        : m_name(std::move(name)), m_encoding(encoding) {}
+#endif
 
     // Charset services disagree on six standard JIS Unicode assignments.
     // Keep Qt5 Windows-31J wire mappings, and reject the native service's
@@ -836,7 +852,9 @@ private:
 #endif
     const QByteArray m_name;
     const std::optional<QStringConverter::Encoding> m_encoding;
+#ifdef Q_OS_WIN
     const unsigned m_codePage;
+#endif
 };
 
 using QtCompatQTextCodec = QtCompatTextCodec;
@@ -914,6 +932,30 @@ inline QPointF qtCompatWheelEventPos(const QWheelEvent* event) noexcept {
     return event->position();
 #else
     return event->posF();
+#endif
+}
+
+// ----------------------------------------------------------------------------
+// QTouchEvent Compatibility
+// ----------------------------------------------------------------------------
+// Qt5: QTouchEvent::device() returns const QTouchDevice*, type() is
+//      QTouchDevice::DeviceType
+// Qt6: QTouchEvent::pointingDevice() returns const QPointingDevice*, type()
+//      is QInputDevice::DeviceType
+// ----------------------------------------------------------------------------
+
+#include <QTouchEvent>
+
+// True when the touch event originates from a trackpad (macOS trackpad
+// gestures) rather than a touch screen. Both Qt majors report the same
+// TouchPad device type under different accessors.
+inline bool qtCompatTouchEventFromTouchPad(const QTouchEvent* event) noexcept {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    const auto* device = event->pointingDevice();
+    return device && device->type() == QInputDevice::DeviceType::TouchPad;
+#else
+    const auto* device = event->device();
+    return device && device->type() == QTouchDevice::TouchPad;
 #endif
 }
 

@@ -85,6 +85,29 @@ function( DeployQt )
 		endif ()
 		set( temp_app_path "${temp_dir}/$<CONFIG>/${app_name}" )
 		
+		# Plain-dylib Qt (conda) is deployed by deploy_qt_app.py, which does the same
+		# job as macdeployqt with one install_name_tool call per binary. macdeployqt
+		# spawns one process per rpath / dependency per binary (~2500 spawns, ~5 min
+		# for this bundle on macOS) and has no batching option. Framework-style Qt
+		# (official installer, Homebrew) is only handled by macdeployqt.
+		execute_process(
+			COMMAND ${qmake_location} -query QT_INSTALL_PLUGINS
+			OUTPUT_VARIABLE qt_plugins_dir OUTPUT_STRIP_TRAILING_WHITESPACE )
+		execute_process(
+			COMMAND ${qmake_location} -query QT_INSTALL_LIBS
+			OUTPUT_VARIABLE qt_libs_dir OUTPUT_STRIP_TRAILING_WHITESPACE )
+		if( EXISTS "${qt_libs_dir}/QtCore.framework" )
+			set( deploy_qt_command COMMAND "${mac_deploy_qt}" ${temp_app_path} -verbose=1 )
+		else()
+			find_package( Python3 COMPONENTS Interpreter REQUIRED )
+			# build bin holds the ggml / llama dylibs referenced through @loader_path-only
+			# rpaths (libAICore), which are only found through an extra search path.
+			set( deploy_qt_command COMMAND "${Python3_EXECUTABLE}"
+				"${PROJECT_ROOT_PATH}/scripts/platforms/mac/bundle/deploy_qt_app.py" ${temp_app_path}
+				--qt-plugins-dir "${qt_plugins_dir}"
+				--lib-path "${qt_libs_dir}" --lib-path "${CMAKE_BINARY_DIR}/bin" )
+		endif()
+		
 		# Single source of truth for the backend-module suffix is
 		# AICoreRuntimeLayout.cmake (GGML_MODULE_SUFFIX: ".so" on all
 		# non-Windows platforms, cache value from ggml configure takes
@@ -104,7 +127,7 @@ function( DeployQt )
 				COMMAND ${CMAKE_COMMAND} -E remove_directory "${temp_dir}"
 				COMMAND ${CMAKE_COMMAND} -E make_directory "${temp_dir}"
 				COMMAND ${CMAKE_COMMAND} -E copy_directory ${app_path} ${temp_app_path}
-				COMMAND "${mac_deploy_qt}" ${temp_app_path} -verbose=1
+				${deploy_qt_command}
 				# ggml backend modules are dlopen'd at runtime and
 				# invisible to macdeployqt's otool scan. libAICore
 				# resolves its module dir via dladdr (the directory
@@ -215,6 +238,3 @@ function( DeployQt )
 		endif()
 	endif()
 endfunction()
-
-unset( qmake_location )
-unset( qt_bin_dir )

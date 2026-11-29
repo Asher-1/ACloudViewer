@@ -220,9 +220,13 @@ class CCBundler:
         """
         import re
         fw = self.config.frameworks_path
-        core = fw / "libQt5Core.5.dylib"
-        if not core.is_file():
+        # QtCore carries the Qt major in its name: libQt6Core.dylib (Qt6) or
+        # libQt5Core.5.dylib (Qt5); the bundle ships either, never both.
+        core = next((c for c in (fw / "libQt6Core.dylib", fw / "libQt5Core.5.dylib")
+                     if c.is_file()), None)
+        if core is None:
             return
+        qt_major = "6" if core.name.startswith("libQt6") else "5"
 
         def _qt_current_version(lib: Path) -> str | None:
             out = subprocess.run(
@@ -242,7 +246,7 @@ class CCBundler:
 
         qt_src_dir = self.config.extra_pathlib
         replaced = 0
-        for qt_lib in fw.glob("libQt5*.dylib"):
+        for qt_lib in fw.glob(f"libQt{qt_major}*.dylib"):
             ver = _qt_current_version(qt_lib)
             if ver and ver != target_ver:
                 src = qt_src_dir / qt_lib.name

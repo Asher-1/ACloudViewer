@@ -440,6 +440,14 @@ build_mac_wheel() {
         CONDA_LIB_DIR=""
         echo "BUILD_WITH_CONDA is off"
     fi
+    # USE_QT6 is set by the macOS app / wheel workflows and build scripts
+    # (.ci/conda_macos*.yml ship Qt6 only); same knob as build_gui_app.
+    if [[ -z "${USE_QT6:-}" ]]; then
+        USE_QT6=OFF
+        echo "USE_QT6 not set, defaulting to OFF (Qt5)"
+    else
+        echo "USE_QT6 is set to: $USE_QT6"
+    fi
     if [[ "build_realsense" =~ ^($options)$ ]]; then
         echo "Realsense enabled in Python wheel."
         BUILD_LIBREALSENSE=ON
@@ -460,6 +468,7 @@ build_mac_wheel() {
         "-DBUILD_UNIT_TESTS=ON"
         "-DDEVELOPER_BUILD=$DEVELOPER_BUILD"
         "-DCMAKE_BUILD_TYPE=Release"
+        "-DUSE_QT6=$USE_QT6"
         "-DBUILD_BENCHMARKS=OFF"
         "-DBUILD_AZURE_KINECT=OFF" # not supported on macos
         "-DBUILD_LIBREALSENSE=$BUILD_LIBREALSENSE" # some issues with network locally

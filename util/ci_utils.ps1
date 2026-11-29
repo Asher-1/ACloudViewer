@@ -515,6 +515,10 @@ function Build-GuiApp {
         "OFF"
     }
 
+    # USE_QT6 comes from the workflow env (Windows CI ships Qt6 only); same knob as Build-PipPackage.
+    $USE_QT6 = if ([string]::IsNullOrEmpty($env:USE_QT6)) { "OFF" } else { $env:USE_QT6 }
+    Write-Host "USE_QT6 is $USE_QT6"
+
     Set-AicoreUseVulkanOption -Options $options
     Set-AicoreUseCudaOption -Options $options
     Set-AicoreBundleCudaRuntimeOption -Options $options
@@ -544,6 +548,7 @@ function Build-GuiApp {
         # Pin the config list so multi-config generators (and any tool that
         # builds the "default" config) always produce Release artifacts.
         "-DCMAKE_CONFIGURATION_TYPES=Release",
+        "-DUSE_QT6=$USE_QT6",
         "-DBUILD_UNIT_TESTS=$BUILD_UNIT_TESTS",
         "-DBUILD_JUPYTER_EXTENSION=OFF",
         "-DBUILD_LIBREALSENSE=OFF",
@@ -784,6 +789,10 @@ function Build-PipPackage {
         "OFF"
     }
 
+    # USE_QT6 comes from the workflow env (Windows CI ships Qt6 only); default Qt5 for local runs.
+    $USE_QT6 = if ([string]::IsNullOrEmpty($env:USE_QT6)) { "OFF" } else { $env:USE_QT6 }
+    Write-Host "USE_QT6 is $USE_QT6"
+
     Set-AicoreUseVulkanOption -Options ($options -join "|")
     Set-AicoreUseCudaOption -Options ($options -join "|")
     Set-AicoreBundleCudaRuntimeOption -Options ($options -join "|")
@@ -805,6 +814,7 @@ function Build-PipPackage {
         # an empty config, and the default four-configuration set gets
         # registered. Same pin as Build-GuiApp.
         "-DCMAKE_CONFIGURATION_TYPES=Release",
+        "-DUSE_QT6=$USE_QT6",
         "-DUSE_SYSTEM_EIGEN3=ON", # fix gdi32 in hwloc - not found
         "-DBUILD_AZURE_KINECT=$BUILD_AZURE_KINECT",
         "-DBUILD_LIBREALSENSE=$BUILD_LIBREALSENSE",

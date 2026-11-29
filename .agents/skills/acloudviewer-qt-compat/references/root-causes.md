@@ -418,3 +418,151 @@ Each entry: **Symptom → Essence → Fix (owner) → Verification**. Append new
   test link lines carry `-rpath .../cloudViewer_qt6/lib`; Qt6 build of
   qGKD/qVLXSeek/qWeVisOne/qQuerySplat/qInstantMesh + 4 dialog tests passes 4/4.
   Qt5 `build_app` re-configures and keeps `.../cloudViewer/lib` in the rpath.
+
+## 23. macOS Qt6 build: textured mesh not rendered, half-speed drag, distorted corner widgets
+
+Three different owners behind one user report ("Qt6 looks nothing like Qt5").
+Ruled out first, with a standalone QVTK probe run on both conda envs (Qt 5.15.8 +
+VTK 9.2.6 vs Qt 6.9.3 + VTK 9.4.1): viewport pollution, `QSurfaceFormat` /
+`InitOpenGL` differences, dpr or event scaling in the QVTK adapter layer —
+**all identical**. ParaView needs no special Qt6 wiring either; its
+`QVTKInteractorAdapter` is the same code VTK ships. The real causes were
+repo code that a VTK minor bump or a Retina screen exposed.
+
+- **Symptom A**: `monkey.obj` (PBR textures) shows nothing on Qt6 while the
+  untextured `monkey_solid.obj` renders. **Essence**: `VtkMultiTextureRenderer`
+  called `renderer->UseImageBasedLightingOn()` but the repo never sets an
+  `EnvironmentTexture`. On VTK 9.2 that is a visual no-op (probe frames
+  byte-identical with/without IBL). VTK ≥ 9.3 defaults `UseSphericalHarmonics`
+  on and `vtkOpenGLRenderer::DeviceRender` does
+  `vtkErrorMacro("Cannot compute spherical harmonics without an image data texture"); return;`
+  — the **whole renderer draws nothing for that frame**; turning SH off still
+  fails in `vtkPBRPrefilterTexture` ("No input cubemap specified"). The app
+  calls `vtkObject::GlobalWarningDisplayOff()`, so the error is invisible.
+  **Fix**: delete the `UseImageBasedLightingOn()` call (owner
+  `VtkMultiTextureRenderer.cpp`). Probe: `pbr` mode 0 non-background pixels
+  on 9.4.1, renders (0.520798 coverage) on 9.2.6 and on 9.4.1 with IBL off.
+- **Symptom B**: camera rotates/pans at half speed on Retina, Ctrl/Shift
+  drags dead. **Essence**: `QVTKWidgetCustom::event()` intercepts mouse moves
+  during a drag and the 16 ms timer replays them with
+  `iren->SetEventInformationFlipY(logical)` — no device-pixel-ratio, no
+  modifiers — while every VTK-delivered event goes through
+  `QVTKInteractorAdapter` (scales by `DevicePixelRatio`, passes Ctrl/Shift/Alt).
+  ParaView-style manipulators compute `360 * dx / rendererSize` in device
+  pixels, so logical deltas are halved. Same on Qt5 (dpr ≠ 1 is the trigger,
+  not the Qt major). **Fix**: store `localPos()` as `QPointF` plus
+  `modifiers()`, scale by `devicePixelRatioF()` and forward the modifiers
+  in the timer (owner `QVTKWidgetCustom.{h,cpp}`).
+- **Symptom C**: top-right `vtkCameraOrientationWidget` is a 50-px distorted
+  ball with blurry labels. **Essence**: `VtkVis::cameraOrientationWidgetPixelSize`
+  returned a fixed 100 on `__APPLE__` on the false premise that the render
+  window reports logical pixels (`GetSize()` == device pixels on every
+  platform with QVTK HiDPI), and the label font was overridden to 10 px
+  (VTK default 128; the font only sets the label texture resolution, the
+  handle size is fixed). **Fix**: remove both Apple branches — one rule
+  `max(64, round(100 * dpr))`, keep VTK's font size (owner `VtkVis.cpp`).
+- **Diagnosis tip**: `vtkObject::GlobalWarningDisplayOff()` hides exactly this
+  class of failure. Reproduce the render sequence in a standalone probe with
+  warnings on and count non-background pixels with `vtkWindowToImageFilter`.
+- **Verification**: `test_view_linkage` passes on `build_app_qt6` (107 s) and
+  `build_app` (75 s); RPC screenshots of `monkey.obj` are visually identical
+  on Qt5 and Qt6, orientation widget sized/labelled correctly, `view orient
+  left` reflected. Symptom B is verified by code equivalence with
+  `QVTKInteractorAdapter` plus build/ctest on both (OS-level synthetic drags
+  are blocked by the macOS accessibility sandbox here; manual feel check
+  pending). Not changed: the bottom-left `vtkOrientationMarkerWidget` axes
+  render small with overlapping labels on **both** Qt5 and Qt6 — committed
+  behaviour (`CreateCoordinate(1.8)`, `SetZoom(1.0)`), not a Qt6 regression.
+- **Launch note**: starting the app from a shell with stdin **closed** makes the
+  embedded Python fail ("can't initialize sys standard streams") and the GUI
+  stalls before the JSON-RPC server starts (no port 6001). Always launch with
+  `< /dev/null`.
+
+## 24. macOS Qt6 build: a single-finger trackpad swipe makes every hover rotate the camera
+
+- **Symptom**: with Qt6 on macOS, one finger moving on the trackpad (no button
+  pressed) starts a camera rotation that persists: afterwards every hover move
+  rotates the view. Qt5 behaves normally. Qt6 cocoa synthesizes multi-touch
+  drags as real mouse drags, so the user never pressed the left button at all.
+- **Essence**: `QVTKWidgetCustom` sets `WA_AcceptTouchEvents` and its
+  `event()` handles `TouchBegin/TouchUpdate/TouchEnd` (two-finger pinch zoom)
+  and then still forwards them to `QVTKOpenGLNativeWidget::event()` →
+  `QVTKInteractorAdapter::ProcessEvent`, which maps every touch point with
+  state `Pressed` to `LeftButtonPressEvent`, `Released` to
+  `LeftButtonReleaseEvent`, `Moved` to `MouseMoveEvent` (identical code in VTK
+  9.2.6 and 9.4.x), skipping points with `id() >= VTKI_MAX_POINTERS`.
+  Qt6 cocoa reports trackpad touch points with `id=0`, so a single-finger
+  `TouchBegin` (device `trackpad`, type `TouchPad`, state `Pressed`) became a
+  VTK left press → `vtkCustomInteractorStyle::OnButtonDown` registers the
+  rotate manipulator. Qt6 delivers no `TouchEnd` for that point, so no
+  release ever arrives and the manipulator stays armed. Qt5 was immune **by
+  accident**: its cocoa plugin reported `id=33554433` (≥ `VTKI_MAX_POINTERS`),
+  so the adapter dropped the point before mapping it.
+- **Evidence** (standalone QVTK probe, same user swipe): Qt 6.9.3/VTK 9.4.2:
+  `TouchBegin dev[trackpad type=4] pt(id=0 state=Pressed)` → `VTK
+  LeftButtonPress`, no `TouchEnd`, no release. Qt 5.15.8/VTK 9.2.6:
+  `TouchBegin dev[type=1] pt(id=33554433 state=Pressed)`, 0 VTK presses,
+  all mouse moves forwarded.
+- **Fix**: a trackpad gesture already arrives as mouse / wheel events; its
+  touch events must never reach the VTK adapter. `QVTKWidgetCustom::event()`
+  keeps the pinch handling, `accept()`s touch events whose device is a
+  `TouchPad` (`qtCompatTouchEventFromTouchPad()`, `QtCompat.h` feature 29) and
+  returns without forwarding them; touch screens keep the VTK path. Probe after
+  the fix: 10 `TouchBegin` consumed, 0 touch-induced presses, 2500+ hover
+  moves still forwarded to VTK.
+- **Verification**: user-confirmed on the Qt6 app (swipe/hover no longer
+  rotate, left-button drag still rotates); `test_view_linkage` passes on
+  `build_app_qt6` (116 s) and `build_app` (84 s).
+- **Update (same symptom in the OrthographicSliceView 3D pane)**: the filter
+  lived only in `QVTKWidgetCustom::event()`, but the repo has five QVTK
+  sites — `QVTKWidgetCustom`, `VtkUtils::VtkWidget`, `VtkUtils::VtkPlotWidget`,
+  `vtkChartView` and `vtkOrthoSliceViewWidget` create a raw
+  `QVTKOpenGLWidgetBase` with `vtkInteractorStyleTrackballCamera`, which never
+  passed through the custom class. A subclass `event()` override that ends
+  with the *qualified* `QVTKOpenGLNativeWidget::event(evt)` also bypasses
+  `QVTKOpenGLWidgetBase::event()`. Fix moved to the owner: the filter now
+  lives in `QVTKOpenGLWidgetBase::event()` (every site inherits it);
+  `QVTKWidgetCustom::event()` keeps only the pinch bookkeeping and forwards
+  through `QVTKOpenGLWidgetBase::event(evt)`. Compiled on both majors
+  (`QVTK_ENGINE_LIB` in `build_app` / `build_app_qt6`). Lesson: an event
+  filter for a widget family belongs in the family's common base, and a
+  subclass must chain through its direct base, never a grandparent.
+## 25. macOS + VTK >= 9.4: first QVTK widget `initializeGL()` crashes at `pc=0x0`
+
+- **Symptom**: on a macOS build linked against VTK 9.4.x (glad-based GL
+  loading, e.g. the `cloudViewer_qt6` conda env: VTK 9.4.2 / PCL 1.15.1),
+  the first `QVTKOpenGLNativeWidget` that shows crashes inside
+  `QVTKOpenGLNativeWidget::initializeGL()` with a call to address 0. Qt5 +
+  VTK 9.2.6 (GLEW) is unaffected.
+- **Essence**: VTK 9.4 `initializeGL()` installs a symbol loader built on
+  `QOpenGLContext::getProcAddress()` and calls `OpenGLInit()`. On macOS
+  `getProcAddress` is a tail call to `dlsym(RTLD_NEXT, name)`; the whole
+  chain (VTK's loader lambda, Qt, `QCocoaGLContext`) is compiled as tail
+  calls, so dyld treats **libvtkglad** as the calling image, and RTLD_NEXT
+  from there searches only libvtkglad's dependency closure (libSystem) —
+  no GL symbol is found, every glad pointer stays NULL, `OpenGLInit()`
+  fails and the unconditional `vtkOpenGLState::Reset()` right after it
+  dereferences NULL. The same happens to VTK's own `gladLoaderLoadGL()`.
+- **Fix** (owner: every widget's shared base, `VtkEngine/VTKExtensions/
+  Widgets/QVTKOpenGLWidgetBase.{h,cpp}`): `initializeGL()` first loads the
+  render window's symbols with a `dlsym(RTLD_DEFAULT, name)` loader (flat
+  search, independent of the calling image) through the qualified call
+  `rw->vtkOpenGLRenderWindow::OpenGLInit()` — skipping the
+  `vtkGenericOpenGLRenderWindow::OpenGLInit()` override, which resets the
+  state *before* the pointers exist. The base class then sees
+  `GetInitialized() == true` and keeps these symbols. The five
+  `QVTKOpenGLNativeWidget` sites (`QVTKWidgetCustom`, `VtkWidget`,
+  `VtkPlotWidget`, `vtkChartView`, `vtkOrthoSliceViewWidget`) inherit it;
+  nothing else changes on Linux/Windows/Qt5.
+- **Version boundary**: `SetOpenGLSymbolLoader()` and the Qt-context
+  loader both appeared in **VTK 9.4.0** (absent from 9.2.6, 9.3.0, 9.3.1
+  headers; 9.2 still uses GLEW `vtk_glew.h`), so the guard is
+  `defined(Q_OS_MAC) && VTK_VERSION_NUMBER >= VTK_VERSION_CHECK(9, 4, 0)`
+  — verified with a `clang -E` probe against `vtk-9.2` (block compiled
+  out) and `vtk-9.4` (block active) include trees.
+- **Verification**: `clang -E` guard probe (above) plus the compiled
+  objects: `build_app` (VTK 9.2.6) compiles the class to the pre-change
+  code, `build_app_qt6` (VTK 9.4.2) compiles the active block;
+  `test_view_linkage` passed on `build_app_qt6` (116 s) with this class in
+  the tree. The guard-only change 9.3.0 -> 9.4.0 alters neither build (both
+  CI VTK versions evaluate it identically).

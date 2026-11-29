@@ -237,12 +237,12 @@ CMake option reference: **[BUILD.md](BUILD.md)**.
 |----------|------------------|-----------------|
 | **Linux** | **Option A — pyenv + apt** (CI, clean env) | `-DBUILD_WITH_CONDA=OFF`, explicit `-DPython3_EXECUTABLE` / `-DPython3_LIBRARY`, `-DCMAKE_PREFIX_PATH=<Qt>` |
 | **Linux** | **Option B — Conda** (reproducible Qt/VTK/CGAL) | `-DBUILD_WITH_CONDA=ON`, `-DCONDA_PREFIX=$CONDA_PREFIX`, `-DCMAKE_PREFIX_PATH=$CONDA_PREFIX` |
-| **macOS** | **Conda only** (see guide) | Same as Linux Option B; env from `.ci/conda_macos_cloudViewer.yml` |
-| **Windows** | **Conda only** (see guide) | Same as Linux Option B; run `scripts/setup_conda_env.ps1`; env from `.ci/conda_windows_cloudViewer.yml` |
+| **macOS** | **Conda only** (see guide) | Same as Linux Option B + `-DUSE_QT6=ON`; env from `.ci/conda_macos_cloudViewer.yml` (Qt6, Python 3.10–3.13) |
+| **Windows** | **Conda only** (see guide) | Same as Linux Option B + `-DUSE_QT6=ON`; run `scripts/setup_conda_env.ps1`; env from `.ci/conda_windows_cloudViewer.yml` (Qt6, Python 3.10–3.13) |
 
 Linux Option A also runs `util/install_deps_ubuntu.sh assume-yes` and sets up **pyenv** Python 3.10–3.13 before configure. Conda paths on all platforms: create env → `conda activate cloudViewer` → export `PKG_CONFIG_PATH` / `LD_LIBRARY_PATH` (Linux) or `PATH` (macOS) as in the platform guide.
 
-> **Qt note:** Qt 6 only on Ubuntu 24.04+; on 20.04/22.04 use `-DUSE_QT6=OFF`. **macOS:** `PLUGIN_STANDARD_QSIBR=OFF` in CI (OpenGL/Metal limits).
+> **Qt note:** Qt 6 only on Ubuntu 24.04+; on 20.04/22.04 use `-DUSE_QT6=OFF`. **macOS / Windows:** the conda env files ship Qt6 only (`qt6-main`), so both the app (Python 3.12 + 3.13; one package name on every platform, only the CI artifact of the 3.13 cell carries a `-py313` suffix and only the default cell publishes to the release) and the wheels (3.10–3.13, same range as Linux) build with `USE_QT6=ON`; no `boost` pin (the conda-forge `boost` meta package has no cp313 build, `libboost-devel` comes via flann/cgal/pcl/vtk). **macOS:** `PLUGIN_STANDARD_QSIBR=OFF` in CI (OpenGL/Metal limits).
 
 ### Parallel jobs and memory
 

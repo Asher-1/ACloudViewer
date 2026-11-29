@@ -706,12 +706,17 @@ function(import_shared_3rdparty_library name ext_target)
             endif ()
             
             if (APPLE)
-                # fix MacOS RPATH issues with shared ${ext_target}
+                # fix MacOS RPATH issues with shared ${ext_target}. The script
+                # skips install_name_tool when the id is already correct: the
+                # phony ext target reruns this POST_BUILD on every build, and a
+                # rewritten library would relink all of its consumers.
                 add_custom_command(TARGET ${ext_target}
                     POST_BUILD
-                    COMMAND install_name_tool -id "@rpath/${library_filename}" ${arg_LIB_DIR}/${library_filename}
-                    COMMAND ${CMAKE_COMMAND} -E
-                    copy_if_different ${arg_LIB_DIR}/${library_filename} "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/"
+                    COMMAND ${CMAKE_COMMAND}
+                        -DLIBRARY=${arg_LIB_DIR}/${library_filename}
+                        -DINSTALL_ID=@rpath/${library_filename}
+                        -DDESTINATION_DIR=${CMAKE_RUNTIME_OUTPUT_DIRECTORY}
+                        -P ${CloudViewer_3RDPARTY_DIR}/CMake/DeploySharedLibrary.cmake
                 )
                 message(STATUS "install_name_tool -id @rpath/${library_filename} ${arg_LIB_DIR}/${library_filename}")
             else()
@@ -1912,6 +1917,24 @@ if (ENABLE_HEADLESS_RENDERING)
             LIBRARIES OSMESA_LIBRARY
             )
 else ()
+    if (APPLE)
+        # PREFER_OSX_HOMEBREW sets CMAKE_FIND_FRAMEWORK=LAST, under which
+        # FindOpenGL's `find_library(NAMES OpenGL GL)` resolves the GL candidate
+        # to XQuartz's /usr/X11R6/lib/libGL.dylib on machines that have it
+        # installed. An X11 libGL inside a Cocoa process cannot create a
+        # context, so every QVTKOpenGLNativeWidget dies in initializeGL. Pin
+        # the system framework (the documented OPENGL_gl_LIBRARY input) before
+        # FindOpenGL runs; the native framework serves both GL and GLU.
+        set(_acv_find_framework_backup "${CMAKE_FIND_FRAMEWORK}")
+        set(CMAKE_FIND_FRAMEWORK FIRST)
+        find_library(ACV_OPENGL_FRAMEWORK OpenGL)
+        set(CMAKE_FIND_FRAMEWORK "${_acv_find_framework_backup}")
+        unset(_acv_find_framework_backup)
+        set(OPENGL_gl_LIBRARY "${ACV_OPENGL_FRAMEWORK}" CACHE FILEPATH "OpenGL library" FORCE)
+        set(OPENGL_glu_LIBRARY "${ACV_OPENGL_FRAMEWORK}" CACHE FILEPATH "OpenGL GLU library" FORCE)
+        set(OPENGL_INCLUDE_DIR "${ACV_OPENGL_FRAMEWORK}/Headers" CACHE PATH "Include for OpenGL" FORCE)
+        set(OPENGL_GLU_INCLUDE_DIR "${ACV_OPENGL_FRAMEWORK}/Headers" CACHE PATH "Include for the OpenGL GLU library" FORCE)
+    endif ()
     find_package_3rdparty_library(3rdparty_opengl
             PACKAGE OpenGL
             TARGETS OpenGL::GL

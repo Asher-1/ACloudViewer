@@ -242,13 +242,7 @@ void ecvTabbedMultiViewWidget::closeTab(int index) {
     QList<vtkGLView*> orphanedViews = mvw->destroyAllViews();
 
     for (auto* glView : orphanedViews) {
-        if (!glView) continue;
-        ecvViewManager::instance().unregisterView(glView);
-        QWidget* vw = glView->asWidget();
-        if (vw) {
-            vw->setParent(nullptr);
-            vw->hide();
-        }
+        if (glView) ecvViewManager::instance().unregisterView(glView);
     }
 
     auto* layout = mvw->layoutManager();

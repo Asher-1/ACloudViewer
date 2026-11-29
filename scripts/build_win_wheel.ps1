@@ -22,6 +22,9 @@ Write-Host "Code page set to UTF-8 (65001)" -ForegroundColor Green
 
 $env:PYTHON_VERSION = $PythonVersion
 $env:ENV_NAME = "python$env:PYTHON_VERSION"
+# The conda env file ships Qt6 only (same knob as the Windows CI workflow,
+# read by util/ci_utils.ps1 Build-PipPackage -> -DUSE_QT6).
+$env:USE_QT6 = if ([string]::IsNullOrEmpty($env:USE_QT6)) { "ON" } else { $env:USE_QT6 }
 $env:CLOUDVIEWER_INSTALL_DIR = [System.IO.Path]::GetFullPath("$ACloudViewerInstall")
 $env:CLOUDVIEWER_ML_ROOT = [System.IO.Path]::GetFullPath("$CloudViewerMLRoot")
 if (Test-Path "$env:CLOUDVIEWER_ML_ROOT") {
@@ -34,6 +37,7 @@ $env:NPROC = (Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors
 Write-Host "CLOUDVIEWER_INSTALL_DIR: $env:CLOUDVIEWER_INSTALL_DIR"
 Write-Host "CLOUDVIEWER_ML_ROOT: $env:CLOUDVIEWER_ML_ROOT"
 Write-Host "ENV_NAME: $env:ENV_NAME"
+Write-Host "USE_QT6: $env:USE_QT6"
 Write-Host "nproc = $env:NPROC"
 
 # setting env
@@ -88,10 +92,13 @@ if ($existingEnv) {
 Write-Host "conda env create and activate..."
 $env:CONDA_PREFIX = Join-Path $env:CONDA_ROOT "envs\$env:ENV_NAME"
 
-Copy-Item (Join-Path $env:CLOUDVIEWER_SOURCE_ROOT ".ci\conda_windows.yml") -Destination "$env:TEMP\conda_windows.yml"
-(Get-Content "$env:TEMP\conda_windows.yml") -replace "3.10", $env:PYTHON_VERSION | Set-Content "$env:TEMP\conda_windows.yml"
+$condaEnvFile = Join-Path $env:CLOUDVIEWER_SOURCE_ROOT ".ci\conda_windows.yml"
+$tempCondaEnvFile = Join-Path $env:TEMP "conda_windows-$env:PYTHON_VERSION.yml"
+# Only the conda `python=` pin; the env name is given by -n (python$PYTHON_VERSION).
+Copy-Item $condaEnvFile -Destination $tempCondaEnvFile
+(Get-Content $tempCondaEnvFile) -replace "python=3\.[0-9]+", "python=$env:PYTHON_VERSION" | Set-Content $tempCondaEnvFile
 
-conda env create -f "$env:TEMP\conda_windows.yml"
+conda env create -n $env:ENV_NAME -f "$tempCondaEnvFile"
 conda activate $env:ENV_NAME
 
 $pythonPath = Get-Command python | Select-Object -ExpandProperty Source

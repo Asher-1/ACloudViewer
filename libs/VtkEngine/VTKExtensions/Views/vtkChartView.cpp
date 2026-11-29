@@ -10,7 +10,7 @@
 static constexpr unsigned kDefaultMaxChartPoints = 10000;
 
 #include <CVLog.h>
-#include <QVTKOpenGLNativeWidget.h>
+#include "VTKExtensions/Widgets/QVTKOpenGLWidgetBase.h"
 #include <QtCompat.h>
 #include <Shortcuts/ecvKeySequences.h>
 #include <Tools/SelectionTools/cvSelectionData.h>
@@ -575,7 +575,7 @@ vtkChartView::vtkChartView(ChartType type, QWidget* parent)
     connect(this, &QWidget::customContextMenuRequested, this,
             &vtkChartView::showChartContextMenu);
 
-    m_vtkWidget = new QVTKOpenGLNativeWidget(this);
+    m_vtkWidget = new QVTKOpenGLWidgetBase(this);
     m_vtkWidget->setMinimumSize(50, 50);
     m_vtkWidget->installEventFilter(this);
     vtkNew<vtkGenericOpenGLRenderWindow> renderWindow;

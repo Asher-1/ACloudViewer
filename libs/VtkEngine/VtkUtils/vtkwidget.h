@@ -28,7 +28,7 @@
 //  VTK_MODULE_INIT(vtkRenderingOpenGL2);
 //  VTK_MODULE_INIT(vtkInteractionStyle);
 
-#include <QVTKOpenGLNativeWidget.h>
+#include "VTKExtensions/Widgets/QVTKOpenGLWidgetBase.h"
 #include <vtkSmartPointer.h>
 
 #include "qVTK.h"
@@ -40,7 +40,7 @@ class vtkDataSet;
 namespace VtkUtils {
 
 class VtkWidgetPrivate;
-class VtkWidget : public QVTKOpenGLNativeWidget {
+class VtkWidget : public QVTKOpenGLWidgetBase {
     Q_OBJECT
 public:
     explicit VtkWidget(QWidget* parent = nullptr);

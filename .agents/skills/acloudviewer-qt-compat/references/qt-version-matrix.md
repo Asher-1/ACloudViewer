@@ -73,7 +73,17 @@ breakage in this repo is linkage/behavior, not version incompatibility.
 
 ## CI structure (landed, unified QT_MAJOR)
 
-Single source of truth: **Qt major is a pure function of the Ubuntu release**.
+**macOS / Windows CI is all-Qt6** (`.ci/conda_macos*.yml`, `.ci/conda_windows*.yml`
+ship `qt6-main` only; the former `*_qt6.yml` files were renamed onto the Qt5 names
+and the Qt5 files deleted — never reintroduce a parallel Qt6 env file). Both
+workflows export `USE_QT6: ON`, read by `build_gui_app` / `build_mac_wheel`
+(`util/ci_utils.sh`, `util/ci_utils.ps1`) → `-DUSE_QT6=ON`. Windows Qt6 is new
+there: `boost` is not pinned (the conda-forge `boost` meta package has no cp313
+build; `libboost-devel` arrives via flann/cgal/pcl/vtk) and `vulkan-loader`
+resolves from the `defaults` channel that `setup-miniconda` adds implicitly —
+local dry-runs need `-c conda-forge -c defaults`.
+
+Single source of truth for Linux: **Qt major is a pure function of the Ubuntu release**.
 `docker/docker_build.sh` `set_qt_vars()` derives `QT_MAJOR` / `QT_BASE_DIR` from
 `UBUNTU_VERSION` (focal/jammy=5 + versioned qt5 prefix; noble/resolute=6 + `/usr`)
 and passes `--build-arg QT_MAJOR` into `Dockerfile.ci` / `Dockerfile.wheel`. There

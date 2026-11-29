@@ -561,22 +561,24 @@ void VtkVis::ensureInteractorStyleMatchesMode() {
     vtkRenderWindowInteractor* iren = getRenderWindowInteractor();
     if (!iren) return;
 
+    VTKExtensions::vtkCustomInteractorStyle* style = nullptr;
     switch (m_interactionMode) {
         case INTERACTION_MODE_3D:
-            if (ThreeDInteractorStyle) {
-                iren->SetInteractorStyle(ThreeDInteractorStyle);
-                ThreeDInteractorStyle->Initialize();
-            }
+            style = ThreeDInteractorStyle;
             break;
         case INTERACTION_MODE_2D:
-            if (TwoDInteractorStyle) {
-                iren->SetInteractorStyle(TwoDInteractorStyle);
-                TwoDInteractorStyle->Initialize();
-            }
+            style = TwoDInteractorStyle;
             break;
         default:
             break;
     }
+    // Only a replaced style (ImageVis installs its own) needs the re-apply.
+    // Re-applying an unchanged style re-rendered the whole scene once more
+    // per DB-tree selection (~165 ms on a 2000-actor scene).
+    if (!style || iren->GetInteractorStyle() == style) return;
+
+    iren->SetInteractorStyle(style);
+    style->Initialize();
     UpdateScreen();
 }
 
@@ -5300,17 +5302,12 @@ static int cameraOrientationWidgetPixelSize(int /*winW*/,
                                             int /*winH*/,
                                             double devicePixelRatio = 1.0) {
     // vtkCameraOrientationWidget::SetSize() operates in VTK render-window
-    // pixel space.  On macOS Retina, vtkRenderWindow::GetSize() returns
-    // *logical* pixels, so multiplying by DPR makes the widget appear
-    // oversized.  Only scale by DPR on platforms where the render window
-    // reports physical pixels (Linux/Windows).
-#ifdef __APPLE__
-    (void)devicePixelRatio;
-    return 100;
-#else
+    // pixels, and with QVTK HiDPI enabled the render window reports *device*
+    // pixels on every platform (GetSize() == logical size * dpr on macOS
+    // Retina as well). The 100 px design size is logical, so scale it like
+    // every other display-space length in this file.
     const double dpr = std::max(1.0, devicePixelRatio);
     return std::max(64, static_cast<int>(std::round(100.0 * dpr)));
-#endif
 }
 
 static void applyOrientationMarkerViewport(vtkOrientationMarkerWidget* widget,
@@ -7597,11 +7594,9 @@ void VtkVis::ToggleCameraOrientationWidget(bool show) {
             rep->AnchorToUpperRight();
             if (auto* orientRep =
                         vtkCameraOrientationRepresentation::SafeDownCast(rep)) {
-#ifdef __APPLE__
-                const int fontSize = 10;
-#else
-                const int fontSize = std::max(10, static_cast<int>(10 * dpr));
-#endif
+                // Keep VTK's raster font size (128): the label texture is
+                // stretched onto a fixed-size handle, so a smaller font only
+                // lowers its resolution (blurry letters on HiDPI screens).
                 vtkTextProperty* labels[] = {
                         orientRep->GetXPlusLabelProperty(),
                         orientRep->GetYPlusLabelProperty(),
@@ -7611,7 +7606,6 @@ void VtkVis::ToggleCameraOrientationWidget(bool show) {
                         orientRep->GetZMinusLabelProperty()};
                 for (auto* tp : labels) {
                     if (!tp) continue;
-                    tp->SetFontSize(fontSize);
                     tp->SetFontFamilyToArial();
                     tp->BoldOn();
                     tp->SetJustificationToCentered();

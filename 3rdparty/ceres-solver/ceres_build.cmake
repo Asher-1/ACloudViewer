@@ -116,11 +116,14 @@ ExternalProject_Add(ext_ceres
             -DCMAKE_INSTALL_PREFIX:PATH=<INSTALL_DIR>
         DEPENDS 3rdparty_eigen3 3rdparty_suitesparse 3rdparty_gflags 3rdparty_glog)
 
-# Reused sources must still contain every hunk of the current backport.
+# Reused sources must still contain every hunk of the current backport. The
+# check runs on every build, but nothing may depend on its stamp: an ALWAYS
+# step rewrites the stamp, which would rerun configure/build/install and the
+# reinstalled libceres.a would relink every consumer on each build.
 ExternalProject_Add_Step(ext_ceres verify_ordering_patch
         COMMAND ${_CERES_GIT_APPLY} --reverse
                 --check "${_CERES_ORDERING_PATCH}"
-        DEPENDEES patch DEPENDERS configure ALWAYS 1 INDEPENDENT TRUE)
+        DEPENDEES patch ALWAYS 1 INDEPENDENT TRUE)
 
 ExternalProject_Get_Property(ext_ceres INSTALL_DIR)
 set(CERES_INCLUDE_DIRS ${INSTALL_DIR}/include/) # "/" is critical.

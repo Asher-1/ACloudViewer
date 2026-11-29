@@ -2,20 +2,17 @@ name: cloudViewer
 channels:
   - conda-forge
 dependencies:
-  - python=3.10
-  - pip
+  - cmake=3.31.8
+  - python=3.13
   - ninja
   - pkg-config
   - openssl
-  - eigen=3.4.*
   - libcurl=8.14.*
-  - boost=1.84.* # pcl and reconstruction
-  - pcl=1.14.0 # will auto install required dependencies like vtk-9.2.6 and qt-5.15.8
-  - qt=5.15.*
-  - cgal=5.*
-  - libcxx<23 # jsoncpp 1.9.5 (VTK/PCL) requires the legacy vector ABI.
+  - pcl=1.15.1 # will auto install required dependencies like vtk-9.4.2 and qt-6.9.2
+  - qt6-main>=6.4.*
+  - cgal=6.*
   - llvm-openmp # AppleClang does not ship OpenMP runtime; required by reconstruction/CVCoreLib
-  - ffmpeg=6.1.*
+  - ffmpeg=7.1.*
   - mpv # libmpv: audio + hardware decode for video_base
   - xerces-c=3.2.* # reconstruction or PLUGIN_IO_QE57
   - zlib # PLUGIN_IO_QPHOTOSCAN
