@@ -9784,6 +9784,27 @@
    "url": "https://raw.githubusercontent.com/Asher-1/X-AnyLabeling-GGML/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/demo.jpg",
    "sha256": "22845b1cdeb18f67d6e362c0fe707a3dc8c55915275218edc5ddc3417d9be8f2",
    "size_bytes": 518632
+  },
+  {
+   "id": "pi4-examples-test-data",
+   "tasks": [],
+   "relative_path": "pi4_examples.zip",
+   "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/pi4-examples/pi4_examples.zip",
+   "sha256": "d5c4648e2af4af53523c50c37e7e7d15ba5c7ae11a5a6c9922610537ece03c80",
+   "size_bytes": 20394651,
+   "archive": true,
+   "description": "qMapAnything pi4 page Use Test Data archive: the seven official Pi4 Space (huggingface.co/spaces/yyfz233/Pi4, revision 37c4217343ca5bbf19cd49716437d0dbee23786e) examples/ catalog clips, byte-identical to the Space LFS objects (catalog.json inside the archive pins the per-example stride / cover frame). Plugin UI demo data only - no AICore probe consumes it, so tasks stays empty and the members are covered by the plugin test row.",
+   "extracted_files": [
+    {"relative_path": "pi4_examples/catalog.json", "sha256": "038477b29e87c9edb8a16c3b71973ccd43de13e896f6e3454b8510db3a72089e", "size_bytes": 1645},
+    {"relative_path": "pi4_examples/README.md", "sha256": "e9f4ab611cc0cc1a82cb2b17a7f0732dab1a0db64f23a818c708935daf3424db", "size_bytes": 4896},
+    {"relative_path": "pi4_examples/bmx_pump_track.mp4", "sha256": "841eb9e6483393947cfbb14fee3632333daf59c0cd6c214a43b39bb35c1453a6", "size_bytes": 8358871},
+    {"relative_path": "pi4_examples/cycling.mp4", "sha256": "91033552efacbe5f65d98d191af702c1233f4377e3e5b0303b95ae3af0d81946", "size_bytes": 2863485},
+    {"relative_path": "pi4_examples/figure_skating.mp4", "sha256": "906b06ae68a9cd9a09fa627b590c9173e3b6968404c9f9ac9462bc72c386cfae", "size_bytes": 4118558},
+    {"relative_path": "pi4_examples/kart.mp4", "sha256": "9852d936955b5dadbcdcceedd8d1b419f060f04bf2e901932eb7a5ebb935eb60", "size_bytes": 2295280},
+    {"relative_path": "pi4_examples/modern_home.mp4", "sha256": "993d400222ef5abd9f704e6c438e4668650e5241bd6bf517f56bae5df6b08f30", "size_bytes": 917087},
+    {"relative_path": "pi4_examples/rooftop_pursuit.mp4", "sha256": "1d40af91a8ca6096d4a78439da7b33f4f5ad4d9903364c0e0b6298fc82ff1fc2", "size_bytes": 990373},
+    {"relative_path": "pi4_examples/waterfall_surfing.mp4", "sha256": "ae7c2731be8efad4ff51cb50a3f0a6c96a17deccf8df898ed79340512995adf0", "size_bytes": 847150}
+   ]
   }
  ],
  "scenarios": [
@@ -11825,25 +11846,25 @@
     "--reference",
     "{reference:map_anything_ggml}",
     "--expect-revision",
-    "774f3c8d9ccd75b10705247826d2fe84cecdded6",
+    "aae92dcc4b1a2e102d60a5079ef0fb6bc96ec227",
     "--expect-ggml-revision",
     "456172ec733a135778adcd32d00e576a58232e45",
     "--expect-ggml-diff-sha256",
-    "8e87111a7131134c09537a2e3aae15410f46b7965f66aea0569be5d908608a66",
+    "46f0572bb550ea69f28efed2203bced633e4f6cbe86e1be481c3bde0ae44ec80",
     "--out",
     "{scenario_report}.upstream.d"
    ],
    "env": {},
-   "accuracy_gate": "bit-exact upstream truth: the same f32 (S,3,H,W) tensor through aicore_map_anything_run_frames and the pinned map-anything-ggml vggt-cli --bin on the same backend kind; every common typed output (pose/depth/conf/points/local_points/mask/scale/text_embedding) max_abs == 0, no uncompared candidate output",
+   "accuracy_gate": "upstream truth: the same f32 (S,3,H,W) tensor through aicore_map_anything_run_frames and the pinned map-anything-ggml vggt-cli --bin on the same backend kind; every common typed output (pose/depth/conf/points/local_points/mask/scale/text_embedding) inside its comparator profile bound with no uncompared candidate output: atol 0 (bit-exact) wherever the two ggml builds implement the row's operator path identically (measured: every f16/q8_0 row on CUDA/Vulkan, every f16/q8_0 row outside pi3x/vggt-1b on CPU, the dust3r/pi3/omega K-quant rows on CUDA/Vulkan, pi3x-q8_0 on Vulkan); frames-ggml-drift mean/within-tolerance bounds for the measured non-bit-exact rows listed in run_map_anything_upstream_parity.GGML_DRIFT_ROWS (every K-quant row on CPU: decoder/head q5_K/q6_K keep the native vec_dot whose Q8_K activation quantization differs; pi3x on CUDA: the reference ggml-cuda is compiled -use_fast_math and its approximate expf feeds pi3x's exp(z) point map; pi3x and vggt-1b on CPU: F32 vectorized reduction order; mapanything-q5_K on CUDA/Vulkan and pi3x f16/q6_K on Vulkan: ULP-level residues); frames-pi4 for the pi4 checkpoint, whose iterative depth refiner is numerically chaotic (the reference disagrees with itself across backends by more than AICore disagrees with it); routing owner: run_map_anything_upstream_parity.parity_profile",
    "accuracy": {
     "reference": "upstream_map_anything_ggml_cli",
-    "reference_id": "map-anything-ggml@774f3c8d9ccd75b10705247826d2fe84cecdded6 cpp_ggml vggt-cli --bin, ggml v0.24.0 (456172ec) + local conv2d-transpose k==s CUDA kernel + cuda-tf32-disable env knob (working-tree diff sha256 8e87111a...), build-<backend>; 3 views (dust3r 2) from sacre_coeur1/2, views>=3 mirrored",
+    "reference_id": "map-anything-ggml@aae92dcc4b1a2e102d60a5079ef0fb6bc96ec227 cpp_ggml vggt-cli --bin, ggml v0.24.0 (456172ec) + local ggml-patches 0001 generic kernels / 0002 pi4 refiner+submconv / 0003 pi4 refiner pool and tc bias + cuda-tf32-disable env knob (working-tree diff sha256 46f0572b...), build-<backend> with the upstream default ggml build options (CUDA -use_fast_math, CPU -march=native); 3 views (dust3r 2) from sacre_coeur1/2, views>=3 mirrored; comparator profile frames (atol 0), frames-ggml-drift, or frames-pi4 per parity_profile",
     "checks": [
      {
-      "metric": "max_diff",
+      "metric": "bound_ratio",
       "op": "<=",
-      "value": 0.0,
-      "label": "max |candidate - upstream| over all common raw outputs"
+      "value": 1.0,
+      "label": "worst normalized margin of every common raw output against its comparator bound (inf for any residual under the atol-0 frames profile)"
      },
      {
       "metric": "raw_files_compared",
@@ -11854,6 +11875,79 @@
     ],
     "require_metrics": [
      "max_diff",
+     "bound_ratio",
+     "raw_files_compared"
+    ]
+   },
+   "fingerprint_policy": "exact",
+   "metric_parser": "generic"
+  },
+  {
+   "id": "map_anything-upstream-frames-tracking",
+   "task": "map_anything",
+   "owned_globs": [
+    "map_anything_models/pi4-*.gguf"
+   ],
+   "model_glob": "map_anything_models/pi4-*.gguf",
+   "light_globs": [
+    "map_anything_models/pi4-q8_0.gguf"
+   ],
+   "for_each_model": true,
+   "executable": "python",
+   "args": [
+    "{repo}/core/AICore/scripts/run_map_anything_upstream_parity.py",
+    "--probe",
+    "{binary:test_map_anything_upstream_frames}",
+    "--build",
+    "{build}",
+    "--model",
+    "{model}",
+    "--image",
+    "{image}",
+    "--image2",
+    "{image2}",
+    "--backend",
+    "{backend}",
+    "--threads",
+    "{threads}",
+    "--views",
+    "3",
+    "--reference",
+    "{reference:map_anything_ggml}",
+    "--expect-revision",
+    "aae92dcc4b1a2e102d60a5079ef0fb6bc96ec227",
+    "--expect-ggml-revision",
+    "456172ec733a135778adcd32d00e576a58232e45",
+    "--expect-ggml-diff-sha256",
+    "46f0572bb550ea69f28efed2203bced633e4f6cbe86e1be481c3bde0ae44ec80",
+    "--tracking-query",
+    "0",
+    "--square-feed",
+    "--out",
+    "{scenario_report}.upstream.d"
+   ],
+   "env": {},
+   "accuracy_gate": "upstream truth for the pi4 dense motion tracking head: the same f32 (S,3,H,W) tensor (pair feed centre-cropped to a common square, since the reference tracker builds a square refinement grid) through aicore_map_anything_run_frames with tracking enabled and the pinned map-anything-ggml vggt-cli --bin --tracking --query-frame 0 on the same backend kind; every common typed output inside its comparator profile bound (frames-pi4-tracking: the frames-pi4 geometry bounds plus tracks / visibility / track_conf / dynamic_mask / tracks_3d mean-abs and within-fraction ceilings) with no uncompared candidate output; routing owner: run_map_anything_upstream_parity.parity_profile",
+   "accuracy": {
+    "reference": "upstream_map_anything_ggml_cli",
+    "reference_id": "map-anything-ggml@aae92dcc4b1a2e102d60a5079ef0fb6bc96ec227 cpp_ggml vggt-cli --bin --tracking, ggml v0.24.0 (456172ec) + local ggml-patches 0001 generic kernels / 0002 pi4 refiner+submconv / 0003 pi4 refiner pool and tc bias + cuda-tf32-disable env knob (working-tree diff sha256 46f0572b...), build-<backend> with the upstream default ggml build options (CUDA -use_fast_math, CPU -march=native); 3 views from the square-cropped sacre_coeur1/2, views>=3 mirrored; comparator profile frames-pi4-tracking. Large-S parity variant (W3 148-frame feasibility study): isolated copy of the same pinned revision with 8-frame chunked tracking T0/T1/H0 (MAPGGML_TRK_CHUNKED=1, official Tracker.forward _framewise schedule), norm.cu grid.y/z clamp (mirrors upstream, numerically neutral), cuBLAS handle strict-F32 default (GGML_CUDA_ENABLE_TF32 opt-in) and GGML_CUDA_GRAPHS FORCE OFF (the pinned graph cache replayed build-dependent numerics: cgraph uid always 0, nodes[0] host-pointer key, node_props memcmp incl. padding); tree diff sha256 57916eac8976883753719c88885d8275efc85003b315c59f81a5289642e63c27 (cpp_ggml/src + cpp_ggml/CMakeLists.txt), ggml diff sha256 7029e674da03322a90a23ae96d5fdfd5642f98d11a9b599cfb391b5e0dbac800; pinned tree untouched. Chunked-vs-eager equivalence proof: real CPU threads=1 bmx+kart S=8/12/16/24 (7/7) plus bmx S=32/48 pure-tracking atol-0 bit-exact, CUDA S=8 bit-exact with tight kernel-size-noise bounds for S>8, single-chunk control (MAPGGML_TRK_FCHUNK=S) bit-exact on both backends. Candidate-side companion fix: ordered ggml patches 0054/0055 add GGML_HINT_F32_NO_TF32 so every pi4 F32xF32 MUL_MAT keeps strict cuBLAS operand math (official torch allow_tf32=false; the handle-default TF32 10-bit mantissa rounding grew to bound_ratio 6.01 at S=88); kernel routing and CPU/Vulkan/Metal unchanged (bit-exact zero regression measured). Max feasible full-profile S=88@512 on RTX 4090 24GB: PASS bound_ratio 0.23861604614706503, bit-stable across reruns (candidate output sha256 db4f6c22..., reference 706d11dc...); S=8/16/24/32/48/64 all PASS (bound_ratio 0.702/0.310/0.204/0.219/0.201/0.230). S=148@512 OOM on both sides (candidate resident single-pass main graph O(S): S=90 already fails F16 weight staging, ceiling 88 peak 22510MiB; chunked reference main buffer 10409MiB then 1398.55MiB cudaMalloc failure) - reported as the honest ceiling per plan W3.5, no profile downgrade",
+    "checks": [
+     {
+      "metric": "bound_ratio",
+      "op": "<=",
+      "value": 1.0,
+      "label": "worst normalized margin of every common raw output against its frames-pi4-tracking bound"
+     },
+     {
+      "metric": "raw_files_compared",
+      "op": ">=",
+      "value": 8,
+      "label": "typed outputs compared (pose/depth/conf plus tracks/visibility/track_conf/dynamic_mask/tracks_3d)"
+     }
+    ],
+    "require_metrics": [
+     "max_diff",
+     "bound_ratio",
      "raw_files_compared"
     ]
    },
@@ -46078,12 +46172,12 @@
    "light": false,
    "covered_globs": [
     "querysplat_models/querysplat-paper-f32.gguf",
-    "map_anything_models/vggt-omega-1b-512-f32.gguf"
+    "map_anything_models/vggt-omega-1b-512-f16.gguf"
    ],
    "executable": "binary:test_querysplat_capi",
    "args": [
     "{assets}/querysplat_models/querysplat-paper-f32.gguf",
-    "{assets}/map_anything_models/vggt-omega-1b-512-f32.gguf",
+    "{assets}/map_anything_models/vggt-omega-1b-512-f16.gguf",
     "{assets}/courtyard/images/DSC_0286.png",
     "{assets}/courtyard/images/DSC_0287.png",
     "{assets}/courtyard/images/DSC_0288.png",
@@ -46104,7 +46198,7 @@
    "metric_parser": "generic",
    "input_ids": [
     "querysplat-paper-f32",
-    "querysplat-encoder-vggt-omega-1b-512-f32",
+    "querysplat-encoder-vggt-omega-1b-512-f16",
     "querysplat-fixture-courtyard"
    ]
   },

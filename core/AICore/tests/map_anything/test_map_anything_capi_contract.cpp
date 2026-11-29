@@ -51,6 +51,28 @@ TEST(MapAnythingCApiContract, OptionsRejectNullModelPath) {
     aicore_map_anything_options_free(opts);
 }
 
+// pi4 dense motion tracking options: null-tolerant, negative query frames
+// clamp to 0, enable follows the flag.
+TEST(MapAnythingCApiContract, TrackingOptionsClampQueryFrame) {
+    aicore_map_anything_options_set_tracking(nullptr, 1, 3);
+    auto* opts = aicore_map_anything_options_new();
+    EXPECT_NE(opts, nullptr);
+    aicore_map_anything_options_set_tracking(opts, 1, -2);
+    aicore_map_anything_options_set_tracking(opts, 0, 7);
+    aicore_map_anything_options_set_tracking(opts, 1, 3);
+    aicore_map_anything_options_free(opts);
+}
+
+// Tracking accessors are model-free null-safe: an absent context or a
+// context without a tracking result yields nullptr instead of a fault.
+TEST(MapAnythingCApiContract, NullContextTrackingResults) {
+    EXPECT_EQ(aicore_map_anything_result_tracks(nullptr), nullptr);
+    EXPECT_EQ(aicore_map_anything_result_visibility(nullptr), nullptr);
+    EXPECT_EQ(aicore_map_anything_result_track_conf(nullptr), nullptr);
+    EXPECT_EQ(aicore_map_anything_result_dynamic_mask(nullptr), nullptr);
+    EXPECT_EQ(aicore_map_anything_result_tracks_3d(nullptr), nullptr);
+}
+
 TEST(MapAnythingCApiContract, NullContextResultsAndRelease) {
     EXPECT_EQ(aicore_map_anything_is_ready(nullptr), 0);
     EXPECT_EQ(aicore_map_anything_run_images(nullptr, nullptr, 0), -1);

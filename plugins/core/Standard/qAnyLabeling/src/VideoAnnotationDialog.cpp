@@ -1384,10 +1384,9 @@ public:
     }
 
     void hideSourceSelectors() {
-        if (sourceCombo() && sourceCombo()->parentWidget())
-            sourceCombo()->parentWidget()->hide();
-        if (cameraRow()) cameraRow()->hide();
-        if (videoRow()) videoRow()->hide();
+        // Shared picker-row hiding (video_base); the annotation dialog adds
+        // its own transport/timeline, so the base controls row stays hidden.
+        setSourceSelectorsVisible(false);
         if (videoControlsRow()) videoControlsRow()->hide();
         if (statusLabel()) statusLabel()->hide();
         mainLayout()->setContentsMargins(0, 0, 0, 0);

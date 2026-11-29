@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <vector>
 
 namespace MapAnythingGeometry {
 
@@ -94,6 +95,25 @@ void transform_by_c2w(const float* pose16, const float* cam, float* out_world) {
     }
 }
 
+float camera_layer_focal_px(float published_focal_px, int image_height) {
+    if (published_focal_px > 0.0f) return published_focal_px;
+    // Official glyph corners (+-aspect, +-1, 2.5): half-height 1 at depth
+    // 2.5 => fy = (H/2) / (1/2.5) = 1.25 * H. The sensor glyph then carries
+    // the official 2.5 depth-to-half-height ratio and image aspect.
+    return 1.25f * static_cast<float>(std::max(1, image_height));
+}
+
+std::vector<int> camera_layer_view_indices(int view_count) {
+    const int total = std::max(0, view_count);
+    const int count = std::min(total, 72);
+    std::vector<int> indices(static_cast<size_t>(count));
+    for (int i = 0; i < count; ++i) {
+        indices[static_cast<size_t>(i)] =
+                count > 1 ? i * (total - 1) / (count - 1) : 0;
+    }
+    return indices;
+}
+
 // ---- official end-to-end filter stack (port of upstream
 // cpp_ggml/scripts/e2e_full_scene.py; formulas kept 1:1 with the Python
 // reference: depth_edge / official percentile floor / conf-priority voxel
@@ -119,6 +139,144 @@ void depth_edge_mask(
             const float rel = (dmax - dmin) / std::max(std::abs(d), 1e-6f);
             out_mask[(size_t)y * w + x] = rel > rtol ? 1 : 0;
         }
+    }
+}
+
+namespace {
+
+bool finite3(const float* p) {
+    return std::isfinite(p[0]) && std::isfinite(p[1]) && std::isfinite(p[2]);
+}
+
+}  // namespace
+
+void geometry_confidence_zero_mask(const float* points,
+                                   const float* confidence,
+                                   int h,
+                                   int w,
+                                   uint8_t* out_mask) {
+    const size_t plane = (size_t)h * w;
+    std::vector<uint8_t> valid(plane, 0), normalValid(plane, 0);
+    std::vector<uint8_t> depthEdges(plane, 0), normalEdges(plane, 0);
+    std::vector<double> normals(plane * 3, 0.0);
+    const auto at = [&](int y, int x) { return (size_t)y * w + x; };
+    const auto pt = [&](int y, int x) { return points + at(y, x) * 3; };
+    // valid = finite point & z > 0 & finite confidence & confidence >= 0.
+    for (size_t i = 0; i < plane; ++i) {
+        const float* p = points + i * 3;
+        valid[i] = (finite3(p) && p[2] > 0.0f && std::isfinite(confidence[i]) &&
+                    confidence[i] >= 0.0f)
+                           ? 1
+                           : 0;
+    }
+    // Depth edges: 3x3 max/min over the VALID cells only (invalid cells are
+    // -inf / +inf in the torch pooling, i.e. never selected), > 3% relative.
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const size_t c = at(y, x);
+            if (!valid[c]) continue;
+            double dmax = -std::numeric_limits<double>::infinity();
+            double dmin = std::numeric_limits<double>::infinity();
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const int yy = y + dy, xx = x + dx;
+                    if (yy < 0 || yy >= h || xx < 0 || xx >= w) continue;
+                    const size_t n = at(yy, xx);
+                    if (!valid[n]) continue;
+                    const double d = pt(yy, xx)[2];
+                    dmax = std::max(dmax, d);
+                    dmin = std::min(dmin, d);
+                }
+            }
+            depthEdges[c] = (dmax - dmin) / double(pt(y, x)[2]) > 0.03 ? 1 : 0;
+        }
+    }
+    // Normals: cross products of consecutive 4-neighbour pairs; a pair only
+    // contributes when both neighbours are valid (zero padding = invalid).
+    static const int kDy[4] = {-1, 0, 1, 0}, kDx[4] = {0, -1, 0, 1};
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const size_t c = at(y, x);
+            if (!valid[c]) continue;
+            const float* p = pt(y, x);
+            double acc[3] = {0.0, 0.0, 0.0};
+            bool any = false;
+            for (int index = 0; index < 4; ++index) {
+                const int following = (index + 1) % 4;
+                const int y1 = y + kDy[index], x1 = x + kDx[index];
+                const int y2 = y + kDy[following], x2 = x + kDx[following];
+                if (y1 < 0 || y1 >= h || x1 < 0 || x1 >= w || y2 < 0 ||
+                    y2 >= h || x2 < 0 || x2 >= w)
+                    continue;
+                if (!valid[at(y1, x1)] || !valid[at(y2, x2)]) continue;
+                const float* a = pt(y1, x1);
+                const float* b = pt(y2, x2);
+                const double ax = a[0] - p[0], ay = a[1] - p[1],
+                             az = a[2] - p[2];
+                const double bx = b[0] - p[0], by = b[1] - p[1],
+                             bz = b[2] - p[2];
+                const double cx = ay * bz - az * by, cy = az * bx - ax * bz,
+                             cz = ax * by - ay * bx;
+                // torch F.normalize(cross, eps=1e-12): divide by max(|c|, eps).
+                const double n =
+                        std::max(1e-12, std::sqrt(cx * cx + cy * cy + cz * cz));
+                acc[0] += cx / n;
+                acc[1] += cy / n;
+                acc[2] += cz / n;
+                any = true;
+            }
+            normalValid[c] = any ? 1 : 0;
+            const double n = std::max(
+                    1e-12, std::sqrt(acc[0] * acc[0] + acc[1] * acc[1] +
+                                     acc[2] * acc[2]));
+            normals[c * 3] = acc[0] / n;
+            normals[c * 3 + 1] = acc[1] / n;
+            normals[c * 3 + 2] = acc[2] / n;
+        }
+    }
+    // Normal edges: every 3x3 neighbour with a valid normal whose dot product
+    // with the centre normal is below cos(5 deg) (replicate padding).
+    const double cos5 = std::cos(5.0 * 3.14159265358979323846 / 180.0);
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const size_t c = at(y, x);
+            const double* nc = &normals[c * 3];
+            uint8_t edge = 0;
+            for (int dy = -1; dy <= 1 && !edge; ++dy) {
+                for (int dx = -1; dx <= 1 && !edge; ++dx) {
+                    const int yy = std::min(h - 1, std::max(0, y + dy));
+                    const int xx = std::min(w - 1, std::max(0, x + dx));
+                    const size_t n = at(yy, xx);
+                    if (!normalValid[n]) continue;
+                    const double* nn = &normals[n * 3];
+                    const double dot = std::min(
+                            1.0, std::max(-1.0, nc[0] * nn[0] + nc[1] * nn[1] +
+                                                        nc[2] * nn[2]));
+                    if (dot < cos5) edge = 1;
+                }
+            }
+            normalEdges[c] = edge;
+        }
+    }
+    // Dilate the normal edges 3x3 (max pool, zero padding), then combine.
+    std::vector<uint8_t> dilated(plane, 0);
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            uint8_t v = 0;
+            for (int dy = -1; dy <= 1 && !v; ++dy)
+                for (int dx = -1; dx <= 1 && !v; ++dx) {
+                    const int yy = y + dy, xx = x + dx;
+                    if (yy >= 0 && yy < h && xx >= 0 && xx < w)
+                        v = normalEdges[at(yy, xx)];
+                }
+            dilated[at(y, x)] = v;
+        }
+    }
+    for (size_t i = 0; i < plane; ++i) {
+        out_mask[i] =
+                (!valid[i] || (depthEdges[i] && dilated[i] && normalValid[i]))
+                        ? 1
+                        : 0;
     }
 }
 

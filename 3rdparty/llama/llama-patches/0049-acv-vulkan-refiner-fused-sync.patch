@@ -1,0 +1,235 @@
+diff --git a/include/ggml-vk-refiner.h b/include/ggml-vk-refiner.h
+index 0c81623..3c2aeaf 100644
+--- a/include/ggml-vk-refiner.h
++++ b/include/ggml-vk-refiner.h
+@@ -53,6 +53,17 @@ GGML_BACKEND_API void ggml_vk_refiner_bins(
+         ggml_backend_t backend, const ggml_tensor * ld, ggml_tensor * bins,
+         ggml_tensor * bminmax);
+ 
++// ACV 0049 (upstream 0021, lev21 lever 3): the SAME bins pass with the reducer
++// init and the {bmin, bmax} readback fused into the ONE submit. out_bminmax
++// receives the 2 I32 == what a following ggml_backend_tensor_get(bminmax)
++// would return under the 0044 contract; the caller must NOT pre-set bminmax
++// (this call does, on device). Replaces 3 fences (tensor_set + bins +
++// tensor_get) with 1. Kernels and bytes identical.
++
++GGML_BACKEND_API void ggml_vk_refiner_bins_fused(
++        ggml_backend_t backend, const ggml_tensor * ld, ggml_tensor * bins,
++        ggml_tensor * bminmax, void * out_bminmax);
++
+ // ACV 0045 (upstream 0017, lev14 Gap1 S2), reworked by ACV 0046 (upstream
+ // 0018): ONE pooled level of the pi4 refiner active-set build on device —
+ // the Vulkan twin of one `l` iteration of the pool loop in
+@@ -184,6 +195,18 @@ GGML_BACKEND_API void ggml_vk_refiner_pool_chain(
+         ggml_backend_t backend, const ggml_tensor * bins,
+         ggml_vk_refiner_chain_level * lv, const ggml_vk_refiner_chain_params * prm);
+ 
++// ACV 0049 (upstream 0021, lev21 lever 3): the SAME chain with one readback
++// fused into its submit: exactly rd_bytes (a multiple of 4) are copied from
++// the I32 tensor rd (e.g. the n_all block holding every level's out_n) to
++// out_rd, so the caller's fence wait doubles as the readback's (it replaces
++// a separate ggml_backend_tensor_get = a second submit + fence). rd must
++// live on this backend and be contiguous. Kernels and bytes identical.
++
++GGML_BACKEND_API void ggml_vk_refiner_pool_chain_fused(
++        ggml_backend_t backend, const ggml_tensor * bins,
++        ggml_vk_refiner_chain_level * lv, const ggml_vk_refiner_chain_params * prm,
++        const ggml_tensor * rd, void * out_rd, size_t rd_bytes);
++
+ // ACV 0047 (upstream 0019, lev14 Gap1 S4): the pi4 refiner index FILL on
+ // device — the twin of fill_refiner_indices (Pi4Impl, map_anything_graph.cpp)
+ // AFTER a ggml_vk_refiner_pool_chain call on the same inputs: it turns the
+diff --git a/src/ggml-vulkan/ggml-vulkan.cpp b/src/ggml-vulkan/ggml-vulkan.cpp
+index a02d134..a6f942c 100644
+--- a/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -16381,21 +16381,9 @@ void ggml_vk_refiner_conv0(ggml_backend_t backend, const ggml_tensor * zbin, ggm
+ //   ld      F32 {N0}   current log-depth (uploaded by the caller)
+ //   bins    I32 {N0}   out: roundEven(ld*256) - bmin  (== host slot_z[0])
+ //   bminmax I32 {2}    in {INT_MAX, INT_MIN}; out {bmin, bmax} of raw bins
+-void ggml_vk_refiner_bins(ggml_backend_t backend, const ggml_tensor * ld, ggml_tensor * bins, ggml_tensor * bminmax) {
+-    GGML_ASSERT(backend != nullptr && ld != nullptr && bins != nullptr && bminmax != nullptr);
+-    GGML_ASSERT(ld->type == GGML_TYPE_F32 && bins->type == GGML_TYPE_I32 && bminmax->type == GGML_TYPE_I32);
+-    GGML_ASSERT(ggml_is_contiguous(ld) && ggml_is_contiguous(bins) && ggml_is_contiguous(bminmax));
++static void ggml_vk_refiner_bins_record(ggml_backend_vk_context * ctx, vk_context & subctx, vk_device & device,
++                                       const ggml_tensor * ld, ggml_tensor * bins, ggml_tensor * bminmax) {
+     const uint32_t N0 = (uint32_t)ggml_nelements(ld);
+-    GGML_ASSERT(N0 > 0 && ggml_nelements(bins) == (int64_t)N0 && ggml_nelements(bminmax) == 2);
+-    GGML_ASSERT(ld->buffer != nullptr && bins->buffer != nullptr && bminmax->buffer != nullptr);
+-
+-    ggml_backend_vk_context * ctx = (ggml_backend_vk_context *)backend->context;
+-    vk_device device = ctx->device;
+-    std::lock_guard<std::recursive_mutex> guard(device->mutex);
+-
+-    vk_context subctx = ggml_vk_create_temporary_context(device->compute_queue->cmd_pool);
+-    ggml_vk_ctx_begin(device, subctx);
+-
+     ggml_pipeline_request_descriptor_sets(ctx, device->pipeline_refiner_bins_raw, 1);
+     ggml_pipeline_request_descriptor_sets(ctx, device->pipeline_refiner_bins_sub, 1);
+     vk_subbuffer l_buf = ggml_vk_tensor_subbuffer(ctx, ld);
+@@ -16412,12 +16400,82 @@ void ggml_vk_refiner_bins(ggml_backend_t backend, const ggml_tensor * ld, ggml_t
+         { l_buf, b_buf, m_buf }, pc, { N0, 1, 1 });
+     // shader write -> subsequent graph-compute / tensor_get (separate submit)
+     ggml_vk_sync_buffers(ctx, subctx);
++}
++
++static void ggml_vk_refiner_bins_impl(ggml_backend_t backend, const ggml_tensor * ld, ggml_tensor * bins,
++                                     ggml_tensor * bminmax, void * out_bminmax);
++
++void ggml_vk_refiner_bins(ggml_backend_t backend, const ggml_tensor * ld, ggml_tensor * bins, ggml_tensor * bminmax) {
++    ggml_vk_refiner_bins_impl(backend, ld, bins, bminmax, nullptr);
++}
++
++// The bins submit. out_bminmax == nullptr: the 0044 contract (the caller
++// pre-sets bminmax and reads it back itself). Non-null (ACV 0049): the
++// reducer init and the {bmin, bmax} readback are fused into this submit.
++static void ggml_vk_refiner_bins_impl(ggml_backend_t backend, const ggml_tensor * ld, ggml_tensor * bins,
++                                     ggml_tensor * bminmax, void * out_bminmax) {
++    GGML_ASSERT(backend != nullptr && ld != nullptr && bins != nullptr && bminmax != nullptr);
++    GGML_ASSERT(ld->type == GGML_TYPE_F32 && bins->type == GGML_TYPE_I32 && bminmax->type == GGML_TYPE_I32);
++    GGML_ASSERT(ggml_is_contiguous(ld) && ggml_is_contiguous(bins) && ggml_is_contiguous(bminmax));
++    const uint32_t N0 = (uint32_t)ggml_nelements(ld);
++    GGML_ASSERT(N0 > 0 && ggml_nelements(bins) == (int64_t)N0 && ggml_nelements(bminmax) == 2);
++    GGML_ASSERT(ld->buffer != nullptr && bins->buffer != nullptr && bminmax->buffer != nullptr);
++    (void)N0;
++
++    ggml_backend_vk_context * ctx = (ggml_backend_vk_context *)backend->context;
++    vk_device device = ctx->device;
++    std::lock_guard<std::recursive_mutex> guard(device->mutex);
+ 
++    vk_context subctx = ggml_vk_create_temporary_context(device->compute_queue->cmd_pool);
++    ggml_vk_ctx_begin(device, subctx);
++    if (out_bminmax != nullptr) {
++        // ACV 0049 (upstream 0021, lev21): the reducer init rides in the SAME
++        // command buffer (staged 8-byte upload; the host memcpy into the
++        // staging buffer runs before the submit) instead of the caller's
++        // separate ggml_backend_tensor_set = its own submit + fence.
++        static const int32_t init[2] = { INT32_MAX, INT32_MIN };
++        ggml_vk_ensure_sync_staging_buffer(device, sizeof(init));
++        vk_subbuffer i_buf = ggml_vk_tensor_subbuffer(ctx, bminmax);
++        ggml_vk_buffer_write_2d_async(subctx, i_buf.buffer, i_buf.offset, init,
++                                      sizeof(init), sizeof(init), sizeof(init), 1, true);
++    }
++    ggml_vk_refiner_bins_record(ctx, subctx, device, ld, bins, bminmax);
++    if (out_bminmax != nullptr) {
++        // ACV 0049: {bmin, bmax} copied to the staging buffer in the same
++        // submit, so the caller's fence wait doubles as the readback fence
++        // (replaces a separate ggml_backend_tensor_get = another submit +
++        // fence). The final sync_buffers above orders the sub pass's
++        // writes before this transfer read.
++        ggml_vk_ensure_sync_staging_buffer(device, 2 * sizeof(int32_t));
++        vk_subbuffer m_buf = ggml_vk_tensor_subbuffer(ctx, bminmax);
++        ggml_vk_buffer_read_2d_async(subctx, m_buf.buffer, m_buf.offset, out_bminmax,
++                                     2 * sizeof(int32_t), 2 * sizeof(int32_t),
++                                     2 * sizeof(int32_t), 1, true);
++    }
+     ggml_vk_ctx_end(subctx);
++
++    for (auto& cpy : subctx->in_memcpys) {
++        memcpy(cpy.dst, cpy.src, cpy.n);
++    }
++
+     ggml_vk_submit(subctx, device->fence);
+     VK_CHECK(device->device.waitForFences({ device->fence }, true, UINT64_MAX), "refiner_bins waitForFences", device);
+     device->device.resetFences({ device->fence });
+     ggml_vk_queue_command_pools_cleanup(device);
++
++    for (auto& cpy : subctx->out_memcpys) {
++        memcpy(cpy.dst, cpy.src, cpy.n);
++    }
++}
++
++// ACV 0049 (upstream 0021, lev21 lever 3): the bins pass with its reducer init
++// AND its {bmin, bmax} readback fused into the ONE synchronous submit (see
++// ggml_vk_refiner_bins above; identical kernels, identical bytes). The
++// production path previously fenced 3x around this call (tensor_set of the
++// init, the bins submit, the bminmax tensor_get); this is 1.
++void ggml_vk_refiner_bins_fused(ggml_backend_t backend, const ggml_tensor * ld, ggml_tensor * bins,
++                               ggml_tensor * bminmax, void * out_bminmax) {
++    ggml_vk_refiner_bins_impl(backend, ld, bins, bminmax, out_bminmax);
+ }
+ 
+ // ACV 0045 (upstream 0017, lev14 Gap1 S2): ONE pooled level of the pi4
+@@ -16587,8 +16645,35 @@ void ggml_vk_refiner_pool(ggml_backend_t backend, const ggml_tensor * bins, cons
+ //   BEFORE their stale coordinates are ever read.
+ // LAYOUT CONTRACT: see include/ggml-vk-refiner.h
+ // (ggml_vk_refiner_chain_level / _chain_params / ggml_vk_refiner_pool_chain).
++static void ggml_vk_refiner_pool_chain_impl(ggml_backend_t backend, const ggml_tensor * bins,
++                                           ggml_vk_refiner_chain_level * lv, const ggml_vk_refiner_chain_params * prm,
++                                           const ggml_tensor * rd, void * out_rd, size_t rd_bytes);
++
+ void ggml_vk_refiner_pool_chain(ggml_backend_t backend, const ggml_tensor * bins,
+                                 ggml_vk_refiner_chain_level * lv, const ggml_vk_refiner_chain_params * prm) {
++    ggml_vk_refiner_pool_chain_impl(backend, bins, lv, prm, nullptr, nullptr, 0);
++}
++
++// ACV 0049 (upstream 0021, lev21 lever 3): the chain with the n_all readback
++// fused into the SAME submit — the host memcpy out of the staging buffer
++// happens after the chain's own fence, replacing the separate
++// ggml_backend_tensor_get of n_all (a second submit + fence per refiner
++// iteration). rd is an I32 tensor on this backend (e.g. the one holding
++// every level's out_n); exactly rd_bytes are copied to out_rd. Identical
++// kernels and bytes to the split protocol above.
++void ggml_vk_refiner_pool_chain_fused(ggml_backend_t backend, const ggml_tensor * bins,
++                                     ggml_vk_refiner_chain_level * lv, const ggml_vk_refiner_chain_params * prm,
++                                     const ggml_tensor * rd, void * out_rd, size_t rd_bytes) {
++    GGML_ASSERT(rd != nullptr && out_rd != nullptr && rd_bytes > 0 && rd_bytes % sizeof(int32_t) == 0);
++    GGML_ASSERT(rd->type == GGML_TYPE_I32 && rd->buffer != nullptr && ggml_is_contiguous(rd));
++    ggml_vk_refiner_pool_chain_impl(backend, bins, lv, prm, rd, out_rd, rd_bytes);
++}
++
++// rd == nullptr: the 0046 contract (the caller reads the counters itself).
++// Non-null (ACV 0049): rd is copied to the staging buffer in this submit.
++static void ggml_vk_refiner_pool_chain_impl(ggml_backend_t backend, const ggml_tensor * bins,
++                                           ggml_vk_refiner_chain_level * lv, const ggml_vk_refiner_chain_params * prm,
++                                           const ggml_tensor * rd, void * out_rd, size_t rd_bytes) {
+     GGML_ASSERT(backend != nullptr && bins != nullptr && lv != nullptr && prm != nullptr);
+     GGML_ASSERT(bins->type == GGML_TYPE_I32 && ggml_is_contiguous(bins) && bins->buffer != nullptr);
+     const int N0 = prm->N0;
+@@ -16632,14 +16717,19 @@ void ggml_vk_refiner_pool_chain(ggml_backend_t backend, const ggml_tensor * bins
+     vk_device device = ctx->device;
+     std::lock_guard<std::recursive_mutex> guard(device->mutex);
+ 
+-    vk_context subctx = ggml_vk_create_temporary_context(device->compute_queue->cmd_pool);
+-    ggml_vk_ctx_begin(device, subctx);
+-
+     vk_subbuffer b_buf = ggml_vk_tensor_subbuffer(ctx, bins);
+     vk_subbuffer m_buf = ggml_vk_tensor_subbuffer(ctx, prm->bsum);
+     vk_subbuffer o_buf = ggml_vk_tensor_subbuffer(ctx, prm->boff);
+     vk_subbuffer f_buf = ggml_vk_tensor_subbuffer(ctx, prm->flags);
+     vk_subbuffer pc_buf = ggml_vk_tensor_subbuffer(ctx, prm->pcnt);
++    vk_subbuffer r_buf{};   // ACV 0049: the fused readback source (rd != nullptr only)
++    if (rd != nullptr) {
++        // size the staging buffer BEFORE anything references it
++        ggml_vk_ensure_sync_staging_buffer(device, rd_bytes);
++        r_buf = ggml_vk_tensor_subbuffer(ctx, rd);
++    }
++    vk_context subctx = ggml_vk_create_temporary_context(device->compute_queue->cmd_pool);
++    ggml_vk_ctx_begin(device, subctx);
+     // l0 == 1 has no parent (the dense grid IS the parent): its unused
+     // bindings are bound to bins — never read, a descriptor still needs a
+     // valid buffer
+@@ -16667,11 +16757,23 @@ void ggml_vk_refiner_pool_chain(ggml_backend_t backend, const ggml_tensor * bins
+         p_buf = d_buf;
+     }
+ 
++    if (rd != nullptr) {
++        // ACV 0049: counter readback in the chain's submit. Every level's
++        // record ends with a full sync (shader write -> next level /
++        // tensor_get), so the transfer read is ordered after the last emit.
++        ggml_vk_buffer_read_2d_async(subctx, r_buf.buffer, r_buf.offset, out_rd, rd_bytes,
++                                     rd_bytes, rd_bytes, 1, true);
++    }
++
+     ggml_vk_ctx_end(subctx);
+     ggml_vk_submit(subctx, device->fence);
+     VK_CHECK(device->device.waitForFences({ device->fence }, true, UINT64_MAX), "refiner_pool_chain waitForFences", device);
+     device->device.resetFences({ device->fence });
+     ggml_vk_queue_command_pools_cleanup(device);
++
++    for (auto& cpy : subctx->out_memcpys) {
++        memcpy(cpy.dst, cpy.src, cpy.n);
++    }
+ }
+ 
+ // ACV 0047 (upstream 0019, lev14 Gap1 S4): the refiner index FILL on device —

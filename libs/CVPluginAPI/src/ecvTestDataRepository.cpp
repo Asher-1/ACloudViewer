@@ -206,6 +206,23 @@ constexpr const char* kMapAnythingTestGroupDir = "map_anything_test_data";
 constexpr const char* kMapAnythingDownloadBase =
         "https://github.com/Asher-1/cloudViewer_downloads/releases/download/"
         "map_anything_vggt_test_data/";
+// Pi4 official Space example videos (qMapAnything pi4 page): the seven
+// examples/ catalog clips of huggingface.co/spaces/yyfz233/Pi4 at the pinned
+// revision (the per-member provenance is pinned by catalog.json inside the
+// archive). The archive digest lives in aicore/asset_digests.h; it shares the
+// MapAnything group directory.
+constexpr const char* kPi4ExamplesZipName = "pi4_examples.zip";
+constexpr const char* kPi4ExamplesExtractDir = "pi4_examples";
+constexpr const char* kPi4ExamplesDownloadUrl =
+        "https://github.com/Asher-1/cloudViewer_downloads/releases/"
+        "download/pi4-examples/pi4_examples.zip";
+// Every catalog member must be extracted (the dialog offers all seven).
+constexpr const char* kPi4ExampleMembers[] = {
+        "catalog.json",          "bmx_pump_track.mp4",
+        "figure_skating.mp4",    "kart.mp4",
+        "cycling.mp4",           "modern_home.mp4",
+        "waterfall_surfing.mp4", "rooftop_pursuit.mp4"};
+
 struct MapAnythingScene {
     ecvTestDataRepository::Dataset kind;
     const char* scene;  // zip name without extension (= extract dir name)
@@ -695,6 +712,16 @@ ecvTestDataRepository::DatasetInfo ecvTestDataRepository::getDatasetInfo(
                     {QCryptographicHash::Sha256,
                      ecvAssetIntegrity::PinnedDigest(
                              QStringLiteral("wevisone_vl_test_data.zip"))}};
+        case Dataset::Pi4Examples:
+            return {kind,
+                    QStringLiteral("Pi4 official Space example videos"),
+                    QString::fromLatin1(kPi4ExamplesZipName),
+                    QString::fromLatin1(kPi4ExamplesExtractDir),
+                    QString::fromLatin1(kPi4ExamplesDownloadUrl),
+                    {QCryptographicHash::Sha256,
+                     ecvAssetIntegrity::PinnedDigest(
+                             QStringLiteral("pi4_examples.zip"))},
+                    QString::fromLatin1(kMapAnythingTestGroupDir)};
     }
     Q_UNREACHABLE();
     return {};
@@ -957,6 +984,17 @@ bool ecvTestDataRepository::isExtractedComplete(Dataset kind) const {
                              .isEmpty() &&
                     !findDatasetFile(kind, QStringLiteral("seabreeze.jpg"))
                              .isEmpty();
+            break;
+        case Dataset::Pi4Examples:
+            // Complete when the catalog and every example clip are present.
+            extractedComplete = true;
+            for (const char* member : kPi4ExampleMembers) {
+                if (findDatasetFile(kind, QString::fromLatin1(member))
+                            .isEmpty()) {
+                    extractedComplete = false;
+                    break;
+                }
+            }
             break;
     }
     return extractedComplete;

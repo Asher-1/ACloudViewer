@@ -1,0 +1,1443 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index f32ee55..31f61bc 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -337,6 +337,7 @@ set(GGML_PUBLIC_HEADERS
+     include/ggml-cann.h
+     include/ggml-cpp.h
+     include/ggml-cuda.h
++    include/ggml-cuda-refiner.h
+     include/ggml-opt.h
+     include/ggml-metal.h
+     include/ggml-rpc.h
+diff --git a/include/ggml-cuda-refiner.h b/include/ggml-cuda-refiner.h
+new file mode 100644
+index 0000000..2e45455
+--- /dev/null
++++ b/include/ggml-cuda-refiner.h
+@@ -0,0 +1,119 @@
++#ifndef GGML_CUDA_REFINER_H
++#define GGML_CUDA_REFINER_H
++
++// mapggml: device-side pi4 sparse-refiner index build (lev6).
++//
++// The host refiner loop rebuilds the per-level active sets and the 27-way
++// submanifold-conv / 8-way pool / nearest-upsample neighbour indices every
++// iteration (build_refiner_slots + fill_refiner_indices + upload). That host
++// phase is ~53 ms/frame plus ~20 ms of index upload on CUDA. These kernels
++// move the whole index build onto the GPU, writing the graph-B input tensors
++// directly (no host fill, no index upload).
++//
++// Slot numbering: level 0 is the dense pixel grid (slot t == pixel t, fixed
++// order). Pooled levels 1-4 replicate the host's DETERMINISTIC FIRST-TOUCH
++// order (earliest parent index t wins, via atomicMin + CUB sort by t): the
++// host keeps a SINGLE shared pool_cnt vector that each level's claim resets
++// (GPU: =0, count adds ALL parents incl. first toucher; host: =1 then bumps
++// only on subsequent hits — equivalent) and members bump, so deeper levels
++// overwrite shallower counts at the
++// same slot index — and that overwrite maps slot k to a fixed coordinate
++// ONLY under first-touch numbering. Arbitrary (atomicAdd) numbering breaks
++// the shared-count parity even when the overwrite mechanism is replicated
++// (measured: 29k/90k slot counts differ by coordinate). Both the numbering
++// and the shared count are therefore load-bearing for host parity.
++//
++// Layout contract (iron rule #4): all index buffers are slot-major im2col
++// order [t*27 + k] (k = k0*9 + k1*3 + k2, k0/k1/k2 in {-1,0,1}); ggml reads
++// ne[0] fastest. The feature matrix is per-pixel interleaved [rx,ry,ld] at
++// [3*n + c]. Missing neighbours address the sentinel zero row at index caps[l].
++
++#include "ggml-backend.h"
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++// Opaque compute stream (cudaStream_t) of a CUDA backend. Kernels launched on
++// it are ordered before ggml_backend_graph_compute on the same backend.
++GGML_BACKEND_API void * ggml_cuda_refiner_stream(ggml_backend_t backend);
++
++// All pointer fields are DEVICE pointers. The struct is passed by value into
++// the kernels (host memory holding device addresses).
++struct ggml_cuda_refiner_idx {
++    int H, W, N0;          // level-0 grid (N0 = H*W)
++    int Hl[5], Wl[5];      // per-level grid dims (H/2^l, W/2^l)
++    int zdom[5];           // per-level z domain (host: min(1024, (span>>l)+1))
++    int caps[5];           // gb_caps: capacity per level (sentinel index)
++    int Wp;                // bottleneck grid width (= Wl[4]) for cond gather
++
++    // device scratch
++    const float * ld;      // [N0] current log-depth
++    const float * rx;      // [N0] rays x (frame-invariant)
++    const float * ry;      // [N0] rays y
++    int * bins;            // [N0] round(ld*256) - bmin (also level-0 slot_z)
++    int * slot_r[5];       // [cap] per-slot row (levels 1-4 used; 0 implicit)
++    int * slot_c[5];       // [cap] per-slot col
++    int * slot_z[5];       // [cap] per-slot zbin
++    int * pool_cnt;        // [N0] the host's SINGLE shared pool member count:
++                           // each level's claim resets (=1) and members bump;
++                           // deeper levels overwrite shallower counts at the
++                           // same slot index. Replicated for output parity.
++    int * n_alive;         // [5] active count per level (host-uploaded)
++    int * da_slot[4];      // levels 1-4 cell -> slot [Hl*Wl*zdom]; -1 empty
++                           // (memset 0xFF), >=0 finalized slot. During the
++                           // claim phase the same buffer holds the earliest-
++                           // parent index t (atomicMin), reinterpreted as
++                           // da_min; the number phase overwrites it with the
++                           // first-touch slot.
++    int * ft[4];           // [N0] per-level claimed-cell list (sort input/output)
++    int * ft_keys[4];      // [N0] per-level sort keys (earliest-parent t)
++    int * ft_vals[4];      // [N0] per-level sort values (cell index)
++    int * ft_count;        // [4] device claimed-cell count per level (atomic)
++    void * cub_temp;       // CUB radix-sort temp storage
++    size_t cub_temp_bytes; // its capacity (grown on demand)
++    int * bminmax;         // [2] device {bmin, bmax} of raw bins
++
++    // graph-B input tensor data (device), written by the fill phase
++    int   * out_conv[5];   // [cap*27] submconv neighbour indices
++    int   * out_pool[4][8];// [cap_{l+1}] pool member indices
++    float * out_pinv[4];   // [cap_{l+1}] 1/count per pooled slot
++    int   * out_up[4];     // [cap_{3-i}] nearest-upsample parent indices
++    int   * out_cond;      // [cap4] bottleneck condition gather
++    float * out_feat;      // [3*N0] interleaved [rx,ry,ld]
++};
++
++// Phase 1a: raw bins = nearbyint(ld*256); reduce {bmin,bmax} into bminmax
++// (caller pre-sets bminmax = {INT_MAX, INT_MIN}). Launch, sync, read bminmax
++// to compute zdom host-side.
++GGML_BACKEND_API void ggml_cuda_refiner_bins_raw(
++        const struct ggml_cuda_refiner_idx * p, void * stream);
++// Phase 1b: bins -= bmin (bmin read from p->bminmax[0] on device); level-0
++// slot_z = bins. Launch after the host has read bminmax and set zdom.
++GGML_BACKEND_API void ggml_cuda_refiner_bins_sub(
++        const struct ggml_cuda_refiner_idx * p, void * stream);
++// Phase 2: pool ONE level l (0..3) with deterministic first-touch numbering
++// (host parity). Four sub-passes: (A) each parent claims its cell with
++// atomicMin(da_min[cell], t) and the winner appends the cell to ft[l];
++// (B) gather keys/values + CUB-sort the claimed cells by earliest-parent t;
++// (C) number them in sorted order (slot = rank), write coords + da_slot +
++// reset pool_cnt[slot]=0; (D) every parent atomicAdd(pool_cnt[da_slot[cell]]).
++// Caller clears the level's da_slot prefix to -1 (memset 0xFF) and
++// ft_count[l]=0 first, and reads ft_count[l] (= n_alive[l+1]) host-side
++// before launching level l+1. pool_cnt is the single shared count (cleared
++// once per build). May grow p->cub_temp/cub_temp_bytes: persist them back.
++GGML_BACKEND_API void ggml_cuda_refiner_pool_level(
++        const struct ggml_cuda_refiner_idx * p, int l, int n_parents,
++        void * stream);
++// Phase 3: fill all index/feature outputs against the finalized caps.
++GGML_BACKEND_API void ggml_cuda_refiner_fill(
++        const struct ggml_cuda_refiner_idx * p, void * stream);
++// Free the CUB temp storage grown by ggml_cuda_refiner_pool_level (the module
++// cudaMallocs it; the builder persists the pointer and calls this on teardown).
++GGML_BACKEND_API void ggml_cuda_refiner_release_temp(void * cub_temp);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif // GGML_CUDA_REFINER_H
+\ No newline at end of file
+diff --git a/src/ggml-cuda/ggml-cuda.cu b/src/ggml-cuda/ggml-cuda.cu
+index 5d3effb..74b8b58 100644
+--- a/src/ggml-cuda/ggml-cuda.cu
++++ b/src/ggml-cuda/ggml-cuda.cu
+@@ -48,6 +48,10 @@
+ #include "ggml-cuda/quantize.cuh"
+ #include "ggml-cuda/rope.cuh"
+ #include "ggml-cuda/rmbg-deform-im2col.cuh"
++#include "ggml-cuda/submconv.cuh"
++#include "ggml-cuda/submconv_tc.cuh"
++#include "ggml-cuda/refiner_pool.cuh"
++#include "ggml-cuda-refiner.h"
+ #include "ggml-cuda/roll.cuh"
+ #include "ggml-cuda/scale.cuh"
+ #include "ggml-cuda/snake.cuh"
+@@ -3080,6 +3084,19 @@ static bool ggml_cuda_compute_forward(ggml_backend_cuda_context & ctx, struct gg
+             ggml_cuda_op_fill(ctx, dst);
+             break;
+         case GGML_OP_CUSTOM:
++            // pi4 DepthRefiner fused kernels (name-tagged, rmbg pattern).
++            if (ggml_cuda_is_mapany_submconv_tc(dst)) {
++                ggml_cuda_submconv_tc(ctx, dst);
++                break;
++            }
++            if (ggml_cuda_is_mapany_submconv(dst)) {
++                ggml_cuda_submconv(ctx, dst);
++                break;
++            }
++            if (ggml_cuda_is_mapany_refiner_pool(dst)) {
++                ggml_cuda_refiner_pool(ctx, dst);
++                break;
++            }
+             if (ggml_cuda_is_rmbg_deform_im2col(dst)) {
+                 ggml_cuda_op_rmbg_deform_im2col(ctx, dst);
+                 break;
+@@ -6407,6 +6424,38 @@ static bool ggml_backend_cuda_device_supports_op(ggml_backend_dev_t dev, const g
+ 
+     switch (op->op) {
+         case GGML_OP_CUSTOM:
++            // pi4 DepthRefiner fused kernels: submconv x F16 {Ci,N}, idx
++            // I32 {N*27}, w F32 {27*Ci,Co}; the tc variant takes x F16
++            // {Ci,N+1} (sentinel zero row), w F16 and an optional src[3]
++            // F32 bias, and needs Ampere+; the fused pool takes x F16/F32
++            // {C,cap+1} plus 8 x I32 {n_out} index inputs.
++            if (ggml_cuda_is_mapany_submconv_tc(op)) {
++                const int cc = ggml_cuda_info().devices[dev_ctx->device].cc;
++                return cc >= GGML_CUDA_CC_AMPERE &&
++                       op->type == GGML_TYPE_F32 &&
++                       op->src[0] != nullptr && op->src[0]->type == GGML_TYPE_F16 &&
++                       op->src[1] != nullptr && op->src[1]->type == GGML_TYPE_I32 &&
++                       op->src[2] != nullptr && op->src[2]->type == GGML_TYPE_F16 &&
++                       (op->src[3] == nullptr || op->src[3]->type == GGML_TYPE_F32);
++            }
++            if (ggml_cuda_is_mapany_refiner_pool(op)) {
++                if (op->type != GGML_TYPE_F32 || op->src[0] == nullptr ||
++                    (op->src[0]->type != GGML_TYPE_F16 && op->src[0]->type != GGML_TYPE_F32)) {
++                    return false;
++                }
++                for (int i = 1; i < 9; i++) {
++                    if (op->src[i] == nullptr || op->src[i]->type != GGML_TYPE_I32) {
++                        return false;
++                    }
++                }
++                return true;
++            }
++            if (ggml_cuda_is_mapany_submconv(op)) {
++                return op->type == GGML_TYPE_F32 &&
++                       op->src[0] != nullptr && op->src[0]->type == GGML_TYPE_F16 &&
++                       op->src[1] != nullptr && op->src[1]->type == GGML_TYPE_I32 &&
++                       op->src[2] != nullptr && op->src[2]->type == GGML_TYPE_F32;
++            }
+             if (ggml_cuda_is_rmbg_deform_im2col(op)) {
+                 return op->type == GGML_TYPE_F32 && op->src[0] && op->src[1] && op->src[2] &&
+                        op->src[0]->type == GGML_TYPE_F32 && op->src[1]->type == GGML_TYPE_F32 &&
+@@ -7153,6 +7202,31 @@ static void * ggml_backend_cuda_reg_get_proc_address(ggml_backend_reg_t reg, con
+     if (strcmp(name, "ggml_backend_get_features") == 0) {
+         return (void *)ggml_backend_cuda_get_features;
+     }
++    // pi4 DepthRefiner device-side index build (ggml-cuda-refiner.h) and
++    // the tc bias-fold decision. The task builder resolves these through
++    // ggml_backend_reg_get_proc_address: the backend is a dlopen'd module,
++    // so its symbols cannot be linked directly from libAICore.
++    if (strcmp(name, "ggml_cuda_refiner_stream") == 0) {
++        return (void *)ggml_cuda_refiner_stream;
++    }
++    if (strcmp(name, "ggml_cuda_refiner_bins_raw") == 0) {
++        return (void *)ggml_cuda_refiner_bins_raw;
++    }
++    if (strcmp(name, "ggml_cuda_refiner_bins_sub") == 0) {
++        return (void *)ggml_cuda_refiner_bins_sub;
++    }
++    if (strcmp(name, "ggml_cuda_refiner_pool_level") == 0) {
++        return (void *)ggml_cuda_refiner_pool_level;
++    }
++    if (strcmp(name, "ggml_cuda_refiner_fill") == 0) {
++        return (void *)ggml_cuda_refiner_fill;
++    }
++    if (strcmp(name, "ggml_cuda_submconv_tc_bias_foldable") == 0) {
++        return (void *)ggml_cuda_submconv_tc_bias_foldable;
++    }
++    if (strcmp(name, "ggml_cuda_refiner_release_temp") == 0) {
++        return (void *)ggml_cuda_refiner_release_temp;
++    }
+     return nullptr;
+ }
+ 
+diff --git a/src/ggml-cuda/refiner_idx.cu b/src/ggml-cuda/refiner_idx.cu
+new file mode 100644
+index 0000000..f9e88f4
+--- /dev/null
++++ b/src/ggml-cuda/refiner_idx.cu
+@@ -0,0 +1,297 @@
++// mapggml: device-side pi4 sparse-refiner index build (lev6, patch 0009).
++// See include/ggml-cuda-refiner.h for the layout contract and the
++// deterministic first-touch numbering / shared-count host-parity argument.
++// Pure kernels + a stream accessor; no ggml core edits (the builder owns
++// all device memory).
++#include "common.cuh"
++#include "ggml-backend-impl.h"
++#include "ggml-cuda-refiner.h"
++
++#include <climits>
++#include <cub/cub.cuh>
++
++typedef struct ggml_cuda_refiner_idx ridx_t;
++
++// Mirrors the host find_slot exactly (bounds incl. z < zdom[l]; level 0 is a
++// dense bin probe, levels 1-4 a direct-address lookup gated by the claim flag).
++static __device__ __forceinline__ int ridx_find_slot(
++        const ridx_t & p, int l, int r, int c, int z) {
++    if (r < 0 || r >= p.Hl[l] || c < 0 || c >= p.Wl[l] ||
++        z < 0 || z >= p.zdom[l]) return -1;
++    if (l == 0) {
++        const int pp = r * p.W + c;
++        return p.bins[pp] == z ? pp : -1;
++    }
++    const size_t cell = ((size_t)r * p.Wl[l] + c) * p.zdom[l] + z;
++    const int s = p.da_slot[l - 1][cell];
++    // -1 = unclaimed cell (the claim phase's da_min empty marker, memset
++    // 0xFF); only finalized slots (written by k_pool_number) are >= 0.
++    return s >= 0 ? s : -1;
++}
++
++// ---- phase 1: bins -------------------------------------------------------
++static __global__ void k_bins_raw(ridx_t p) {
++    const int n = blockIdx.x * blockDim.x + threadIdx.x;
++    if (n >= p.N0) return;
++    const int b = (int)nearbyintf(p.ld[n] * 256.0f);
++    p.bins[n] = b;
++    atomicMin(&p.bminmax[0], b);
++    atomicMax(&p.bminmax[1], b);
++}
++
++static __global__ void k_bins_sub(ridx_t p) {
++    const int n = blockIdx.x * blockDim.x + threadIdx.x;
++    if (n >= p.N0) return;
++    const int b = p.bins[n] - p.bminmax[0];
++    p.bins[n] = b;
++    p.slot_z[0][n] = b;   // level-0 slot t == pixel t (dense, fixed order)
++}
++
++// ---- phase 2: pool (deterministic first-touch, host parity) --------------
++// The host numbers pooled slots in FIRST-TOUCH order (earliest parent index t
++// wins) and keeps a SINGLE shared pool_cnt vector that each level's claim
++// resets (=1) and members bump; deeper levels overwrite shallower counts at
++// the same slot index. Both the deterministic numbering AND the shared-count
++// overwrite are load-bearing for output parity (the overwrite maps slot k to
++// a FIXED coordinate only under first-touch numbering). Four sub-passes per
++// level: claim (atomicMin earliest-parent) -> CUB sort by t -> number in
++// sorted order -> count members.
++static __device__ __forceinline__ int ridx_parent_coord(
++        const ridx_t & p, int l, int t, int & r, int & c, int & z) {
++    if (l == 0) { r = t / p.W; c = t % p.W; z = p.bins[t]; }
++    else { r = p.slot_r[l][t]; c = p.slot_c[l][t]; z = p.slot_z[l][t]; }
++    const int r2 = r >> 1, c2 = c >> 1, z2 = z >> 1;
++    if (z2 >= p.zdom[l + 1]) return -1;   // out-of-domain drop (host parity)
++    r = r2; c = c2; z = z2;
++    return (int)(((size_t)r2 * p.Wl[l + 1] + c2) * p.zdom[l + 1] + z2);
++}
++
++// A: claim each cell with the earliest parent t; the first toucher appends
++// the cell to ft[l] (claimed list). da_slot[l] holds 0xFFFFFFFF-empty here
++// (memset 0xFF; NOT 0x7F — memset is byte-wise and 0x7F7F7F7F != INT_MAX).
++// UNSIGNED atomicMin is mandatory: signed atomicMin(-1, t) = -1 forever
++// (-1 is the smallest signed int), so the empty marker would never be
++// replaced and every thread would claim (measured: n_claimed == n_parents).
++// Unsigned 0xFFFFFFFF = UINT_MAX > any t >= 0, so min stores the earliest t;
++// the returned prev reinterpreted as int == -1 still detects the empty cell.
++static __global__ void k_pool_claim(ridx_t p, int l, int n_parents) {
++    const int t = blockIdx.x * blockDim.x + threadIdx.x;
++    if (t >= n_parents) return;
++    int r, c, z;
++    const int cell = ridx_parent_coord(p, l, t, r, c, z);
++    if (cell < 0) return;
++    const int prev = (int)atomicMin(
++        (unsigned int *)&p.da_slot[l][cell], (unsigned int)t);
++    if (prev == -1) {
++        const int pos = atomicAdd(&p.ft_count[l], 1);
++        p.ft[l][pos] = cell;
++    }
++}
++
++// B: gather sort keys (earliest-parent t) and values (cell) for claimed cells.
++static __global__ void k_pool_gather(ridx_t p, int l, int n_claimed) {
++    const int k = blockIdx.x * blockDim.x + threadIdx.x;
++    if (k >= n_claimed) return;
++    const int cell = p.ft[l][k];
++    p.ft_keys[l][k] = p.da_slot[l][cell];   // da_min[cell] == earliest t
++    p.ft_vals[l][k] = cell;
++}
++
++// C: number the claimed cells in first-touch (sorted-t) order. ft[l] holds
++// the sorted cell list; rank == slot. Write coords + da_slot + reset count.
++static __global__ void k_pool_number(ridx_t p, int l, int n_claimed) {
++    const int k = blockIdx.x * blockDim.x + threadIdx.x;
++    if (k >= n_claimed) return;
++    const int cell = p.ft[l][k];
++    const int z2 = cell % p.zdom[l + 1];
++    const int rc = cell / p.zdom[l + 1];
++    const int c2 = rc % p.Wl[l + 1];
++    const int r2 = rc / p.Wl[l + 1];
++    p.slot_r[l + 1][k] = r2;
++    p.slot_c[l + 1][k] = c2;
++    p.slot_z[l + 1][k] = z2;
++    p.da_slot[l][cell] = k;          // finalize cell -> first-touch slot
++    p.pool_cnt[k] = 0;               // count phase adds ALL parents (incl. the
++                                     // first toucher); host sets 1 at claim
++                                     // then only bumps on subsequent hits —
++                                     // 0 + n_parents == 1 + (n_parents-1).
++}
++
++// D: every parent counts its cell's members against the finalized map.
++static __global__ void k_pool_count(ridx_t p, int l, int n_parents) {
++    const int t = blockIdx.x * blockDim.x + threadIdx.x;
++    if (t >= n_parents) return;
++    int r, c, z;
++    const int cell = ridx_parent_coord(p, l, t, r, c, z);
++    if (cell < 0) return;
++    atomicAdd(&p.pool_cnt[p.da_slot[l][cell]], 1);
++}
++
++// ---- phase 3: fill -------------------------------------------------------
++// level-0 dense conv: direct bin probe (NO zdom upper bound — host parity).
++static __global__ void k_fill_conv0(ridx_t p) {
++    const int t = blockIdx.x * blockDim.x + threadIdx.x;
++    if (t >= p.N0) return;
++    const int r = t / p.W, c = t % p.W, z = p.bins[t];
++    for (int k = 0; k < 27; k++) {
++        const int k0 = k / 9 - 1, k1 = (k / 3) % 3 - 1, k2 = k % 3 - 1;
++        const int r2 = r + k0, c2 = c + k1, z2 = z + k2;
++        int hit = -1;
++        if (r2 >= 0 && r2 < p.H && c2 >= 0 && c2 < p.W && z2 >= 0) {
++            const int p2 = r2 * p.W + c2;
++            if (p.bins[p2] == z2) hit = p2;
++        }
++        p.out_conv[0][(size_t)t * 27 + k] = hit >= 0 ? hit : p.N0;
++    }
++}
++
++// pooled-level conv: grid = caps[l]; tail slots sentinel-filled.
++static __global__ void k_fill_convp(ridx_t p, int l) {
++    const int t = blockIdx.x * blockDim.x + threadIdx.x;
++    if (t >= p.caps[l]) return;
++    if (t >= p.n_alive[l]) {
++        for (int k = 0; k < 27; k++) p.out_conv[l][(size_t)t * 27 + k] = p.caps[l];
++        return;
++    }
++    const int r = p.slot_r[l][t], c = p.slot_c[l][t], z = p.slot_z[l][t];
++    for (int k = 0; k < 27; k++) {
++        const int k0 = k / 9 - 1, k1 = (k / 3) % 3 - 1, k2 = k % 3 - 1;
++        const int hit = ridx_find_slot(p, l, r + k0, c + k1, z + k2);
++        p.out_conv[l][(size_t)t * 27 + k] = hit >= 0 ? hit : p.caps[l];
++    }
++}
++
++// pool members: output level l+1 gathers 8 members from level l.
++static __global__ void k_fill_pool(ridx_t p, int l) {
++    const int t = blockIdx.x * blockDim.x + threadIdx.x;
++    if (t >= p.caps[l + 1]) return;
++    if (t >= p.n_alive[l + 1]) {
++        for (int k = 0; k < 8; k++) p.out_pool[l][k][t] = p.caps[l];
++        p.out_pinv[l][t] = 0.0f;
++        return;
++    }
++    const int r = p.slot_r[l + 1][t], c = p.slot_c[l + 1][t], z = p.slot_z[l + 1][t];
++    for (int k = 0; k < 8; k++) {
++        const int nr = r * 2 + ((k >> 2) & 1);
++        const int nc = c * 2 + ((k >> 1) & 1);
++        const int nz = z * 2 + (k & 1);
++        const int hit = ridx_find_slot(p, l, nr, nc, nz);
++        p.out_pool[l][k][t] = hit >= 0 ? hit : p.caps[l];
++    }
++    // host parity: the host keeps ONE shared count vector across levels
++    // (deeper claims overwrite shallower counts at the same slot index);
++    // pool_cnt here is that final shared state, not the true member count.
++    p.out_pinv[l][t] = 1.0f / (float)p.pool_cnt[t];
++}
++
++// nearest upsample: target level lt = 3-i copies its parent at ls = lt+1.
++// Level 0's slot_r/slot_c are IMPLICIT (slot t == pixel t; only slot_z[0] is
++// materialized by k_bins_sub) — reading them for lt==0 yields uninitialized
++// memory (measured: up3 fully wrong while every other index was bit-exact).
++static __global__ void k_fill_up(ridx_t p, int i) {
++    const int lt = 3 - i, ls = lt + 1;
++    const int t = blockIdx.x * blockDim.x + threadIdx.x;
++    if (t >= p.caps[lt]) return;
++    if (t >= p.n_alive[lt]) { p.out_up[i][t] = p.caps[ls]; return; }
++    int r, c, z;
++    if (lt == 0) { r = t / p.W; c = t % p.W; z = p.bins[t]; }
++    else { r = p.slot_r[lt][t]; c = p.slot_c[lt][t]; z = p.slot_z[lt][t]; }
++    const int hit = ridx_find_slot(p, ls, r >> 1, c >> 1, z >> 1);
++    p.out_up[i][t] = hit >= 0 ? hit : p.caps[ls];
++}
++
++static __global__ void k_fill_cond(ridx_t p) {
++    const int t = blockIdx.x * blockDim.x + threadIdx.x;
++    if (t >= p.caps[4]) return;
++    if (t >= p.n_alive[4]) { p.out_cond[t] = 0; return; }
++    p.out_cond[t] = p.slot_c[4][t] + p.Wp * p.slot_r[4][t];
++}
++
++static __global__ void k_fill_feat(ridx_t p) {
++    const int n = blockIdx.x * blockDim.x + threadIdx.x;
++    if (n >= p.N0) return;
++    p.out_feat[(size_t)3 * n + 0] = p.rx[n];
++    p.out_feat[(size_t)3 * n + 1] = p.ry[n];
++    p.out_feat[(size_t)3 * n + 2] = p.ld[n];
++}
++
++// ---- host launchers ------------------------------------------------------
++static inline int ridx_nb(int n) { return (n + 255) / 256; }
++
++void ggml_cuda_refiner_bins_raw(const ridx_t * p, void * stream) {
++    cudaStream_t s = (cudaStream_t)stream;
++    k_bins_raw<<<ridx_nb(p->N0), 256, 0, s>>>(*p);
++    CUDA_CHECK(cudaGetLastError());
++}
++
++void ggml_cuda_refiner_bins_sub(const ridx_t * p, void * stream) {
++    cudaStream_t s = (cudaStream_t)stream;
++    k_bins_sub<<<ridx_nb(p->N0), 256, 0, s>>>(*p);
++    CUDA_CHECK(cudaGetLastError());
++}
++
++void ggml_cuda_refiner_pool_level(const ridx_t * p, int l, int n_parents,
++        void * stream) {
++    cudaStream_t s = (cudaStream_t)stream;
++    ridx_t & q = const_cast<ridx_t &>(*p);
++    if (n_parents == 0) return;   // empty level: grid 0 is an invalid launch
++    // A: claim cells (da_slot[l] pre-cleared to 0xFFFFFFFF = unsigned empty)
++    k_pool_claim<<<ridx_nb(n_parents), 256, 0, s>>>(*p, l, n_parents);
++    CUDA_CHECK(cudaGetLastError());
++    // read the claimed count (host) for the sort + number grids
++    int n_claimed = 0;
++    CUDA_CHECK(cudaMemcpyAsync(&n_claimed, &q.ft_count[l], sizeof(int),
++                               cudaMemcpyDeviceToHost, s));
++    CUDA_CHECK(cudaStreamSynchronize(s));
++    if (n_claimed == 0) return;
++    // B: gather keys/values
++    k_pool_gather<<<ridx_nb(n_claimed), 256, 0, s>>>(*p, l, n_claimed);
++    CUDA_CHECK(cudaGetLastError());
++    // CUB radix sort pairs (keys=t, vals=cell) ascending -> first-touch order.
++    // input keys=ft_keys, vals=ft_vals; output keys=ft_keys (unused after),
++    // vals=ft (the sorted cell list k_pool_number reads). Distinct in/out.
++    size_t need = 0;
++    CUDA_CHECK(cub::DeviceRadixSort::SortPairs(nullptr, need,
++        q.ft_keys[l], q.ft_keys[l], q.ft_vals[l], q.ft[l], n_claimed, 0, 32, s));
++    if (need > q.cub_temp_bytes) {
++        if (q.cub_temp) CUDA_CHECK(cudaFree(q.cub_temp));
++        CUDA_CHECK(cudaMalloc(&q.cub_temp, need));
++        q.cub_temp_bytes = need;
++    }
++    CUDA_CHECK(cub::DeviceRadixSort::SortPairs(q.cub_temp, need,
++        q.ft_keys[l], q.ft_keys[l], q.ft_vals[l], q.ft[l], n_claimed, 0, 32, s));
++    CUDA_CHECK(cudaGetLastError());
++    // C: number in sorted order (ft[l] now holds sorted cells)
++    k_pool_number<<<ridx_nb(n_claimed), 256, 0, s>>>(*p, l, n_claimed);
++    CUDA_CHECK(cudaGetLastError());
++    // D: count members against the finalized map
++    k_pool_count<<<ridx_nb(n_parents), 256, 0, s>>>(*p, l, n_parents);
++    CUDA_CHECK(cudaGetLastError());
++}
++
++void ggml_cuda_refiner_fill(const ridx_t * p, void * stream) {
++    cudaStream_t s = (cudaStream_t)stream;
++    k_fill_conv0<<<ridx_nb(p->N0), 256, 0, s>>>(*p);
++    for (int l = 1; l < 5; l++)
++        k_fill_convp<<<ridx_nb(p->caps[l]), 256, 0, s>>>(*p, l);
++    for (int l = 0; l < 4; l++)
++        k_fill_pool<<<ridx_nb(p->caps[l + 1]), 256, 0, s>>>(*p, l);
++    for (int i = 0; i < 4; i++)
++        k_fill_up<<<ridx_nb(p->caps[3 - i]), 256, 0, s>>>(*p, i);
++    k_fill_cond<<<ridx_nb(p->caps[4]), 256, 0, s>>>(*p);
++    k_fill_feat<<<ridx_nb(p->N0), 256, 0, s>>>(*p);
++    CUDA_CHECK(cudaGetLastError());
++}
++
++void * ggml_cuda_refiner_stream(ggml_backend_t backend) {
++    ggml_backend_cuda_context * ctx =
++        (ggml_backend_cuda_context *)backend->context;
++    return (void *)ctx->stream();
++}
++
++// The pool launcher grows cub_temp with cudaMalloc inside this module; the
++// builder cannot cudaFree it (libAICore does not link the CUDA runtime), so
++// the module owns the release as well. Idempotent on nullptr.
++void ggml_cuda_refiner_release_temp(void * cub_temp) {
++    if (cub_temp) CUDA_CHECK(cudaFree(cub_temp));
++}
+\ No newline at end of file
+diff --git a/src/ggml-cuda/refiner_pool.cu b/src/ggml-cuda/refiner_pool.cu
+new file mode 100644
+index 0000000..164a317
+--- /dev/null
++++ b/src/ggml-cuda/refiner_pool.cu
+@@ -0,0 +1,113 @@
++#include "refiner_pool.cuh"
++
++#include <cstring>
++
++// mapggml patch 0003: fused pi4 DepthRefiner sparse pool (lev24).
++//
++// Contract (the graph builder emits this node on CUDA only):
++//   dst   F32 {C, n_out}
++//   src[0]     x   F16 or F32 {C, cap+1} contiguous; row `cap` = sentinel zero
++//   src[1..8]  idx I32 {n_out} each; any value may be `cap` (zero row)
++//
++// dst[c, r] = ((x[:, i0[r]] + x[:, i1[r]]) + x[:, i2[r]]) + ... + x[:, i7[r]]
++// accumulated in F32 strictly left to right, exactly the chain the builder
++// used to emit: ggml_get_rows(x, idx_k) (F16 -> F32 widening is exact) then
++// six ggml_add's over F32 {C, n_out} tensors. Bit-identical by construction:
++// the kernel performs the same eight widenings and the same seven f32 adds
++// in the same order, one rounding each.
++//
++// Thread = one (channel, row) element with the channel fastest, so a warp
++// reads consecutive channels of one gathered row (coalesced) and the eight
++// index loads are a broadcast.
++
++template <typename T>
++__device__ __forceinline__ float refiner_pool_widen(T v);
++
++template <>
++__device__ __forceinline__ float refiner_pool_widen<__half>(__half v) {
++    return __half2float(v);
++}
++
++template <>
++__device__ __forceinline__ float refiner_pool_widen<float>(float v) {
++    return v;
++}
++
++template <typename T>
++__global__ void refiner_pool_sum(
++        const T * __restrict__ x,
++        const int * __restrict__ i0, const int * __restrict__ i1,
++        const int * __restrict__ i2, const int * __restrict__ i3,
++        const int * __restrict__ i4, const int * __restrict__ i5,
++        const int * __restrict__ i6, const int * __restrict__ i7,
++        float * __restrict__ dst, int64_t total, int c_shift) {
++    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
++    if (i >= total) {
++        return;
++    }
++    const int64_t r = i >> c_shift;
++    const int64_t c = i & ((1ll << c_shift) - 1);
++    const int64_t C = 1ll << c_shift;
++    // left to right: no reassociation, one f32 rounding per add
++    float v = refiner_pool_widen(x[(size_t) i0[r] * C + c]);
++    v = v + refiner_pool_widen(x[(size_t) i1[r] * C + c]);
++    v = v + refiner_pool_widen(x[(size_t) i2[r] * C + c]);
++    v = v + refiner_pool_widen(x[(size_t) i3[r] * C + c]);
++    v = v + refiner_pool_widen(x[(size_t) i4[r] * C + c]);
++    v = v + refiner_pool_widen(x[(size_t) i5[r] * C + c]);
++    v = v + refiner_pool_widen(x[(size_t) i6[r] * C + c]);
++    v = v + refiner_pool_widen(x[(size_t) i7[r] * C + c]);
++    dst[i] = v;
++}
++
++static int log2_exact(int64_t c) {
++    int s = 0;
++    while ((1ll << s) < c) {
++        s++;
++    }
++    return s;
++}
++
++void ggml_cuda_refiner_pool(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
++    const ggml_tensor * x = dst->src[0];
++    for (int k = 0; k < 8; k++) {
++        const ggml_tensor * idx = dst->src[1 + k];
++        GGML_ASSERT(idx != nullptr && idx->type == GGML_TYPE_I32 && ggml_is_contiguous(idx));
++        GGML_ASSERT(idx->ne[0] == dst->ne[1]);
++    }
++    GGML_ASSERT(dst->type == GGML_TYPE_F32 && ggml_is_contiguous(dst));
++    GGML_ASSERT(dst->ne[2] == 1 && dst->ne[3] == 1);
++    GGML_ASSERT(ggml_is_contiguous(x) && x->ne[2] == 1 && x->ne[3] == 1);
++    GGML_ASSERT(x->ne[0] == dst->ne[0] && (x->type == GGML_TYPE_F16 || x->type == GGML_TYPE_F32));
++
++    const int64_t C = dst->ne[0];
++    const int64_t n = dst->ne[1];
++    const int64_t total = C * n;
++    GGML_ASSERT((C & (C - 1)) == 0 && C >= 32 && C <= 512);
++    const int c_shift = log2_exact(C);
++
++    const int * ix[8];
++    for (int k = 0; k < 8; k++) {
++        ix[k] = (const int *) dst->src[1 + k]->data;
++    }
++    const int threads = 256;
++    const int64_t blocks = (total + threads - 1) / threads;
++    cudaStream_t stream = ctx.stream();
++
++#define REFINER_POOL_IDXS ix[0], ix[1], ix[2], ix[3], ix[4], ix[5], ix[6], ix[7]
++    if (x->type == GGML_TYPE_F16) {
++        refiner_pool_sum<__half><<<blocks, threads, 0, stream>>>(
++            (const __half *) x->data, REFINER_POOL_IDXS, (float *) dst->data, total, c_shift);
++    } else {
++        refiner_pool_sum<float><<<blocks, threads, 0, stream>>>(
++            (const float *) x->data, REFINER_POOL_IDXS, (float *) dst->data, total, c_shift);
++    }
++#undef REFINER_POOL_IDXS
++}
++
++// Name tag check: the graph builder sets this exact name on the
++// GGML_OP_CUSTOM node (fun = nullptr); see submconv.cu.
++bool ggml_cuda_is_mapany_refiner_pool(const ggml_tensor * dst) {
++    return dst && dst->op == GGML_OP_CUSTOM &&
++           std::strcmp(ggml_get_name(dst), "mapany_refiner_pool") == 0;
++}
+diff --git a/src/ggml-cuda/refiner_pool.cuh b/src/ggml-cuda/refiner_pool.cuh
+new file mode 100644
+index 0000000..e283925
+--- /dev/null
++++ b/src/ggml-cuda/refiner_pool.cuh
+@@ -0,0 +1,13 @@
++#pragma once
++
++#include "common.cuh"
++
++// Fused pi4 DepthRefiner sparse pool (2x2 mean): one kernel replaces the
++// 8 x get_rows + 7 x add chain over a sentinel-padded source. The graph
++// builder emits a GGML_OP_CUSTOM node named "mapany_refiner_pool"
++// (fun = nullptr); the CUDA backend dispatches on the node name (rmbg
++// pattern; the backend is a dlopen'd module). CUDA backend only.
++void ggml_cuda_refiner_pool(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
++
++// Name tag check for the GGML_OP_CUSTOM dispatch.
++bool ggml_cuda_is_mapany_refiner_pool(const ggml_tensor * dst);
+\ No newline at end of file
+diff --git a/src/ggml-cuda/submconv.cu b/src/ggml-cuda/submconv.cu
+new file mode 100644
+index 0000000..f59c191
+--- /dev/null
++++ b/src/ggml-cuda/submconv.cu
+@@ -0,0 +1,253 @@
++#include "submconv.cuh"
++
++#include <cstring>
++
++// Fused submanifold conv3x3x3: out[t, co] = sum_{k,c} x[idx[t*27+k], c] *
++// w[co, k, c]. Replaces the im2col path (concat zero row -> get_rows ->
++// reshape -> mul_mat), which materializes 27x the activation traffic per
++// conv (7.2 GB write + read at level 0, 512x512 S=2). The gather happens
++// inside the K loop; nothing is materialized.
++//
++// Layout contract (iron rule #4):
++//   src0 x   {Ci, N}  F16  ne0=Ci fastest <=> numpy (N, Ci) row-major
++//   src1 idx {N*27}   I32  flat [t*27+k]; sentinel value N addresses a
++//                    virtual zero row (handled in-kernel, no concat)
++//   src2 w   {27*Ci, Co} F32 flat [(co*27+k)*Ci + c] — the SAME flat
++//                    bytes as the official FlexGEMM (Co, V, Ci) weight
++//   dst      {Co, N}  F32
++//
++// Design (microbench v7/v8, tests/submconv_bench.cu): k-outer / row-batch-
++// inner. A (27, 32, 32) f16 weight chunk is staged in smem ONCE per
++// (co-tile, ci-chunk); each warp owns a contiguous span of output rows
++// and processes them in batches of R=8. Per (chunk, k, batch) the lane's
++// 32 weights are converted to f32 REGISTERS once, then reused across the
++// R rows (x broadcast from smem, no weight LDS in the FMA loop). Cross-
++// ci-chunk accumulation is a global read-modify-write on dst — race-free
++// because warps own disjoint rows and iterate chunks sequentially.
++// v8 occupancy split (SPLIT=true, Ci<=64 only): the 27-k weight tile
++// (54KB) + 4KB acts = 58KB smem fits ONE block per sm_89 SM (100KB) ->
++// 8 warps/SM, poor gather-latency hiding. Staging the k range in TWO
++// halves (14+13) drops smem to 32KB -> 3 blocks/SM. The k sequence per
++// output is UNCHANGED: half 1 stores its f32 partial to dst (exact) and
++// half 2 loads it back as the acc seed, so every fp add keeps its order
++// (Ci=32 verified BIT-EXACT vs v7; Ci=64 differs by <=1-2 ulp from nvcc
++// FMA-contraction choices, maxabs 7e-6 — far below the f16 gate floor).
++// Microbench: lvl0 1.31x, lvl1 1.40x; deeper levels REGRESS (0.7x, extra
++// staging/RMW outweighs occupancy) and stay on the unsplit path — they
++// are compute-bound and dispatch to cuBLAS in production anyway.
++// Dead-row early exit: graph B runs at fixed capacity (10% headroom over
++// the FIRST iteration's active set); later iterations shrink, leaving a
++// sentinel-padded suffix [n_alive, N). A slot is dead iff its self-index
++// idx[t*27+13] == N (k=13 is the (0,0,0) offset; a live slot always finds
++// itself, dead slots are all-sentinel). Dead rows contribute exact zeros,
++// so the gather/FMA loop skips them and chunk 0 writes the zero directly.
++// smem = (SPLIT ? 14 : 27)*32*32 + wpb*R*32 halves (32KB / 58KB at 8 warps).
++// Measured on RTX 4090 vs the im2col path: level0 (N=262144, C=32)
++// ~0.8-1.2ms vs 5.5-7.0ms, level1 (N=65536, C=64) ~1.0ms vs 2.0-2.4ms.
++// Deeper levels are compute-bound (identical FLOPs per conv, shrinking
++// im2col) and stay on cuBLAS — the graph builder dispatches.
++
++#define SUBMCONV_R 8
++#define SUBMCONV_WPB 8
++
++template <int CI, bool SPLIT>
++__global__ void submconv_fused(const __half * __restrict__ x,
++                               const int * __restrict__ idx,
++                               const float * __restrict__ w,
++                               float * __restrict__ out,
++                               int N, int V, int Co) {
++    extern __shared__ __half smem[];
++    const int warp = threadIdx.x / 32;
++    const int lane = threadIdx.x % 32;
++    const int wpb = blockDim.x / 32;
++    const int KH = SPLIT ? (V + 1) / 2 : V;   // staged k range per pass
++    __half * sw = smem;                          // [k<KH][cc][co] f16 chunk
++    __half * sx = smem + (size_t) KH * 32 * 32    // per-warp [R][32] acts
++                + (size_t) warp * SUBMCONV_R * 32;
++    const int nwarps = gridDim.x * wpb;
++    const int wid = blockIdx.x * wpb + warp;
++    const int rpw = (N + nwarps - 1) / nwarps;   // rows per warp
++    const int tbeg = wid * rpw;
++    if (tbeg >= N) {
++        return;
++    }
++    const int tend = min(tbeg + rpw, N);
++    for (int co0 = 0; co0 < Co; co0 += 32) {
++        const int tile = Co - co0 < 32 ? Co - co0 : 32;
++        for (int ci0 = 0; ci0 < CI; ci0 += 32) {
++            // SPLIT: two staging passes (k 0..13, then 14..26); the k
++            // order per output element is identical to the unsplit path
++            for (int half = 0; half < (SPLIT ? 2 : 1); half++) {
++                const int kb = half * KH;
++                const int kn = min(KH, V - kb);
++                // stage once per (co-tile, ci-chunk, half); cc fastest
++                // matches the global (Co,V,Ci) contiguity (coalesced f32
++                // reads, f16 smem writes at stride 32 halves = 2-way
++                // bank conflict)
++                for (int i = threadIdx.x; i < kn * 32 * 32; i += blockDim.x) {
++                    const int cc = i % 32, co = (i / 32) % 32, k = i / (32 * 32);
++                    sw[(size_t) k * 1024 + cc * 32 + co] = __float2half(
++                        w[((size_t) (co0 + co) * V + (kb + k)) * CI + ci0 + cc]);
++                }
++                __syncthreads();
++                for (int tb = tbeg; tb < tend; tb += SUBMCONV_R) {
++                    const int rows = min(SUBMCONV_R, tend - tb);
++                    // dead rows form a suffix of the batch (active sets are
++                    // prefix-contiguous): scan back to the last live row
++                    int lv = rows;
++                    while (lv > 0 && idx[(size_t) (tb + lv - 1) * V + 13] == N) {
++                        lv--;
++                    }
++                    float acc[SUBMCONV_R];
++                    if (SPLIT && half == 1) {
++                        // seed with the exact f32 partial from half 0
++                        // (same warp wrote it; rows are warp-disjoint)
++                        if (lane < tile) {
++#pragma unroll
++                            for (int r = 0; r < SUBMCONV_R; r++) {
++                                acc[r] = out[(size_t) (tb + r) * Co + co0 + lane];
++                            }
++                        }
++                    } else {
++#pragma unroll
++                        for (int r = 0; r < SUBMCONV_R; r++) {
++                            acc[r] = 0.f;
++                        }
++                    }
++                    for (int k = 0; k < kn && lv > 0; k++) {
++                        // gather lv rows' k-th neighbor chunk (R*16 half2);
++                        // the sentinel index N contributes an exact zero row
++                        for (int j = lane; j < SUBMCONV_R * 16; j += 32) {
++                            const int r = j >> 4, c2 = j & 15;
++                            if (r < lv) {
++                                const int nb = idx[(size_t) (tb + r) * V + kb + k];
++                                if (nb == N) {
++                                    ((__half2 *) sx)[(size_t) r * 16 + c2] =
++                                        __float2half2_rn(0.f);
++                                } else {
++                                    const __half2 * xr = (const __half2 *) (
++                                        x + (size_t) nb * CI + ci0);
++                                    ((__half2 *) sx)[(size_t) r * 16 + c2] = xr[c2];
++                                }
++                            }
++                        }
++                        __syncwarp();
++                        // convert this k's 32 weights ONCE into registers
++                        float wr[32];
++#pragma unroll
++                        for (int c = 0; c < 32; c++) {
++                            wr[c] = __half2float(
++                                sw[(size_t) k * 1024 + c * 32 + lane]);
++                        }
++                        if (lane < tile) {
++#pragma unroll
++                            for (int r = 0; r < SUBMCONV_R; r++) {
++                                if (r >= lv) {
++                                    break;
++                                }
++                                const __half2 * xr = (const __half2 *) (sx + r * 32);
++#pragma unroll
++                                for (int c = 0; c < 16; c++) {
++                                    float2 xv = __half22float2(xr[c]);
++                                    acc[r] += xv.x * wr[2 * c]
++                                            + xv.y * wr[2 * c + 1];
++                                }
++                            }
++                        }
++                        __syncwarp();
++                    }
++                    if (lane < tile) {
++                        for (int r = 0; r < rows; r++) {
++                            float * o = out + (size_t) (tb + r) * Co + co0 + lane;
++                            if (r >= lv) {
++                                // dead row: exact zero (chunk 0 must write it —
++                                // gallocr may recycle dirty buffers; later
++                                // chunks/halves must not RMW)
++                                if (ci0 == 0 && half == 0) {
++                                    *o = 0.f;
++                                }
++                            } else if (SPLIT && half == 1) {
++                                // acc already contains the seeded partial
++                                // -> ASSIGN (+= would double-count)
++                                *o = acc[r];
++                            } else if (ci0 == 0 && half == 0) {
++                                *o = acc[r];
++                            } else {
++                                *o += acc[r];
++                            }
++                        }
++                    }
++                }
++                __syncthreads();
++            }
++        }
++    }
++}
++
++void ggml_cuda_submconv(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
++    const ggml_tensor * x   = dst->src[0];
++    const ggml_tensor * idx = dst->src[1];
++    const ggml_tensor * w   = dst->src[2];
++    GGML_ASSERT(x->type == GGML_TYPE_F16);
++    GGML_ASSERT(idx->type == GGML_TYPE_I32);
++    GGML_ASSERT(w->type == GGML_TYPE_F32);
++    GGML_ASSERT(ggml_is_contiguous(x) && ggml_is_contiguous(idx) &&
++                ggml_is_contiguous(w) && ggml_is_contiguous(dst));
++    const int CI = (int) x->ne[0];
++    const int N  = (int) x->ne[1];
++    const int V  = (int) (idx->ne[0] / N);
++    const int Co = (int) dst->ne[0];
++    GGML_ASSERT(w->ne[0] == (int64_t) V * CI && w->ne[1] == Co);
++    GGML_ASSERT(dst->ne[1] == N && V == 27);
++
++    const int threads = SUBMCONV_WPB * 32;
++    int blocks = (N + SUBMCONV_WPB * SUBMCONV_R - 1) /
++                 (SUBMCONV_WPB * SUBMCONV_R);
++    if (blocks > 1024) {
++        blocks = 1024;   // amortize the one-time weight staging per block
++    }
++    if (blocks < 1) {
++        blocks = 1;
++    }
++    // Ci<=64 (levels 0/1, the gather-bound fused dispatch) takes the
++    // k-half split: 32KB smem -> 3 blocks/SM vs 58KB -> 1. Deeper Ci
++    // keeps the unsplit tile (the split's extra staging/RMW regresses
++    // there; production dispatches them to cuBLAS anyway).
++    const bool split = CI <= 64;
++    const int kh = split ? (V + 1) / 2 : V;
++    const size_t smem = ((size_t) kh * 32 * 32 +
++                         (size_t) SUBMCONV_WPB * SUBMCONV_R * 32) * sizeof(__half);
++    cudaStream_t stream = ctx.stream();
++
++#define SUBMCONV_LAUNCH(CI_VAL, SPLIT_VAL)                                   \
++    do {                                                                     \
++        static bool attr_set = false;                                        \
++        if (!attr_set) {                                                     \
++            CUDA_CHECK(cudaFuncSetAttribute(submconv_fused<CI_VAL, SPLIT_VAL>, \
++                cudaFuncAttributeMaxDynamicSharedMemorySize, 99 * 1024));    \
++            attr_set = true;                                                 \
++        }                                                                    \
++        submconv_fused<CI_VAL, SPLIT_VAL><<<blocks, threads, smem, stream>>>( \
++            (const __half *) x->data, (const int *) idx->data,               \
++            (const float *) w->data, (float *) dst->data, N, V, Co);         \
++    } while (0)
++
++    switch (CI) {
++        case 32:  SUBMCONV_LAUNCH(32, true);   break;
++        case 64:  SUBMCONV_LAUNCH(64, true);   break;
++        case 128: SUBMCONV_LAUNCH(128, false); break;
++        case 256: SUBMCONV_LAUNCH(256, false); break;
++        case 512: SUBMCONV_LAUNCH(512, false); break;
++        default:
++            GGML_ABORT("submconv: unsupported Ci=%d", CI);
++    }
++#undef SUBMCONV_LAUNCH
++}
++
++// Name tag check: the graph builder sets this exact name on the
++// GGML_OP_CUSTOM node (fun = nullptr). Exact match -- "mapany_submconv"
++// is a prefix of "mapany_submconv_tc", which has its own dispatcher.
++bool ggml_cuda_is_mapany_submconv(const ggml_tensor * dst) {
++    return dst && dst->op == GGML_OP_CUSTOM &&
++           std::strcmp(ggml_get_name(dst), "mapany_submconv") == 0;
++}
+\ No newline at end of file
+diff --git a/src/ggml-cuda/submconv.cuh b/src/ggml-cuda/submconv.cuh
+new file mode 100644
+index 0000000..eb7e5ff
+--- /dev/null
++++ b/src/ggml-cuda/submconv.cuh
+@@ -0,0 +1,14 @@
++#pragma once
++
++#include "common.cuh"
++
++// Fused submanifold-conv3x3x3 (gather + GEMM) for the pi4 DepthRefiner.
++// The graph builder emits a GGML_OP_CUSTOM node named "mapany_submconv"
++// (fun = nullptr); the CUDA backend dispatches on the node name, the same
++// pattern as the rmbg custom ops (the backend is a dlopen'd module, so a
++// fun-pointer tag cannot cross the link boundary). The builder probes
++// ggml_backend_supports_op first and keeps the im2col path otherwise.
++void ggml_cuda_submconv(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
++
++// Name tag check for the GGML_OP_CUSTOM dispatch.
++bool ggml_cuda_is_mapany_submconv(const ggml_tensor * dst);
+\ No newline at end of file
+diff --git a/src/ggml-cuda/submconv_tc.cu b/src/ggml-cuda/submconv_tc.cu
+new file mode 100644
+index 0000000..8c0e142
+--- /dev/null
++++ b/src/ggml-cuda/submconv_tc.cu
+@@ -0,0 +1,406 @@
++#include "submconv_tc.cuh"
++
++#include <cstring>
++
++// Tensor-core fused submanifold conv3x3x3 (lev7): out[t, co] =
++// sum_{k,c} x[idx[t*27+k], c] * w[co, k, c], mma.sync.m16n8k16 f16xf16
++// with f32 accumulation. Replaces the scalar-FMA fused kernel
++// (submconv.cu) on the gather-bound levels and the im2col cuBLAS path
++// on level 2. Deep levels (Co>=256) stay on im2col-f16 cuBLAS: the
++// microbench (tests/submconv_bench.cu, RTX 4090, kart 512x512 S=2
++// shapes) measured v13 at 0.87x (lvl3) / 0.43x (lvl4) there — the
++// per-warp acc register file (NT*16 f32) and the shrinking row grid
++// cannot beat cuBLAS's deep GEMM tiling.
++//
++// Layout contract (iron rule #4) — identical to submconv.cu except the
++// weight is pre-halved by a graph cast node:
++//   src0 x   {Ci, N}   F16  ne0=Ci fastest <=> numpy (N, Ci) row-major;
++//                      row N is the sentinel zero row (x has N+1 rows)
++//   src1 idx {N*27}    I32  flat [t*27+k]; sentinel value N reads x's
++//                      zero row directly (no in-kernel branch)
++//   src2 w16 {27*Ci, Co} F16 flat [(co*27+k)*Ci + c] — the SAME flat
++//                      bytes as the official FlexGEMM (Co, V, Ci) weight
++//   dst      {Co, N}   F32
++//
++// Two warp-autonomous variants (NO block-wide staging, NO __syncthreads:
++// the v9/v10 block-staged designs serialized all 8 warps on the slowest
++// gather every BK step — BENCH_NOGATHER probe proved the barrier
++// structure, not DRAM randomness, was the deep-level bottleneck):
++//
++// tc_v11 (Co<=32): every warp owns 16 output rows and pipelines its OWN
++// gather with cp.async 16B chunks (16 rows x 4 chunks = 2 per lane,
++// double-buffered, 20KB smem/block) against its mma stream. B fragments
++// load DIRECTLY from global w16 (weights L2-resident: 27*Ci*Co*2B <=
++// 14MB < 72MB L2). ntiles-outer: A is re-gathered per 32-co tile, fine
++// at Co=32 (one tile).
++//
++// tc_v13 (32<Co<=128): K-OUTER / co-INNER (A gathered ONCE per BK step,
++// every co tile consumes it from smem; acc[NT][4][4] persists across the
++// whole K loop) + SPLIT-K across grid.y: the deep-level loss is
++// PARALLELISM (lvl2 has N/16=1024 warps but each serially chews 108 BK
++// steps), so the K range is split into ksplit slices, each warp computes
++// a partial and atomicAdd's it into dst (f32; dst zeroed via
++// cudaMemsetAsync before launch). Summation order differs from a serial
++// K loop -> ~1e-3 rel vs cuBLAS, NOT bit-exact (gate floors decide).
++//
++// ROOT CAUSE lesson (the co>=32 half-zero saga): mma m16n8k16 yields
++// EIGHT columns; 4 ntt tiles = 32 cols per nt, NOT 64. The tile count
++// must be ceil(Co/32) with a 32-stride. The wrong (Co+63)/64 formula
++// left the upper half of every Co>=64 output unwritten and faked deep
++// "wins" (half the work). Six false hypotheses (races, spills, guard
++// hoisting, acc layout, atomics, B-load form) before the arithmetic was
++// checked against the mma shape.
++//
++// Microbench (same-load desktop, vs im2col-f16 ggml path):
++//   lvl0 N=262144 C=32:  v11 0.255ms = 12.9x
++//   lvl1 N=65536  C=64:  v13 0.264ms =  4.0x
++//   lvl2 N=16384  C=128: v13 0.208ms =  1.68x
++//   lvl3/4: negative, stay on cuBLAS.
++// Fragment layouts probe-verified in tests/tc_probe.cu (ldmatrix.x4
++// non-trans A [m][k]; B lane holds w[co][k][ci0+kk+(lane%4)*2+{0,1}]
++// and +8; C epilogue r0=lane/4, c0=(lane%4)*2, acc[2,3] at r0+8).
++//
++// patch 0003 (lev24): optional `bias` (F32 {Co}, src[3] of the node) is
++// added in the epilogue, one f32 rounding per element == the graph-level
++// ggml_add it replaces. Only for non-split launches (v11 always; v13 with
++// ksplit == 1 -- the dispatcher passes nullptr otherwise and the builder
++// never attaches a bias to a split launch).
++
++// epilogue: acc + bias[col], or a plain store without a bias source
++// (nullptr test is warp-uniform)
++#if defined(CP_ASYNC_AVAILABLE) && defined(AMPERE_MMA_AVAILABLE)
++static __device__ __forceinline__ float submconv_tc_epilogue(float acc, const float * __restrict__ bias, int col) {
++    return bias == nullptr ? acc : acc + bias[col];
++}
++#endif
++
++template <int CI>
++__global__ void __launch_bounds__(256) submconv_tc_v11(
++        const __half * __restrict__ x, const int * __restrict__ idx,
++        const __half * __restrict__ w16, const float * __restrict__ bias,
++        float * __restrict__ out, int N, int Co) {
++#if defined(CP_ASYNC_AVAILABLE) && defined(AMPERE_MMA_AVAILABLE)
++    constexpr int BK = 32, PAD = 8;
++    constexpr int AS2 = (BK + PAD) / 2;      // 20 half2 per A row
++    extern __shared__ __half2 smem11[];
++    const int warp = threadIdx.x / 32, lane = threadIdx.x % 32;
++    __half2 * wA = smem11 + (size_t) warp * 2 * 16 * AS2;
++    const int t0 = (blockIdx.x * SUBMCONV_TC_WPB + warp) * 16;
++    if (t0 >= N) {
++        return;
++    }
++    const int K = 27 * CI;
++    const int nsteps = K / BK;
++    const int ntiles = (Co + 31) / 32;       // mma n8 x 4 ntt = 32 cols
++    float acc[4][4];
++
++    // cp.async one BK step of A rows for this warp: row width BK=32
++    // halves = 64B = FOUR 16B chunks; 16 rows x 4 chunks = 2 per lane.
++    auto issue = [&](int step, int buf) {
++        const int k = step / (CI / BK);
++        const int ci0 = (step % (CI / BK)) * BK;
++        __half2 * A = wA + buf * 16 * AS2;
++#pragma unroll
++        for (int j = lane; j < 64; j += 32) {
++            const int r = j / 4, h = j % 4;
++            const int t = t0 + r;
++            unsigned dst = submconv_tc_smem_u32(A + r * AS2 + h * 4);
++            if (t < N) {
++                const int nb = idx[(size_t) t * 27 + k];
++                const void * src = x + (size_t) nb * CI + ci0 + h * 8;
++                asm volatile("cp.async.ca.shared.global [%0], [%1], 16, 16;\n"
++                             :: "r"(dst), "l"(src));
++            } else {
++                asm volatile("cp.async.ca.shared.global [%0], [%1], 16, 0;\n"
++                             :: "r"(dst), "l"(x));
++            }
++        }
++        asm volatile("cp.async.commit_group;\n");
++    };
++
++    for (int nt = 0; nt < ntiles; nt++) {
++        const int n0 = nt * 32;
++#pragma unroll
++        for (int i = 0; i < 4; i++) {
++#pragma unroll
++            for (int j = 0; j < 4; j++) {
++                acc[i][j] = 0.f;
++            }
++        }
++        issue(0, 0);
++        for (int s = 0; s < nsteps; s++) {
++            const int buf = s & 1;
++            if (s + 1 < nsteps) {
++                issue(s + 1, buf ^ 1);
++                asm volatile("cp.async.wait_group 1;\n");
++            } else {
++                // last step: wait_group 1 would allow THIS step's group
++                // to stay pending (ldmatrix reads A before the copy lands)
++                asm volatile("cp.async.wait_group 0;\n");
++            }
++            __syncwarp();
++            const int k = s / (CI / BK);
++            const int ci0 = (s % (CI / BK)) * BK;
++            const __half2 * A = wA + buf * 16 * AS2;
++#pragma unroll
++            for (int kk = 0; kk < BK; kk += 16) {
++                unsigned a[4];
++                const unsigned ar = submconv_tc_smem_u32(A + (lane % 16) * AS2
++                                             + kk / 2 + (lane / 16) * 4);
++                asm volatile("ldmatrix.sync.aligned.m8n8.x4.shared.b16 "
++                             "{%0,%1,%2,%3}, [%4];\n"
++                             : "=r"(a[0]), "=r"(a[1]), "=r"(a[2]), "=r"(a[3])
++                             : "r"(ar));
++#pragma unroll
++                for (int ntt = 0; ntt < 4; ntt++) {
++                    unsigned b[2] = {0u, 0u};
++                    const int co = n0 + ntt * 8 + lane / 4;
++                    if (co < Co) {
++                        const __half * wp = w16 + ((size_t) co * 27 + k) * CI
++                                            + ci0 + kk + (lane % 4) * 2;
++                        b[0] = *(const unsigned *) wp;
++                        b[1] = *(const unsigned *)(wp + 8);
++                    }
++                    MMA_M16N8K16(acc[ntt], a, b);
++                }
++            }
++            __syncwarp();
++        }
++        asm volatile("cp.async.wait_group 0;\n");
++        const int r0 = t0 + lane / 4;
++        const int c0 = n0 + (lane % 4) * 2;
++#pragma unroll
++        for (int ntt = 0; ntt < 4; ntt++) {
++            const int cc = c0 + ntt * 8;
++            if (r0 < N && cc + 1 < Co) {
++                float * o = out + (size_t) r0 * Co + cc;
++                o[0] = submconv_tc_epilogue(acc[ntt][0], bias, cc);
++                o[1] = submconv_tc_epilogue(acc[ntt][1], bias, cc + 1);
++                o[(size_t) 8 * Co + 0] = submconv_tc_epilogue(acc[ntt][2], bias, cc);
++                o[(size_t) 8 * Co + 1] = submconv_tc_epilogue(acc[ntt][3], bias, cc + 1);
++            }
++        }
++    }
++#else
++    GGML_UNUSED_VARS(x, idx, w16, bias, out, N, Co);
++    NO_DEVICE_CODE;
++#endif // defined(CP_ASYNC_AVAILABLE) && defined(AMPERE_MMA_AVAILABLE)
++}
++
++template <int CI, int NT>
++__global__ void __launch_bounds__(256, 1) submconv_tc_v13(
++        const __half * __restrict__ x, const int * __restrict__ idx,
++        const __half * __restrict__ w16, const float * __restrict__ bias,
++        float * __restrict__ out, int N, int Co, int ksplit) {
++#if defined(CP_ASYNC_AVAILABLE) && defined(AMPERE_MMA_AVAILABLE)
++    constexpr int BK = 32, PAD = 8;
++    constexpr int AS2 = (BK + PAD) / 2;
++    extern __shared__ __half2 smem13[];
++    const int warp = threadIdx.x / 32, lane = threadIdx.x % 32;
++    __half2 * wA = smem13 + (size_t) warp * 2 * 16 * AS2;
++    const int t0 = (blockIdx.x * SUBMCONV_TC_WPB + warp) * 16;
++    if (t0 >= N) {
++        return;
++    }
++    const int K = 27 * CI;
++    const int nsteps = K / BK;
++    const int sper = nsteps / ksplit;        // host guarantees divisible
++    const int sbeg = blockIdx.y * sper, send = sbeg + sper;
++    float acc[NT * 16];
++    float (*accT)[4] = (float (*)[4]) acc;   // lvalue view for the MMA macro
++#pragma unroll
++    for (int nt = 0; nt < NT; nt++) {
++#pragma unroll
++        for (int i = 0; i < 4; i++) {
++#pragma unroll
++            for (int j = 0; j < 4; j++) {
++                acc[nt * 16 + i * 4 + j] = 0.f;
++            }
++        }
++    }
++    auto issue = [&](int step, int buf) {
++        const int k = step / (CI / BK);
++        const int ci0 = (step % (CI / BK)) * BK;
++        __half2 * A = wA + buf * 16 * AS2;
++#pragma unroll
++        for (int j = lane; j < 64; j += 32) {
++            const int r = j / 4, h = j % 4;
++            const int t = t0 + r;
++            unsigned dst = submconv_tc_smem_u32(A + r * AS2 + h * 4);
++            if (t < N) {
++                const int nb = idx[(size_t) t * 27 + k];
++                const void * src = x + (size_t) nb * CI + ci0 + h * 8;
++                asm volatile("cp.async.ca.shared.global [%0], [%1], 16, 16;\n"
++                             :: "r"(dst), "l"(src));
++            } else {
++                asm volatile("cp.async.ca.shared.global [%0], [%1], 16, 0;\n"
++                             :: "r"(dst), "l"(x));
++            }
++        }
++        asm volatile("cp.async.commit_group;\n");
++    };
++    issue(sbeg, 0);
++    for (int s = sbeg; s < send; s++) {
++        const int buf = (s - sbeg) & 1;
++        if (s + 1 < send) {
++            issue(s + 1, buf ^ 1);
++            asm volatile("cp.async.wait_group 1;\n");
++        } else {
++            asm volatile("cp.async.wait_group 0;\n");
++        }
++        __syncwarp();
++        const int k = s / (CI / BK);
++        const int ci0 = (s % (CI / BK)) * BK;
++        const __half2 * A = wA + buf * 16 * AS2;
++#pragma unroll
++        for (int kk = 0; kk < BK; kk += 16) {
++            unsigned a[4];
++            const unsigned ar = submconv_tc_smem_u32(A + (lane % 16) * AS2
++                                         + kk / 2 + (lane / 16) * 4);
++            asm volatile("ldmatrix.sync.aligned.m8n8.x4.shared.b16 "
++                         "{%0,%1,%2,%3}, [%4];\n"
++                         : "=r"(a[0]), "=r"(a[1]), "=r"(a[2]), "=r"(a[3])
++                         : "r"(ar));
++#pragma unroll
++            for (int nt = 0; nt < NT; nt++) {
++#pragma unroll
++                for (int ntt = 0; ntt < 4; ntt++) {
++                    unsigned b[2] = {0u, 0u};
++                    const int co = nt * 32 + ntt * 8 + lane / 4;
++                    if (co < Co) {
++                        const __half * wp = w16 + ((size_t) co * 27 + k) * CI
++                                            + ci0 + kk + (lane % 4) * 2;
++                        b[0] = *(const unsigned *) wp;
++                        b[1] = *(const unsigned *)(wp + 8);
++                    }
++                    MMA_M16N8K16(accT[nt * 4 + ntt], a, b);
++                }
++            }
++        }
++        __syncwarp();
++    }
++    asm volatile("cp.async.wait_group 0;\n");
++    __syncwarp();
++    const int r0 = t0 + lane / 4;
++    const int c0 = (lane % 4) * 2;
++#pragma unroll
++    for (int nt = 0; nt < NT; nt++) {
++#pragma unroll
++        for (int ntt = 0; ntt < 4; ntt++) {
++            const int cc = nt * 32 + ntt * 8 + c0;
++            if (r0 < N && cc + 1 < Co) {
++                float * o = out + (size_t) r0 * Co + cc;
++                if (ksplit == 1) {
++                    o[0] = submconv_tc_epilogue(acc[nt * 16 + ntt * 4 + 0], bias, cc);
++                    o[1] = submconv_tc_epilogue(acc[nt * 16 + ntt * 4 + 1], bias, cc + 1);
++                    o[(size_t) 8 * Co + 0] = submconv_tc_epilogue(acc[nt * 16 + ntt * 4 + 2], bias, cc);
++                    o[(size_t) 8 * Co + 1] = submconv_tc_epilogue(acc[nt * 16 + ntt * 4 + 3], bias, cc + 1);
++                } else {
++                    // split-K partial: dst was zeroed before launch
++                    atomicAdd(o + 0, acc[nt * 16 + ntt * 4 + 0]);
++                    atomicAdd(o + 1, acc[nt * 16 + ntt * 4 + 1]);
++                    atomicAdd(o + (size_t) 8 * Co + 0, acc[nt * 16 + ntt * 4 + 2]);
++                    atomicAdd(o + (size_t) 8 * Co + 1, acc[nt * 16 + ntt * 4 + 3]);
++                }
++            }
++        }
++    }
++#else
++    GGML_UNUSED_VARS(x, idx, w16, bias, out, N, Co, ksplit);
++    NO_DEVICE_CODE;
++#endif // defined(CP_ASYNC_AVAILABLE) && defined(AMPERE_MMA_AVAILABLE)
++}
++
++void ggml_cuda_submconv_tc(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
++    const ggml_tensor * x   = dst->src[0];
++    const ggml_tensor * idx = dst->src[1];
++    const ggml_tensor * w16 = dst->src[2];
++    const ggml_tensor * bias = dst->src[3];   // patch 0003: optional F32 {Co}
++    GGML_ASSERT(x->type == GGML_TYPE_F16);
++    GGML_ASSERT(idx->type == GGML_TYPE_I32);
++    GGML_ASSERT(w16->type == GGML_TYPE_F16);
++    GGML_ASSERT(ggml_is_contiguous(x) && ggml_is_contiguous(idx) &&
++                ggml_is_contiguous(w16) && ggml_is_contiguous(dst));
++    const int CI = (int) x->ne[0];
++    const int N  = (int) x->ne[1] - 1;   // last row = sentinel zero row
++    const int V  = (int) (idx->ne[0] / N);
++    const int Co = (int) dst->ne[0];
++    GGML_ASSERT(w16->ne[0] == (int64_t) V * CI && w16->ne[1] == Co);
++    GGML_ASSERT(dst->ne[1] == N && V == 27);
++    GGML_ASSERT(Co <= 128);
++    if (bias) {
++        GGML_ASSERT(bias->type == GGML_TYPE_F32 && ggml_is_contiguous(bias) &&
++                    bias->ne[0] == Co);
++    }
++    const float * pbias = bias ? (const float *) bias->data : nullptr;
++
++    // Ampere+ only (cp.async + mma.m16n8k16). supports_op enforces this for
++    // the builder's probe; a direct launch on an older device is a bug.
++    const int cc = ggml_cuda_info().devices[ctx.device].cc;
++    if (cc < GGML_CUDA_CC_AMPERE) {
++        GGML_ABORT("submconv_tc: requires Ampere+ (cc=%d)", cc);
++    }
++
++    const int threads = SUBMCONV_TC_WPB * 32;
++    const int rowblocks = (N + SUBMCONV_TC_WPB * 16 - 1) /
++                          (SUBMCONV_TC_WPB * 16);
++    const size_t smem = (size_t) SUBMCONV_TC_WPB * 2 * 16 * 20 * sizeof(__half2);
++    cudaStream_t stream = ctx.stream();
++
++    if (Co <= 32) {
++        // v11: ntiles-outer, one 32-co tile at lvl0
++        switch (CI) {
++            case 32:
++                submconv_tc_v11<32><<<rowblocks, threads, smem, stream>>>(
++                    (const __half *) x->data, (const int *) idx->data,
++                    (const __half *) w16->data, pbias, (float *) dst->data, N, Co);
++                break;
++            default:
++                GGML_ABORT("submconv_tc: v11 unsupported Ci=%d", CI);
++        }
++        return;
++    }
++    // v13: K-outer/co-inner + split-K (submconv_tc_ksplit in the .cuh).
++    const int ksplit = submconv_tc_ksplit(N, CI);
++    GGML_ASSERT(bias == nullptr || ksplit == 1);   // bias is not split-safe
++    const dim3 grid(rowblocks, ksplit);
++    if (ksplit > 1) {
++        CUDA_CHECK(cudaMemsetAsync(dst->data, 0, (size_t) N * Co * 4, stream));
++    }
++    const int nt = (Co + 31) / 32;
++
++#define SUBMCONV_TC_LAUNCH(CI_VAL, NT_VAL)                                   \
++    submconv_tc_v13<CI_VAL, NT_VAL><<<grid, threads, smem, stream>>>(        \
++        (const __half *) x->data, (const int *) idx->data,                   \
++        (const __half *) w16->data, pbias, (float *) dst->data, N, Co, ksplit)
++
++    switch (CI) {
++        case 64:
++            switch (nt) {
++                case 2: SUBMCONV_TC_LAUNCH(64, 2); break;
++                default: GGML_ABORT("submconv_tc: Ci=64 Co=%d", Co);
++            }
++            break;
++        case 128:
++            switch (nt) {
++                case 2: SUBMCONV_TC_LAUNCH(128, 2); break;
++                case 4: SUBMCONV_TC_LAUNCH(128, 4); break;
++                default: GGML_ABORT("submconv_tc: Ci=128 Co=%d", Co);
++            }
++            break;
++        default:
++            GGML_ABORT("submconv_tc: unsupported Ci=%d", CI);
++    }
++#undef SUBMCONV_TC_LAUNCH
++}
++
++bool ggml_cuda_submconv_tc_bias_foldable(int64_t N, int64_t CI, int64_t Co) {
++    return Co <= 32 || submconv_tc_ksplit(N, CI) == 1;
++}
++
++// Name tag check: the graph builder sets this exact name on the
++// GGML_OP_CUSTOM node (fun = nullptr); see submconv.cu.
++bool ggml_cuda_is_mapany_submconv_tc(const ggml_tensor * dst) {
++    return dst && dst->op == GGML_OP_CUSTOM &&
++           std::strcmp(ggml_get_name(dst), "mapany_submconv_tc") == 0;
++}
+\ No newline at end of file
+diff --git a/src/ggml-cuda/submconv_tc.cuh b/src/ggml-cuda/submconv_tc.cuh
+new file mode 100644
+index 0000000..efd3727
+--- /dev/null
++++ b/src/ggml-cuda/submconv_tc.cuh
+@@ -0,0 +1,55 @@
++#pragma once
++
++#include "common.cuh"
++
++// Tensor-core fused submanifold-conv3x3x3 for the pi4 DepthRefiner.
++// mma.sync.m16n8k16 f16xf16 -> f32, warp-autonomous cp.async gather.
++// The graph builder emits a GGML_OP_CUSTOM node named "mapany_submconv_tc"
++// (fun = nullptr); the CUDA backend dispatches on the node name (rmbg
++// pattern; the backend is a dlopen'd module). Co<=128, Ci in {32,64,128},
++// Ampere+ only (supports_op rejects older devices; the builder then keeps
++// the scalar fused / im2col-f16 path).
++void ggml_cuda_submconv_tc(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
++
++// Name tag check for the GGML_OP_CUSTOM dispatch.
++bool ggml_cuda_is_mapany_submconv_tc(const ggml_tensor * dst);
++
++// The tc node MAY carry an optional 4th source
++//   src[3] bias  F32 {Co} contiguous
++// that the kernel adds in its epilogue (one f32 add per element -- the same
++// rounding as the graph-level ggml_add it replaces). Only defined for a
++// non-split launch: the builder asks ggml_cuda_submconv_tc_bias_foldable()
++// first (resolved through the CUDA backend registry's get_proc_address),
++// and the dispatcher aborts on a node that carries a bias into a ksplit > 1
++// launch (the atomicAdd order is not reproducible there, so those levels
++// keep the separate graph add).
++bool ggml_cuda_submconv_tc_bias_foldable(int64_t N, int64_t CI, int64_t Co);
++
++#define SUBMCONV_TC_WPB 8
++
++// Split-K factor the dispatcher uses for v13: grows while the row grid
++// alone underfills the 128 SMs and nsteps stays divisible. Single source of
++// truth for both the launch and the bias-fold decision.
++static inline int submconv_tc_ksplit(int64_t N, int64_t CI) {
++    const int rowblocks = (int) ((N + SUBMCONV_TC_WPB * 16 - 1) / (SUBMCONV_TC_WPB * 16));
++    const int nsteps    = (int) (27 * CI / 32);
++    int ksplit = 1;
++    while (ksplit < 16 && rowblocks * ksplit < 128 && nsteps % (ksplit * 2) == 0) {
++        ksplit *= 2;
++    }
++    return ksplit;
++}
++
++// mma.m16n8k16 row.col f32.f16.f16.f32: acc[4] is the C/D fragment
++// (lvalue array — the "+f" constraints need acc[i], not a pointer).
++#define MMA_M16N8K16(acc, a, b) \
++    asm volatile( \
++        "mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 " \
++        "{%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n" \
++        : "+f"(acc[0]), "+f"(acc[1]), "+f"(acc[2]), "+f"(acc[3]) \
++        : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), \
++          "r"(b[0]), "r"(b[1]))
++
++static __device__ __forceinline__ unsigned submconv_tc_smem_u32(const void * p) {
++    return (unsigned) __cvta_generic_to_shared(p);
++}
+\ No newline at end of file

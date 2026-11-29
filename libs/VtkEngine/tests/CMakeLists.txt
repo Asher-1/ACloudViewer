@@ -15,12 +15,14 @@ if (NOT TARGET gtest_main)
     include(${CloudViewer_3RDPARTY_DIR}/googletest/googletest.cmake)
 endif ()
 
-set(VTK_ENGINE_TEST_OWNERS AnnotationTools SelectionTools VtkRendering VtkUtils
-                           Visualization)
+set(VTK_ENGINE_TEST_OWNERS AnnotationTools Converters SelectionTools VtkRendering
+                           VtkUtils Visualization)
 set(VTK_ENGINE_TESTS_AnnotationTools
     annotation
     annotation_box_widget
     annotation_tool)
+set(VTK_ENGINE_TESTS_Converters
+    cc2vtk_polyline_rgba)
 set(VTK_ENGINE_TESTS_SelectionTools
     selection_algebra
     selection_filter
@@ -37,7 +39,8 @@ set(VTK_ENGINE_TESTS_VtkUtils
 set(VTK_ENGINE_TESTS_Visualization
     picking_target_lifetime
     planar_normal_arrow
-    facet_scene_perf)
+    facet_scene_perf
+    image_vis_occlusion)
 
 set(VTK_ENGINE_TEST_TARGETS "")
 foreach(owner IN LISTS VTK_ENGINE_TEST_OWNERS)

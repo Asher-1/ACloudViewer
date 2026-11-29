@@ -34,10 +34,28 @@
 
 #include "MapAnythingGeometry.h"
 #include "MapAnythingModelCatalog.h"
+#include "MapAnythingPi4Sampling.h"
 #include "MapAnythingReconstruction.h"
+#include "MapAnythingScene.h"
+#include "MapAnythingSceneExport.h"
+#include "MapAnythingWorker.h"
+
+#ifdef HAS_OPENCV_FACE_CAPTURE
+#include <opencv2/videoio.hpp>
+#endif
+#include <zlib.h>
+
+#include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
+#include <QTemporaryDir>
+
 #include "MapAnythingSceneMeta.h"
 
 using namespace MapAnythingGeometry;
+using namespace MapAnythingSceneExport;
 
 TEST(QMapAnythingGeometry, QuatIdentity) {
     const float q[4] = {0, 0, 0, 1};
@@ -154,18 +172,20 @@ TEST(QMapAnythingCatalog, VariantMapping) {
     if (models.isEmpty()) {
         GTEST_SKIP() << "AICore catalog unavailable in this build";
     }
-    // Quantization layout mirrors the published HF repo: 36 rows total -
-    // omega family + mapanything ship all five quants; pi3/vggt-1b dropped
-    // q6_K, pi3x/dust3r dropped q5_K.
-    EXPECT_EQ(models.size(), 36);
+    // Quantization layout mirrors the published HF repo (25 files): omega
+    // family f16/q8_0/q6_K; pi4 f16/q8_0; mapanything f16/q8_0/q5_K; pi3x
+    // and dust3r f16/q8_0/q6_K; pi3 f16/q8_0/q5_K; vggt-1b f16/q8_0. No
+    // f32 row is published any more.
+    EXPECT_EQ(models.size(), 25);
     const QStringList variants = MapAnythingHelpers::catalogVariants();
-    EXPECT_EQ(variants.size(), 8);
+    EXPECT_EQ(variants.size(), 9);
     // The catalog contract: first variant = the vggt-omega 512 accuracy
     // pick; its rows carry the "(recommended)" quant marker.
     EXPECT_EQ(variants.first(), QStringLiteral("vggt-omega-1b-512"));
+    EXPECT_EQ(variants.at(3), QStringLiteral("pi4"));
     const auto omega = MapAnythingHelpers::modelsForVariant(
             QStringLiteral("vggt-omega-1b-512"));
-    EXPECT_EQ(omega.size(), 5);
+    EXPECT_EQ(omega.size(), 3);
     bool hasRecommended = false;
     for (const auto& m : omega) {
         if (m.quantNote.contains(QStringLiteral("(recommended)"))) {
@@ -186,7 +206,7 @@ TEST(QMapAnythingCatalog, DisplayLabelsDistinguishQuantizations) {
     }
     for (const auto& variant : MapAnythingHelpers::catalogVariants()) {
         const auto rows = MapAnythingHelpers::modelsForVariant(variant);
-        ASSERT_GE(rows.size(), 4);
+        ASSERT_GE(rows.size(), 2);
         QSet<QString> labels;
         QSet<QString> quants;
         for (const auto& m : rows) {
@@ -207,39 +227,35 @@ TEST(QMapAnythingCatalog, DisplayLabelsDistinguishQuantizations) {
         EXPECT_EQ(labels.size(), rows.size())
                 << "indistinguishable combo labels for variant "
                 << variant.toStdString();
-        // The published layout DIVERGED per variant (HF update): omega
-        // family + mapanything ship all five quants, pi3/vggt-1b dropped
-        // q6_K, pi3x/dust3r dropped q5_K. Pin the exact per-variant set —
-        // any catalog drift from the remote repo trips this.
+        // Pin the exact per-variant set of the published HF repo — any
+        // catalog drift (a retired file, an unpublished quantization) trips
+        // this before a user hits a dead download URL.
         static const QHash<QString, QSet<QString>> expected = {
                 {QStringLiteral("vggt-omega-1b-512"),
                  {QStringLiteral("f16"), QStringLiteral("q8_0"),
-                  QStringLiteral("q6_K"), QStringLiteral("q5_K"),
-                  QStringLiteral("f32")}},
+                  QStringLiteral("q6_K")}},
                 {QStringLiteral("vggt-omega-1b-416-reproduce"),
                  {QStringLiteral("f16"), QStringLiteral("q8_0"),
-                  QStringLiteral("q6_K"), QStringLiteral("q5_K"),
-                  QStringLiteral("f32")}},
+                  QStringLiteral("q6_K")}},
                 {QStringLiteral("vggt-omega-1b-256-text"),
                  {QStringLiteral("f16"), QStringLiteral("q8_0"),
-                  QStringLiteral("q6_K"), QStringLiteral("q5_K"),
-                  QStringLiteral("f32")}},
+                  QStringLiteral("q6_K")}},
+                {QStringLiteral("pi4"),
+                 {QStringLiteral("f16"), QStringLiteral("q8_0")}},
                 {QStringLiteral("mapanything"),
                  {QStringLiteral("f16"), QStringLiteral("q8_0"),
-                  QStringLiteral("q6_K"), QStringLiteral("q5_K"),
-                  QStringLiteral("f32")}},
-                {QStringLiteral("pi3"),
-                 {QStringLiteral("f16"), QStringLiteral("q8_0"),
-                  QStringLiteral("q5_K"), QStringLiteral("f32")}},
+                  QStringLiteral("q5_K")}},
                 {QStringLiteral("pi3x"),
                  {QStringLiteral("f16"), QStringLiteral("q8_0"),
-                  QStringLiteral("q6_K"), QStringLiteral("f32")}},
-                {QStringLiteral("vggt-1b"),
+                  QStringLiteral("q6_K")}},
+                {QStringLiteral("pi3"),
                  {QStringLiteral("f16"), QStringLiteral("q8_0"),
-                  QStringLiteral("q5_K"), QStringLiteral("f32")}},
+                  QStringLiteral("q5_K")}},
+                {QStringLiteral("vggt-1b"),
+                 {QStringLiteral("f16"), QStringLiteral("q8_0")}},
                 {QStringLiteral("dust3r"),
                  {QStringLiteral("f16"), QStringLiteral("q8_0"),
-                  QStringLiteral("q6_K"), QStringLiteral("f32")}},
+                  QStringLiteral("q6_K")}},
         };
         ASSERT_TRUE(expected.contains(variant))
                 << "unknown variant in test table: " << variant.toStdString();
@@ -290,8 +306,11 @@ TEST(QMapAnythingCatalog, OfficialPipelineDefaults) {
             // MapAnything gradio: balanced + conf percentile 3.0
             {"mapanything-q8_0.gguf", "mapanything", "balanced", "percentile",
              3.0f},
-            // Pi3: balanced; its conf head is already normalized
+            // Pi3: balanced; its conf head publishes raw logits
             {"pi3-q8_0.gguf", "pi3", "balanced", "normalized", 0.5f},
+            // Pi4: balanced 512/16; official preview POINT_CONFIDENCE_THRESHOLD
+            // on its published sigmoid probability
+            {"pi4-q8_0.gguf", "pi4", "balanced", "normalized", 0.05f},
             // DUSt3R: official pair-wise pipeline is strictly 2 views
             {"dust3r-q8_0.gguf", "dust3r", "balanced", "normalized", 0.5f},
     };
@@ -491,6 +510,24 @@ TEST(QMapAnythingFilter, Pi3UsesStrictSigmoidOnLogits) {
     ASSERT_TRUE(r.ok);
     EXPECT_EQ(r.rule, "sigmoid");
     EXPECT_EQ(c.conf, std::vector<float>({2.0f}));
+}
+
+TEST(QMapAnythingFilter, Pi4UsesDirectProbabilityThreshold) {
+    // pi4 confidences are already sigmoid probabilities: no sigmoid, no
+    // (c-1)/c. 0.05 is the official POINT_CONFIDENCE_THRESHOLD; a pi3-style
+    // sigmoid gate would turn it into p > 0.512 and drop the whole scene.
+    MR::Cloud c = makeCloud({{0.04f, 0.05f, 0.9f}});
+    MR::FilterOptions o;
+    o.minConf = 0.05f;
+    const MR::FilterReport r = MR::filter_scene(c, "pi4", o, true);
+    ASSERT_TRUE(r.ok);
+    EXPECT_EQ(r.rule, "threshold");
+    EXPECT_EQ(c.conf, std::vector<float>({0.05f, 0.9f}));
+    // Pi4 points are already metric: the voxel fusion applies.
+    EXPECT_TRUE(r.voxelApplied);
+    MR::Cloud c2 = makeCloud({{0.04f, 0.05f, 0.9f}});
+    o.minConf = 0.5f;
+    EXPECT_EQ(MR::filter_scene(c2, "pi4", o, false).kept, 1U);
 }
 
 TEST(QMapAnythingFilter, UnknownArchitectureFailsClosed) {
@@ -905,6 +942,909 @@ TEST(QMapAnythingReconstruction, WritePlyDoubleWithOffset) {
     EXPECT_EQ(p[1], double(c.xyz[1]) + offset[1]);
     EXPECT_EQ(p[2], double(c.xyz[2]));
     std::remove(path.c_str());
+}
+
+// ---- Pi4 scene (official Space 37c42173, pi4/io.py + viewer/*.js) -----------
+// Reference vectors below were generated with numpy 2.2.6
+// (np.random.default_rng(20261114).choice(..., replace=False) -> np.sort),
+// colorsys.hls_to_rgb and node running viewer/point-sampling.js
+// RandomPointSampler at revision 37c42173.
+
+namespace {
+
+using namespace MapAnythingScene;
+
+QString rowBits(const uint8_t* mask, int y, int w) {
+    QString bits;
+    for (int x = 0; x < w; ++x)
+        bits += mask[(size_t)y * w + x] ? QLatin1Char('1') : QLatin1Char('0');
+    return bits;
+}
+
+QVector<qint64> vec64(std::initializer_list<qint64> v) {
+    return QVector<qint64>(v);
+}
+
+Scene budgetScene(int total) {
+    Scene scene;
+    Frame f;
+    f.xyz.resize((size_t)total * 3);
+    for (int i = 0; i < total; ++i) f.xyz[(size_t)i * 3] = float(i);
+    scene.frames.push_back(f);
+    return scene;
+}
+
+// Synthetic pi4 result: W x H dense grid, T frames fed as RGB images whose
+// pixel (x, y) is (16x, 20y, 7); one NaN hole (idx 2), confidences 0.9 with
+// idx 3 = 0.01 (ineligible), idx 5 = NaN and idx 7 = -1 (both publish 0).
+MapAnythingResult syntheticResult(int T, int W, int H) {
+    const size_t plane = (size_t)W * H;
+    MapAnythingResult r;
+    r.sourceLabel = QStringLiteral("kart.mp4");
+    r.architecture = QStringLiteral("pi4");
+    r.sourceFps = 30.0;
+    r.denseWidth = W;
+    r.denseHeight = H;
+    r.hasMetricScale = true;
+    r.metricScale = 1.0f;
+    r.hasCameras = true;
+    for (int g = 0; g < T; ++g) {
+        r.sourceFrameIndices.append(30 * g);
+        QVector<float> pts((size_t)plane * 3), conf((size_t)plane, 0.9f);
+        QImage img(W, H, QImage::Format_RGB888);
+        for (size_t i = 0; i < plane; ++i) {
+            pts[i * 3] = float(i % W);
+            pts[i * 3 + 1] = float(i / W);
+            pts[i * 3 + 2] = 1.0f + 0.1f * g;
+            uchar* px = img.scanLine(int(i / W)) + int(i % W) * 3;
+            px[0] = uchar(16 * (i % W));
+            px[1] = uchar(20 * (i / W));
+            px[2] = 7;
+        }
+        for (int k = 0; k < 3; ++k)
+            pts[2 * 3 + k] = std::numeric_limits<float>::quiet_NaN();
+        conf[3] = 0.01f;
+        conf[5] = std::numeric_limits<float>::quiet_NaN();
+        conf[7] = -1.0f;
+        r.framePoints.append(pts);
+        r.frameConf.append(conf);
+        r.frameImages.append(img);
+        r.camPoses16.resize(16 * (g + 1));
+        float* pose = r.camPoses16.data() + (size_t)g * 16;
+        for (int k = 0; k < 16; ++k) pose[k] = 0.0f;
+        for (int k = 0; k < 16; k += 5) pose[k] = 1.0f;
+    }
+    return r;
+}
+
+// Minimal ZIP reader for the round-trip check (local headers + raw inflate).
+struct ZipMember {
+    QString name;
+    QByteArray data;
+    quint16 method = 0;
+    quint32 crc = 0;
+    quint32 compressed = 0;
+    quint32 size = 0;
+};
+
+quint32 rd32(const uchar* p) {
+    return p[0] | (quint32(p[1]) << 8) | (quint32(p[2]) << 16) |
+           (quint32(p[3]) << 24);
+}
+quint16 rd16(const uchar* p) { return quint16(p[0] | (quint16(p[1]) << 8)); }
+
+bool readZip(const QByteArray& bytes, QVector<ZipMember>* out) {
+    qint64 eocd = -1;
+    for (qint64 i = bytes.size() - 22; i >= 0; --i) {
+        if (rd32(reinterpret_cast<const uchar*>(bytes.constData()) + i) ==
+            0x06054b50u) {
+            eocd = i;
+            break;
+        }
+    }
+    if (eocd < 0) return false;
+    const uchar* e = reinterpret_cast<const uchar*>(bytes.constData()) + eocd;
+    const int count = rd16(e + 10);
+    qint64 off = rd32(e + 16);
+    const uchar* base = reinterpret_cast<const uchar*>(bytes.constData());
+    for (int c = 0; c < count; ++c) {
+        const uchar* cd = base + off;
+        if (rd32(cd) != 0x02014b50u) return false;
+        const int method = rd16(cd + 10), crc = int(rd32(cd + 16));
+        const quint32 comp = rd32(cd + 20), size = rd32(cd + 24);
+        const int nameLen = rd16(cd + 28), extraLen = rd16(cd + 30),
+                  commentLen = rd16(cd + 32);
+        const quint32 local = rd32(cd + 42);
+        ZipMember m;
+        m.name = QString::fromUtf8(reinterpret_cast<const char*>(cd + 46),
+                                   nameLen);
+        m.method = quint16(method);
+        m.crc = crc;
+        m.compressed = comp;
+        m.size = size;
+        const uchar* lh = base + local;
+        if (rd32(lh) != 0x04034b50u) return false;
+        const int lname = rd16(lh + 26), lextra = rd16(lh + 28);
+        const uchar* payload = lh + 30 + lname + lextra;
+        if (m.method == 8) {
+            QByteArray inflated;
+            inflated.resize(int(size));
+            z_stream zs{};
+            inflateInit2(&zs, -15);
+            zs.next_in = const_cast<Bytef*>(payload);
+            zs.avail_in = comp;
+            zs.next_out = reinterpret_cast<Bytef*>(inflated.data());
+            zs.avail_out = size;
+            const int rc = inflate(&zs, Z_FINISH);
+            inflateEnd(&zs);
+            if (rc != Z_STREAM_END) return false;
+            m.data = inflated;
+        } else {
+            m.data = QByteArray(reinterpret_cast<const char*>(payload),
+                                int(comp));  // binary: explicit length
+        }
+        out->push_back(m);
+        off += 46 + nameLen + extraLen + commentLen;
+    }
+    return true;
+}
+
+const ZipMember* member(const QVector<ZipMember>& zip, const QString& name) {
+    for (const ZipMember& m : zip)
+        if (m.name == name) return &m;
+    return nullptr;
+}
+
+}  // namespace
+
+TEST(QMapAnythingScene, NumpyChoiceMatchesNumpyGenerator) {
+    struct Ref {
+        qint64 pop, size;
+        QVector<qint64> sorted;
+    };
+    // Fresh default_rng(20261114): Floyd path (pop <= 10000 or sparse) and the
+    // tail-shuffle path.
+    const Ref fresh[] = {
+            {10, 3, vec64({7, 8, 9})},
+            {100, 10, vec64({1, 15, 19, 26, 37, 51, 69, 73, 85, 87})},
+            {1000, 50,
+             vec64({1,   10,  12,  59,  95,  112, 119, 144, 158, 187,
+                    197, 254, 257, 275, 300, 325, 350, 355, 376, 378,
+                    405, 414, 448, 476, 487, 501, 506, 532, 602, 611,
+                    642, 670, 685, 706, 714, 724, 726, 730, 796, 823,
+                    829, 853, 856, 886, 889, 891, 902, 904, 931, 981})},
+            {100000, 500,
+             vec64({146,  162,  187,  737,  967,  1049, 1084, 1268, 1413,
+                    1447, 1645, 1687, 1884, 2260, 2301, 2641, 2749, 3077,
+                    3082, 3207, 3228, 3415, 3600, 3932, 3955, 4103, 4510,
+                    4767, 4851, 5103, 5238, 5355, 5404, 5553, 5639, 6039,
+                    6067, 6170, 6252, 7209, 7216, 7224, 7312, 7349, 7816,
+                    7825, 8508, 8601, 8630, 8799})},
+    };
+    for (const Ref& ref : fresh) {
+        NumpyPcg64 rng(kPointSamplingSeed);
+        const QVector<qint64> got = rng.choiceSorted(ref.pop, ref.size);
+        ASSERT_EQ(got.size(), ref.size) << ref.pop << "/" << ref.size;
+        for (int i = 0; i < ref.sorted.size(); ++i)
+            EXPECT_EQ(got[i], ref.sorted[i])
+                    << ref.pop << "/" << ref.size << " slot " << i;
+    }
+    // ONE generator shared by consecutive draws (pi4/io.py _save_viewer /
+    // _save_preview): every draw must continue the previous stream.
+    const Ref shared[] = {
+            {1000, 50, fresh[2].sorted},
+            {500, 20,
+             vec64({8,   35,  53,  116, 121, 123, 161, 184, 186, 221,
+                    236, 320, 355, 357, 364, 398, 436, 448, 482, 490})},
+            {20000, 600,
+             vec64({29,   31,   34,   63,   147,  177,  209,  270,  279,
+                    284,  336,  378,  420,  445,  456,  458,  488,  523,
+                    613,  617,  635,  638,  663,  672,  716,  772,  807,
+                    826,  892,  954,  971,  1015, 1032, 1068, 1090, 1118,
+                    1127, 1183, 1215, 1247, 1322, 1415, 1431, 1439, 1441,
+                    1466, 1541, 1563, 1594, 1635})},
+            {100000, 400,
+             vec64({16,   778,  868,  952,  1095, 1266, 1438, 1721, 2008,
+                    2058, 2552, 2703, 2910, 3309, 3313, 3341, 3440, 3959,
+                    3964, 4087, 4335, 4415, 4488, 4794, 4825, 5205, 5980,
+                    5989, 6055, 6285, 6326, 6545, 6685, 6768, 6852, 7195,
+                    7569, 7622, 7649, 7658, 8054, 8215, 8349, 8576, 8578,
+                    8605, 8931, 9083, 9584, 9589})},
+            {10, 10, vec64({0, 1, 2, 3, 4, 5, 6, 7, 8, 9})},
+            {4096, 100,
+             vec64({7,    8,    77,   84,   104,  113,  131,  155,  156,
+                    180,  192,  254,  306,  381,  385,  391,  409,  413,
+                    451,  484,  633,  637,  650,  653,  673,  805,  838,
+                    929,  943,  1009, 1020, 1129, 1248, 1298, 1308, 1323,
+                    1357, 1395, 1428, 1465, 1593, 1616, 1678, 1701, 1753,
+                    1792, 1918, 1931, 1970, 2007})},
+    };
+    NumpyPcg64 rng(kPointSamplingSeed);
+    for (const Ref& ref : shared) {
+        QVector<qint64> got = rng.choiceSorted(ref.pop, ref.size);
+        EXPECT_EQ(got.size(), ref.size) << ref.pop << "/" << ref.size;
+        for (int i = 0; i < ref.sorted.size(); ++i)
+            EXPECT_EQ(got[i], ref.sorted[i])
+                    << ref.pop << "/" << ref.size << " slot " << i;
+    }
+    // size > pop is clamped; degenerate draws are empty.
+    EXPECT_EQ(NumpyPcg64(kPointSamplingSeed).choiceSorted(5, 9),
+              vec64({0, 1, 2, 3, 4}));
+    EXPECT_TRUE(NumpyPcg64(kPointSamplingSeed).choiceSorted(0, 3).isEmpty());
+    EXPECT_TRUE(NumpyPcg64(kPointSamplingSeed).choiceSorted(10, 0).isEmpty());
+}
+
+TEST(QMapAnythingScene, LinspaceMatchesNumpyInt64) {
+    EXPECT_EQ(linspaceIndices(31, 23),
+              (QVector<int>{0,  1,  2,  4,  5,  6,  8,  9,  10, 12, 13, 14,
+                            16, 17, 19, 20, 21, 23, 24, 25, 27, 28, 30}));
+    EXPECT_EQ(linspaceIndices(10, 3), QVector<int>({0, 4, 9}));
+    EXPECT_EQ(linspaceIndices(10, 4), QVector<int>({0, 3, 6, 9}));
+    EXPECT_EQ(linspaceIndices(10, 1),
+              QVector<int>({9}));  // count clamped to >= 1, last pinned
+    EXPECT_EQ(linspaceIndices(10, 50),
+              QVector<int>({0, 1, 2, 3, 4, 5, 6, 7, 8, 9}));
+    EXPECT_TRUE(linspaceIndices(0, 4).isEmpty());
+}
+
+TEST(QMapAnythingScene, PointBudgetMatchesViewerSampler) {
+    // viewer/point-sampling.js RandomPointSampler.sample(total, limit)
+    // (inside-out Fisher-Yates, mulberry32 seed 20261114), first slots sorted.
+    {
+        Scene s = budgetScene(10);
+        const QVector<int> idx = samplePointBudget(s, 3);
+        ASSERT_EQ(idx.size(), 3);
+        EXPECT_EQ(idx, (QVector<int>{2, 3, 9}));
+    }
+    {
+        Scene s = budgetScene(1000);
+        const QVector<int> idx = samplePointBudget(s, 10);
+        ASSERT_EQ(idx.size(), 10);
+        EXPECT_EQ(idx, (QVector<int>{58, 95, 119, 381, 523, 531, 564, 725, 811,
+                                     885}));
+        for (int i : idx)
+            EXPECT_FLOAT_EQ(s.frames[0].xyz[(size_t)i * 3], float(i));
+    }
+    EXPECT_TRUE(samplePointBudget(budgetScene(10), 0).isEmpty());
+    EXPECT_EQ(samplePointBudget(budgetScene(4), 100).size(), 4);
+}
+
+TEST(QMapAnythingScene, QueryColorsMatchColorsys) {
+    const auto colors = [](std::initializer_list<float> uv) {
+        TrackArrays t;
+        t.queryCount = int(uv.size()) / 2;
+        t.queryUv = QVector<float>(uv);
+        return queryColors(t, 16, 12);
+    };
+    EXPECT_EQ(colors({0, 0}), QVector<quint8>({128, 246, 156}));
+    EXPECT_EQ(colors({0, 0, 10, 5, 3, 9}),
+              QVector<quint8>({245, 106, 106, 131, 170, 246, 147, 247, 173}));
+    EXPECT_EQ(colors({0.5f, 0.5f, 0.25f, 0.75f, 1, 0, 0, 1}),
+              QVector<quint8>({128, 246, 156, 176, 247, 138, 106, 243, 245, 223,
+                               247, 147}));
+    EXPECT_TRUE(colors({}).isEmpty());
+    // viewer/dynamic-tracks.js randomQueryRanks: a seeded permutation.
+    const QVector<int> ranks = randomQueryRanks(6);
+    ASSERT_EQ(ranks.size(), 6);
+    QSet<int> seen;
+    for (int r : ranks) seen.insert(r);
+    EXPECT_EQ(seen.size(), 6);
+    EXPECT_EQ(randomQueryRanks(0).size(), 0);
+    // Linear-space x1.6 boost re-encoded to sRGB (point-cloud.js shader):
+    // 200 -> 246, 100 -> 125 (NOT the raw-byte products 255 / 160).
+    EXPECT_EQ(highlightChannel(200), 246);
+    EXPECT_EQ(highlightChannel(100), 125);
+    EXPECT_EQ(highlightChannel(0), 0);
+    EXPECT_EQ(highlightChannel(255), 255);
+}
+
+TEST(QMapAnythingGeometry, GeometryConfidenceMatchesTorch) {
+    // pi4/postprocess.py geometry_confidence run with torch 2.13 on a 12x16
+    // grid: two slanted planes separated by a depth jump at column 7
+    // (z = 2 + 0.02x left / 3.5 + 0.02x right), conf(0,0) = -1,
+    // conf(2,3) = NaN, point(5,5).z = NaN, point(6,9).z = -1.
+    const int H = 12, W = 16;
+    std::vector<float> pts((size_t)H * W * 3), conf((size_t)H * W, 0.8f);
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) {
+            float* p = &pts[((size_t)y * W + x) * 3];
+            p[0] = float(x);
+            p[1] = float(y);
+            p[2] = (x < 7 ? 2.0f : 3.5f) + 0.02f * x;
+        }
+    conf[0] = -1.0f;
+    conf[(size_t)2 * W + 3] = std::numeric_limits<float>::quiet_NaN();
+    pts[((size_t)5 * W + 5) * 3 + 2] = std::numeric_limits<float>::quiet_NaN();
+    pts[((size_t)6 * W + 9) * 3 + 2] = -1.0f;
+    std::vector<uint8_t> mask((size_t)H * W, 0);
+    geometry_confidence_zero_mask(pts.data(), conf.data(), H, W, mask.data());
+    const char* expected[] = {
+            "1000001100000000", "0000001100000000", "0001001100000000",
+            "0000001100000000", "0000001100000000", "0000011100000000",
+            "0000001101000000", "0000001100000000", "0000001100000000",
+            "0000001100000000", "0000001100000000", "0000001100000000",
+    };
+    for (int y = 0; y < H; ++y)
+        EXPECT_EQ(rowBits(mask.data(), y, W), QString::fromLatin1(expected[y]))
+                << "row " << y;
+    // A flat valid plane with uniform confidence has no zeroed pixel.
+    std::fill(pts.begin(), pts.end(), 0.0f);
+    std::fill(conf.begin(), conf.end(), 0.5f);
+    for (size_t i = 0; i < (size_t)H * W; ++i) {
+        pts[i * 3] = float(i % W);
+        pts[i * 3 + 1] = float(i / W);
+        pts[i * 3 + 2] = 1.0f;
+    }
+    geometry_confidence_zero_mask(pts.data(), conf.data(), H, W, mask.data());
+    for (uint8_t v : mask) EXPECT_EQ(v, 0);
+}
+
+TEST(QMapAnythingScene, BuildAppliesOfficialSceneRules) {
+    const int W = 16, H = 12, T = 2;
+    const size_t plane = (size_t)W * H;
+    MapAnythingResult r = syntheticResult(T, W, H);
+    r.tracking = true;
+    r.queryFrame = 0;
+    r.dynamicMask.fill(1.0f, int(T * plane));
+    r.dynamicMask[(size_t)1 * plane + 5] = 0.4f;  // native 0, dilated 1
+    r.tracks3d.resize(int(T * plane * 3));
+    r.tracks.resize(int(T * plane * 2));
+    r.trackVisibility.fill(0.7f, int(T * plane));
+    r.trackConfidence.fill(0.9f, int(T * plane));
+    for (size_t i = 0; i < plane; ++i) {
+        for (int g = 0; g < T; ++g) {
+            float* w = r.tracks3d.data() + ((size_t)g * plane + i) * 3;
+            w[0] = float(i % W);
+            w[1] = float(i / W);
+            w[2] = 5.0f;
+            float* p = r.tracks.data() + ((size_t)g * plane + i) * 2;
+            p[0] = float(i % W) + 0.4f;
+            p[1] = float(i / W);
+        }
+    }
+    r.tracks3d[((size_t)0 * plane + (2 * W + 3)) * 3] =
+            std::numeric_limits<float>::quiet_NaN();  // ineligible query
+    r.trackVisibility[(size_t)1 * plane + (2 * W + 8)] =
+            0.4f;  // invisible in frame 1
+    r.tracks[((size_t)1 * plane + (3 * W + 2)) * 2] =
+            -1.0f;  // off-frame in frame 1
+
+    Scene scene;
+    QString error;
+    ASSERT_TRUE(build(r, &scene, &error)) << error.toStdString();
+    EXPECT_EQ(scene.width, W);
+    EXPECT_EQ(scene.height, H);
+    EXPECT_EQ(scene.frameCount, T);
+    EXPECT_EQ(scene.sourceLabel, QStringLiteral("kart.mp4"));
+    EXPECT_EQ(scene.sourceFps, 30.0);
+    EXPECT_EQ(scene.timestamps, (QVector<double>{0.0, 1.0}));
+    EXPECT_EQ(scene.pointLimit, int(plane));  // below the byte budget
+    EXPECT_EQ(scene.chunkCount, 1);
+    ASSERT_EQ(scene.frames.size(), T);
+    for (int g = 0; g < T; ++g) {
+        const Frame& f = scene.frames[g];
+        ASSERT_EQ(f.xyz.size() / 3, int(plane) - 1)
+                << g;  // the NaN hole is dropped
+        EXPECT_EQ(f.finitePoints, int(plane) - 1);
+        // Every finite point is selected in ascending pixel order: slot k is
+        // pixel k for k < 2 and pixel k + 1 after the hole at 2.
+        EXPECT_FLOAT_EQ(f.conf[2], 0.01f);  // pixel 3
+        EXPECT_EQ(f.conf[4], 0.0f);  // pixel 5: NaN publishes as 0, point kept
+        EXPECT_EQ(f.conf[6], 0.0f);  // pixel 7: negative publishes as 0
+        EXPECT_FLOAT_EQ(f.xyz[0], 0.0f);
+        EXPECT_FLOAT_EQ(f.xyz[2], 1.0f + 0.1f * g);
+        EXPECT_FLOAT_EQ(f.xyz[3 * 3], 4.0f);  // slot 3 = pixel 4
+        EXPECT_EQ(f.rgb[(size_t)3 * 3], uchar(16 * 4));
+        EXPECT_EQ(f.rgb[(size_t)3 * 3 + 1], uchar(0));
+        EXPECT_EQ(f.rgb[(size_t)3 * 3 + 2], uchar(7));
+        EXPECT_EQ(f.image, QStringLiteral("frames/%1.jpg")
+                                   .arg(g, 6, 10, QLatin1Char('0')));
+        EXPECT_FLOAT_EQ(f.cameraToWorld[5], 1.0f);
+        EXPECT_EQ(f.start, g * (int(plane) - 1));  // chunk-relative
+    }
+    // Motion flags: bit0 native, bit1 dilated background.
+    EXPECT_TRUE(scene.hasMotionMask);
+    EXPECT_EQ(scene.frames[0].motion[0], 3);
+    EXPECT_EQ(scene.frames[1].motion[0], 3);
+    EXPECT_EQ(scene.frames[1].motion[4],
+              2);  // pixel 5: 0.4 < 0.5 native, inside the 11x11 dilation
+    EXPECT_EQ(scene.frames[1].motion[5], 3);  // pixel 6 is native again
+    // Preview: every finite & conf >= 0.05 point, in concatenated order.
+    EXPECT_EQ(scene.previewFinite,
+              (QVector<int>{int(plane) - 1, int(plane) - 1}));
+    EXPECT_EQ(scene.previewEligible,
+              (QVector<int>{int(plane) - 4, int(plane) - 4}));
+    ASSERT_EQ(scene.previewXyz.size() / 3, 2 * (int(plane) - 4));
+    EXPECT_FLOAT_EQ(scene.previewXyz[0], 0.0f);
+    EXPECT_FLOAT_EQ(scene.previewXyz[3], 1.0f);
+    EXPECT_FLOAT_EQ(scene.previewXyz[6],
+                    4.0f);  // idx 2 (hole) and 3 (conf) skipped
+    EXPECT_EQ(scene.previewRgb[6], uchar(16 * 4));
+    EXPECT_FLOAT_EQ(scene.previewXyz[(size_t)(int(plane) - 4) * 3 + 2], 1.1f);
+    // Tracks: motion_only -> eligible queries are the eroded (5x5) trajectory
+    // mask of the query frame with a finite world point: rows/cols 2..13
+    // (12 x 8 = 96) minus the NaN at (3, 2).
+    ASSERT_TRUE(scene.hasTracks);
+    const TrackArrays& t = scene.tracks;
+    EXPECT_EQ(t.queryFrame, 0);
+    EXPECT_EQ(t.queryCount, 95);
+    EXPECT_EQ(t.frameCount, T);
+    EXPECT_TRUE(t.motionMaskFilter);
+    EXPECT_EQ(t.queryUv[0], 2.0f);
+    EXPECT_EQ(t.queryUv[1], 2.0f);
+    EXPECT_EQ(t.queryUv[2], 4.0f);  // (3, 2) excluded
+    EXPECT_EQ(t.queryUv[3], 2.0f);
+    EXPECT_EQ(t.queryRgb[0], uchar(16 * 2));
+    EXPECT_EQ(t.queryRgb[1], uchar(20 * 2));
+    EXPECT_FLOAT_EQ(t.worldXyz[0], 2.0f);
+    EXPECT_FLOAT_EQ(t.worldXyz[2], 5.0f);
+    int valid0 = 0, valid1 = 0;
+    for (int k = 0; k < t.queryCount; ++k) {
+        valid0 += t.valid[k];
+        valid1 += t.valid[t.queryCount + k];
+    }
+    EXPECT_EQ(valid0, 95);
+    // Frame 1: the invisible and the off-frame query, plus the four eroded
+    // queries (4..7, 2) around the non-motion pixel (5, 0) of its mask.
+    EXPECT_EQ(valid1, 95 - 2 - 4);
+    EXPECT_EQ(t.valid[t.queryCount + (4 - 2) - 1],
+              0);  // (4, 2) is eroded in frame 1
+    const int k40 = (2 * W + 8) - (2 * W + 2) -
+                    1;  // rank of idx 40 after the excluded 35
+    EXPECT_EQ(t.valid[(size_t)t.queryCount + k40], 0);
+    EXPECT_EQ(t.valid[0], 1);
+}
+
+TEST(QMapAnythingScene, BuildSharesOneNumpyStreamOverFrames) {
+    // 128 frames of 128x128: point_limit = 40_000_000 // (128 * 20) = 15625
+    // and every frame draws choice(16384, 15625) from the shared generator
+    // (tail-shuffle path). numpy reference: first ten sorted indices of frame
+    // 0 and frame 127.
+    const int T = 128, W = 128, H = 128;
+    MapAnythingResult r = syntheticResult(T, W, H);
+    Scene scene;
+    QString error;
+    ASSERT_TRUE(build(r, &scene, &error)) << error.toStdString();
+    EXPECT_EQ(scene.pointLimit, 15625);
+    EXPECT_EQ(scene.chunkCount, 16);
+    ASSERT_EQ(scene.frames.size(), T);
+    for (int g = 0; g < T; ++g) {
+        ASSERT_EQ(scene.frames[g].xyz.size() / 3, 15625) << g;
+        EXPECT_EQ(scene.frames[g].finitePoints, W * H - 1);  // the NaN hole
+    }
+    // Sorted positions inside the finite list (hole at pixel 2 skipped).
+    const int frame0[10] = {0, 1, 3, 4, 5, 6, 7, 8, 9, 10};
+    const int frame127[10] = {0, 1, 3, 4, 5, 6, 7, 8, 10, 11};
+    for (int k = 0; k < 10; ++k) {
+        EXPECT_FLOAT_EQ(scene.frames[0].xyz[(size_t)k * 3], float(frame0[k]));
+        EXPECT_FLOAT_EQ(scene.frames[127].xyz[(size_t)k * 3],
+                        float(frame127[k]));
+    }
+    EXPECT_EQ(scene.frames[8].chunk, 1);
+    EXPECT_EQ(scene.frames[8].start, 0);
+    EXPECT_EQ(scene.frames[1].start, 15625);
+    EXPECT_FALSE(scene.hasTracks);
+    EXPECT_FALSE(scene.hasMotionMask);
+    // Preview: capped to 10 MB minus the header (181 bytes) at 15 bytes per
+    // point (_save_preview); numpy reference: the first sorted positions of
+    // default_rng(20261114).choice(2096640, 666654) are 0 2 5 6 10 13 17 21
+    // into the eligible list [0 1 4 6 8 9 10 11 12 13 14 ...] of frame 0.
+    EXPECT_EQ(scene.previewFinite[0], W * H - 1);
+    EXPECT_EQ(scene.previewEligible[0], W * H - 4);
+    EXPECT_EQ(scene.previewXyz.size() / 3, (kPreviewMaxBytes - 181) / 15);
+    const float previewX[8] = {0, 4, 9, 10, 14, 17, 21, 25};
+    for (int k = 0; k < 8; ++k)
+        EXPECT_FLOAT_EQ(scene.previewXyz[(size_t)k * 3], previewX[k]) << k;
+    // Degenerate results are refused.
+    MapAnythingResult bad = syntheticResult(1, 4, 4);
+    bad.frameConf.clear();
+    EXPECT_FALSE(build(bad, &scene, &error));
+    EXPECT_FALSE(error.isEmpty());
+}
+
+TEST(QMapAnythingSceneExport, ZipWriterRoundTrip) {
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("scene.zip"));
+    QByteArray big;
+    for (int i = 0; i < 20000; ++i) big.append(char('a' + (i % 26)));
+    QByteArray stored =
+            QByteArray("PK\3\4 raw bytes ", 15);  // embedded NUL bytes
+    stored.append('\0');
+    stored.append('\1');
+    {
+        ZipWriter zip(path);
+        ASSERT_TRUE(zip.isOpen());
+        EXPECT_TRUE(zip.addFile(QStringLiteral("deflated.txt"), big));
+        EXPECT_TRUE(zip.addFile(QStringLiteral("stored.bin"), stored, false));
+        QString error;
+        EXPECT_TRUE(zip.finish(&error)) << error.toStdString();
+    }
+    QFile file(path);
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    QByteArray bytes = file.readAll();
+    QVector<ZipMember> zip;
+    ASSERT_TRUE(readZip(bytes, &zip));
+    ASSERT_EQ(zip.size(), 2);
+    EXPECT_EQ(zip[0].name, QStringLiteral("deflated.txt"));
+    EXPECT_EQ(zip[0].method, 8);
+    EXPECT_LT(zip[0].compressed, quint32(big.size()));
+    EXPECT_EQ(zip[0].size, quint32(big.size()));
+    EXPECT_EQ(zip[0].crc,
+              crc32(0, reinterpret_cast<const Bytef*>(big.constData()),
+                    uInt(big.size())));
+    EXPECT_EQ(zip[0].data, big);
+    EXPECT_EQ(zip[1].name, QStringLiteral("stored.bin"));
+    EXPECT_EQ(zip[1].method, 0);
+    EXPECT_EQ(zip[1].data, stored);
+    EXPECT_EQ(zip[1].crc,
+              crc32(0, reinterpret_cast<const Bytef*>(stored.constData()),
+                    uInt(stored.size())));
+}
+
+TEST(QMapAnythingSceneExport, SceneZipMatchesPi4SceneV1) {
+    const int T = 10, W = 16, H = 12;
+    const size_t plane = (size_t)W * H;
+    MapAnythingResult r = syntheticResult(T, W, H);
+    r.tracking = true;
+    r.queryFrame = 3;
+    r.tracks3d.resize((size_t)T * plane * 3);
+    r.tracks.resize((size_t)T * plane * 2);
+    r.trackVisibility.fill(1.0f, int(T * plane));
+    r.trackConfidence.fill(0.9f, int(T * plane));
+    for (size_t i = 0; i < plane; ++i)
+        for (int g = 0; g < T; ++g) {
+            float* w = r.tracks3d.data() + ((size_t)g * plane + i) * 3;
+            w[0] = float(i % W);
+            w[1] = float(i / W);
+            w[2] = 5.0f;
+        }
+    Scene scene;
+    QString error;
+    ASSERT_TRUE(build(r, &scene, &error)) << error.toStdString();
+    ASSERT_TRUE(scene.hasTracks);
+    EXPECT_FALSE(scene.tracks.motionMaskFilter);  // no motion mask published
+
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("kart_scene.zip"));
+    ASSERT_TRUE(writeSceneZip(scene, path, &error)) << error.toStdString();
+    QFile file(path);
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    QByteArray bytes = file.readAll();
+    EXPECT_LT(bytes.size(), 40 * 1000 * 1000 + 2 * 1000 * 1000);
+    QVector<ZipMember> zip;
+    ASSERT_TRUE(readZip(bytes, &zip));
+    QStringList names;
+    for (const ZipMember& m : zip) names << m.name;
+    EXPECT_EQ(names.filter(QStringLiteral("frames/")).size(), T);
+    EXPECT_EQ(names.filter(QStringLiteral("points/")).size(),
+              2);  // 8-frame chunks
+    EXPECT_TRUE(names.contains(QStringLiteral("pc_preview.ply")));
+    EXPECT_TRUE(names.contains(QStringLiteral("tracks.bin")));
+    EXPECT_TRUE(names.contains(QStringLiteral("points/000000.bin")));
+    EXPECT_TRUE(names.contains(QStringLiteral("points/000008.bin")));
+    EXPECT_TRUE(names.contains(QStringLiteral("scene.json")));
+    EXPECT_EQ(names.last(), QStringLiteral("scene.json"));
+
+    const ZipMember* json = member(zip, QStringLiteral("scene.json"));
+    ASSERT_NE(json, nullptr);
+    EXPECT_TRUE(json->data.endsWith('\n'));
+    QJsonParseError perr;
+    const QJsonDocument doc = QJsonDocument::fromJson(json->data, &perr);
+    ASSERT_TRUE(doc.isObject()) << perr.errorString().toStdString();
+    const QJsonObject root = doc.object();
+    EXPECT_EQ(root.value(QStringLiteral("format")).toString(),
+              QStringLiteral("pi4_scene_v1"));
+    EXPECT_EQ(root.value(QStringLiteral("coordinates")).toString(),
+              QStringLiteral("metric_world"));
+    EXPECT_EQ(root.value(QStringLiteral("camera_convention")).toString(),
+              QStringLiteral("camera_to_world"));
+    EXPECT_EQ(root.value(QStringLiteral("metric_scale")).toDouble(), 1.0);
+    const QJsonObject source = root.value(QStringLiteral("source")).toObject();
+    EXPECT_EQ(source.value(QStringLiteral("source")).toString(),
+              QStringLiteral("kart.mp4"));
+    EXPECT_EQ(source.value(QStringLiteral("source_fps")).toDouble(), 30.0);
+    EXPECT_EQ(source.value(QStringLiteral("source_timestamps_s"))
+                      .toArray()
+                      .size(),
+              T);
+    EXPECT_EQ(source.value(QStringLiteral("source_frame_indices"))
+                      .toArray()[3]
+                      .toInt(),
+              90);
+    const QJsonArray frames = root.value(QStringLiteral("frames")).toArray();
+    ASSERT_EQ(frames.size(), T);
+    const QJsonObject f0 = frames[0].toObject();
+    EXPECT_EQ(f0.value(QStringLiteral("count")).toInt(), int(plane) - 1);
+    EXPECT_EQ(f0.value(QStringLiteral("finite_points")).toInt(),
+              int(plane) - 1);
+    EXPECT_EQ(f0.value(QStringLiteral("chunk")).toInt(), 0);
+    EXPECT_EQ(f0.value(QStringLiteral("start")).toInt(), 0);
+    EXPECT_EQ(f0.value(QStringLiteral("image")).toString(),
+              QStringLiteral("frames/000000.jpg"));
+    EXPECT_EQ(frames[1].toObject().value(QStringLiteral("start")).toInt(),
+              int(plane) - 1);
+    EXPECT_EQ(frames[8].toObject().value(QStringLiteral("chunk")).toInt(), 1);
+    EXPECT_EQ(frames[8].toObject().value(QStringLiteral("start")).toInt(), 0);
+    EXPECT_EQ(f0.value(QStringLiteral("camera_to_world"))
+                      .toArray()[0]
+                      .toArray()[0]
+                      .toDouble(),
+              1.0);
+    const QJsonObject preview =
+            root.value(QStringLiteral("preview")).toObject();
+    EXPECT_EQ(preview.value(QStringLiteral("sampling")).toString(),
+              QStringLiteral("random_without_replacement_after_filtering"));
+    EXPECT_EQ(preview.value(QStringLiteral("sampling_seed")).toDouble(),
+              20261114.0);
+    EXPECT_EQ(preview.value(QStringLiteral("confidence_threshold")).toDouble(),
+              0.05);
+    EXPECT_EQ(preview.value(QStringLiteral("points")).toInt(),
+              scene.previewXyz.size() / 3);
+    EXPECT_EQ(preview.value(QStringLiteral("depth_normal_edge"))
+                      .toObject()
+                      .contains(QStringLiteral("confidence_value")),
+              false);
+    EXPECT_EQ(preview.value(QStringLiteral("eligible_points_per_frame"))
+                      .toArray()[0]
+                      .toInt(),
+              int(plane) - 4);
+    const QJsonObject viewer = root.value(QStringLiteral("viewer")).toObject();
+    EXPECT_EQ(viewer.value(QStringLiteral("sampling")).toString(),
+              QStringLiteral("random_without_replacement"));
+    EXPECT_EQ(viewer.value(QStringLiteral("sampling_seed")).toDouble(),
+              20261114.0);
+    EXPECT_EQ(viewer.value(QStringLiteral("chunk_frames")).toInt(), 8);
+    EXPECT_EQ(viewer.value(QStringLiteral("pointcloud_mode")).toString(),
+              QStringLiteral("confidence_filterable_preview"));
+    EXPECT_EQ(viewer.value(QStringLiteral("max_bytes")).toDouble(), 40000000.0);
+    EXPECT_EQ(viewer.value(QStringLiteral("has_motion_mask")).toBool(), false);
+    EXPECT_TRUE(viewer.value(QStringLiteral("motion_mask_threshold")).isNull());
+    EXPECT_EQ(viewer.value(QStringLiteral("confidence"))
+                      .toObject()
+                      .value(QStringLiteral("depth_normal_edge"))
+                      .toObject()
+                      .value(QStringLiteral("confidence_value"))
+                      .toInt(),
+              0);
+    const QJsonArray chunks = viewer.value(QStringLiteral("chunks")).toArray();
+    ASSERT_EQ(chunks.size(), 2);
+    const QJsonObject c0 = chunks[0].toObject();
+    EXPECT_EQ(c0.value(QStringLiteral("file")).toString(),
+              QStringLiteral("points/000000.bin"));
+    const ZipMember* bin = member(zip, QStringLiteral("points/000000.bin"));
+    ASSERT_NE(bin, nullptr);
+    EXPECT_EQ(bin->size, c0.value(QStringLiteral("bytes")).toInt());
+    const QJsonObject arrays = c0.value(QStringLiteral("arrays")).toObject();
+    EXPECT_EQ(arrays.value(QStringLiteral("position"))
+                      .toObject()
+                      .value(QStringLiteral("dtype"))
+                      .toString(),
+              QStringLiteral("<f4"));
+    EXPECT_EQ(arrays.value(QStringLiteral("position"))
+                      .toObject()
+                      .value(QStringLiteral("offset"))
+                      .toInt(),
+              0);
+    for (const QString& key : arrays.keys())
+        EXPECT_EQ(arrays.value(key)
+                                  .toObject()
+                                  .value(QStringLiteral("offset"))
+                                  .toInt() %
+                          4,
+                  0)
+                << key.toStdString();
+    EXPECT_FLOAT_EQ(*reinterpret_cast<const float*>(
+                            bin->data.constData() +
+                            arrays.value(QStringLiteral("position"))
+                                    .toObject()
+                                    .value(QStringLiteral("offset"))
+                                    .toInt()),
+                    scene.frames[0].xyz[0]);
+    const QJsonObject tracks = root.value(QStringLiteral("tracks")).toObject();
+    EXPECT_EQ(tracks.value(QStringLiteral("file")).toString(),
+              QStringLiteral("tracks.bin"));
+    EXPECT_EQ(tracks.value(QStringLiteral("query_frame")).toInt(), 3);
+    EXPECT_EQ(tracks.value(QStringLiteral("query_count")).toInt(),
+              scene.tracks.queryCount);
+    EXPECT_TRUE(tracks.value(QStringLiteral("motion_mask_filter")).isNull());
+    const ZipMember* tb = member(zip, QStringLiteral("tracks.bin"));
+    ASSERT_NE(tb, nullptr);
+    EXPECT_EQ(tb->size, tracks.value(QStringLiteral("bytes")).toInt());
+    for (const QJsonValue& v :
+         tracks.value(QStringLiteral("arrays")).toObject())
+        EXPECT_EQ(v.toObject().value(QStringLiteral("offset")).toInt() % 4, 0);
+    const ZipMember* ply = member(zip, QStringLiteral("pc_preview.ply"));
+    ASSERT_NE(ply, nullptr);
+    EXPECT_TRUE(ply->data.startsWith(plyHeader(scene.previewXyz.size() / 3)));
+    EXPECT_EQ(ply->size, plyHeader(scene.previewXyz.size() / 3).size() +
+                                 scene.previewXyz.size() / 3 * 15);
+    const ZipMember* jpg = member(zip, QStringLiteral("frames/000003.jpg"));
+    ASSERT_NE(jpg, nullptr);
+    QImage image = QImage::fromData(jpg->data);
+    EXPECT_FALSE(image.isNull());
+    EXPECT_EQ(image.size(), QSize(W, H));
+    // The camera poses must be finite.
+    Scene nan = scene;
+    nan.frames[4].cameraToWorld[7] = std::numeric_limits<float>::quiet_NaN();
+    const QString badPath = dir.filePath(QStringLiteral("bad.zip"));
+    EXPECT_FALSE(writeSceneZip(nan, badPath, &error));
+    EXPECT_FALSE(error.isEmpty());
+    EXPECT_FALSE(QFile::exists(badPath));
+    // scene.json alone carries no viewer block.
+    const QByteArray plain = sceneJson(scene);
+    EXPECT_FALSE(QJsonDocument::fromJson(plain).object().contains(
+            QStringLiteral("viewer")));
+}
+
+// ---- Pi4 Space load_images contract (MapAnythingPi4Sampling) ---------------
+
+// Target = the first frame's aspect, longest side 512, every side a multiple
+// of 16 (Python round(): half to even). These are the seven official example
+// videos plus the half-even ties and an aspect beyond the [0.5, 2.0] crop the
+// generic max_size mode would apply (the Space keeps the full frame).
+TEST(Pi4Sampling, TargetSizeMatchesOfficialLoadImages) {
+    struct Case {
+        int w, h, tw, th;
+    };
+    const Case cases[] = {
+            {512, 288, 512, 288},  // bmx / kart / figure_skating
+            {288, 512, 288, 512},  // cycling
+            {216, 384, 288, 512},  // modern_home
+            {384, 216, 512, 288},  // waterfall_surfing
+            {384, 156, 512, 208},  // rooftop_pursuit (2.46:1, no crop)
+            {640, 256, 512, 208},  // 0.4:1, no crop
+            {408, 512, 416, 512},  // 25.5 -> 26 (half to even)
+            {424, 512, 416, 512},  // 26.5 -> 26
+            {16, 16, 512, 512},    // smallest frame scales up like the rest
+    };
+    for (const Case& c : cases) {
+        EXPECT_EQ(MapAnythingPi4Sampling::targetSize(c.w, c.h, 512),
+                  QSize(c.tw, c.th))
+                << c.w << "x" << c.h;
+    }
+}
+
+namespace {
+
+QImage gradientFrame(int w, int h) {
+    QImage image(w, h, QImage::Format_RGB888);
+    for (int y = 0; y < h; ++y) {
+        uchar* line = image.scanLine(y);
+        for (int x = 0; x < w; ++x) {
+            line[x * 3 + 0] = uchar((x * 7 + y * 3) & 255);
+            line[x * 3 + 1] = uchar((x * 3 + y * 11) & 255);
+            line[x * 3 + 2] = uchar((x * 13 + y * 5) & 255);
+        }
+    }
+    return image;
+}
+
+}  // namespace
+
+// Image branch: every frame takes the first frame's target; a frame already
+// at the target is kept byte-for-byte (the model sees the official pixels).
+TEST(Pi4Sampling, ResizeFramesSharesTheFirstFrameTarget) {
+    QVector<QImage> frames;
+    frames << gradientFrame(512, 288);
+    const QByteArray exact(reinterpret_cast<const char*>(frames[0].constBits()),
+                           frames[0].sizeInBytes());
+    frames << gradientFrame(1024, 576) << gradientFrame(216, 384);
+    ASSERT_TRUE(MapAnythingPi4Sampling::resizeFrames(&frames, 512));
+    ASSERT_EQ(frames.size(), 3);
+    for (const QImage& f : frames) EXPECT_EQ(f.size(), QSize(512, 288));
+    EXPECT_EQ(QByteArray(reinterpret_cast<const char*>(frames[0].constBits()),
+                         frames[0].sizeInBytes()),
+              exact);
+    EXPECT_FALSE(frames[1].isNull());
+    EXPECT_FALSE(frames[2].isNull());
+    QVector<QImage> none;
+    EXPECT_FALSE(MapAnythingPi4Sampling::resizeFrames(&none, 512));
+    QVector<QImage> portrait;
+    portrait << gradientFrame(216, 384) << gradientFrame(384, 156);
+    ASSERT_TRUE(MapAnythingPi4Sampling::resizeFrames(&portrait, 512));
+    EXPECT_EQ(portrait[0].size(), QSize(288, 512));
+    EXPECT_EQ(portrait[1].size(), QSize(288, 512));
+}
+
+#ifdef HAS_OPENCV_FACE_CAPTURE
+// Video branch: a 10-frame synthetic clip whose frame i is the gray level
+// 20*i. The official loader samples index % stride == 0 counted from 0, so
+// stride 3 keeps frames 0, 3, 6, 9 (a regression guard for the shared
+// decoder reporting the NEXT frame position).
+TEST(Pi4Sampling, SampleVideoUsesOfficialZeroBasedIndices) {
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("clip.avi"));
+    const int W = 64, H = 48;
+    cv::VideoWriter writer(path.toStdString(),
+                           cv::VideoWriter::fourcc('M', 'J', 'P', 'G'), 15.0,
+                           cv::Size(W, H));
+    ASSERT_TRUE(writer.isOpened()) << "no MJPG video writer in this OpenCV";
+    for (int i = 0; i < 10; ++i) {
+        cv::Mat frame(H, W, CV_8UC3, cv::Scalar(i * 20, i * 20, i * 20));
+        writer << frame;
+    }
+    writer.release();
+    QVector<QImage> frames;
+    QVector<int> indices;
+    double fps = 0.0;
+    QString error;
+    ASSERT_TRUE(MapAnythingPi4Sampling::sampleVideo(path, 3, 0, 64, &frames,
+                                                    &indices, &fps, &error))
+            << error.toStdString();
+    EXPECT_EQ(indices, (QVector<int>{0, 3, 6, 9}));
+    ASSERT_EQ(frames.size(), 4);
+    EXPECT_NEAR(fps, 15.0, 0.5);
+    for (int k = 0; k < frames.size(); ++k) {
+        ASSERT_EQ(frames[k].size(), QSize(W, H));
+        const QImage rgb = frames[k].convertToFormat(QImage::Format_RGB888);
+        // MJPG is lossy: the flat gray level survives within a few LSB.
+        const int level = rgb.constScanLine(H / 2)[(W / 2) * 3];
+        EXPECT_NEAR(level, indices[k] * 20, 6) << k;
+        EXPECT_NEAR(rgb.constScanLine(H / 4)[(W / 4) * 3 + 1], indices[k] * 20,
+                    6)
+                << k;
+    }
+    // Frame limit and stride 1.
+    QVector<QImage> two;
+    QVector<int> twoIdx;
+    ASSERT_TRUE(MapAnythingPi4Sampling::sampleVideo(path, 3, 2, 64, &two,
+                                                    &twoIdx, &fps, &error));
+    EXPECT_EQ(twoIdx, (QVector<int>{0, 3}));
+    QVector<QImage> all;
+    QVector<int> allIdx;
+    ASSERT_TRUE(MapAnythingPi4Sampling::sampleVideo(path, 1, 0, 512, &all,
+                                                    &allIdx, &fps, &error));
+    EXPECT_EQ(allIdx, (QVector<int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}));
+    // Upscale to the official 512 target: 64x48 -> 512x384.
+    EXPECT_EQ(all[0].size(), QSize(512, 384));
+    // Failures keep the outputs empty and name the reason.
+    QVector<QImage> bad;
+    QVector<int> badIdx;
+    EXPECT_FALSE(MapAnythingPi4Sampling::sampleVideo(
+            dir.filePath(QStringLiteral("missing.mp4")), 1, 0, 512, &bad,
+            &badIdx, &fps, &error));
+    EXPECT_TRUE(bad.isEmpty());
+    EXPECT_TRUE(badIdx.isEmpty());
+    EXPECT_FALSE(error.isEmpty());
+}
+#endif  // HAS_OPENCV_FACE_CAPTURE
+
+// Official viewer camera-layer.js contract: Pi4 publishes no intrinsics, so
+// the display focal is synthesized from the glyph corners (+-aspect, +-1,
+// 2.5); published focals pass through untouched.
+TEST(MapAnythingCameraLayer, FocalFallbackMatchesOfficialGlyph) {
+    EXPECT_FLOAT_EQ(MapAnythingGeometry::camera_layer_focal_px(800.0f, 512),
+                    800.0f);
+    EXPECT_FLOAT_EQ(MapAnythingGeometry::camera_layer_focal_px(0.0f, 512),
+                    640.0f);
+    EXPECT_FLOAT_EQ(MapAnythingGeometry::camera_layer_focal_px(-1.0f, 384),
+                    480.0f);
+    // tan(vfov/2) = (H/2) / focal = 1/2.5 exactly (official corner depth).
+    const float focal = MapAnythingGeometry::camera_layer_focal_px(0.0f, 518);
+    EXPECT_FLOAT_EQ(0.5f * 518.0f / focal, 0.4f);
+}
+
+// Official CameraLayer samples at most 72 cameras (point-sampling.js
+// linspaceIndices): floor(i * (total-1) / (count-1)), endpoints included.
+TEST(MapAnythingCameraLayer, ViewIndicesLinspaceCap72) {
+    const std::vector<int> many =
+            MapAnythingGeometry::camera_layer_view_indices(148);
+    ASSERT_EQ(many.size(), 72u);
+    EXPECT_EQ(many.front(), 0);
+    EXPECT_EQ(many.back(), 147);
+    for (size_t i = 0; i < many.size(); ++i) {
+        EXPECT_EQ(many[i], int(i * 147 / 71));
+        if (i > 0) EXPECT_GT(many[i], many[i - 1]);
+    }
+    const std::vector<int> few =
+            MapAnythingGeometry::camera_layer_view_indices(5);
+    EXPECT_EQ(few, (std::vector<int>{0, 1, 2, 3, 4}));
+    EXPECT_EQ(MapAnythingGeometry::camera_layer_view_indices(1),
+              (std::vector<int>{0}));
+    EXPECT_TRUE(MapAnythingGeometry::camera_layer_view_indices(0).empty());
 }
 
 int main(int argc, char** argv) {

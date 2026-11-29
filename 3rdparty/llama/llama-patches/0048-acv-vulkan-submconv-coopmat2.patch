@@ -1,0 +1,340 @@
+diff --git a/include/ggml-vulkan.h b/include/ggml-vulkan.h
+index ed5ea5f..fcab768 100644
+--- a/include/ggml-vulkan.h
++++ b/include/ggml-vulkan.h
+@@ -24,6 +24,14 @@ GGML_BACKEND_API ggml_backend_buffer_type_t ggml_backend_vk_host_buffer_type(voi
+ 
+ GGML_BACKEND_API ggml_backend_reg_t ggml_backend_vk_reg(void);
+ 
++// ACV 0048 (upstream 0020): tag for the coopmat2 fused submconv custom op
++// (GGML_OP_CUSTOM nodes carrying this fun pointer are dispatched to the
++// Vulkan gather+GEMM kernel, the counterpart of ggml_cuda_submconv_tc_fun).
++// Build with ggml_custom_4d(ctx, F32, Co, N, 1, 1, args = {x F16 {C,N},
++// idx I32 {27,Npad}, w F16 {27*C,Co}}, 3, ggml_vk_submconv_tc_fun, 1, nullptr).
++// Any idx outside [0, N) contributes a zero row. Requires coopmat2.
++GGML_BACKEND_API void ggml_vk_submconv_tc_fun(struct ggml_tensor * dst, int ith, int nth, void * userdata);
++
+ #ifdef  __cplusplus
+ }
+ #endif
+diff --git a/src/ggml-vulkan/ggml-vulkan-types.h b/src/ggml-vulkan/ggml-vulkan-types.h
+index 780ffa5..b4c97fa 100644
+--- a/src/ggml-vulkan/ggml-vulkan-types.h
++++ b/src/ggml-vulkan/ggml-vulkan-types.h
+@@ -793,6 +793,10 @@ struct vk_device_struct {
+     matmul_tile_selector_t matmul_tile_selector;
+     matmul_tile_selector_t matmul_id_tile_selector;
+ 
++    // ACV 0048 (upstream 0020): coopmat2 fused gather+GEMM tiles (mul_mm_cm2.comp,
++    // MUL_MAT_GATHER) for ggml_vk_submconv_tc, ordered by ascending BM.
++    std::vector<vk_pipeline> pipeline_matmul_gather;
++
+     vk_pipeline pipeline_matmul_split_k_reduce;
+     vk_pipeline pipeline_quantize_q8_1_x4;
+ 
+diff --git a/src/ggml-vulkan/ggml-vulkan.cpp b/src/ggml-vulkan/ggml-vulkan.cpp
+index 48db9fa..a02d134 100644
+--- a/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -2311,6 +2311,35 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+         // F16 x F16
+         create_mm_pipelines({GGML_TYPE_F16, GGML_TYPE_F16, false, true},  tc_mm, "matmul_f16_f16acc", matmul_f16_f16acc_cm2_len, matmul_f16_f16acc_cm2_data, sizeof(vk_mat_mat_push_constants), 3, cm2_spec, true);
+         create_mm_pipelines({GGML_TYPE_F16, GGML_TYPE_F16, false, false}, tc_mm, "matmul_f16",        matmul_f16_cm2_len,        matmul_f16_cm2_data,        sizeof(vk_mat_mat_push_constants), 3, cm2_spec, true);
++
++        // ACV 0048 (upstream 0020): fused gather+GEMM, one unaligned pipeline per tile.
++        // {BLOCK_SIZE, BM, BN, BK, enable_smaller_matrices} per Co tier; the gather
++        // decoder only covers the full-BN branches, so smaller matrices stay off.
++        // Measured on RTX 4090 (upstream tests/submconv_vk_probe.cpp, warm clocks)
++        // against the im2col-f16 path {concat, get_rows, mul_mat}:
++        //   lvl0 C=32  N=262144: im2col 1.200 ms -> 0.368 ms (3.3x, ~1.2 TB/s)
++        //   lvl1 C=64  N= 65536: im2col 0.616 ms -> 0.230 ms (2.7x)
++        // Co >= 128 measured slower than im2col (compute-bound, the gather is
++        // repeated per M tile) and is not routed here.
++        const std::vector<std::array<uint32_t, 5>> gather_warptiles = {
++            { 128, 32, 64, 32, 0 },
++            { 256, 64, 32, 32, 0 },
++        };
++        // load_shaders is re-entered per compile request: the walk then only
++        // claims the `requested` pipeline, matched by shared_ptr identity inside
++        // ggml_vk_create_pipeline. So the pipeline objects are created exactly
++        // once (like create_mm_pipelines' first_call) but the create call is
++        // repeated on every walk, otherwise the request is never matched.
++        while (device->pipeline_matmul_gather.size() < gather_warptiles.size()) {
++            device->pipeline_matmul_gather.push_back(std::make_shared<vk_pipeline_struct>());
++        }
++        for (size_t i = 0; i < gather_warptiles.size(); i++) {
++            const auto & wt = gather_warptiles[i];
++            vk_pipeline & p = device->pipeline_matmul_gather[i];
++            const std::string name = "matmul_gather_f16_" + std::to_string(i);
++            ggml_vk_create_pipeline(device, p, name.c_str(), matmul_gather_f16_cm2_len, matmul_gather_f16_cm2_data, "main", 4,
++                                     sizeof(vk_mat_mat_push_constants), { wt[1], wt[2], 1 }, ggml_vk_mul_mm_cm2_spec({ wt.begin(), wt.end() }, false), 1, true);
++        }
+ #if defined(GGML_VULKAN_BFLOAT16_GLSLC_SUPPORT)
+         if (device->coopmat_bf16_support) {
+             create_mm_pipelines({GGML_TYPE_BF16, GGML_TYPE_BF16, false, false}, tc_mm, "matmul_bf16", matmul_bf16_cm2_len, matmul_bf16_cm2_data, sizeof(vk_mat_mat_push_constants), 3, cm2_spec, true);
+@@ -6951,6 +6980,62 @@ static void ggml_vk_mul_mat_q_f16(ggml_backend_vk_context * ctx, vk_context& sub
+     }
+ }
+ 
++// ACV 0048 (upstream 0020): coopmat2 fused gather+GEMM for the pi4 refiner
++// submanifold conv (GGML_OP_CUSTOM tagged ggml_vk_submconv_tc_fun, the
++// Vulkan counterpart of the CUDA lev7 kernel). One dispatch replaces
++// cast + concat(zero row) + get_rows(im2col) + mul_mat:
++//   dst[m][n] = sum_k W[k][m] * X[idx[n][k/C]][k%C],   k = kk*C + c
++// Layouts (ne0 fastest on every tensor):
++//   src0 X   F16 {C, N}        x[n*C + c]
++//   src1 idx I32 {27, Npad}    idx[n*27 + kk]; rows [N, Npad) are never read
++//   src2 W   F16 {27*C, Co}    w[(co*27 + kk)*C + c]
++//   dst      F32 {Co, N}       d[n*Co + co]
++// C is a power of two. An idx outside [0, N) (sentinel) and the N-padding
++// rows decode to zero inside the shader, so neither needs a zero row.
++// Accumulation is f32 in coopmat2 tile order (no split-K: measured neutral
++// at best and up to 1.7x slower on the gather-bound levels, since every
++// K-slice repeats the gather).
++static void ggml_vk_submconv_tc(ggml_backend_vk_context * ctx, vk_context& subctx, const ggml_tensor * dst) {
++    const ggml_tensor * X = dst->src[0];
++    const ggml_tensor * idx = dst->src[1];
++    const ggml_tensor * W = dst->src[2];
++    const uint32_t C = X->ne[0], N = X->ne[1], Co = W->ne[1], K = W->ne[0];
++    GGML_ASSERT(dst->ne[0] == Co && dst->ne[1] == N && dst->ne[2] == 1 && dst->ne[3] == 1);  // NOLINT
++    GGML_ASSERT(K == 27 * C && X->ne[2] == 1 && X->ne[3] == 1 && W->ne[2] == 1 && W->ne[3] == 1);  // NOLINT
++    GGML_ASSERT((C & (C - 1)) == 0 && C >= 4);  // NOLINT
++    GGML_ASSERT(ggml_nelements(idx) >= 27 * (uint64_t) N);  // NOLINT
++
++    const auto & tiles = ctx->device->pipeline_matmul_gather;
++    GGML_ASSERT(!tiles.empty());  // NOLINT
++    // smallest tile whose M covers Co: an oversized tile clamps A and wastes MMA
++    size_t ti = 0;
++    while (ti + 1 < tiles.size() && tiles[ti]->wg_denoms[0] < Co) {
++        ti++;
++    }
++    vk_pipeline pipeline = tiles[ti];
++
++    // N-pad of the tile: padded rows decode to zero without reading idx
++    const uint32_t padded_N = ROUNDUP_POW2(N, pipeline->wg_denoms[1]);
++    GGML_ASSERT(CEIL_DIV(padded_N, pipeline->wg_denoms[1]) <= ctx->device->properties.limits.maxComputeWorkGroupCount[1]);  // NOLINT
++
++    // p.batch_stride_b carries log2(C) (unused for this single-batch op)
++    uint32_t shift = 0;
++    while ((1u << shift) < C) {
++        shift++;
++    }
++
++    const vk_subbuffer x_buf = ggml_vk_tensor_subbuffer(ctx, X);
++    const vk_subbuffer i_buf = ggml_vk_tensor_subbuffer(ctx, idx);
++    const vk_subbuffer w_buf = ggml_vk_tensor_subbuffer(ctx, W);
++    const vk_subbuffer d_buf = ggml_vk_tensor_subbuffer(ctx, dst);
++
++    ggml_pipeline_request_descriptor_sets(ctx, pipeline, 1);
++
++    // bindings {a=W, b=X, d, idx}; p.k_split = K (single slice)
++    const vk_mat_mat_push_constants pc = { Co, N, K, K, K, Co, 0, shift, Co * N, 0, 1, K, 1, 1, 1, 1, padded_N };
++    ggml_vk_dispatch_pipeline(ctx, subctx, pipeline, { w_buf, x_buf, d_buf, i_buf }, pc, { Co, N, 1 });
++}
++
+ static bool ggml_vk_should_use_mmvq(const vk_device& device, uint32_t m, uint32_t n, uint32_t k, ggml_type src0_type) {
+     if (device->mmvq_mode == 1) {
+         return true;
+@@ -13299,6 +13384,18 @@ bool ggml_vk_build_graph(ggml_backend_vk_context * ctx, ggml_cgraph * cgraph, in
+ 
+         break;
+     case GGML_OP_CUSTOM:
++        {
++            // ACV 0048 (upstream 0020): GGML_OP_CUSTOM nodes tagged with the fused
++            // submconv kernel are dispatched natively (mirrors the CUDA
++            // backend's submconv dispatch); the generic callback is never
++            // invoked here.
++            ggml_custom_op_params cust_p;
++            memcpy(&cust_p, node->op_params, sizeof(cust_p));
++            if (cust_p.fun == ggml_vk_submconv_tc_fun) {
++                ggml_vk_submconv_tc(ctx, compute_ctx, node);
++                break;
++            }
++        }
+         if (ggml_vk_is_rmbg_deform_im2col(node)) {
+             ggml_vk_rmbg_deform_im2col(ctx, compute_ctx, src0, src1, src2, node);
+         } else if (ggml_vk_is_rmbg_deform_project(node) ||
+@@ -16852,6 +16949,24 @@ static bool ggml_backend_vk_device_supports_op(ggml_backend_dev_t dev, const ggm
+ 
+     switch (op->op) {
+         case GGML_OP_CUSTOM:
++            {
++                // ACV 0048 (upstream 0020): only the tagged coopmat2 fused submconv
++                // (x F16 {C,N}, idx I32 {27,Npad}, w F16 {27*C,Co})
++                ggml_custom_op_params cust_p;
++                memcpy(&cust_p, op->op_params, sizeof(cust_p));
++                if (cust_p.fun == ggml_vk_submconv_tc_fun) {
++                    return device->coopmat2 && !device->pipeline_matmul_gather.empty() &&
++                           op->type == GGML_TYPE_F32 &&
++                           op->src[0] != nullptr && op->src[0]->type == GGML_TYPE_F16 &&
++                           op->src[1] != nullptr && op->src[1]->type == GGML_TYPE_I32 &&
++                           op->src[2] != nullptr && op->src[2]->type == GGML_TYPE_F16 &&
++                           // Co: the largest tile's M bound; larger heads keep im2col
++                           op->ne[0] <= device->pipeline_matmul_gather.back()->wg_denoms[0] &&
++                           ggml_is_contiguous(op->src[0]) && ggml_is_contiguous(op->src[1]) &&
++                           ggml_is_contiguous(op->src[2]) && ggml_is_contiguous(op) &&
++                           op->src[0]->ne[2] == 1 && op->src[0]->ne[3] == 1;
++                }
++            }
+             if (!(ggml_vk_is_rmbg_patch_merge(op) || ggml_vk_is_rmbg_image_patches(op) ||
+                   ggml_vk_is_rmbg_deform_im2col(op) || ggml_vk_is_rmbg_swin_window_pack(op) ||
+                   ggml_vk_is_rmbg_swin_window_unpack(op) || ggml_vk_is_rmbg_swin_qkv_layout(op) ||
+@@ -17953,6 +18068,16 @@ bool ggml_vk_intel_windows_driver_in_range(uint32_t driver_version, uint32_t low
+ 
+ #include "ggml-vulkan-aliked.inc.cpp"
+ 
++// ACV 0048 (upstream 0020): tag for the coopmat2 fused submconv custom op. Never
++// evaluated: the Vulkan backend dispatches the node natively (see
++// ggml_vk_submconv_tc).
++void ggml_vk_submconv_tc_fun(struct ggml_tensor * dst, int ith, int nth, void * userdata) {
++    GGML_UNUSED(ith);
++    GGML_UNUSED(nth);
++    GGML_UNUSED(userdata);
++    GGML_ABORT("ggml_vk_submconv_tc_fun(%s): custom op evaluated outside the Vulkan backend\n", dst->name);
++}
++
+ GGML_BACKEND_DL_IMPL(ggml_backend_vk_reg)
+ 
+ 
+diff --git a/src/ggml-vulkan/vulkan-shaders/mul_mm_cm2.comp b/src/ggml-vulkan/vulkan-shaders/mul_mm_cm2.comp
+index 10dda77..8a366d9 100644
+--- a/src/ggml-vulkan/vulkan-shaders/mul_mm_cm2.comp
++++ b/src/ggml-vulkan/vulkan-shaders/mul_mm_cm2.comp
+@@ -104,6 +104,58 @@ layout (binding = 2) writeonly buffer D {D_TYPE data_d[];};
+ layout (binding = 1) readonly buffer B4 {B_TYPEV4 data_b_v4[];};
+ #endif
+ 
++#ifdef MUL_MAT_GATHER
++// ACV 0048 (upstream 0020): B rows come from a gather (fused im2col), i.e.
++//   B[n][k] = X[idx[n][k / C]][k % C]
++// X is data_b, row-major {C, N} (ne0 = C fastest, C a power of two); data_idx
++// is int32 {27, padded_N} with the k-bin fastest. p.batch_stride_b (unused for
++// this single-batch op) carries log2(C); p.N is both the row count of X and
++// the real row count of the output. Any idx outside [0, p.N) and any row
++// n >= p.N decodes to a zero row, so sentinel neighbours and N-padding need
++// no materialized zero row.
++// The B layout is (padded_N, end_k) in [n][k] order before tensorViewTranspose
++// and its block size is (1, BK), so blockCoords are absolute tensor
++// coordinates in block units (the MUL_MAT_ID convention):
++//   k = blockCoords[1]*BK + coordInBlock[1]
++layout (binding = 3) readonly buffer IDX {int data_idx[];};
++
++#if defined(GGML_VULKAN_COOPMAT2_DECODE_VECTOR)
++layout (binding = 1) readonly buffer B4 {B_TYPEV4 data_b_v4[];};
++#endif
++
++layout(buffer_reference, std430, buffer_reference_align = 2) buffer decodeBufB {
++   B_TYPE b[];
++};
++
++B_TYPE decodeFuncB_g(const in decodeBufB bl, const in uint blockCoords[2], const in uint coordInBlock[2])
++{
++    const uint n = blockCoords[0];
++    const uint k = blockCoords[1] * BK + coordInBlock[1];
++    // n >= p.N: N-padding of the tile. A negative idx becomes uint >= p.N.
++    if (n >= p.N) return B_TYPE(0);
++    const uint nb = uint(data_idx[n * 27 + (k >> p.batch_stride_b)]);
++    if (nb >= p.N) return B_TYPE(0);
++    return data_b[(nb << p.batch_stride_b) | (k & ((1u << p.batch_stride_b) - 1u))];
++}
++
++#if defined(GGML_VULKAN_COOPMAT2_DECODE_VECTOR)
++B_TYPEV4 decodeFuncB_g_v(const in decodeBufB bl, const in uint blockCoords[2], const in uint coordInBlock[2])
++{
++    const uint n = blockCoords[0];
++    const uint k = blockCoords[1] * BK + coordInBlock[1];
++    if (n >= p.N) return B_TYPEV4(0);
++    const uint nb = uint(data_idx[n * 27 + (k >> p.batch_stride_b)]);
++    if (nb >= p.N) return B_TYPEV4(0);
++    return data_b_v4[((nb << p.batch_stride_b) | (k & ((1u << p.batch_stride_b) - 1u))) >> 2];
++}
++#define DECODE_G , decodeFuncB_g, decodeFuncB_g_v
++#else
++#define DECODE_G , decodeFuncB_g
++#endif
++#else
++#define DECODE_G
++#endif
++
+ #if defined(MULMAT_QUANT) || QUANT_K > 1
+ #include "dequant_funcs_cm2.glsl"
+ #ifndef MULMAT_QUANT
+@@ -373,6 +425,11 @@ void main() {
+ #if defined(MUL_MAT_ID) && defined(GGML_VULKAN_COOPMAT2_DECODE_VECTOR)
+     tensorLayoutB = setTensorLayoutBlockSizeNV(tensorLayoutB, 1, BK);
+ #endif
++#ifdef MUL_MAT_GATHER
++    // the gather decoder derives k from the block coordinate (see decodeFuncB_g)
++    tensorLayoutB = setTensorLayoutBlockSizeNV(tensorLayoutB, 1, BK);
++    tensorLayoutBClamp = setTensorLayoutBlockSizeNV(tensorLayoutBClamp, 1, BK);
++#endif
+ 
+     // Use end_k rather than p.K as the dimension because that's what
+     // we need to bound check against when using split_k.
+@@ -527,7 +584,7 @@ void main() {
+                     coopmat<MAT_TYPE, gl_ScopeWorkgroup, BK, BN, gl_MatrixUseB> mat_b;
+ 
+                     coopMatLoadTensorNV(mat_a, data_a, pos_a, sliceTensorLayoutNV(tensorLayoutA, ir * BM, BM, block_k, BK) DECODEFUNCA);
+-                    coopMatLoadTensorNV(mat_b, data_b, pos_b, sliceTensorLayoutNV(tensorLayoutB, ic * BN, BN, block_k, BK), tensorViewTranspose);
++                    coopMatLoadTensorNV(mat_b, data_b, pos_b, sliceTensorLayoutNV(tensorLayoutB, ic * BN, BN, block_k, BK), tensorViewTranspose DECODE_G);
+ 
+                     sum = coopMatMulAdd(mat_a, mat_b, sum);
+                     block_k += BK;
+@@ -542,7 +599,7 @@ void main() {
+                 coopmat<MAT_TYPE, gl_ScopeWorkgroup, BK, BN, gl_MatrixUseB> mat_b;
+ 
+                 coopMatLoadTensorNV(mat_a, data_a, pos_a, sliceTensorLayoutNV(tensorLayoutA, ir * BM, BM, block_k, BK) DECODEFUNCA);
+-                coopMatLoadTensorNV(mat_b, data_b, pos_b, sliceTensorLayoutNV(tensorLayoutB, ic * BN, BN, block_k, BK), tensorViewTranspose);
++                coopMatLoadTensorNV(mat_b, data_b, pos_b, sliceTensorLayoutNV(tensorLayoutB, ic * BN, BN, block_k, BK), tensorViewTranspose DECODE_G);
+ 
+                 sum = coopMatMulAdd(mat_a, mat_b, sum);
+                 block_k += BK;
+@@ -685,7 +742,7 @@ void main() {
+ #ifdef MUL_MAT_ID
+                 coopMatLoadTensorNV(mat_b, data_b, pos_b, sliceTensorLayoutNV(tensorLayoutB, 0, BN, block_k, BK), tensorViewTranspose DECODEFUNCB);
+ #else
+-                coopMatLoadTensorNV(mat_b, data_b, pos_b, sliceTensorLayoutNV(tensorLayoutBClamp, ic * BN, BN, block_k, BK), tensorViewTranspose);
++                coopMatLoadTensorNV(mat_b, data_b, pos_b, sliceTensorLayoutNV(tensorLayoutBClamp, ic * BN, BN, block_k, BK), tensorViewTranspose DECODE_G);
+ #endif
+ 
+                 sum = coopMatMulAdd(mat_a, mat_b, sum);
+@@ -697,7 +754,7 @@ void main() {
+ #ifdef MUL_MAT_ID
+                 coopMatLoadTensorNV(mat_b, data_b, pos_b, sliceTensorLayoutNV(tensorLayoutB, 0, BN, block_k, BK), tensorViewTranspose DECODEFUNCB);
+ #else
+-                coopMatLoadTensorNV(mat_b, data_b, pos_b, sliceTensorLayoutNV(tensorLayoutBClamp, ic * BN, BN, block_k, BK), tensorViewTranspose);
++                coopMatLoadTensorNV(mat_b, data_b, pos_b, sliceTensorLayoutNV(tensorLayoutBClamp, ic * BN, BN, block_k, BK), tensorViewTranspose DECODE_G);
+ #endif
+ 
+                 sum = coopMatMulAdd(mat_a, mat_b, sum);
+diff --git a/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp b/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
+index 2c68c4e..6e925ad 100644
+--- a/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
++++ b/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
+@@ -865,6 +865,26 @@ void process_shaders() {
+     string_to_spv("refiner_fill_pinv", "refiner_fill_pinv.comp", {});
+     string_to_spv("refiner_fill_cond", "refiner_fill_cond.comp", {});
+     string_to_spv("refiner_fill_feat", "refiner_fill_feat.comp", {});
++
++    // ACV 0048 (upstream 0020): coopmat2 fused row-gather GEMM for ggml_vk_submconv_tc.
++    // Same defines as matmul_f16_cm2 (f32 accumulation) plus MUL_MAT_GATHER; the
++    // dictionary mirrors the matmul_shaders(true, NONE, false, true, false) call,
++    // including its conditional decode-vector define.
++#if defined(GGML_VULKAN_COOPMAT2_GLSLC_SUPPORT)
++    {
++        std::map<std::string, std::string> gather_dict = {
++            {"FLOAT_TYPE", "float16_t"}, {"FLOAT_TYPEV2", "f16vec2"}, {"FLOAT_TYPEV4", "f16vec4"}, {"FLOAT_TYPEV8", "f16mat2x4"},
++            {"ACC_TYPE", "float"}, {"ACC_TYPEV2", "vec2"},
++            {"MUL_MAT_GATHER", "1"}, {"DATA_A_F16", "1"}, {"LOAD_VEC_A", "1"}, {"LOAD_VEC_B", "1"},
++            {"B_TYPE", "float16_t"}, {"B_TYPE_SCALAR", "float16_t"}, {"B_TYPEV4", "f16vec4"}, {"D_TYPE", "float"},
++        };
++#if defined(GGML_VULKAN_COOPMAT2_DECODE_VECTOR_GLSLC_SUPPORT)
++        gather_dict["GGML_VULKAN_COOPMAT2_DECODE_VECTOR"] = "1";
++#endif
++        string_to_spv("matmul_gather_f16", "mul_mm_cm2.comp", gather_dict, true, false, true, false);
++    }
++#endif
++
+     string_to_spv("rmbg_gather_f32", "rmbg_gather.comp", {});
+     string_to_spv("rmbg_deform_im2col_f32", "rmbg_deform_im2col.comp", {});
+     string_to_spv("rmbg_deform_project_f32", "rmbg_deform_project.comp", {});

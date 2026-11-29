@@ -817,6 +817,21 @@ QMenu* MainWindow::createPopupMenu() {
         menu->addAction(m_selectionPropsAction);
     }
 
+    // A dock may publish one entry that drives its whole UI group (dock plus
+    // render-window chrome) instead of Qt's auto-generated dock toggle: swap
+    // it in so this menu carries a single synchronized switch. The property
+    // name is the only contract - no plugin is named here.
+    if (menu) {
+        const auto docks = findChildren<QDockWidget*>();
+        for (QDockWidget* dock : docks) {
+            auto* replacement =
+                    dock->property("acvPopupMenuAction").value<QAction*>();
+            if (replacement == nullptr) continue;
+            menu->removeAction(dock->toggleViewAction());
+            menu->addAction(replacement);
+        }
+    }
+
     return menu;
 }
 

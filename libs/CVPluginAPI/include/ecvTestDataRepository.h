@@ -117,7 +117,14 @@ public:
          *  Asher-1/WeVisOne-VL-GGML model repository next to the GGUF
          *  weights. Appended last: existing enumerator values stay stable
          *  for plugins compiled against the previous layout. */
-        WeVisOne  ///< WeVisOne-VL official test images (qWeVisOne)
+        WeVisOne,  ///< WeVisOne-VL official test images (qWeVisOne)
+        /** Pi4 official Space example videos (qMapAnything pi4 page): the
+         *  seven examples/ catalog clips of the yyfz233/Pi4 Space (pinned
+         *  revision) shipped as pi4_examples.zip on the cloudViewer_downloads
+         *  release, landing UNDER the "map_anything_test_data" group
+         *  directory. Appended last: existing enumerator values stay stable
+         *  for plugins compiled against the previous layout. */
+        Pi4Examples  ///< Pi4 official Space example videos (qMapAnything)
     };
 
     /** Dataset metadata. */

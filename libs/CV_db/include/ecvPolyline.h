@@ -48,6 +48,11 @@ public:
     virtual unsigned getUniqueIDForDisplay() const override;
 
     // inherited methods (ccDrawableObject)
+    //! Whether per-vertex colors are available.
+    /** The vertex colors live in the associated cloud (RGBA, alpha
+     *  included); the VTK line pipeline renders them per vertex as direct
+     *  colors. setColor() remains the uniform fallback for color-less
+     *  vertex clouds. **/
     virtual bool hasColors() const override;
 
     // inherited methods (ccShiftedObject)

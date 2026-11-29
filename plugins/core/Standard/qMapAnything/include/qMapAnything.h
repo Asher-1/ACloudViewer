@@ -17,6 +17,7 @@
 
 class ccImage;
 class ccCommandLineInterface;
+class MapAnythingSceneStudio;
 
 class qMapAnything : public QObject, public ccStdPluginInterface {
     Q_OBJECT
@@ -54,6 +55,9 @@ private:
     QAction* m_action = nullptr;
     MapAnythingDialog* m_dialog = nullptr;
     MapAnythingWorker* m_worker = nullptr;
+    MapAnythingSceneStudio* m_sceneStudio = nullptr;  // Pi4 scene dock (lazy)
+    bool m_showSceneStudio =
+            false;  // raise the dock once the group is in the DB
     MapAnythingDialog::Settings m_currentSettings;
     QStringList m_stagedInputFiles;
     ccHObject::Container m_selectedEntities;

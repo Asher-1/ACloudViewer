@@ -50,9 +50,10 @@ struct MapAnythingResult {
     QVector<MapAnythingViewResult> views;
     QByteArray resultJson;
 
-    // Per-view camera-TO-world 4x4 (row-major, 16 floats) + the pinhole
-    // focal in pixels over the preprocessed grid. Filled only when the
-    // architecture publishes intrinsics (the vggt family pose_enc).
+    // Per-view camera-TO-world 4x4 (row-major, 16 floats) of every posed
+    // architecture (vggt pose_enc, pi3 family, pi4). camFocalPx (pixels over
+    // the preprocessed grid) is published by the vggt pose_enc only; the pi3
+    // family and pi4 leave it 0 (no DB frustum sensor for them).
     bool hasCameras = false;
     int camWidth = 0;
     int camHeight = 0;
@@ -83,6 +84,37 @@ struct MapAnythingResult {
     // clouds in the same XYZ/RGB888 layout as the merged cloud. Large.
     QVector<QVector<float>> perViewPoints;
     QVector<QVector<quint8>> perViewColors;
+
+    // pi4 dense motion tracking (Settings::tracking), global frame, dense
+    // over the preprocessed grid: tracks = views*H*W*2 (x, y) pixel of the
+    // query-frame pixel in each view; trackVisibility / trackConfidence /
+    // dynamicMask = views*H*W probabilities; tracks3d = views*H*W*3 world
+    // points at the tracks (NaN off-frame). Empty without tracking.
+    bool tracking = false;
+    int queryFrame = 0;
+    int denseWidth = 0;
+    int denseHeight = 0;
+    QVector<float> tracks;
+    QVector<float> trackVisibility;
+    QVector<float> trackConfidence;
+    QVector<float> dynamicMask;
+    QVector<float> tracks3d;
+
+    // Settings::keepFramePoints: per view, the dense global-frame points
+    // (H*W*3, NaN padded) and raw geometry confidence (H*W) of the scene
+    // studio; frameLabels names the source (file path or video frame).
+    QVector<QVector<float>> framePoints;
+    QVector<QVector<float>> frameConf;
+    QStringList frameLabels;
+
+    // Scene studio / scene export inputs (filled with framePoints): the
+    // sampled frames exactly as fed to the model (RGB888), their index in
+    // the source video (0 for an image list), the source frame rate (0 for
+    // an image list) and the source label (video file name or "uploaded
+    // images") - the official Space metadata fields.
+    QVector<QImage> frameImages;
+    QVector<int> sourceFrameIndices;
+    double sourceFps = 0.0;
 };
 
 Q_DECLARE_METATYPE(MapAnythingResult)
@@ -95,6 +127,17 @@ class MapAnythingWorker : public QThread {
     Q_OBJECT
 
 public:
+    // pi4 page (Settings::keepFramePoints): the worker brings every sampled
+    // frame to the official Space load_images target itself (longest side
+    // kPi4ImageSize, each side a patch multiple, no aspect crop) and AICore
+    // must pass it through untouched - the Space feeds model(images) exactly
+    // those frames. kPi4ResizeMode at kPi4ImageSize is the identity resample
+    // for every such target (the scale-1 Catmull-Rom pass keeps one unit
+    // tap, so the bytes are exact) and ignores Settings::imageSize /
+    // resizeMode, which the pi4 page does not expose.
+    static constexpr int kPi4ImageSize = 512;
+    static constexpr const char* kPi4ResizeMode = "max_size_nocrop";
+
     struct Settings {
         QString modelPath;
         QStringList imagePaths;  // >= 1 view
@@ -105,7 +148,8 @@ public:
         bool addPointCloud = true;
         bool addDepthRasters = true;
         bool addPerViewClouds = false;  // large: one entity per view
-        float minConf = 0.5f;  // normalized (sigmoid for pi3 raw logits)
+        float minConf = 0.5f;  // normalized (sigmoid for pi3 logits; the
+                               // published probability for pi4)
         // Official end-to-end filter stack defaults (upstream
         // e2e_full_scene.py, verified against the torch reference):
         float confPercentile = 20.0f;  // scene-wide p20 floor, clamped at 2.0
@@ -129,6 +173,22 @@ public:
         // over gtMetaPath; an unusable file fails the run.
         QString refImagesPath;
         bool refIsGps = false;  // lat lon alt (WGS84) -> local ENU metres
+        // pi4 page (official Pi4 Space contract). Non-empty videoPath:
+        // sample every \p stride-th source frame (1..60) up to \p maxFrames
+        // (0 = all) through the shared video_base decoder and resize every
+        // frame with the official pi4.io.load_images rule (first-frame
+        // aspect, longest side 512, each side rounded to a multiple of 16,
+        // LANCZOS) instead of imagePaths. Without a video the same stride /
+        // frame limit apply to imagePaths (no-op at the defaults 1 / 0).
+        QString videoPath;
+        int stride = 1;
+        int maxFrames = 0;
+        // Dense motion tracking head against the sampled frame
+        // \p queryFrame (single pass over every sampled frame).
+        bool tracking = false;
+        int queryFrame = 0;
+        // Keep per-frame dense points + confidence for the scene studio.
+        bool keepFramePoints = false;
     };
 
     explicit MapAnythingWorker(const Settings& settings,

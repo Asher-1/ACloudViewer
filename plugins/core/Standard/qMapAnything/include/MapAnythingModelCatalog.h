@@ -18,29 +18,33 @@ struct MapAnythingModelEntry {
     QString displayName;
     QString quantNote;
     QString licenseNote;
-    /** Model-variant grouping key shared by the 4 quantization rows of one
-     *  checkpoint family ("vggt-omega-1b-512", ...). The dialog renders one
-     *  page per distinct variant in catalog order. */
+    /** Model-variant grouping key shared by the quantization rows of one
+     *  checkpoint family ("vggt-omega-1b-512", ...; 2-3 rows each as
+     *  published). The dialog renders one page per distinct variant in
+     *  catalog order. */
     QString variant;
     qint64 sizeBytes = 0;
     // Official-parity inference defaults from the AICore catalog (sources
     // documented on aicore_map_anything_model_entry).
     QString defaultResizeMode;  // balanced | max_size | square
-    QString confFilter;         // normalized | percentile
+    QString confFilter;         // normalized | percentile (the gate's own
+                                // scale per architecture is applied by
+                                // MapAnythingReconstruction::filter_scene)
     float defaultMinConf = 0.67f;
 };
 
 namespace MapAnythingHelpers {
 
-/** Enumerate the published catalog from AICore (32 rows: 8 variants x 4
- *  quantizations, first variant = vggt-omega-512, the accuracy pick). */
+/** Enumerate the published catalog from AICore (25 rows: 9 variants, 2-3
+ *  published quantizations each; first variant = vggt-omega-512, the
+ *  accuracy pick). */
 QVector<MapAnythingModelEntry> catalogModels();
 
-/** Distinct variant keys in catalog order (8 entries; index 0 is the dialog's
+/** Distinct variant keys in catalog order (9 entries; index 0 is the dialog's
  *  first tab — the vggt-omega best-accuracy checkpoint family). */
 QStringList catalogVariants();
 
-/** Rows of one variant, in catalog order (4-5 published quantizations). */
+/** Rows of one variant, in catalog order (2-3 published quantizations). */
 QVector<MapAnythingModelEntry> modelsForVariant(const QString& variant);
 
 /** Index (within catalogModels()) of the catalog-declared default row

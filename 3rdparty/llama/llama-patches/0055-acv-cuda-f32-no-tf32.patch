@@ -1,0 +1,33 @@
+From acv0055 Mon Sep 17 00:00:00 2001
+From: ACV Pi4 W3 <acv@local>
+Date: Tue, 2 Dec 2026 18:50:00 +0800
+Subject: [PATCH] ACV 0055: CUDA strict_f32_math honors GGML_HINT_F32_NO_TF32
+ (pi4 F32 GEMM TF32 drift fix)
+
+---
+ src/ggml-cuda/ggml-cuda.cu | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+--- a/src/ggml-cuda/ggml-cuda.cu
++++ b/src/ggml-cuda/ggml-cuda.cu
+@@ -1520,6 +1520,10 @@
+     // accumulator, while the handle math mode controls whether F32 operands are
+     // first rounded to TF32. Restore the default after this operation so normal
+     // F16/TF32 throughput is unchanged.
++    // GGML_HINT_F32_NO_TF32 requests the same strict operand math without
++    // the PREC_F32 kernel-routing bypass: graphs whose official reference
++    // runs strict-F32 GEMMs (torch allow_tf32=false) tag their F32 matmuls
++    // so the cuBLAS fallthrough matches while mmf/mmvf routing stays put.
+     // lingbot exception: the lingbot graph names its scalar-contract matmuls
+     // "lingbot_scalar_*" for the Vulkan routing (lingbot_merged patch); its
+     // reference implementation (cpp_ggml lingbot-map-cli) runs these same
+@@ -1535,7 +1539,8 @@
+         }
+     }
+     const bool strict_f32_math = compute_type == GGML_TYPE_F32 &&
+-                                 dst->op_params[0] == GGML_PREC_F32 &&
++                                 (dst->op_params[0] == GGML_PREC_F32 ||
++                                  ggml_get_op_params_i32(dst, 1) == GGML_HINT_F32_NO_TF32) &&
+                                  !lingbot_scalar_node &&
+                                  strncmp(dst->name, "relateanything_", 15) != 0;
+     if (strict_f32_math) {

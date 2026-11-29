@@ -118,4 +118,25 @@ else()
     cloudviewer_add_test(NAME video_base_gestures COMMAND test_video_base_gestures)
 endif()
 
+# Shared transport contract: paused first-frame preview (startVideoFilePaused),
+# the Play/Pause button, scrub-while-paused painting and picker-row hiding.
+# The clip is generated at runtime (OpenCV VideoWriter) under a QTemporaryDir;
+# without OpenCV videoio the binary exits with the skip code 77.
+add_executable( test_video_base_playback
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_video_playback.cpp )
+target_link_libraries( test_video_base_playback PRIVATE video_base gtest )
+set_target_properties( test_video_base_playback PROPERTIES AUTOMOC ON
+    POSITION_INDEPENDENT_CODE ON )
+if(NOT MSVC)
+    target_compile_options( test_video_base_playback PRIVATE -fPIC)
+    target_link_options( test_video_base_playback PRIVATE "-no-pie")
+endif()
+cloudviewer_set_bin_runtime_output_directory(test_video_base_playback)
+if(COMMAND aicore_register_test)
+    aicore_register_test(NAME video_base_playback
+        TARGET test_video_base_playback)
+else()
+    cloudviewer_add_test(NAME video_base_playback COMMAND test_video_base_playback)
+endif()
+
 endif()

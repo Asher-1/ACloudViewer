@@ -488,10 +488,12 @@ build_mac_wheel() {
         "-DBUILD_CUDA_MODULE=$BUILD_CUDA_MODULE"
         "-DBUILD_COMMON_CUDA_ARCHS=ON"
         "-DAICore_ENABLED=ON"
-        # The Metal patch chain has never passed macOS device/model
-        # acceptance (its manifest notes it is pending) and currently
-        # aborts the C API contract tests at runtime (cross-dylib
-        # exception RTTI). Keep CI on the CPU chain until that lands.
+        # Metal is the Apple GPU chain: AICore_USE_METAL defaults ON on
+        # Apple (cmake/AICoreOptions.cmake, single source). The earlier
+        # contract-test aborts were the CVCoreLib __cxa_throw interposer
+        # breaking dyld exception unwinding, fixed in 88385910d7 (the
+        # interposer is built only outside __APPLE__). Per-task device
+        # acceptance is tracked in llama-patches/metal-manifest.yaml.
         "-DAICore_BUILD_TESTS=ON"
         "-DAICore_USE_VULKAN=${AICore_USE_VULKAN}"
         "-DAICore_USE_CUDA=${AICore_USE_CUDA:-OFF}"
@@ -872,10 +874,12 @@ build_pip_package() {
         "-DUSE_VTK_BACKEND=OFF" # VTK algorithms remain enabled; omit VtkEngine
         "-DBUILD_RECONSTRUCTION=ON"
         "-DAICore_ENABLED=ON"
-        # The Metal patch chain has never passed macOS device/model
-        # acceptance (its manifest notes it is pending) and currently
-        # aborts the C API contract tests at runtime (cross-dylib
-        # exception RTTI). Keep CI on the CPU chain until that lands.
+        # Metal is the Apple GPU chain: AICore_USE_METAL defaults ON on
+        # Apple (cmake/AICoreOptions.cmake, single source). The earlier
+        # contract-test aborts were the CVCoreLib __cxa_throw interposer
+        # breaking dyld exception unwinding, fixed in 88385910d7 (the
+        # interposer is built only outside __APPLE__). Per-task device
+        # acceptance is tracked in llama-patches/metal-manifest.yaml.
         "-DAICore_BUILD_TESTS=ON"
         "-DAICore_USE_VULKAN=${AICore_USE_VULKAN}"
         "-DAICore_USE_CUDA=${AICore_USE_CUDA:-OFF}"

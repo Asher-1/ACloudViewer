@@ -63,6 +63,7 @@
 #include <algorithm>
 #include <cstring>
 #include <map>
+#include <vector>
 
 using namespace std;
 
@@ -233,9 +234,8 @@ void ImageVis::hideShowActors(bool visibility, const std::string& viewID) {
 
     auto it = m_imageInfoMap.find(viewID);
     if (it != m_imageInfoMap.end() && it->second.imageSlice) {
-        vtkImageSlice* imageSlice = it->second.imageSlice;
-        imageSlice->SetVisibility(visibility ? 1 : 0);
-        imageSlice->Modified();
+        it->second.logicalVisible = visibility;
+        updateOcclusionCulling();
     }
 }
 
@@ -255,8 +255,9 @@ void ImageVis::changeOpacity(double opacity, const std::string& viewID) {
     auto it = m_imageInfoMap.find(viewID);
     if (it != m_imageInfoMap.end() && it->second.imageSlice) {
         vtkImageSlice* imageSlice = it->second.imageSlice;
-        imageSlice->SetVisibility(opacity > 0.0 ? 1 : 0);
         imageSlice->GetProperty()->SetOpacity(opacity);
+        it->second.logicalVisible = opacity > 0.0;
+        updateOcclusionCulling();
 
         CVLog::PrintVerbose(
                 "[ImageVis::changeOpacity] Set opacity to %f using "
@@ -291,6 +292,7 @@ bool ImageVis::raiseLayer(const std::string& layer_id) {
         ren_->AddViewProp(imageSlice);
         imageSlice->Modified();
     }
+    updateOcclusionCulling();
     return true;
 }
 
@@ -346,6 +348,11 @@ void ImageVis::removeLayer(const std::string& layer_id) {
 
     if (m_topMostLayer == layer_id) {
         m_topMostLayer.clear();
+    }
+
+    // Removing a covering slice must re-expose the layers below it.
+    if (isImageLayer) {
+        updateOcclusionCulling();
     }
 
     if (isImageLayer && m_imageInfoMap.empty() && interactor_ &&
@@ -415,6 +422,23 @@ void ImageVis::addRGBImage(const QImage& qimage,
     QImage rgbaImage = qimage;
     if (rgbaImage.format() != QImage::Format_RGBA8888) {
         rgbaImage = rgbaImage.convertToFormat(QImage::Format_RGBA8888);
+    }
+
+    // A slice may only occlude lower layers when every source pixel is
+    // fully opaque; an alpha hole would otherwise hide content that is
+    // still visible through it.
+    bool opaqueCover = !qimage.hasAlphaChannel();
+    if (!opaqueCover) {
+        opaqueCover = true;
+        for (int row = 0; row < rgbaImage.height() && opaqueCover; ++row) {
+            const uchar* line = rgbaImage.constScanLine(row);
+            for (int col = 0; col < rgbaImage.width(); ++col) {
+                if (line[4 * col + 3] != 255) {
+                    opaqueCover = false;
+                    break;
+                }
+            }
+        }
     }
 
     vtkSmartPointer<vtkQImageToImageSource> qimageToImageSource =
@@ -496,6 +520,8 @@ void ImageVis::addRGBImage(const QImage& qimage,
     info.originalHeight = height;
     info.imageSlice = imageSlice;
     info.imageMapper = mapper;
+    info.logicalVisible = opacity > 0.0;
+    info.opaqueCover = opaqueCover;
     m_imageInfoMap[layer_id] = info;
 
     // A full redraw rebuilds every image slice (drawImage runs for each
@@ -508,6 +534,86 @@ void ImageVis::addRGBImage(const QImage& qimage,
             ren_->GetViewProps()->GetLastProp() != topIt->second.imageSlice) {
             ren_->RemoveViewProp(topIt->second.imageSlice);
             ren_->AddViewProp(topIt->second.imageSlice);
+        }
+    }
+
+    updateOcclusionCulling();
+}
+
+void ImageVis::updateOcclusionCulling() {
+    if (!ren_ || m_imageInfoMap.empty()) {
+        return;
+    }
+
+    // Render order lives in ViewProps (insertion order), not in the
+    // id-sorted m_imageInfoMap.
+    std::map<vtkImageSlice*, ImageInfo*> bySlice;
+    for (auto& kv : m_imageInfoMap) {
+        if (kv.second.imageSlice) {
+            bySlice[kv.second.imageSlice] = &kv.second;
+        }
+    }
+
+    struct Cover {
+        double x, y, w, h;
+        bool contains(double px, double py, double pw, double ph) const {
+            return x <= px && y <= py && x + w >= px + pw && y + h >= py + ph;
+        }
+    };
+    std::vector<Cover> covers;
+
+    vtkPropCollection* props = ren_->GetViewProps();
+    props->InitTraversal();
+    std::vector<vtkImageSlice*> order;
+    for (vtkProp* prop = props->GetNextProp(); prop != nullptr;
+         prop = props->GetNextProp()) {
+        if (vtkImageSlice* slice = vtkImageSlice::SafeDownCast(prop)) {
+            order.push_back(slice);
+        }
+    }
+
+    // Walk top-down: later props render on top of earlier ones. A slice
+    // fully contained in a higher opaque cover contributes no pixel, so
+    // its render visibility drops while its logical visibility stays.
+    for (auto it = order.rbegin(); it != order.rend(); ++it) {
+        auto found = bySlice.find(*it);
+        if (found == bySlice.end()) {
+            continue;
+        }
+        ImageInfo& info = *found->second;
+        double pos[3] = {0.0, 0.0, 0.0};
+        info.imageSlice->GetPosition(pos);
+        const double w = info.originalWidth;
+        const double h = info.originalHeight;
+
+        bool occluded = false;
+        if (info.logicalVisible) {
+            for (const Cover& cover : covers) {
+                if (cover.contains(pos[0], pos[1], w, h)) {
+                    occluded = true;
+                    break;
+                }
+            }
+        }
+        const int visible = (info.logicalVisible && !occluded) ? 1 : 0;
+        if (info.imageSlice->GetVisibility() != visible) {
+            info.imageSlice->SetVisibility(visible);
+            info.imageSlice->Modified();
+        }
+
+        if (info.logicalVisible && info.opaqueCover &&
+            info.imageSlice->GetProperty()->GetOpacity() >= 1.0) {
+            Cover cover{pos[0], pos[1], w, h};
+            bool redundant = false;
+            for (const Cover& existing : covers) {
+                if (existing.contains(cover.x, cover.y, cover.w, cover.h)) {
+                    redundant = true;
+                    break;
+                }
+            }
+            if (!redundant) {
+                covers.push_back(cover);
+            }
         }
     }
 }

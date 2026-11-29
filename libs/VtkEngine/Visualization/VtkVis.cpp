@@ -2460,6 +2460,13 @@ bool VtkVis::aggregateLineEntity(const CC_DRAW_CONTEXT& context,
         // them into a block would freeze camera-dependent geometry.
         if (polyline->is2DMode()) return false;
         if (polyline->size() < 2) return false;
+        // Per-vertex RGBA has no per-block equivalent: the merged group
+        // scalar array cannot mix 4-component alpha blocks with the
+        // uniform-color blocks of scalar-less leaves. Keep such polylines
+        // on dedicated actors (same contract as per-entity light overrides).
+        const auto* vertexCloud = dynamic_cast<const ccPointCloud*>(
+                polyline->getAssociatedCloud());
+        if (vertexCloud && vertexCloud->hasColors()) return false;
         // The draw pass resolves override/temp/own colors into the context
         // (ccPolyline::drawMeOnly) BEFORE this runs.
         keyCount = polyline->size();
@@ -3397,7 +3404,11 @@ bool VtkVis::addPolyline(vtkSmartPointer<vtkPolyData> polydata,
     }
 
     vtkSmartPointer<vtkPVLODActor> actor;
-    VtkRendering::CreateActorFromVTKDataSet(polydata, actor, false);
+    // Vertex RGBA scalars (ccPolyline per-vertex colors) render as direct
+    // colors with per-vertex alpha; the uniform color only applies to
+    // scalar-less lines.
+    VtkRendering::CreateActorFromVTKDataSet(
+            polydata, actor, polydata->GetPointData()->GetScalars() != nullptr);
     actor->GetProperty()->SetRepresentationToWireframe();
     actor->GetProperty()->SetLineWidth(std::max(2.0f, width));
     actor->GetProperty()->SetColor(r, g, b);

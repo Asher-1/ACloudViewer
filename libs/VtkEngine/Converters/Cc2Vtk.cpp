@@ -970,6 +970,36 @@ vtkSmartPointer<vtkPolyData> Cc2Vtk::PolylineToPolyData(
     auto polydata = vtkSmartPointer<vtkPolyData>::New();
     polydata->SetPoints(points);
     polydata->SetLines(lines);
+
+    // Per-vertex RGBA: the polyline vertex colors live in the associated
+    // cloud (ccPolyline::hasColors). Unsigned char 4-component point
+    // scalars render as direct colors (0-255) with per-vertex alpha in the
+    // VTK line pipeline, so callers can fade individual vertices (trail
+    // recency ramps) instead of being limited to the uniform color.
+    // A ccPolyline is a ReferenceCloud: local index i maps into the cloud
+    // through getPointGlobalIndex(i) exactly as getPoint(i) does, so the
+    // color lookup must use the global index to stay aligned for polylines
+    // referencing a subset of a shared colored cloud (e.g. loaded from a
+    // project file). An overridden (selected/temp) color takes precedence
+    // over per-vertex colors: skip the scalars so addPolyline's uniform
+    // SetColor resolves the highlight.
+    const auto* vertices =
+            dynamic_cast<const ccPointCloud*>(polyline->getAssociatedCloud());
+    if (vertices && vertices->hasColors() && !polyline->isColorOverridden()) {
+        auto rgba = vtkSmartPointer<vtkUnsignedCharArray>::New();
+        rgba->SetNumberOfComponents(4);
+        rgba->SetNumberOfTuples(static_cast<vtkIdType>(count));
+        rgba->SetName("RGBA");
+        for (unsigned i = 0; i < count; ++i) {
+            const ecvColor::Rgba col = vertices->getPointColorRgba(
+                    polyline->getPointGlobalIndex(i));
+            rgba->SetComponent(static_cast<vtkIdType>(i), 0, col.r);
+            rgba->SetComponent(static_cast<vtkIdType>(i), 1, col.g);
+            rgba->SetComponent(static_cast<vtkIdType>(i), 2, col.b);
+            rgba->SetComponent(static_cast<vtkIdType>(i), 3, col.a);
+        }
+        polydata->GetPointData()->SetScalars(rgba);
+    }
     return polydata;
 }
 
