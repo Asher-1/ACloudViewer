@@ -1,25 +1,39 @@
-name: Prebuild Ubuntu deps (VTK/PCL)
+name: Prebuild App deps (VTK/PCL)
 permissions:
   contents: write
 on:
   workflow_dispatch:
 
 concurrency:
-  group: prebuild-deps-${{ github.ref }}
+  group: app-prebuild-deps-${{ github.ref }}
   cancel-in-progress: true
 
-# Builds the heavy source-compiled dependency layer (eigen / metslib / laszip /
-# xerces-c / VTK / PCL) ONCE per Ubuntu release and publishes it as a versioned
-# tarball on the ACloudViewer `ubuntu-prebuild-deps` release. Normal CI (ubuntu.yml,
-# ubuntu-cuda.yml) then downloads + extracts this tarball instead of recompiling,
-# which removes the slowest, most memory/disk-hungry part of the build and avoids
-# the runner OOM "hosted runner lost communication with the server" failures.
+# Builds the prebuilt dependency packages consumed by the **app** CI only:
 #
-# The tarball is built by reusing the SAME Dockerfile.ci with PREBUILD_DEPS_ONLY=ON,
-# so the generated artifact is byte-identical to what a source build produces
-# (guaranteed environment/ABI consistency). One tarball per Ubuntu version is
-# consumed by BOTH the CPU and CUDA builds of that version (VTK/PCL are pure-CPU
-# libs; their ABI depends only on the Ubuntu release, not on CUDA).
+# - Linux (focal/jammy/noble/resolute): the heavy source-compiled layer
+#   (eigen / metslib / laszip / xerces-c / VTK / PCL) is built ONCE per Ubuntu
+#   release and published on the ACloudViewer `ubuntu-prebuild-deps` release;
+#   ubuntu.yml / ubuntu-cuda.yml download + extract it via
+#   docker/build_vtk_pcl_deps.sh consume instead of recompiling.
+# - Windows: the Qt6-linked shared VTK archive consumed by windows.yml app
+#   cells (vtk_build_or_download.cmake WIN32 branch); published on the
+#   ACloudViewer `windows-prebuild-deps` release. Qt6 must match the conda
+#   env (.ci/conda_windows_cloudViewer.yml, qt6-main) so the exported
+#   VTK::GUISupportQt targets reference Qt6::OpenGL.
+# - macOS: no packaging job — the macOS app consumes conda-forge
+#   pcl=1.15.1 (headless) + vtk=9.4.* (Qt6) straight from
+#   .ci/conda_macos_cloudViewer.yml (see its inline comment).
+#
+# The wheel builds use their own static packages produced by
+# wheel-vtk-package.yml (aligned with the upstream Open3D wheel mechanism);
+# the two workflows are intentionally separate.
+#
+# The Linux tarball is built by reusing the SAME Dockerfile.ci with
+# PREBUILD_DEPS_ONLY=ON, so the generated artifact is byte-identical to what
+# a source build produces (guaranteed environment/ABI consistency). One
+# tarball per Ubuntu version is consumed by BOTH the CPU and CUDA builds of
+# that version (VTK/PCL are pure-CPU libs; their ABI depends only on the
+# Ubuntu release, not on CUDA).
 #
 # Publishing: uploaded to the ACloudViewer release (works with GITHUB_TOKEN, no PAT
 # needed). To host them under Asher-1/cloudViewer_downloads instead, download the
@@ -158,3 +172,81 @@ jobs:
           echo "Published ${TARBALL} to $RELEASE_TAG"
           echo "To also host it under Asher-1/cloudViewer_downloads, download this artifact and push it there manually:"
           echo "  gh release upload <tag> --repo Asher-1/cloudViewer_downloads ${TARBALL}"
+
+  Windows:
+    permissions:
+      contents: write
+    runs-on: windows-2022
+    env:
+      SRC_DIR: "D:\\a\\ACloudViewer\\ACloudViewer"
+      BUILD_DIR: "C:\\ACloudViewer\\build"
+      NPROC: 2
+      RELEASE_TAG: windows-prebuild-deps
+      # Package against the same conda env the Windows CI consumers use
+      # (.ci/conda_windows_cloudViewer.yml, qt6-main), so the exported
+      # VTK::GUISupportQt targets reference Qt6::OpenGL and ext_pcl configure
+      # succeeds when find_package(VTK) loads VTK-targets.cmake in a
+      # qt6-only environment.
+      CONDA_DEP_FILE_WIN: ".ci/conda_windows_cloudViewer.yml"
+    steps:
+      - name: Disk space used
+        run: Get-PSDrive
+      - name: Checkout source code
+        uses: actions/checkout@v4
+      # The Windows packaging env file pins python=3.13 directly; no
+      # python-version substitution is needed, and the archive contains no
+      # Python bindings anyway.
+      - name: Set up Python environment
+        uses: conda-incubator/setup-miniconda@v3
+        with:
+          architecture: 'x64'
+          activate-environment: qt_env
+          auto-activate-base: false
+          environment-file: ${{ env.CONDA_DEP_FILE_WIN }}
+      - name: Set up fixed CMake
+        uses: ./.github/actions/setup-cmake
+      - name: Config
+        # Move build directory to C: https://github.com/actions/virtual-environments/issues/1341
+        # App cells only need the shared (dllrt) archive: BUILD_SHARED_LIBS=ON
+        # with STATIC_WINDOWS_RUNTIME=OFF. The staticrt variant for wheel
+        # builds is produced by wheel-vtk-package.yml instead.
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -Path ${{ env.BUILD_DIR }} -ItemType Directory
+          cd ${{ env.BUILD_DIR }}
+          cmake -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_INSTALL_PREFIX="C:\Program Files\ACloudViewer" `
+            -DSTATIC_WINDOWS_RUNTIME=OFF `
+            -DBUILD_SHARED_LIBS=ON `
+            -DBUILD_WITH_CONDA=ON `
+            -DUSE_QT6=ON `
+            "${{ env.SRC_DIR }}\3rdparty\vtk"
+          ls
+      - name: Build
+        working-directory: ${{ env.BUILD_DIR }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cmake --build . --parallel ${{ env.NPROC }} --config Release
+          cmake --build . --parallel ${{ env.NPROC }} --config Debug
+          cmake -E sha256sum (get-item vtk*.tar.gz).Name > checksum_win_shared.txt
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vtk_windows_shared
+          path: |
+            ${{ env.BUILD_DIR }}/vtk*.tar.gz
+            ${{ env.BUILD_DIR }}/checksum_win_shared.txt
+          if-no-files-found: error
+      - name: Publish to ACloudViewer release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tarball = (Get-Item ${{ env.BUILD_DIR }}\vtk*.tar.gz).Name
+          gh release create "$env:RELEASE_TAG" --repo Asher-1/ACloudViewer `
+            --title "Windows prebuilt deps (VTK Qt6 shared)" `
+            --notes "Qt6-linked shared VTK archive for windows.yml app cells." `
+            --latest=false 2>$null
+          gh release upload "$env:RELEASE_TAG" (Join-Path ${{ env.BUILD_DIR }} $tarball) `
+            --repo Asher-1/ACloudViewer --clobber
+          Write-Host "Published $tarball to $env:RELEASE_TAG"

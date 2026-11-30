@@ -17,7 +17,7 @@ job uploads (artifacts and releases).
 | Documentation | `documentation.yml` | `workflow_dispatch`, `push: main`, `pull_request`, `release` | `ubuntu-latest` | — | `build-docs`, `deploy-docs` |
 | Style Check | `style.yml` | `workflow_dispatch`, `push: main`, `pull_request` | `ubuntu-latest` | — | `style-check` (auto-formats PR branches, plus Vulkan/RealSense script checks) |
 | Agent Integration | `agent-integration.yml` | `workflow_dispatch`, `push`/`pull_request` with `agent-integration/**`, `core/AICore/**`, plugin/AICore paths | per matrix | OS x Python (newest interpreter on macOS/Windows) | `test-basic` (Level 1+2+5), more levels |
-| Prebuild Ubuntu deps (VTK/PCL) | `prebuild-deps.yml` | `workflow_dispatch` only | docker (ubuntu) | per-codename tarball `vtk-pcl-deps-<codename>-vtk9.3.1-pcl1.14.1.tar.gz` | single build job (skips when the asset already exists) |
+| Prebuild App deps (VTK/PCL) | `app-prebuild-deps.yml` | `workflow_dispatch` only | docker (ubuntu) + `windows-2022` | Linux: per-codename tarball `vtk-pcl-deps-<codename>-vtk9.3.1-pcl1.14.1.tar.gz`; Windows: `vtk_9.3_win_shared.tar.gz` (Qt6-linked) | Linux job skips when the asset already exists; Windows job re-publishes on every dispatch (macOS app uses conda pcl/vtk instead — no packaging job) |
 | Update Downloads Data | `update-downloads.yml` | `workflow_run` after Windows/MacOS/Ubuntu (main-branch completions only), `release` events, `workflow_dispatch` | `ubuntu-latest` | — | refreshes `downloads_data.json` |
 | Clean release | `update-release.yml` | `workflow_run` after Windows/MacOS/Ubuntu/Ubuntu CUDA/Ubuntu Wheel (main-branch completions only) | `ubuntu-latest` | — | idempotent release-asset cleanup |
 | npm publish | `npm-publish.yml` | `push: main` (npm/**), tags `npm-v*`, `workflow_dispatch`, `workflow_run` after the 5 uploaders (main-branch completions only), `release: published` (targeting main) | `ubuntu-latest` | — | `uploaders-complete` gate, `publish` (reconciles stable/`next` channels on npmjs + GitHub Packages mirror) |
@@ -75,7 +75,7 @@ Cache never gates CI: every failure path degrades to a cold build
 | MacOS `MacOS` (app) | ccache + stash artifact pool | `ccache-macos-${runner.arch}-app`; legacy release-asset seed `ccache-macos-wheel-py*.tar.gz` (cloudViewer_downloads) when the stash missed | `${{ github.workspace }}/.ccache` | restore → `ccache -z` in build → save on success/failure build (no partial-run pruning); retention 14 d |
 | MacOS `build-wheel` | ccache + stash artifact pool | `ccache-macos-${runner.arch}-wheel-py${py}` (+ same legacy seed) | `${{ github.workspace }}/.ccache` | same policy as the app job |
 | CodeQL | CodeQL built-in caches (traps/queries) | managed by `github/codeql-action` | runner-managed | not repo-visible; no `actions/cache` steps |
-| Documentation, Style, VTK Packages, WebRTC, Prebuild deps, Update-* | none | — | — | prebuilt-deps are the cache for normal CI (see `ubuntu-prebuild-deps` release below) |
+| Documentation, Style, VTK Packages, WebRTC, App Prebuild deps, Update-* | none | — | — | prebuilt-deps are the cache for normal CI (see `ubuntu-prebuild-deps` / `windows-prebuild-deps` releases below) |
 
 ## 3. Artifact & Release Uploads
 
@@ -111,8 +111,8 @@ Artifact uploads marked *always* run with `if: always()` +
 | Documentation `build-docs` | docs archive artifact (`acloudviewer-*-docs.tar.gz`) | repo-root archive | build success |
 | Documentation | `docs-output`, `website-deploy` | build outputs, retention 1 d (hand-off to deploy job) | build success |
 | Documentation | release `main-devel` / versioned release | docs archive | `push: main` / `release` |
-| Prebuild deps | `${TARBALL}` artifact + `ubuntu-prebuild-deps` release | `vtk-pcl-deps-<codename>-*.tar.gz` | build success (published once, then skipped) |
-| VTK Packages | `vtk_linux_*` / `vtk_windows_*` / `vtk_macos_*` | `vtk*.tar.gz` + `checksum*.txt` | build success |
+| App Prebuild deps | `${TARBALL}` / `vtk_windows_shared` artifact + `ubuntu-prebuild-deps` / `windows-prebuild-deps` release | `vtk-pcl-deps-<codename>-*.tar.gz` / `vtk_9.3_win_shared.tar.gz` | build success (Linux published once then skipped; Windows re-published with --clobber) |
+| VTK Packages (wheel-only statics) | `vtk_windows_*` | `vtk*.tar.gz` + `checksum*.txt` | build success |
 | WebRTC | `webrtc_release_<os>` | `webrtc_*.tar.gz` / `webrtc_*.zip` + `checksum_*.txt` | build success |
 | Update Downloads Data | release `main-devel` | `downloads_data.json` | after build workflows |
 
