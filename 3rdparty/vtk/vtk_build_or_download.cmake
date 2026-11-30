@@ -116,8 +116,18 @@ endif()
 
 if(BUILD_VTK_FROM_SOURCE)
 
+    # Byproduct extension must match the actually-built library kind: the
+    # hardcoded shared suffix broke Ninja builds when BUILD_SHARED_LIBS=OFF
+    # (the static packaging jobs and explicit source builds) because the
+    # declared .so files never materialized.
+    if(BUILD_SHARED_LIBS)
+        set(VTK_LIB_FILE_SUFFIX ${CMAKE_SHARED_LIBRARY_SUFFIX})
+    else()
+        set(VTK_LIB_FILE_SUFFIX ${CMAKE_STATIC_LIBRARY_SUFFIX})
+    endif()
+
     foreach(item IN LISTS VTK_LIBRARIES)
-        list(APPEND VTK_BUILD_BYPRODUCTS <INSTALL_DIR>/${CloudViewer_INSTALL_LIB_DIR}/${CMAKE_SHARED_LIBRARY_PREFIX}${item}${CMAKE_SHARED_LIBRARY_SUFFIX})
+        list(APPEND VTK_BUILD_BYPRODUCTS <INSTALL_DIR>/${CloudViewer_INSTALL_LIB_DIR}/${CMAKE_SHARED_LIBRARY_PREFIX}${item}${VTK_LIB_FILE_SUFFIX})
     endforeach()
 
     if (BUILD_WITH_CONDA)
@@ -159,7 +169,15 @@ if(BUILD_VTK_FROM_SOURCE)
         CMAKE_ARGS
             ${ExternalProject_CMAKE_ARGS_hidden}
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5
-            -DBUILD_SHARED_LIBS=ON
+            # Forward the top-level switch instead of the hardcoded ON that
+            # 902800ba69 introduced for the ubuntu-app shared package era: the
+            # packaging jobs (wheel static variants, linux/macOS static) pass
+            # BUILD_SHARED_LIBS=OFF at the top level, and a hardcoded ON made
+            # ext_vtk build shared libraries into "*_static" archives (the
+            # linux packaging job's vtkProbeOpenGLVersion link failure is one
+            # symptom). The shared-package job passes ON, so the app archive
+            # is unaffected.
+            -DBUILD_SHARED_LIBS=${BUILD_SHARED_LIBS}
             -DCMAKE_PREFIX_PATH=${CONDA_LIB_DIR}
             -DCMAKE_INSTALL_PREFIX=<INSTALL_DIR>
             -DVTK_BUILD_TESTING=OFF
