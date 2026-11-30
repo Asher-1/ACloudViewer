@@ -75,7 +75,7 @@ Cache never gates CI: every failure path degrades to a cold build
 | MacOS `MacOS` (app) | ccache + stash artifact pool | `ccache-macos-${runner.arch}-app`; legacy release-asset seed `ccache-macos-wheel-py*.tar.gz` (cloudViewer_downloads) when the stash missed | `${{ github.workspace }}/.ccache` | restore → `ccache -z` in build → save on success/failure build (no partial-run pruning); retention 14 d |
 | MacOS `build-wheel` | ccache + stash artifact pool | `ccache-macos-${runner.arch}-wheel-py${py}` (+ same legacy seed) | `${{ github.workspace }}/.ccache` | same policy as the app job |
 | CodeQL | CodeQL built-in caches (traps/queries) | managed by `github/codeql-action` | runner-managed | not repo-visible; no `actions/cache` steps |
-| Documentation, Style, VTK Packages, WebRTC, App Prebuild deps, Update-* | none | — | — | prebuilt-deps are the cache for normal CI (see `ubuntu-prebuild-deps` / `windows-prebuild-deps` releases below) |
+| Documentation, Style, VTK Packages, WebRTC, App Prebuild deps, Update-* | none | — | — | prebuilt-deps are the cache for normal CI (see `linux-prebuild-deps` / `windows-prebuild-deps` releases below) |
 
 ## 3. Artifact & Release Uploads
 
@@ -111,8 +111,8 @@ Artifact uploads marked *always* run with `if: always()` +
 | Documentation `build-docs` | docs archive artifact (`acloudviewer-*-docs.tar.gz`) | repo-root archive | build success |
 | Documentation | `docs-output`, `website-deploy` | build outputs, retention 1 d (hand-off to deploy job) | build success |
 | Documentation | release `main-devel` / versioned release | docs archive | `push: main` / `release` |
-| App Prebuild deps | `${TARBALL}` / `vtk_windows_shared` artifact + `ubuntu-prebuild-deps` / `windows-prebuild-deps` release | `vtk-pcl-deps-<codename>-*.tar.gz` / `vtk_9.3_win_shared.tar.gz` | build success (Linux published once then skipped; Windows re-published with --clobber) |
-| VTK Packages (wheel-only statics) | `vtk_windows_*` | `vtk*.tar.gz` + `checksum*.txt` | build success |
+| App Prebuild deps | `${TARBALL}` / `vtk_windows_shared` artifact + `linux-prebuild-deps` / `windows-prebuild-deps` release | `vtk-pcl-deps-<codename>-*.tar.gz` / `vtk_9.3_win_shared.tar.gz` | build success (Linux published once then skipped; Windows re-published with --clobber) |
+| VTK Packages (wheel-only statics) | `vtk_linux_static` / `vtk_macos_arm64_static` | `vtk*.tar.gz` + `checksum*.txt` | build success |
 | WebRTC | `webrtc_release_<os>` | `webrtc_*.tar.gz` / `webrtc_*.zip` + `checksum_*.txt` | build success |
 | Update Downloads Data | release `main-devel` | `downloads_data.json` | after build workflows |
 
@@ -166,7 +166,7 @@ builds consume per-platform prebuilt dependency layers):
 
 | Consumer | Package | Producer workflow | Published at | Notes |
 |----------|---------|-------------------|--------------|-------|
-| Linux app (`ubuntu.yml`, `ubuntu-cuda.yml`) | `vtk-pcl-deps-<codename>-vtk9.3.1-pcl1.14.1.tar.gz` (+ noble/resolute vtk9.4.2/pcl1.15.1) | `app-prebuild-deps.yml` (Docker, `PREBUILD_DEPS_ONLY=ON`) | ACloudViewer release `ubuntu-prebuild-deps` | installed into `/usr`; consumed via `docker/build_vtk_pcl_deps.sh consume` |
+| Linux app (`ubuntu.yml`, `ubuntu-cuda.yml`) | `vtk-pcl-deps-<codename>-vtk9.3.1-pcl1.14.1.tar.gz` (+ noble/resolute vtk9.4.2/pcl1.15.1) | `app-prebuild-deps.yml` (Docker, `PREBUILD_DEPS_ONLY=ON`) | ACloudViewer release `linux-prebuild-deps` | installed into `/usr`; consumed via `docker/build_vtk_pcl_deps.sh consume` |
 | Windows app (`windows.yml`) | `vtk_9.3_win_shared.tar.gz` (Qt6-linked shared) | `app-prebuild-deps.yml` Windows job | ACloudViewer release `windows-prebuild-deps` | `vtk_build_or_download.cmake` WIN32 else branch; Qt6 must match the conda env. **Transition note**: the current SHA pin still downloads the Qt6-rebuilt asset (453020f9) from the cloudViewer_downloads `vtk` release (URL unchanged); the pin switches to `windows-prebuild-deps` once the app-prebuild-deps Windows job runs (needs the merge to main first) |
 | macOS app (`macos.yml`) | conda `pcl=1.15.1` + `vtk=9.4.*` (Qt6) | none (conda-forge) | `.ci/conda_macos_cloudViewer.yml` | headless PCL + Qt6-enabled VTK from conda-forge |
 | Windows wheel (`windows.yml build-wheel`) | `vtk_9.3_win_shared.tar.gz` (Qt6-linked shared — **same archive as the Windows app**) | `app-prebuild-deps.yml` Windows job | ACloudViewer release `windows-prebuild-deps` | `Build-PipPackage` leaves `STATIC_WINDOWS_RUNTIME` at its OFF default → `vtk_build_or_download.cmake` WIN32 else (shared) branch; the wheel links only the non-Qt libraries via `USE_VTK_BACKEND=OFF`. No staticrt variant: it would have no consumer (the app matrix excludes `STATIC_RUNTIME=ON`), so `wheel-vtk-package.yml` has no Windows job |

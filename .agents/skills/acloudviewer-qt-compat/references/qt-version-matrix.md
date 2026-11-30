@@ -95,7 +95,7 @@ names and mislabeled 26.04 as oracular).
   row carries `qt_major` / `vtk_version` / `pcl_version` / `qt_base_dir`
   (Qt5 → 9.3.1/1.14.1, Qt6 → 9.4.2/1.15.1). Builds via `Dockerfile.ci`
   `PREBUILD_DEPS_ONLY=ON` + `QT_MAJOR`, publishes
-  `vtk-pcl-deps-<codename>-vtk<V>-pcl<P>.tar.gz` to the `ubuntu-prebuild-deps`
+  `vtk-pcl-deps-<codename>-vtk<V>-pcl<P>.tar.gz` to the `linux-prebuild-deps`
   release. The version pair in the name keeps Qt5/Qt6 artifacts distinct; each Qt
   minor needs its own VTK/PCL (forward-ABI only), hence one tarball per codename.
 - `ubuntu.yml` / `ubuntu-cuda.yml`: matrix `cpu-*` / `cuda-*` ×

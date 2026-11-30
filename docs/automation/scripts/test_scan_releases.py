@@ -129,7 +129,7 @@ class ReleaseInventoryTests(unittest.TestCase):
                 'display_name': tag,
                 'published_at': '2026-01-02T01:00:00+02:00',
                 'assets': []
-            } for tag in ['v3.9.4', 'main-devel', 'ubuntu-prebuild-deps']
+            } for tag in ['v3.9.4', 'main-devel', 'linux-prebuild-deps']
         }
         metadata = scanner.generate_version_metadata(info)
         self.assertEqual([x['value'] for x in metadata], list(info))

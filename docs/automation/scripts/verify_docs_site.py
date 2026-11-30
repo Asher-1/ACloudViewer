@@ -132,7 +132,7 @@ def build_tree(root: Path) -> None:
         "version_metadata": [
             {"value": "main-devel", "display_name": "Beta", "is_default": True,
              "python_versions": ["3.11"], "ubuntu_versions": ["ubuntu20.04"]},
-            {"value": "ubuntu-prebuild-deps", "display_name": "ubuntu-prebuild-deps",
+            {"value": "linux-prebuild-deps", "display_name": "linux-prebuild-deps",
              "is_default": False, "python_versions": [], "ubuntu_versions": []},
             {"value": "v3.9.4", "display_name": "v3.9.4", "is_default": False,
              "python_versions": ["3.11"], "ubuntu_versions": ["ubuntu20.04"]},
@@ -506,7 +506,7 @@ def main() -> int:
                               for row in code_layout), str(code_layout))
 
                 empty_version = home.locator("#version-selector .selector-btn").filter(
-                    has_text="ubuntu-prebuild-deps")
+                    has_text="linux-prebuild-deps")
                 rec.check("metadata with no downloadable files is not selectable",
                           empty_version.count() == 0)
                 active_os = home.locator("#os-selector .selector-btn.active")

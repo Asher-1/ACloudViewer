@@ -12,7 +12,7 @@ concurrency:
 #
 # - Linux (focal/jammy/noble/resolute): the heavy source-compiled layer
 #   (eigen / metslib / laszip / xerces-c / VTK / PCL) is built ONCE per Ubuntu
-#   release and published on the ACloudViewer `ubuntu-prebuild-deps` release;
+#   release and published on the ACloudViewer `linux-prebuild-deps` release;
 #   ubuntu.yml / ubuntu-cuda.yml download + extract it via
 #   docker/build_vtk_pcl_deps.sh consume instead of recompiling.
 # - Windows: the Qt6-linked shared VTK archive consumed by windows.yml app
@@ -41,7 +41,7 @@ concurrency:
 
 env:
   CMAKE_VERSION: cmake-3.31.8-linux-x86_64
-  RELEASE_TAG: ubuntu-prebuild-deps
+  RELEASE_TAG: linux-prebuild-deps
 
 jobs:
   Linux:
@@ -166,7 +166,7 @@ jobs:
         run: |
           # Create the dedicated release tag on first run, then add/replace the asset.
           gh release create "$RELEASE_TAG" --repo Asher-1/ACloudViewer \
-            --title "Ubuntu prebuilt deps (VTK/PCL)" --notes "Prebuilt dependency layer per Ubuntu release." \
+            --title "Linux prebuilt deps (VTK/PCL)" --notes "Prebuilt dependency layer per Ubuntu release." \
             --latest=false 2>/dev/null || true
           gh release upload "$RELEASE_TAG" "$TARBALL" --repo Asher-1/ACloudViewer --clobber
           echo "Published ${TARBALL} to $RELEASE_TAG"

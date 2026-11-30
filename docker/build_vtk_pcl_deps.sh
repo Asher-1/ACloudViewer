@@ -21,7 +21,7 @@
 #
 #   consume  <BUILD_JOBS> <QT_DIR> <VTK_VERSION> <PCL_VERSION> [QT_MAJOR]
 #     Download the prebuilt tarball (published on the ACloudViewer
-#     `ubuntu-prebuild-deps` release) and extract it into /. If the tarball is
+#     `linux-prebuild-deps` release) and extract it into /. If the tarball is
 #     not published yet, falls back to building from source (current behaviour)
 #     so the transition is non-breaking.
 #
@@ -67,7 +67,7 @@ CODENAME="$(lsb_release -c --short)"
 TARBALL="vtk-pcl-deps-${CODENAME}-vtk${VTK_VERSION}-pcl${PCL_VERSION}.tar.gz"
 # Published on ACloudViewer (works with the CI GITHUB_TOKEN). Mirror to
 # Asher-1/cloudViewer_downloads manually if you want it hosted there.
-URL="https://github.com/Asher-1/ACloudViewer/releases/download/ubuntu-prebuild-deps/${TARBALL}"
+URL="https://github.com/Asher-1/ACloudViewer/releases/download/linux-prebuild-deps/${TARBALL}"
 
 # ---------------------------------------------------------------------------
 # The six dependency builds, byte-for-byte the steps that used to live inline
