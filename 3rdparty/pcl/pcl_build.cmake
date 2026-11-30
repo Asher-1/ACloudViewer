@@ -41,7 +41,9 @@ else()
 endif()
 
 ExternalProject_Add(ext_pcl
-        PREFIX pcl
+        # Patch identity in the prefix: cached ext_pcl trees extracted before
+        # the boost-asio patch must re-extract so PATCH_COMMAND runs on them.
+        PREFIX pcl-asio1
         URL https://github.com/PointCloudLibrary/pcl/releases/download/pcl-${PCL_VERSION}/source.zip
         URL_HASH MD5=91cb583c1d5ecf221ee16a736c0ae39d
         DOWNLOAD_DIR "${CLOUDVIEWER_THIRD_PARTY_DOWNLOAD_DIR}/pcl"
@@ -49,6 +51,11 @@ ExternalProject_Add(ext_pcl
         BUILD_ALWAYS 0
         INSTALL_DIR ${CLOUDVIEWER_EXTERNAL_INSTALL_DIR}
         UPDATE_COMMAND ""
+        # Boost >= 1.87 removed the asio APIs PCL 1.14.1's HDL grabber uses;
+        # rewrite them to the Boost-1.66+ equivalents (idempotent script).
+        PATCH_COMMAND ${CMAKE_COMMAND}
+            -DSOURCE_DIR=<SOURCE_DIR>
+            -P ${CMAKE_CURRENT_LIST_DIR}/patch_boost_asio.cmake
         CMAKE_ARGS
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5
             ${ExternalProject_CMAKE_ARGS_hidden}
