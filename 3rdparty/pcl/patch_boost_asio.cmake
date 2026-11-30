@@ -1,30 +1,23 @@
-# PCL 1.14.1's HDL grabber uses boost::asio APIs removed in Boost 1.87
-# (io_service typedef, ip::address::from_string). conda-forge now resolves
-# Boost 1.88, so the Windows app build fails in hdl_grabber.cpp as soon as
-# sccache misses the TU. Replace them with the equivalents available since
-# Boost 1.66 (io_context, ip::make_address), keeping older Boost working.
-# Idempotent: a patched tree is left untouched.
-set(_pcl_hdl_header "${SOURCE_DIR}/io/include/pcl/io/hdl_grabber.h")
-set(_pcl_hdl_source "${SOURCE_DIR}/io/src/hdl_grabber.cpp")
-
-file(READ "${_pcl_hdl_header}" _pcl_hdl_header_text)
-string(FIND "${_pcl_hdl_header_text}" "boost::asio::io_service hdl_read_socket_service_;" _pcl_old_pos)
-if(NOT _pcl_old_pos EQUAL -1)
-    string(REPLACE "boost::asio::io_service hdl_read_socket_service_;"
-                   "boost::asio::io_context hdl_read_socket_service_;"
-                   _pcl_hdl_header_text "${_pcl_hdl_header_text}")
-    file(WRITE "${_pcl_hdl_header}" "${_pcl_hdl_header_text}")
-elseif(NOT _pcl_hdl_header_text MATCHES "boost::asio::io_context hdl_read_socket_service_;")
-    message(FATAL_ERROR "hdl_grabber.h: neither io_service nor io_context member found")
-endif()
-
-file(READ "${_pcl_hdl_source}" _pcl_hdl_source_text)
-string(FIND "${_pcl_hdl_source_text}" "boost::asio::ip::address::from_string (\"192.168.3.255\")" _pcl_old_pos)
-if(NOT _pcl_old_pos EQUAL -1)
-    string(REPLACE "boost::asio::ip::address::from_string (\"192.168.3.255\")"
-                   "boost::asio::ip::make_address (\"192.168.3.255\")"
-                   _pcl_hdl_source_text "${_pcl_hdl_source_text}")
-    file(WRITE "${_pcl_hdl_source}" "${_pcl_hdl_source_text}")
-elseif(NOT _pcl_hdl_source_text MATCHES "boost::asio::ip::make_address \\(\"192\\.168\\.3\\.255\"\\)")
-    message(FATAL_ERROR "hdl_grabber.cpp: neither from_string nor make_address call found")
-endif()
+# PCL 1.14.1's io grabbers (hdl / robot_eye / tim) use boost::asio APIs
+# removed in Boost 1.87: the io_service typedef, io_service::reset(), and
+# ip::address::from_string. conda-forge now resolves Boost 1.88, so the
+# Windows app build fails in those grabbers as soon as sccache misses the
+# TUs. Rewrite them to the equivalents available since Boost 1.66
+# (io_context, io_context::restart(), ip::make_address), keeping older
+# Boost working. Directory-wide and idempotent: patched trees are left
+# untouched, and any future grabber using the same old APIs is covered.
+file(GLOB _pcl_io_headers "${SOURCE_DIR}/io/include/pcl/io/*.h")
+file(GLOB _pcl_io_sources "${SOURCE_DIR}/io/src/*.cpp")
+foreach(_pcl_file IN LISTS _pcl_io_headers _pcl_io_sources)
+    file(READ "${_pcl_file}" _pcl_text)
+    set(_pcl_original "${_pcl_text}")
+    string(REPLACE "boost::asio::io_service" "boost::asio::io_context" _pcl_text "${_pcl_text}")
+    # io_context has no reset(); restart() is the Boost-1.66+ equivalent.
+    # Only the grabber member names are touched, never unrelated identifiers.
+    string(REPLACE "io_service_.reset()" "io_service_.restart()" _pcl_text "${_pcl_text}")
+    string(REPLACE "boost::asio::ip::address::from_string" "boost::asio::ip::make_address" _pcl_text "${_pcl_text}")
+    if(NOT _pcl_text STREQUAL _pcl_original)
+        file(WRITE "${_pcl_file}" "${_pcl_text}")
+        message(STATUS "patch_boost_asio: ${_pcl_file}")
+    endif()
+endforeach()
