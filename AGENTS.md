@@ -54,7 +54,8 @@ means most behavior already has an owner.
    before handing back: `ctest`, `validate_all.py` on **every affected
    backend**, and controlled A/B (`--baseline-build`) for any performance
    claim. Accuracy needs task-specific numeric gates; backend parity does not
-   replace upstream-framework truth.
+   replace upstream-framework truth. Any VTK or Qt code change additionally
+   requires the **VTK / Qt Compatibility Gate** below.
 
 **Review gate:** for every addition, decide whether deleting or changing
 existing code would have fixed the problem instead — if it would, that is a
@@ -169,6 +170,70 @@ Plugin entry: each plugin implements `QObject` + `ccStdPluginInterface`, ships `
 See `.agents/skills/acloudviewer-aicore-plugin/SKILL.md` for the full data-flow,
 lifecycle, plugin-worker, testing, and review checklist.
 
+## VTK / Qt Compatibility Gate (mandatory for every VTK / Qt change)
+
+Every change touching Qt code (widgets, signals, events, dialogs), the VTK
+rendering pipeline, GL symbol linkage, or platform-conditional paths must pass
+this gate before hand-back. Full contract:
+`.agents/skills/acloudviewer-qt-compat/SKILL.md`; root-cause ledger:
+`.agents/skills/acloudviewer-qt-compat/references/root-causes.md`; single
+source of truth for Qt shims: `core/include/QtCompat.h`.
+
+**Support matrix — no cell may regress:**
+
+| Platform / CI | Qt | VTK / PCL | Hard rules |
+|---|---|---|---|
+| Linux focal/jammy (20.04/22.04) | Qt 5.12.8 / 5.15.3 (dev 5.14.2) | VTK 9.3.1 + PCL 1.14.1 | system Qt5 only; `-DUSE_QT6=OFF` |
+| Linux noble (24.04) | Qt 6.4.2 (apt) | VTK 9.4.2 + PCL 1.15.1 | `-DUSE_QT6=ON` |
+| Linux resolute (26.04) | Qt 6.10.2 (apt) | VTK 9.4.2 + PCL 1.15.1 | CUDA 13.x images force gcc-14 |
+| macOS (conda) | Qt 6 (`qt6-main`) | conda VTK | no Vulkan; `PLUGIN_STANDARD_QSIBR=OFF`; QVTK reports device pixels |
+| Windows (conda) | Qt 6 (`qt6-main`) | conda VTK | Vulkan/CUDA allowed |
+
+A Qt6 build pairs with VTK 9.4.2 (`-DVTK_QT_VERSION=6`), a Qt5 build with
+VTK 9.3.1; each Qt minor needs its own VTK/PCL prefix (forward-ABI only).
+VTK ≥ 9.1 officially supports Qt6 — a Qt6-only failure is GL linkage or Qt
+behavior, never "VTK incompatible with Qt6"; do not downgrade versions to mask it.
+
+**Pre-change checks (design):**
+
+1. Qt version differences resolve in `core/include/QtCompat.h`
+   (QtCore/QtWidgets level), never scattered `#if QT_VERSION` at call sites.
+   A shim needing a module not every consumer links (e.g. Qt Svg) stays in the
+   private holder (qlementine's `QtCompat.hpp`), never in the repo-wide header.
+2. VTK version differences gate on
+   `VTK_VERSION_NUMBER >= VTK_VERSION_CHECK(...)` at the owning file (see
+   `libs/VtkEngine/`). Load-bearing deltas: 9.4 loads GL via glad and drops
+   `VTK::opengl`; ≥ 9.3 aborts `DeviceRender` if `UseImageBasedLightingOn()`
+   is set without an environment texture.
+3. GL-symbol and rpath problems are fixed in CMake only (GLEW hidden
+   visibility, `--exclude-libs,libbluegl.a` for filament, `--disable-new-dtags`
+   rpath) — never worked around in source or by bundling another GL loader.
+4. Platform and version conditions combine: macOS && VTK ≥ 9.4 needs the glad
+   `dlsym` preload in `QVTKOpenGLWidgetBase`; macOS Qt6 needs TouchPad touch
+   filtering; event delivery to VTK scales by `devicePixelRatioF()` and
+   forwards modifiers on every platform.
+5. New Qt API usage must exist across 5.12 → all 6.x minors; if behavior
+   differs, extend `QtCompat.h` with the next feature number (feature list at
+   the top of the header).
+
+**Verification (hand-back):**
+
+1. Build the affected targets and run the focused `ctest -R <subset>` on
+   **both** Qt majors — `build_app` (Qt5) and `build_app_qt6` (Qt6; add the
+   per-minor trees `build_app_qt64` / `build_app_qt610` when a Qt-minor-specific
+   behavior was touched). Build with `-j24` max; repeat flaky GUI/GL tests 3×.
+2. Offscreen GL tests need a real GL context: `xvfb-run -a` +
+   `QT_QPA_PLATFORM=xcb` (the offscreen platform has no `QOpenGLWidget` GL).
+   Graphics and model selections skip under a bare ctest; export
+   `CLOUDVIEWER_TEST_RUN_HEAVY=1` to run them.
+3. A failing test is an unlocated bug: never skip, weaken assertions, or mark
+   "legacy". Both Qt majors must pass after the fix.
+4. Every newly diagnosed symptom is appended as a symptom → essence → fix
+   triple to `references/root-causes.md`.
+5. CI stays single-sourced: Linux Qt major derives from the Ubuntu release via
+   `docker/docker_build.sh` (`set_qt_vars`); macOS/Windows are Qt6-only (conda).
+   Never reintroduce parallel Qt6 scripts, env files, or target names.
+
 ## Common Commands (quick reference)
 
 Verified against the repo's actual scripts; full recipes follow in Build
@@ -185,6 +250,11 @@ python util/check_style.py --apply    # auto-fix in place
 cmake -S . -B build_app -DBUILD_UNIT_TESTS=ON ...    # full flags: see Build Instructions
 cmake --build build_app -j "${BUILD_JOBS:-4}"
 ctest --test-dir build_app --output-on-failure
+# Bare ctest runs the hermetic unit selection; capability probes (model, gpu,
+# graphics, network) exit with skip code 77 unless CLOUDVIEWER_TEST_RUN_HEAVY=1
+# is set. tests/Run.cmake sets it for every profile entry; a focused manual
+# probe run opts in with CLOUDVIEWER_TEST_RUN_HEAVY=1 ctest -R <test>
+# (see tests/README.md).
 
 # AICore real-asset gate (LIGHT tier default; --full = complete matrix / release evidence)
 cmake --build build_app --target aicore-validate-all -j1   # one-click: build probes + fetch catalog + run
@@ -407,7 +477,8 @@ python .\scripts\build_win.py
 ## Testing
 
 ```bash
-# C++ unit tests (when BUILD_UNIT_TESTS=ON)
+# C++ unit tests (when BUILD_UNIT_TESTS=ON); hermetic selection only —
+# capability probes skip (77) unless CLOUDVIEWER_TEST_RUN_HEAVY=1 is set
 cd build_app && ctest --output-on-failure
 
 # qDA3 / AICore tests (need GGUF assets; missing → exit 77 skip)

@@ -1041,6 +1041,8 @@ cmake --build build_app --target test_layout_close ACloudViewer -j8
 LIBGL_ALWAYS_SOFTWARE=1 QT_X11_NO_MITSHM=1 xvfb-run -a \
   ctest --test-dir build_app --output-on-failure \
   -R '^(composite_block_registry|lod_actor_bounds|test_layout_close|test_spreadsheet_header)$'
+# test_layout_close carries the graphics label and skips (77) under a bare
+# ctest; export CLOUDVIEWER_TEST_RUN_HEAVY=1 to include it.
 ```
 
 ### GUI startup root cause and Qt range follow-up (2026-11-25)

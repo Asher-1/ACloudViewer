@@ -441,8 +441,9 @@ treated as conclusions.
 ## Reproduction
 
 ```bash
-# Graph-level numeric gate
-ctest --test-dir build_app -R "probe_ocr|ocr" --output-on-failure
+# Graph-level numeric gate; the probe registrations skip (77) under a bare
+# ctest, so the capability opt-in is required
+CLOUDVIEWER_TEST_RUN_HEAVY=1 ctest --test-dir build_app -R "probe_ocr|ocr" --output-on-failure
 
 # Single-image end-to-end difference report against Paddle
 LD_LIBRARY_PATH="build_app/external/lib:build_app/bin:$LD_LIBRARY_PATH" \

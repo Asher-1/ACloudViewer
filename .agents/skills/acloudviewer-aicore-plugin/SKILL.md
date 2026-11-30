@@ -305,7 +305,7 @@ Run the narrowest relevant checks first, then the real matrix:
 ```bash
 cmake --build build_app --target AICore -j4
 cmake --build build_app --target aicore-contract-tests -j4
-ctest --test-dir build_app -L capi --output-on-failure -j1
+ctest --test-dir build_app -L capi --output-on-failure -j1   # hermetic members run; model-asset members skip (77) unless CLOUDVIEWER_TEST_RUN_HEAVY=1
 python3 core/AICore/tests/check_capi_coverage.py
 python3 core/AICore/tests/check_plugin_aicore_boundaries.py --root . --strict
 python3 -m pytest agent-integration/tests/test_integration.py -v \

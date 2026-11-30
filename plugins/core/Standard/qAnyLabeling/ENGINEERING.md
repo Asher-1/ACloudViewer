@@ -624,7 +624,9 @@ python plugins/core/Standard/qAnyLabeling/tests/compare_shape_batch_upstream.py 
 Each checks eight cases and records the upstream commit and source hashes.
 The batch comparison covers all four operations with default and alternate
 output directories. Run the plugin regressions with
-`ctest --test-dir build_app -R '^test_qanylabeling_' --output-on-failure`.
+`ctest --test-dir build_app -R '^test_qanylabeling_' --output-on-failure`;
+the model-asset corpus probe in that selection skips under a bare ctest, so
+export `CLOUDVIEWER_TEST_RUN_HEAVY=1` to include it.
 
 The 2026-10-17 default/interaction comparison uses the same v4.1.3 revision.
 `AnnotationDefaults.inc` records the source configuration and its SHA-256;

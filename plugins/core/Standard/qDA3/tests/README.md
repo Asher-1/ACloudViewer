@@ -8,7 +8,7 @@ Depth whitebox tests have moved to **`core/AICore/tests/depth/whitebox/`** (enab
 | Public C API contract | `AICore_BUILD_TESTS=ON` | `core/AICore/tests/depth/test_depth_capi_*.cpp` |
 | Fast unit (no GGUF) | same | `test_gguf_keys`, `test_path_util`, … |
 | Depth whitebox | `AICore_BUILD_WHITEBOX_TESTS=ON` | `core/AICore/tests/depth/whitebox/` |
-| Model / parity | `ctest -L model` | whitebox + `test_depth_capi_load`, gaussian parity, … |
+| Model / parity | `CLOUDVIEWER_TEST_RUN_HEAVY=1 ctest -L model` | whitebox + `test_depth_capi_load`, gaussian parity, … |
 
 The former `test_capi`, `test_capi_dense`, and `test_capi_da2` harnesses
 are consolidated into `test_depth_capi_model_contract` under AICore. GoogleTest

@@ -69,7 +69,9 @@ Reproduce the production VTK gate after a GUI build with unit tests enabled:
 cmake --build build_app --target test_shortcuts test_vtk_shortcuts -j4
 ctest --test-dir build_app -R '^test_(shortcuts|vtk_shortcuts)$' --output-on-failure
 # Linux only: registered when xvfb-run is available at configure time.
-ctest --test-dir build_app -R '^test_vtk_shortcuts_graphics$' --no-tests=error --output-on-failure
+# The graphics registration skips (77) under a bare ctest; the opt-in below
+# runs it.
+CLOUDVIEWER_TEST_RUN_HEAVY=1 ctest --test-dir build_app -R '^test_vtk_shortcuts_graphics$' --no-tests=error --output-on-failure
 ```
 
 ## Lifecycle and settings follow-up (2026-11-25)
@@ -849,7 +851,9 @@ cmake --build build_app --target check-cpp -j6
 cmake --build build_app --target check-cpp-graphics -j6
 # Narrow reproduction while developing this subsystem:
 cmake --build build_app --target test_shortcuts test_vtk_shortcuts -j6
-ctest --test-dir build_app -R '^test_(shortcuts|vtk_shortcuts|vtk_shortcuts_graphics)$' \
+ctest --test-dir build_app -R '^test_(shortcuts|vtk_shortcuts)$' --output-on-failure
+# Graphics member needs the explicit capability opt-in:
+CLOUDVIEWER_TEST_RUN_HEAVY=1 ctest --test-dir build_app -R '^test_vtk_shortcuts_graphics$' \
   --no-tests=error --output-on-failure
 ```
 

@@ -258,7 +258,8 @@ export AICORE_TEST_DEPTH_GGUF=$HOME/cloudViewer_data/extract/da3_models/depth-an
 export AICORE_TEST_DEPTH_IMAGE=plugins/core/Standard/qDA3/dumps/native_input.png
 # Use an absolute asset path when CTest runs from its build directory.
 export AICORE_TEST_DEPTH_IMAGE="$PWD/$AICORE_TEST_DEPTH_IMAGE"
-ctest --test-dir build_app -R '^test_depth_capi_model_contract$' --output-on-failure
+# This model-asset contract skips (77) under a bare ctest.
+CLOUDVIEWER_TEST_RUN_HEAVY=1 ctest --test-dir build_app -R '^test_depth_capi_model_contract$' --output-on-failure
 ```
 
 The former plugin-local C API programs have been retired. Current depth suites

@@ -225,7 +225,9 @@ patches in `3rdparty/llama/llama-patches/manifest.yaml`. Extracted sources under
 # Fast public ABI/runtime contracts, no model assets
 cmake --build build_app --target aicore-contract-tests -j4
 
-# Focused C API selection; assets/device requirements follow each test label
+# Focused C API selection; assets/device requirements follow each test label.
+# The model-asset members (probe_*, *_capi_load, *_e2e) skip (77) unless
+# CLOUDVIEWER_TEST_RUN_HEAVY=1 is set; hermetic members always run.
 ctest --test-dir build_app -L capi --output-on-failure -j1
 
 # Real-asset matrix for one backend (default light tier; add --full for the

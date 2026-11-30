@@ -58,7 +58,9 @@ Enable `BUILD_UNIT_TESTS=ON` and test the actual built binary:
 
 ```bash
 cmake --build build_app --target QPYTHONRUNTIME_PLUGIN test_qpythonruntime_binding_types test_qpythonruntime_plugin_loading -j4
-ctest --test-dir build_app -R '^test_qpythonruntime_' --output-on-failure -j1
+# binding_contracts is a process-level contract outside test-ci; it skips (77)
+# under a bare ctest unless the opt-in is exported.
+CLOUDVIEWER_TEST_RUN_HEAVY=1 ctest --test-dir build_app -R '^test_qpythonruntime_' --output-on-failure -j1
 ```
 
 Python regressions use the official `cli-anything-acloudviewer` toolchain; the command must be on `PATH`.

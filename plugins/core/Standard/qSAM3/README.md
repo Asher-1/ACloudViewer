@@ -42,7 +42,8 @@ make -j4 QSAM3_PLUGIN
 cmake -DBUILD_GUI=ON -DAICore_ENABLED=ON -DPLUGIN_STANDARD_QSAM3=ON \
   -DAICore_BUILD_TESTS=ON -DBUILD_UNIT_TESTS=ON ..
 cmake --build build_app --target test_sam3_capi_contract test_sam3_contract -j4
-ctest -R 'test_sam3' --output-on-failure
+# test_sam3_contract consumes model assets; it skips (77) under a bare ctest.
+CLOUDVIEWER_TEST_RUN_HEAVY=1 ctest -R 'test_sam3' --output-on-failure
 ```
 
 The C-API contract test (`core/AICore/tests/sam3/test_sam3_capi_contract.cpp`)
