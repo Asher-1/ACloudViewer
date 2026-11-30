@@ -10,8 +10,8 @@
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonObject>
-#include <QPoint>
 #include <QObject>
+#include <QPoint>
 
 #include "AnnotationCanvas.h"
 #include "WeVisOneLabeling.h"

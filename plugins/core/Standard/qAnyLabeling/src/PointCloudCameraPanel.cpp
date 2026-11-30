@@ -564,7 +564,8 @@ private:
 };
 
 PointCloudCameraConfigurationDialog::PointCloudCameraConfigurationDialog(
-        QWidget* parent, const QVector<PointCloudCameraSource>& sources,
+        QWidget* parent,
+        const QVector<PointCloudCameraSource>& sources,
         bool embedded)
     : QDialog(parent), m_embedded(embedded) {
     setObjectName(QStringLiteral("PointCloudCameraConfigurationDialog"));
@@ -788,8 +789,7 @@ void PointCloudCameraConfigurationDialog::stepPreview(int delta) {
     showPreview();
 }
 
-bool PointCloudCameraConfigurationDialog::readConfiguration(
-        QString* error) {
+bool PointCloudCameraConfigurationDialog::readConfiguration(QString* error) {
     m_configuration.clear();
     if (error) error->clear();
     for (auto* entry : m_entries) {
@@ -800,7 +800,8 @@ bool PointCloudCameraConfigurationDialog::readConfiguration(
         if (!loadPointCloudCameraSource(
                     directory, entry->calibrationInput->text().trimmed(),
                     &source, &failure)) {
-            if (error) *error = entry->heading->text() + QLatin1Char(' ') + failure;
+            if (error)
+                *error = entry->heading->text() + QLatin1Char(' ') + failure;
             return false;
         }
         m_configuration.append(source);

@@ -43,14 +43,15 @@ AnnotationNavigator::AnnotationNavigator(QWidget* parent) : QWidget(parent) {
     m_zoomInput->setObjectName(QStringLiteral("AnnotationNavigatorZoomInput"));
     m_zoomInput->setFixedWidth(35);
     m_zoomInput->setAlignment(Qt::AlignCenter);
-    m_zoomInput->setValidator(new QIntValidator(kZoomMinimum, kZoomMaximum,
-                                               m_zoomInput));
+    m_zoomInput->setValidator(
+            new QIntValidator(kZoomMinimum, kZoomMaximum, m_zoomInput));
     auto* percentLabel = new QLabel(QStringLiteral("%"), zoomRow);
     auto* zoomOutIcon = new QLabel(QStringLiteral("\xE2\x88\x92"), zoomRow);
     zoomOutIcon->setFixedSize(16, 16);
     zoomOutIcon->setAlignment(Qt::AlignCenter);
     m_zoomSlider = new QSlider(Qt::Horizontal, zoomRow);
-    m_zoomSlider->setObjectName(QStringLiteral("AnnotationNavigatorZoomSlider"));
+    m_zoomSlider->setObjectName(
+            QStringLiteral("AnnotationNavigatorZoomSlider"));
     m_zoomSlider->setRange(kZoomMinimum, kZoomMaximum);
     m_zoomSlider->setValue(100);
     auto* zoomInIcon = new QLabel(QStringLiteral("+"), zoomRow);

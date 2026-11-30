@@ -228,15 +228,16 @@ AICORE_CAPI int aicore_wevisone_result_box_at(const aicore_wevisone_ctx* ctx,
 #define AICORE_WEVISONE_RESULT_ITEM_POINT 1
 
 typedef struct aicore_wevisone_result_item {
-    uint32_t struct_size; /**< caller sets sizeof(aicore_wevisone_result_item) */
+    uint32_t
+            struct_size; /**< caller sets sizeof(aicore_wevisone_result_item) */
     float x1;
     float y1;
     float x2;
     float y2;
-    int32_t kind; /**< AICORE_WEVISONE_RESULT_ITEM_BOX or
-                      AICORE_WEVISONE_RESULT_ITEM_POINT (a point item carries
-                      the degenerate [x, y, x, y]) */
-    int32_t has_obj; /**< 1 when the answer attached <OBJ> to this item */
+    int32_t kind;      /**< AICORE_WEVISONE_RESULT_ITEM_BOX or
+                           AICORE_WEVISONE_RESULT_ITEM_POINT (a point item carries
+                           the degenerate [x, y, x, y]) */
+    int32_t has_obj;   /**< 1 when the answer attached <OBJ> to this item */
     const char* label; /**< borrowed "<ref>" text, "" when none; valid until
                           the next run/run_batch */
 } aicore_wevisone_result_item;

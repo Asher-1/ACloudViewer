@@ -43,7 +43,8 @@ public:
     // embedded: no dialog buttons; the Create task wizard validates through
     // readConfiguration() instead.
     explicit PointCloudCameraConfigurationDialog(
-            QWidget* parent, const QVector<PointCloudCameraSource>& sources,
+            QWidget* parent,
+            const QVector<PointCloudCameraSource>& sources,
             bool embedded = false);
     ~PointCloudCameraConfigurationDialog() override = default;
     // Validates the entries; on failure the error names the failing camera.

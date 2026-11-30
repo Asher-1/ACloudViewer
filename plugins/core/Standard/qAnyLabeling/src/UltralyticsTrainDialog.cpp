@@ -1794,8 +1794,8 @@ void UltralyticsTrainDialog::startTraining() {
     const bool existingDataset = usesExistingDataset(dataPath, &datasetError);
     if (!datasetError.isEmpty()) {
         QMessageBox::warning(this, tr("Validation Error"), datasetError);
-        appendTrainingLog(QStringLiteral("Validation Error: %1")
-                                  .arg(datasetError));
+        appendTrainingLog(
+                QStringLiteral("Validation Error: %1").arg(datasetError));
         return;
     }
     const bool classifyDir = m_selectedTask == QLatin1String("Classify") &&
@@ -2582,10 +2582,9 @@ void UltralyticsTrainDialog::stopExport() {
         appendTrainingLog(tr("No export is in progress"));
         // Upstream 53a902db: a stop that lands after the worker already
         // ended still recovers a dialog left in its stop/exporting state.
-        if (m_exportDialog && (m_exportDialog->actionState() ==
-                                      QLatin1String("stop") ||
-                              m_exportDialog->actionState() ==
-                                      QLatin1String("exporting")))
+        if (m_exportDialog &&
+            (m_exportDialog->actionState() == QLatin1String("stop") ||
+             m_exportDialog->actionState() == QLatin1String("exporting")))
             m_exportDialog->resetExport();
         resetExportButton();
     }
@@ -2635,10 +2634,9 @@ void UltralyticsTrainDialog::onExportEvent(const QString& type,
         appendTrainingLog(tr("Export stopped by user"));
         // Upstream 53a902db: only a dialog still waiting on the stop resets;
         // one that already completed or errored keeps its recovered state.
-        if (m_exportDialog && (m_exportDialog->actionState() ==
-                                      QLatin1String("stop") ||
-                              m_exportDialog->actionState() ==
-                                      QLatin1String("exporting")))
+        if (m_exportDialog &&
+            (m_exportDialog->actionState() == QLatin1String("stop") ||
+             m_exportDialog->actionState() == QLatin1String("exporting")))
             m_exportDialog->resetExport();
         resetExportButton();
     } else if (type == QLatin1String("export_log")) {

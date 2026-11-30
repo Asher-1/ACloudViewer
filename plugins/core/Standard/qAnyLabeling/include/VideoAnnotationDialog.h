@@ -31,7 +31,8 @@ class QStackedWidget;
 class VideoPlaybackWidget;
 
 /**
- * Port of upstream anylabeling video_classifier_dialog.py:VideoClassifierDialog.
+ * Port of upstream anylabeling
+ * video_classifier_dialog.py:VideoClassifierDialog.
  *
  * Layout (top to bottom): preview panel (header, drop zone | player, footer,
  * zoom panel) beside a label/segment/description column; timeline panel with
@@ -95,9 +96,11 @@ private:
     bool canSplitAtPlayhead() const;
     int splitTargetRow() const;
     bool hasSegmentOverlap(qint64 startMs,
-                            qint64 endMs,
-                            const QString& ignoreId = QString()) const;
-    VideoSegment makeSegment(const QString& label, qint64 startMs, qint64 endMs) const;
+                           qint64 endMs,
+                           const QString& ignoreId = QString()) const;
+    VideoSegment makeSegment(const QString& label,
+                             qint64 startMs,
+                             qint64 endMs) const;
     void markIn();
     void markOut();
     void commitMarkedRange();
@@ -113,9 +116,9 @@ private:
     void runAutoSegmentation();
     void generateDescription();
     QString runAiRequest(const QString& videoPath,
-                          const QString& prompt,
-                          const QString& label,
-                          QString* text);
+                         const QString& prompt,
+                         const QString& label,
+                         QString* text);
     QString currentAiModelText();
     QJsonArray aiEventArray(const QString& text) const;
     qint64 timeTextToMs(const QString& text) const;

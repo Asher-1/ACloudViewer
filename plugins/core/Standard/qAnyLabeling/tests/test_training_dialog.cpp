@@ -1,3 +1,10 @@
+// ----------------------------------------------------------------------------
+// -                        CloudViewer: www.cloudViewer.org                  -
+// ----------------------------------------------------------------------------
+// Copyright (c) 2018-2024 www.cloudViewer.org
+// SPDX-License-Identifier: MIT
+// ----------------------------------------------------------------------------
+
 // Window-level contract of the Ultralytics training dialog against upstream
 // X-AnyLabeling-GGML anylabeling/views/training/ultralytics_dialog.py:
 //   - b123e692/e725c365: a custom project directory survives Data > Next;

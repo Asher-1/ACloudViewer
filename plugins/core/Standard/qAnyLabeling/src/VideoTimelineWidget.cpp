@@ -23,16 +23,16 @@ namespace {
 constexpr double kMsPerSecond = 1000.0;
 
 const VideoClassifierTheme kLightTheme = {
-    "#0071e3", "#0077ED", "#0068D0", "#ffffff", "#F9F9F9", "#f5f5f7",
-    "#e5e5e5", "#d5d5d5", "#E5E5E5", "#d2d2d7", "#1d1d1f", "#86868b",
-    "#60A5FA", "#FF453A", "#c1c1c1", "#a8a8a8", "#0071e3", "#ffffff",
-    "#1d1d1f", "#f5f5f7"};
+        "#0071e3", "#0077ED", "#0068D0", "#ffffff", "#F9F9F9",
+        "#f5f5f7", "#e5e5e5", "#d5d5d5", "#E5E5E5", "#d2d2d7",
+        "#1d1d1f", "#86868b", "#60A5FA", "#FF453A", "#c1c1c1",
+        "#a8a8a8", "#0071e3", "#ffffff", "#1d1d1f", "#f5f5f7"};
 
 const VideoClassifierTheme kDarkTheme = {
-    "#0A84FF", "#409CFF", "#0071e3", "#1c1c1e", "#2c2c2e", "#2c2c2e",
-    "#3a3a3c", "#48484a", "#3a3a3c", "#48484a", "#f5f5f7", "#aeaeb2",
-    "#409CFF", "#FF453A", "#48484a", "#636366", "#0A84FF", "#ffffff",
-    "#2c2c2e", "#f5f5f7"};
+        "#0A84FF", "#409CFF", "#0071e3", "#1c1c1e", "#2c2c2e",
+        "#2c2c2e", "#3a3a3c", "#48484a", "#3a3a3c", "#48484a",
+        "#f5f5f7", "#aeaeb2", "#409CFF", "#FF453A", "#48484a",
+        "#636366", "#0A84FF", "#ffffff", "#2c2c2e", "#f5f5f7"};
 
 qint64 roundQint64(double value) { return qint64(std::llround(value)); }
 
@@ -43,8 +43,8 @@ QString timecodeWithoutMs(qint64 ms) {
     const qint64 minutes = (totalSeconds / 60) % 60;
     const qint64 seconds = totalSeconds % 60;
     QString text = QStringLiteral("%1:%2")
-                       .arg(minutes, 2, 10, QLatin1Char('0'))
-                       .arg(seconds, 2, 10, QLatin1Char('0'));
+                           .arg(minutes, 2, 10, QLatin1Char('0'))
+                           .arg(seconds, 2, 10, QLatin1Char('0'));
     if (hours > 0)
         text.prepend(QStringLiteral("%1:").arg(hours, 2, 10, QLatin1Char('0')));
     return text;
@@ -55,9 +55,8 @@ qint64 chooseTimeStep(qint64 visibleMs, int width) {
             std::max(1.0, double(visibleMs)) / std::max(1, width);
     const double targetMs = 260.0 * msPerPx;
     static const qint64 candidates[] = {
-        1000,    2000,    3000,     5000,     10000,    15000,
-        30000,   60000,   120000,   180000,   300000,   600000,
-        900000,  1200000, 1800000,  3600000};
+            1000,   2000,   3000,   5000,   10000,  15000,   30000,   60000,
+            120000, 180000, 300000, 600000, 900000, 1200000, 1800000, 3600000};
     for (qint64 step : candidates)
         if (step >= targetMs) return step;
     return candidates[std::size(candidates) - 1];
@@ -79,13 +78,16 @@ qint64 ceilToStep(qint64 value, qint64 step) {
  * Draws a ruler label centered on x unless it collides with the previous
  * label; returns the right edge of the last drawn label.
  */
-int drawRulerLabel(QPainter& painter, const QFontMetrics& fm,
-                   const QString& label, int x, const QRect& track,
-                   const QRect& ruler, int lastLabelRight) {
+int drawRulerLabel(QPainter& painter,
+                   const QFontMetrics& fm,
+                   const QString& label,
+                   int x,
+                   const QRect& track,
+                   const QRect& ruler,
+                   int lastLabelRight) {
     const int textWidth = QTCOMPAT_FONTMETRICS_WIDTH(fm, label);
-    const int tx = std::max(track.left(),
-                             std::min(track.right() - textWidth,
-                                      x - textWidth / 2));
+    const int tx = std::max(track.left(), std::min(track.right() - textWidth,
+                                                   x - textWidth / 2));
     if (tx <= lastLabelRight + 14) return lastLabelRight;
     painter.drawText(QPoint(tx, ruler.top() + fm.ascent()), label);
     return tx + textWidth;
@@ -103,9 +105,7 @@ const VideoClassifierTheme& VideoClassifierTheme::light() {
     return kLightTheme;
 }
 
-const VideoClassifierTheme& VideoClassifierTheme::dark() {
-    return kDarkTheme;
-}
+const VideoClassifierTheme& VideoClassifierTheme::dark() { return kDarkTheme; }
 
 VideoTimelineWidget::VideoTimelineWidget(QWidget* parent) : QWidget(parent) {
     setObjectName(QStringLiteral("XvaTimeline"));
@@ -137,9 +137,8 @@ void VideoTimelineWidget::setDuration(qint64 durationMs) {
 
 void VideoTimelineWidget::setPlayhead(qint64 ms) {
     const qint64 oldViewStart = m_viewStartMs;
-    m_playheadMs =
-            std::max<qint64>(0, std::min<qint64>(ms, m_durationMs ? m_durationMs
-                                                                  : qint64(ms)));
+    m_playheadMs = std::max<qint64>(
+            0, std::min<qint64>(ms, m_durationMs ? m_durationMs : qint64(ms)));
     ensurePlayheadVisible();
     update();
     if (m_viewStartMs != oldViewStart) emitViewChanged();
@@ -192,7 +191,8 @@ double VideoTimelineWidget::maxZoomFactor() const {
     if (m_durationMs <= 0) return 1.0;
     const qint64 windowMs =
             m_fps > 0 ? std::min<qint64>(1000, qint64(36000 / m_fps)) : 1000;
-    return std::max(1.0, double(m_durationMs) / double(std::max<qint64>(1, windowMs)));
+    return std::max(
+            1.0, double(m_durationMs) / double(std::max<qint64>(1, windowMs)));
 }
 
 void VideoTimelineWidget::setViewStart(qint64 ms) {
@@ -231,10 +231,10 @@ QSize VideoTimelineWidget::sizeHint() const {
 QRect VideoTimelineWidget::trackRect() const {
     const QRect r = rect();
     const int top = r.top() + kRulerHeight + kTrackGap;
-    const int height =
-            std::max(0, r.height() - kRulerHeight - kTrackGap - kTrackBottomPad);
-    return QRect(r.left() + kPadX, top,
-                 std::max(0, r.width() - kPadX * 2), height);
+    const int height = std::max(
+            0, r.height() - kRulerHeight - kTrackGap - kTrackBottomPad);
+    return QRect(r.left() + kPadX, top, std::max(0, r.width() - kPadX * 2),
+                 height);
 }
 
 QRect VideoTimelineWidget::rulerRect() const {
@@ -283,9 +283,8 @@ void VideoTimelineWidget::ensurePlayheadVisible() {
         m_viewStartMs = m_playheadMs;
     } else if (m_playheadMs > endMs) {
         const qint64 visible = std::max<qint64>(1, endMs - startMs);
-        m_viewStartMs = std::min(
-                std::max<qint64>(0, m_durationMs - visible),
-                m_playheadMs - visible);
+        m_viewStartMs = std::min(std::max<qint64>(0, m_durationMs - visible),
+                                 m_playheadMs - visible);
     }
 }
 
@@ -297,8 +296,8 @@ int VideoTimelineWidget::msToX(qint64 ms) const {
     const qint64 visible = endMs - startMs;
     if (m_durationMs <= 0 || visible <= 0 || track.width() <= 0)
         return track.left();
-    const double frac = std::max(0.0, std::min(1.0, double(ms - startMs) /
-                                                         double(visible)));
+    const double frac = std::max(
+            0.0, std::min(1.0, double(ms - startMs) / double(visible)));
     return int(track.left() + frac * track.width());
 }
 
@@ -315,13 +314,14 @@ qint64 VideoTimelineWidget::xToMs(int x) const {
 
 qint64 VideoTimelineWidget::snapMsToFrame(qint64 ms) const {
     if (m_fps <= 0)
-        return std::max<qint64>(0, std::min<qint64>(ms, m_durationMs ? m_durationMs
-                                                                     : ms));
+        return std::max<qint64>(
+                0, std::min<qint64>(ms, m_durationMs ? m_durationMs : ms));
     const double frameMs = kMsPerSecond / m_fps;
-    const qint64 snapped = roundQint64(roundQint64(double(ms) / frameMs) *
-                                       frameMs);
+    const qint64 snapped =
+            roundQint64(roundQint64(double(ms) / frameMs) * frameMs);
     return std::max<qint64>(
-            0, std::min<qint64>(snapped, m_durationMs ? m_durationMs : snapped));
+            0,
+            std::min<qint64>(snapped, m_durationMs ? m_durationMs : snapped));
 }
 
 qint64 VideoTimelineWidget::minSegmentMs() const {
@@ -335,8 +335,9 @@ VideoTimelineWidget::Span* VideoTimelineWidget::findSpan(const QString& id) {
     return nullptr;
 }
 
-void VideoTimelineWidget::adjacentBounds(const QString& id, qint64* prevEnd,
-                                          qint64* nextStart) const {
+void VideoTimelineWidget::adjacentBounds(const QString& id,
+                                         qint64* prevEnd,
+                                         qint64* nextStart) const {
     const Span* current = nullptr;
     for (const Span& span : m_spans)
         if (span.id == id) current = &span;
@@ -358,14 +359,15 @@ void VideoTimelineWidget::adjacentBounds(const QString& id, qint64* prevEnd,
     *nextStart = upper;
 }
 
-void VideoTimelineWidget::moveBounds(const QString& id, qint64 length,
-                                      qint64* lower, qint64* upper) const {
+void VideoTimelineWidget::moveBounds(const QString& id,
+                                     qint64 length,
+                                     qint64* lower,
+                                     qint64* upper) const {
     qint64 lo = 0;
     qint64 hi = m_durationMs;
     for (const Span& other : m_spans) {
         if (other.id == id) continue;
-        if (other.endMs <= m_activeInitialStart)
-            lo = std::max(lo, other.endMs);
+        if (other.endMs <= m_activeInitialStart) lo = std::max(lo, other.endMs);
         if (other.startMs >= m_activeInitialEnd)
             hi = std::min(hi, other.startMs);
     }
@@ -374,7 +376,7 @@ void VideoTimelineWidget::moveBounds(const QString& id, qint64 length,
 }
 
 void VideoTimelineWidget::clampCreatedRange(qint64* startMs,
-                                             qint64* endMs) const {
+                                            qint64* endMs) const {
     if (*endMs <= *startMs) return;
     const qint64 anchor = m_dragStartMs;
     if (hasSegmentAtMs(anchor)) {
@@ -402,7 +404,8 @@ qint64 VideoTimelineWidget::createMsForX(int x) const {
     return ms;
 }
 
-bool VideoTimelineWidget::hasSegmentBoundaryNear(int x, qint64* boundaryMs) const {
+bool VideoTimelineWidget::hasSegmentBoundaryNear(int x,
+                                                 qint64* boundaryMs) const {
     const int tolerance = std::max(4, kHandleWidth);
     qint64 startMs = 0;
     qint64 endMs = 0;
@@ -477,17 +480,16 @@ void VideoTimelineWidget::updateCursor(const QPoint& pos) {
 int VideoTimelineWidget::thumbnailTileWidth(int height) const {
     if (m_thumbnails.isEmpty()) return 24;
     const QImage& image = m_thumbnails.first();
-    const double ratio = double(image.width()) /
-                          std::max(1, image.height());
+    const double ratio = double(image.width()) / std::max(1, image.height());
     return int(std::max<qint64>(24, roundQint64(std::max(1, height) * ratio)));
 }
 
 int VideoTimelineWidget::thumbnailIndexForMs(qint64 ms, int count) const {
     if (m_durationMs <= 0 || count <= 1) return 0;
-    const double frac = std::max(0.0, std::min(1.0, double(ms) /
-                                                     double(m_durationMs)));
-    return int(std::min<qint64>(count - 1,
-                               roundQint64(frac * double(count - 1))));
+    const double frac =
+            std::max(0.0, std::min(1.0, double(ms) / double(m_durationMs)));
+    return int(
+            std::min<qint64>(count - 1, roundQint64(frac * double(count - 1))));
 }
 
 QString VideoTimelineWidget::formatHoverTimecode(qint64 ms) const {
@@ -495,7 +497,8 @@ QString VideoTimelineWidget::formatHoverTimecode(qint64 ms) const {
     int frame = 0;
     if (m_fps > 0) {
         const int fpsInt = std::max(1, int(std::lround(m_fps)));
-        const qint64 totalFrames = roundQint64(double(ms) / kMsPerSecond * m_fps);
+        const qint64 totalFrames =
+                roundQint64(double(ms) / kMsPerSecond * m_fps);
         totalSeconds = totalFrames / fpsInt;
         frame = int(totalFrames % fpsInt);
     } else {
@@ -543,9 +546,11 @@ void VideoTimelineWidget::drawRuler(QPainter& painter, const QRect& track) {
     drawTimeRuler(painter, track, ruler, startMs, endMs);
 }
 
-void VideoTimelineWidget::drawTimeRuler(QPainter& painter, const QRect& track,
-                                         const QRect& ruler, qint64 startMs,
-                                         qint64 endMs) {
+void VideoTimelineWidget::drawTimeRuler(QPainter& painter,
+                                        const QRect& track,
+                                        const QRect& ruler,
+                                        qint64 startMs,
+                                        qint64 endMs) {
     const qint64 majorStep = chooseTimeStep(endMs - startMs, track.width());
     const qint64 minorStep = std::max<qint64>(1, majorStep / 10);
     const QFontMetrics fm(painter.font());
@@ -560,9 +565,9 @@ void VideoTimelineWidget::drawTimeRuler(QPainter& painter, const QRect& track,
             painter.setPen(guide);
             painter.drawLine(x, ruler.bottom() + 1, x, track.bottom());
             painter.setPen(QColor(m_theme.textSecondary));
-            lastLabelRight = drawRulerLabel(
-                    painter, fm, timecodeWithoutMs(tick), x, track, ruler,
-                    lastLabelRight);
+            lastLabelRight =
+                    drawRulerLabel(painter, fm, timecodeWithoutMs(tick), x,
+                                   track, ruler, lastLabelRight);
         } else {
             painter.setPen(QColor(m_theme.borderLight));
             painter.drawLine(x, ruler.bottom() - 7, x, ruler.bottom());
@@ -571,13 +576,16 @@ void VideoTimelineWidget::drawTimeRuler(QPainter& painter, const QRect& track,
     }
 }
 
-void VideoTimelineWidget::drawFrameRuler(QPainter& painter, const QRect& track,
-                                         const QRect& ruler, qint64 startMs,
-                                         qint64 endMs, double fps) {
+void VideoTimelineWidget::drawFrameRuler(QPainter& painter,
+                                         const QRect& track,
+                                         const QRect& ruler,
+                                         qint64 startMs,
+                                         qint64 endMs,
+                                         double fps) {
     const double frameMs = kMsPerSecond / fps;
-    const double pxPerFrame =
-            track.width() / double(std::max<qint64>(1, endMs - startMs)) *
-            frameMs;
+    const double pxPerFrame = track.width() /
+                              double(std::max<qint64>(1, endMs - startMs)) *
+                              frameMs;
     const int majorFrames = chooseFrameStep(pxPerFrame);
     const int minorFrames = std::max(1, majorFrames / 4);
     const int fpsInt = std::max(1, int(std::lround(fps)));
@@ -599,12 +607,11 @@ void VideoTimelineWidget::drawFrameRuler(QPainter& painter, const QRect& track,
             painter.setPen(QColor(m_theme.textSecondary));
             const QString label =
                     frame % fpsInt == 0
-                            ? timecodeWithoutMs(
-                                      roundQint64(double(frame) / fps *
-                                                  kMsPerSecond))
+                            ? timecodeWithoutMs(roundQint64(double(frame) /
+                                                            fps * kMsPerSecond))
                             : QStringLiteral("%1f").arg(frame % fpsInt);
-            lastLabelRight = drawRulerLabel(painter, fm, label, x, track,
-                                            ruler, lastLabelRight);
+            lastLabelRight = drawRulerLabel(painter, fm, label, x, track, ruler,
+                                            lastLabelRight);
         } else {
             painter.setPen(QColor(m_theme.borderLight));
             painter.drawLine(x, ruler.bottom() - 7, x, ruler.bottom());
@@ -628,13 +635,13 @@ void VideoTimelineWidget::drawThumbnailTrack(QPainter& painter,
             // Aspect-fill the tile so the strip mirrors the source framing.
             const int iw = std::max(1, image.width());
             const int ih = std::max(1, image.height());
-            const double targetRatio = double(target.width()) /
-                                       std::max(1, target.height());
+            const double targetRatio =
+                    double(target.width()) / std::max(1, target.height());
             QRect source;
             if (double(iw) / ih > targetRatio) {
                 const int sw = int(std::lround(ih * targetRatio));
-                source = QRect(std::max(0, (iw - sw) / 2), 0,
-                               std::max(1, sw), ih);
+                source = QRect(std::max(0, (iw - sw) / 2), 0, std::max(1, sw),
+                               ih);
             } else {
                 const int sh = int(std::lround(double(iw) / targetRatio));
                 source = QRect(0, std::max(0, (ih - sh) / 2), iw,
@@ -686,8 +693,8 @@ void VideoTimelineWidget::drawDragPreview(QPainter& painter) {
     const QRect track = trackRect();
     const QRect body(msToX(startMs), track.top(), msToX(endMs) - msToX(startMs),
                      track.height());
-    const QColor color =
-            m_currentLabelColor.isValid() ? m_currentLabelColor : QColor("#A0A0A0");
+    const QColor color = m_currentLabelColor.isValid() ? m_currentLabelColor
+                                                       : QColor("#A0A0A0");
     QColor fill = color;
     fill.setAlpha(90);
     painter.setBrush(fill);
@@ -705,9 +712,9 @@ void VideoTimelineWidget::drawPlayhead(QPainter& painter) {
     painter.drawLine(x, 0, x, track.bottom());
     painter.setBrush(QColor(m_theme.error));
     painter.setPen(Qt::NoPen);
-    painter.drawPolygon(QPolygon({QPoint(x, kRulerHeight),
-                                  QPoint(x - 5, kRulerHeight - 7),
-                                  QPoint(x + 5, kRulerHeight - 7)}));
+    painter.drawPolygon(
+            QPolygon({QPoint(x, kRulerHeight), QPoint(x - 5, kRulerHeight - 7),
+                      QPoint(x + 5, kRulerHeight - 7)}));
 }
 
 void VideoTimelineWidget::drawHoverGuide(QPainter& painter) {
@@ -726,8 +733,7 @@ void VideoTimelineWidget::drawHoverTimecode(QPainter& painter) {
     const QFontMetrics fm(painter.font());
     constexpr int padX = 6;
     constexpr int padY = 2;
-    const int width =
-            QTCOMPAT_FONTMETRICS_WIDTH(fm, label) + padX * 2;
+    const int width = QTCOMPAT_FONTMETRICS_WIDTH(fm, label) + padX * 2;
     const int height = fm.height() + padY * 2;
     const int lineX = msToX(m_hoverMs);
     int x = lineX + 8;
@@ -844,16 +850,16 @@ void VideoTimelineWidget::mouseMoveEvent(QMouseEvent* event) {
         qint64 prevEnd = 0;
         qint64 nextStart = 0;
         adjacentBounds(span->id, &prevEnd, &nextStart);
-        span->startMs = std::max(
-                prevEnd, std::min(span->endMs - minSegmentMs(), ms));
+        span->startMs =
+                std::max(prevEnd, std::min(span->endMs - minSegmentMs(), ms));
         emit segmentEdited(span->id, span->startMs, span->endMs);
         update();
     } else if (m_mode == ModeResizeRight) {
         qint64 prevEnd = 0;
         qint64 nextStart = 0;
         adjacentBounds(span->id, &prevEnd, &nextStart);
-        span->endMs = std::min(
-                nextStart, std::max(span->startMs + minSegmentMs(), ms));
+        span->endMs = std::min(nextStart,
+                               std::max(span->startMs + minSegmentMs(), ms));
         emit segmentEdited(span->id, span->startMs, span->endMs);
         update();
     }
@@ -868,13 +874,14 @@ void VideoTimelineWidget::mouseReleaseEvent(QMouseEvent* event) {
         m_mode = ModeIdle;
         update();
         clampCreatedRange(&startMs, &endMs);
-        if (endMs - startMs >= minSegmentMs()) emit segmentRequested(startMs, endMs);
+        if (endMs - startMs >= minSegmentMs())
+            emit segmentRequested(startMs, endMs);
         updateCursor(pos);
         return;
     }
     if (event->button() != Qt::LeftButton) return;
-    const bool wasEditing =
-            m_mode == ModeMove || m_mode == ModeResizeLeft || m_mode == ModeResizeRight;
+    const bool wasEditing = m_mode == ModeMove || m_mode == ModeResizeLeft ||
+                            m_mode == ModeResizeRight;
     m_mode = ModeIdle;
     m_activeSpanId.clear();
     if (wasEditing) emit segmentEditFinished();

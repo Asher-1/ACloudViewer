@@ -23,8 +23,8 @@
 #include <QDragLeaveEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
-#include <QFile>
 #include <QEventLoop>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFrame>
@@ -49,15 +49,15 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollBar>
-#include <QSlider>
 #include <QSet>
+#include <QSlider>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QSvgRenderer>
 #include <QTableWidget>
-#include <QTemporaryDir>
 #include <QTableWidgetItem>
+#include <QTemporaryDir>
 #include <QTextStream>
 #include <QUrl>
 #include <QUuid>
@@ -78,31 +78,33 @@
 namespace {
 
 const QStringList kVideoExtensions = {
-    QStringLiteral("mp4"),  QStringLiteral("mov"), QStringLiteral("mkv"),
-    QStringLiteral("avi"),  QStringLiteral("webm"), QStringLiteral("m4v"),
-    QStringLiteral("flv"),  QStringLiteral("wmv")};
+        QStringLiteral("mp4"), QStringLiteral("mov"),  QStringLiteral("mkv"),
+        QStringLiteral("avi"), QStringLiteral("webm"), QStringLiteral("m4v"),
+        QStringLiteral("flv"), QStringLiteral("wmv")};
 const QStringList kVideoNameFilter = {
-    QStringLiteral("Video Files (*.mp4 *.mov *.mkv *.avi *.webm *.m4v "
-                   "*.flv *.wmv)"),
-    QStringLiteral("All Files (*)")};
-const char* const kLabelPalette[] = {"#EF476F", "#FFD166", "#06D6A0",
-                                     "#118AB2", "#8338EC", "#FF7F50",
-                                     "#3A86FF", "#FB5607", "#2EC4B6",
-                                     "#9D4EDD", "#FF006E", "#43AA8B"};
+        QStringLiteral("Video Files (*.mp4 *.mov *.mkv *.avi *.webm *.m4v "
+                       "*.flv *.wmv)"),
+        QStringLiteral("All Files (*)")};
+const char* const kLabelPalette[] = {
+        "#EF476F", "#FFD166", "#06D6A0", "#118AB2", "#8338EC", "#FF7F50",
+        "#3A86FF", "#FB5607", "#2EC4B6", "#9D4EDD", "#FF006E", "#43AA8B"};
 const char* const kIconPrefix = ":/CC/plugin/qAnyLabeling/images/";
 const char* const kTutorialUrl =
-    "https://github.com/CVHub520/X-AnyLabeling/blob/main/docs/en/"
-    "video_classifier.md";
+        "https://github.com/CVHub520/X-AnyLabeling/blob/main/docs/en/"
+        "video_classifier.md";
 const char* const kDescriptionPrompt = "Describe this video.";
 const char* const kSegmentationPrompt =
-    "Describe the sequence of actions performed by the people in the video, "
-    "and output the start time, end time, and event description in JSON "
-    "format.\nReturn JSON only. Do not return Markdown or any extra "
-    "explanation.\nUse HH:mm:ss timestamps.\n\nExample output:\n{\n  "
-    "\"events\": [\n    {\n      \"start_time\": \"00:00:00\",\n      "
-    "\"end_time\": \"00:00:05\",\n      \"event\": \"A person walks toward the "
-    "table holding a cardboard box and places the box on the table.\"\n    }\n "
-    " ]\n}";
+        "Describe the sequence of actions performed by the people in the "
+        "video, "
+        "and output the start time, end time, and event description in JSON "
+        "format.\nReturn JSON only. Do not return Markdown or any extra "
+        "explanation.\nUse HH:mm:ss timestamps.\n\nExample output:\n{\n  "
+        "\"events\": [\n    {\n      \"start_time\": \"00:00:00\",\n      "
+        "\"end_time\": \"00:00:05\",\n      \"event\": \"A person walks toward "
+        "the "
+        "table holding a cardboard box and places the box on the table.\"\n    "
+        "}\n "
+        " ]\n}";
 constexpr qint64 kMinSegmentMs = 50;
 constexpr int kMaxUndoDepth = 100;
 constexpr int kAiVideoMaxBytes = 100 * 1024 * 1024;
@@ -112,8 +114,7 @@ bool acceptsVideoDrop(const QMimeData* mime) {
     if (!mime->hasUrls()) return false;
     for (const QUrl& url : mime->urls()) {
         const QFileInfo info(url.toLocalFile());
-        if (info.isFile() &&
-            kVideoExtensions.contains(info.suffix().toLower()))
+        if (info.isFile() && kVideoExtensions.contains(info.suffix().toLower()))
             return true;
     }
     return false;
@@ -130,11 +131,11 @@ QString formatTimecode(qint64 ms) {
     const qint64 totalSeconds = std::max<qint64>(0, ms) / 1000;
     QString text =
             QStringLiteral("%1:%2")
-                .arg((totalSeconds / 60) % 60, 2, 10, QLatin1Char('0'))
-                .arg(totalSeconds % 60, 2, 10, QLatin1Char('0'));
+                    .arg((totalSeconds / 60) % 60, 2, 10, QLatin1Char('0'))
+                    .arg(totalSeconds % 60, 2, 10, QLatin1Char('0'));
     if (totalSeconds >= 3600)
-        text.prepend(QStringLiteral("%1:")
-                         .arg(totalSeconds / 3600, 2, 10, QLatin1Char('0')));
+        text.prepend(QStringLiteral("%1:").arg(totalSeconds / 3600, 2, 10,
+                                               QLatin1Char('0')));
     return text;
 }
 
@@ -167,7 +168,8 @@ QString videoStem(const QString& path) {
 }
 
 QString videoId() {
-    return QStringLiteral("s") + qtCompatUuidId128(QUuid::createUuid()).left(10);
+    return QStringLiteral("s") +
+           qtCompatUuidId128(QUuid::createUuid()).left(10);
 }
 
 QVector<QImage> videoThumbnails(const QString& path) {
@@ -230,88 +232,96 @@ QString style(const QString& selector, const QString& body) {
 QString dialogStyle(const VideoClassifierTheme& t) {
     QString css;
     css += style(QStringLiteral("QDialog"),
-                  QStringLiteral("background-color: %1; color: %2")
-                      .arg(t.background, t.text));
-    css += style(QStringLiteral("QFrame#XvaPreviewPanel, QFrame#XvaTimelinePanel"),
-                 QStringLiteral("background-color: %1; border: 1px solid %2; "
-                                "border-radius: 8px")
-                     .arg(t.background, t.border));
-    css += style(QStringLiteral("QFrame#XvaPreviewHeader, QFrame#XvaPreviewFooter, "
-                                "QFrame#XvaTimelineToolbar"),
-                 QStringLiteral("background-color: %1; border: none")
-                     .arg(t.backgroundSecondary));
-    css += style(QStringLiteral("QWidget#XvaZoomPanel"),
-                 QStringLiteral("background-color: %1; border-top: 1px solid %2")
-                     .arg(t.backgroundSecondary, t.border));
+                 QStringLiteral("background-color: %1; color: %2")
+                         .arg(t.background, t.text));
+    css += style(
+            QStringLiteral("QFrame#XvaPreviewPanel, QFrame#XvaTimelinePanel"),
+            QStringLiteral("background-color: %1; border: 1px solid %2; "
+                           "border-radius: 8px")
+                    .arg(t.background, t.border));
+    css += style(
+            QStringLiteral("QFrame#XvaPreviewHeader, QFrame#XvaPreviewFooter, "
+                           "QFrame#XvaTimelineToolbar"),
+            QStringLiteral("background-color: %1; border: none")
+                    .arg(t.backgroundSecondary));
+    css += style(
+            QStringLiteral("QWidget#XvaZoomPanel"),
+            QStringLiteral("background-color: %1; border-top: 1px solid %2")
+                    .arg(t.backgroundSecondary, t.border));
     css += style(QStringLiteral("QFrame#XvaPanel"),
                  QStringLiteral("background-color: %1; border: 1px solid %2; "
                                 "border-radius: 8px")
-                     .arg(t.background, t.border));
+                         .arg(t.background, t.border));
     css += style(QStringLiteral("QSplitter::handle"),
                  QStringLiteral("background-color: transparent"));
     css += style(QStringLiteral("QSplitter::handle:horizontal"),
                  QStringLiteral("width: 8px"));
-    css += style(QStringLiteral("QLabel"),
-                 QStringLiteral("color: %1; background: transparent").arg(t.text));
+    css += style(
+            QStringLiteral("QLabel"),
+            QStringLiteral("color: %1; background: transparent").arg(t.text));
     css += style(QStringLiteral("QLabel#XvaPanelTitle"),
                  QStringLiteral("color: %1; font-size: 13px; font-weight: 600")
-                     .arg(t.text));
+                         .arg(t.text));
     css += style(QStringLiteral("QLabel#XvaFileTitle"),
                  QStringLiteral("color: %1; font-size: 14px; font-weight: 600")
-                     .arg(t.text));
-    css += style(QStringLiteral("QLabel#XvaMetaLabel, QLabel#XvaTimelineHint"),
-                 QStringLiteral("color: %1; font-size: 12px")
-                     .arg(t.textSecondary));
+                         .arg(t.text));
+    css += style(
+            QStringLiteral("QLabel#XvaMetaLabel, QLabel#XvaTimelineHint"),
+            QStringLiteral("color: %1; font-size: 12px").arg(t.textSecondary));
     css += style(QStringLiteral("QLabel#XvaCurrentTimeLabel"),
                  QStringLiteral("color: %1; font-family: monospace; "
                                 "font-size: 13px; font-weight: 700")
-                     .arg(t.primary));
+                         .arg(t.primary));
     css += style(QStringLiteral("QLabel#XvaDurationLabel"),
                  QStringLiteral("color: %1; font-family: monospace; "
                                 "font-size: 13px")
-                     .arg(t.text));
+                         .arg(t.text));
     css += style(QStringLiteral("QLabel#XvaDropZoneTitle"),
                  QStringLiteral("color: %1; font-size: 16px; font-weight: 600")
-                     .arg(t.text));
-    css += style(QStringLiteral("QLabel#XvaDropZoneHint"),
-                 QStringLiteral("color: %1; font-size: 12px")
-                     .arg(t.textSecondary));
+                         .arg(t.text));
+    css += style(
+            QStringLiteral("QLabel#XvaDropZoneHint"),
+            QStringLiteral("color: %1; font-size: 12px").arg(t.textSecondary));
     css += style(QStringLiteral("QLabel#XvaShortcutTitle"),
                  QStringLiteral("color: %1; font-size: 13px; font-weight: 600")
-                     .arg(t.text));
+                         .arg(t.text));
     css += style(QStringLiteral("QLabel#XvaShortcutHeader"),
                  QStringLiteral("color: %1; font-size: 11px; font-weight: 600")
-                     .arg(t.textSecondary));
+                         .arg(t.textSecondary));
     css += style(QStringLiteral("QLabel#XvaShortcutKey"),
                  QStringLiteral("color: %1; font-family: monospace; "
                                 "font-size: 12px")
-                     .arg(t.text));
-    css += style(QStringLiteral("QLabel#XvaShortcutAction"),
-                 QStringLiteral("color: %1; font-size: 12px")
-                     .arg(t.textSecondary));
-    css += style(QStringLiteral("QWidget#XvaShortcutPanel"),
-                 QStringLiteral("background-color: %1")
-                     .arg(t.backgroundSecondary));
-    css += style(QStringLiteral("QPlainTextEdit#XvaSegmentDescription"),
-                 QStringLiteral("background-color: %1; color: %2; border: 1px "
-                                "solid %3; border-radius: 8px; padding: 7px 8px")
-                     .arg(t.backgroundSecondary, t.text, t.borderLight));
+                         .arg(t.text));
+    css += style(
+            QStringLiteral("QLabel#XvaShortcutAction"),
+            QStringLiteral("color: %1; font-size: 12px").arg(t.textSecondary));
+    css += style(
+            QStringLiteral("QWidget#XvaShortcutPanel"),
+            QStringLiteral("background-color: %1").arg(t.backgroundSecondary));
+    css += style(
+            QStringLiteral("QPlainTextEdit#XvaSegmentDescription"),
+            QStringLiteral("background-color: %1; color: %2; border: 1px "
+                           "solid %3; border-radius: 8px; padding: 7px 8px")
+                    .arg(t.backgroundSecondary, t.text, t.borderLight));
     css += style(QStringLiteral("QPlainTextEdit#XvaSegmentDescription:focus"),
                  QStringLiteral("border-color: %1").arg(t.primary));
-    css += style(QStringLiteral("QPlainTextEdit#XvaSegmentDescription:disabled"),
-                 QStringLiteral("background-color: %1; color: %2")
-                     .arg(t.surface, t.textSecondary));
+    css += style(
+            QStringLiteral("QPlainTextEdit#XvaSegmentDescription:disabled"),
+            QStringLiteral("background-color: %1; color: %2")
+                    .arg(t.surface, t.textSecondary));
     css += style(QStringLiteral("QMenu"),
                  QStringLiteral("background-color: %1; color: %2; border: 1px "
                                 "solid %3; border-radius: 6px; padding: 6px 0")
-                     .arg(t.backgroundSecondary, t.text, t.border));
-    css += style(QStringLiteral("QMenu::item"),
-                 QStringLiteral("padding: 7px 28px 7px 32px; min-height: 20px"));
+                         .arg(t.backgroundSecondary, t.text, t.border));
+    css += style(
+            QStringLiteral("QMenu::item"),
+            QStringLiteral("padding: 7px 28px 7px 32px; min-height: 20px"));
     css += style(QStringLiteral("QMenu::item:selected"),
                  QStringLiteral("background-color: %1").arg(t.surfaceHover));
-    css += style(QStringLiteral("QMenu::separator"),
-                 QStringLiteral("height: 1px; background-color: %1; margin: 4px 0")
-                     .arg(t.border));
+    css += style(
+            QStringLiteral("QMenu::separator"),
+            QStringLiteral("height: 1px; background-color: %1; margin: 4px 0")
+                    .arg(t.border));
     css += style(QStringLiteral("QMenu#XvaSegmentMenu, QMenu#XvaShortcutMenu"),
                  QStringLiteral("padding: 0px"));
     css += style(QStringLiteral("QMenu#XvaSegmentMenu"),
@@ -329,15 +339,16 @@ QString dialogStyle(const VideoClassifierTheme& t) {
 
 QString iconButtonStyle(const VideoClassifierTheme& t) {
     QString css;
-    css += style(QStringLiteral("QPushButton#XvaIconButton"),
-                 QStringLiteral("background: transparent; border: 1px solid "
-                                "transparent; border-radius: 5px; padding: 0px; "
-                                "color: %1; min-width: 24px; max-width: 24px; "
-                                "min-height: 24px; max-height: 24px")
-                     .arg(t.text));
+    css += style(
+            QStringLiteral("QPushButton#XvaIconButton"),
+            QStringLiteral("background: transparent; border: 1px solid "
+                           "transparent; border-radius: 5px; padding: 0px; "
+                           "color: %1; min-width: 24px; max-width: 24px; "
+                           "min-height: 24px; max-height: 24px")
+                    .arg(t.text));
     css += style(QStringLiteral("QPushButton#XvaIconButton:hover"),
                  QStringLiteral("background-color: %1; border-color: %2")
-                     .arg(t.surface, t.borderLight));
+                         .arg(t.surface, t.borderLight));
     css += style(QStringLiteral("QPushButton#XvaIconButton:pressed, "
                                 "QPushButton#XvaIconButton:checked"),
                  QStringLiteral("background-color: %1").arg(t.surfaceHover));
@@ -346,7 +357,7 @@ QString iconButtonStyle(const VideoClassifierTheme& t) {
     css += style(QStringLiteral("QPushButton#XvaIconButton:disabled"),
                  QStringLiteral("color: %1; border-color: transparent; "
                                 "background: transparent")
-                     .arg(t.textSecondary));
+                         .arg(t.textSecondary));
     return css;
 }
 
@@ -355,16 +366,16 @@ QString sliderStyle(const VideoClassifierTheme& t) {
     css += style(QStringLiteral("QSlider#XvaSlider::groove:horizontal"),
                  QStringLiteral("height: 4px; border-radius: 2px; "
                                 "background: %1")
-                     .arg(t.borderLight));
+                         .arg(t.borderLight));
     css += style(QStringLiteral("QSlider#XvaSlider::sub-page:horizontal"),
                  QStringLiteral("height: 4px; border-radius: 2px; "
                                 "background: %1")
-                     .arg(t.primary));
+                         .arg(t.primary));
     css += style(QStringLiteral("QSlider#XvaSlider::handle:horizontal"),
                  QStringLiteral("width: 14px; height: 14px; margin: -5px 0; "
                                 "border-radius: 7px; background: %1; "
                                 "border: 1px solid %2")
-                     .arg(t.background, t.borderLight));
+                         .arg(t.background, t.borderLight));
     css += style(QStringLiteral("QSlider#XvaSlider::handle:horizontal:hover"),
                  QStringLiteral("border-color: %1").arg(t.primary));
     return css;
@@ -376,22 +387,24 @@ QString segmentListStyle(const VideoClassifierTheme& t) {
                  QStringLiteral("background-color: %1; color: %2; border: 1px "
                                 "solid %3; border-radius: 8px; padding: 3px; "
                                 "outline: none")
-                     .arg(t.backgroundSecondary, t.text, t.borderLight));
+                         .arg(t.backgroundSecondary, t.text, t.borderLight));
     css += style(QStringLiteral("QListWidget[xvaList=\"true\"]::item"),
                  QStringLiteral("padding: 7px 8px; border-radius: 6px"));
     css += style(QStringLiteral("QListWidget[xvaList=\"true\"]::item:hover"),
                  QStringLiteral("background-color: %1").arg(t.surfaceHover));
     css += style(QStringLiteral("QListWidget[xvaList=\"true\"]::item:selected"),
                  QStringLiteral("background-color: %1; color: white")
-                     .arg(t.primary));
-    css += style(QStringLiteral("QListWidget[xvaList=\"true\"] QScrollBar:vertical"),
-                 QStringLiteral("background: %1; width: 12px; margin: 12px 0; "
-                                "border: none")
-                     .arg(t.backgroundSecondary));
-    css += style(QStringLiteral("QListWidget[xvaList=\"true\"] QScrollBar::handle:vertical"),
+                         .arg(t.primary));
+    css += style(
+            QStringLiteral("QListWidget[xvaList=\"true\"] QScrollBar:vertical"),
+            QStringLiteral("background: %1; width: 12px; margin: 12px 0; "
+                           "border: none")
+                    .arg(t.backgroundSecondary));
+    css += style(QStringLiteral("QListWidget[xvaList=\"true\"] "
+                                "QScrollBar::handle:vertical"),
                  QStringLiteral("background: %1; min-height: 34px; "
                                 "border-radius: 5px")
-                     .arg(t.scrollbar));
+                         .arg(t.scrollbar));
     css += style(QStringLiteral("QListWidget[xvaList=\"true\"] "
                                 "QScrollBar::handle:vertical:hover"),
                  QStringLiteral("background: %1").arg(t.scrollbarHover));
@@ -409,18 +422,24 @@ QString timelineScrollBarStyle(const VideoClassifierTheme& t) {
     css += style(QStringLiteral("QScrollBar#XvaTimelineScrollBar:horizontal"),
                  QStringLiteral("border: none; background-color: %1; "
                                 "height: 8px; margin: 0")
-                     .arg(t.backgroundSecondary));
-    css += style(QStringLiteral("QScrollBar#XvaTimelineScrollBar::handle:horizontal"),
+                         .arg(t.backgroundSecondary));
+    css += style(QStringLiteral(
+                         "QScrollBar#XvaTimelineScrollBar::handle:horizontal"),
                  QStringLiteral("background-color: %1; min-width: 20px; "
                                 "border-radius: 4px")
-                     .arg(t.scrollbar));
-    css += style(QStringLiteral("QScrollBar#XvaTimelineScrollBar::handle:horizontal:hover"),
-                 QStringLiteral("background-color: %1").arg(t.scrollbarHover));
-    css += style(QStringLiteral("QScrollBar#XvaTimelineScrollBar::handle:horizontal:disabled"),
+                         .arg(t.scrollbar));
+    css += style(
+            QStringLiteral(
+                    "QScrollBar#XvaTimelineScrollBar::handle:horizontal:hover"),
+            QStringLiteral("background-color: %1").arg(t.scrollbarHover));
+    css += style(QStringLiteral("QScrollBar#XvaTimelineScrollBar::handle:"
+                                "horizontal:disabled"),
                  QStringLiteral("background: transparent"));
-    css += style(QStringLiteral("QScrollBar#XvaTimelineScrollBar::add-line:horizontal, "
-                                "QScrollBar#XvaTimelineScrollBar::sub-line:horizontal"),
-                 QStringLiteral("width: 0; border: none; background: transparent"));
+    css += style(
+            QStringLiteral(
+                    "QScrollBar#XvaTimelineScrollBar::add-line:horizontal, "
+                    "QScrollBar#XvaTimelineScrollBar::sub-line:horizontal"),
+            QStringLiteral("width: 0; border: none; background: transparent"));
     return css;
 }
 
@@ -429,20 +448,21 @@ QString dropZoneStyle(const VideoClassifierTheme& t) {
     css += style(QStringLiteral("QFrame#XvaDropZone"),
                  QStringLiteral("background-color: %1; border: 2px dashed %2; "
                                 "border-radius: 8px")
-                     .arg(t.backgroundSecondary, t.border));
+                         .arg(t.backgroundSecondary, t.border));
     css += style(QStringLiteral("QFrame#XvaDropZone[hover=\"true\"]"),
                  QStringLiteral("border-color: %1; background-color: %2")
-                     .arg(t.primary, t.surface));
+                         .arg(t.primary, t.surface));
     return css;
 }
 
 QString okButtonStyle(const VideoClassifierTheme& t) {
     QString css;
-    css += style(QStringLiteral("QPushButton#XvaDialogPrimaryButton"),
-                 QStringLiteral("background-color: %1; color: white; "
-                                "border: none; border-radius: 8px; "
-                                "font-weight: 500; min-width: 100px; height: 36px")
-                     .arg(t.primary));
+    css += style(
+            QStringLiteral("QPushButton#XvaDialogPrimaryButton"),
+            QStringLiteral("background-color: %1; color: white; "
+                           "border: none; border-radius: 8px; "
+                           "font-weight: 500; min-width: 100px; height: 36px")
+                    .arg(t.primary));
     css += style(QStringLiteral("QPushButton#XvaDialogPrimaryButton:hover"),
                  QStringLiteral("background-color: %1").arg(t.primaryHover));
     css += style(QStringLiteral("QPushButton#XvaDialogPrimaryButton:pressed"),
@@ -452,17 +472,18 @@ QString okButtonStyle(const VideoClassifierTheme& t) {
 
 QString cancelButtonStyle(const VideoClassifierTheme& t) {
     QString css;
+    css += style(
+            QStringLiteral("QPushButton#XvaDialogSecondaryButton, "
+                           "QPushButton#ImportVideoLabels"),
+            QStringLiteral("background-color: %1; color: %2; border: 1px "
+                           "solid %3; border-radius: 8px; font-weight: 500; "
+                           "min-width: 100px; height: 36px")
+                    .arg(t.surface, t.text, t.borderLight));
     css += style(QStringLiteral("QPushButton#XvaDialogSecondaryButton, "
-                   "QPushButton#ImportVideoLabels"),
-                 QStringLiteral("background-color: %1; color: %2; border: 1px "
-                                "solid %3; border-radius: 8px; font-weight: 500; "
-                                "min-width: 100px; height: 36px")
-                     .arg(t.surface, t.text, t.borderLight));
-    css += style(QStringLiteral("QPushButton#XvaDialogSecondaryButton, "
-                   "QPushButton#ImportVideoLabels:hover"),
+                                "QPushButton#ImportVideoLabels:hover"),
                  QStringLiteral("background-color: %1").arg(t.surfaceHover));
     css += style(QStringLiteral("QPushButton#XvaDialogSecondaryButton, "
-                   "QPushButton#ImportVideoLabels:pressed"),
+                                "QPushButton#ImportVideoLabels:pressed"),
                  QStringLiteral("background-color: %1").arg(t.surfacePressed));
     return css;
 }
@@ -472,7 +493,7 @@ QString lineEditStyle(const VideoClassifierTheme& t) {
     css += style(QStringLiteral("QLineEdit"),
                  QStringLiteral("background-color: %1; color: %2; border: 1px "
                                 "solid %3; border-radius: 6px; padding: 0 8px")
-                     .arg(t.background, t.text, t.borderLight));
+                         .arg(t.background, t.text, t.borderLight));
     css += style(QStringLiteral("QLineEdit:focus"),
                  QStringLiteral("border-color: %1").arg(t.primary));
     return css;
@@ -485,7 +506,7 @@ QString labelSettingsStyle(const VideoClassifierTheme& t) {
                  QStringLiteral("background-color: %1; color: %2; border: 1px "
                                 "solid %3; border-radius: 8px; gridline-color: "
                                 "transparent; outline: none")
-                     .arg(t.backgroundSecondary, t.text, t.border));
+                         .arg(t.backgroundSecondary, t.text, t.border));
     css += style(QStringLiteral("QTableWidget#XvaLabelSettingsTable::item"),
                  QStringLiteral("padding: 4px 8px; border: none"));
     css += style(QStringLiteral("QHeaderView::section"),
@@ -493,13 +514,13 @@ QString labelSettingsStyle(const VideoClassifierTheme& t) {
                                 "none; border-bottom: 1px solid %3; "
                                 "padding: 6px 8px; font-size: 11px; "
                                 "font-weight: 600")
-                     .arg(t.surface, t.textSecondary, t.border));
+                         .arg(t.surface, t.textSecondary, t.border));
     css += style(QStringLiteral("QPushButton#XvaColorButton"),
                  QStringLiteral("background: transparent; border: 1px solid "
                                 "transparent; border-radius: 6px; padding: 0"));
     css += style(QStringLiteral("QPushButton#XvaColorButton:hover"),
                  QStringLiteral("background-color: %1; border-color: %2")
-                     .arg(t.surfaceHover, t.borderLight));
+                         .arg(t.surfaceHover, t.borderLight));
     return css;
 }
 
@@ -508,40 +529,45 @@ QString exportStyle(const VideoClassifierTheme& t) {
     css += style(QStringLiteral("QLabel, QCheckBox"),
                  QStringLiteral("color: %1; background: transparent; "
                                 "font-size: 13px")
-                     .arg(t.text));
+                         .arg(t.text));
     css += style(QStringLiteral("QLabel#XvaExportSectionTitle"),
                  QStringLiteral("font-weight: 600"));
-    css += style(QStringLiteral("QLabel#XvaExportHint, QLabel#XvaExportFieldLabel"),
-                 QStringLiteral("color: %1; font-size: 11px")
-                     .arg(t.textSecondary));
+    css += style(
+            QStringLiteral("QLabel#XvaExportHint, QLabel#XvaExportFieldLabel"),
+            QStringLiteral("color: %1; font-size: 11px").arg(t.textSecondary));
     css += style(QStringLiteral("QFrame#XvaExportSection"),
                  QStringLiteral("background-color: %1; border: 1px solid %2; "
                                 "border-radius: 8px")
-                     .arg(t.backgroundSecondary, t.border));
-    css += style(QStringLiteral("QLineEdit, QSpinBox"),
-                 QStringLiteral("background-color: %1; color: %2; border: 1px "
-                                "solid %3; border-radius: 4px; min-height: 30px; "
-                                "padding: 0 9px")
-                     .arg(t.backgroundSecondary, t.text, t.borderLight));
+                         .arg(t.backgroundSecondary, t.border));
+    css += style(
+            QStringLiteral("QLineEdit, QSpinBox"),
+            QStringLiteral("background-color: %1; color: %2; border: 1px "
+                           "solid %3; border-radius: 4px; min-height: 30px; "
+                           "padding: 0 9px")
+                    .arg(t.backgroundSecondary, t.text, t.borderLight));
     css += style(QStringLiteral("QLineEdit:focus, QSpinBox:focus"),
                  QStringLiteral("border: 1px solid %1").arg(t.highlight));
     css += style(QStringLiteral("QSpinBox::up-button, QSpinBox::down-button, "
                                 "QSpinBox::up-arrow, QSpinBox::down-arrow"),
                  QStringLiteral("width: 0px; height: 0px; border: none; "
                                 "image: none"));
-    css += style(QStringLiteral("QCheckBox::indicator"),
-                 QStringLiteral("width: 16px; height: 16px; border-radius: 4px; "
-                                "border: 1px solid %1; background-color: %2")
-                     .arg(t.borderLight, t.background));
+    css += style(
+            QStringLiteral("QCheckBox::indicator"),
+            QStringLiteral("width: 16px; height: 16px; border-radius: 4px; "
+                           "border: 1px solid %1; background-color: %2")
+                    .arg(t.borderLight, t.background));
     css += style(QStringLiteral("QCheckBox::indicator:checked"),
                  QStringLiteral("background-color: %1; border-color: %1")
-                     .arg(t.primary));
+                         .arg(t.primary));
     return css;
 }
 
-/** Upstream icons.themed_icon: SVG rendered at 2x and tinted with a role color. */
-QIcon themedSvg(const QString& name, const QColor& color,
-                 const QColor& disabledColor, int size) {
+/** Upstream icons.themed_icon: SVG rendered at 2x and tinted with a role color.
+ */
+QIcon themedSvg(const QString& name,
+                const QColor& color,
+                const QColor& disabledColor,
+                int size) {
     QFile svg(QString::fromLatin1(kIconPrefix) + name + QStringLiteral(".svg"));
     if (!svg.open(QIODevice::ReadOnly))
         return QIcon(QString::fromLatin1(kIconPrefix) + name +
@@ -583,7 +609,9 @@ QLabel* panelTitle(const QString& text, QWidget* parent) {
 }
 
 /** Grid header: min 64 | stretch | min 64, title centered, actions right. */
-QGridLayout* panelHeader(const QString& title, QWidget* actions, QWidget* parent) {
+QGridLayout* panelHeader(const QString& title,
+                         QWidget* actions,
+                         QWidget* parent) {
     auto* header = new QGridLayout;
     header->setContentsMargins(0, 0, 0, 0);
     header->setColumnMinimumWidth(0, 64);
@@ -600,7 +628,8 @@ QFrame* panelFrame(QWidget* parent) {
     return frame;
 }
 
-// ---- auxiliary widgets -------------------------------------------------------
+// ---- auxiliary widgets
+// -------------------------------------------------------
 
 /** Empty-state widget: dashed border + drag/drop + click-to-load. */
 class DropZone final : public QFrame {
@@ -620,15 +649,17 @@ public:
         iconLabel->setObjectName(QStringLiteral("XvaDropZoneIcon"));
         iconLabel->setAlignment(Qt::AlignCenter);
         iconLabel->setPixmap(themedSvg(QStringLiteral("video"),
-                                       QColor(m_theme.primary), QColor(Qt::gray),
-                                       64)
-                                 .pixmap(64, 64));
+                                       QColor(m_theme.primary),
+                                       QColor(Qt::gray), 64)
+                                     .pixmap(64, 64));
         layout->addWidget(iconLabel, 0, Qt::AlignCenter);
-        auto* titleLabel = new QLabel(tr("Drop a video here or click to load"), this);
+        auto* titleLabel =
+                new QLabel(tr("Drop a video here or click to load"), this);
         titleLabel->setObjectName(QStringLiteral("XvaDropZoneTitle"));
         titleLabel->setAlignment(Qt::AlignCenter);
         layout->addWidget(titleLabel);
-        auto* hintLabel = new QLabel(tr("Supported: ") + supportedVideoHint(), this);
+        auto* hintLabel =
+                new QLabel(tr("Supported: ") + supportedVideoHint(), this);
         hintLabel->setObjectName(QStringLiteral("XvaDropZoneHint"));
         hintLabel->setAlignment(Qt::AlignCenter);
         hintLabel->setWordWrap(true);
@@ -691,8 +722,10 @@ private:
 
 class LabelNameDialog final : public QDialog {
 public:
-    LabelNameDialog(const QString& title, const QString& text,
-                    const VideoClassifierTheme& theme, QWidget* parent)
+    LabelNameDialog(const QString& title,
+                    const QString& text,
+                    const VideoClassifierTheme& theme,
+                    QWidget* parent)
         : QDialog(parent), m_theme(theme) {
         setObjectName(QStringLiteral("XvaLabelNameDialog"));
         setWindowTitle(title);
@@ -732,7 +765,8 @@ private:
 
 class LabelColorButton final : public QPushButton {
 public:
-    LabelColorButton(const QColor& color, QWidget* parent) : QPushButton(parent) {
+    LabelColorButton(const QColor& color, QWidget* parent)
+        : QPushButton(parent) {
         setObjectName(QStringLiteral("XvaColorButton"));
         setFixedSize(28, 28);
         setIconSize(QSize(18, 18));
@@ -753,7 +787,8 @@ class LabelSettingsDialog final : public QDialog {
 public:
     LabelSettingsDialog(const QStringList& labels,
                         const QHash<QString, QColor>& colors,
-                        const VideoClassifierTheme& theme, QWidget* parent)
+                        const VideoClassifierTheme& theme,
+                        QWidget* parent)
         : QDialog(parent), m_theme(theme) {
         setObjectName(QStringLiteral("VideoLabelSettings"));
         setWindowTitle(tr("Label Settings"));
@@ -766,8 +801,9 @@ public:
         m_table = new QTableWidget(this);
         m_table->setObjectName(QStringLiteral("VideoLabelSettingsTable"));
         m_table->setColumnCount(5);
-        m_table->setHorizontalHeaderLabels({tr("#"), tr("Category"), tr("Delete"),
-                                            tr("Name"), tr("Color")});
+        m_table->setHorizontalHeaderLabels({tr("#"), tr("Category"),
+                                            tr("Delete"), tr("Name"),
+                                            tr("Color")});
         m_table->verticalHeader()->setDefaultSectionSize(40);
         m_table->verticalHeader()->setVisible(false);
         m_table->horizontalHeader()->setFixedHeight(34);
@@ -805,8 +841,10 @@ public:
         buttons->addWidget(ok);
         layout->addLayout(buttons);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
-        connect(ok, &QPushButton::clicked, this, &LabelSettingsDialog::acceptChanges);
-        connect(upload, &QPushButton::clicked, this, &LabelSettingsDialog::upload);
+        connect(ok, &QPushButton::clicked, this,
+                &LabelSettingsDialog::acceptChanges);
+        connect(upload, &QPushButton::clicked, this,
+                &LabelSettingsDialog::upload);
     }
 
     /** Accepted rows sorted by final name (original, name, color). */
@@ -830,11 +868,13 @@ protected:
                 if (!origin.isEmpty()) m_deleted << origin;
                 continue;
             }
-            auto* nameEdit = qobject_cast<QLineEdit*>(m_table->cellWidget(row, 3));
+            auto* nameEdit =
+                    qobject_cast<QLineEdit*>(m_table->cellWidget(row, 3));
             auto* colorContainer = m_table->cellWidget(row, 4);
-            auto* colorButton = colorContainer
-                                        ? colorContainer->findChild<LabelColorButton*>()
-                                        : nullptr;
+            auto* colorButton =
+                    colorContainer
+                            ? colorContainer->findChild<LabelColorButton*>()
+                            : nullptr;
             const QString name =
                     (nameEdit ? nameEdit->text().trimmed() : QString());
             // An empty edit keeps the original label name.
@@ -884,8 +924,9 @@ protected:
         if (path.isEmpty()) return;
         QFile file(path);
         if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-            QMessageBox::warning(this, tr("Upload labels"),
-                                 tr("Failed to read labels file: %1").arg(path));
+            QMessageBox::warning(
+                    this, tr("Upload labels"),
+                    tr("Failed to read labels file: %1").arg(path));
             return;
         }
         QSet<QString> existing;
@@ -904,7 +945,7 @@ protected:
             return;
         }
         QMessageBox::information(this, tr("Upload labels"),
-                                tr("No new labels found."));
+                                 tr("No new labels found."));
     }
 
     /** Original and edited names currently present in the table. */
@@ -912,7 +953,8 @@ protected:
         QStringList names;
         for (int row = 0; row < m_table->rowCount(); ++row) {
             if (!original(row).isEmpty()) names << original(row);
-            auto* nameEdit = qobject_cast<QLineEdit*>(m_table->cellWidget(row, 3));
+            auto* nameEdit =
+                    qobject_cast<QLineEdit*>(m_table->cellWidget(row, 3));
             names << (nameEdit ? nameEdit->text().trimmed() : QString());
         }
         return names;
@@ -927,10 +969,12 @@ protected:
         };
         QVector<Row> rows;
         for (int row = 0; row < m_table->rowCount(); ++row) {
-            auto* nameEdit = qobject_cast<QLineEdit*>(m_table->cellWidget(row, 3));
+            auto* nameEdit =
+                    qobject_cast<QLineEdit*>(m_table->cellWidget(row, 3));
             auto* container = m_table->cellWidget(row, 4);
             auto* colorButton =
-                    container ? container->findChild<LabelColorButton*>() : nullptr;
+                    container ? container->findChild<LabelColorButton*>()
+                              : nullptr;
             Row entry;
             entry.original = original(row);
             entry.name = nameEdit ? nameEdit->text().trimmed() : QString();
@@ -954,8 +998,10 @@ protected:
     }
 
 private:
-    void appendRow(const QString& original, const QColor& color,
-                    const QString& preset = QString(), bool deleted = false) {
+    void appendRow(const QString& original,
+                   const QColor& color,
+                   const QString& preset = QString(),
+                   bool deleted = false) {
         const int row = m_table->rowCount();
         m_table->insertRow(row);
         auto* indexItem = new QTableWidgetItem(QString::number(row + 1));
@@ -981,9 +1027,7 @@ private:
         nameEdit->setEnabled(!deleted);
         m_table->setCellWidget(row, 3, nameEdit);
         auto* colorButton = new LabelColorButton(
-                color.isValid() ? color
-                                : QColor(colorFor(row % 12)),
-                this);
+                color.isValid() ? color : QColor(colorFor(row % 12)), this);
         auto* colorContainer = new QWidget;
         auto* colorLayout = new QHBoxLayout(colorContainer);
         colorLayout->setContentsMargins(0, 0, 0, 0);
@@ -994,15 +1038,17 @@ private:
                 [this, row, nameEdit](int state) {
                     nameEdit->setEnabled(state != Qt::Checked);
                 });
-        connect(colorButton, &QPushButton::clicked, this, [this, colorButton]() {
-            const QColor color = QColorDialog::getColor(
-                    colorButton->color(), this, tr("Pick color"));
-            if (color.isValid()) colorButton->setColor(color);
-        });
+        connect(colorButton, &QPushButton::clicked, this,
+                [this, colorButton]() {
+                    const QColor color = QColorDialog::getColor(
+                            colorButton->color(), this, tr("Pick color"));
+                    if (color.isValid()) colorButton->setColor(color);
+                });
     }
     bool isDeleted(int row) const {
         auto* container = m_table->cellWidget(row, 2);
-        auto* checkbox = container ? container->findChild<QCheckBox*>() : nullptr;
+        auto* checkbox =
+                container ? container->findChild<QCheckBox*>() : nullptr;
         return checkbox && checkbox->isChecked();
     }
     QString original(int row) const {
@@ -1019,8 +1065,10 @@ private:
 /** Three-section export dialog: Output / Formats / Options. */
 class ExportDialog final : public QDialog {
 public:
-    ExportDialog(const QString& defaultDirectory, const VideoClassifierTheme& theme,
-                 QWidget* parent) : QDialog(parent), m_theme(theme) {
+    ExportDialog(const QString& defaultDirectory,
+                 const VideoClassifierTheme& theme,
+                 QWidget* parent)
+        : QDialog(parent), m_theme(theme) {
         setObjectName(QStringLiteral("XvaExportDialog"));
         setWindowTitle(tr("Export Dataset"));
         setModal(true);
@@ -1062,11 +1110,13 @@ public:
         addSection(tr("Formats"), &formatsBody);
         m_clips = new QCheckBox(tr("Video clips  (clip mp4)"), this);
         m_clips->setChecked(true);
-        m_frames = new QCheckBox(tr("Raw frame sequences  (img_00001.jpg)"), this);
+        m_frames =
+                new QCheckBox(tr("Raw frame sequences  (img_00001.jpg)"), this);
         formatsBody->addWidget(m_clips);
         formatsBody->addWidget(m_frames);
         auto* fpsRow = new QHBoxLayout;
-        fpsRow->addWidget(new QLabel(tr("RawFrames FPS (0 = use source):"), this));
+        fpsRow->addWidget(
+                new QLabel(tr("RawFrames FPS (0 = use source):"), this));
         m_fps = new QSpinBox(this);
         m_fps->setRange(0, 240);
         m_fps->setValue(0);
@@ -1141,9 +1191,11 @@ private:
 /** Label + description editor for one segment. */
 class SegmentEditDialog final : public QDialog {
 public:
-    SegmentEditDialog(const QStringList& labels, int currentIndex,
+    SegmentEditDialog(const QStringList& labels,
+                      int currentIndex,
                       const QString& description,
-                      const VideoClassifierTheme& theme, QWidget* parent)
+                      const VideoClassifierTheme& theme,
+                      QWidget* parent)
         : QDialog(parent) {
         setObjectName(QStringLiteral("XvaSegmentEditDialog"));
         setWindowTitle(tr("Edit segment"));
@@ -1152,12 +1204,13 @@ public:
         setMinimumSize(420, 260);
         QString css = dialogStyle(theme) + okButtonStyle(theme) +
                       cancelButtonStyle(theme);
-        css += ::style(QStringLiteral("QComboBox"),
-                     QStringLiteral("background-color: %1; color: %2; border: "
-                                    "1px solid %3; border-radius: 6px; padding: "
-                                    "3px 8px; min-height: 32px")
-                         .arg(theme.backgroundSecondary, theme.text,
-                              theme.borderLight));
+        css += ::style(
+                QStringLiteral("QComboBox"),
+                QStringLiteral("background-color: %1; color: %2; border: "
+                               "1px solid %3; border-radius: 6px; padding: "
+                               "3px 8px; min-height: 32px")
+                        .arg(theme.backgroundSecondary, theme.text,
+                             theme.borderLight));
         setStyleSheet(css);
         auto* layout = new QVBoxLayout(this);
         layout->setContentsMargins(18, 16, 18, 16);
@@ -1198,8 +1251,10 @@ private:
 /** Prompt editor for the AI video description. */
 class AIDescriptionDialog final : public QDialog {
 public:
-    AIDescriptionDialog(const QString& modelName, const QString& prompt,
-                        bool allowFullVideo, const VideoClassifierTheme& theme,
+    AIDescriptionDialog(const QString& modelName,
+                        const QString& prompt,
+                        bool allowFullVideo,
+                        const VideoClassifierTheme& theme,
                         QWidget* parent)
         : QDialog(parent) {
         setObjectName(QStringLiteral("XvaAIDescriptionDialog"));
@@ -1212,7 +1267,8 @@ public:
         auto* layout = new QVBoxLayout(this);
         layout->setContentsMargins(18, 16, 18, 16);
         layout->setSpacing(10);
-        auto* modelLabel = new QLabel(tr("Current model: %1").arg(modelName), this);
+        auto* modelLabel =
+                new QLabel(tr("Current model: %1").arg(modelName), this);
         modelLabel->setObjectName(QStringLiteral("XvaMetaLabel"));
         layout->addWidget(modelLabel);
         m_fullVideo = new QCheckBox(tr("Use full video"), this);
@@ -1222,10 +1278,10 @@ public:
         m_prompt->setObjectName(QStringLiteral("XvaSegmentDescription"));
         m_prompt->setMinimumHeight(160);
         layout->addWidget(m_prompt, 1);
-        auto* tip = new QLabel(
-                tr("Tip: The AI model is configured in Chatbot.\n"
-                   "Review the prompt before generating."),
-                this);
+        auto* tip =
+                new QLabel(tr("Tip: The AI model is configured in Chatbot.\n"
+                              "Review the prompt before generating."),
+                           this);
         tip->setObjectName(QStringLiteral("XvaMetaLabel"));
         layout->addWidget(tip);
         auto* buttons = new QHBoxLayout;
@@ -1251,7 +1307,8 @@ private:
 };
 
 /** Upstream _build_shortcuts_panel: a two-column key/action table in a menu. */
-void showShortcutPanel(QWidget* parent, QPushButton* anchor,
+void showShortcutPanel(QWidget* parent,
+                       QPushButton* anchor,
                        const VideoClassifierTheme& theme) {
     QMenu menu(parent);
     menu.setObjectName(QStringLiteral("XvaShortcutMenu"));
@@ -1271,19 +1328,20 @@ void showShortcutPanel(QWidget* parent, QPushButton* anchor,
     grid->addWidget(keyHeader, 1, 0);
     grid->addWidget(actionHeader, 1, 1);
     const std::pair<QString, QString> rows[] = {
-        {QStringLiteral("Space"), QObject::tr("Play / Pause")},
-        {QStringLiteral("← / →"), QObject::tr("Previous / next frame")},
-        {QStringLiteral("Shift+← / →"), QObject::tr("Back / forward 1 s")},
-        {QStringLiteral(","), QObject::tr("Previous segment")},
-        {QStringLiteral("."), QObject::tr("Next segment")},
-        {QStringLiteral("I / O"), QObject::tr("Mark in / mark out")},
-        {QStringLiteral("Enter"), QObject::tr("Commit marked range")},
-        {QStringLiteral("Delete"), QObject::tr("Delete selected segment")},
-        {QStringLiteral("Backspace"), QObject::tr("Delete selected segment")},
-        {QStringLiteral("Ctrl+S"), QObject::tr("Save annotations")},
-        {QStringLiteral("Ctrl+Z"), QObject::tr("Undo")},
-        {QStringLiteral("Ctrl+Shift+Z"), QObject::tr("Redo")},
-        {QStringLiteral("0-9"), QObject::tr("Select label slot")}};
+            {QStringLiteral("Space"), QObject::tr("Play / Pause")},
+            {QStringLiteral("← / →"), QObject::tr("Previous / next frame")},
+            {QStringLiteral("Shift+← / →"), QObject::tr("Back / forward 1 s")},
+            {QStringLiteral(","), QObject::tr("Previous segment")},
+            {QStringLiteral("."), QObject::tr("Next segment")},
+            {QStringLiteral("I / O"), QObject::tr("Mark in / mark out")},
+            {QStringLiteral("Enter"), QObject::tr("Commit marked range")},
+            {QStringLiteral("Delete"), QObject::tr("Delete selected segment")},
+            {QStringLiteral("Backspace"),
+             QObject::tr("Delete selected segment")},
+            {QStringLiteral("Ctrl+S"), QObject::tr("Save annotations")},
+            {QStringLiteral("Ctrl+Z"), QObject::tr("Undo")},
+            {QStringLiteral("Ctrl+Shift+Z"), QObject::tr("Redo")},
+            {QStringLiteral("0-9"), QObject::tr("Select label slot")}};
     int row = 2;
     for (const auto& [key, action] : rows) {
         auto* keyLabel = new QLabel(key, panel);
@@ -1297,14 +1355,15 @@ void showShortcutPanel(QWidget* parent, QPushButton* anchor,
     auto* action = new QWidgetAction(&menu);
     action->setDefaultWidget(panel);
     menu.addAction(action);
-    menu.setStyleSheet(dialogStyle(theme) +
-                      ::style(QStringLiteral("QMenu#XvaShortcutMenu"),
-                           QStringLiteral("border: 1px solid %1; "
-                                          "background-color: %2")
-                               .arg(theme.border, theme.backgroundSecondary)));
+    menu.setStyleSheet(
+            dialogStyle(theme) +
+            ::style(QStringLiteral("QMenu#XvaShortcutMenu"),
+                    QStringLiteral("border: 1px solid %1; "
+                                   "background-color: %2")
+                            .arg(theme.border, theme.backgroundSecondary)));
     menu.adjustSize();
-    QPoint position = anchor->mapToGlobal(
-            QPoint(anchor->width() - menu.sizeHint().width(), anchor->height()));
+    QPoint position = anchor->mapToGlobal(QPoint(
+            anchor->width() - menu.sizeHint().width(), anchor->height()));
     position.setY(position.y() + 4);
     menu.popup(position);
 }
@@ -1345,8 +1404,7 @@ protected:
         if (zoomPercent != 100 && !display.isNull() && scale > 0) {
             if (scale > 1.0) {
                 // Zoom in: crop the center so the fitted frame is enlarged.
-                const int cropWidth =
-                        std::max(1, int(display.width() / scale));
+                const int cropWidth = std::max(1, int(display.width() / scale));
                 const int cropHeight =
                         std::max(1, int(display.height() / scale));
                 display = display.copy((display.width() - cropWidth) / 2,
@@ -1355,13 +1413,12 @@ protected:
             } else {
                 // Zoom out: pad with black so the fitted frame shrinks.
                 QImage canvas(int(display.width() / scale),
-                              int(display.height() / scale),
-                              display.format());
+                              int(display.height() / scale), display.format());
                 canvas.fill(Qt::black);
                 QPainter painter(&canvas);
-                painter.drawImage(
-                        (canvas.width() - display.width()) / 2,
-                        (canvas.height() - display.height()) / 2, display);
+                painter.drawImage((canvas.width() - display.width()) / 2,
+                                  (canvas.height() - display.height()) / 2,
+                                  display);
                 display = canvas;
             }
         }
@@ -1371,9 +1428,11 @@ protected:
 
 }  // namespace
 
-// ---- VideoAnnotationDialog ----------------------------------------------------
+// ---- VideoAnnotationDialog
+// ----------------------------------------------------
 
-VideoAnnotationDialog::VideoAnnotationDialog(QWidget* parent) : QDialog(parent) {
+VideoAnnotationDialog::VideoAnnotationDialog(QWidget* parent)
+    : QDialog(parent) {
     setObjectName(QStringLiteral("VideoClassifierDialog"));
     setWindowTitle(tr("Video Classifier"));
     setWindowFlags(Qt::Window | Qt::WindowMinimizeButtonHint |
@@ -1415,7 +1474,9 @@ VideoAnnotationDialog::VideoAnnotationDialog(QWidget* parent) : QDialog(parent) 
 
     // player
     auto* player = static_cast<AnnotationVideoPlayer*>(m_player);
-    player->frameChanged = [this](int frameIndex) { onFrameChanged(frameIndex); };
+    player->frameChanged = [this](int frameIndex) {
+        onFrameChanged(frameIndex);
+    };
     player->sizeChanged = [this](int width, int height) {
         if (m_data.width == width && m_data.height == height) return;
         m_data.width = width;
@@ -1441,15 +1502,16 @@ VideoAnnotationDialog::VideoAnnotationDialog(QWidget* parent) : QDialog(parent) 
     connect(m_timeline, &VideoTimelineWidget::seekRequested, this,
             &VideoAnnotationDialog::seek);
     connect(m_timeline, &VideoTimelineWidget::segmentRequested, this,
-            [this](qint64 startMs, qint64 endMs) { addSegment(startMs, endMs); });
+            [this](qint64 startMs, qint64 endMs) {
+                addSegment(startMs, endMs);
+            });
     connect(m_timeline, &VideoTimelineWidget::segmentCreationBlocked, this,
             [this]() {
                 // Upstream _on_timeline_create_blocked.
-                QMessageBox::information(
-                        this, tr("Add segment"),
-                        m_data.labels.isEmpty()
-                                ? tr("Create a label first.")
-                                : tr("Select a label first."));
+                QMessageBox::information(this, tr("Add segment"),
+                                         m_data.labels.isEmpty()
+                                                 ? tr("Create a label first.")
+                                                 : tr("Select a label first."));
             });
     connect(m_timeline, &VideoTimelineWidget::segmentSelected, this,
             &VideoAnnotationDialog::selectSegmentById);
@@ -1482,10 +1544,12 @@ VideoAnnotationDialog::VideoAnnotationDialog(QWidget* parent) : QDialog(parent) 
             });
     connect(m_timeline, &VideoTimelineWidget::viewChanged, this,
             [this](qint64 startMs, qint64 visibleMs, qint64 durationMs) {
-                const qint64 maxStart = std::max<qint64>(0, durationMs - visibleMs);
+                const qint64 maxStart =
+                        std::max<qint64>(0, durationMs - visibleMs);
                 m_timelineScroll->blockSignals(true);
                 m_timelineScroll->setRange(0, int(maxStart));
-                m_timelineScroll->setPageStep(int(std::max<qint64>(1, visibleMs)));
+                m_timelineScroll->setPageStep(
+                        int(std::max<qint64>(1, visibleMs)));
                 m_timelineScroll->setSingleStep(
                         int(std::max<qint64>(1, visibleMs / 20)));
                 m_timelineScroll->setValue(int(startMs));
@@ -1493,9 +1557,8 @@ VideoAnnotationDialog::VideoAnnotationDialog(QWidget* parent) : QDialog(parent) 
                 m_timelineScroll->blockSignals(false);
             });
     m_timelineScroll->blockSignals(true);
-    connect(m_timelineScroll, &QScrollBar::valueChanged, this, [this](int value) {
-        m_timeline->setViewStart(value);
-    });
+    connect(m_timelineScroll, &QScrollBar::valueChanged, this,
+            [this](int value) { m_timeline->setViewStart(value); });
     m_timelineZoom->blockSignals(true);
     connect(m_timelineZoom, &QSlider::valueChanged, this, [this](int value) {
         m_timeline->setZoomFactor(
@@ -1513,9 +1576,9 @@ VideoAnnotationDialog::VideoAnnotationDialog(QWidget* parent) : QDialog(parent) 
     });
     const auto stepFrame = [this](int delta) {
         if (m_player->totalVideoFrames() <= 0) return;
-        m_player->seekToFrame(std::clamp(
-                videoFrameAt(m_currentMs, m_data.fps) + delta, 0,
-                m_player->totalVideoFrames() - 1));
+        m_player->seekToFrame(
+                std::clamp(videoFrameAt(m_currentMs, m_data.fps) + delta, 0,
+                           m_player->totalVideoFrames() - 1));
     };
     connect(m_previousFrameButton, &QPushButton::clicked, this,
             [stepFrame]() { stepFrame(-1); });
@@ -1525,9 +1588,8 @@ VideoAnnotationDialog::VideoAnnotationDialog(QWidget* parent) : QDialog(parent) 
             [this]() { seek(std::max<qint64>(0, m_currentMs - 1000)); });
     connect(m_forwardButton, &QPushButton::clicked, this,
             [this]() { seek(m_currentMs + 1000); });
-    connect(m_fitButton, &QPushButton::toggled, this, [this](bool on) {
-        m_zoomPanel->setVisible(on);
-    });
+    connect(m_fitButton, &QPushButton::toggled, this,
+            [this](bool on) { m_zoomPanel->setVisible(on); });
     connect(m_previewZoom, &QSlider::valueChanged, this,
             &VideoAnnotationDialog::setPreviewZoom);
     connect(findChild<QPushButton*>(QStringLiteral("VideoOpenVideo")),
@@ -1555,13 +1617,15 @@ VideoAnnotationDialog::VideoAnnotationDialog(QWidget* parent) : QDialog(parent) 
             &VideoAnnotationDialog::splitSelectedSegment);
     connect(findChild<QPushButton*>(QStringLiteral("VideoShortcuts")),
             &QPushButton::clicked, this, [this]() {
-                showShortcutPanel(this, findChild<QPushButton*>(
-                                               QStringLiteral("VideoShortcuts")),
-                                   m_theme);
+                showShortcutPanel(this,
+                                  findChild<QPushButton*>(
+                                          QStringLiteral("VideoShortcuts")),
+                                  m_theme);
             });
     connect(findChild<QPushButton*>(QStringLiteral("VideoTutorial")),
             &QPushButton::clicked, this, []() {
-                QDesktopServices::openUrl(QUrl(QString::fromLatin1(kTutorialUrl)));
+                QDesktopServices::openUrl(
+                        QUrl(QString::fromLatin1(kTutorialUrl)));
             });
 
     // labels
@@ -1573,7 +1637,9 @@ VideoAnnotationDialog::VideoAnnotationDialog(QWidget* parent) : QDialog(parent) 
                         : QColor());
     });
     connect(m_labels, &QListWidget::itemDoubleClicked, this,
-            [this](QListWidgetItem* item) { renameLabel(m_labels->row(item)); });
+            [this](QListWidgetItem* item) {
+                renameLabel(m_labels->row(item));
+            });
     connect(m_labels, &QWidget::customContextMenuRequested, this,
             [this](const QPoint& position) {
                 QListWidgetItem* item = m_labels->itemAt(position);
@@ -1612,9 +1678,10 @@ VideoAnnotationDialog::VideoAnnotationDialog(QWidget* parent) : QDialog(parent) 
                 QMenu menu(this);
                 menu.setObjectName(QStringLiteral("XvaSegmentMenu"));
                 QString css = dialogStyle(m_theme);
-                css += ::style(QStringLiteral("QMenu::item"),
-                             QStringLiteral("padding: 6px 28px 6px 32px; "
-                                            "min-height: 16px; font-size: 13px"));
+                css += ::style(
+                        QStringLiteral("QMenu::item"),
+                        QStringLiteral("padding: 6px 28px 6px 32px; "
+                                       "min-height: 16px; font-size: 13px"));
                 menu.setStyleSheet(css);
                 menu.addAction(plainSvg(QStringLiteral("arrow-right")),
                                tr("Jump to start"), this, [this, item]() {
@@ -1627,7 +1694,8 @@ VideoAnnotationDialog::VideoAnnotationDialog(QWidget* parent) : QDialog(parent) 
                                &VideoAnnotationDialog::relabelSelectedSegment);
                 menu.addSeparator();
                 menu.addAction(plainSvg(QStringLiteral("trash")), tr("Delete"),
-                               this, &VideoAnnotationDialog::deleteSelectedSegment);
+                               this,
+                               &VideoAnnotationDialog::deleteSelectedSegment);
                 menu.exec(m_segments->mapToGlobal(position));
             });
     connect(m_description, &QPlainTextEdit::textChanged, this, [this]() {
@@ -1667,11 +1735,13 @@ VideoAnnotationDialog::VideoAnnotationDialog(QWidget* parent) : QDialog(parent) 
             {QKeySequence(Qt::Key_Delete), QKeySequence(Qt::Key_Backspace)},
             [this]() { deleteSelectedSegment(); });
     command("undo", tr("Undo video annotation edit"), tr("History"),
-            {QKeySequence(Qt::CTRL | Qt::Key_Z)},
-            [this]() { if (m_undoButton->isEnabled()) undoLastEdit(); });
+            {QKeySequence(Qt::CTRL | Qt::Key_Z)}, [this]() {
+                if (m_undoButton->isEnabled()) undoLastEdit();
+            });
     command("redo", tr("Redo video annotation edit"), tr("History"),
-            {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z)},
-            [this]() { if (m_redoButton->isEnabled()) redoLastEdit(); });
+            {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z)}, [this]() {
+                if (m_redoButton->isEnabled()) redoLastEdit();
+            });
     command("next-frame", tr("Next video frame"), tr("Playback / Frames"),
             {QKeySequence(Qt::Key_Right)}, [stepFrame]() { stepFrame(1); });
     command("previous-frame", tr("Previous video frame"),
@@ -1733,12 +1803,12 @@ QWidget* VideoAnnotationDialog::buildPreviewPanel() {
     auto* actionsLayout = new QHBoxLayout(actions);
     actionsLayout->setContentsMargins(0, 0, 0, 0);
     actionsLayout->setSpacing(2);
-    auto* shortcuts = iconButton(QStringLiteral("command"), tr("Show shortcuts"),
-                                 QString(), 14);
+    auto* shortcuts = iconButton(QStringLiteral("command"),
+                                 tr("Show shortcuts"), QString(), 14);
     shortcuts->setObjectName(QStringLiteral("VideoShortcuts"));
     actionsLayout->addWidget(shortcuts);
-    auto* tutorial = iconButton(QStringLiteral("help-circle"), tr("Open tutorial"),
-                                QString(), 14);
+    auto* tutorial = iconButton(QStringLiteral("help-circle"),
+                                tr("Open tutorial"), QString(), 14);
     tutorial->setObjectName(QStringLiteral("VideoTutorial"));
     actionsLayout->addWidget(tutorial);
     headerLayout->addWidget(actions);
@@ -1767,16 +1837,20 @@ QWidget* VideoAnnotationDialog::buildPreviewPanel() {
     m_durationLabel->setObjectName(QStringLiteral("XvaDurationLabel"));
     footerLayout->addWidget(m_durationLabel);
     footerLayout->addStretch(1);
-    m_backwardButton = iconButton(QStringLiteral("chevrons-left"), tr("Back 1s"));
+    m_backwardButton =
+            iconButton(QStringLiteral("chevrons-left"), tr("Back 1s"));
     m_previousFrameButton =
             iconButton(QStringLiteral("chevron-left"), tr("Previous frame"));
     m_playButton = iconButton(QStringLiteral("play"), tr("Play/Pause"));
     m_playButton->setObjectName(QStringLiteral("VideoPlayPause"));
-    m_nextFrameButton = iconButton(QStringLiteral("chevron-right"), tr("Next frame"));
-    m_forwardButton = iconButton(QStringLiteral("chevrons-right"), tr("Forward 1s"));
+    m_nextFrameButton =
+            iconButton(QStringLiteral("chevron-right"), tr("Next frame"));
+    m_forwardButton =
+            iconButton(QStringLiteral("chevrons-right"), tr("Forward 1s"));
     m_transportButtons = {m_backwardButton, m_previousFrameButton, m_playButton,
                           m_nextFrameButton, m_forwardButton};
-    for (QPushButton* button : m_transportButtons) footerLayout->addWidget(button);
+    for (QPushButton* button : m_transportButtons)
+        footerLayout->addWidget(button);
     footerLayout->addStretch(1);
     m_fitButton = iconButton(QStringLiteral("scan-search"), tr("Preview zoom"));
     m_fitButton->setCheckable(true);
@@ -1791,7 +1865,8 @@ QWidget* VideoAnnotationDialog::buildPreviewPanel() {
     m_exportFrameButton = iconButton(QStringLiteral("image"), tr("Save frame"));
     m_exportFrameButton->setObjectName(QStringLiteral("VideoExportFrame"));
     footerLayout->addWidget(m_exportFrameButton);
-    m_exportDatasetButton = iconButton(QStringLiteral("upload"), tr("Export dataset"));
+    m_exportDatasetButton =
+            iconButton(QStringLiteral("upload"), tr("Export dataset"));
     m_exportDatasetButton->setObjectName(QStringLiteral("ExportVideoDataset"));
     footerLayout->addWidget(m_exportDatasetButton);
     layout->addWidget(footer);
@@ -1843,11 +1918,13 @@ QWidget* VideoAnnotationDialog::buildRightPanel() {
     labelActionsLayout->setSpacing(2);
     auto* add = iconButton(QStringLiteral("plus"), tr("Add label"));
     add->setObjectName(QStringLiteral("VideoAddLabel"));
-    auto* settings = iconButton(QStringLiteral("settings"), tr("Manage labels"));
+    auto* settings =
+            iconButton(QStringLiteral("settings"), tr("Manage labels"));
     settings->setObjectName(QStringLiteral("VideoLabelSettings"));
     labelActionsLayout->addWidget(add);
     labelActionsLayout->addWidget(settings);
-    labelsLayout->addLayout(panelHeader(tr("Labels"), labelActions, labelsPanel));
+    labelsLayout->addLayout(
+            panelHeader(tr("Labels"), labelActions, labelsPanel));
     m_labels = new QListWidget(labelsPanel);
     m_labels->setObjectName(QStringLiteral("VideoLabels"));
     m_labels->setProperty("xvaList", true);
@@ -1866,7 +1943,8 @@ QWidget* VideoAnnotationDialog::buildRightPanel() {
     segmentsLayout->setSpacing(8);
     m_segmentCountLabel = new QLabel(tr("total: 0"), segmentsPanel);
     m_segmentCountLabel->setStyleSheet(
-            QStringLiteral("color: %1; font-size: 11px").arg(m_theme.textSecondary));
+            QStringLiteral("color: %1; font-size: 11px")
+                    .arg(m_theme.textSecondary));
     m_segmentCountLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     segmentsLayout->addLayout(
             panelHeader(tr("Segments"), m_segmentCountLabel, segmentsPanel));
@@ -1883,11 +1961,11 @@ QWidget* VideoAnnotationDialog::buildRightPanel() {
     auto* descriptionLayout = new QVBoxLayout(descriptionPanel);
     descriptionLayout->setContentsMargins(12, 12, 12, 12);
     descriptionLayout->setSpacing(8);
-    m_aiDescriptionButton =
-            iconButton(QStringLiteral("wand"), tr("Generate description with AI"));
+    m_aiDescriptionButton = iconButton(QStringLiteral("wand"),
+                                       tr("Generate description with AI"));
     m_aiDescriptionButton->setObjectName(QStringLiteral("VideoAiDescription"));
-    descriptionLayout->addLayout(
-            panelHeader(tr("Description"), m_aiDescriptionButton, descriptionPanel));
+    descriptionLayout->addLayout(panelHeader(
+            tr("Description"), m_aiDescriptionButton, descriptionPanel));
     m_description = new QPlainTextEdit(descriptionPanel);
     m_description->setObjectName(QStringLiteral("XvaSegmentDescription"));
     m_description->setPlaceholderText(
@@ -1914,9 +1992,11 @@ QWidget* VideoAnnotationDialog::buildTimelinePanel() {
     m_undoButton->setObjectName(QStringLiteral("VideoUndo"));
     m_redoButton = iconButton(QStringLiteral("redo"), tr("Redo"));
     m_redoButton->setObjectName(QStringLiteral("VideoRedo"));
-    m_splitButton = iconButton(QStringLiteral("scissors"), tr("Split at playhead"));
+    m_splitButton =
+            iconButton(QStringLiteral("scissors"), tr("Split at playhead"));
     m_splitButton->setObjectName(QStringLiteral("VideoSplitSegment"));
-    m_exportSegmentButton = iconButton(QStringLiteral("upload"), tr("Export segment"));
+    m_exportSegmentButton =
+            iconButton(QStringLiteral("upload"), tr("Export segment"));
     m_exportSegmentButton->setObjectName(QStringLiteral("VideoExportSegment"));
     for (QPushButton* button :
          {m_undoButton, m_redoButton, m_splitButton, m_exportSegmentButton})
@@ -1931,9 +2011,11 @@ QWidget* VideoAnnotationDialog::buildTimelinePanel() {
     hint->hide();
     toolbarLayout->addWidget(hint);
     toolbarLayout->addStretch(1);
-    auto* zoomOut = iconButton(QStringLiteral("zoom-out"), tr("Zoom timeline out"));
-    connect(zoomOut, &QPushButton::clicked, this,
-            [this]() { m_timelineZoom->setValue(m_timelineZoom->value() - 5); });
+    auto* zoomOut =
+            iconButton(QStringLiteral("zoom-out"), tr("Zoom timeline out"));
+    connect(zoomOut, &QPushButton::clicked, this, [this]() {
+        m_timelineZoom->setValue(m_timelineZoom->value() - 5);
+    });
     toolbarLayout->addWidget(zoomOut);
     m_timelineZoom = new QSlider(Qt::Horizontal, toolbar);
     m_timelineZoom->setObjectName(QStringLiteral("XvaSlider"));
@@ -1942,9 +2024,11 @@ QWidget* VideoAnnotationDialog::buildTimelinePanel() {
     m_timelineZoom->setFixedWidth(150);
     m_timelineZoom->setTickPosition(QSlider::NoTicks);
     toolbarLayout->addWidget(m_timelineZoom);
-    auto* zoomIn = iconButton(QStringLiteral("zoom-in"), tr("Zoom timeline in"));
-    connect(zoomIn, &QPushButton::clicked, this,
-            [this]() { m_timelineZoom->setValue(m_timelineZoom->value() + 5); });
+    auto* zoomIn =
+            iconButton(QStringLiteral("zoom-in"), tr("Zoom timeline in"));
+    connect(zoomIn, &QPushButton::clicked, this, [this]() {
+        m_timelineZoom->setValue(m_timelineZoom->value() + 5);
+    });
     toolbarLayout->addWidget(zoomIn);
     layout->addWidget(toolbar);
     layout->addWidget(m_timeline);
@@ -1957,31 +2041,32 @@ QWidget* VideoAnnotationDialog::buildTimelinePanel() {
 }
 
 QPushButton* VideoAnnotationDialog::iconButton(const QString& icon,
-                                                const QString& tip,
-                                                const QString& colorRole,
-                                                int size) {
+                                               const QString& tip,
+                                               const QString& colorRole,
+                                               int size) {
     auto* button = new QPushButton(this);
     button->setObjectName(QStringLiteral("XvaIconButton"));
     button->setFixedSize(24, 24);
     button->setIconSize(QSize(size, size));
-    button->setIcon(themedSvg(
-            icon,
-            colorRole.isEmpty() ? themeColor(QStringLiteral("text"))
-                                : themeColor(colorRole),
-            themeColor(QStringLiteral("text_secondary")), size));
+    button->setIcon(
+            themedSvg(icon,
+                      colorRole.isEmpty() ? themeColor(QStringLiteral("text"))
+                                          : themeColor(colorRole),
+                      themeColor(QStringLiteral("text_secondary")), size));
     button->setToolTip(tip);
     return button;
 }
 
 void VideoAnnotationDialog::applyTheme() {
-    m_theme = isDark() ? VideoClassifierTheme::dark() : VideoClassifierTheme::light();
+    m_theme = isDark() ? VideoClassifierTheme::dark()
+                       : VideoClassifierTheme::light();
     setStyleSheet(dialogStyle(m_theme));
     m_timeline->setTheme(m_theme);
     if (m_dropZone) m_dropZone->setStyleSheet(dropZoneStyle(m_theme));
     if (m_segmentCountLabel)
         m_segmentCountLabel->setStyleSheet(
                 QStringLiteral("color: %1; font-size: 11px")
-                    .arg(m_theme.textSecondary));
+                        .arg(m_theme.textSecondary));
 }
 
 bool VideoAnnotationDialog::isDark() const {
@@ -2018,7 +2103,8 @@ bool VideoAnnotationDialog::openVideo(const QString& path) {
     m_videoPath = path;
     m_data = loaded;
     m_data.video = QFileInfo(path).fileName();
-    // Refresh probe info the sidecar does not carry (upstream _apply_loaded_video).
+    // Refresh probe info the sidecar does not carry (upstream
+    // _apply_loaded_video).
     if (m_data.fps <= 0) m_data.fps = m_player->videoFps();
     if (m_data.durationMs <= 0 && m_data.fps > 0 &&
         m_player->totalVideoFrames() > 0)
@@ -2058,7 +2144,8 @@ bool VideoAnnotationDialog::openVideo(const QString& path) {
     return true;
 }
 
-void VideoAnnotationDialog::setTimelineThumbnails(const QVector<QImage>& images) {
+void VideoAnnotationDialog::setTimelineThumbnails(
+        const QVector<QImage>& images) {
     m_timeline->setThumbnails(images);
     m_timeline->setProperty("thumbnailCount", images.size());
 }
@@ -2087,11 +2174,11 @@ void VideoAnnotationDialog::refreshHeader() {
         m_titleLabel->setText(m_data.video);
         m_metaLabel->setText(
                 tr("FPS: %1 | Size: %2x%3")
-                    .arg(m_data.fps, 0, 'f', 2)
-                    .arg(m_data.width > 0 ? QString::number(m_data.width)
-                                          : QStringLiteral("?"))
-                    .arg(m_data.height > 0 ? QString::number(m_data.height)
-                                           : QStringLiteral("?")));
+                        .arg(m_data.fps, 0, 'f', 2)
+                        .arg(m_data.width > 0 ? QString::number(m_data.width)
+                                              : QStringLiteral("?"))
+                        .arg(m_data.height > 0 ? QString::number(m_data.height)
+                                               : QStringLiteral("?")));
     }
     m_currentTimeLabel->setText(formatFrameTimecode(m_currentMs, m_data.fps));
     m_durationLabel->setText(
@@ -2134,17 +2221,19 @@ void VideoAnnotationDialog::refreshActions() {
     m_undoButton->setEnabled(edit && !m_undoStack.isEmpty());
     m_redoButton->setEnabled(edit && !m_redoStack.isEmpty());
     m_splitButton->setEnabled(canSplitAtPlayhead());
-    m_exportSegmentButton->setEnabled(edit && !m_timeline->selectedId().isEmpty());
+    m_exportSegmentButton->setEnabled(edit &&
+                                      !m_timeline->selectedId().isEmpty());
 }
 
 void VideoAnnotationDialog::refreshLabels() {
     const QString current = m_labels->currentItem()
-                                   ? m_labels->currentItem()->text()
-                                   : QString();
+                                    ? m_labels->currentItem()->text()
+                                    : QString();
     QStringList names = m_data.labels;
-    std::sort(names.begin(), names.end(), [](const QString& a, const QString& b) {
-        return a.compare(b, Qt::CaseInsensitive) < 0;
-    });
+    std::sort(names.begin(), names.end(),
+              [](const QString& a, const QString& b) {
+                  return a.compare(b, Qt::CaseInsensitive) < 0;
+              });
     m_labels->blockSignals(true);
     m_labels->clear();
     for (const QString& name : names) {
@@ -2155,7 +2244,8 @@ void VideoAnnotationDialog::refreshLabels() {
     if (row < 0 && m_labels->count() > 0) row = 0;
     m_labels->setCurrentRow(row);
     m_labels->blockSignals(false);
-    m_timeline->setCurrentLabelColor(row >= 0 ? labelColor(names[row]) : QColor());
+    m_timeline->setCurrentLabelColor(row >= 0 ? labelColor(names[row])
+                                              : QColor());
     m_timeline->setSegmentCreationEnabled(row >= 0);
 }
 
@@ -2166,13 +2256,12 @@ void VideoAnnotationDialog::refreshSegments() {
     for (const VideoSegment& segment : m_data.segments) {
         auto* item = new QListWidgetItem(
                 QStringLiteral("%1  |  %2 – %3  (%4)")
-                    .arg(segment.label.isEmpty() ? tr("(unlabeled)")
-                                                  : segment.label,
-                         formatTimecode(segment.startMs),
-                         formatTimecode(segment.endMs),
-                         formatTimecode(
-                                 std::max<qint64>(0, segment.endMs -
-                                                       segment.startMs))),
+                        .arg(segment.label.isEmpty() ? tr("(unlabeled)")
+                                                     : segment.label,
+                             formatTimecode(segment.startMs),
+                             formatTimecode(segment.endMs),
+                             formatTimecode(std::max<qint64>(
+                                     0, segment.endMs - segment.startMs))),
                 m_segments);
         item->setData(Qt::UserRole, segment.id);
         item->setIcon(QIcon(colorDot(labelColor(segment.label), 14)));
@@ -2189,13 +2278,13 @@ void VideoAnnotationDialog::refreshSegments() {
 
 void VideoAnnotationDialog::refreshTimeline() {
     QHash<QString, QColor> colors;
-    for (const QString& name : m_data.labels) colors.insert(name, labelColor(name));
+    for (const QString& name : m_data.labels)
+        colors.insert(name, labelColor(name));
     m_timeline->setSegments(m_data.segments, colors);
     const int row = m_segments->currentRow();
-    m_timeline->setSelected(
-            row >= 0 && row < m_data.segments.size()
-                    ? m_data.segments[row].id
-                    : QString());
+    m_timeline->setSelected(row >= 0 && row < m_data.segments.size()
+                                    ? m_data.segments[row].id
+                                    : QString());
     m_timeline->setPlayhead(m_currentMs);
 }
 
@@ -2258,13 +2347,12 @@ void VideoAnnotationDialog::onFrameChanged(int frameIndex) {
 // ---- segment editing ------------------------------------------------------
 
 bool VideoAnnotationDialog::hasSegmentOverlap(qint64 startMs,
-                                             qint64 endMs,
-                                             const QString& ignoreId) const {
+                                              qint64 endMs,
+                                              const QString& ignoreId) const {
     if (endMs <= startMs) return true;
     for (const VideoSegment& segment : m_data.segments) {
         if (!ignoreId.isEmpty() && segment.id == ignoreId) continue;
-        if (std::max(startMs, segment.startMs) <
-            std::min(endMs, segment.endMs))
+        if (std::max(startMs, segment.startMs) < std::min(endMs, segment.endMs))
             return true;
     }
     return false;
@@ -2286,7 +2374,7 @@ VideoSegment VideoAnnotationDialog::makeSegment(const QString& label,
 QString VideoAnnotationDialog::activeLabel() const {
     const int row = m_labels->currentRow();
     return row >= 0 && m_labels->item(row) ? m_labels->item(row)->text()
-                                            : QString();
+                                           : QString();
 }
 
 void VideoAnnotationDialog::appendSegment(const VideoSegment& segment,
@@ -2306,10 +2394,10 @@ void VideoAnnotationDialog::appendSegment(const VideoSegment& segment,
 void VideoAnnotationDialog::addSegment(qint64 startMs, qint64 endMs) {
     const QString label = activeLabel();
     if (label.isEmpty()) {
-        QMessageBox::information(
-                this, tr("Add segment"),
-                m_data.labels.isEmpty() ? tr("Create a label first.")
-                                        : tr("Select a label first."));
+        QMessageBox::information(this, tr("Add segment"),
+                                 m_data.labels.isEmpty()
+                                         ? tr("Create a label first.")
+                                         : tr("Select a label first."));
         return;
     }
     if (hasSegmentOverlap(startMs, endMs)) return;
@@ -2333,7 +2421,7 @@ void VideoAnnotationDialog::commitMarkedRange() {
     m_markStart = m_markEnd = -1;
     if (end - start < kMinSegmentMs) {
         QMessageBox::information(this, tr("Add segment"),
-                                tr("The marked range is too short."));
+                                 tr("The marked range is too short."));
         return;
     }
     QString label = activeLabel();
@@ -2364,8 +2452,10 @@ void VideoAnnotationDialog::splitSelectedSegment() {
     const int splitRow = splitTargetRow();
     if (splitRow < 0) return;
     const VideoSegment original = m_data.segments[splitRow];
-    VideoSegment first = makeSegment(original.label, original.startMs, m_currentMs);
-    VideoSegment second = makeSegment(original.label, m_currentMs, original.endMs);
+    VideoSegment first =
+            makeSegment(original.label, original.startMs, m_currentMs);
+    VideoSegment second =
+            makeSegment(original.label, m_currentMs, original.endMs);
     first.description = original.description;
     second.description = original.description;
     pushUndoSnapshot();
@@ -2382,17 +2472,19 @@ void VideoAnnotationDialog::relabelSelectedSegment() {
     if (row < 0) return;
     if (m_data.labels.isEmpty()) {
         QMessageBox::information(this, tr("Edit segment"),
-                                tr("Define some labels first."));
+                                 tr("Define some labels first."));
         return;
     }
     const VideoSegment& segment = m_data.segments[row];
-    SegmentEditDialog dialog(m_data.labels, m_data.labels.indexOf(segment.label),
+    SegmentEditDialog dialog(m_data.labels,
+                             m_data.labels.indexOf(segment.label),
                              segment.description, m_theme, this);
     if (dialog.exec() != QDialog::Accepted) return;
-    const QString label = dialog.labelIndex() >= 0 &&
-                                  dialog.labelIndex() < m_data.labels.size()
-                              ? m_data.labels[dialog.labelIndex()]
-                              : QString();
+    const QString label =
+            dialog.labelIndex() >= 0 &&
+                            dialog.labelIndex() < m_data.labels.size()
+                    ? m_data.labels[dialog.labelIndex()]
+                    : QString();
     if (label.isEmpty()) return;
     if (label == segment.label && dialog.description() == segment.description)
         return;
@@ -2454,7 +2546,8 @@ void VideoAnnotationDialog::ensureUniqueColors() {
         if (!color.isValid() || used.contains(color.name()))
             color = QColor(colorFor(i));
         int step = 0;
-        while (used.contains(color.name())) color = QColor(colorFor(i + ++step));
+        while (used.contains(color.name()))
+            color = QColor(colorFor(i + ++step));
         m_data.labelColors.insert(name, color.name());
         used.append(color.name());
     }
@@ -2462,7 +2555,8 @@ void VideoAnnotationDialog::ensureUniqueColors() {
 
 QColor VideoAnnotationDialog::labelColor(const QString& label) const {
     QColor color(m_data.labelColors.value(label).toString());
-    if (!color.isValid()) color = QColor(colorFor(m_data.labels.indexOf(label)));
+    if (!color.isValid())
+        color = QColor(colorFor(m_data.labels.indexOf(label)));
     return color;
 }
 
@@ -2499,8 +2593,8 @@ void VideoAnnotationDialog::changeLabelColor(int row) {
     if (row < 0) row = m_labels->currentRow();
     if (row < 0 || row >= m_labels->count()) return;
     const QString name = m_labels->item(row)->text();
-    const QColor color = QColorDialog::getColor(
-            labelColor(name), this, tr("Pick color"));
+    const QColor color =
+            QColorDialog::getColor(labelColor(name), this, tr("Pick color"));
     if (!color.isValid()) return;
     m_data.labelColors.insert(name, color.name());
     setDirty();
@@ -2516,7 +2610,7 @@ void VideoAnnotationDialog::deleteLabel(int row) {
                 this, tr("Delete label"),
                 tr("Deleting label '%1' will also remove all associated "
                    "segments.\n\nContinue?")
-                    .arg(name),
+                        .arg(name),
                 QMessageBox::Yes | QMessageBox::No,
                 QMessageBox::No) != QMessageBox::Yes)
         return;
@@ -2550,7 +2644,8 @@ void VideoAnnotationDialog::openLabelSettings() {
     }
     // Renames keep the original label's color; the dialog reports both names.
     for (const auto& change : changes) {
-        if (change.original.isEmpty() || change.original == change.name) continue;
+        if (change.original.isEmpty() || change.original == change.name)
+            continue;
         for (VideoSegment& segment : m_data.segments)
             if (segment.label == change.original) segment.label = change.name;
     }
@@ -2614,8 +2709,8 @@ void VideoAnnotationDialog::setDirty() {
 
 // ---- export ---------------------------------------------------------------
 
-bool VideoAnnotationDialog::exportSelectedSegmentVideo(const QString& outputPath,
-                                                       QString* error) {
+bool VideoAnnotationDialog::exportSelectedSegmentVideo(
+        const QString& outputPath, QString* error) {
     return exportSelectedSegment(VideoSegmentExportFormat::Video, outputPath,
                                  error);
 }
@@ -2637,10 +2732,10 @@ bool VideoAnnotationDialog::exportSelectedSegment(
         return false;
     }
     const VideoSegment segment = m_data.segments[row];
-    QProgressDialog progress(
-            format == VideoSegmentExportFormat::Video ? tr("Exporting video")
-                                                       : tr("Exporting frames"),
-            tr("Cancel"), 0, 100, this);
+    QProgressDialog progress(format == VideoSegmentExportFormat::Video
+                                     ? tr("Exporting video")
+                                     : tr("Exporting frames"),
+                             tr("Cancel"), 0, 100, this);
     progress.setWindowModality(Qt::WindowModal);
     progress.setAutoClose(true);
     QString localError;
@@ -2663,7 +2758,7 @@ void VideoAnnotationDialog::saveCurrentFrame() {
             static_cast<AnnotationVideoPlayer*>(m_player)->displayedPixmap();
     if (pixmap.isNull()) {
         QMessageBox::information(this, tr("Save current frame"),
-                                tr("No decoded frame is available yet."));
+                                 tr("No decoded frame is available yet."));
         return;
     }
     const QFileInfo info(m_videoPath);
@@ -2671,8 +2766,9 @@ void VideoAnnotationDialog::saveCurrentFrame() {
             formatFrameTimecode(m_currentMs, m_data.fps).replace(':', '-');
     const QString path = QFileDialog::getSaveFileName(
             this, tr("Save current frame"),
-            QDir(info.absolutePath()).filePath(
-                    QStringLiteral("%1_%2.png").arg(videoStem(m_videoPath), frame)),
+            QDir(info.absolutePath())
+                    .filePath(QStringLiteral("%1_%2.png")
+                                      .arg(videoStem(m_videoPath), frame)),
             tr("PNG Image (*.png);;JPEG Image (*.jpg *.jpeg)"));
     if (!path.isEmpty() && !pixmap.save(path))
         QMessageBox::warning(this, tr("Save current frame"),
@@ -2688,9 +2784,9 @@ void VideoAnnotationDialog::exportSelectedSegmentToVideo() {
     const QFileInfo info(m_videoPath);
     QString path = QFileDialog::getSaveFileName(
             this, tr("Export segment"),
-            QDir(info.absolutePath()).filePath(QStringLiteral("%1_%2.mp4")
-                                                   .arg(videoStem(m_videoPath),
-                                                        segment.id)),
+            QDir(info.absolutePath())
+                    .filePath(QStringLiteral("%1_%2.mp4")
+                                      .arg(videoStem(m_videoPath), segment.id)),
             tr("MP4 Video (*.mp4)"));
     if (path.isEmpty()) return;
     if (!path.endsWith(QStringLiteral(".mp4"), Qt::CaseInsensitive))
@@ -2708,10 +2804,9 @@ void VideoAnnotationDialog::openExportDatasetDialog() {
         return;
     }
     if (!confirmSave()) return;
-    ExportDialog dialog(
-            QDir(QFileInfo(m_videoPath).absolutePath())
-                    .filePath(videoStem(m_videoPath)),
-            m_theme, this);
+    ExportDialog dialog(QDir(QFileInfo(m_videoPath).absolutePath())
+                                .filePath(videoStem(m_videoPath)),
+                        m_theme, this);
     if (dialog.exec() != QDialog::Accepted) return;
     VideoDatasetExportOptions options;
     options.videoPath = m_videoPath;
@@ -2739,8 +2834,9 @@ void VideoAnnotationDialog::openExportDatasetDialog() {
     if (ok)
         QMessageBox::information(
                 this, tr("Export complete"),
-                zipPath.isEmpty() ? tr("Exported to %1").arg(options.outputDirectory)
-                                  : tr("Exported to %1").arg(zipPath));
+                zipPath.isEmpty()
+                        ? tr("Exported to %1").arg(options.outputDirectory)
+                        : tr("Exported to %1").arg(zipPath));
     else
         QMessageBox::warning(this, tr("Export failed"), error);
 }
@@ -2756,8 +2852,9 @@ void VideoAnnotationDialog::runAutoSegmentation() {
     for (const VideoSegment& segment : m_data.segments)
         if (segment.id == selectedId) selected = &segment;
     const bool hasSelection = selected != nullptr;
-    AIDescriptionDialog dialog(currentAiModelText(), QString::fromLatin1(kSegmentationPrompt),
-                                hasSelection, m_theme, this);
+    AIDescriptionDialog dialog(currentAiModelText(),
+                               QString::fromLatin1(kSegmentationPrompt),
+                               hasSelection, m_theme, this);
     if (dialog.exec() != QDialog::Accepted) return;
     if (dialog.prompt().trimmed().isEmpty()) {
         QMessageBox::information(this, tr("AI Segmentation"),
@@ -2786,20 +2883,22 @@ void VideoAnnotationDialog::runAutoSegmentation() {
     QTemporaryDir tempDir;
     if (!useFullVideo && hasSelection) {
         offsetMs = selected->startMs;
-        sourcePath = QDir(tempDir.path()).filePath(QStringLiteral("segment.mp4"));
+        sourcePath =
+                QDir(tempDir.path()).filePath(QStringLiteral("segment.mp4"));
         QString error;
-        if (!exportVideoSegment({m_videoPath, sourcePath, selected->startMs,
-                                selected->endMs, m_data.fps,
-                                VideoSegmentExportFormat::Video},
-                               [](int, int) { return true; }, &error)) {
-            QMessageBox::warning(this, tr("AI Segmentation"),
-                                 tr("Failed to prepare selected segment: %1")
-                                     .arg(error));
+        if (!exportVideoSegment(
+                    {m_videoPath, sourcePath, selected->startMs,
+                     selected->endMs, m_data.fps,
+                     VideoSegmentExportFormat::Video},
+                    [](int, int) { return true; }, &error)) {
+            QMessageBox::warning(
+                    this, tr("AI Segmentation"),
+                    tr("Failed to prepare selected segment: %1").arg(error));
             return;
         }
     }
-    const qint64 maxMs = hasSelection && !useFullVideo ? selected->endMs
-                                                         : m_data.durationMs;
+    const qint64 maxMs =
+            hasSelection && !useFullVideo ? selected->endMs : m_data.durationMs;
     QString text;
     const QString requestError = runAiRequest(
             sourcePath, dialog.prompt(), tr("Generating segments..."), &text);
@@ -2815,9 +2914,11 @@ void VideoAnnotationDialog::runAutoSegmentation() {
     for (const QJsonValue& value : events) {
         const QJsonObject event = value.toObject();
         const qint64 startMs = timeTextToMs(
-                event.value("start_time").toString(event.value("start").toString()));
+                event.value("start_time")
+                        .toString(event.value("start").toString()));
         const qint64 endMs =
-                timeTextToMs(event.value("end_time").toString(event.value("end").toString()));
+                timeTextToMs(event.value("end_time")
+                                     .toString(event.value("end").toString()));
         if (startMs < 0 || endMs <= startMs) continue;
         qint64 start = offsetMs + startMs;
         qint64 end = offsetMs + endMs;
@@ -2830,10 +2931,12 @@ void VideoAnnotationDialog::runAutoSegmentation() {
                 active.isEmpty() ? tr("Segment %1").arg(generated.size() + 1)
                                  : active,
                 start, end);
-        segment.description = event.value("event")
-                                      .toString(event.value("description")
-                                                     .toString(event.value("action").toString()))
-                                      .trimmed();
+        segment.description =
+                event.value("event")
+                        .toString(event.value("description")
+                                          .toString(event.value("action")
+                                                            .toString()))
+                        .trimmed();
         generated.append(segment);
     }
     if (generated.isEmpty()) {
@@ -2841,7 +2944,7 @@ void VideoAnnotationDialog::runAutoSegmentation() {
                 this, tr("AI Segmentation"),
                 tr("No valid segments found in the AI response.\n\n"
                    "Response preview:\n%1")
-                    .arg(text.trimmed().left(600)));
+                        .arg(text.trimmed().left(600)));
         return;
     }
     pushUndoSnapshot();
@@ -2862,7 +2965,8 @@ void VideoAnnotationDialog::runAutoSegmentation() {
     for (const VideoSegment& segment : generated) {
         if (!m_data.labels.contains(segment.label)) {
             m_data.labels.append(segment.label);
-            m_data.labelColors.insert(segment.label, colorFor(m_data.labels.size() - 1));
+            m_data.labelColors.insert(segment.label,
+                                      colorFor(m_data.labels.size() - 1));
         }
     }
     setDirty();
@@ -2882,8 +2986,8 @@ void VideoAnnotationDialog::generateDescription() {
     }
     const QString segmentId = m_data.segments[row].id;
     AIDescriptionDialog dialog(currentAiModelText(),
-                              QString::fromLatin1(kDescriptionPrompt), false,
-                              m_theme, this);
+                               QString::fromLatin1(kDescriptionPrompt), false,
+                               m_theme, this);
     if (dialog.exec() != QDialog::Accepted) return;
     if (dialog.prompt().trimmed().isEmpty()) {
         QMessageBox::information(this, tr("AI Description"),
@@ -2894,13 +2998,14 @@ void VideoAnnotationDialog::generateDescription() {
     const QString sourcePath =
             QDir(tempDir.path()).filePath(QStringLiteral("segment.mp4"));
     QString error;
-    if (!exportVideoSegment({m_videoPath, sourcePath, m_data.segments[row].startMs,
-                             m_data.segments[row].endMs, m_data.fps,
-                             VideoSegmentExportFormat::Video},
-                            [](int, int) { return true; }, &error)) {
-        QMessageBox::warning(this, tr("AI Description"),
-                             tr("Failed to prepare selected segment: %1")
-                                 .arg(error));
+    if (!exportVideoSegment(
+                {m_videoPath, sourcePath, m_data.segments[row].startMs,
+                 m_data.segments[row].endMs, m_data.fps,
+                 VideoSegmentExportFormat::Video},
+                [](int, int) { return true; }, &error)) {
+        QMessageBox::warning(
+                this, tr("AI Description"),
+                tr("Failed to prepare selected segment: %1").arg(error));
         return;
     }
     QString text;
@@ -2928,15 +3033,16 @@ void VideoAnnotationDialog::generateDescription() {
 
 QString VideoAnnotationDialog::currentAiModelText() {
     QString error;
-    const QJsonObject settings = AnnotationChatConfig::read("models.json", &error)
-                                         .value("settings")
-                                         .toObject();
+    const QJsonObject settings =
+            AnnotationChatConfig::read("models.json", &error)
+                    .value("settings")
+                    .toObject();
     const QString provider = settings.value("provider").toString();
     const QString model = settings.value("model_id").toString();
     if (provider.isEmpty() && model.isEmpty()) return tr("Not configured");
-    return QStringLiteral("%1 (%2)")
-            .arg(model.isEmpty() ? tr("Not configured") : model,
-                 provider.isEmpty() ? tr("Not configured") : provider);
+    return QStringLiteral("%1 (%2)").arg(
+            model.isEmpty() ? tr("Not configured") : model,
+            provider.isEmpty() ? tr("Not configured") : provider);
 }
 
 /** Upstream VideoDescriptionWorker + _call_openai_api, on the GUI thread with a
@@ -2950,14 +3056,15 @@ QString VideoAnnotationDialog::runAiRequest(const QString& videoPath,
     if (!video.open(QIODevice::ReadOnly))
         return tr("Failed to read %1").arg(videoPath);
     if (video.size() > kAiVideoMaxBytes)
-        return tr("Video size exceeds the 100 MB AI processing limit. "
-                  "Select a shorter segment.");
-    const QByteArray data =
-            QStringLiteral("data:video/mp4;base64,")
-                .toLatin1()
-                .append(video.readAll().toBase64());
+        return tr(
+                "Video size exceeds the 100 MB AI processing limit. "
+                "Select a shorter segment.");
+    const QByteArray data = QStringLiteral("data:video/mp4;base64,")
+                                    .toLatin1()
+                                    .append(video.readAll().toBase64());
     QString error;
-    const QJsonObject models = AnnotationChatConfig::read("models.json", &error);
+    const QJsonObject models =
+            AnnotationChatConfig::read("models.json", &error);
     const QJsonObject settings = models.value("settings").toObject();
     const QString provider = settings.value("provider").toString();
     ChatServiceClient::Settings clientSettings;
@@ -2978,7 +3085,8 @@ QString VideoAnnotationDialog::runAiRequest(const QString& videoPath,
     QJsonArray messages;
     const QString systemPrompt = settings.value("system_prompt").toString();
     if (!systemPrompt.trimmed().isEmpty())
-        messages.append(QJsonObject{{"role", "system"}, {"content", systemPrompt}});
+        messages.append(
+                QJsonObject{{"role", "system"}, {"content", systemPrompt}});
     QJsonObject videoUrl;
     videoUrl.insert("url", QString::fromLatin1(data));
     videoUrl.insert("fps", 2);
@@ -3004,7 +3112,8 @@ QString VideoAnnotationDialog::runAiRequest(const QString& videoPath,
     ChatServiceClient client(this);
     QEventLoop loop;
     connect(&client, &ChatServiceClient::finished, &loop,
-            [&loop, text, &failure](const QString& reply, const QString& error) {
+            [&loop, text, &failure](const QString& reply,
+                                    const QString& error) {
                 *text = reply;
                 failure = error;
                 loop.quit();
@@ -3023,8 +3132,9 @@ QString VideoAnnotationDialog::runAiRequest(const QString& videoPath,
 QJsonArray VideoAnnotationDialog::aiEventArray(const QString& text) const {
     QString payload = text.trimmed();
     if (payload.startsWith(QStringLiteral("```"))) {
-        payload.remove(QRegularExpression(QStringLiteral("^```(?:json)?\\s*"),
-                                         QRegularExpression::CaseInsensitiveOption));
+        payload.remove(
+                QRegularExpression(QStringLiteral("^```(?:json)?\\s*"),
+                                   QRegularExpression::CaseInsensitiveOption));
         payload.remove(QRegularExpression(QStringLiteral("\\s*```$")));
     }
     const int objectStart = payload.indexOf('{');
@@ -3041,17 +3151,19 @@ QJsonArray VideoAnnotationDialog::aiEventArray(const QString& text) const {
         end = objectEnd;
     }
     if (start < 0 || end < start) return {};
-    const QJsonDocument document =
-            QJsonDocument::fromJson(payload.mid(start, end - start + 1).toUtf8());
+    const QJsonDocument document = QJsonDocument::fromJson(
+            payload.mid(start, end - start + 1).toUtf8());
     if (document.isArray()) return document.array();
     const QJsonValue events = document.object().value("events");
     return events.isArray() ? events.toArray() : QJsonArray();
 }
 
 qint64 VideoAnnotationDialog::timeTextToMs(const QString& text) const {
-    const QRegularExpressionMatch match = QRegularExpression(
-            QStringLiteral("^\\s*(\\d{1,2})[:：](\\d{2})[:：](\\d{2})\\s*$"))
-                                             .match(text);
+    const QRegularExpressionMatch match =
+            QRegularExpression(
+                    QStringLiteral(
+                            "^\\s*(\\d{1,2})[:：](\\d{2})[:：](\\d{2})\\s*$"))
+                    .match(text);
     if (!match.hasMatch()) return -1;
     const int hours = match.captured(1).toInt();
     const int minutes = match.captured(2).toInt();
@@ -3092,12 +3204,11 @@ bool VideoAnnotationDialog::save() {
 
 bool VideoAnnotationDialog::confirmSave() {
     if (!m_dirty) return true;
-    return QMessageBox::question(
-                   this, tr("Unsaved video annotations"),
-                   tr("Save changes before switching videos?"),
-                   QMessageBox::Save | QMessageBox::Discard |
-                           QMessageBox::Cancel,
-                   QMessageBox::Cancel) == QMessageBox::Discard ||
+    return QMessageBox::question(this, tr("Unsaved video annotations"),
+                                 tr("Save changes before switching videos?"),
+                                 QMessageBox::Save | QMessageBox::Discard |
+                                         QMessageBox::Cancel,
+                                 QMessageBox::Cancel) == QMessageBox::Discard ||
            save();
 }
 

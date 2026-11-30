@@ -191,7 +191,8 @@ bool collect_result(aicore_wevisone_ctx* ctx, int32_t index, RunOutcome* out) {
                    item.x2 == out->boxes[i][2] && item.y2 == out->boxes[i][3];
     }
     item.struct_size = 0;
-    typed_ok = typed_ok && aicore_wevisone_result_item_at(ctx, index, 0, &item) != 0;
+    typed_ok = typed_ok &&
+               aicore_wevisone_result_item_at(ctx, index, 0, &item) != 0;
     out->has_masks = aicore_wevisone_result_has_masks_at(ctx, index);
     out->matte_count = aicore_wevisone_result_matte_count_at(ctx, index);
     if (out->matte_count > 0 &&
@@ -790,8 +791,7 @@ int main(int argc, char** argv) {
         }
         RunOutcome b0, b1;
         if (!collect_result(ctx, 0, &b0) || !collect_result(ctx, 1, &b1)) {
-            std::fprintf(stderr,
-                         "[fail] batch typed result items disagree\n");
+            std::fprintf(stderr, "[fail] batch typed result items disagree\n");
             return 1;
         }
         batch_b0 = b0;

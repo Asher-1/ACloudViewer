@@ -22,31 +22,25 @@ bool isOneOf(const QString& taskId, QSet<QString> ids) {
 }  // namespace
 
 QStringList taskIds() {
-    return {QStringLiteral("detection"),  QStringLiteral("referring"),
-            QStringLiteral("point"),      QStringLiteral("count_box"),
-            QStringLiteral("count_point"), QStringLiteral("ocr"),
+    return {QStringLiteral("detection"),     QStringLiteral("referring"),
+            QStringLiteral("point"),         QStringLiteral("count_box"),
+            QStringLiteral("count_point"),   QStringLiteral("ocr"),
             QStringLiteral("ocr_grounding"), QStringLiteral("segmentation"),
-            QStringLiteral("matting"),    QStringLiteral("visual_prompt"),
+            QStringLiteral("matting"),       QStringLiteral("visual_prompt"),
             QStringLiteral("freeform")};
 }
 
-QString prefix() {
-    return QString::fromLatin1(kPrefix);
-}
+QString prefix() { return QString::fromLatin1(kPrefix); }
 
-QString modelTask(const QString& taskId) {
-    return prefix() + taskId;
-}
+QString modelTask(const QString& taskId) { return prefix() + taskId; }
 
 QString subTask(const QString& modelTask) {
-    return modelTask.startsWith(prefix())
-                   ? modelTask.mid(prefix().size())
-                   : QString();
+    return modelTask.startsWith(prefix()) ? modelTask.mid(prefix().size())
+                                          : QString();
 }
 
 QByteArray query(const QString& taskId, const QString& text) {
-    if (taskId != QStringLiteral("detection"))
-        return text.trimmed().toUtf8();
+    if (taskId != QStringLiteral("detection")) return text.trimmed().toUtf8();
     static const QRegularExpression separators(QStringLiteral("[,.\n]"));
     QStringList categories;
     for (const QString& part : qtCompatSplit(text, separators)) {
@@ -66,18 +60,19 @@ bool usesReferenceBoxes(const QString& taskId) {
 }
 
 bool hasDescription(const QString& taskId) {
-    return isOneOf(taskId, {QStringLiteral("count_box"),
-                            QStringLiteral("count_point"),
-                            QStringLiteral("freeform")});
+    return isOneOf(taskId,
+                   {QStringLiteral("count_box"), QStringLiteral("count_point"),
+                    QStringLiteral("freeform")});
 }
 
-const aicore_wevisone_model_entry* partner(
-        const char* vlmFilename, aicore_wevisone_model_role role) {
+const aicore_wevisone_model_entry* partner(const char* vlmFilename,
+                                           aicore_wevisone_model_role role) {
     if (!vlmFilename) return nullptr;
     const QString family = [&]() {
         for (int i = 0; i < aicore_wevisone_model_count(); ++i) {
             const auto* entry = aicore_wevisone_model_at(i);
-            if (entry && entry->filename && qstrcmp(entry->filename, vlmFilename) == 0)
+            if (entry && entry->filename &&
+                qstrcmp(entry->filename, vlmFilename) == 0)
                 return QString::fromUtf8(entry->family);
         }
         return QString();
@@ -95,7 +90,8 @@ const aicore_wevisone_model_entry* partner(
 AnnotationShape shapeFor(const aicore_wevisone_result_item& item,
                          const QString& fallbackLabel) {
     AnnotationShape shape;
-    const QString label = item.label ? QString::fromUtf8(item.label) : QString();
+    const QString label =
+            item.label ? QString::fromUtf8(item.label) : QString();
     shape.label = label.isEmpty() ? fallbackLabel : label;
     if (item.kind == AICORE_WEVISONE_RESULT_ITEM_POINT) {
         shape.type = QStringLiteral("point");
@@ -111,7 +107,8 @@ AnnotationShape shapeFor(const aicore_wevisone_result_item& item,
 QString descriptionText(const QString& answer) {
     QString text = answer;
     // Coordinate blocks hold only "<n>" and "<OBJ>" tokens: no nesting.
-    for (const QString& tag : {QStringLiteral("box"), QStringLiteral("point")}) {
+    for (const QString& tag :
+         {QStringLiteral("box"), QStringLiteral("point")}) {
         const QString open = QLatin1Char('<') + tag + QLatin1Char('>');
         const QString close = QStringLiteral("</") + tag + QLatin1Char('>');
         for (int at = text.indexOf(open); at >= 0; at = text.indexOf(open)) {

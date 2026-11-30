@@ -49,8 +49,7 @@ std::string ref_label_before(const std::string& s, size_t block) {
     size_t end = block;
     while (end > 0 && std::isspace(static_cast<unsigned char>(s[end - 1])) != 0)
         --end;
-    if (end < 6 || s.compare(end - 6, 6, "</ref>") != 0)
-        return std::string();
+    if (end < 6 || s.compare(end - 6, 6, "</ref>") != 0) return std::string();
     const size_t close = end - 6;
     const size_t open = s.rfind("<ref>", close);
     if (open == std::string::npos || s.find("</ref>", open + 5) != close)

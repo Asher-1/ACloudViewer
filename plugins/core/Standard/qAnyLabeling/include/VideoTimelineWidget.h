@@ -15,7 +15,8 @@
 
 #include "VideoSidecar.h"
 
-/** Color roles ported from upstream anylabeling/views/labeling/utils/theme.py. */
+/** Color roles ported from upstream anylabeling/views/labeling/utils/theme.py.
+ */
 struct VideoClassifierTheme {
     QString primary;
     QString primaryHover;
@@ -116,8 +117,14 @@ private:
         qint64 endMs = 0;
         QColor color;
     };
-    enum Mode { ModeIdle, ModeCreate, ModeMove, ModeResizeLeft, ModeResizeRight,
-                ModeSeek };
+    enum Mode {
+        ModeIdle,
+        ModeCreate,
+        ModeMove,
+        ModeResizeLeft,
+        ModeResizeRight,
+        ModeSeek
+    };
 
     QRect trackRect() const;
     QRect rulerRect() const;
@@ -131,9 +138,12 @@ private:
     qint64 snapMsToFrame(qint64 ms) const;
     qint64 minSegmentMs() const;
     Span* findSpan(const QString& id);
-    void adjacentBounds(const QString& id, qint64* prevEnd,
+    void adjacentBounds(const QString& id,
+                        qint64* prevEnd,
                         qint64* nextStart) const;
-    void moveBounds(const QString& id, qint64 length, qint64* lower,
+    void moveBounds(const QString& id,
+                    qint64 length,
+                    qint64* lower,
                     qint64* upper) const;
     void clampCreatedRange(qint64* startMs, qint64* endMs) const;
     qint64 createMsForX(int x) const;
@@ -146,10 +156,16 @@ private:
     QString formatHoverTimecode(qint64 ms) const;
 
     void drawRuler(QPainter& painter, const QRect& track);
-    void drawTimeRuler(QPainter& painter, const QRect& track,
-                       const QRect& ruler, qint64 startMs, qint64 endMs);
-    void drawFrameRuler(QPainter& painter, const QRect& track,
-                        const QRect& ruler, qint64 startMs, qint64 endMs,
+    void drawTimeRuler(QPainter& painter,
+                       const QRect& track,
+                       const QRect& ruler,
+                       qint64 startMs,
+                       qint64 endMs);
+    void drawFrameRuler(QPainter& painter,
+                        const QRect& track,
+                        const QRect& ruler,
+                        qint64 startMs,
+                        qint64 endMs,
                         double fps);
     void drawThumbnailTrack(QPainter& painter, const QRect& rect);
     void drawSpan(QPainter& painter, const Span& span);

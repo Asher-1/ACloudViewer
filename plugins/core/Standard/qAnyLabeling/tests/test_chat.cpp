@@ -1340,16 +1340,15 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
         if (!modal || modal->objectName() != "VQADeleteComponents") return;
         auto* confirm =
                 modal->findChild<QPushButton*>("VQADeleteComponentsConfirm");
-        auto* table = modal->findChild<QTableWidget*>(
-                "VQADeleteComponentTable");
+        auto* table =
+                modal->findChild<QTableWidget*>("VQADeleteComponentTable");
         // Delete stays disabled until a row is picked.
         bool ok = confirm && !confirm->isEnabled() && table &&
                   table->rowCount() == 4 && modal->isModal();
         for (int row = 0; ok && row < table->rowCount(); ++row)
             if (table->item(row, 1)->text() == "Renamed")
-                table->cellWidget(row, 2)
-                        ->findChild<QCheckBox*>()
-                        ->setChecked(true);
+                table->cellWidget(row, 2)->findChild<QCheckBox*>()->setChecked(
+                        true);
         deleteFlow = ok && confirm->isEnabled();
         if (!deleteFlow) {
             qobject_cast<QDialog*>(modal)->reject();
@@ -1421,7 +1420,8 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
     vqa = window->findChild<QDialog*>("AnnotationVQA");
     // Upstream load_config rebuilds an unreadable file instead of locking
     // the editor.
-    REQUIRE(vqa && vqa->findChild<QPushButton*>("VQAAddComponent")->isEnabled());
+    REQUIRE(vqa &&
+            vqa->findChild<QPushButton*>("VQAAddComponent")->isEnabled());
     REQUIRE(componentButton("VQAEditComponent", "Radio"));
     REQUIRE(readJson(automaticConfig).value("components") ==
             persistedComponents);

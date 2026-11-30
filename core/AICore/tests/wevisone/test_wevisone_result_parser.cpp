@@ -9,14 +9,15 @@
 // carries the "<ref>" label of its block and its box/point kind. Real-model
 // parity of the same grammar is gated by test_wevisone_probe.
 
-#include "tasks/wevisone/wevisone_result_parser.h"
-
 #include <gtest/gtest.h>
+
+#include "tasks/wevisone/wevisone_result_parser.h"
 
 namespace wwv {
 namespace {
 
-ParsedAnswer parse(const std::string& answer, int32_t w = 1000,
+ParsedAnswer parse(const std::string& answer,
+                   int32_t w = 1000,
                    int32_t h = 500) {
     return parse_answer(answer + "<|im_end|>", w, h);
 }
@@ -72,11 +73,11 @@ TEST(WevisoneResultParser, BoxWithoutAdjacentRefHasNoLabel) {
     // A <ref> separated from its block by other text labels nothing, a second
     // block does not inherit the previous label, and a stray </ref> is not a
     // label.
-    const ParsedAnswer p = parse(
-            "<ref>a</ref> text <box><0><0><10><10></box>"
-            "<ref>b</ref><box><20><20><30><30></box>"
-            "<box><40><40><50><50></box>"
-            "</ref><box><60><60><70><70></box>");
+    const ParsedAnswer p =
+            parse("<ref>a</ref> text <box><0><0><10><10></box>"
+                  "<ref>b</ref><box><20><20><30><30></box>"
+                  "<box><40><40><50><50></box>"
+                  "</ref><box><60><60><70><70></box>");
     ASSERT_EQ(p.boxes_px.size(), 4u);
     EXPECT_EQ(p.boxes_px[0].label, "");
     EXPECT_EQ(p.boxes_px[1].label, "b");
@@ -86,7 +87,8 @@ TEST(WevisoneResultParser, BoxWithoutAdjacentRefHasNoLabel) {
 
 TEST(WevisoneResultParser, RejectedBoxStaysRejected) {
     // Degenerate coordinates are still dropped; the label must not rescue them.
-    const ParsedAnswer p = parse("<ref>cat</ref><box><300><200><100><400></box>");
+    const ParsedAnswer p =
+            parse("<ref>cat</ref><box><300><200><100><400></box>");
     EXPECT_TRUE(p.boxes_px.empty());
     EXPECT_TRUE(p.has_obj.empty());
 }

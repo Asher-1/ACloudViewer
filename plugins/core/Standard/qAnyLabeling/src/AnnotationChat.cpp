@@ -1961,10 +1961,11 @@ public:
             operationsLayout->addWidget(button);
             return button;
         };
-        connect(importExport, &QPushButton::clicked, this, [this, operations]() {
-            if (m_batchActive || m_service->client->busy()) return;
-            operations->exec();
-        });
+        connect(importExport, &QPushButton::clicked, this,
+                [this, operations]() {
+                    if (m_batchActive || m_service->client->busy()) return;
+                    operations->exec();
+                });
         auto* settings = new ServicePanel(rightSplitter);
         m_service = settings;
         settings->useChatSettingsTabs(right);
@@ -2088,9 +2089,10 @@ public:
         });
         // Every dataset entry closes the operations dialog before its own
         // file chooser opens, as the source does.
-        for (auto* button : {importButton, exportButton, importDatasetButton,
-                            exportDataset})
-            connect(button, &QPushButton::clicked, operations, &QDialog::accept);
+        for (auto* button :
+             {importButton, exportButton, importDatasetButton, exportDataset})
+            connect(button, &QPushButton::clicked, operations,
+                    &QDialog::accept);
         controls->addWidget(clear);
         controls->addStretch();
         controls->addWidget(m_send);
@@ -3099,8 +3101,7 @@ public:
         auto* add = new QPushButton(chatTr("Add Compo"), right);
         add->setObjectName("VQAAddComponent");
         controls->addWidget(add, 1);
-        auto* removeComponents =
-                new QPushButton(chatTr("Del Compo"), right);
+        auto* removeComponents = new QPushButton(chatTr("Del Compo"), right);
         removeComponents->setObjectName("VQADeleteCompo");
         controls->addWidget(removeComponents, 1);
         connect(removeComponents, &QPushButton::clicked, this,
@@ -3585,9 +3586,9 @@ private:
             heading->addStretch();
             const auto panelButton = [group](const char* icon) {
                 auto* button = new QPushButton(group);
-                button->setIcon(QIcon(QStringLiteral(
-                        ":/CC/plugin/qAnyLabeling/images/") +
-                                        icon));
+                button->setIcon(QIcon(
+                        QStringLiteral(":/CC/plugin/qAnyLabeling/images/") +
+                        icon));
                 button->setIconSize(QSize(16, 16));
                 button->setFixedSize(28, 28);
                 return button;
@@ -3654,8 +3655,7 @@ private:
         QDialog dialog(this);
         dialog.setObjectName("VQADeleteComponents");
         dialog.setWindowTitle(chatTr("Delete Components"));
-        dialog.setFixedSize(
-                520, qMin(600, 200 + qMax(150, count * 35 + 50)));
+        dialog.setFixedSize(520, qMin(600, 200 + qMax(150, count * 35 + 50)));
         auto* layout = new QVBoxLayout(&dialog);
         auto* top = new QHBoxLayout;
         top->addStretch();
@@ -3690,7 +3690,8 @@ private:
                 {"QCheckBox", QColor("#9f7aea")}};
         auto* deleteButton = new QPushButton(chatTr("Delete"), &dialog);
         deleteButton->setObjectName("VQADeleteComponentsConfirm");
-        deleteButton->setStyleSheet(vqaStyle("vqa_dialog_button_danger", &dialog));
+        deleteButton->setStyleSheet(
+                vqaStyle("vqa_dialog_button_danger", &dialog));
         auto* cancelButton = new QPushButton(chatTr("Cancel"), &dialog);
         cancelButton->setStyleSheet(
                 vqaStyle("vqa_dialog_button_secondary", &dialog));
@@ -3702,16 +3703,15 @@ private:
             for (auto* box : boxes) selected += box->isChecked();
             deleteButton->setEnabled(selected > 0);
             all->blockSignals(true);
-            all->setCheckState(selected == 0      ? Qt::Unchecked
-                               : selected == count
-                                       ? Qt::Checked
-                                       : Qt::PartiallyChecked);
+            all->setCheckState(selected == 0       ? Qt::Unchecked
+                               : selected == count ? Qt::Checked
+                                                   : Qt::PartiallyChecked);
             all->blockSignals(false);
-            status->setText(selected == 0 ? chatTr("No components selected")
-                               : selected == 1
-                                       ? chatTr("1 component selected")
-                                       : chatTr("%1 components selected")
-                                             .arg(selected));
+            status->setText(
+                    selected == 0 ? chatTr("No components selected")
+                    : selected == 1
+                            ? chatTr("1 component selected")
+                            : chatTr("%1 components selected").arg(selected));
         };
         const auto selectAll = [&]() {
             const bool checked = all->checkState() == Qt::Checked;
@@ -3722,9 +3722,8 @@ private:
             }
             update();
         };
-        connect(all, &QCheckBox::toggled, this, [selectAll](bool) {
-            selectAll();
-        });
+        connect(all, &QCheckBox::toggled, this,
+                [selectAll](bool) { selectAll(); });
         for (int row = 0; row < count; ++row) {
             const auto config = m_config[row].toObject();
             const auto type = config.value("type").toString();
@@ -3760,7 +3759,8 @@ private:
         QStringList titles;
         for (int row = 0; row < count; ++row)
             if (boxes[row]->isChecked())
-                titles.append(m_config[row].toObject().value("title").toString());
+                titles.append(
+                        m_config[row].toObject().value("title").toString());
         if (titles.isEmpty()) return;
         const QString message =
                 titles.size() == 1

@@ -40,8 +40,8 @@
 #include <QPointer>
 #include <QProgressDialog>
 #include <QPushButton>
-#include <QSlider>
 #include <QSettings>
+#include <QSlider>
 #include <QSpinBox>
 #include <QTableWidget>
 #include <QTemporaryDir>
@@ -58,8 +58,8 @@ namespace {
  *  environment injection: each task catalog owns its cache directory). */
 template <typename Directory, typename Release>
 QString catalogWeight(const char* filename,
-                     Directory directory,
-                     Release release) {
+                      Directory directory,
+                      Release release) {
     char* raw = directory();
     if (!raw) return {};
     const QByteArray owned(raw);
@@ -71,13 +71,13 @@ QString catalogWeight(const char* filename,
 /** Converted PULC weight of the attribute catalog. */
 QString attributeCatalogWeight(const char* filename) {
     return catalogWeight(filename, aicore_attribute_model_cache_dir,
-                        aicore_attribute_free_buffer);
+                         aicore_attribute_free_buffer);
 }
 
 /** WeVisOne-VL catalog weight (VLM, mmproj or mask decoder). */
 QString wevisoneCatalogWeight(const char* filename) {
     return catalogWeight(filename, aicore_wevisone_model_cache_dir,
-                        aicore_wevisone_free_buffer);
+                         aicore_wevisone_free_buffer);
 }
 
 bool check(bool condition, const char* message) {
@@ -1062,10 +1062,10 @@ int runAttribute(QMainWindow* window,
 // matting with the published 2b q8_0 set. Missing inputs fail: the caller
 // resolved them from the AICore catalog cache before any override.
 int runWeVisOne(QMainWindow* window,
-               const QTemporaryDir& work,
-               const QString& root,
-               const QString& vlmWeights,
-               const QString& device) {
+                const QTemporaryDir& work,
+                const QString& root,
+                const QString& vlmWeights,
+                const QString& device) {
     const QString fixture = root + "wevisone_vl_test_data/";
     const QString livingroom = work.filePath("livingroom.jpg");
     const QString seabreeze = work.filePath("seabreeze.jpg");
@@ -1083,11 +1083,12 @@ int runWeVisOne(QMainWindow* window,
                 {"shape_type", "rectangle"},
                 {"points", QJsonArray{QJsonArray{1, 1}, QJsonArray{10, 10}}}};
         if (!check(manual.open(QIODevice::WriteOnly) &&
-                          manual.write(QJsonDocument(
-                                               {{"imagePath", "livingroom.jpg"},
-                                                {"checked", true},
-                                                {"shapes", QJsonArray{shape}}})
-                                               .toJson()) > 0,
+                           manual.write(
+                                   QJsonDocument(
+                                           {{"imagePath", "livingroom.jpg"},
+                                            {"checked", true},
+                                            {"shapes", QJsonArray{shape}}})
+                                           .toJson()) > 0,
                    "write a pre-existing manual shape"))
             return 1;
     }
@@ -1124,9 +1125,9 @@ int runWeVisOne(QMainWindow* window,
             window->findChild<QDoubleSpinBox*>("AnnotationConfidence");
     auto* iou = window->findChild<QDoubleSpinBox*>("AnnotationIou");
     if (!check(tasks && tasks->count() == 11 && !tasks->isHidden() &&
-                   tasks->currentData().toString() == "detection" && text &&
-                   !text->isHidden() && text->isEnabled() &&
-                   text->placeholderText() == "Classes, comma separated",
+                       tasks->currentData().toString() == "detection" && text &&
+                       !text->isHidden() && text->isEnabled() &&
+                       text->placeholderText() == "Classes, comma separated",
                "The WeVisOne-VL panel exposes the upstream task selector and "
                "a class prompt"))
         return 1;
@@ -1175,8 +1176,8 @@ int runWeVisOne(QMainWindow* window,
     if (!check(waitFor(
                        [&]() {
                            return !readJson(sidecar)["shapes"]
-                                   .toArray()
-                                   .isEmpty();
+                                           .toArray()
+                                           .isEmpty();
                        },
                        20000),
                "WeVisOne-VL detection saves its boxes"))
@@ -1189,18 +1190,18 @@ int runWeVisOne(QMainWindow* window,
     for (const auto& value : shapes) {
         const auto shape = value.toObject();
         const QString label = shape["label"].toString();
-        onlyClasses &= shape["shape_type"] == "rectangle" &&
-                        (label == "sofa" || label == "pillow" ||
-                           label == "lamp");
+        onlyClasses &=
+                shape["shape_type"] == "rectangle" &&
+                (label == "sofa" || label == "pillow" || label == "lamp");
         hasSofa |= label == "sofa";
         const auto points = shape["points"].toArray();
         inBounds &= points.size() == 4 && !source.isEmpty();
         for (const auto& point : points) {
             const auto xy = point.toArray();
             inBounds &= xy.size() == 2 && xy[0].toDouble() >= 0 &&
-                       xy[0].toDouble() <= source.width() &&
-                       xy[1].toDouble() >= 0 &&
-                       xy[1].toDouble() <= source.height();
+                        xy[0].toDouble() <= source.width() &&
+                        xy[1].toDouble() >= 0 &&
+                        xy[1].toDouble() <= source.height();
         }
     }
     if (!check(onlyClasses && hasSofa && inBounds &&
@@ -1239,8 +1240,8 @@ int runWeVisOne(QMainWindow* window,
     // OCR takes no prompt upstream: the editor is disabled, the run proceeds
     // with an empty query.
     tasks->setCurrentIndex(tasks->findData("ocr"));
-    if (!check(!text->isEnabled() && text->placeholderText() ==
-                       "Category or expression",
+    if (!check(!text->isEnabled() &&
+                       text->placeholderText() == "Category or expression",
                "OCR disables the prompt editor"))
         return 1;
     if (!check(runAndWait(window, &status, nullptr) &&
@@ -1264,15 +1265,15 @@ int runWeVisOne(QMainWindow* window,
     }
     const QJsonObject matteDocument = readJson(work.filePath("seabreeze.json"));
     const QJsonArray mattes = matteDocument["shapes"].toArray();
-    const QJsonObject matte = mattes.isEmpty() ? QJsonObject{} : mattes[0].toObject();
+    const QJsonObject matte =
+            mattes.isEmpty() ? QJsonObject{} : mattes[0].toObject();
     const QImage mask = QImage::fromData(
             QByteArray::fromBase64(
                     matte["acloudviewer_mask_png"].toString().toLatin1()),
             "PNG");
     if (!check(mattes.size() == 1 && matte["shape_type"] == "polygon" &&
                        matte["points"].toArray().size() >= 3 &&
-                       !mask.isNull() &&
-                       !matteDocument["checked"].toBool(),
+                       !mask.isNull() && !matteDocument["checked"].toBool(),
                "Matting saves one polygon with its decoded mask"))
         return 1;
     // A coarser mask fineness (slider 100 -> 0.01) simplifies the polygon
@@ -1299,9 +1300,10 @@ int runWeVisOne(QMainWindow* window,
                        status == "Select a reference box for Visual Prompting",
                "Visual prompting is refused without a reference box"))
         return 1;
-    std::fprintf(stderr,
-                 "wevisone run path: detection+ocr+matting %lld ms, backend %s\n",
-                 elapsed, device.toUtf8().constData());
+    std::fprintf(
+            stderr,
+            "wevisone run path: detection+ocr+matting %lld ms, backend %s\n",
+            elapsed, device.toUtf8().constData());
     return 0;
 }
 
@@ -1317,8 +1319,7 @@ int main(int argc, char** argv) {
     const bool ocrOnly = argc >= 3 && QByteArray(argv[2]) == "--ocr";
     const bool attributeOnly =
             argc >= 3 && QByteArray(argv[2]) == "--attribute";
-    const bool wevisoneOnly =
-            argc >= 3 && QByteArray(argv[2]) == "--wevisone";
+    const bool wevisoneOnly = argc >= 3 && QByteArray(argv[2]) == "--wevisone";
     const bool explicitMode = taggedOnly || classifierOnly || ocrOnly ||
                               attributeOnly || wevisoneOnly;
     if (argc >= 3 && !explicitMode) return 2;
@@ -1337,21 +1338,23 @@ int main(int argc, char** argv) {
             root + QStringLiteral("relate_datasets/demo_images/horse.jpg");
     const QStringList required =
             wevisoneOnly
-            ? QStringList{wevisoneCatalogWeight("wevisone-vlm-2b-q8_0.gguf"),
-                          wevisoneCatalogWeight(
-                                  "mmproj-wevisone-vlm-2b-f16.gguf"),
-                          wevisoneCatalogWeight(
-                                  "wevisone-mask-decoder-2b-f32.gguf"),
-                          root + "wevisone_vl_test_data/livingroom.jpg",
-                          root + "wevisone_vl_test_data/seabreeze.jpg"}
-            : attributeOnly ? QStringList{attributeCatalogWeight(
-                                                "pulc-person-f32.gguf"),
-                                        attributeCatalogWeight(
-                                                "pulc-vehicle-f32.gguf"),
-                                        ecvTestDataRepository::findDatasetFile(
-                                                ecvTestDataRepository::Dataset::
-                                                        ObjectsDetection,
-                                                QStringLiteral("bus.jpg"))}
+                    ? QStringList{wevisoneCatalogWeight(
+                                          "wevisone-vlm-2b-q8_0.gguf"),
+                                  wevisoneCatalogWeight(
+                                          "mmproj-wevisone-vlm-2b-f16.gguf"),
+                                  wevisoneCatalogWeight(
+                                          "wevisone-mask-decoder-2b-f32.gguf"),
+                                  root + "wevisone_vl_test_data/livingroom.jpg",
+                                  root + "wevisone_vl_test_data/seabreeze.jpg"}
+            : attributeOnly
+                    ? QStringList{attributeCatalogWeight(
+                                          "pulc-person-f32.gguf"),
+                                  attributeCatalogWeight(
+                                          "pulc-vehicle-f32.gguf"),
+                                  ecvTestDataRepository::findDatasetFile(
+                                          ecvTestDataRepository::Dataset::
+                                                  ObjectsDetection,
+                                          QStringLiteral("bus.jpg"))}
             : ocrOnly
                     ? QStringList{root + "ocr_models/ppocr-det-ch-q8_0.gguf",
                                   root + "ocr_models/ppocr-rec-en-q8_0.gguf",
@@ -1373,15 +1376,14 @@ int main(int argc, char** argv) {
                               demo, horse};
     for (const QString& needed : required) {
         if (!QFileInfo::exists(needed)) {
-            std::fprintf(
-                    stderr, "%s: missing %s\n",
-                    taggedOnly || classifierOnly || ocrOnly || attributeOnly ||
-                                    wevisoneOnly
-                            ? "FAIL"
-                            : "SKIP",
-                    needed.toLocal8Bit().constData());
+            std::fprintf(stderr, "%s: missing %s\n",
+                         taggedOnly || classifierOnly || ocrOnly ||
+                                         attributeOnly || wevisoneOnly
+                                 ? "FAIL"
+                                 : "SKIP",
+                         needed.toLocal8Bit().constData());
             return taggedOnly || classifierOnly || ocrOnly || attributeOnly ||
-                           wevisoneOnly
+                                   wevisoneOnly
                            ? 1
                            : 77;
         }
