@@ -71,7 +71,7 @@ brew install gcc --without-multilib
 ## Set Up Python (Conda)
 
 ```bash
-PYTHON_VERSION=3.12
+PYTHON_VERSION=3.13
 
 cp .ci/conda_macos_cloudViewer.yml /tmp/conda_macos_cloudViewer.yml
 # only the conda `python=` pin; the env name (cloudViewer) comes from the file

@@ -179,7 +179,7 @@ CI/CD Build Image
        --build-arg BASE_IMAGE=ubuntu:22.04 \
        --build-arg DEVELOPER_BUILD=ON \
        --build-arg CMAKE_VERSION=cmake-3.31.8-linux-x86_64 \
-       --build-arg PYTHON_VERSION=3.12 \
+       --build-arg PYTHON_VERSION=3.13 \
        --build-arg BUILD_SHARED_LIBS=OFF \
        --build-arg BUILD_CUDA_MODULE=OFF \
        --build-arg BUILD_TENSORFLOW_OPS=OFF \
@@ -195,7 +195,7 @@ CI/CD Build Image
        --build-arg BASE_IMAGE=nvidia/cuda:12.6.3-cudnn-devel-ubuntu22.04 \
        --build-arg DEVELOPER_BUILD=ON \
        --build-arg CMAKE_VERSION=cmake-3.31.8-linux-x86_64 \
-       --build-arg PYTHON_VERSION=3.12 \
+       --build-arg PYTHON_VERSION=3.13 \
        --build-arg BUILD_SHARED_LIBS=OFF \
        --build-arg BUILD_CUDA_MODULE=ON \
        --build-arg BUILD_TENSORFLOW_OPS=OFF \
@@ -255,7 +255,7 @@ there is no separate Qt6 Dockerfile.
        --build-arg QT_BASE_DIR=/usr \
        --build-arg DEVELOPER_BUILD=ON \
        --build-arg CMAKE_VERSION=cmake-3.31.8-linux-x86_64 \
-       --build-arg PYTHON_VERSION=3.12 \
+       --build-arg PYTHON_VERSION=3.13 \
        --build-arg BUILD_SHARED_LIBS=OFF \
        --build-arg BUILD_CUDA_MODULE=OFF \
        --build-arg BUILD_TENSORFLOW_OPS=OFF \
@@ -493,7 +493,7 @@ Required arguments are enforced by ``Dockerfile.ci`` / ``Dockerfile.wheel``
    docker build \
        --build-arg BASE_IMAGE=nvidia/cuda:12.6.3-cudnn-devel-ubuntu22.04 \
        --build-arg DEVELOPER_BUILD=OFF \
-       --build-arg PYTHON_VERSION=3.12 \
+       --build-arg PYTHON_VERSION=3.13 \
        --build-arg CMAKE_VERSION=cmake-3.31.8-linux-x86_64 \
        --build-arg BUILD_SHARED_LIBS=OFF \
        --build-arg BUILD_CUDA_MODULE=ON \
@@ -636,7 +636,7 @@ For multi-container development setups:
            BASE_IMAGE: ubuntu:22.04
            DEVELOPER_BUILD: 'ON'
            CMAKE_VERSION: cmake-3.31.8-linux-x86_64
-           PYTHON_VERSION: '3.12'
+           PYTHON_VERSION: '3.13'
            BUILD_SHARED_LIBS: 'OFF'
            BUILD_CUDA_MODULE: 'OFF'
            BUILD_TENSORFLOW_OPS: 'OFF'
@@ -660,7 +660,7 @@ For multi-container development setups:
            BASE_IMAGE: nvidia/cuda:12.6.3-cudnn-devel-ubuntu22.04
            DEVELOPER_BUILD: 'ON'
            CMAKE_VERSION: cmake-3.31.8-linux-x86_64
-           PYTHON_VERSION: '3.12'
+           PYTHON_VERSION: '3.13'
            BUILD_SHARED_LIBS: 'OFF'
            BUILD_CUDA_MODULE: 'ON'
            BUILD_TENSORFLOW_OPS: 'OFF'

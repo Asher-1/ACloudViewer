@@ -10,7 +10,8 @@
 // run reports modelLoadMs == 0) and produce identical results, mirroring the
 // same-context determinism the AICore vlx probe already enforces.
 //
-// Exit codes: 0 pass, 1 invariant failure, 77 missing model/image asset.
+// Exit codes: 0 pass, 1 invariant failure, 77 missing model/image asset or
+// insufficient GPU capacity for the dual-context run 4.
 
 #include <QApplication>
 #include <QDir>
@@ -169,6 +170,16 @@ int main(int argc, char** argv) {
     bool ok4 = false;
     QString err4;
     if (!runOnce(&freshWorker, &ok4, &err4) || !ok4) {
+        // Run 4 keeps the run-1 context resident while loading a second full
+        // context (~2x model VRAM). On GPUs too small for both, the AICore
+        // admission guard rejects the load cleanly; that is an environment
+        // capacity limit, not a reuse-contract failure — skip honestly like
+        // a missing asset instead of failing the gate.
+        if (err4.contains(QStringLiteral("GPU memory headroom insufficient"))) {
+            std::fprintf(stderr, "[skip] run 4: %s\n",
+                         err4.toUtf8().constData());
+            return 77;
+        }
         std::fprintf(stderr, "[fail] run 4 (fresh, new image): %s\n",
                      err4.toUtf8().constData());
         return 1;

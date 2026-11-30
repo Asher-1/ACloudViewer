@@ -9,7 +9,7 @@
 >
 > **One-click local builder (Ubuntu, pyenv path):** the script below automates
 > the whole Option A flow for a **fresh machine** — apt packages (skips what is
-> already installed), pyenv + Python 3.12, Vulkan SDK, VTK/PCL (prebuilt
+> already installed), pyenv + Python 3.13, Vulkan SDK, VTK/PCL (prebuilt
 > tarball via `docker/build_vtk_pcl_deps.sh consume`, source-build fallback),
 > configure, build and the `.run` installer:
 >
@@ -116,18 +116,18 @@ sudo apt install libxxf86vm-dev libudev-dev
 
 ```bash
 export PYENV_ROOT=~/.pyenv
-export PYTHON_VERSION=3.12
+export PYTHON_VERSION=3.13
 export PATH="$PYENV_ROOT/shims:$PYENV_ROOT/bin:$PYENV_ROOT/versions/$PYTHON_VERSION/bin:$PATH"
 
 # Install pyenv itself only when missing; `-s` skips versions that already
-# exist (note: a partial version like 3.12 resolves to the *latest* 3.12.x,
-# so an already-built 3.12.12 is reused through the symlink below).
+# exist (note: a partial version like 3.13 resolves to the *latest* 3.13.x,
+# so an already-built 3.13 patch release is reused through the symlink below).
 command -v pyenv >/dev/null 2>&1 || curl https://pyenv.run | bash
 pyenv update \
     && pyenv install -s $PYTHON_VERSION \
     && pyenv global $PYTHON_VERSION \
     && pyenv rehash
-# Pin "3.12" to the newest installed 3.12.x build (-sfn keeps this re-runnable).
+# Pin "3.13" to the newest installed 3.13.x build (-sfn keeps this re-runnable).
 _real=$(ls -d "$PYENV_ROOT"/versions/${PYTHON_VERSION}.* 2>/dev/null | sort -V | tail -1 | xargs basename)
 if [[ -n "${_real}" && "${_real}" != "${PYTHON_VERSION}" ]]; then
     ln -sfn "$PYENV_ROOT/versions/${_real}" "$PYENV_ROOT/versions/${PYTHON_VERSION}"
@@ -394,7 +394,7 @@ util/install_deps_ubuntu.sh assume-yes
 > (`conda env remove -n cloudViewer`) and recreate it.
 
 ```bash
-PYTHON_VERSION=3.12
+PYTHON_VERSION=3.13
 cp .ci/conda_cloudViewer.yml /tmp/conda_cloudViewer.yml
 sed -i "s/3.10/${PYTHON_VERSION}/g" /tmp/conda_cloudViewer.yml
 

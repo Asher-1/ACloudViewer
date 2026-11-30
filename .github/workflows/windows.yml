@@ -55,7 +55,10 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        python_version: ['3.12']
+        # One Python for the app on every branch: Windows ships Qt6 for every
+        # supported Python, so older interpreters add no dependency coverage.
+        # The wheels still build the full 3.10-3.13 range on main/tags.
+        python_version: ['3.13']
         # Debug matrix entries are kept intentionally (devel-release smoke +
         # future Debug-config testing); they run the env-setup steps only —
         # the build steps are conditioned on Release (build_win_app.ps1 is
@@ -67,25 +70,6 @@ jobs:
         exclude:
           - BUILD_SHARED_LIBS: ON
           - STATIC_RUNTIME: ON
-        # Python 3.13 app: the two installer-producing cells (CUDA and CPU
-        # Release). The installer keeps the same package name as the
-        # default one (naming is identical on every platform); only the CI
-        # artifact carries a -py313 suffix so the two uploads do not collide.
-        include:
-          - BUILD_SHARED_LIBS: OFF
-          - STATIC_RUNTIME: OFF
-          - python_version: '3.13'
-            pkg_suffix: '-py313'
-            BUILD_SHARED_LIBS: OFF
-            STATIC_RUNTIME: OFF
-            BUILD_CUDA_MODULE: ON
-            CONFIG: Release
-          - python_version: '3.13'
-            pkg_suffix: '-py313'
-            BUILD_SHARED_LIBS: OFF
-            STATIC_RUNTIME: OFF
-            BUILD_CUDA_MODULE: OFF
-            CONFIG: Release
     env:
       CONDA_DEP_FILE_CLOUDVIEWER: ".ci/conda_windows_cloudViewer.yml"
       # Windows ships Qt6 only (read by util/ci_utils.ps1 Build-GuiApp and
@@ -410,7 +394,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: windows-diagnostics-${{ matrix.CONFIG }}-cuda${{ matrix.BUILD_CUDA_MODULE }}${{ matrix.pkg_suffix }}
+          name: windows-diagnostics-${{ matrix.CONFIG }}-cuda${{ matrix.BUILD_CUDA_MODULE }}
           path: |
             ${{ runner.temp }}\windows-build.log
             ${{ runner.temp }}\build-timings.jsonl
@@ -475,16 +459,14 @@ jobs:
         if: ${{ matrix.BUILD_SHARED_LIBS == 'OFF' && matrix.STATIC_RUNTIME == 'OFF' && matrix.CONFIG == 'Release' }}
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.PACKAGE_INSTALLER_NAME }}${{ matrix.pkg_suffix }}
+          name: ${{ env.PACKAGE_INSTALLER_NAME }}
           path: ${{ env.INSTALL_DIR }}\${{ env.PACKAGE_INSTALLER_NAME }}
           if-no-files-found: error
       - name: Update devel release
         # PACKAGE_INSTALLER_NAME is only produced by the Release build step;
         # Debug matrix jobs must skip this or the gh upload runs with an empty
-        # path (and fails the job, cascading via fail-fast). Same package name
-        # for every Python: only the default interpreter publishes, the 3.13
-        # cells would overwrite the assets.
-        if: ${{ github.ref == 'refs/heads/main' && matrix.CONFIG == 'Release' && matrix.python_version == '3.12' }}
+        # path (and fails the job, cascading via fail-fast).
+        if: ${{ github.ref == 'refs/heads/main' && matrix.CONFIG == 'Release' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -492,7 +474,7 @@ jobs:
           gh release view main-devel
       - name: Public App Release
         uses: softprops/action-gh-release@v2
-        if: ${{ startsWith(github.ref, 'refs/tags/') && matrix.CONFIG == 'Release' && matrix.python_version == '3.12' }}
+        if: ${{ startsWith(github.ref, 'refs/tags/') && matrix.CONFIG == 'Release' }}
         with:
           fail_on_unmatched_files: false
           generate_release_notes: false
@@ -613,6 +595,8 @@ jobs:
             python_version: '3.10'
           - is_main: false
             python_version: '3.11'
+          - is_main: false
+            python_version: '3.12'
 
     env:
       BUILD_PYTORCH_OPS: ON
@@ -944,6 +928,8 @@ jobs:
             python_version: '3.10'
           - is_main: false
             python_version: '3.11'
+          - is_main: false
+            python_version: '3.12'
 
     env:
       BUILD_PYTORCH_OPS: ON

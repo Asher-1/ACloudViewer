@@ -144,7 +144,7 @@ export PLUGIN_STANDARD_QDEEPLSD=ON      # DeepLSD wireframe extraction
 export PLUGIN_STANDARD_QFACEDETECT=ON   # face-detect.cpp (SCRFD/ArcFace)
 export PLUGIN_STANDARD_QFREESPLATTER=ON # FreeSplatter 3D Gaussians
 export PLUGIN_STANDARD_QSIBR=ON         # optional: in-app Gaussian viewer (Linux/Windows)
-./docker/build_gui_app.sh 3.12 ON
+./docker/build_gui_app.sh 3.13 ON
 ```
 
 Or pass the same variables when invoking `build_gui_app` from `util/ci_utils.sh`. Plugin READMEs: [plugins/README.md](../plugins/README.md).

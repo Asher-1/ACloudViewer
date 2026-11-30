@@ -8,11 +8,11 @@ job uploads (artifacts and releases).
 
 | Workflow | File | Triggers | Runner(s) | Matrix / cells | Jobs |
 |---|---|---|---|---|---|
-| Windows | `windows.yml` | `workflow_dispatch` (`developer_build`, `cold_build`), `schedule` (Mon 03:00 UTC, cold-build gate), `push: main`, `release: released`, `pull_request` | `windows-2022` | app: `CONFIG` (Release/Debug) x `BUILD_CUDA_MODULE` (ON/OFF), py3.12 + 3.13; agent: CUDA ON/OFF; wheel: CUDA ON x py3.10–3.13 (PR: py3.12); test-wheel: py3.10–3.13 (PR: py3.12) | `windows`, `agent-integration`, `build-wheel`, `test-wheel` |
-| Ubuntu | `ubuntu.yml` | `workflow_dispatch`, `push: main`, `release: released`, `pull_request` | `ubuntu-latest` (+ `ubuntu-20.04/22.04/24.04` for agent job) | docker: `cpu-focal`, `cpu-jammy`, `cpu-noble` | `skip-check`, `build-and-run-docker`, `agent-integration`, `aicore-tests` |
-| Ubuntu CUDA | `ubuntu-cuda.yml` | same as Ubuntu | `ubuntu-latest` | docker: `cuda-focal`, `cuda-jammy`, `cuda-noble` | `skip-check`, `build-and-run-docker` |
-| Ubuntu Wheel | `ubuntu-wheel.yml` | `workflow_dispatch`, `push: main`, `release: released`, `pull_request` | `ubuntu-latest` (test: `ubuntu-22.04`) | wheel: py3.10–3.13 (PR: py3.12 only); fork PRs skipped | `skip-check`, `build-wheel`, `test-wheel` |
-| MacOS | `macos.yml` | `workflow_dispatch`, `push: main`, `release: released`, `pull_request` | macOS runners (`runner.arch` = ARM64/X64) | app: py3.12 + 3.13; wheel: py3.10–3.13 (PR: py3.12) | `MacOS`, `agent-integration` (macos-15), `build-wheel`, `test-wheel` |
+| Windows | `windows.yml` | `workflow_dispatch` (`developer_build`, `cold_build`), `schedule` (Mon 03:00 UTC, cold-build gate), `push: main`, `release: released`, `pull_request` | `windows-2022` | app: `CONFIG` (Release/Debug) x `BUILD_CUDA_MODULE` (ON/OFF), py3.13 only; agent: CUDA ON/OFF; wheel: CUDA ON x py3.10–3.13 (PR: py3.13); test-wheel: py3.10–3.13 (PR: py3.13) | `windows`, `agent-integration`, `build-wheel`, `test-wheel` |
+| Ubuntu | `ubuntu.yml` | `workflow_dispatch`, `push: main`, `release: released`, `pull_request` | `ubuntu-latest` (+ `ubuntu-20.04/22.04/24.04` for agent job) | docker: `cpu-focal`, `cpu-jammy`, `cpu-noble` (app: py3.13 via pyenv) | `skip-check`, `build-and-run-docker`, `agent-integration`, `aicore-tests` |
+| Ubuntu CUDA | `ubuntu-cuda.yml` | same as Ubuntu | `ubuntu-latest` | docker: `cuda-focal`, `cuda-jammy`, `cuda-noble` (app: py3.13 via pyenv) | `skip-check`, `build-and-run-docker` |
+| Ubuntu Wheel | `ubuntu-wheel.yml` | `workflow_dispatch`, `push: main`, `release: released`, `pull_request` | `ubuntu-latest` (test: `ubuntu-22.04`) | wheel: py3.10–3.13 (PR: py3.13 only); fork PRs skipped | `skip-check`, `build-wheel`, `test-wheel` |
+| MacOS | `macos.yml` | `workflow_dispatch`, `push: main`, `release: released`, `pull_request` | macOS runners (`runner.arch` = ARM64/X64) | app: py3.13 only; wheel: py3.10–3.13 (PR: py3.13) | `MacOS`, `agent-integration` (macos-15), `build-wheel`, `test-wheel` |
 | CodeQL Security Analysis | `codeql.yml` | `push: main`, `pull_request: main`, `schedule` (Mon 00:00 UTC), `workflow_dispatch` (`cpp-optimization`) | `ubuntu-24.04` | Python + C/C++ analyses | `analyze-python`, `analyze-cpp` |
 | Documentation | `documentation.yml` | `workflow_dispatch`, `push: main`, `pull_request`, `release` | `ubuntu-latest` | — | `build-docs`, `deploy-docs` |
 | Style Check | `style.yml` | `workflow_dispatch`, `push: main`, `pull_request` | `ubuntu-latest` | — | `style-check` (auto-formats PR branches, plus Vulkan/RealSense script checks) |
@@ -31,6 +31,34 @@ Notes:
 - Windows `COLD_BUILD=true` (releases, weekly schedule, explicit dispatch
   input) disables the compile cache end-to-end so shipped artifacts stay
   reproducible from clean sources; builds keep the full 360 min budget.
+
+### Python version policy (all platforms)
+
+One rule set, every platform — the per-workflow rows above are projections
+of it:
+
+- **App builds: one single Python on every branch, always the newest
+  supported release (currently 3.13).** macOS/Windows ship Qt6 for every
+  supported Python, and the Ubuntu docker lanes install one pyenv Python
+  per codename, so a second app interpreter adds no dependency coverage
+  anywhere.
+  - macOS/Windows: `python_version: ['3.13']` in the app matrix
+    (`macos.yml`, `windows.yml`).
+  - Ubuntu: the `PYTHON_VERSION` pin of every app target in
+    `docker/docker_build.sh` (cpu/cuda × focal/jammy/noble/resolute ×
+    dev/release), consumed by `Dockerfile.ci`'s pyenv install.
+- **Wheel builds own the multi-version matrix**: full supported range
+  (3.10–3.13) on main/tags; newest supported version only on non-main
+  branches (`is_main` + `exclude` pattern, `ubuntu-wheel.yml` is the
+  reference; macOS/Windows mirror it).
+- **When a newer Python becomes the newest supported release**, move all
+  app pins together (both workflow matrices + the docker app targets +
+  the one-click local app builder
+  `docs/guides/compiling_doc/setup_and_build_acloudviewer_linux.sh`) and
+  extend the wheel range; never bump one platform alone.
+- **Exempt (test harnesses, not app builds)**: the `agent-integration`
+  jobs' `setup-python` interpreter on every platform, and the
+  `aicore-tests` torch pin in `ubuntu.yml` (documented at the step).
 
 ## 2. Compiler-Cache Mechanisms
 

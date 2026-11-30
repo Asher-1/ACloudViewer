@@ -18,7 +18,7 @@ Complete guide for building ACloudViewer from source code on Windows, Linux, and
 
 > 💡 **First time building?** The platform-specific guides include detailed setup instructions, dependency installation, and troubleshooting tips.
 >
-> 🐧 **Linux one-click script** runs end-to-end on a fresh Ubuntu machine: apt deps → pyenv Python 3.12 → Vulkan SDK env → VTK/PCL deps → qPythonRuntime requirements → CMake configure → build + `.run` installer. It is idempotent (re-running only redoes what is missing); see `--jobs N`, `--qt-dir DIR`, `--source-dir DIR`, `--prefix DIR`, `--skip-build` in the script header.
+> 🐧 **Linux one-click script** runs end-to-end on a fresh Ubuntu machine: apt deps → pyenv Python 3.13 → Vulkan SDK env → VTK/PCL deps → qPythonRuntime requirements → CMake configure → build + `.run` installer. It is idempotent (re-running only redoes what is missing); see `--jobs N`, `--qt-dir DIR`, `--source-dir DIR`, `--prefix DIR`, `--skip-build` in the script header.
 >
 > 🐳 **Docker scripts** build inside pinned Ubuntu 22.04 containers (`build-release.sh` = pyenv/system path, `build-release-conda.sh` = `BUILD_WITH_CONDA=ON`); both require Docker and run from the repo root.
 

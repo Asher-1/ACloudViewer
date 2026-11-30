@@ -858,17 +858,22 @@ endif()
 foreach(_im_backend IN LISTS _im_test_backends)
     if(_im_backend STREQUAL "cpu")
         set(_im_device cpu)
+        set(_im_gpu_label "")
     else()
         set(_im_device "${AICORE_TEST_DEVICE}")
+        # The backend row needs a real device lease; like the dino/vae/unet
+        # backend rows it belongs to the GPU tier, not the CPU-only CI gate
+        # (a GPU-less runner cannot acquire the lease and would hard-fail).
+        set(_im_gpu_label ";gpu")
     endif()
     aicore_add_registered_test(NAME test_instantmesh_synthesizer_load_${_im_backend}
         COMMAND test_instantmesh_components synth-load-contract "${_im_device}")
     aicore_add_registered_test(NAME test_instantmesh_synthesizer_layout_${_im_backend}
         COMMAND test_instantmesh_components synth-layout-contract "${_im_device}")
     set_tests_properties(test_instantmesh_synthesizer_load_${_im_backend}
-        PROPERTIES LABELS "instantmesh;contract;model-load" RESOURCE_LOCK gpu)
+        PROPERTIES LABELS "instantmesh;contract;model-load${_im_gpu_label}" RESOURCE_LOCK gpu)
     set_tests_properties(test_instantmesh_synthesizer_layout_${_im_backend}
-        PROPERTIES LABELS "instantmesh;numeric;layout" RESOURCE_LOCK gpu)
+        PROPERTIES LABELS "instantmesh;numeric;layout${_im_gpu_label}" RESOURCE_LOCK gpu)
     if(AICORE_TEST_ENV_EXTRA)
         set_tests_properties(test_instantmesh_synthesizer_load_${_im_backend}
             test_instantmesh_synthesizer_layout_${_im_backend}

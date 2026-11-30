@@ -52,7 +52,7 @@
 Open a **PowerShell** or **Developer Command Prompt** and run:
 
 ```powershell
-$env:PYTHON_VERSION = "3.12"
+$env:PYTHON_VERSION = "3.13"
 $env:CLOUDVIEWER_SOURCE_ROOT = (Get-Location).Path
 
 Copy-Item (Join-Path $env:CLOUDVIEWER_SOURCE_ROOT ".ci\conda_windows_cloudViewer.yml") `
