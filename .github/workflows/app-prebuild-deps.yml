@@ -246,12 +246,18 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $ErrorActionPreference = 'Stop'
           $tarball = (Get-Item ${{ env.BUILD_DIR }}\vtk*.tar.gz).Name
+          # Idempotent like the Linux job: tolerate "already exists" from
+          # create, then add/replace the asset. pwsh 7.4 on windows-2022
+          # turns any non-zero native exit into a terminating error under
+          # EAP=Stop, so relax EAP around create; a real create failure
+          # (e.g. permissions) still surfaces at the upload below.
+          $ErrorActionPreference = 'Continue'
           gh release create "$env:RELEASE_TAG" --repo Asher-1/ACloudViewer `
             --title "Windows prebuilt deps (VTK Qt6 shared)" `
             --notes "Qt6-linked shared VTK archive for windows.yml app cells." `
             --latest=false 2>$null
+          $ErrorActionPreference = 'Stop'
           gh release upload "$env:RELEASE_TAG" (Join-Path ${{ env.BUILD_DIR }} $tarball) `
             --repo Asher-1/ACloudViewer --clobber
           Write-Host "Published $tarball to $env:RELEASE_TAG"

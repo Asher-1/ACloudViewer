@@ -120,10 +120,12 @@ jobs:
             STATIC_RUNTIME: OFF
             BUILD_SHARED_LIBS: ON
             APP_PACKAGE: ON
+            ARCHIVE_SUFFIX: shared
           - configuration: staticrt
             STATIC_RUNTIME: ON
             BUILD_SHARED_LIBS: OFF
             APP_PACKAGE: OFF
+            ARCHIVE_SUFFIX: static
         
     steps:
       - name: Disk space used
