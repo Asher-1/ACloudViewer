@@ -1,8 +1,10 @@
 cmake_minimum_required(VERSION 3.19.2)
 
 # This file is used for creating the precompiled VTK archives that will be
-# downloaded when building ACloudViewer. This will make use of vtk_build.cmake.
-# See .github/workflows/vtk_packages.yml for more information.
+# downloaded when building ACloudViewer. This will make use of
+# vtk_build_or_download.cmake.
+# See .github/workflows/wheel-vtk-package.yml (wheel static archives) and
+# .github/workflows/app-prebuild-deps.yml (app packages) for more information.
 
 project(VTKArchiveBuild)
 
@@ -37,8 +39,19 @@ if(WIN32)
 endif()
 
 if (APPLE)
-set (CMAKE_OSX_DEPLOYMENT_TARGET "12.6" CACHE STRING
-    "Minimum OS X deployment version" FORCE)
+    # Match the root CMakeLists deployment targets (arm64 = 11.0, x86_64 =
+    # 10.15): a package built for a newer macOS than the wheel consumer
+    # (macos.yml, macos-15 arm64, target 11.0) cannot be linked into it.
+    execute_process(COMMAND uname -m
+        OUTPUT_VARIABLE _VTK_PKG_ARCH
+        OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(_VTK_PKG_ARCH STREQUAL "arm64")
+        set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING
+            "Minimum OS X deployment version" FORCE)
+    else()
+        set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING
+            "Minimum OS X deployment version" FORCE)
+    endif()
 endif()
 
 if(UNIX AND NOT APPLE)

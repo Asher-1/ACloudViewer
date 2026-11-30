@@ -154,7 +154,8 @@ option(USE_SYSTEM_VTK "Use system pre-installed vtk"                            
 option(USE_SYSTEM_ZEROMQ          "Use system pre-installed ZeroMQ"             OFF)
 if(LINUX_AARCH64 OR APPLE_AARCH64)
     # No published static archive for these architectures yet: keep defaulting
-    # to a source build until wheel-vtk-package.yml grows arm64 jobs.
+    # to a source build until the wheel-vtk-package.yml arm64 archives are
+    # published on cloudViewer_downloads and pinned in vtk_build_or_download.
     option(BUILD_VTK_FROM_SOURCE      "Build VTK from source"                   ON )
 else()
     option(BUILD_VTK_FROM_SOURCE      "Build VTK from source"                   OFF)

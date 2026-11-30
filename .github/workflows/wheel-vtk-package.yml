@@ -180,16 +180,12 @@ jobs:
   MacOS:
     permissions:
       contents: write
-    runs-on: macos-13
-    strategy:
-      fail-fast: false
-      matrix:
-        BUILD_SHARED_LIBS: [OFF]
-        include:
-          # - BUILD_SHARED_LIBS: ON
-          #   ARCHIVE_SUFFIX: "shared"
-          - BUILD_SHARED_LIBS: OFF
-            ARCHIVE_SUFFIX: "static"
+    # Same runner as macos.yml (macos-15 = arm64): the only macOS wheel
+    # consumer is the macos.yml arm64 build, so an x86_64 archive would have
+    # no consumer. 3rdparty/vtk/CMakeLists.txt aligns the deployment target
+    # with the wheel (arm64 = 11.0), naming the archive
+    # vtk_9.3_macos_11.0_arm64_static.tar.gz.
+    runs-on: macos-15
     steps:
       - name: Checkout source code
         uses: actions/checkout@v4
@@ -211,17 +207,17 @@ jobs:
         run: |
           mkdir build
           cd build
-          cmake -DCMAKE_OSX_DEPLOYMENT_TARGET=10.14 -DBUILD_WITH_CONDA=ON -DBUILD_SHARED_LIBS=${{ matrix.BUILD_SHARED_LIBS }} ../3rdparty/vtk
+          cmake -DBUILD_WITH_CONDA=ON -DBUILD_SHARED_LIBS=OFF ../3rdparty/vtk
       - name: Build
         shell: bash -l {0}
         run: |
           cd build
           make -j2
-          cmake -E sha256sum vtk*.tar.gz > checksum_macos_${{matrix.ARCHIVE_SUFFIX}}.txt
+          cmake -E sha256sum vtk*.tar.gz > checksum_macos_arm64_static.txt
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: vtk_macos_${{matrix.ARCHIVE_SUFFIX}}
+          name: vtk_macos_arm64_static
           path: |
             build/vtk*.tar.gz
             build/checksum*.txt

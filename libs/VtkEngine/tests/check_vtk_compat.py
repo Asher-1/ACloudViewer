@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Compile the selection owners and their gates against real upstream VTK headers.
 
-The repo declares VTK 9.1 as its floor (3rdparty/vtk/vtk_build.cmake) while the
-Conda CI environments resolve 9.2.6 / 9.4.2 and developer machines carry 9.3.
+The repo declares VTK 9.1 as its floor (see
+3rdparty/vtk/vtk_build_or_download.cmake) while the Conda CI environments
+resolve 9.2.6 / 9.4.2 and developer machines carry 9.3.
 A single local build therefore cannot prove the declared range. This gate
 compiles the same translation units against each configured upstream VTK tree
 so an API that only exists above the floor fails here instead of on a user's

@@ -21,7 +21,7 @@ job uploads (artifacts and releases).
 | Update Downloads Data | `update-downloads.yml` | `workflow_run` after Windows/MacOS/Ubuntu (main-branch completions only), `release` events, `workflow_dispatch` | `ubuntu-latest` | — | refreshes `downloads_data.json` |
 | Clean release | `update-release.yml` | `workflow_run` after Windows/MacOS/Ubuntu/Ubuntu CUDA/Ubuntu Wheel (main-branch completions only) | `ubuntu-latest` | — | idempotent release-asset cleanup |
 | npm publish | `npm-publish.yml` | `push: main` (npm/**), tags `npm-v*`, `workflow_dispatch`, `workflow_run` after the 5 uploaders (main-branch completions only), `release: published` (targeting main) | `ubuntu-latest` | — | `uploaders-complete` gate, `publish` (reconciles stable/`next` channels on npmjs + GitHub Packages mirror) |
-| VTK Packages | `vtk_packages.yml` | `workflow_dispatch` only | Linux / Windows / macOS | per-OS VTK archives | `Linux`, `Windows`, `MacOS` |
+| Wheel VTK Packages (static, no Qt) | `wheel-vtk-package.yml` | `workflow_dispatch` only | Linux / Windows / macOS (arm64, same runner as macos.yml) | per-OS static VTK archives for wheel builds | `Linux`, `Windows`, `MacOS` |
 | WebRTC | `webrtc.yml` | `workflow_dispatch` only (pin commits) | Linux / Windows | — | WebRTC static libs build |
 
 Notes:
@@ -171,7 +171,7 @@ builds consume per-platform prebuilt dependency layers):
 | macOS app (`macos.yml`) | conda `pcl=1.15.1` + `vtk=9.4.*` (Qt6) | none (conda-forge) | `.ci/conda_macos_cloudViewer.yml` | headless PCL + Qt6-enabled VTK from conda-forge |
 | Windows wheel (`windows.yml build-wheel`) | `vtk_9.3_win_staticrt_static.tar.gz` (static, MT) | `wheel-vtk-package.yml` | cloudViewer_downloads release `vtk` | `vtk_build_or_download.cmake` staticrt branch; Qt modules excluded via `USE_VTK_BACKEND=OFF` |
 | Linux wheel (`ubuntu-wheel.yml`) | `vtk_9.3_linux_x86_64_static.tar.gz` (static, no Qt) | `wheel-vtk-package.yml` Linux job | cloudViewer_downloads release `vtk` | `vtk_build_or_download.cmake` UNIX branch (BUILD_VTK_FROM_SOURCE=OFF); jammy-built, compatible with jammy/noble/resolute consumers |
-| macOS wheel (`macos.yml build-wheel`) | arm64 static (pending) | `wheel-vtk-package.yml` (arm64 job to be added) | cloudViewer_downloads release `vtk` | currently still builds VTK 9.3.1 from source (`BUILD_VTK_FROM_SOURCE` defaults ON on APPLE_AARCH64) |
+| macOS wheel (`macos.yml build-wheel`) | `vtk_9.3_macos_11.0_arm64_static.tar.gz` (pending publication) | `wheel-vtk-package.yml` MacOS job (macos-15 arm64, same runner/deployment target as the wheel consumer) | cloudViewer_downloads release `vtk` | arm64 producer job added; until the archive is published and pinned, `BUILD_VTK_FROM_SOURCE` defaults ON on APPLE_AARCH64 (source build). No x86_64 cell: macos.yml has no x86_64 wheel consumer |
 
 Rules:
 - The Qt-bound VTK modules (`GUISupportQt` / `RenderingQt` / `ViewsQt`) are
