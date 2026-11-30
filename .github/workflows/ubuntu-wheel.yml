@@ -14,6 +14,10 @@ on:
 
   release:
     types: [released]
+    # Product releases only; dependency releases (linux/windows-prebuild-deps)
+    # must not trigger tag builds that upload stray artifacts into them.
+    tags:
+      - 'v*'
 
   pull_request:
     types: [opened, reopened, synchronize]

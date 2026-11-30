@@ -15,6 +15,11 @@ on:
 
   release:
     types: [released]
+    # Product releases only: publishing a dependency release (e.g.
+    # linux/windows-prebuild-deps) must not trigger a tag build that would
+    # upload stray artifacts into it (observed on linux-prebuild-deps).
+    tags:
+      - 'v*'
 
   pull_request:
     types: [opened, reopened, synchronize]  # Rebuild on new pushes to PR
