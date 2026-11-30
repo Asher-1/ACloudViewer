@@ -168,9 +168,19 @@ if(BUILD_VTK_FROM_SOURCE)
     # source build is affected: the legacy x86_64 prebuilt archive still
     # ships a bundled libvtkzlib and keeps it in the link list.
     set(VTK_ZLIB_ARGS "")
+    set(VTK_PATCH_COMMAND "")
     if(APPLE)
         set(VTK_ZLIB_ARGS -DVTK_MODULE_USE_EXTERNAL_VTK_zlib=ON)
         list(REMOVE_ITEM VTK_LIBRARIES vtkzlib-${VTK_VERSION}${VTK_LIB_SUFFIX})
+        # Same macos-15/Xcode 16 source-build breakage family as vtkzlib:
+        # bundled libpng 1.6.37 includes the retired classic-Mac <fp.h>
+        # whenever TARGET_OS_MAC is defined (always, via
+        # TargetConditionals.h). Backport the upstream 1.6.43 removal of
+        # that branch. APPLE-only so other platforms keep byte-identical
+        # sources and warm compiler caches.
+        set(VTK_PATCH_COMMAND PATCH_COMMAND ${CMAKE_COMMAND}
+            -DSOURCE_DIR=<SOURCE_DIR>
+            -P ${CMAKE_CURRENT_LIST_DIR}/patch_png_fp.cmake)
     endif()
 
     ExternalProject_Add(ext_vtk
@@ -180,6 +190,7 @@ if(BUILD_VTK_FROM_SOURCE)
         DOWNLOAD_DIR "${CLOUDVIEWER_THIRD_PARTY_DOWNLOAD_DIR}/vtk"
         # do not update
         UPDATE_COMMAND ""
+        ${VTK_PATCH_COMMAND}
         CMAKE_ARGS
             ${ExternalProject_CMAKE_ARGS_hidden}
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5
