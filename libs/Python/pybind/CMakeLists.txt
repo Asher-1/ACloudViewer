@@ -108,6 +108,14 @@ elseif (UNIX)   # Linux
     target_link_options(pybind PRIVATE $<$<CONFIG:Release>:
         "-Wl,--version-script=${CMAKE_CURRENT_BINARY_DIR}/pybind.map" >)
     target_link_options(pybind PRIVATE "-flto=auto")
+    # GNU-ld counterpart of the WIN32 /force:multiple above: with
+    # CLOUDVIEWER_STATIC the link line contains both the vendored
+    # 3rdparty_glew.a and VTK's built-in libvtkglew (static archives both
+    # define the __GLEW_* globals; VTK's newer bundled GLEW also provides
+    # symbols the vendored copy lacks, which pulls its object in and trips
+    # "multiple definition of `__GLEW_*'" on glibc ld). Keep the first
+    # definitions instead of failing the wheel link (resolute wheel).
+    target_link_options(pybind PRIVATE "-Wl,--allow-multiple-definition")
 endif()
 
 if (BUILD_RECONSTRUCTION)
