@@ -2873,6 +2873,12 @@ else()
         if(UNIX AND NOT APPLE)
             target_link_libraries(3rdparty_vtk INTERFACE ${CMAKE_DL_LIBS})
         endif()
+        if(APPLE AND BUILD_VTK_FROM_SOURCE)
+            # vtk_build_or_download.cmake builds VTK with the SDK zlib on
+            # Apple (bundled vtkzlib is broken under Xcode 16) and drops
+            # vtkzlib from VTK_LIBRARIES; link the system libz in its place.
+            target_link_libraries(3rdparty_vtk INTERFACE z)
+        endif()
     else()
         # VTK
         find_package_3rdparty_library(3rdparty_vtk

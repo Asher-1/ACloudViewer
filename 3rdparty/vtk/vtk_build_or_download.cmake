@@ -159,6 +159,20 @@ if(BUILD_VTK_FROM_SOURCE)
             -DVTK_MODULE_ENABLE_VTK_GUISupportQt=NO)
     endif()
 
+    # VTK 9.3's bundled vtkzlib takes the classic-Mac branch in zutil.h on
+    # Apple (#define fdopen(fd,mode) NULL, OS_CODE redefined), which corrupts
+    # the macOS SDK 15.x <_stdio.h> fdopen declaration and breaks zutil.c
+    # under Xcode 16 (macos-15 wheel build failure). The SDK ships libz, so
+    # link it instead of building the broken bundled copy; vtkzlib then
+    # becomes an INTERFACE module and produces no library file. Only the
+    # source build is affected: the legacy x86_64 prebuilt archive still
+    # ships a bundled libvtkzlib and keeps it in the link list.
+    set(VTK_ZLIB_ARGS "")
+    if(APPLE)
+        set(VTK_ZLIB_ARGS -DVTK_MODULE_USE_EXTERNAL_VTK_zlib=ON)
+        list(REMOVE_ITEM VTK_LIBRARIES vtkzlib-${VTK_VERSION}${VTK_LIB_SUFFIX})
+    endif()
+
     ExternalProject_Add(ext_vtk
         PREFIX vtk
         URL https://www.vtk.org/files/release/${VTK_VERSION}/VTK-${VTK_VERSION}.1.tar.gz
@@ -184,6 +198,7 @@ if(BUILD_VTK_FROM_SOURCE)
             -DVTK_BUILD_EXAMPLES=OFF
             -DVTK_SMP_ENABLE_STDTHREAD=OFF # fix error LNK2019
             ${VTK_QT_ARGS}
+            ${VTK_ZLIB_ARGS}
             -DVTK_MODULE_ENABLE_VTK_IOPLY=YES
             -DVTK_GROUP_ENABLE_StandAlone=YES
             -DVTK_MODULE_ENABLE_VTK_ViewsCore=YES
@@ -207,6 +222,11 @@ else() #### download prebuilt vtk
     if(LINUX_AARCH64)
         message(FATAL "No precompiled vtk for platform. Enable BUILD_VTK_FROM_SOURCE")
     elseif(APPLE_AARCH64)
+        # When the arm64 static archive (wheel-vtk-package.yml MacOS job) is
+        # published and pinned here, note it is built with the SDK zlib
+        # (VTK_MODULE_USE_EXTERNAL_VTK_zlib=ON, see the source branch): the
+        # link list must drop vtkzlib and link system z, as the source path
+        # does. The legacy x86_64 archive above still ships bundled vtkzlib.
         message(FATAL "No precompiled vtk for platform. Enable BUILD_VTK_FROM_SOURCE")
     elseif(APPLE)
         set(VTK_URL
