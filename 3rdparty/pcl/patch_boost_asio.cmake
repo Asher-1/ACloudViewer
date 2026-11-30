@@ -8,6 +8,8 @@
 # ip::make_address, results.begin()->endpoint()), keeping older Boost
 # working. Directory-wide and idempotent: patched trees are left
 # untouched, and any future grabber using the same old APIs is covered.
+# Also covers the Boost 1.86 uuid sha1 digest_type change (unsigned int[5]
+# -> unsigned char[20]) hit by visualization/src/pcl_visualizer.cpp.
 file(GLOB _pcl_io_headers "${SOURCE_DIR}/io/include/pcl/io/*.h")
 file(GLOB _pcl_io_sources "${SOURCE_DIR}/io/src/*.cpp")
 foreach(_pcl_file IN LISTS _pcl_io_headers _pcl_io_sources)
@@ -29,3 +31,21 @@ foreach(_pcl_file IN LISTS _pcl_io_headers _pcl_io_sources)
         message(STATUS "patch_boost_asio: ${_pcl_file}")
     endif()
 endforeach()
+
+# Boost 1.86 changed boost::uuids::detail::sha1::digest_type from
+# unsigned int[5] to unsigned char[20]; PCL 1.14.1's camera-file name
+# builder declares the old array and fails C2664 at get_digest. Declare
+# the boost typedef and read the five 32-bit words through a
+# reinterpret_cast: byte-identical output on old Boost, still valid on
+# new Boost (same 20-byte digest). Idempotent: neither line re-matches.
+set(_pcl_visualizer "${SOURCE_DIR}/visualization/src/pcl_visualizer.cpp")
+if(EXISTS "${_pcl_visualizer}")
+    file(READ "${_pcl_visualizer}" _pcl_text)
+    set(_pcl_original "${_pcl_text}")
+    string(REPLACE "unsigned int digest[5];" "boost::uuids::detail::sha1::digest_type digest;" _pcl_text "${_pcl_text}")
+    string(REPLACE "sstream << std::hex << digest[0] << digest[1] << digest[2] << digest[3] << digest[4];" "const unsigned int* digest_words = reinterpret_cast<const unsigned int*>(&digest[0]);\n      sstream << std::hex << digest_words[0] << digest_words[1] << digest_words[2] << digest_words[3] << digest_words[4];" _pcl_text "${_pcl_text}")
+    if(NOT _pcl_text STREQUAL _pcl_original)
+        file(WRITE "${_pcl_visualizer}" "${_pcl_text}")
+        message(STATUS "patch_boost_asio: ${_pcl_visualizer}")
+    endif()
+endif()
