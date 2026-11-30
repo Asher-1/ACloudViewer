@@ -210,7 +210,13 @@ else() #### download prebuilt vtk
             set(VTK_URL
                 https://github.com/Asher-1/cloudViewer_downloads/releases/download/vtk/vtk_${VTK_VERSION}_win_shared.tar.gz
             )
-            set(VTK_SHA256 79d5f360b580335e95ec866e08f77b41ba3a93b6d13d27251256c1bfe3e63cf1)
+            # vtk_9.3_win_shared.tar.gz rebuilt against the app conda env
+            # (.ci/conda_windows_cloudViewer.yml, qt6-main): the exported
+            # VTK::GUISupportQt targets reference Qt6::OpenGL so ext_pcl
+            # configure succeeds in qt6-only conda envs.
+            set(VTK_SHA256
+                453020f9202e92f240c3e86e79613ad0c1e733029500eea0d8fc465f13479760
+            )
         endif()
     else()
         message(FATAL "Unsupported platform")
