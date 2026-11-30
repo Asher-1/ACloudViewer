@@ -44,8 +44,8 @@ env:
   RELEASE_TAG: ubuntu-prebuild-deps
 
 jobs:
-  prebuild:
-    name: ${{ matrix.codename }} (ubuntu ${{ matrix.ubuntu_version }})
+  Linux:
+    name: Linux ${{ matrix.codename }} (ubuntu ${{ matrix.ubuntu_version }})
     runs-on: ubuntu-latest
     timeout-minutes: 300
     strategy:

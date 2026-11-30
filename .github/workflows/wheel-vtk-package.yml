@@ -31,6 +31,13 @@ jobs:
     permissions:
       contents: write
     # TODO: Convert to docker
+    # One jammy-built archive covers ALL Linux wheel consumers (ubuntu-wheel
+    # jammy/noble/resolute): build on the OLDEST supported release, glibc and
+    # libstdc++ are forward-compatible, so the static objects link into
+    # newer-distro wheels. Per-codename packages are only needed on the app
+    # track (app-prebuild-deps), where Qt5/Qt6 couples VTK/PCL to the distro.
+    # No focal wheel exists; aarch64 has no wheel consumer yet (source-build
+    # default in CMakeLists until an arm64 producer/consumer pair lands).
     runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
