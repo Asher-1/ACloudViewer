@@ -5,7 +5,7 @@
 # One-click end-to-end builder for ACloudViewer on a fresh Ubuntu machine:
 #
 #   [1/7] system packages (apt, idempotent — installed packages are skipped)
-#   [2/7] pyenv + Python 3.12 (skipped when already present)
+#   [2/7] pyenv + Python 3.13 (skipped when already present)
 #   [3/7] Vulkan SDK build environment (skipped when already present)
 #   [4/7] VTK 9.3.1 + PCL 1.14.1 via docker/build_vtk_pcl_deps.sh consume
 #         (skipped when already installed; prebuilt tarball preferred, source
@@ -31,7 +31,9 @@ QT_DIR_ARG=""
 SOURCE_DIR="${REPO_ROOT}"
 PREFIX="${HOME}/install"
 SKIP_BUILD=OFF
-PYTHON_VERSION=3.12
+# App builds pin the newest supported Python on every platform (see
+# .github/workflows/README.md "Python version policy").
+PYTHON_VERSION=3.13
 VTK_VERSION=9.3.1
 PCL_VERSION=1.14.1
 
@@ -142,7 +144,7 @@ if [[ ! -d "${PYENV_ROOT}/versions/${PYTHON_VERSION}" ]] && \
    ! ls -d "${PYENV_ROOT}"/versions/${PYTHON_VERSION}.* >/dev/null 2>&1; then
     pyenv install -s "${PYTHON_VERSION}"
 fi
-# Resolve "3.12" to the newest installed 3.12.x via a stable symlink.
+# Resolve "3.13" to the newest installed 3.13.x via a stable symlink.
 _real=$(ls -d "${PYENV_ROOT}"/versions/${PYTHON_VERSION}.* 2>/dev/null | sort -V | tail -1 | xargs basename)
 if [[ -n "${_real}" && "${_real}" != "${PYTHON_VERSION}" ]]; then
     ln -sfn "${PYENV_ROOT}/versions/${_real}" "${PYENV_ROOT}/versions/${PYTHON_VERSION}"

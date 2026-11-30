@@ -270,7 +270,7 @@ If linking fails with “Killed” or “c++: fatal error: Killed”, reduce `BU
 
 ```bash
 util/install_deps_ubuntu.sh assume-yes
-# pyenv: install Python 3.12, then resolve paths (see linux guide § A2–A3)
+# pyenv: install Python 3.13, then resolve paths (see linux guide § A2–A3)
 
 mkdir -p build_app && cd build_app
 cmake \

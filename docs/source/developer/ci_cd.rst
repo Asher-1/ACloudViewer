@@ -171,9 +171,11 @@ macOS Build Workflow
 .. code-block:: yaml
 
    matrix:
-     os: [macos-12, macos-13, macos-14]
-     include:
-       - python_version: '3.11'
+     os: [macos-15]
+     # App: one single newest-supported Python on every branch
+     # (see .github/workflows/README.md "Python version policy");
+     # wheels build 3.10-3.13 on main/tags, 3.13 only on PRs.
+     python_version: ['3.13']
 
 **Build Process:**
 
@@ -193,7 +195,9 @@ Windows Build Workflow
 
    strategy:
      matrix:
-       python_version: ['3.10', '3.11', '3.12']
+       # App: one single newest-supported Python on every branch;
+       # wheels build 3.10-3.13 on main/tags, 3.13 only on PRs.
+       python_version: ['3.13']
        build_type: [Release]
 
 **Key Features:**

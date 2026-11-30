@@ -32,6 +32,34 @@ Notes:
   input) disables the compile cache end-to-end so shipped artifacts stay
   reproducible from clean sources; builds keep the full 360 min budget.
 
+### Python version policy (all platforms)
+
+One rule set, every platform — the per-workflow rows above are projections
+of it:
+
+- **App builds: one single Python on every branch, always the newest
+  supported release (currently 3.13).** macOS/Windows ship Qt6 for every
+  supported Python, and the Ubuntu docker lanes install one pyenv Python
+  per codename, so a second app interpreter adds no dependency coverage
+  anywhere.
+  - macOS/Windows: `python_version: ['3.13']` in the app matrix
+    (`macos.yml`, `windows.yml`).
+  - Ubuntu: the `PYTHON_VERSION` pin of every app target in
+    `docker/docker_build.sh` (cpu/cuda × focal/jammy/noble/resolute ×
+    dev/release), consumed by `Dockerfile.ci`'s pyenv install.
+- **Wheel builds own the multi-version matrix**: full supported range
+  (3.10–3.13) on main/tags; newest supported version only on non-main
+  branches (`is_main` + `exclude` pattern, `ubuntu-wheel.yml` is the
+  reference; macOS/Windows mirror it).
+- **When a newer Python becomes the newest supported release**, move all
+  app pins together (both workflow matrices + the docker app targets +
+  the one-click local app builder
+  `docs/guides/compiling_doc/setup_and_build_acloudviewer_linux.sh`) and
+  extend the wheel range; never bump one platform alone.
+- **Exempt (test harnesses, not app builds)**: the `agent-integration`
+  jobs' `setup-python` interpreter on every platform, and the
+  `aicore-tests` torch pin in `ubuntu.yml` (documented at the step).
+
 ## 2. Compiler-Cache Mechanisms
 
 Cache never gates CI: every failure path degrades to a cold build
