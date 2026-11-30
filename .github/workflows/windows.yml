@@ -55,7 +55,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        python_version: ['3.12']
+        python_version: ['3.12', '3.13']
         # Debug matrix entries are kept intentionally (devel-release smoke +
         # future Debug-config testing); they run the env-setup steps only —
         # the build steps are conditioned on Release (build_win_app.ps1 is
@@ -64,28 +64,26 @@ jobs:
         STATIC_RUNTIME: [ON, OFF]
         BUILD_CUDA_MODULE: [ON, OFF]
         CONFIG: [Release, Debug]
+        is_main:
+          - ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
         exclude:
           - BUILD_SHARED_LIBS: ON
           - STATIC_RUNTIME: ON
-        # Python 3.13 app: the two installer-producing cells (CUDA and CPU
-        # Release). The installer keeps the same package name as the
-        # default one (naming is identical on every platform); only the CI
-        # artifact carries a -py313 suffix so the two uploads do not collide.
+          # Python 3.13 app: only the two installer-producing Release cells
+          # (CUDA and CPU). The installer keeps the same package name as the
+          # default one (naming is identical on every platform); only the CI
+          # artifact carries a -py313 suffix so the two uploads do not collide.
+          - python_version: '3.13'
+            CONFIG: Debug
+          # Non-main branches build only the newest supported Python (3.13),
+          # same policy as ubuntu-wheel.yml: Windows ships Qt6 for every
+          # Python, so the 3.12 cells add no distinct dependency coverage on
+          # PRs.
+          - is_main: false
+            python_version: '3.12'
         include:
-          - BUILD_SHARED_LIBS: OFF
-          - STATIC_RUNTIME: OFF
           - python_version: '3.13'
             pkg_suffix: '-py313'
-            BUILD_SHARED_LIBS: OFF
-            STATIC_RUNTIME: OFF
-            BUILD_CUDA_MODULE: ON
-            CONFIG: Release
-          - python_version: '3.13'
-            pkg_suffix: '-py313'
-            BUILD_SHARED_LIBS: OFF
-            STATIC_RUNTIME: OFF
-            BUILD_CUDA_MODULE: OFF
-            CONFIG: Release
     env:
       CONDA_DEP_FILE_CLOUDVIEWER: ".ci/conda_windows_cloudViewer.yml"
       # Windows ships Qt6 only (read by util/ci_utils.ps1 Build-GuiApp and
@@ -561,7 +559,9 @@ jobs:
       - name: Download ACloudViewer installer
         uses: actions/download-artifact@v4
         with:
-          pattern: ACloudViewer-*-${{ matrix.BUILD_CUDA_MODULE == 'ON' && 'cuda' || 'cpu' }}-*.exe
+          # Non-main branches build only the 3.13 app cells, whose artifacts
+          # carry the -py313 suffix after .exe (see the windows job matrix).
+          pattern: ACloudViewer-*-${{ matrix.BUILD_CUDA_MODULE == 'ON' && 'cuda' || 'cpu' }}-*.exe${{ (github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/v')) && '-py313' || '' }}
           path: ${{ runner.temp }}/acv-installer/
           merge-multiple: true
 
@@ -613,6 +613,8 @@ jobs:
             python_version: '3.10'
           - is_main: false
             python_version: '3.11'
+          - is_main: false
+            python_version: '3.12'
 
     env:
       BUILD_PYTORCH_OPS: ON
@@ -944,6 +946,8 @@ jobs:
             python_version: '3.10'
           - is_main: false
             python_version: '3.11'
+          - is_main: false
+            python_version: '3.12'
 
     env:
       BUILD_PYTORCH_OPS: ON
