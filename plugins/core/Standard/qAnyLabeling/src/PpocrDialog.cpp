@@ -208,7 +208,7 @@ protected:
                 1, 1);
         Q_UNUSED(event)
     }
-    void enterEvent(QEvent* event) override {
+    void enterEvent(QtCompatEnterEvent* event) override {
         m_hovered = true;
         update();
         QSplitterHandle::enterEvent(event);
@@ -369,7 +369,7 @@ public:
     }
 
 protected:
-    void enterEvent(QEvent* event) override {
+    void enterEvent(QtCompatEnterEvent* event) override {
         m_hovered = true;
         m_actions->show();
         QFrame::enterEvent(event);
@@ -510,7 +510,7 @@ public:
     }
 
 protected:
-    void enterEvent(QEvent* event) override {
+    void enterEvent(QtCompatEnterEvent* event) override {
         m_hovered = true;
         m_actions->show();
         QFrame::enterEvent(event);

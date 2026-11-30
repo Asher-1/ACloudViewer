@@ -1772,8 +1772,7 @@ void AnnotationWindow::openImageClassifier() {
         if (!remoteErrors.isEmpty()) {
             const int shown = std::min<int>(remoteErrors.size(), 5);
             message += QStringLiteral("\n\n") +
-                       QStringList(remoteErrors.cbegin(),
-                                   remoteErrors.cbegin() + shown)
+                       QStringList(remoteErrors.mid(0, shown))
                                .join(QLatin1Char('\n'));
         }
         return message;
