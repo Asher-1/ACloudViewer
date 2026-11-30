@@ -210,6 +210,10 @@ jobs:
         # App cells only need the shared (dllrt) archive: BUILD_SHARED_LIBS=ON
         # with STATIC_WINDOWS_RUNTIME=OFF. The staticrt variant for wheel
         # builds is produced by wheel-vtk-package.yml instead.
+        # USE_VTK_BACKEND=ON enables the Qt-bound rendering modules that
+        # vtk_build_or_download.cmake gates behind it. Keep comments OUT of
+        # the backtick continuation: a comment line inside it joins the cmake
+        # command and cmake's '#' comment handling swallows the rest.
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -Path ${{ env.BUILD_DIR }} -ItemType Directory
@@ -220,8 +224,6 @@ jobs:
             -DBUILD_SHARED_LIBS=ON `
             -DBUILD_WITH_CONDA=ON `
             -DUSE_QT6=ON `
-            # App archive: enable the Qt-bound rendering modules that
-            # vtk_build_or_download.cmake gates behind USE_VTK_BACKEND.
             -DUSE_VTK_BACKEND=ON `
             "${{ env.SRC_DIR }}\3rdparty\vtk"
           ls
