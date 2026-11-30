@@ -241,6 +241,12 @@
 #ifdef Q_OS_WIN
 #include <QtCore/qt_windows.h>
 #include <mlang.h>
+// windows.h (via qt_windows.h) defines the legacy 16-bit empty macros
+// near/far, which break third-party headers using them as identifiers
+// (filament math/mat4.h ortho()/frustum() parameters; Windows wheel
+// LineSetBuffers.cpp compile failure). Qt does not undef them itself.
+#undef near
+#undef far
 #else
 #include <iconv.h>
 
