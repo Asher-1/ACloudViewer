@@ -117,6 +117,10 @@ if(NOT CLOUDVIEWER_TEST_CONTRACT_FIXTURE)
             -C "$<CONFIG>" -R "^test_system_contract$" --no-tests=error
             --output-on-failure
         USES_TERMINAL VERBATIM)
+    # The contract runs through the gate launcher; a targeted build of this
+    # rule (AICore tiered jobs invoke Run.cmake right after configure) never
+    # builds ALL, so the launcher must be an explicit prerequisite.
+    add_dependencies(check-test-system cloudviewer_test_gate)
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/AICoreTiers.cmake")
