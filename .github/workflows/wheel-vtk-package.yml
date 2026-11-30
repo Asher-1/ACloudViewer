@@ -100,24 +100,24 @@ jobs:
       CONDA_DEP_FILE_WIN: ".ci/conda_windows_cloudViewer.yml"
     strategy:
       fail-fast: false
+      # Explicit target variants only (no cartesian waste): GitHub matrix
+      # include entries do NOT override keys already set by the matrix
+      # dimensions, so the dllrt/staticrt x ON/OFF grid produced unintended
+      # hybrids (e.g. staticrt_shared). List exactly what consumers need:
+      # - the transitional app shared archive (Qt6, dllrt) until
+      #   app-prebuild-deps.yml takes over, and
+      # - the wheel staticrt archive (static, no Qt).
       matrix:
-        configuration: [dllrt, staticrt]
-        BUILD_SHARED_LIBS: [ON, OFF]
         include:
-          # Transitional app shared archive (Qt6): superseded by the Windows
-          # job in app-prebuild-deps.yml once that workflow has run.
           - configuration: dllrt
             STATIC_RUNTIME: OFF
+            BUILD_SHARED_LIBS: ON
             APP_PACKAGE: ON
           - configuration: staticrt
             STATIC_RUNTIME: ON
             BUILD_SHARED_LIBS: OFF
             APP_PACKAGE: OFF
-          - BUILD_SHARED_LIBS: ON
-            ARCHIVE_SUFFIX: "shared"
-          - BUILD_SHARED_LIBS: OFF
-            ARCHIVE_SUFFIX: "static"
-          
+        
     steps:
       - name: Disk space used
         run: Get-PSDrive
