@@ -1,12 +1,10 @@
-// Execution-policy gate owned by the root tests module. Every registered
-// command runs through this gate so a bare `ctest` run stays a fast hermetic
-// unit gate: commands listed in the configure-time heavy-test manifest (the
-// registrations outside test-ci) exit 77 (the CTest SKIP_RETURN_CODE) before
-// the real command starts unless CLOUDVIEWER_TEST_RUN_HEAVY is set.
-// tests/Run.cmake sets that variable for every explicit profile/group entry;
-// a focused manual run can export the same variable.
-//
-// argv: <heavy-test manifest> <test name> <command...>
+// ----------------------------------------------------------------------------
+// -                        CloudViewer: www.cloudViewer.org                  -
+// ----------------------------------------------------------------------------
+// Copyright (c) 2018-2024 www.cloudViewer.org
+// SPDX-License-Identifier: MIT
+// ----------------------------------------------------------------------------
+
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -31,8 +29,9 @@ bool opt_in_enabled() {
 
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::fprintf(stderr,
-                     "heavy_test_gate: expected <manifest> <test> <command...>\n");
+        std::fprintf(
+                stderr,
+                "heavy_test_gate: expected <manifest> <test> <command...>\n");
         return 2;
     }
     std::ifstream manifest(argv[1]);
@@ -54,10 +53,10 @@ int main(int argc, char** argv) {
     }
     if (heavy && !opt_in_enabled()) {
         std::printf(
-            "Skipping capability test without explicit opt-in (set "
-            "CLOUDVIEWER_TEST_RUN_HEAVY=1 or use tests/Run.cmake "
-            "PROFILE=model|gpu|graphics|all): %s\n",
-            argv[2]);
+                "Skipping capability test without explicit opt-in (set "
+                "CLOUDVIEWER_TEST_RUN_HEAVY=1 or use tests/Run.cmake "
+                "PROFILE=model|gpu|graphics|all): %s\n",
+                argv[2]);
         return 77;
     }
     // Replace the gate process so CTest observes the real command's exit
