@@ -2863,8 +2863,17 @@ else()
     # vtk_build_or_download.cmake for explicit local source builds.
     if(NOT USE_SYSTEM_VTK)
         include(${CloudViewer_3RDPARTY_DIR}/vtk/vtk_build_or_download.cmake)
+        # GROUPED: the static wheel/docs archive is linked by GNU ld in a
+        # single left-to-right pass, and VTK_LIBRARIES lists CommonSystem
+        # before its consumers RenderingCore/RenderingOpenGL2, whose TUs
+        # reference vtkTimerLogCleanup (header-static instance in
+        # vtkTimerLog.h). Without --start-group the symbol stays undefined
+        # in pybind.so and every cloudViewer import fails (docs notebooks).
+        # The legacy 9.1 wheel archive had no Rendering group, so the order
+        # never mattered there. No-op on Apple/Windows linkers.
         import_3rdparty_library(3rdparty_vtk
             HIDDEN
+            GROUPED
             INCLUDE_DIRS ${VTK_INCLUDE_DIRS}
             LIB_DIR      ${VTK_LIB_DIR}
             LIBRARIES    ${VTK_LIBRARIES}
