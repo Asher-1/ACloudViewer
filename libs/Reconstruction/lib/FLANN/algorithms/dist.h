@@ -517,6 +517,11 @@ struct HammingPopcnt
             result += __builtin_popcountll(a_final ^ b_final);
         }
 #else
+        // Non-GNUC compilers (MSVC) take this branch; the GNUC branch defines
+        // pop_t inside its own scope, so this branch needs its own typedef or
+        // `size * sizeof(pop_t)` fails to compile whenever the template is
+        // instantiated (C2065/C3861).
+        typedef unsigned long long pop_t;
         HammingLUT lut;
         result = lut(reinterpret_cast<const unsigned char*> (a),
                      reinterpret_cast<const unsigned char*> (b), size * sizeof(pop_t));

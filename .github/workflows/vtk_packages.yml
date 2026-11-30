@@ -75,6 +75,13 @@ jobs:
       SRC_DIR: "D:\\a\\ACloudViewer\\ACloudViewer"
       BUILD_DIR: "C:\\ACloudViewer\\build"
       NPROC: 2
+      # Package against the same conda env the Windows CI consumers use
+      # (.ci/conda_windows_cloudViewer.yml, qt6-main), so the exported
+      # VTK::GUISupportQt targets reference Qt6::OpenGL and ext_pcl configure
+      # succeeds when find_package(VTK) loads VTK-targets.cmake in a
+      # qt6-only environment. The old .ci/conda_qt.yml pins qt=5.15.* which
+      # produced a Qt5-linked package that no longer loads under qt6-only.
+      CONDA_DEP_FILE_WIN: ".ci/conda_windows_cloudViewer.yml"
     strategy:
       fail-fast: false
       matrix:
@@ -97,9 +104,9 @@ jobs:
       - name: Checkout source code
         uses: actions/checkout@v4
 
-      - name: Set up python version
-        run: |
-          (Get-Content ${{ env.CONDA_DEP_FILE_CLOUDVIEWER }}) -replace "3.10", "${{ env.PYTHON_VERSION }}" | Set-Content ${{ env.CONDA_DEP_FILE_CLOUDVIEWER }}
+      # The Windows packaging env file (.ci/conda_windows_cloudViewer.yml)
+      # pins python=3.13 directly; no python-version substitution is needed,
+      # and the archive contains no Python bindings anyway.
       # DGM: without caching, using conda on Windows takes a long time...
       - name: Set up Python environment
         uses: conda-incubator/setup-miniconda@v3
@@ -107,7 +114,7 @@ jobs:
           architecture: 'x64'
           activate-environment: qt_env
           auto-activate-base: false
-          environment-file: ${{ env.CONDA_DEP_FILE_CLOUDVIEWER }}
+          environment-file: ${{ env.CONDA_DEP_FILE_WIN }}
       - name: Set up fixed CMake
         uses: ./.github/actions/setup-cmake
 
@@ -122,6 +129,7 @@ jobs:
             -DSTATIC_WINDOWS_RUNTIME=${{ matrix.STATIC_RUNTIME }} `
             -DBUILD_SHARED_LIBS=${{ matrix.BUILD_SHARED_LIBS }} `
             -DBUILD_WITH_CONDA=ON `
+            -DUSE_QT6=ON `
             "${{ env.SRC_DIR }}\3rdparty\vtk"
           ls
       - name: Build
