@@ -153,6 +153,8 @@ option(USE_SYSTEM_PCL "Use system pre-installed pcl"                            
 option(USE_SYSTEM_VTK "Use system pre-installed vtk"                            OFF)
 option(USE_SYSTEM_ZEROMQ          "Use system pre-installed ZeroMQ"             OFF)
 if(LINUX_AARCH64 OR APPLE_AARCH64)
+    # No published static archive for these architectures yet: keep defaulting
+    # to a source build until wheel-vtk-package.yml grows arm64 jobs.
     option(BUILD_VTK_FROM_SOURCE      "Build VTK from source"                   ON )
 else()
     option(BUILD_VTK_FROM_SOURCE      "Build VTK from source"                   OFF)
@@ -171,8 +173,11 @@ if(NOT WIN32)
         message(STATUS "force to search system VTK on linux or macos due to no suitable prebuild libs.")
         set(USE_SYSTEM_VTK ON)
     else()
+        # Wheel build: consume the static, Qt-free VTK archive produced by
+        # wheel-vtk-package.yml (Open3D-aligned wheel mechanism) instead of
+        # recompiling VTK from source. Pass -DBUILD_VTK_FROM_SOURCE=ON
+        # explicitly for a local source build.
         set(USE_SYSTEM_VTK OFF)
-        set(BUILD_VTK_FROM_SOURCE ON)
     endif()
     if (CLOUDVIEWER_NEED_PCL)
         message(STATUS "force to search system PCL on linux or macos due to no suitable prebuild libs.")

@@ -2856,11 +2856,13 @@ else()
         endif()
     endif()
 
-    # must build vtk from source
-    # (its boost-consuming InfovisBoost* modules are disabled below, so no
-    # boost dependency is needed here anymore)
+    # Wheel builds (USE_VTK_BACKEND=OFF) consume the static, Qt-free VTK
+    # archive produced by wheel-vtk-package.yml (Open3D-aligned wheel
+    # mechanism). The legacy VTK 9.1 source-build file (vtk_build.cmake) is
+    # retired; BUILD_VTK_FROM_SOURCE=ON still routes to the source branch of
+    # vtk_build_or_download.cmake for explicit local source builds.
     if(NOT USE_SYSTEM_VTK)
-        include(${CloudViewer_3RDPARTY_DIR}/vtk/vtk_build.cmake)
+        include(${CloudViewer_3RDPARTY_DIR}/vtk/vtk_build_or_download.cmake)
         import_3rdparty_library(3rdparty_vtk
             HIDDEN
             INCLUDE_DIRS ${VTK_INCLUDE_DIRS}

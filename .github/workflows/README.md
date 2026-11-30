@@ -157,3 +157,30 @@ Artifact uploads marked *always* run with `if: always()` +
 - Windows compile-cache incident history and tuning rationale live in the
   step comments of `windows.yml` (ghac quota flood, release-asset 2 GiB
   thrashing, sccache version pinning).
+
+## 6. Prebuilt Dependency Distribution Map (app vs wheel)
+
+The prebuilt dependency packaging is split by consumer, aligned with the
+upstream Open3D mechanism (wheel builds consume prebuilt static VTK; app
+builds consume per-platform prebuilt dependency layers):
+
+| Consumer | Package | Producer workflow | Published at | Notes |
+|----------|---------|-------------------|--------------|-------|
+| Linux app (`ubuntu.yml`, `ubuntu-cuda.yml`) | `vtk-pcl-deps-<codename>-vtk9.3.1-pcl1.14.1.tar.gz` (+ noble/resolute vtk9.4.2/pcl1.15.1) | `app-prebuild-deps.yml` (Docker, `PREBUILD_DEPS_ONLY=ON`) | ACloudViewer release `ubuntu-prebuild-deps` | installed into `/usr`; consumed via `docker/build_vtk_pcl_deps.sh consume` |
+| Windows app (`windows.yml`) | `vtk_9.3_win_shared.tar.gz` (Qt6-linked shared) | `app-prebuild-deps.yml` Windows job | ACloudViewer release `windows-prebuild-deps` | `vtk_build_or_download.cmake` WIN32 else branch; Qt6 must match the conda env |
+| macOS app (`macos.yml`) | conda `pcl=1.15.1` + `vtk=9.4.*` (Qt6) | none (conda-forge) | `.ci/conda_macos_cloudViewer.yml` | headless PCL + Qt6-enabled VTK from conda-forge |
+| Windows wheel (`windows.yml build-wheel`) | `vtk_9.3_win_staticrt_static.tar.gz` (static, MT) | `wheel-vtk-package.yml` | cloudViewer_downloads release `vtk` | `vtk_build_or_download.cmake` staticrt branch; Qt modules excluded via `USE_VTK_BACKEND=OFF` |
+| Linux wheel (`ubuntu-wheel.yml`) | `vtk_9.3_linux_x86_64_static.tar.gz` (static, no Qt) | `wheel-vtk-package.yml` Linux job | cloudViewer_downloads release `vtk` | `vtk_build_or_download.cmake` UNIX branch (BUILD_VTK_FROM_SOURCE=OFF); jammy-built, compatible with jammy/noble/resolute consumers |
+| macOS wheel (`macos.yml build-wheel`) | arm64 static (pending) | `wheel-vtk-package.yml` (arm64 job to be added) | cloudViewer_downloads release `vtk` | currently still builds VTK 9.3.1 from source (`BUILD_VTK_FROM_SOURCE` defaults ON on APPLE_AARCH64) |
+
+Rules:
+- The Qt-bound VTK modules (`GUISupportQt` / `RenderingQt` / `ViewsQt`) are
+  gated behind `USE_VTK_BACKEND=ON` in `vtk_build_or_download.cmake`: app
+  archives/packages enable them, wheel archives and wheel consumers never
+  see them.
+- Workflow files must exist on the default branch for `workflow_dispatch`
+  to find them; dispatching a renamed workflow against a feature branch
+  requires merging it to main first.
+- Retired: `prebuild-deps.yml` (renamed), `vtk_packages.yml` (renamed),
+  `vtk_build.cmake` (VTK 9.1-era wheel source-build file, superseded by
+  `vtk_build_or_download.cmake`).
