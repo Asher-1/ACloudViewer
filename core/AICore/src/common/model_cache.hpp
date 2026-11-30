@@ -34,6 +34,10 @@ inline std::string rfdetr_model_cache_dir() {
     return extract_model_dir("rfdetr_models");
 }
 
+inline std::string dfine_model_cache_dir() {
+    return extract_model_dir("dfine_models");
+}
+
 inline std::string rmbg_model_cache_dir() {
     return extract_model_dir("rmbg_models");
 }

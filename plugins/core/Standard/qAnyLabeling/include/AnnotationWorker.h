@@ -26,6 +26,7 @@ inline bool annotationHasReplaceToggle(const QString& task) {
            task == QStringLiteral("semantic") ||
            task == QStringLiteral("pose") || task == QStringLiteral("obb") ||
            task == QStringLiteral("remote-server") ||
+           task == QStringLiteral("grounding_dino_api") ||
            task.startsWith(QStringLiteral("rfdetr-")) ||
            task.startsWith(QStringLiteral("sam3-")) ||
            task.startsWith(QStringLiteral("facedetect")) ||

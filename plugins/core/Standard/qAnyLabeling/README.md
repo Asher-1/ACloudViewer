@@ -123,6 +123,7 @@ runtime catalog remains the single source of truth for selectable files
 | Relation recognition | RelateAnything (relsgg families) |
 | Vision-language | AI Describe (local `llm` catalog, SmolVLM by default); Chatbot / VQA over OpenAI-compatible endpoints |
 | WeVisOne-VL | Local `wevisone-vlm-2b` / `wevisone-vlm-4b` families: detection, referring localization, pointing, counting, OCR, text grounding / segmentation / matting, visual prompting, freeform VQA |
+| GroundingDINO (API) | Cloud `grounding_dino_api`: GroundingDino 1.5 / 1.6 Pro and Edge through the DeepDataSpace task API (detection POST, status polling); rectangles only, no local weights |
 
 The WeVisOne-VL families and their mmproj / mask-decoder partners are
 published catalog rows (`aicore/wevisone_capi.h`, `aicore/asset_digests.h`)
@@ -135,6 +136,7 @@ Panel controls that follow the upstream model `Meta.widgets` membership:
 | :--- | :--- | :--- |
 | **Replace (On) / Replace (Off)** | YOLO family, RF-DETR, SAM 3, FaceDetect, YOLOE, YOLO-World, WeVisOne-VL, remote server | Replace (On) clears the unlocked canvas shapes before loading results (upstream `replace=self.replace`, the default); Replace (Off) appends. Attribute and OCR always replace; RMBG, GKD, RAM and RelateAnything never do. |
 | **Mask fineness** slider (1–100, default 10) | SAM 3, RF-DETR-Seg, WeVisOne-VL matting, remote server | Douglas-Peucker tolerance factor `0.0001 + (v - 1) * (0.01 - 0.0001) / 99` of the contour perimeter; lower is finer. The remote server receives it as `epsilon_factor`. |
+| **GroundingDINO model** combo, **Set API token...** | GroundingDINO (API) | Upstream `gd_select_combobox` (1.6 Pro default, 1.6 / 1.5 Edge, 1.5 Pro; remembered) and `button_set_api_token` (password prompt, stored in the application settings). The shared text field takes English words separated by `.` (trailing dots removed, anything else rejected before any request); the shared confidence / IoU boxes ride the request as `bbox_threshold` / `iou_threshold`. Frames are uploaded to `api.deepdataspace.com` as PNG data URIs and the task status is polled once per second, at most 30 times. |
 
 ## Data interchange
 

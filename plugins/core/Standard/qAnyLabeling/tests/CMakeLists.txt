@@ -192,6 +192,18 @@ cloudviewer_add_plugin_test(test_qanylabeling_remote
 cloudviewer_add_test(NAME test_qanylabeling_remote COMMAND test_qanylabeling_remote)
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_remote)
 
+# Grounding DINO cloud client: detection POST, status polling, object
+# mapping and the pre-request validation.
+cloudviewer_add_plugin_test(test_qanylabeling_grounding_dino_api
+    SOURCES test_grounding_dino_api.cpp
+        ${QAL_DIR}/src/GroundingDinoApiClient.cpp
+        ${QAL_DIR}/include/GroundingDinoApiClient.h
+    INCLUDES ${QAL_DIR}/include ${CMAKE_SOURCE_DIR}/core/include
+    LIBS Qt${QT_VERSION_MAJOR}::Gui Qt${QT_VERSION_MAJOR}::Network)
+cloudviewer_add_test(NAME test_qanylabeling_grounding_dino_api
+    COMMAND test_qanylabeling_grounding_dino_api)
+cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_grounding_dino_api)
+
 # Gap #6 canvas visual gate: rendering-difference assertions driven through
 # the loaded plugin (display modes, overlay grid, fill-only opacity).
 cloudviewer_add_plugin_test(test_qanylabeling_canvas_gate
@@ -759,7 +771,7 @@ foreach(_qal_contract_target IN ITEMS
     test_qanylabeling_ppocr_document test_qanylabeling_config
     test_qanylabeling_tagging test_qanylabeling_canvas
     test_qanylabeling_video_ui test_qanylabeling_remote
-    test_qanylabeling_pointcloud_ui)
+    test_qanylabeling_pointcloud_ui test_qanylabeling_grounding_dino_api)
     if(TARGET ${_qal_contract_target})
         target_link_libraries(${_qal_contract_target} PRIVATE gtest)
     endif()

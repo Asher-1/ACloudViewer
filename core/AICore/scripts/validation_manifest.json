@@ -3005,7 +3005,7 @@
    "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.0.0/pulc_person_attribute.onnx",
    "sha256": "3694c7f269585096eb378d1183bbdc4e8fa0e3dc0c89cb4591738cf538fd2827",
    "size_bytes": 6905296,
-   "description": "Independent PULC person attribute source model, X-AnyLabeling-GGML 4601c0e0c4ce0941874e8de55a8db2d1815c9ba4"
+   "description": "Independent PULC person attribute source model published as a CVHub520/X-AnyLabeling release asset (URL and SHA-256 above); URL and digest read from the upstream auto-labeling config at X-AnyLabeling-GGML 4601c0e0 and verified unchanged at 52017c62"
   },
   {
    "id": "attr-onnx-pulc-vehicle",
@@ -3016,7 +3016,7 @@
    "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.0.0/pulc_vehicle_attribute.onnx",
    "sha256": "78362592b60c19b07cd3e41ad680dcc1fdff246e3fe450da8e46d45737a6e07c",
    "size_bytes": 6869427,
-   "description": "Independent PULC vehicle attribute source model, X-AnyLabeling-GGML 4601c0e0c4ce0941874e8de55a8db2d1815c9ba4"
+   "description": "Independent PULC vehicle attribute source model published as a CVHub520/X-AnyLabeling release asset (URL and SHA-256 above); URL and digest read from the upstream auto-labeling config at X-AnyLabeling-GGML 4601c0e0 and verified unchanged at 52017c62"
   },
   {
    "id": "objects-detection-samples",
@@ -5412,7 +5412,7 @@
    "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/ch_ppocr_mobile_v2.0_cls_infer.onnx",
    "sha256": "cf443393df5e23f068c113f2ee5ee286918da7c386535a4ccd8c9c815d808445",
    "size_bytes": 582663,
-   "description": "Independent source model, X-AnyLabeling-GGML 4601c0e0c4ce0941874e8de55a8db2d1815c9ba4"
+   "description": "Independent source model published as a CVHub520/X-AnyLabeling release asset (URL and SHA-256 above); URL and digest read from the upstream auto-labeling config at X-AnyLabeling-GGML 4601c0e0 and verified unchanged at 52017c62"
   },
   {
    "id": "ocr-onnx-ppocrv5-mobile-det",
@@ -5423,7 +5423,7 @@
    "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/ppocrv5_mobile_det_infer.onnx",
    "sha256": "ef79783d7db8ca8058b3499689c0b762d44417b4b18d5b42a441a5ee87b935cc",
    "size_bytes": 4768564,
-   "description": "Independent source model, X-AnyLabeling-GGML 4601c0e0c4ce0941874e8de55a8db2d1815c9ba4"
+   "description": "Independent source model published as a CVHub520/X-AnyLabeling release asset (URL and SHA-256 above); URL and digest read from the upstream auto-labeling config at X-AnyLabeling-GGML 4601c0e0 and verified unchanged at 52017c62"
   },
   {
    "id": "ocr-onnx-ppocrv5-mobile-rec",
@@ -5434,7 +5434,7 @@
    "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/ppocrv5_mobile_rec_infer.onnx",
    "sha256": "821797e052c74eed8add29893b878cca77d3fb3791c058d041c96e09edc18ed2",
    "size_bytes": 16525530,
-   "description": "Independent source model, X-AnyLabeling-GGML 4601c0e0c4ce0941874e8de55a8db2d1815c9ba4"
+   "description": "Independent source model published as a CVHub520/X-AnyLabeling release asset (URL and SHA-256 above); URL and digest read from the upstream auto-labeling config at X-AnyLabeling-GGML 4601c0e0 and verified unchanged at 52017c62"
   },
   {
    "id": "ocr-onnx-ppocrv6-medium-det",
@@ -5445,7 +5445,7 @@
    "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/ppocrv6_medium_det_infer.onnx",
    "sha256": "eb13b44b25bb36f89528b68720af8a61d9cf381176107f465db1757b65d086e1",
    "size_bytes": 62032837,
-   "description": "Independent source model, X-AnyLabeling-GGML 4601c0e0c4ce0941874e8de55a8db2d1815c9ba4"
+   "description": "Independent source model published as a CVHub520/X-AnyLabeling release asset (URL and SHA-256 above); URL and digest read from the upstream auto-labeling config at X-AnyLabeling-GGML 4601c0e0 and verified unchanged at 52017c62"
   },
   {
    "id": "ocr-onnx-ppocrv6-medium-rec",
@@ -5456,7 +5456,7 @@
    "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/ppocrv6_medium_rec_infer.onnx",
    "sha256": "9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba",
    "size_bytes": 76554979,
-   "description": "Independent source model, X-AnyLabeling-GGML 4601c0e0c4ce0941874e8de55a8db2d1815c9ba4"
+   "description": "Independent source model published as a CVHub520/X-AnyLabeling release asset (URL and SHA-256 above); URL and digest read from the upstream auto-labeling config at X-AnyLabeling-GGML 4601c0e0 and verified unchanged at 52017c62"
   },
   {
    "id": "ocr-onnx-ppocrv6-small-det",
@@ -5467,7 +5467,7 @@
    "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/ppocrv6_small_det_infer.onnx",
    "sha256": "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e",
    "size_bytes": 9880512,
-   "description": "Independent source model, X-AnyLabeling-GGML 4601c0e0c4ce0941874e8de55a8db2d1815c9ba4"
+   "description": "Independent source model published as a CVHub520/X-AnyLabeling release asset (URL and SHA-256 above); URL and digest read from the upstream auto-labeling config at X-AnyLabeling-GGML 4601c0e0 and verified unchanged at 52017c62"
   },
   {
    "id": "ocr-onnx-ppocrv6-small-rec",
@@ -5478,7 +5478,7 @@
    "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/ppocrv6_small_rec_infer.onnx",
    "sha256": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
    "size_bytes": 21159378,
-   "description": "Independent source model, X-AnyLabeling-GGML 4601c0e0c4ce0941874e8de55a8db2d1815c9ba4"
+   "description": "Independent source model published as a CVHub520/X-AnyLabeling release asset (URL and SHA-256 above); URL and digest read from the upstream auto-labeling config at X-AnyLabeling-GGML 4601c0e0 and verified unchanged at 52017c62"
   },
   {
    "id": "ocr-onnx-ppocrv6-tiny-det",
@@ -5489,7 +5489,7 @@
    "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/ppocrv6_tiny_det_infer.onnx",
    "sha256": "193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8",
    "size_bytes": 1780590,
-   "description": "Independent source model, X-AnyLabeling-GGML 4601c0e0c4ce0941874e8de55a8db2d1815c9ba4"
+   "description": "Independent source model published as a CVHub520/X-AnyLabeling release asset (URL and SHA-256 above); URL and digest read from the upstream auto-labeling config at X-AnyLabeling-GGML 4601c0e0 and verified unchanged at 52017c62"
   },
   {
    "id": "ocr-onnx-ppocrv6-tiny-rec",
@@ -5500,7 +5500,7 @@
    "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/ppocrv6_tiny_rec_infer.onnx",
    "sha256": "9ef676d6ed3c88256a2d92c640c44f25b0c40947e111b14b8be8f594091563e6",
    "size_bytes": 4462639,
-   "description": "Independent source model, X-AnyLabeling-GGML 4601c0e0c4ce0941874e8de55a8db2d1815c9ba4"
+   "description": "Independent source model published as a CVHub520/X-AnyLabeling release asset (URL and SHA-256 above); URL and digest read from the upstream auto-labeling config at X-AnyLabeling-GGML 4601c0e0 and verified unchanged at 52017c62"
   },
   {
    "id": "ocr-onnx-ppocrv4-source-det",

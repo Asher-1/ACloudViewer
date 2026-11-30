@@ -251,6 +251,9 @@ private:
     void onInference(const AnnotationInference& result);
     void openRemoteServerSettings();
     void startRemoteInference();
+    // Upstream grounding_dino_api: the vendor cloud task through
+    // GroundingDinoApiClient (no local weights).
+    void startGroundingDinoInference();
     // Remote video-session flow (upstream batch_processing_mode == "video"):
     // a /v1/models probe decides the mode; video models upload the file-list
     // frames once, prompt the current frame, propagate over SSE and save
@@ -416,6 +419,9 @@ private:
     QLabel* m_maskFinenessLabel = nullptr;
     QPushButton* m_replaceToggle = nullptr;
     QPushButton* m_gkdSupportButton = nullptr;
+    // Upstream gd_select_combobox and button_set_api_token.
+    QComboBox* m_gdMode = nullptr;
+    QPushButton* m_gdTokenButton = nullptr;
     QDoubleSpinBox* m_confidence = nullptr;
     QDoubleSpinBox* m_iou = nullptr;
     QCheckBox* m_slicedDetection = nullptr;
@@ -430,6 +436,7 @@ private:
     AnnotationWorker* m_worker = nullptr;
     class RemoteServerClient* m_remoteClient = nullptr;
     class RemoteServerDialog* m_remoteDialog = nullptr;
+    class GroundingDinoApiClient* m_groundingDinoClient = nullptr;
     class ChatServiceClient* m_vlmDescribeClient = nullptr;
     QAction* m_vlmDescribeAction = nullptr;
     class QTemporaryDir* m_vlmDescribeCrops = nullptr;

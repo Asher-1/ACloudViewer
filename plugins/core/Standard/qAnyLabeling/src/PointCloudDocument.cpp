@@ -980,7 +980,8 @@ bool loadPointCloudFrame(const QString& path,
                          PointCloudFrame* frame,
                          QString* error,
                          const QString& labelPath,
-                         const std::function<bool()>& cancelled) {
+                         const std::function<bool()>& cancelled,
+                         bool outputFallback) {
     if (!frame || !error) return false;
     error->clear();
     if (loadCancelled(cancelled, error)) return false;
@@ -1080,29 +1081,36 @@ bool loadPointCloudFrame(const QString& path,
     const QString sibling =
             base.filePath(QStringLiteral("labels/") +
                           source.completeBaseName() + QStringLiteral(".label"));
-    // Upstream label_candidates is consulted only without an explicit path.
+    // Upstream label_candidates is consulted without an explicit path, and
+    // again when the absent output label falls back to the source labels.
+    const bool discover = labelPath.isEmpty() || outputFallback;
     bool directPresent = false, siblingPresent = false, explicitPresent = false;
     const bool present =
-            labelPath.isEmpty()
-                    ? pointCloudLabelPresent(direct, &directPresent, error) &&
-                              pointCloudLabelPresent(sibling, &siblingPresent,
-                                                     error)
-                    : pointCloudLabelPresent(labelPath, &explicitPresent,
-                                             error);
+            discover ? pointCloudLabelPresent(direct, &directPresent, error) &&
+                               pointCloudLabelPresent(sibling, &siblingPresent,
+                                                      error)
+                     : pointCloudLabelPresent(labelPath, &explicitPresent,
+                                              error);
     if (!present) return false;
-    loaded.labelPath = labelPath.isEmpty() ? (directPresent    ? direct
-                                              : siblingPresent ? sibling
-                                                               : direct)
-                                           : labelPath;
+    const auto firstSource = [&] {
+        return directPresent ? direct : siblingPresent ? sibling : direct;
+    };
+    // The file the labels are read from: the first present source label, or
+    // the explicit path.
+    const QString readPath =
+            labelPath.isEmpty() || outputFallback ? firstSource() : labelPath;
+    const bool readPresent =
+            discover ? (directPresent || siblingPresent) : explicitPresent;
+    // An output fallback keeps the output path as the unsaved target, but the
+    // labels still come from the source file that was found.
+    loaded.labelPath = labelPath.isEmpty() ? readPath : labelPath;
     loaded.labels.fill(0, loaded.points.size());
-    loaded.labelExists = labelPath.isEmpty() ? (directPresent || siblingPresent)
-                                             : explicitPresent;
-    if (loaded.labelExists) {
-        QFile labels(loaded.labelPath);
+    loaded.labelExists = outputFallback ? false : readPresent;
+    if (readPresent) {
+        QFile labels(readPath);
         PointCloudFileSnapshot labelSnapshot;
-        if (!openPointCloudFile(loaded.labelPath, &labels, &labelSnapshot,
-                                error)) {
-            *error = loaded.labelPath + ": " + *error;
+        if (!openPointCloudFile(readPath, &labels, &labelSnapshot, error)) {
+            *error = readPath + ": " + *error;
             return false;
         }
         // Upstream compares the label size through fstat before reading.
@@ -1110,7 +1118,7 @@ bool loadPointCloudFrame(const QString& path,
         if (labels.size() != expected)
             return fail(QStringLiteral("%1: expected %2 labels (%3 bytes), "
                                        "found %4 bytes.")
-                                .arg(loaded.labelPath)
+                                .arg(readPath)
                                 .arg(loaded.points.size())
                                 .arg(expected)
                                 .arg(labels.size()));
@@ -1119,7 +1127,7 @@ bool loadPointCloudFrame(const QString& path,
                 return false;
             char raw[4];
             if (labels.read(raw, 4) != 4) {
-                *error = loaded.labelPath + ": " + labels.errorString();
+                *error = readPath + ": " + labels.errorString();
                 return false;
             }
             loaded.labels[i] = qFromLittleEndian<quint32>(
@@ -1127,7 +1135,7 @@ bool loadPointCloudFrame(const QString& path,
         }
         if (loadCancelled(cancelled, error)) return false;
         if (pointCloudFileChanged(labels, labelSnapshot))
-            return fail(loaded.labelPath +
+            return fail(readPath +
                         ": file changed during loading; retry loading.");
     }
     // Upstream load_frame: an unlabeled point (class 0) that still carries an

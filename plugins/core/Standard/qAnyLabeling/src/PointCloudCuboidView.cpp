@@ -95,14 +95,12 @@ const PointCloudCuboid* PointCloudCuboidView::selected() const {
             if (b.id == m_selected) return &b;
     return nullptr;
 }
-void PointCloudCuboidView::setDocument(const PointCloudDocument* d, int id) {
+void PointCloudCuboidView::setDocument(const PointCloudDocument* d,
+                                       int id,
+                                       bool animate) {
     const QString path = d ? d->frame().path : QString();
     const bool changed =
             d != m_document || id != m_selected || path != m_framePath;
-    const auto* previous = selected();
-    const CuboidVector previousOrigin = m_origin;
-    const CuboidVector previousOrientation = m_orientation;
-    const QPointF previousPan = m_pan;
     m_document = d;
     m_framePath = path;
     m_selected = id;
@@ -112,32 +110,14 @@ void PointCloudCuboidView::setDocument(const PointCloudDocument* d, int id) {
     m_gestureButton = Qt::NoButton;
     updateHandleHover(-1);
     if (changed)
-        focusCuboid();
+        focusCuboid(animate && selected());
     else if (const auto* box = selected()) {
-        // Keep the world-space camera center stable when the selected cuboid
-        // rotates.  This is the orthographic equivalent of upstream's
-        // orientation.T @ (camera_center - box.center) adjustment.
-        if (previous && previous->id == box->id &&
-            previousOrientation != box->rotation) {
-            CuboidVector localCamera{};
-            localCamera[m_h] = previousPan.x() / m_scale;
-            localCamera[m_v] = -previousPan.y() / m_scale;
-            const auto cameraLocal = cuboidTransform(
-                    cuboidRotationMatrix(previousOrientation), localCamera);
-            CuboidVector camera{};
-            for (int i = 0; i < 3; ++i)
-                camera[i] = previousOrigin[i] + cameraLocal[i];
-            m_origin = box->center;
-            m_orientation = box->rotation;
-            CuboidVector cameraOffset{};
-            for (int i = 0; i < 3; ++i)
-                cameraOffset[i] = camera[i] - m_origin[i];
-            const auto local = cuboidTransform(
-                    cuboidRotationMatrix(m_orientation), cameraOffset, true);
-            m_pan = QPointF(local[m_h] * m_scale, -local[m_v] * m_scale);
-        } else {
-            m_orientation = box->rotation;
-        }
+        // Upstream refresh() ends with align_cuboid(box): the view centres on
+        // the selected box and takes its orientation without refitting, so a
+        // committed move or rotation keeps the box at the view center.
+        m_origin = box->center;
+        m_orientation = box->rotation;
+        m_pan = {};
     }
     update();
 }
@@ -186,9 +166,9 @@ void PointCloudCuboidView::focusCuboid(bool animate) {
     const auto startPan = m_pan;
     // Source interpolates world units per half-height, not pixels/metre.
     const double startScale = std::max(1, height()) / (2 * m_scale);
-    m_pan = {};
     if (const auto* box = selected()) {
         m_origin = box->center;
+        m_pan = {};
         m_orientation = box->rotation;
         const double w = std::max(1, width()), h = std::max(1, height());
         const double padding = std::min(50.0, std::min(w, h) / 4);
@@ -199,7 +179,7 @@ void PointCloudCuboidView::focusCuboid(bool animate) {
                            minimumScale(), maximumScale());
         m_scale = h / (2 * scale);
     } else {
-        m_origin = {};
+        // Upstream align_cuboid(None): the camera stays, the axes reset.
         m_orientation = {};
     }
     if (animate && selected()) {

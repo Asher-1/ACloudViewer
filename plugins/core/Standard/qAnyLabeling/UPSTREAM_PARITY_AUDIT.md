@@ -1930,10 +1930,16 @@ OCR asset repin (`ppocr-rec-en-q8_0.gguf`, gaps #2 / #4 / #4a):
   `services/auto_labeling/ppocr*` or `configs/ppocr` (the only OCR-adjacent
   edit, the `ppocr_v4.py` shape-type classification, is not on the
   TextSystem path), so the pin was repinned to `52017c62` together with the
-  `reference_id` of the 87 OCR manifest rows; the `description` of the 9
-  OCR `input_assets` rows keeps `4601c0e0` because it names the commit the
-  ONNX files were taken from, and the two attribute rows keep their own
-  pin. The single-row probe passes with the repin.
+  `reference_id` of the 87 OCR manifest rows; the `description` of the 11
+  release-asset `input_assets` rows (9 OCR and the 2 PULC attribute rows)
+  now names the real source, corrected 2026-11-29: the binaries are
+  CVHub520/X-AnyLabeling release assets (OCR v3.0.0, PULC v2.0.0), not files
+  of the X-AnyLabeling-GGML checkout (which holds no `.onnx`); `4601c0e0` is
+  only the commit whose upstream config carried the URL and digest, and the
+  upstream `configs/auto_labeling` directory changed only by ten `yolo26*`
+  lines between `4601c0e0` and `52017c62`. The single-row probe passes with the
+  repin. The manifest edit and this correction were re-applied after the
+  23:20 merge had restored the earlier text.
 - Complete OCR matrix (`validate_all.py --tasks ocr --full`, 161 rows):
   the rerun with every reference configured started 2026-11-29 18:47 and
   was at 90/161 with every candidate rc=0 when this section was written; the
@@ -1944,6 +1950,12 @@ OCR asset repin (`ppocr-rec-en-q8_0.gguf`, gaps #2 / #4 / #4a):
   once the runs end; until then the matrix is **in progress, not a pass**.
   The first `--full` run (without the `ocr_cuda` and `xanylabeling`
   references) is not evidence: 113 environment failures, 48 passes.
+- Matrix integrity note (2026-11-30): `build_app/bin/libAICore.so` was
+  relinked twice by a concurrent full build of this tree while the CUDA pass
+  was running (23:48 and 00:41), so the rows before and after those relinks
+  did not run against one binary. The CUDA report therefore cannot be read
+  as a pass of a single build; the affected rows (or the whole CUDA pass)
+  must be rerun on the final build before any parity or release claim.
 - The 113 rows that take `{reference:ocr_cuda}` are the ONNX
   original/stored-weight and source-pipeline GPU comparisons; they need the
   dedicated onnxruntime-gpu venv (`requirements-ocr-onnx-gpu-reference.txt`)
@@ -2007,6 +2019,123 @@ Decision (2026-11-29) for the four families:
   heads, first-party converter, catalog/digest, probe and manifest rows),
   and the sampling kernel is promoted to shared AICore code only when this
   task becomes its second consumer.
+
+Backlog (2026-11-29) for `florence2_large_ft` and `open_vision`: both are
+identified, low priority, and not started. Each waits for its own release
+asset to be reachable and pinnable before a converter task is written; no
+partial port is accepted in between.
+
+- `florence2_large_ft`: upstream `florence2_large_ft.yaml` has no
+  CVHub520 release asset at all; `model_path` is the HuggingFace repository
+  `microsoft/Florence-2-large-ft`, loaded through `transformers`. The trigger
+  is that repository (weights, tokenizer and processor configs) being reachable
+  with stable digests; the work then is a DaViT encoder plus the
+  encoder-decoder language head, the largest of the four converters.
+- `open_vision`: upstream `open_vision.yaml` already names CVHub520 v2.5.0
+  release assets (`open_vision_fsc147.pth`, `sam2.1_hiera_large.encoder.onnx`,
+  `sam2.1_hiera_large.decoder.onnx`). The trigger is those three downloads
+  being reachable and digest-pinned; the work then is the Open Vision head on
+  the SAM2.1 encoder/decoder plus the BERT text encoder, not the SAM2.1 graph.
+
+D-FINE landing, slice one (2026-11-29):
+
+- `core/AICore/tools/convert_dfine_onnx_gguf.py` and `dfine_sources.json` are
+  the first-party converter for the pinned `dfine_s_obj2coco.onnx` (CVHub520
+  v3.0.0, SHA-256 `b0667e9e...8fa8c8`). The GGUF keeps the 439 initializers
+  under verbatim `dfine.`-prefixed names, stores the 883-node topology, the
+  operator table, the 80 class names of the upstream yaml, and a lowering
+  contract derived from the graph (640 input, 300 queries, `reg_max` 33, 1
+  encoder and 3 decoder layers, self-attention 8 heads, cross-attention 8
+  heads x 3 levels x 4 points, 8,400 anchors, the upstream preprocess and the
+  threshold-only postprocess).
+- `core/AICore/include/aicore/dfine_capi.h` declares the public ABI (29 entry
+  points, rfdetr-shaped, `aicore_dfine_detect_image` on a borrowed
+  `aicore_image_view` as the only frame entry point) and
+  `core/AICore/src/tasks/dfine/README.md` is the task contract (ownership,
+  options, errors, timing boundaries, lowering scope, planned numeric gate).
+  No build target includes the header yet, so no symbol is linked or exported.
+- One correction to the upstream form recorded above (the audit task text
+  also asked for NMS): the `dfine` detection service has no NMS (NMS belongs
+  to `dfine_seg`), `orig_target_sizes` carries the padded canvas size and the
+  `(box - pad) / ratio` mapping is service code. Measured while converting:
+  the encoder is one transformer layer over 400 tokens of width 256 (D-FINE-S),
+  and the integral weights are the non-uniform symmetric vector
+  `-4, -2, ..., 0, ..., 2, 4`, not `0..32`.
+- Evidence: the GGUF read back with 439 tensors bit-equal to the ONNX
+  initializers, 883 nodes with zero op/name/input/output mismatches and 80
+  class names; the digest, tensor-name-collision and class-count guards were
+  each shown to refuse and write no output; the header passes
+  `g++ -fsyntax-only -Wall -Wextra` and clang-format.
+- Not done, so nothing is claimed for detection, accuracy, backend or speed:
+  the ggml engine, the CMake closure, the `aicore_model_kind` entry, the
+  catalog / `asset_digests.h` / `test_catalog_dump_urls` row, the manifest
+  rows, the probe and the consumer. `check_capi_coverage.py` is 1131/1183
+  (95%) with the 29 `aicore_dfine_*` declarations unreferenced, exactly at its
+  target: the probe must reference them when the engine lands, and one more
+  unreferenced declaration anywhere fails the audit. The OCR matrix occupies
+  the live `libAICore` and probes, so the engine cannot be compiled into
+  `build_app` until the three passes end.
+
+GroundingDINO API as an upstream-shaped model (2026-11-30):
+
+This supersedes the 2026-11-29 decision above that `grounding_dino_api`
+would be wired into Remote Server; the upstream shape was chosen instead (an
+independent model type in the annotation window, not a Remote Server
+backend).
+
+- Upstream form at `52017c62`:
+  `anylabeling/services/auto_labeling/grounding_dino_api.py` and
+  `configs/auto_labeling/grounding_dino_api.yaml`. It is a cloud task, not a
+  local model: `POST {base}/v2/task/grounding_dino/detection` with the
+  `Token` header and a JSON body (model, PNG data URI, text prompt,
+  `targets`, box and IoU thresholds), then `GET {base}/v2/task_status/{uuid}`
+  once per second at most 30 times; rectangles only. No local asset exists, so
+  there is no catalog, digest, download or AICore task: the client is a
+  transport in the plugin, tagged `aicore-boundary:
+  remote-inference-transport`.
+- Owner: `plugins/core/Standard/qAnyLabeling/{include,src}/GroundingDinoApiClient.{h,cpp}`
+  is the single protocol owner (mode-to-model mapping, pre-request
+  validation, polling budget, object mapping). `AnnotationWindow` reuses its
+  shared widgets (text prompt, confidence, IoU, preserve-existing toggle) and
+  adds only the two upstream-specific controls (`gd_select_combobox`, the
+  API-token button) to the prompt row. The model is a task-only `Model` entry
+  (`grounding_dino_api`, defaults 0.25 / 0.80 from the yaml), dispatched by
+  `runDetection` / `startInference` to `startGroundingDinoInference`, which
+  shares the remote-inference busy flag and the generation / prompt-revision
+  stale checks. The token and the mode persist under
+  `qAnyLabeling/groundingDinoToken` and `qAnyLabeling/groundingDinoMode`.
+- Deliberate deviations from the upstream Python: upstream swallows every
+  exception into an empty result; here the failure text reaches the status
+  bar and the console. The `GROUNDING_DINO_API_TOKEN` environment fallback is
+  not implemented; the token comes from the settings key only.
+- Tests: `tests/test_grounding_dino_api.cpp` drives the client against a
+  keep-alive `QTcpServer` mock (real wire bytes): model mapping, the
+  detection round trip (waiting → running → success, headers, body fields,
+  truncation, malformed objects), service error, poll timeout, initiate /
+  poll error codes, pre-request validation sending nothing, empty success.
+  13 source mutations were all killed; two survived the first round and
+  exposed test gaps (a five-element bbox, an initiate error that still
+  carries `task_uuid`), and the first run exposed four client defects
+  (missing keys are `Undefined`, not `null`; string scores decode to 0;
+  numeric categories; a dead finiteness check). In-tree
+  `ctest -R "test_qanylabeling_grounding_dino_api|test_qanylabeling_remote|test_qanylabeling_plugin|test_qanylabeling_canvas"`
+  is 5/5 against the plugin relinked with the change. No live call to the
+  cloud service was made, so end-to-end behaviour against the vendor is not
+  claimed.
+- Gates (2026-11-30): `check_plugin_aicore_boundaries.py --root . --strict`
+  passes; it had first refused the client `.cpp` because the
+  `aicore-boundary: remote-inference-transport` tag was only in the header
+  and the checker exempts `QNetworkReply` per file, so the tag now sits in
+  the `.cpp` like the other transport clients. `ctest -R qanylabeling` is
+  51/51 when run alone. Two timing-sensitive tests
+  (`test_qanylabeling_ppocr_document`, `test_qanylabeling_wevisone_run_path`)
+  failed once when the set ran next to a 32-process style check and pass in
+  isolation and in the clean full run; that is contention, not a verdict on
+  them under load. `check_style.py` still lists 20 files; none is new here
+  and the only hunk of the one this change touches (`AnnotationWorker.h`) is
+  its older include order.
+- Qt5 / Qt6: `QRegularExpression` is used directly because both majors share
+  the API; `QtCompat.h` pulls Widgets in and is not included by the client.
 
 ## 2026-11-29: Point Cloud io parity and the binary PLY vertex defect
 
@@ -2521,6 +2650,392 @@ Evidence (this host, rebuilt binaries, 2026-11-29):
   upstream checkout.
 - The two new translatable strings wait for the `lupdate` pass at the end of
   stage two. No user document lists the commands of the object list.
+
+## 2026-11-29: Point Cloud gap triage for the remaining rows
+
+The gap rows were triaged by assertion surface (the keyword dump of every
+upstream test body joined with the map): of the 165 gap rows the join
+resolves, 133 are pure logic (no `QTest`, no wait, no pixel read), 21 drive
+widgets, 8 read a framebuffer or pixel, and 3 are timing. The 19 unresolved
+rows are class-prefixed names the dump stores differently. Consequence for
+the disposition rule: the 133 pure-logic rows are portable behaviour
+assertions and must be ported, not marked "upstream Qt Widgets specific /
+not applicable". That label is reserved for rows that assert an
+implementation fact of the upstream widget tree with no plugin counterpart
+(the theme colour of one icon, the Windows shell icon lookup of the file
+choosers, an icon being visually distinct); the candidates are
+`test_upload_icon_uses_one_theme_color`,
+`test_file_and_folder_choosers_use_qt_without_shell_icon_lookup` and
+`test_draw_cuboid_icon_is_distinct_from_view_icons`, each to be judged when
+its cluster is ported. The next clusters by portable mass are
+`test_selection.py` (14), `test_cuboids.py` (15), `test_dialog.py` (12),
+`test_integration.py` (10) and `test_task_dialog.py` (10, owned by the
+concurrent window rewrite). The map and the plugin point-cloud test sources
+were being rewritten by the concurrent session while this was written, so
+no row was changed here; the triage is the input for the next stage.
+
+## 2026-11-30: Point Cloud stage two, cuboid zoom, gesture and side-view cluster
+
+Scope: 16 rows of `tests/test_pointcloud/test_cuboids.py`: the three zoom-limit
+rows (two open, one adapted) and the thirteen gesture and side-view rows,
+against upstream
+`anylabeling/views/labeling/pointcloud/cuboid_viewport.py` and
+`anylabeling/views/labeling/pointcloud/viewport.py`. Production change:
+`include/PointCloudView.h` (new; the perspective view is its own class and is
+no longer declared inside `PointCloudWindow.h`), `include/PointCloudWindow.h`,
+`src/PointCloudWindow.cpp`, `include/PointCloudCuboidView.h` and
+`src/PointCloudCuboidView.cpp`. No AICore C ABI or layout change. This cluster
+adds no translatable string.
+
+What the port found:
+
+- **The zoom limits were private numbers.** Upstream `_scale_limits` is one
+  contract for the loaded cloud, the cuboid focus and the wheel. The plugin had
+  the same clamp spelled separately in each path. They now share the named
+  `PointCloudViewTransform::perspectiveMinimumScale` /
+  `perspectiveMaximumScale` and the `minimumScale` / `maximumScale` of the
+  orthographic view, and the three rows are covered.
+- **A main-view drag lost its last segment.** Upstream `viewport.py` applies the
+  motion up to the releasing position. The plugin applied the motion only in
+  `mouseMoveEvent`, so a quick drag that released at a new position stopped
+  short of it. The release now carries the remaining motion.
+- **Any released button ended a navigation drag, and a second pressed button
+  restarted it.** Upstream tracks the button that started the drag. The plugin
+  now ends the drag only when that button is released, and ignores other
+  buttons while it is active.
+- **Selecting another box, or clearing the selection, jumped the side views.**
+  Upstream animates the focus of the side views from the camera they have when
+  the selection changes. The plugin moved them at once, and a cleared selection
+  moved them to the origin. The side views now animate from their current
+  camera, and keep it when the selection is cleared.
+- **The side views did not follow an edited box.** After a commit the edited box
+  was off the center of the side views until the next selection. The commit now
+  centers each side view on the box, as upstream does.
+- **Cancelling a side-view edit left the view rotated.** Escape restores the
+  side view to the box of the document: origin, orientation and the projected
+  cloud return to what they were before the gesture.
+
+Two rows are adapted, not covered. `test_three_view_toggle_stays_at_toolbar_right`
+asserts a placement in the upstream scrollable view toolbar; the plugin has an
+overlay toolbar row and no such toolbar, so only the show and hide behaviour is
+asserted (`CuboidEditingPreviewUndoCreationAndLoadCancellation`).
+`test_segmentation_filters_do_not_hide_detection_points` unchecks a class in
+the segmentation task; the plugin keeps one class list for both tasks, so the
+case checks the filtered count on the segmentation task, the unfiltered count
+on the detection task, and the restored filter after switching back
+(`SegmentationFiltersDoNotHideDetectionPoints`).
+
+The twelve new cases were not run on the previous binaries. Most of them
+cannot have passed there: the side views jumped instead of animating, a
+released drag stopped short, and the edit did not center the side views.
+
+Defects found in the new cases while they were written, all in the cases and
+not in the product: a `QTest`-style filter without the leading `*` ran one case
+instead of twelve; the side views are named `CuboidView_0_1`, `CuboidView_0_2`
+and `CuboidView_1_2`, not the names first assumed; the Undo and Redo actions
+carry an icon name and no object name, so they are triggered by text; the
+fixture decodes a 4-byte float before it widens it to the double of the vector.
+
+Evidence (this host, rebuilt binaries, 2026-11-30):
+
+- `test_qanylabeling_pointcloud_ui`: 29 PASS, 1 skipped
+  (`NativeFixtureAndCompositedScreenshotRetainProjectedGeometry`, skipped as
+  before), 30 tests in total, 12 new. `test_qanylabeling_pointcloud` 33/33,
+  `_pointcloud_camera` 10/10 (one new case), `_pointcloud_cuboid` 2/2,
+  `_pointcloud_dataset` 5/5 and `_pointcloud_dataset_importer` 1/1 pass. The
+  plugin was rebuilt with them.
+- ASan+UBSan+LeakSanitizer: `_pointcloud_ui` 29/29, no AddressSanitizer or
+  UBSan report. LeakSanitizer reports 2194 bytes in 33 allocations, the
+  identical count of the previous clusters, all in fontconfig and Qt frames.
+- `ctest -R qanylabeling`: 50/51 PASS. The one failure is
+  `test_qanylabeling_loma_bridge`, an image-matching inference test that is not
+  part of the Point Cloud work (`LoMa bridge failed: finished=1 success=0
+  matches=0`); it was neither changed nor investigated here.
+- `tests/upstream_pointcloud_test_map.json`: 118 covered, 93 adapted, 150 gap,
+  7 excluded (was 104 / 92 / 165 / 7 at the commit). For `test_cuboids.py`:
+  57 rows, 33 covered, 24 adapted, 0 open.
+  `tests/check_pointcloud_upstream_map.py` passes against the upstream checkout
+  at `52017c62`.
+
+## 2026-11-30: Point Cloud stage two, autosave cluster
+
+Scope: the 16 open rows of `tests/test_pointcloud/test_autosave.py`, against
+upstream `anylabeling/views/labeling/pointcloud/window.py` (`_autosave`,
+`_leave_decision`, `_confirm`, `save_work`, `_save_labels`, `_request_frame`)
+and `frame_loader.py`. Production change: `core/include/QtCompat.h`,
+`src/PointCloudDocument.cpp`, `src/PointCloudWindow.cpp`. Test change:
+`tests/test_pointcloud_ui.cpp` (14 new `PointCloudAutosaveTest` cases). No
+AICore C ABI or layout change. Four translatable strings were added by the
+product code of this cluster (`Change output directory`, `Point Cloud`,
+`Replace the existing label file at %1?`, `Could not save labels to %1: %2`);
+they wait for the `lupdate` pass at the end of stage two, as the previous
+clusters did.
+
+What the port found:
+
+- **`qtCompatFileDialogSelectAndAccept` hung on Qt 5.** The helper had a
+  `QT_VERSION` branch: Qt 6 waited for `selectedFiles()` to match the requested
+  path, Qt 5 called `accept()` at once on the assumption that `selectFile()`
+  takes effect synchronously. Measured on Qt 5.15 with
+  `QFileDialog::getExistingDirectory` (file mode `DirectoryOnly`): the first
+  timer tick after `selectFile()` reports `selectedFiles().size() == 0` and
+  `accept()` returns without closing the dialog, because the directory's
+  `QFileSystemModel` has not loaded and the root index is still invalid; the
+  next tick reports the requested directory. The Qt 5 branch therefore left
+  the modal loop running forever. Both majors now share the one
+  wait-for-the-selection path, and the version branch is deleted — the
+  asynchronous directory model is a fact of both majors, not a Qt 6 change.
+- **An output-directory fallback never read the source labels.**
+  `PointCloudDocument` computed the fallback read path correctly but then
+  gated the read on `loaded.labelExists`, which the same fallback had just set
+  to false. A frame bound to an absent output label loaded an all-zero label
+  vector instead of the source labels. The read now follows `readPresent`;
+  `labelExists` keeps its single meaning, the existence of the bound target.
+  Upstream separates the two facts the same way (`read_path` versus
+  `label_exists`).
+- **`openFile` lost the requested row.** The staged refactor of `openFile`
+  replaced `loadFrame(frames, row)` with a lambda that always loaded index 0,
+  so opening a specific file of a sequence kept the first frame. The lambda
+  takes the index again. This was a regression of the refactor, not of the
+  autosave work; the cuboid case
+  `NewlyAppearedCuboidOutputIsNotOverwrittenWithoutConfirmation` found it.
+
+Two corrections belong to the cases, not to the product. Upstream's fixture
+replaces `window._error` with a list append, so a report (`_error`, one Ok
+button) and a question (`_confirm`, `Ok|Cancel`) or a leave decision
+(`Save|Discard|Cancel`) are three separate channels; the modal driver now
+records single-Ok boxes as warnings and every decision box as a confirmation.
+With that separation the failed-autosave oracle is three reports for `Save`
+and two for `Cancel`/`Discard`: the periodic save fails, the pre-leave
+`_autosave()` inside `_leave_decision` fails again, and `Save` retries once
+more. The previous oracle counted decision boxes as reports and missed the
+pre-leave attempt.
+
+The two class-config-only rows stay `gap` with a reason instead of a bare
+"not ported": the plugin window has no class-only dirty state, class
+definitions are loaded from an explicit file and are not autosaved, so neither
+a class-only autosave nor a partial autosave that leaves a failed class write
+dirty can occur.
+
+Evidence (this host, rebuilt binaries, 2026-11-30):
+
+- `cmake --build build_app -j8`: full tree rebuilt, no `error:` line in the
+  log.
+- `test_qanylabeling_pointcloud_ui` (Release, `xvfb-run -a`,
+  `QT_QPA_PLATFORM=xcb`): 44 tests, 43 PASS, 1 skipped
+  (`NativeFixtureAndCompositedScreenshotRetainProjectedGeometry`, which needs
+  the optional `--screenshot`/`--fixture` evidence), 0 failed, exit 0. The 14
+  new `PointCloudAutosaveTest` cases all pass; no case hangs.
+- ASan+UBSan+LeakSanitizer (the same 15 translation units and link closure
+  rebuilt with `-O1 -g -fsanitize=address,undefined
+  -fno-omit-frame-pointer`): 44 tests, 43 PASS, 1 skipped, 0 failed. No
+  AddressSanitizer report and no UBSan `runtime error`. LeakSanitizer reports
+  82286 bytes in 2283 allocations; all eleven stacks terminate inside
+  `libfontconfig` and `libglib` and no plugin, Qt or test frame appears in any
+  of them.
+- `ctest --test-dir build_app -R qanylabeling --output-on-failure`: 51/51
+  PASS, 0 failed (351 s). The `test_qanylabeling_loma_bridge` failure recorded
+  by the previous cluster does not reproduce on the rebuilt tree.
+- `tests/upstream_pointcloud_test_map.json`: 368 rows, 132 covered, 93
+  adapted, 136 gap, 7 excluded (was 118 / 93 / 150 / 7). For
+  `test_autosave.py`: 17 rows, 15 covered, 2 gap, 0 adapted.
+  `tests/check_pointcloud_upstream_map.py --upstream <checkout at 52017c62>`
+  exits 0.
+
+## 2026-11-30: Point Cloud stage two, selection cluster
+
+Scope: the 14 open rows of `tests/test_pointcloud/test_selection.py`, against
+upstream `anylabeling/views/labeling/pointcloud/selection.py`
+(`SelectionSnapshot.create`, `select_brush`, `select_polygon`,
+`validate_polygon`). Production change: `include/PointCloudView.h` — the
+polygon contour now uses the upstream `validate_polygon` reasons
+(`pointCloudPolygonError`) and the upstream even-odd-plus-boundary containment
+(`pointCloudPolygonContains`) instead of `QPolygonF::containsPoint`, whose
+boundary behaviour is unspecified; `finishPolygon` reports the reason and
+keeps an invalid contour active. Test change: `tests/test_pointcloud_ui.cpp`
+(11 new `PointCloudSelectionTest` cases). No AICore C ABI or layout change.
+Five translatable strings were added by the polygon validation; they wait for
+the `lupdate` pass at the end of stage two, as the previous clusters did.
+
+How the port expresses the upstream fixture: upstream builds a
+`SelectionSnapshot` from explicit screen positions, depths and a visibility
+mask. The plugin owns no such value type — `PointCloudView::select` derives
+the projection from world points through the live camera and reads surface
+owners from a real GL render. The fixture therefore inverts the perspective
+top-view camera to place a point on a chosen pixel center at a chosen height,
+asserts the measured pixel, and drives the real brush and polygon gestures.
+No snapshot type, cache switch or test-only API was added.
+
+What the port found:
+
+- **A redundant cache guard was rejected by A/B.** The first attempt added
+  `m_projectionValid = false` to `rebuildVisibleIndices`, on the assumption
+  that a filter change could leave the projection cache keyed only by camera,
+  size and point size. Removing that line again and rebuilding kept
+  `VisibilityChangeInvalidatesTheProjection` green: `upload()` already
+  invalidates the cache and `setVisibility` sets `m_upload`, so both the
+  surface and the through path rebuild before querying. The added line was
+  deleted; the case stays as coverage of the filter-change path.
+- **Three upstream assertions depend on a fabricated owner buffer.**
+  `test_surface_owners_with_mixed_depths_at_one_origin` names different
+  owners in two columns of one footprint, and
+  `test_packed_surface_index_preserves_ties_and_clipped_corners` leaves the
+  dense pack unrendered. A real renderer writes one owner per footprint and
+  renders every visible point, so the port asserts the reachable invariant
+  (exact ties at one origin all select, a strictly farther point at the same
+  origin stays occluded; the dense pack selects as a whole). The first row is
+  `adapted`, the second `covered` with that difference recorded.
+- **The orthographic fast path has a different owner.**
+  `test_orthographic_fast_projection_preserves_pixel_boundaries` targets the
+  orthographic branch of `project_points`; `PointCloudView` is always
+  perspective and the orthographic views are `PointCloudCuboidView`. The port
+  asserts the pixel-boundary invariant on the perspective main view (first
+  and last pixel rows/columns kept, centers outside the viewport or behind
+  the camera culled) and records the owner difference.
+
+Three rows stay `gap` with a reason instead of a bare "not ported": the
+plugin compares the projected float depth exactly and has no 24-bit
+quantization bin to bound; the projection and tile cache is internal mutable
+state, not a comparable snapshot value; and the brush radius is an integer
+clamped by the UI, so an infinite or NaN radius cannot reach the query.
+
+Evidence (this host, rebuilt binaries, 2026-11-30):
+
+- `cmake --build build_app --target test_qanylabeling_pointcloud_ui -j8`:
+  built, no `error:` line.
+- `test_qanylabeling_pointcloud_ui --gtest_filter=PointCloudSelectionTest.*`
+  (Release, `xvfb-run -a`, `QT_QPA_PLATFORM=xcb`): 11 tests, 11 PASS, 0
+  failed.
+- Full binary: 55 tests, 54 PASS, 1 skipped
+  (`NativeFixtureAndCompositedScreenshotRetainProjectedGeometry`), 0 failed.
+- ASan+UBSan+LeakSanitizer (the same 15 translation units and link closure
+  rebuilt with `-O1 -g -fsanitize=address,undefined
+  -fno-omit-frame-pointer`): 55 tests, 54 PASS, 1 skipped, 0 failed. No
+  AddressSanitizer report and no UBSan `runtime error`. LeakSanitizer reports
+  82286 bytes in 2283 allocations; all eleven stacks terminate inside
+  `libfontconfig` and `libglib` and no plugin, Qt or test frame appears in any
+  of them.
+- `ctest --test-dir build_app -R qanylabeling`: first run 48/51, with
+  `test_qanylabeling_plugin`, `test_qanylabeling_workspace_inputs` and
+  `test_qanylabeling_review_status` segfaulting. Root cause was build-closure
+  staleness, not a code defect: the plugin `.so` and `libCV_DB_LIB`,
+  `libCV_IO_LIB`, `libCVPluginAPI` were newer than those test binaries.
+  Rebuilding `QANYLABELING_PLUGIN test_qanylabeling_plugin
+  test_qanylabeling_workspace_inputs` relinked the closure and the three
+  cases passed; the full re-run is 51/51 PASS, 0 failed.
+- `tests/upstream_pointcloud_test_map.json`: 368 rows, 142 covered, 94
+  adapted, 125 gap, 7 excluded (was 132 / 93 / 136 / 7). For
+  `test_selection.py`: 20 rows, 13 covered, 4 adapted, 3 gap.
+  `tests/check_pointcloud_upstream_map.py --upstream <checkout at 52017c62>`
+  exits 0.
+
+## 2026-11-30: Point Cloud stage two, viewport cluster
+
+Scope: the 11 open rows of `tests/test_pointcloud/test_viewport.py`, against
+upstream `anylabeling/views/labeling/pointcloud/viewport.py` (`_mouse_press`,
+`_mouse_move`, `_mouse_release`, `_mouse_double_click`, `_wheel`,
+`finish_polygon`, `set_visible_mask`, `fit_all`, `set_view`, `reset_view`).
+Production change: `include/PointCloudView.h`, three branch decisions. Test
+change: `tests/test_pointcloud_ui.cpp` (8 new `PointCloudViewportTest` cases
+and one `PointCloudViewportUnavailableTest` case). No AICore C ABI or layout
+change. No new translatable string; the two messages the cases assert
+(`A polygon needs at least three vertices.`, `The OpenGL viewport is not ready
+for selection.`) already existed.
+
+What the port found — three real defects, each confirmed by a controlled A/B:
+
+- **A control-click drew a vertex instead of panning.** Upstream `_mouse_press`
+  routes `polygon` + (right button or control-left) to the pan drag before the
+  polygon branch. The plugin's polygon branch tested only the button, so
+  control-left appended a fifth vertex and the contour no longer matched the
+  camera. The branch now excludes `Qt::ControlModifier`, which lets the
+  existing `m_panning` path handle the gesture.
+- **An orbit left the fixed-view label stale.** Upstream `_mouse_move` emits
+  `camera_view_changed("")` on every moving orbit, so the window stops
+  claiming `top`/`front`/`side`. `navigateTo` orbited silently. It now emits
+  the empty label when the delta is nonzero, matching upstream's `elif dx or
+  dy` guard — a zero-delta move still emits nothing.
+- **An explicit completion with nothing drawn reported an error.** Upstream
+  `finish_polygon` returns early when `_snapshot is None`. The plugin ran the
+  contour validation on an empty polygon, so pressing Enter with no contour
+  drawn raised "A polygon needs at least three vertices." `finishPolygon` now
+  returns early on an empty contour; the validation reasons still reach the
+  user for a contour that is actually being drawn.
+
+A/B evidence for the three fixes: with all three reverted in one build, the
+suite reports exactly `PolygonSurvivesZoomAndControlPan`,
+`FixedViewLabelSurvivesPanZoomAndClearsOnOrbit` and
+`PolygonRequiresValidContourAndExplicitCompletion` as FAILED (6 passed, 3
+failed); restoring them returns 9/9. No other case changed state, so none of
+the three edits is a redundant guard.
+
+Three rows are `adapted` rather than `covered`, because the plugin owns the
+fact through a different surface:
+
+- `test_filter_change_cancels_unfinished_selection`: the cancellation itself
+  is ported and asserted (active before, inactive after, no commit on the
+  following release). Upstream also emits a dedicated `selection_cancelled`
+  signal; the plugin has no consumer for one — the window reads
+  `selectionActive()` — so adding a signal would be an abstraction without a
+  caller.
+- `test_indexed_display_updates_preserve_other_points`: upstream exposes
+  `set_colors(colors, indices)` and `set_visible_mask(mask, indices)` with
+  `ValueError` on an out-of-range index. The plugin derives colour from the
+  frame's per-point RGB and visibility from the semantic/instance filter, so
+  per-point isolation is structural; the case asserts it through those
+  owners, and an out-of-range index reads the neutral colour instead of
+  touching a neighbour.
+- `test_unsupported_qt_platform_does_not_construct_opengl_widget`: upstream
+  falls back to a software renderer on `offscreen`/`minimal`. The plugin has
+  no software path; an unready GL context reports the OpenGL error and keeps
+  the cloud, which is the invariant the upstream case protects.
+
+Two rows stay `gap` with a reason, both about upstream's split-buffer
+renderer, which the plugin does not have:
+
+- `test_scene_allocation_failure_clears_stale_errors_before_fallback`:
+  `captureSurface()` renders the owner pass into a fresh framebuffer per
+  invalidation and keeps no cached scene framebuffer, so there is no blit
+  fallback, no `scene_cache_supported` latch and no stale-error state to
+  clear.
+- `test_color_and_filter_updates_only_upload_changed_attributes`: position
+  and colour share one interleaved vertex buffer, so a colour change rebuilds
+  it. Splitting the buffers is a performance change with no measured claim
+  behind it; the correctness half (owners and neighbouring points survive a
+  colour or filter write) is covered by the selection cluster and by
+  `IndexedDisplayUpdatesPreserveOtherPoints`.
+
+Evidence (this host, 2026-11-30):
+
+- `cmake --build build_app --target test_qanylabeling_pointcloud_ui -j8`:
+  builds clean, no `error:` line.
+- `test_qanylabeling_pointcloud_ui` (Release, `xvfb-run -a`,
+  `QT_QPA_PLATFORM=xcb`): 64 tests, 63 PASS, 1 skipped
+  (`NativeFixtureAndCompositedScreenshotRetainProjectedGeometry`, the optional
+  `--screenshot`/`--fixture` evidence), 0 failed. The 9 new cases pass on the
+  first run; the three product fixes were then justified by the A/B above.
+- ASan+UBSan+LeakSanitizer (the same translation units and link closure
+  rebuilt with `-O1 -g -fsanitize=address,undefined
+  -fno-omit-frame-pointer`): 64 tests, 63 PASS, 1 skipped, 0 failed. Zero UBSan
+  `runtime error`. LeakSanitizer reports 82286 bytes in 2283 allocations —
+  byte-for-byte the autosave and selection baseline — and filtering the eleven
+  leak stacks for any frame outside `libsanitizer`, `libfontconfig` and
+  `libglib` returns nothing.
+- `ctest --test-dir build_app -R qanylabeling --output-on-failure`: 51/51
+  PASS (225 s). The first run reported `test_qanylabeling_review_status`
+  SEGFAULT and `test_qanylabeling_testdata` Failed. `testdata` passes on rerun
+  (a network case). `review_status` was build-closure staleness again, this
+  time from the concurrent session's `libs/CV_db/Shortcuts` work:
+  `libCV_DB_LIB.so` (12:37:40) and `libCV_IO_LIB.so` (12:37:55) were newer than
+  `libQANYLABELING_PLUGIN.so` (12:31:41) and `test_qanylabeling_plugin`
+  (12:32:43). Relinking the plugin and the test binary cleared it; the same
+  staleness then moved to `test_qanylabeling_workspace_inputs`, which the next
+  relink cleared. No source outside this cluster was edited.
+- `tests/upstream_pointcloud_test_map.json`: 368 rows, 148 covered, 97
+  adapted, 116 gap, 7 excluded (was 142 / 94 / 125 / 7). For
+  `test_viewport.py`: 17 rows, 7 covered, 8 adapted, 2 gap.
+  `tests/check_pointcloud_upstream_map.py --upstream <checkout at 52017c62>`
+  exits 0.
 
 ## Historical evidence locators
 

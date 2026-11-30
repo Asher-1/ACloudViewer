@@ -29,7 +29,9 @@ public:
     std::function<void(const CuboidVector&, const CuboidVector&)> onCreated;
     std::function<void()> onCancelled;
     std::function<void()> onExpandRequested;
-    void setDocument(const PointCloudDocument* document, int selectedId);
+    void setDocument(const PointCloudDocument* document,
+                     int selectedId,
+                     bool animate = false);
     void setVisiblePointIndices(const QVector<int>* indices);
     void setPointColorProvider(std::function<QColor(int)> provider);
     void setPointSize(int size);
@@ -45,6 +47,8 @@ public:
     void setCreating(bool creating);
     // Upstream CuboidViewport.creating: a cuboid is being drawn.
     bool creating() const { return m_creating; }
+    // With `animate`, a changed selection animates from the current camera
+    // (upstream align_cuboid(fit=True, animate=True)).
     void focusCuboid(bool animate = false);
     // Upstream CuboidViewport._scale_limits of the orthographic side views
     // (0.5 / 20, 0.5 / 0.01).
@@ -52,6 +56,14 @@ public:
     static double maximumScale() { return 50.0; }
     // World units per half-height, the scale the limits apply to.
     double scale() const { return std::max(1, height()) / (2 * m_scale); }
+    // Read-only camera state and projection, for tests that assert what a
+    // gesture changed.
+    const QPointF& pan() const { return m_pan; }
+    const CuboidVector& origin() const { return m_origin; }
+    const CuboidVector& orientation() const { return m_orientation; }
+    QPointF project(const CuboidVector& world) const;
+    CuboidVector localDelta(const QPointF& screen) const;
+    QPointF handlePosition(int index) const;
 
 protected:
     bool event(QEvent*) override;
@@ -66,11 +78,8 @@ protected:
 
 private:
     const PointCloudCuboid* selected() const;
-    QPointF project(const CuboidVector& world) const;
-    CuboidVector localDelta(const QPointF& screen) const;
     QPointF boxCenter() const;
     QRectF boxRect() const;
-    QPointF handlePosition(int index) const;
     int hitHandle(const QPointF& point) const;
     void updateHandleHover(int index);
     void updateDrag(const QPointF& point, Qt::KeyboardModifiers modifiers);

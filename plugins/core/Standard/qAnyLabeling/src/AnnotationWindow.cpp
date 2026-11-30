@@ -107,6 +107,7 @@
 #include "AnnotationWindow.h"
 #include "AnnotationYaml.h"
 #include "ChatServiceClient.h"
+#include "GroundingDinoApiClient.h"
 #include "LocalChatEngine.h"
 #include "LomaBridgeDialog.h"
 #include "PointCloudWindow.h"
@@ -2060,6 +2061,45 @@ void AnnotationWindow::createUi() {
     m_samText->setClearButtonEnabled(true);
     m_samText->setMinimumWidth(180);
     m_samText->setVisible(false);
+    m_gdMode = new QComboBox(modelPanel);
+    m_gdMode->setObjectName(QStringLiteral("GroundingDinoApiMode"));
+    m_gdMode->setToolTip(tr("GroundingDINO API model"));
+    // Upstream set_groundingdino_mode: the widget key maps to the service
+    // model name; the first entry is the upstream default.
+    for (const QString& mode : GroundingDinoApiClient::modes())
+        m_gdMode->addItem(GroundingDinoApiClient::apiModelName(mode), mode);
+    {
+        QSettings settings;
+        const int saved = m_gdMode->findData(
+                settings.value(QStringLiteral("qAnyLabeling/groundingDinoMode"))
+                        .toString());
+        if (saved >= 0) m_gdMode->setCurrentIndex(saved);
+    }
+    connect(m_gdMode, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+            [this](int) {
+                QSettings settings;
+                settings.setValue(
+                        QStringLiteral("qAnyLabeling/groundingDinoMode"),
+                        m_gdMode->currentData().toString());
+            });
+    m_gdTokenButton = new QPushButton(modelPanel);
+    m_gdTokenButton->setObjectName(QStringLiteral("GroundingDinoApiToken"));
+    // Upstream button_set_api_token.
+    connect(m_gdTokenButton, &QPushButton::clicked, this, [this]() {
+        QSettings settings;
+        const QString tokenKey =
+                QStringLiteral("qAnyLabeling/groundingDinoToken");
+        const QString current = settings.value(tokenKey).toString();
+        bool ok = false;
+        const QString token = QInputDialog::getText(
+                this, tr("GroundingDINO API token"), tr("API token:"),
+                QLineEdit::Password, current, &ok);
+        if (!ok) return;
+        settings.setValue(tokenKey, token);
+        refreshQuantizations();
+    });
+    m_gdMode->setVisible(false);
+    m_gdTokenButton->setVisible(false);
     m_gkdSupportButton = new QPushButton(tr("Use selected points"), modelPanel);
     m_gkdSupportButton->setObjectName(QStringLiteral("GkdVisualSupport"));
     m_gkdSupportButton->setToolTip(
@@ -2288,6 +2328,8 @@ void AnnotationWindow::createUi() {
     promptRow->addWidget(m_textModel, 2);
     promptRow->addWidget(m_faceLandmark, 2);
     promptRow->addWidget(m_wevisoneTask, 2);
+    promptRow->addWidget(m_gdMode, 2);
+    promptRow->addWidget(m_gdTokenButton);
     promptRow->addWidget(m_samText, 3);
     promptRow->addWidget(m_gkdSupportButton);
     promptRow->addWidget(m_confidence);
@@ -8036,6 +8078,20 @@ void AnnotationWindow::populateModels() {
         m_models.append(model);
         if (m_model->findText(model.family) < 0) m_model->addItem(model.family);
     }
+    {
+        // Upstream grounding_dino_api is the same kind of pseudo-entry for
+        // the vendor cloud task (see GroundingDinoApiClient); the conf/iou
+        // defaults are its yaml values.
+        Model model;
+        model.filename = QStringLiteral("grounding_dino_api");
+        model.task = QStringLiteral("grounding_dino_api");
+        model.family = QStringLiteral("GroundingDINO (API)");
+        model.supportsText = true;
+        model.confDefault = 0.25f;
+        model.iouDefault = 0.80f;
+        m_models.append(model);
+        if (m_model->findText(model.family) < 0) m_model->addItem(model.family);
+    }
     refreshQuantizations();
     // Runtime registry projection (single point in ecvAICoreDeviceUiHelper):
     // the runtime label replaces the old upper-cased id text and carries the
@@ -8075,6 +8131,21 @@ void AnnotationWindow::refreshQuantizations() {
     m_samText->setVisible(selected != m_models.cend() &&
                           (selected->supportsText || gkd));
     m_wevisoneTask->setVisible(wevisone);
+    // Upstream grounding_dino_api widgets gd_select_combobox and
+    // button_set_api_token; the prompt, conf, iou and Replace widgets are
+    // the shared ones.
+    const bool groundingApi =
+            selected != m_models.cend() &&
+            selected->task == QStringLiteral("grounding_dino_api");
+    m_gdMode->setVisible(groundingApi);
+    m_gdTokenButton->setVisible(groundingApi);
+    QSettings settings;
+    m_gdTokenButton->setText(
+            settings.value(QStringLiteral("qAnyLabeling/groundingDinoToken"))
+                            .toString()
+                            .isEmpty()
+                    ? tr("Set API token...")
+                    : tr("API token (set)"));
     m_gkdSupportButton->setVisible(gkd);
     m_faceLandmark->setVisible(face);
     m_objectTagger->setVisible(selected != m_models.cend() &&
@@ -8109,10 +8180,11 @@ void AnnotationWindow::refreshQuantizations() {
             : ignoresConfidence
                     ? tr("This model uses its own built-in thresholds")
                     : QString());
-    m_samText->setPlaceholderText(gkd ? tr("Keypoints, comma separated")
-                                  : openVocabulary
-                                          ? tr("Classes, comma separated")
-                                          : tr("SAM 3 text prompt"));
+    m_samText->setPlaceholderText(
+            gkd              ? tr("Keypoints, comma separated")
+            : openVocabulary ? tr("Classes, comma separated")
+            : groundingApi   ? tr("Objects separated by '.' (e.g. cat.dog)")
+                             : tr("SAM 3 text prompt"));
     m_textModel->clear();
     int preferredText = 0;
     if (openVocabulary && selected->supportsText) {
@@ -12580,6 +12652,53 @@ QVector<AnnotationShape> AnnotationWindow::remoteShapes(
     return result;
 }
 
+void AnnotationWindow::startGroundingDinoInference() {
+    if (m_image.isNull() || m_remoteInferenceRunning) return;
+    if (!m_groundingDinoClient) {
+        m_groundingDinoClient = new GroundingDinoApiClient(this);
+        connect(m_groundingDinoClient, &GroundingDinoApiClient::finished, this,
+                [this](const QJsonArray& shapes, const QString& error) {
+                    m_remoteInferenceRunning = false;
+                    if (!error.isEmpty()) {
+                        qany_log::log(
+                                QStringLiteral("[Error] GroundingDINO API: %1")
+                                        .arg(error));
+                        m_status->setText(error);
+                        return;
+                    }
+                    // Stale results (image or prompt changed mid-flight) are
+                    // discarded without touching the canvas.
+                    if (m_generation != m_remoteGeneration ||
+                        m_promptRevision != m_remotePromptRevision)
+                        return;
+                    AnnotationInference result;
+                    result.generation = m_generation;
+                    result.promptRevision = m_promptRevision;
+                    result.imagePath = m_imagePath;
+                    result.modelPath = QStringLiteral("grounding_dino_api");
+                    result.task = QStringLiteral("grounding_dino_api");
+                    result.shapes = remoteShapes(shapes, m_image.size());
+                    // Upstream replace = not
+                    // toggle_preserve_existing_annotations.
+                    result.replaceShapes = !m_replaceToggle->isChecked();
+                    onInference(result);
+                });
+    }
+    QSettings settings;
+    m_groundingDinoClient->setToken(
+            settings.value(QStringLiteral("qAnyLabeling/groundingDinoToken"))
+                    .toString());
+    // Validation failures are reported synchronously, so the busy flag and
+    // the generation stamps are set before the request starts.
+    m_remoteInferenceRunning = true;
+    m_remoteGeneration = m_generation;
+    m_remotePromptRevision = m_promptRevision;
+    m_status->setText(tr("Running GroundingDINO API inference..."));
+    m_groundingDinoClient->predict(
+            m_image, m_samText->text().trimmed(), float(m_confidence->value()),
+            float(m_iou->value()), m_gdMode->currentData().toString());
+}
+
 void AnnotationWindow::startRemoteInference() {
     if (m_image.isNull() || m_remoteInferenceRunning || m_remoteVideoRunning)
         return;
@@ -12994,10 +13113,11 @@ void AnnotationWindow::runDetection() {
                                         return model.filename == filename;
                                     });
     if (found == m_models.cend()) return;
-    if (found->task == QStringLiteral("remote-server")) {
+    if (found->task == QStringLiteral("remote-server") ||
+        found->task == QStringLiteral("grounding_dino_api")) {
         // No local weights: the configured service is the backend, so skip
         // the catalog download path and dispatch straight to the HTTP client.
-        startInference(QStringLiteral("remote-server"));
+        startInference(found->filename);
         return;
     }
     const bool sam = found->task == QStringLiteral("sam3-pvs");
@@ -13407,6 +13527,10 @@ void AnnotationWindow::startInference(const QString& modelPath) {
     if (model == m_models.cend()) return;
     if (model->task == QStringLiteral("remote-server")) {
         startRemoteInference();
+        return;
+    }
+    if (model->task == QStringLiteral("grounding_dino_api")) {
+        startGroundingDinoInference();
         return;
     }
     const bool textPrompt = model->task == QStringLiteral("sam3-pvs") &&

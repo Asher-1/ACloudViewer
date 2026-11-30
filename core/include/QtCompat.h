@@ -1808,11 +1808,13 @@ constexpr int qtCompatMarkdownBoldWeight() noexcept {
 // ----------------------------------------------------------------------------
 // QFileDialog Select-and-Accept Timing Compatibility
 // ----------------------------------------------------------------------------
-// Qt5: selectFile() updates the selection synchronously, so accept() right
-// afterwards closes the dialog.
-// Qt6: selectFile() only takes effect once the directory model has loaded;
-// until then selectedFiles() still reports the previous directory, and
-// accept() validates selectedFiles() and refuses to close while it is empty.
+// Both majors: selectFile() only takes effect once the directory model has
+// loaded. Until then selectedFiles() reports the previous directory (Qt6) or
+// nothing at all (Qt5 getExistingDirectory, whose root index is still invalid),
+// and accept() validates selectedFiles() and refuses to close on an empty or
+// stale selection. Measured on Qt 5.15: the first tick after selectFile() in
+// DirectoryOnly mode reports selectedFiles().size() == 0 and accept() returns
+// without closing; the next tick reports the requested directory.
 // qtCompatFileDialogSelectAndAccept() selects the path and accepts as soon as
 // the selection matches the requested path, on every Qt version. The optional
 // afterAccept callback runs queued right after the accept (application-scoped,
@@ -1832,7 +1834,6 @@ inline void qtCompatFileDialogSelectAndAccept(
         const std::function<void()>& afterAccept = std::function<void()>()) {
     if (!dialog) return;
     dialog->selectFile(path);
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     const QString wanted = QDir::cleanPath(path);
     auto* timer = new QTimer(dialog);
     timer->setInterval(20);
@@ -1855,11 +1856,6 @@ inline void qtCompatFileDialogSelectAndAccept(
                                        afterAccept);
             });
     timer->start();
-#else
-    QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection);
-    if (afterAccept)
-        QTimer::singleShot(0, QCoreApplication::instance(), afterAccept);
-#endif
 }
 
 // ----------------------------------------------------------------------------

@@ -1,0 +1,292 @@
+// ----------------------------------------------------------------------------
+// -                        CloudViewer: www.cloudViewer.org                  -
+// ----------------------------------------------------------------------------
+// Copyright (c) 2018-2024 www.cloudViewer.org
+// SPDX-License-Identifier: MIT
+// ----------------------------------------------------------------------------
+//
+// D-FINE GGUF loader: reads the converter's audited container (topology JSON
+// in `dfine.graph.nodes`, hyperparameters, class names, verbatim weights),
+// seeds static shapes, then runs the single-pass shape/residency/fold
+// analysis and the three-segment plan. The runtime never opens ONNX.
+
+#include <cstring>
+#include <memory>
+#include <sstream>
+
+#include "common/aicore_log.hpp"
+#include "common/gguf_file_io.hpp"
+#include "tasks/dfine/dfine.hpp"
+
+namespace dfine {
+
+const char* status_str(Status s) {
+    switch (s) {
+        case OK:
+            return "ok";
+        case ERR_INVALID_ARG:
+            return "invalid argument";
+        case ERR_FILE_NOT_FOUND:
+            return "file not found";
+        case ERR_IO:
+            return "I/O error";
+        case ERR_OUT_OF_MEMORY:
+            return "out of memory";
+        case ERR_MODEL_FORMAT:
+            return "model format error";
+        case ERR_MODEL_LOAD:
+            return "model load error";
+        case ERR_INFERENCE:
+            return "inference error";
+    }
+    return "unknown error";
+}
+
+int64_t attr_int(const Node& n, const char* key, int64_t def) {
+    const Json::Value& v = n.attrs[key];
+    if (v.isIntegral()) return v.asInt64();
+    if (v.isNumeric()) return static_cast<int64_t>(v.asDouble());
+    return def;
+}
+
+float attr_float(const Node& n, const char* key, float def) {
+    const Json::Value& v = n.attrs[key];
+    if (v.isNumeric()) return static_cast<float>(v.asDouble());
+    return def;
+}
+
+std::string attr_str(const Node& n, const char* key, const std::string& def) {
+    const Json::Value& v = n.attrs[key];
+    if (v.isString()) return v.asString();
+    return def;
+}
+
+std::vector<int64_t> attr_ints(const Node& n, const char* key) {
+    std::vector<int64_t> out;
+    const Json::Value& v = n.attrs[key];
+    if (v.isArray()) {
+        for (const auto& e : v)
+            if (e.isNumeric())
+                out.push_back(static_cast<int64_t>(e.asDouble()));
+    } else if (v.isIntegral()) {
+        out.push_back(v.asInt64());
+    }
+    return out;
+}
+
+std::string gguf_name(const std::string& onnx_name) {
+    // Converter rule: "dfine." prefix + replace every character outside
+    // [A-Za-z0-9_.-] with '_'.
+    std::string out = "dfine." + onnx_name;
+    for (char& c : out) {
+        const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                        (c >= '0' && c <= '9') || c == '_' || c == '.' ||
+                        c == '-';
+        if (!ok) c = '_';
+    }
+    return out;
+}
+
+Model::~Model() {
+    if (gguf) gguf_free(gguf);
+    if (meta) ggml_free(meta);
+}
+
+const TensorInfo* Model::find(const std::string& name) const {
+    auto it = info.find(name);
+    return it == info.end() ? nullptr : &it->second;
+}
+
+int64_t Model::numel(const std::string& name) const {
+    const TensorInfo* ti = find(name);
+    if (!ti) return 0;
+    int64_t n = 1;
+    for (int64_t d : ti->shape) n *= d;
+    return n;
+}
+
+namespace {
+
+bool kv_u32(const gguf_context* g, const char* key, int* out) {
+    const int64_t kid = gguf_find_key(g, key);
+    if (kid < 0) return false;
+    *out = static_cast<int>(gguf_get_val_u32(g, kid));
+    return true;
+}
+
+bool kv_f32(const gguf_context* g, const char* key, float* out) {
+    const int64_t kid = gguf_find_key(g, key);
+    if (kid < 0) return false;
+    *out = gguf_get_val_f32(g, kid);
+    return true;
+}
+
+bool kv_str(const gguf_context* g, const char* key, std::string* out) {
+    const int64_t kid = gguf_find_key(g, key);
+    if (kid < 0) return false;
+    *out = gguf_get_val_str(g, kid);
+    return true;
+}
+
+bool kv_str_array(const gguf_context* g,
+                  const char* key,
+                  std::vector<std::string>* out) {
+    const int64_t kid = gguf_find_key(g, key);
+    if (kid < 0) return false;
+    const size_t n = gguf_get_arr_n(g, kid);
+    out->clear();
+    out->reserve(n);
+    for (size_t i = 0; i < n; ++i)
+        out->emplace_back(gguf_get_arr_str(g, kid, i));
+    return true;
+}
+
+bool parse_json(const std::string& text, Json::Value* out, std::string* error) {
+    Json::CharReaderBuilder builder;
+    std::unique_ptr<Json::CharReader> reader(builder.newCharReader());
+    std::string errs;
+    if (!reader->parse(text.data(), text.data() + text.size(), out, &errs)) {
+        if (error) *error = "JSON parse error: " + errs;
+        return false;
+    }
+    return true;
+}
+
+int onnx_dtype(ggml_type t) {
+    switch (t) {
+        case GGML_TYPE_I32:
+            return 6;
+        case GGML_TYPE_I64:
+            return 7;
+        default:
+            return 1;  // F32 and quantised weights lower to F32 compute
+    }
+}
+
+}  // namespace
+
+bool Model::load(const std::string& path, std::string* error) {
+    auto fail = [&](const std::string& msg) {
+        if (error) *error = "dfine: " + msg;
+        return false;
+    };
+    gguf = ggml_common::open_gguf_file(path, /*no_alloc=*/false, &meta, "dfine",
+                                       error);
+    if (!gguf) return false;
+
+    // Hyperparameters (converter contract).
+    if (!kv_str(gguf, "dfine.variant", &variant))
+        return fail("missing dfine.variant");
+    if (!kv_u32(gguf, "dfine.eval_spatial_size", &image_size) ||
+        !kv_u32(gguf, "dfine.num_classes", &num_classes) ||
+        !kv_u32(gguf, "dfine.num_queries", &num_queries) ||
+        !kv_u32(gguf, "dfine.reg_max", &reg_max) ||
+        !kv_u32(gguf, "dfine.encoder.layer_count", &encoder_layers) ||
+        !kv_u32(gguf, "dfine.decoder.layer_count", &decoder_layers) ||
+        !kv_u32(gguf, "dfine.decoder.anchor_count", &anchor_count))
+        return fail("missing D-FINE hyperparameter keys");
+    if (!kv_f32(gguf, "dfine.postprocess.conf_threshold", &conf_threshold))
+        return fail("missing dfine.postprocess.conf_threshold");
+    if (!kv_str(gguf, "dfine.decoder.reg_scale_tensor", &reg_scale_tensor) ||
+        !kv_str(gguf, "dfine.decoder.anchor_tensor", &anchor_tensor))
+        return fail("missing reg_scale/anchor tensor names");
+    if (!kv_str_array(gguf, "dfine.class_names", &class_names) ||
+        static_cast<int>(class_names.size()) != num_classes)
+        return fail("dfine.class_names missing or inconsistent");
+
+    // Weight descriptors: ggml ne is the reverse of the ONNX dims.
+    const int64_t nt = gguf_get_n_tensors(gguf);
+    for (int64_t i = 0; i < nt; ++i) {
+        const char* name = gguf_get_tensor_name(gguf, i);
+        ggml_tensor* t = ggml_get_tensor(meta, name);
+        if (!t) return fail(std::string("tensor missing in meta ctx: ") + name);
+        weights[name] = t;
+    }
+
+    // Graph inputs seed the only non-weight shapes (symbolic dims -> 1).
+    std::vector<std::string> inputs_json;
+    if (!kv_str_array(gguf, "dfine.graph.inputs", &inputs_json))
+        return fail("missing dfine.graph.inputs");
+    for (const auto& text : inputs_json) {
+        Json::Value v;
+        if (!parse_json(text, &v, error)) return false;
+        const std::string name = v["name"].asString();
+        TensorInfo ti;
+        for (const auto& d : v["shape"])
+            ti.shape.push_back(d.isIntegral() ? d.asInt64() : 1);
+        ti.dtype = name == "orig_target_sizes" ? 7 : 1;
+        ti.host = name == "orig_target_sizes";
+        info[name] = ti;
+    }
+    if (!info.count("images") || !info.count("orig_target_sizes"))
+        return fail("graph inputs must declare images and orig_target_sizes");
+    // Weight shapes/dtypes (ONNX logical order). ggml pads every tensor to 4
+    // dims and drops the original rank (scalars vs [1]), so the converter
+    // pins the exact ONNX shapes in dfine.graph.initializer_shapes.
+    std::vector<std::string> init_shapes_json;
+    if (!kv_str_array(gguf, "dfine.graph.initializer_shapes",
+                      &init_shapes_json))
+        return fail("missing dfine.graph.initializer_shapes");
+    for (const auto& text : init_shapes_json) {
+        Json::Value v;
+        if (!parse_json(text, &v, error)) return false;
+        const std::string name = v["name"].asString();
+        auto w = weights.find(name);
+        if (w == weights.end())
+            return fail("initializer shape for unknown tensor: " + name);
+        TensorInfo ti;
+        for (const auto& d : v["shape"]) ti.shape.push_back(d.asInt64());
+        ti.dtype = onnx_dtype(w->second->type);
+        ti.host = true;
+        info[name] = ti;
+    }
+    if (info.size() < weights.size() + 2)
+        return fail("initializer shapes do not cover every weight");
+
+    // Topology.
+    std::vector<std::string> nodes_json;
+    if (!kv_str_array(gguf, "dfine.graph.nodes", &nodes_json) ||
+        nodes_json.empty())
+        return fail("missing dfine.graph.nodes");
+    nodes.reserve(nodes_json.size());
+    for (size_t i = 0; i < nodes_json.size(); ++i) {
+        Json::Value v;
+        if (!parse_json(nodes_json[i], &v, error)) return false;
+        Node n;
+        n.op = v["op"].asString();
+        n.name = v["name"].asString();
+        for (const auto& s : v["inputs"]) n.inputs.push_back(s.asString());
+        for (const auto& s : v["outputs"]) n.outputs.push_back(s.asString());
+        n.attrs = v["attributes"];
+        nodes.push_back(std::move(n));
+    }
+
+    // The weight seed above stores GGUF names; shape inference addresses
+    // weights by ONNX name, so mirror the entries under their ONNX names.
+    // Sanitisation is injective for this audited graph (converter refuses
+    // collisions), so recover the ONNX name from the graph references.
+    for (const Node& n : nodes) {
+        for (const auto& in : n.inputs) {
+            if (in.empty() || info.count(in)) continue;
+            auto w = weights.find(gguf_name(in));
+            if (w != weights.end()) info[in] = info[w->first];
+        }
+    }
+
+    if (!infer_shapes(*this, error)) return false;
+    if (!plan_segments(*this, error)) return false;
+
+    // Contract checks against the audited topology.
+    const TensorInfo* img = find("images");
+    if (!img || img->shape.size() != 4 || img->shape[0] != 1 ||
+        img->shape[1] != 3 || img->shape[2] != image_size ||
+        img->shape[3] != image_size)
+        return fail("images input is not [1,3,S,S]");
+    if (segments.size() != 3) return fail("expected three device segments");
+    AICORE_LOG_INFO("[dfine] ",
+                    "loaded %s (%zu nodes, %zu weights, %d classes)",
+                    variant.c_str(), nodes.size(), weights.size(), num_classes);
+    return true;
+}
+
+}  // namespace dfine

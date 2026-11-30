@@ -40,11 +40,15 @@ struct PointCloudFrame {
 QStringList pointCloudDiscoverFrames(const QString& directory, QString* error);
 // True when both paths name the same file, including hard link aliases.
 bool pointCloudSameFile(const QString& left, const QString& right);
+// outputFallback: labelPath is the output-directory target. When that file
+// is absent, the source labels are read instead while labelPath remains the
+// frame's unsaved target (upstream _request_frame fallback).
 bool loadPointCloudFrame(const QString& path,
                          PointCloudFrame* frame,
                          QString* error,
                          const QString& labelPath = QString(),
-                         const std::function<bool()>& cancelled = {});
+                         const std::function<bool()>& cancelled = {},
+                         bool outputFallback = false);
 bool savePointCloudLabels(const PointCloudFrame& frame,
                           QString* error,
                           const QString& outputPath = QString());

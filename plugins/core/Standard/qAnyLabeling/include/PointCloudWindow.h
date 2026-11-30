@@ -68,6 +68,17 @@ public:
     // Upstream save_work: writes the dirty labels and cuboids of the current
     // frame; with onlyChanged a clean frame is left alone.
     bool saveWork(bool onlyChanged = false);
+    // Upstream _change_output_directory: saves the frame into the chosen
+    // directory and only then makes it the sequence's output directory.
+    void changeOutputDirectory();
+    // Upstream CuboidWorkspace.selected: the selected box of the frame.
+    const PointCloudCuboid* selectedCuboid() const;
+    // The session state the upstream autosave tests read back.
+    const PointCloudFrame& frame() const { return m_document.frame(); }
+    const QString& outputDirectory() const { return m_outputDirectory; }
+    const QMap<QString, QString>& labelOverrides() const {
+        return m_labelOverrides;
+    }
 
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -126,18 +137,26 @@ private:
     void schedulePrefetch(int index);
     bool loadFrame(const QStringList& files, int index);
     void saveAs();
+    // Upstream _frame_label_path: the label file a frame of the sequence
+    // reads from and saves to.
+    QString frameLabelPath(const QString& path) const;
     // Upstream _leave_decision: autosaves first and asks only when that fails.
     bool confirmSaved();
     void scheduleAutosave();
     bool autosave();
-    bool creationActive() const;
+    // Upstream detection.active: a cuboid being drawn or an active selection
+    // defers the autosave.
+    bool editActive() const;
     void applySelection(const QVector<int>& indices);
     void refresh();
     void updateVisibility();
     bool writeClassDefinitions(const QString& path, QString* error) const;
     void setupCuboids(QSplitter* workspace);
     void updateCamera();
-    void refreshCuboids();
+    void refreshCuboids(bool animate = false);
+    // Upstream CuboidWorkspace.select: a changed selection animates the side
+    // views from the camera they have.
+    void selectCuboid(int id);
     void setCuboidDepthCropEnabled(bool enabled);
     void setPointCloudPointSize(int size);
     void toggleExpandedCuboidView(PointCloudCuboidView* view);
@@ -148,10 +167,12 @@ private:
     // Upstream detection.from_instance: an axis-aligned box of the class of
     // the current instance around its points.
     void createCuboidFromInstance();
-    const PointCloudCuboid* selectedCuboid() const;
     // Upstream _save_labels / _save_cuboids; onlyChanged writes the labels only
-    // when they are dirty (save_work).
-    bool saveAnnotations(const QString& labelPath, bool onlyChanged = false);
+    // when they are dirty (save_work). overwriteConfirmed skips the upstream
+    // overwrite question of an existing foreign label file.
+    bool saveAnnotations(const QString& labelPath,
+                         bool onlyChanged = false,
+                         bool overwriteConfirmed = false);
     void datasetDialog(bool importing);
     void switchTaskClasses(bool detection);
     void navigateFrame(int delta);
@@ -194,6 +215,8 @@ private:
     QWidget* m_cameraPanels[2] = {nullptr, nullptr};
     QList<int> m_panelWidths{280, 720, 280};
     QString m_outputDirectory;
+    // Upstream label_overrides: a Save As target bound to its point cloud.
+    QMap<QString, QString> m_labelOverrides;
     bool m_changingFile = false;
     bool m_loading = false;
     QProgressDialog* m_loadProgress = nullptr;
@@ -232,6 +255,9 @@ private:
     QAction* m_lockClasses = nullptr;
     QAction* m_objectVisibility = nullptr;
     QAction* m_fitAction = nullptr;
+    // Upstream _bind_shortcuts: the frame keys the shortcut dialog lists.
+    QAction* m_previousFrame = nullptr;
+    QAction* m_nextFrame = nullptr;
     QAction* m_undoAction = nullptr;
     QAction* m_redoAction = nullptr;
     QAction* m_saveAsAction = nullptr;

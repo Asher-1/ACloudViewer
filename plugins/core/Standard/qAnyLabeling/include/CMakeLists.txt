@@ -59,12 +59,14 @@ target_sources(${PROJECT_NAME}
         ${CMAKE_CURRENT_LIST_DIR}/PointCloudColors.h
         ${CMAKE_CURRENT_LIST_DIR}/PointCloudWindow.h
         ${CMAKE_CURRENT_LIST_DIR}/PointCloudViewTransform.h
+        ${CMAKE_CURRENT_LIST_DIR}/PointCloudView.h
         ${CMAKE_CURRENT_LIST_DIR}/PointCloudDatasetExporter.h
         ${CMAKE_CURRENT_LIST_DIR}/PointCloudDatasetImporter.h
         ${CMAKE_CURRENT_LIST_DIR}/LomaBridgeDialog.h
         ${CMAKE_CURRENT_LIST_DIR}/AnnotationCuboid.h
         ${CMAKE_CURRENT_LIST_DIR}/RemoteServerClient.h
         ${CMAKE_CURRENT_LIST_DIR}/RemoteServerDialog.h
+        ${CMAKE_CURRENT_LIST_DIR}/GroundingDinoApiClient.h
         ${CMAKE_CURRENT_LIST_DIR}/AnnotationLogging.h
         ${CMAKE_CURRENT_LIST_DIR}/AnyLabelingBatchCommand.h
         ${CMAKE_CURRENT_LIST_DIR}/TrainingWorker.h

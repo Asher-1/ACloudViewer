@@ -19,16 +19,16 @@
   {
    "file": "test_autosave.py",
    "test": "test_annotation_tool_displays_committed_semantic_color",
-   "status": "gap",
-   "owner": "",
-   "note": "semantic color after a committed brush stroke is rendered but not pixel-asserted"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.CommittedBrushStrokeShowsSemanticColor",
+   "note": "brush commits class 10 and pointColorAt reports #6496F5 before and after the autosave"
   },
   {
    "file": "test_autosave.py",
    "test": "test_output_directory_is_reused_when_reopening_dataset",
-   "status": "gap",
-   "owner": "",
-   "note": "no output-directory session in the plugin window"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.OutputDirectoryIsReusedWhenReopeningDataset",
+   "note": "the chosen directory is remembered per dataset and a new window binds the frame to output/1.label"
   },
   {
    "file": "test_autosave.py",
@@ -40,100 +40,100 @@
   {
    "file": "test_autosave.py",
    "test": "test_active_selection_defers_autosave_without_cancelling_it",
-   "status": "gap",
-   "owner": "",
-   "note": "autosave deferral during an active selection is not asserted"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.ActiveSelectionDefersAutosave",
+   "note": "a held brush stroke keeps the timer pending; release flushes the edit to disk"
   },
   {
    "file": "test_autosave.py",
    "test": "test_undo_and_redo_automatically_save_restored_labels",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.UndoAndRedoSaveRestoredLabels",
+   "note": "undo and redo each reach disk through the autosave timer"
   },
   {
    "file": "test_autosave.py",
    "test": "test_leaving_flushes_pending_autosave_without_save_prompt",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.LeavingFlushesPendingAutosaveWithoutPrompt",
+   "note": "opening another frame flushes the pending edit without a decision box"
   },
   {
    "file": "test_autosave.py",
    "test": "test_failed_autosave_retains_labels_and_original_leave_protection",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.FailedAutosaveKeepsLeaveProtection",
+   "note": "a read-only folder keeps the edits; Cancel/Save stay, Discard leaves; every failed write reports once"
   },
   {
    "file": "test_autosave.py",
    "test": "test_class_only_autosave_uses_settings_directory_without_file_dialog",
    "status": "gap",
    "owner": "",
-   "note": "not ported"
+   "note": "the plugin window has no class-only dirty state: class definitions are loaded from an explicit file and are not autosaved"
   },
   {
    "file": "test_autosave.py",
    "test": "test_partial_autosave_keeps_failed_class_configuration_dirty",
    "status": "gap",
    "owner": "",
-   "note": "not ported"
+   "note": "the plugin window has no class-only dirty state, so a failed class write cannot leave a partial autosave"
   },
   {
    "file": "test_autosave.py",
    "test": "test_output_directory_preserves_source_labels_and_missing_output_reload",
-   "status": "gap",
-   "owner": "",
-   "note": "no output-directory session in the plugin window"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.OutputDirectoryPreservesSourceAndReloadsMissingOutput",
+   "note": "an absent output label reads the source labels and stays the unsaved target; the source file is never rewritten"
   },
   {
    "file": "test_autosave.py",
    "test": "test_existing_output_labels_take_priority_over_source",
-   "status": "gap",
-   "owner": "",
-   "note": "no output-directory session in the plugin window"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.ExistingOutputLabelsTakePriorityOverSource",
+   "note": "an existing output label wins over the source label"
   },
   {
    "file": "test_autosave.py",
    "test": "test_failed_output_directory_change_retains_original_session",
-   "status": "gap",
-   "owner": "",
-   "note": "no output-directory session in the plugin window"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.FailedOutputDirectoryChangeKeepsSession",
+   "note": "a declined overwrite or an unwritable target keeps the directory, the overrides and both files unchanged"
   },
   {
    "file": "test_autosave.py",
    "test": "test_existing_invalid_output_never_falls_back_to_source",
-   "status": "gap",
-   "owner": "",
-   "note": "no output-directory session in the plugin window"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.InvalidOutputNeverFallsBackToSource",
+   "note": "a truncated or dangling output label reports the error and keeps the current frame"
   },
   {
    "file": "test_autosave.py",
    "test": "test_source_discovery_failure_during_output_fallback_preserves_frame",
-   "status": "gap",
-   "owner": "",
-   "note": "no output-directory session in the plugin window"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.SourceDiscoveryFailureKeepsFrame",
+   "note": "an unreadable source label folder reports its path and restores the file list row"
   },
   {
    "file": "test_autosave.py",
    "test": "test_output_created_during_fallback_load_requires_overwrite_confirmation",
-   "status": "gap",
-   "owner": "",
-   "note": "no output-directory session in the plugin window"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.OutputCreatedDuringFallbackNeedsConfirmation",
+   "note": "a label file that appeared after the load asks before it is replaced; a refusal keeps the work dirty"
   },
   {
    "file": "test_autosave.py",
    "test": "test_cancelled_save_as_resumes_pending_autosave",
-   "status": "gap",
-   "owner": "",
-   "note": "no Save-as flow in the plugin window"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.CancelledSaveAsResumesAutosave",
+   "note": "a cancelled Save as, with or without a rename confirmation, resumes the pending autosave"
   },
   {
    "file": "test_autosave.py",
    "test": "test_save_as_keeps_global_output_directory_and_only_binds_current_frame",
-   "status": "gap",
-   "owner": "",
-   "note": "no Save-as flow in the plugin window"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.SaveAsKeepsOutputDirectoryAndBindsFrame",
+   "note": "Save as binds only the current frame and leaves the session output directory in place"
   },
   {
    "file": "test_camera.py",
@@ -551,9 +551,9 @@
   {
    "file": "test_cuboids.py",
    "test": "test_overview_click_selects_on_release_but_drag_does_not_select",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.OverviewClickSelectsOnReleaseButDragDoesNotSelect",
+   "note": "press selects nothing, release selects, a sub-threshold move stays a click, a drag orbits up to the release position and selects nothing"
   },
   {
    "file": "test_cuboids.py",
@@ -579,16 +579,16 @@
   {
    "file": "test_cuboids.py",
    "test": "test_explicit_pan_does_not_change_box",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.ExplicitPanDoesNotChangeBox",
+   "note": "Ctrl-left and middle drags pan the main view and the three side views (30, 20 px) without rotating, zooming or saving a changed box"
   },
   {
    "file": "test_cuboids.py",
    "test": "test_shared_camera_buttons",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.SharedCameraButtons",
+   "note": "left orbits and right pans the main view"
   },
   {
    "file": "test_cuboids.py",
@@ -635,30 +635,30 @@
   {
    "file": "test_cuboids.py",
    "test": "test_loaded_cloud_zoom_is_limited_before_first_wheel",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_camera:PointCloudViewTransform.LoadedCloudAndCuboidFocusObeyZoomLimits",
+   "note": "PointCloudView installs PointCloudViewTransform::perspectiveMinimumScale/MaximumScale; a 2000 m cloud, a refit and wheel zoom out stay on the maximum; asserted on the transform the view owns, not through the widget wheel event; the main view has no focus_indices"
   },
   {
    "file": "test_cuboids.py",
    "test": "test_cuboid_focus_obeys_zoom_limits",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudOrthographic.FocusAndWheelObeyZoomLimits",
+   "note": "focusCuboid on the three side views puts a 0.01 m box on the minimum and a 1000 m box on the maximum (PointCloudCuboidView::minimumScale/MaximumScale); the perspective half is asserted on the transform in the camera test"
   },
   {
    "file": "test_cuboids.py",
    "test": "test_view_wheel_zoom_limits",
-   "status": "adapted",
-   "owner": "compare_pointcloud_view_upstream.py",
-   "note": "wheel is part of the camera command comparison; the limits are not isolated"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudOrthographic.FocusAndWheelObeyZoomLimits",
+   "note": "100 wheel events in each direction stop exactly on the side-view limits; the perspective wheel clamp is asserted on the transform in test_qanylabeling_pointcloud_camera:PointCloudViewTransform.LoadedCloudAndCuboidFocusObeyZoomLimits; compare_pointcloud_view_upstream.py keeps the camera command comparison"
   },
   {
    "file": "test_cuboids.py",
    "test": "test_three_view_toggle_stays_at_toolbar_right",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "adapted",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CuboidEditingPreviewUndoCreationAndLoadCancellation",
+   "note": "plugin toolbars are overlay rows without the upstream scrollable view toolbar; the views button lives in the views entry and its show/hide behaviour is asserted, the toolbar-right placement is layout only"
   },
   {
    "file": "test_cuboids.py",
@@ -712,9 +712,9 @@
   {
    "file": "test_cuboids.py",
    "test": "test_segmentation_filters_do_not_hide_detection_points",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "adapted",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.SegmentationFiltersDoNotHideDetectionPoints",
+   "note": "the plugin keeps one class list for both tasks: unchecking class 10 on the segmentation task hides its 2 points (98 visible), the detection task shows all 100 and the filter is back after the switch"
   },
   {
    "file": "test_cuboids.py",
@@ -740,16 +740,16 @@
   {
    "file": "test_cuboids.py",
    "test": "test_switching_targets_restarts_focus_from_current_camera",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.SwitchingTargetsRestartsFocusFromCurrentCamera",
+   "note": "selecting a second box keeps each side view on the camera it has, starts the 250 ms focus animation and ends on the new box center"
   },
   {
    "file": "test_cuboids.py",
    "test": "test_side_view_blank_click_preserves_selection_and_focus",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.SideViewBlankClickPreservesSelectionAndFocus",
+   "note": "left and right clicks at (0, 0) in every side view, mid-animation and settled, keep the selection, origin, pan, scale and animation state of every view"
   },
   {
    "file": "test_cuboids.py",
@@ -768,9 +768,9 @@
   {
    "file": "test_cuboids.py",
    "test": "test_main_focus_enlarges_distant_box_without_a_visual_jump",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.MainFocusEnlargesDistantBoxWithoutAVisualJump",
+   "note": "zoomed out to the perspective maximum, a double click starts the exponential-decay focus; sampled at 8, 16 and 33 ms the projected box height only grows, by less than 3 percent per 16 ms frame, and the file is not written"
   },
   {
    "file": "test_cuboids.py",
@@ -782,23 +782,23 @@
   {
    "file": "test_cuboids.py",
    "test": "test_side_blank_double_click_does_not_reset_camera",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.SideBlankDoubleClickDoesNotResetCamera",
+   "note": "a double click on blank space in each side view keeps the selection, origin, pan and scale"
   },
   {
    "file": "test_cuboids.py",
    "test": "test_rotation_preview_keeps_side_boxes_fixed_and_rotates_cloud",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.RotationPreviewKeepsSideBoxesFixedAndRotatesCloud",
+   "note": "three views by left and right button, commit and cancel: the corner handles stay fixed in every side view while the cloud turns around them, the main matrix is unchanged, commit keeps the boxes fixed and undo or Escape restores origin, orientation and cloud"
   },
   {
    "file": "test_cuboids.py",
    "test": "test_translation_keeps_other_side_boxes_fixed",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.TranslationKeepsOtherSideBoxesFixed",
+   "note": "three views by left and right button, commit and cancel: the dragged box follows the pointer with its cloud fixed, the other side views keep their box and move the cloud, the main matrix is unchanged, commit lands on before.center + R(before.rotation) * localDelta and undo or Escape restores the views"
   },
   {
    "file": "test_cuboids.py",
@@ -817,9 +817,9 @@
   {
    "file": "test_cuboids.py",
    "test": "test_edit_then_zoom_keeps_box_at_view_center",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.EditThenZoomKeepsBoxAtViewCenter",
+   "note": "a move or corner resize leaves the box at the view center in every side view; 120 wheel steps scale the corners around it by scale_before/scale_after; undo and redo move the origins with the box"
   },
   {
    "file": "test_cuboids.py",
@@ -838,9 +838,9 @@
   {
    "file": "test_cuboids.py",
    "test": "test_repeated_moves_and_rotations_keep_cuboid_registration",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.RepeatedMovesAndRotationsKeepCuboidRegistration",
+   "note": "six moves and rotations across the three side views: each move lands on before.center + R(before.rotation) * localDelta, each rotation keeps the center and size, the main matrix is unchanged and the box stays at the view center"
   },
   {
    "file": "test_cuboids.py",
@@ -978,16 +978,16 @@
   {
    "file": "test_dialog.py",
    "test": "test_discard_then_failed_replacement_retains_both_dirty_states",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "adapted",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudDialogTest.FailedReplacementKeepsDirtyFrameAndHistory",
+   "note": "navigate/list/open replacements that fail to load keep the dirty labels, the undo history and the class definitions; the plugin has no config-dirty state and no reload/label-file/label-directory entry points, so those three upstream operations are not portable"
   },
   {
    "file": "test_dialog.py",
    "test": "test_successful_discard_restores_config_baseline_and_clears_history",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "adapted",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudDialogTest.DiscardSwitchesFrameAndClearsHistory",
+   "note": "Discard switches the frame, clears the dirty flag and the undo history; the class definitions are read-only after load, so the upstream config baseline restore is asserted as unchanged names"
   },
   {
    "file": "test_dialog.py",
@@ -1006,30 +1006,30 @@
   {
    "file": "test_dialog.py",
    "test": "test_discard_close_approval_does_not_destroy_or_mutate_pending_work",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "adapted",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudDialogTest.DiscardCloseKeepsPendingWork",
+   "note": "the leave approval neither saves nor drops the pending work; the window hides and keeps its widgets, destruction belongs to the owner that sets WA_DeleteOnClose"
   },
   {
    "file": "test_dialog.py",
    "test": "test_partial_save_keeps_only_config_dirty",
    "status": "gap",
    "owner": "",
-   "note": "not ported"
+   "note": "saveWork writes labels and cuboids only; class definitions are read-only after load and the plugin has no config-dirty state, so a partial save that leaves only the configuration dirty is unreachable"
   },
   {
    "file": "test_dialog.py",
    "test": "test_save_as_affects_only_current_frame_and_survives_navigation",
-   "status": "gap",
-   "owner": "",
-   "note": "no Save-as flow in the plugin window"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.SaveAsKeepsOutputDirectoryAndBindsFrame",
+   "note": "the window's Save as binds only the current frame, keeps the global output directory and survives a navigation round trip"
   },
   {
    "file": "test_dialog.py",
    "test": "test_failed_save_as_preserves_previous_association_and_file",
-   "status": "gap",
-   "owner": "",
-   "note": "no Save-as flow in the plugin window"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudDialogTest.FailedSaveAsKeepsAssociationAndFile",
+   "note": "a Save as into a read-only folder reports the target, keeps the previous label path and its bytes and leaves the frame dirty"
   },
   {
    "file": "test_dialog.py",
@@ -1048,44 +1048,44 @@
   {
    "file": "test_dialog.py",
    "test": "test_dataset_config_is_loaded_and_unknown_ids_survive_definition_changes",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "adapted",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudDialogTest.DatasetConfigLoadsAndUnknownIdsSurvive",
+   "note": "the dataset config names class 60000 and its points and instance survive a later config without that ID; the plugin has no class removal command and names an undefined ID 'Class <id>' instead of upstream's 'Unknown'"
   },
   {
    "file": "test_dialog.py",
    "test": "test_failed_render_preparation_retains_previous_document",
    "status": "gap",
    "owner": "",
-   "note": "not ported"
+   "note": "PointCloudView has no fallible render-preparation step equivalent to upstream viewport.validate_rendering, so the injected failure has no plugin counterpart"
   },
   {
    "file": "test_dialog.py",
    "test": "test_leaving_with_only_config_changes_does_not_rewrite_labels",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "adapted",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudDialogTest.LeavingCleanFrameDoesNotWriteLabels",
+   "note": "a frame whose labels are clean never reaches the label writer on leave or close and creates no label file; the config-only dirty state that triggers the upstream case does not exist in the plugin"
   },
   {
    "file": "test_dialog.py",
    "test": "test_unknown_name_defaults_and_missing_definition_deletion",
    "status": "gap",
    "owner": "",
-   "note": "not ported"
+   "note": "upstream _edit_class, _remove_class and ClassDefinitionDialog have no caller in the pinned revision, and the plugin exposes no class editing UI, so the generated default names cannot be observed"
   },
   {
    "file": "test_dialog.py",
    "test": "test_close_hides_workspace_and_reopen_preserves_session",
    "status": "gap",
    "owner": "",
-   "note": "not ported"
+   "note": "the workspace lifetime belongs to AnnotationWindow, which creates the point-cloud window with WA_DeleteOnClose; that owner is being rewritten in a concurrent change and is out of scope here"
   },
   {
    "file": "test_dialog.py",
    "test": "test_approved_application_close_deletes_hidden_workspace",
    "status": "gap",
    "owner": "",
-   "note": "not ported"
+   "note": "the application-close approval and the hidden-workspace deletion belong to AnnotationWindow, which is being rewritten in a concurrent change and is out of scope here"
   },
   {
    "file": "test_dialog_review.py",
@@ -1951,9 +1951,9 @@
   {
    "file": "test_selection.py",
    "test": "TestPointCloudSelection.test_through_still_excludes_hidden_and_clipped_points",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.ThroughStillExcludesHiddenAndClippedPoints",
+   "note": "through mode still drops the hidden semantic, the off-viewport center and the negative clip w"
   },
   {
    "file": "test_selection.py",
@@ -1972,30 +1972,30 @@
   {
    "file": "test_selection.py",
    "test": "TestPointCloudSelection.test_visibility_is_frozen_for_stroke",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.VisibilityChangeInvalidatesTheProjection",
+   "note": "a filter change uploads and rebuilds the projection, so the next query uses the new mask instead of stale local indices"
   },
   {
    "file": "test_selection.py",
    "test": "TestPointCloudSelection.test_depth_tolerance_is_limited_to_one_depth_quantization_bin",
    "status": "gap",
    "owner": "",
-   "note": "not ported"
+   "note": "the plugin compares the projected float depth exactly and has no 24-bit depth quantization bin, so there is no one-bin tolerance to bound"
   },
   {
    "file": "test_selection.py",
    "test": "TestPointCloudSelection.test_polygon_obeys_surface_and_includes_pixel_center_boundary",
-   "status": "gap",
-   "owner": "",
-   "note": "polygon tool has no test"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.PolygonObeysSurfaceAndPixelCenterBoundary",
+   "note": "the contour edge through a pixel center selects the boundary point; moving the edge inward drops it; through mode adds the occluded tie"
   },
   {
    "file": "test_selection.py",
    "test": "TestPointCloudSelection.test_invalid_polygons_are_rejected",
-   "status": "gap",
-   "owner": "",
-   "note": "polygon tool has no test"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.InvalidPolygonsAreRejected",
+   "note": "the five upstream contours are rejected with the upstream reasons and the drawn contour stays active"
   },
   {
    "file": "test_selection.py",
@@ -2007,65 +2007,65 @@
   {
    "file": "test_selection.py",
    "test": "TestPointCloudSelection.test_empty_filter_produces_no_selection",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.EmptyFilterProducesNoSelection",
+   "note": "an empty visible list produces no selection callback"
   },
   {
    "file": "test_selection.py",
    "test": "TestPointCloudSelection.test_indexed_queries_match_complete_footprint_scan",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.IndexedQueriesMatchCompleteFootprintScan",
+   "note": "aligned and misaligned viewport partitions select exactly the complete-scan set for three footprint sizes and both modes"
   },
   {
    "file": "test_selection.py",
    "test": "TestPointCloudSelection.test_surface_owner_query_expands_exact_footprint_depth_ties",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.SurfaceOwnerQueryExpandsExactDepthTies",
+   "note": "the real GL owner buffer expands exact ties and a zero-radius brush isolates one footprint column"
   },
   {
    "file": "test_selection.py",
    "test": "TestPointCloudSelection.test_surface_owners_with_mixed_depths_at_one_origin",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "adapted",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.MixedDepthsAtOneOriginKeepOnlyTheFrontTies",
+   "note": "a real renderer writes one owner per footprint, so the strictly farther point at the same origin stays occluded; upstream fabricates a mixed owner buffer"
   },
   {
    "file": "test_selection.py",
    "test": "TestPointCloudSelection.test_large_surface_region_preserves_footprints_and_ties",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.LargeSurfaceRegionPreservesFootprintsAndTies",
+   "note": "an 800x600 region keeps the two-pixel footprints and the exact ties"
   },
   {
    "file": "test_selection.py",
    "test": "TestPointCloudSelection.test_packed_surface_index_preserves_ties_and_clipped_corners",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.PackedIndexPreservesTiesAndClippedCorners",
+   "note": "a 5000-point pack keeps the corner ties at the clipped viewport corners; every rendered point selects, unlike the fabricated owner holes"
   },
   {
    "file": "test_selection.py",
    "test": "TestPointCloudSelection.test_derived_indexes_do_not_change_snapshot_equality",
    "status": "gap",
    "owner": "",
-   "note": "not ported"
+   "note": "the plugin keeps the projection and tile cache as internal mutable state, not a comparable snapshot value, so snapshot equality does not exist"
   },
   {
    "file": "test_selection.py",
    "test": "TestPointCloudSelection.test_indexed_brush_preserves_nonfinite_radius_behavior",
    "status": "gap",
    "owner": "",
-   "note": "not ported"
+   "note": "the brush radius is an integer clamped by the UI, so an infinite or NaN radius cannot reach the query"
   },
   {
    "file": "test_selection.py",
    "test": "TestPointCloudSelection.test_orthographic_fast_projection_preserves_pixel_boundaries",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.ProjectionPreservesPixelBoundaries",
+   "note": "the perspective main view keeps the first and last pixel rows/columns and culls centers outside the viewport or behind the camera; the orthographic branch belongs to PointCloudCuboidView"
   },
   {
    "file": "test_task_dialog.py",
@@ -2259,30 +2259,30 @@
   {
    "file": "test_viewport.py",
    "test": "TestPointCloudViewport.test_polygon_closes_near_start_and_on_double_click",
-   "status": "gap",
-   "owner": "",
-   "note": "polygon tool has no test"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudViewportTest.PolygonClosesNearStartAndOnDoubleClick",
+   "note": "a click within ten pixels of the first vertex and a double click both complete the contour"
   },
   {
    "file": "test_viewport.py",
    "test": "TestPointCloudViewport.test_polygon_survives_zoom_and_control_pan",
-   "status": "gap",
-   "owner": "",
-   "note": "polygon tool has no test"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudViewportTest.PolygonSurvivesZoomAndControlPan",
+   "note": "the contour tracks the camera through a wheel zoom and a control pan and commits the same points"
   },
   {
    "file": "test_viewport.py",
    "test": "TestPointCloudViewport.test_polygon_right_drag_pans_without_cancelling",
-   "status": "gap",
-   "owner": "",
-   "note": "polygon tool has no test"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudViewportTest.PolygonRightDragPansWithoutCancelling",
+   "note": "a right drag pans the camera and translates the unfinished contour"
   },
   {
    "file": "test_viewport.py",
    "test": "TestPointCloudViewport.test_display_changes_preserve_points_and_fit_ignores_filter",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudViewportTest.DisplayChangesPreservePointsAndFitIgnoresFilter",
+   "note": "fit frames every source point while the filter hides them all; the cloud is untouched"
   },
   {
    "file": "test_viewport.py",
@@ -2294,9 +2294,9 @@
   {
    "file": "test_viewport.py",
    "test": "TestPointCloudViewport.test_fixed_view_signal_survives_pan_zoom_and_clears_on_rotation",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudViewportTest.FixedViewLabelSurvivesPanZoomAndClearsOnOrbit",
+   "note": "pan, zoom and fit keep the preset label; a moving orbit clears it"
   },
   {
    "file": "test_viewport.py",
@@ -2308,9 +2308,9 @@
   {
    "file": "test_viewport.py",
    "test": "TestPointCloudViewport.test_filter_change_cancels_unfinished_selection",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "adapted",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudViewportTest.FilterChangeCancelsUnfinishedSelection",
+   "note": "the filter write cancels the unfinished stroke; the plugin has no separate cancellation signal, the window reads selectionActive()"
   },
   {
    "file": "test_viewport.py",
@@ -2322,23 +2322,23 @@
   {
    "file": "test_viewport.py",
    "test": "TestPointCloudViewport.test_indexed_display_updates_preserve_other_points",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "adapted",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudViewportTest.IndexedDisplayUpdatesPreserveOtherPoints",
+   "note": "per-point colour and visibility isolation through the frame data and the semantic filter; the plugin has no indexed setter to reject"
   },
   {
    "file": "test_viewport.py",
    "test": "TestPointCloudViewport.test_polygon_requires_valid_contour_and_explicit_completion",
-   "status": "gap",
-   "owner": "",
-   "note": "polygon tool has no test"
+   "status": "covered",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudViewportTest.PolygonRequiresValidContourAndExplicitCompletion",
+   "note": "an incomplete contour stays active with its reason; explicit completion commits without moving the camera"
   },
   {
    "file": "test_viewport.py",
    "test": "TestPointCloudViewport.test_unsupported_qt_platform_does_not_construct_opengl_widget",
-   "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "status": "adapted",
+   "owner": "test_qanylabeling_pointcloud_ui:PointCloudViewportUnavailableTest.MissingOpenGLReportsAndKeepsTheCloud",
+   "note": "no software fallback renderer; an unready GL context reports the OpenGL error and keeps the cloud"
   },
   {
    "file": "test_viewport.py",
@@ -2351,8 +2351,8 @@
    "file": "test_viewport.py",
    "test": "TestNativeSurfaceSelection.test_scene_allocation_failure_clears_stale_errors_before_fallback",
    "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "note": "the plugin renders the owner pass into a fresh framebuffer per invalidation and keeps no cached scene framebuffer, so there is no blit fallback or stale-error state to clear",
+   "owner": ""
   },
   {
    "file": "test_viewport.py",
@@ -2365,8 +2365,8 @@
    "file": "test_viewport.py",
    "test": "TestNativeSurfaceSelection.test_color_and_filter_updates_only_upload_changed_attributes",
    "status": "gap",
-   "owner": "",
-   "note": "not ported"
+   "note": "position and colour share one interleaved vertex buffer, so a colour change rebuilds it; there is no separate attribute upload to isolate",
+   "owner": ""
   },
   {
    "file": "test_viewport.py",

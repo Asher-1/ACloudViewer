@@ -1,0 +1,12 @@
+{
+  "base_url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/",
+  "upstream": "X-AnyLabeling-GGML 52017c62 (v4.3.4)",
+  "classes_yaml": "anylabeling/configs/auto_labeling/dfine_s_obj2coco.yaml",
+  "models": {
+    "dfine_s_obj2coco": {
+      "file": "dfine_s_obj2coco.onnx",
+      "sha256": "b0667e9eb7b7d9676410fdbae6fcd229940c56b0f7a188805610934c7f8fa8c8",
+      "bytes": 41729003
+    }
+  }
+}
