@@ -1,5 +1,13 @@
 include(ExternalProject)
 
+# The VTK rendering backend (VtkEngine / QVTKOpenGLNativeWidget) is an
+# app-only feature: wheel builds set USE_VTK_BACKEND=OFF and must neither
+# link nor package any Qt-bound VTK module (the wheel archives are packaged
+# the same way, aligned with the upstream Open3D wheel mechanism). The
+# packaging project (3rdparty/vtk VTKArchiveBuild) passes
+# -DUSE_VTK_BACKEND=ON explicitly when producing the app shared archive.
+option(USE_VTK_BACKEND "Link/package the Qt-bound VTK rendering modules" OFF)
+
 if(WIN32)
     set(VTK_LIB_SUFFIX $<$<CONFIG:Debug>:d>)
 else()
@@ -96,6 +104,15 @@ set(VTK_LIBRARIES
     vtkRenderingContextOpenGL2-${VTK_VERSION}${VTK_LIB_SUFFIX}
 )
 
+if(NOT USE_VTK_BACKEND)
+    # Drop the Qt-bound modules from the link list: wheel consumers never
+    # reference them, and the wheel archives are packaged without them.
+    list(REMOVE_ITEM VTK_LIBRARIES
+        vtkViewsQt-${VTK_VERSION}${VTK_LIB_SUFFIX}
+        vtkGUISupportQt-${VTK_VERSION}${VTK_LIB_SUFFIX}
+        vtkRenderingQt-${VTK_VERSION}${VTK_LIB_SUFFIX})
+endif()
+
 
 if(BUILD_VTK_FROM_SOURCE)
 
@@ -111,6 +128,25 @@ if(BUILD_VTK_FROM_SOURCE)
         endif()
     else()
         set(CONDA_LIB_DIR "")
+    endif()
+
+    # Qt-bound modules are only enabled for the app rendering backend; wheel
+    # packages are built without any Qt dependency.
+    if(USE_VTK_BACKEND)
+        set(VTK_QT_ARGS
+            -DVTK_QT_VERSION:STRING=${QT_VERSION_MAJOR}
+            "-D${QT_PREFIX}_DIR:PATH=${${QT_PREFIX}_DIR}"
+            "-D${QT_PREFIX}_ROOT:PATH=${QT_ROOT_PATH}"
+            -DVTK_GROUP_ENABLE_Qt=YES
+            -DVTK_MODULE_ENABLE_VTK_ViewsQt=YES
+            -DVTK_MODULE_ENABLE_VTK_RenderingQt=YES
+            -DVTK_MODULE_ENABLE_VTK_GUISupportQt=YES)
+    else()
+        set(VTK_QT_ARGS
+            -DVTK_GROUP_ENABLE_Qt=NO
+            -DVTK_MODULE_ENABLE_VTK_ViewsQt=NO
+            -DVTK_MODULE_ENABLE_VTK_RenderingQt=NO
+            -DVTK_MODULE_ENABLE_VTK_GUISupportQt=NO)
     endif()
 
     ExternalProject_Add(ext_vtk
@@ -129,16 +165,10 @@ if(BUILD_VTK_FROM_SOURCE)
             -DVTK_BUILD_TESTING=OFF
             -DVTK_BUILD_EXAMPLES=OFF
             -DVTK_SMP_ENABLE_STDTHREAD=OFF # fix error LNK2019
-            -DVTK_QT_VERSION:STRING=${QT_VERSION_MAJOR}
-            "-D${QT_PREFIX}_DIR:PATH=${${QT_PREFIX}_DIR}"
-            "-D${QT_PREFIX}_ROOT:PATH=${QT_ROOT_PATH}"
-            -DVTK_GROUP_ENABLE_Qt=YES
+            ${VTK_QT_ARGS}
             -DVTK_MODULE_ENABLE_VTK_IOPLY=YES
             -DVTK_GROUP_ENABLE_StandAlone=YES
-            -DVTK_MODULE_ENABLE_VTK_ViewsQt=YES
             -DVTK_MODULE_ENABLE_VTK_ViewsCore=YES
-            -DVTK_MODULE_ENABLE_VTK_RenderingQt=YES
-            -DVTK_MODULE_ENABLE_VTK_GUISupportQt=YES
             -DVTK_MODULE_ENABLE_VTK_GUISupportQtQuick=NO
             -DVTK_MODULE_ENABLE_VTK_GUISupportQtSQL=NO
         BUILD_BYPRODUCTS

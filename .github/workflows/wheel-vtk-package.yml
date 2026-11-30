@@ -1,9 +1,25 @@
-name: VTK Packages
+name: Wheel VTK Packages (static, no Qt)
 permissions: {}
 
 on:
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
+
+# Static, Qt-free VTK archives for the **wheel** builds on all three
+# platforms, aligned with the upstream Open3D wheel mechanism (prebuilt
+# static VTK consumed by BUILD_VTK_FROM_SOURCE=OFF). The VTKArchiveBuild
+# project below does not pass -DUSE_VTK_BACKEND=ON, so
+# vtk_build_or_download.cmake disables the Qt-bound modules (GUISupportQt /
+# RenderingQt / ViewsQt) in both the link list and the source build.
+#
+# The app builds consume their own prebuilt packages instead, produced by
+# app-prebuild-deps.yml (Linux Docker tarballs + the Windows Qt6-linked
+# shared VTK archive); macOS app uses conda pcl/vtk directly. The two
+# workflows are intentionally separate.
+#
+# Transitional note: the Windows dllrt,ON cell still produces the app shared
+# archive until the app-prebuild-deps Windows job takes over; it is the only
+# cell that passes USE_QT6=ON/USE_VTK_BACKEND=ON.
 
 env:
   PYTHON_VERSION: 3.11
@@ -88,11 +104,15 @@ jobs:
         configuration: [dllrt, staticrt]
         BUILD_SHARED_LIBS: [ON, OFF]
         include:
+          # Transitional app shared archive (Qt6): superseded by the Windows
+          # job in app-prebuild-deps.yml once that workflow has run.
           - configuration: dllrt
             STATIC_RUNTIME: OFF
+            APP_PACKAGE: ON
           - configuration: staticrt
             STATIC_RUNTIME: ON
             BUILD_SHARED_LIBS: OFF
+            APP_PACKAGE: OFF
           - BUILD_SHARED_LIBS: ON
             ARCHIVE_SUFFIX: "shared"
           - BUILD_SHARED_LIBS: OFF
@@ -120,8 +140,15 @@ jobs:
 
       - name: Config
         # Move build directory to C: https://github.com/actions/virtual-environments/issues/1341
+        # APP_PACKAGE=ON (transitional dllrt cell) enables the Qt6-linked
+        # rendering modules; every wheel archive is static and Qt-free.
         run: |
           $ErrorActionPreference = 'Stop'
+          if ("${{ matrix.APP_PACKAGE }}" -eq "ON") {
+            $vtkArgs = @("-DUSE_QT6=ON", "-DUSE_VTK_BACKEND=ON")
+          } else {
+            $vtkArgs = @("-DUSE_VTK_BACKEND=OFF")
+          }
           New-Item -Path ${{ env.BUILD_DIR }} -ItemType Directory
           cd ${{ env.BUILD_DIR }}
           cmake -G "Visual Studio 17 2022" -A x64 `
@@ -129,7 +156,7 @@ jobs:
             -DSTATIC_WINDOWS_RUNTIME=${{ matrix.STATIC_RUNTIME }} `
             -DBUILD_SHARED_LIBS=${{ matrix.BUILD_SHARED_LIBS }} `
             -DBUILD_WITH_CONDA=ON `
-            -DUSE_QT6=ON `
+            @vtkArgs `
             "${{ env.SRC_DIR }}\3rdparty\vtk"
           ls
       - name: Build
