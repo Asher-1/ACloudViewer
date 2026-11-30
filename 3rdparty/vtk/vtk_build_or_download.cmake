@@ -219,23 +219,26 @@ else() #### download prebuilt vtk
         )
         set(VTK_SHA256 589e7a7d1a2f6978b7a7e6e11703288cdfee38fa74043d4998cad6cd3d761a8a)
     elseif(WIN32)
+        # Windows has a single prebuilt VTK archive: the Qt6-linked dllrt
+        # shared package (MD runtime), consumed by BOTH the app and the wheel
+        # (Build-PipPackage leaves STATIC_WINDOWS_RUNTIME at its OFF default;
+        # the wheel links only the non-Qt libraries via USE_VTK_BACKEND=OFF).
+        # There is no staticrt/MT package — app-prebuild-deps.yml's Windows
+        # job is the sole producer, so an MT request has no prebuilt to fetch.
         if (STATIC_WINDOWS_RUNTIME)
-            set(VTK_URL
-                https://github.com/Asher-1/cloudViewer_downloads/releases/download/vtk/vtk_${VTK_VERSION}_win_staticrt_static.tar.gz
-            )
-            set(VTK_SHA256 86d9ec45505daa8b7ad8c2533274692ddf84573cee247c79e227c42e64afa8f2)
-        else()
-            set(VTK_URL
-                https://github.com/Asher-1/cloudViewer_downloads/releases/download/vtk/vtk_${VTK_VERSION}_win_shared.tar.gz
-            )
-            # vtk_9.3_win_shared.tar.gz rebuilt against the app conda env
-            # (.ci/conda_windows_cloudViewer.yml, qt6-main): the exported
-            # VTK::GUISupportQt targets reference Qt6::OpenGL so ext_pcl
-            # configure succeeds in qt6-only conda envs.
-            set(VTK_SHA256
-                453020f9202e92f240c3e86e79613ad0c1e733029500eea0d8fc465f13479760
-            )
+            message(FATAL "No prebuilt MT (static-runtime) VTK for Windows; "
+                "use the default MD runtime or build VTK from source.")
         endif()
+        set(VTK_URL
+            https://github.com/Asher-1/cloudViewer_downloads/releases/download/vtk/vtk_${VTK_VERSION}_win_shared.tar.gz
+        )
+        # vtk_9.3_win_shared.tar.gz rebuilt against the app conda env
+        # (.ci/conda_windows_cloudViewer.yml, qt6-main): the exported
+        # VTK::GUISupportQt targets reference Qt6::OpenGL so ext_pcl
+        # configure succeeds in qt6-only conda envs.
+        set(VTK_SHA256
+            453020f9202e92f240c3e86e79613ad0c1e733029500eea0d8fc465f13479760
+        )
     else()
         message(FATAL "Unsupported platform")
     endif()

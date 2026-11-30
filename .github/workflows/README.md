@@ -21,7 +21,7 @@ job uploads (artifacts and releases).
 | Update Downloads Data | `update-downloads.yml` | `workflow_run` after Windows/MacOS/Ubuntu (main-branch completions only), `release` events, `workflow_dispatch` | `ubuntu-latest` | — | refreshes `downloads_data.json` |
 | Clean release | `update-release.yml` | `workflow_run` after Windows/MacOS/Ubuntu/Ubuntu CUDA/Ubuntu Wheel (main-branch completions only) | `ubuntu-latest` | — | idempotent release-asset cleanup |
 | npm publish | `npm-publish.yml` | `push: main` (npm/**), tags `npm-v*`, `workflow_dispatch`, `workflow_run` after the 5 uploaders (main-branch completions only), `release: published` (targeting main) | `ubuntu-latest` | — | `uploaders-complete` gate, `publish` (reconciles stable/`next` channels on npmjs + GitHub Packages mirror) |
-| Wheel VTK Packages (static, no Qt) | `wheel-vtk-package.yml` | `workflow_dispatch` only | Linux / Windows / macOS (arm64, same runner as macos.yml) | per-OS static VTK archives for wheel builds | `Linux`, `Windows`, `MacOS` |
+| Wheel VTK Packages (static, no Qt) | `wheel-vtk-package.yml` | `workflow_dispatch` only | Linux / macOS (arm64, same runner as macos.yml) | per-OS static VTK archives for Linux/macOS wheel builds (Windows wheel shares the app's dllrt shared archive — see §6) | `Linux`, `MacOS` |
 | WebRTC | `webrtc.yml` | `workflow_dispatch` only (pin commits) | Linux / Windows | — | WebRTC static libs build |
 
 Notes:
@@ -169,15 +169,16 @@ builds consume per-platform prebuilt dependency layers):
 | Linux app (`ubuntu.yml`, `ubuntu-cuda.yml`) | `vtk-pcl-deps-<codename>-vtk9.3.1-pcl1.14.1.tar.gz` (+ noble/resolute vtk9.4.2/pcl1.15.1) | `app-prebuild-deps.yml` (Docker, `PREBUILD_DEPS_ONLY=ON`) | ACloudViewer release `ubuntu-prebuild-deps` | installed into `/usr`; consumed via `docker/build_vtk_pcl_deps.sh consume` |
 | Windows app (`windows.yml`) | `vtk_9.3_win_shared.tar.gz` (Qt6-linked shared) | `app-prebuild-deps.yml` Windows job | ACloudViewer release `windows-prebuild-deps` | `vtk_build_or_download.cmake` WIN32 else branch; Qt6 must match the conda env. **Transition note**: the current SHA pin still downloads the Qt6-rebuilt asset (453020f9) from the cloudViewer_downloads `vtk` release (URL unchanged); the pin switches to `windows-prebuild-deps` once the app-prebuild-deps Windows job runs (needs the merge to main first) |
 | macOS app (`macos.yml`) | conda `pcl=1.15.1` + `vtk=9.4.*` (Qt6) | none (conda-forge) | `.ci/conda_macos_cloudViewer.yml` | headless PCL + Qt6-enabled VTK from conda-forge |
-| Windows wheel (`windows.yml build-wheel`) | `vtk_9.3_win_staticrt_static.tar.gz` (static, MT) | `wheel-vtk-package.yml` | cloudViewer_downloads release `vtk` | `vtk_build_or_download.cmake` staticrt branch; Qt modules excluded via `USE_VTK_BACKEND=OFF` |
+| Windows wheel (`windows.yml build-wheel`) | `vtk_9.3_win_shared.tar.gz` (Qt6-linked shared — **same archive as the Windows app**) | `app-prebuild-deps.yml` Windows job | ACloudViewer release `windows-prebuild-deps` | `Build-PipPackage` leaves `STATIC_WINDOWS_RUNTIME` at its OFF default → `vtk_build_or_download.cmake` WIN32 else (shared) branch; the wheel links only the non-Qt libraries via `USE_VTK_BACKEND=OFF`. No staticrt variant: it would have no consumer (the app matrix excludes `STATIC_RUNTIME=ON`), so `wheel-vtk-package.yml` has no Windows job |
 | Linux wheel (`ubuntu-wheel.yml`) | `vtk_9.3_linux_x86_64_static.tar.gz` (static, no Qt) | `wheel-vtk-package.yml` Linux job | cloudViewer_downloads release `vtk` | `vtk_build_or_download.cmake` UNIX branch (BUILD_VTK_FROM_SOURCE=OFF); jammy-built, compatible with jammy/noble/resolute consumers |
 | macOS wheel (`macos.yml build-wheel`) | `vtk_9.3_macos_11.0_arm64_static.tar.gz` (pending publication) | `wheel-vtk-package.yml` MacOS job (macos-15 arm64, same runner/deployment target as the wheel consumer) | cloudViewer_downloads release `vtk` | arm64 producer job added; until the archive is published and pinned, `BUILD_VTK_FROM_SOURCE` defaults ON on APPLE_AARCH64 (source build). No x86_64 cell: macos.yml has no x86_64 wheel consumer |
 
 Rules:
 - The Qt-bound VTK modules (`GUISupportQt` / `RenderingQt` / `ViewsQt`) are
   gated behind `USE_VTK_BACKEND=ON` in `vtk_build_or_download.cmake`: app
-  archives/packages enable them, wheel archives and wheel consumers never
-  see them.
+  builds enable them; wheel builds set `USE_VTK_BACKEND=OFF` and never link
+  them. Linux/macOS wheel archives are built Qt-free; the Windows wheel
+  reuses the app's Qt6 shared archive but links only its non-Qt libraries.
 - Workflow files must exist on the default branch for `workflow_dispatch`
   to find them; dispatching a renamed workflow against a feature branch
   requires merging it to main first.
