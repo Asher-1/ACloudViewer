@@ -308,11 +308,6 @@ ecvKeySequences::ecvKeySequences(QObject* parent)
                     }
                 });
     }
-    m_reconcileTimer.setSingleShot(true);
-    connect(&m_reconcileTimer, &QTimer::timeout, this, [this]() {
-        reconcileModalShortcuts();
-        refreshCommandShortcuts();
-    });
 }
 
 bool ecvKeySequences::eventFilter(QObject* watched, QEvent* event) {
@@ -327,11 +322,8 @@ bool ecvKeySequences::eventFilter(QObject* watched, QEvent* event) {
         case QEvent::Hide:
         case QEvent::EnabledChange:
             if (qobject_cast<QWidget*>(watched)) {
-                // A widget tree rebuild (property panel, view frame) emits
-                // hundreds of these events for one state change; the reconcile
-                // only has to be done before the next key event, so collapse
-                // the burst into one deferred pass.
-                scheduleReconcile();
+                reconcileModalShortcuts();
+                refreshCommandShortcuts();
             }
             break;
         default:
@@ -339,8 +331,6 @@ bool ecvKeySequences::eventFilter(QObject* watched, QEvent* event) {
     }
     return QObject::eventFilter(watched, event);
 }
-
-void ecvKeySequences::scheduleReconcile() { m_reconcileTimer.start(0); }
 
 bool ecvKeySequences::registerCommand(const QString& id,
                                       QAction* action,
@@ -535,8 +525,6 @@ QList<QKeySequence> ecvKeySequences::effectiveBindings(
 
 void ecvKeySequences::refreshCommandShortcuts() {
     if (m_rebindingCommands || m_silence) return;
-    // A synchronous refresh makes a pending deferred one redundant.
-    m_reconcileTimer.stop();
     bool changed = false;
     {
         QScopedValueRollback<bool> rebinding(m_rebindingCommands, true);

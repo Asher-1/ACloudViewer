@@ -51,6 +51,9 @@ else()
     add_test(NAME test_qvlxseek_ctx_reuse COMMAND test_qvlxseek_ctx_reuse)
 endif()
 cloudviewer_set_plugin_test_env_offscreen(test_qvlxseek_ctx_reuse)
+# The probe exits 77 when the three-model asset set is absent; CTest must
+# report that as a skip, not a failure (aicore_register_test does not set it).
+set_tests_properties(test_qvlxseek_ctx_reuse PROPERTIES SKIP_RETURN_CODE 77)
 
 if(NOT TARGET 3rdparty_googletest)
     message(STATUS "qVLXSeek tests: googletest not available — skipping")
