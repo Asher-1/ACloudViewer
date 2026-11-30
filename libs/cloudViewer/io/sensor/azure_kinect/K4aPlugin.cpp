@@ -67,7 +67,13 @@ static HINSTANCE GetDynamicLibHandle(const std::string& lib_name) {
             utility::LogDebug("Trying k4a_lib_path_hint: {}",
                               k4a_lib_path_hint);
             std::string full_path = k4a_lib_path_hint + "\\" + lib_name;
-            handle = LoadLibrary(TEXT(full_path.c_str()));
+            // Explicit narrow-char entry: TEXT() only works on string
+            // literals (under UNICODE it expands to L"..."; applied to a
+            // runtime expression it produces the undeclared token
+            // Lfull_path). The path is a narrow std::string, so LoadLibraryA
+            // matches regardless of the UNICODE setting inherited from
+            // Qt6::Platform.
+            handle = LoadLibraryA(full_path.c_str());
             if (handle != NULL) {
                 utility::LogDebug("Loaded {}", full_path);
                 break;
