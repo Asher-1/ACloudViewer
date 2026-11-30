@@ -544,6 +544,13 @@ endif ()
 #    GROUPED
 #        add "-Wl,--start-group" libx.a liby.a libz.a "-Wl,--end-group" around
 #        the libraries.
+#    GROUPED_ALIAS
+#        same as GROUPED but emits the GNU ld short aliases "-Wl,-(" / "-Wl,-)".
+#        CMake de-duplicates identical link flags, so when two GROUPED targets
+#        (e.g. MKL and VTK) land on one link line their --start-group/--end-group
+#        collapse into a single empty group and every archive falls outside it.
+#        Use GROUPED_ALIAS on the second target so its group flags are distinct
+#        strings and survive de-duplication (both groups stay intact).
 #    INCLUDE_DIRS
 #        the temporary location where the library headers have been installed.
 #        Trailing slashes have the same meaning as with install(DIRECTORY).
@@ -568,7 +575,7 @@ endif ()
 #        already lists these files in its BUILD_BYPRODUCTS.
 #
 function(import_3rdparty_library name)
-    cmake_parse_arguments(arg "PUBLIC;HEADER;INCLUDE_ALL;HIDDEN;GROUPED" "LIB_DIR;PRODUCED_BY" "INCLUDE_DIRS;LIBRARIES;DEPENDS" ${ARGN})
+    cmake_parse_arguments(arg "PUBLIC;HEADER;INCLUDE_ALL;HIDDEN;GROUPED;GROUPED_ALIAS" "LIB_DIR;PRODUCED_BY" "INCLUDE_DIRS;LIBRARIES;DEPENDS" ${ARGN})
     if (arg_UNPARSED_ARGUMENTS)
         message(STATUS "Unparsed: ${arg_UNPARSED_ARGUMENTS}")
         message(FATAL_ERROR "Invalid syntax: import_3rdparty_library(${name} ${ARGN})")
@@ -619,6 +626,8 @@ function(import_3rdparty_library name)
         endif ()
         if(arg_GROUPED AND UNIX AND NOT APPLE)
             target_link_libraries(${name} INTERFACE "-Wl,--start-group")
+        elseif(arg_GROUPED_ALIAS AND UNIX AND NOT APPLE)
+            target_link_libraries(${name} INTERFACE "-Wl,-(")
         endif()
         set(link_byproducts "")
         foreach (arg_LIBRARY IN LISTS arg_LIBRARIES)
@@ -647,6 +656,8 @@ function(import_3rdparty_library name)
         endforeach ()
         if(arg_GROUPED AND UNIX AND NOT APPLE)
             target_link_libraries(${name} INTERFACE "-Wl,--end-group")
+        elseif(arg_GROUPED_ALIAS AND UNIX AND NOT APPLE)
+            target_link_libraries(${name} INTERFACE "-Wl,-)")
         endif()
         if (arg_PRODUCED_BY)
             ExternalProject_Add_Step(${arg_PRODUCED_BY} ${name}_link_byproducts
@@ -2863,17 +2874,21 @@ else()
     # vtk_build_or_download.cmake for explicit local source builds.
     if(NOT USE_SYSTEM_VTK)
         include(${CloudViewer_3RDPARTY_DIR}/vtk/vtk_build_or_download.cmake)
-        # GROUPED: the static wheel/docs archive is linked by GNU ld in a
-        # single left-to-right pass, and VTK_LIBRARIES lists CommonSystem
+        # GROUPED_ALIAS: the static wheel/docs archive is linked by GNU ld in
+        # a single left-to-right pass, and VTK_LIBRARIES lists CommonSystem
         # before its consumers RenderingCore/RenderingOpenGL2, whose TUs
         # reference vtkTimerLogCleanup (header-static instance in
-        # vtkTimerLog.h). Without --start-group the symbol stays undefined
-        # in pybind.so and every cloudViewer import fails (docs notebooks).
-        # The legacy 9.1 wheel archive had no Rendering group, so the order
-        # never mattered there. No-op on Apple/Windows linkers.
+        # vtkTimerLog.h). Without a group the symbol stays undefined in
+        # pybind.so and every cloudViewer import fails (docs notebooks). The
+        # legacy 9.1 wheel archive had no Rendering group, so the order never
+        # mattered there. The short -(/-) aliases are used instead of GROUPED
+        # because MKL is also GROUPED on this link line: CMake de-duplicates
+        # identical --start-group/--end-group flags, collapsing both groups
+        # into one empty group and leaving the VTK archives ungrouped. No-op
+        # on Apple/Windows linkers.
         import_3rdparty_library(3rdparty_vtk
             HIDDEN
-            GROUPED
+            GROUPED_ALIAS
             INCLUDE_DIRS ${VTK_INCLUDE_DIRS}
             LIB_DIR      ${VTK_LIB_DIR}
             LIBRARIES    ${VTK_LIBRARIES}
