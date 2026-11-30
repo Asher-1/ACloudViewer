@@ -42,6 +42,23 @@ if(USE_QT6)
     if(WIN32)
         set(QT_COMPAT_PLATFORM_LIBRARIES ole32 oleaut32 uuid)
     else()
+        # macOS CI passes CMAKE_PREFIX_PATH=$CONDA_PREFIX/lib, so FindIconv's
+        # find_library locates conda's libiconv.dylib (directly under that
+        # prefix) while find_path searches the nonexistent lib/include and
+        # falls back to the SDK <iconv.h>. conda-forge's iconv.h #defines
+        # iconv* to libiconv* and its dylib exports only libiconv_*, so the
+        # SDK-header/conda-dylib mix leaves plain _iconv undefined at link
+        # (test_qt_compat). Pin header and library to the same env prefix
+        # when both exist; envs without conda libiconv keep the consistent
+        # SDK pair via the normal search.
+        if(APPLE AND DEFINED CONDA_PREFIX
+                AND EXISTS "${CONDA_PREFIX}/include/iconv.h"
+                AND EXISTS "${CONDA_PREFIX}/lib/libiconv.dylib")
+            set(Iconv_INCLUDE_DIR "${CONDA_PREFIX}/include" CACHE PATH
+                "iconv include directory" FORCE)
+            set(Iconv_LIBRARY "${CONDA_PREFIX}/lib/libiconv.dylib" CACHE
+                FILEPATH "iconv library" FORCE)
+        endif()
         find_package(Iconv REQUIRED)
         set(QT_COMPAT_PLATFORM_LIBRARIES Iconv::Iconv)
     endif()
