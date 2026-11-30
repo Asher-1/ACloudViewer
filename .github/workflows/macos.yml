@@ -39,21 +39,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15]
-        python_version: ['3.12', '3.13']
-        is_main:
-          - ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
-        exclude:
-          # Non-main branches build only the newest supported Python (3.13),
-          # same policy as ubuntu-wheel.yml: macOS ships Qt6 for every Python,
-          # so the 3.12 cell adds no distinct dependency coverage on PRs.
-          - is_main: false
-            python_version: '3.12'
-        include:
-          # The Python 3.13 app builds the same package name as the default
-          # one (naming is identical on every platform); only the CI artifact
-          # carries a -py313 suffix so the two uploads do not collide.
-          - python_version: '3.13'
-            pkg_suffix: '-py313'
+        # One Python for the app on every branch: macOS ships Qt6 for every
+        # supported Python, so older interpreters add no dependency coverage.
+        # The wheels still build the full 3.10-3.13 range on main/tags.
+        python_version: ['3.13']
     env:
       BUILD_SHARED_LIBS: OFF
       BUILD_TENSORFLOW_OPS: OFF
@@ -190,7 +179,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: macos-build-log-${{ runner.arch }}${{ matrix.pkg_suffix }}
+          name: macos-build-log-${{ runner.arch }}
           path: |
             /tmp/macos-build.log
             build/Testing/Temporary/LastTest.log
@@ -204,15 +193,13 @@ jobs:
         uses: actions/upload-artifact@v4
         if: ${{ env.BUILD_SHARED_LIBS == 'OFF' }}
         with:
-          name: ACloudViewer-app-macosx-${{ runner.arch}}${{ matrix.pkg_suffix }}
+          name: ACloudViewer-app-macosx-${{ runner.arch}}
           path: |
             ${{ env.INSTALL_DIR }}/${{ env.DEVEL_PKG_NAME }}
           if-no-files-found: error
         
       - name: Update devel release
-        # Same package name for every Python: only the default interpreter
-        # publishes, the 3.13 cell would overwrite the asset.
-        if: ${{ github.ref == 'refs/heads/main' && matrix.python_version == '3.12' }}
+        if: ${{ github.ref == 'refs/heads/main' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -221,7 +208,7 @@ jobs:
 
       - name: Public App Release
         uses: softprops/action-gh-release@v2
-        if: ${{ startsWith(github.ref, 'refs/tags/') && matrix.python_version == '3.12' }}
+        if: startsWith(github.ref, 'refs/tags/')
         with:
           fail_on_unmatched_files: false
           generate_release_notes: false
@@ -255,9 +242,7 @@ jobs:
       - name: Download ACloudViewer installer
         uses: actions/download-artifact@v4
         with:
-          # Non-main branches build only the 3.13 app cell, whose artifact
-          # carries the -py313 suffix (see the MacOS job matrix).
-          name: ACloudViewer-app-macosx-${{ runner.arch }}${{ (github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/v')) && '-py313' || '' }}
+          name: ACloudViewer-app-macosx-${{ runner.arch }}
           path: /tmp/acv-installer/
 
       - name: Install ACloudViewer (Qt IFW silent install from DMG)
