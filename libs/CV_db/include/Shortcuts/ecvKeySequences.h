@@ -13,6 +13,7 @@
 
 // Qt
 #include <QByteArray>
+#include <QHash>
 #include <QKeySequence>
 #include <QMap>
 #include <QObject>
@@ -187,10 +188,6 @@ protected:
     bool m_silence;
 
 private:
-    QList<QKeySequence> effectiveBindings(
-            const QString& id,
-            const QAction* action,
-            const QList<QPair<QString, QPointer<QAction>>>& listeners) const;
     void refreshCommandShortcuts();
     void reconcileModalShortcuts(ecvModalShortcut* preferred = nullptr);
     // Relevance probes for the application-wide event filter: only widgets
@@ -200,6 +197,38 @@ private:
     bool hostsShortcutOwnerInTree(QWidget* widget) const;
     QList<QPointer<ecvModalShortcut>> m_modalPriority;
     QStringList m_runtimeConflicts;
+    // Listener order, first-stroke buckets and runtime conflicts depend only
+    // on configuration and widget topology, not on visibility or focus. They
+    // are rebuilt lazily when a mutation marks them dirty, keeping the
+    // per-event refresh proportional to the listeners that share a key stroke.
+    bool m_configDirty = true;
+    QList<QPair<QString, QPointer<QAction>>> m_orderedListeners;
+    QHash<QString, QList<int>> m_strokeBuckets;
+    // Per-listener state carried across refresh passes, parallel to
+    // m_orderedListeners and rebuilt with it. A listener whose availability
+    // and keys are unchanged, with no earlier same-stroke suppressor changed,
+    // skips suppression and rendering entirely: a propagated hide/show storm
+    // then costs one bucket reconcile per event instead of a full pass.
+    struct ListenerCache {
+        QList<QKeySequence> configured;
+        QStringList strokes;
+        bool valid = false;
+        bool enabled = false;
+        bool visible = false;
+        bool dispatchable = false;
+        bool focusActive = false;
+        QList<QKeySequence> keys;
+    };
+    QList<ListenerCache> m_listenerCache;
+    QWidget* m_lastFocus = nullptr;
+    // Bumped whenever reconcile flips a modal owner's suspension, so a
+    // refresh pass detects modal changes since the previous pass and
+    // mid-pass reentrant modal changes.
+    quint64 m_modalGeneration = 0;
+    quint64 m_lastRefreshModalGeneration = 0;
+    // Fingerprint of the enabled-modal suppression landscape (owner widget,
+    // context, availability); a collision only forces extra recomputation.
+    quint64 m_lastModalFingerprint = 0;
     bool m_rebindingCommands = false;
     QMap<QString, Command> m_commands;
     Bindings m_bindings;

@@ -27,6 +27,7 @@
 #include <QSettings>
 #include <QShortcut>
 #include <QSignalBlocker>
+#include <algorithm>
 
 namespace {
 
@@ -252,27 +253,32 @@ bool pluginContextShadows(const QAction* narrow, const QAction* broad) {
 // workspace commands; inactive scopes never participate in runtime exclusion.
 QList<QPair<QString, QPointer<QAction>>> commandListeners(
         const QMap<QString, ecvKeySequences::Command>& commands) {
-    QList<QPair<QString, QPointer<QAction>>> listeners;
+    struct Entry {
+        QString group;
+        int rank;
+        QString id;
+        QAction* action;
+    };
+    QList<Entry> entries;
     for (const auto& command : commands)
         for (const auto& action : command.actions)
-            if (action) listeners.append({command.id, action.data()});
-    std::stable_sort(
-            listeners.begin(), listeners.end(),
-            [&commands](const auto& a, const auto& b) {
-                const auto& first = commands.constFind(a.first).value();
-                const auto& second = commands.constFind(b.first).value();
-                const QString firstGroup = first.pluginId.isEmpty()
-                                                   ? first.id
-                                                   : "plugin/" + first.pluginId;
-                const QString secondGroup =
-                        second.pluginId.isEmpty() ? second.id
-                                                  : "plugin/" + second.pluginId;
-                if (firstGroup != secondGroup) return firstGroup < secondGroup;
-                const int firstRank = pluginContextRank(a.second),
-                          secondRank = pluginContextRank(b.second);
-                if (firstRank != secondRank) return firstRank > secondRank;
-                return a.first < b.first;
-            });
+            if (action)
+                entries.append({command.pluginId.isEmpty()
+                                        ? command.id
+                                        : "plugin/" + command.pluginId,
+                                pluginContextRank(action), command.id,
+                                action.data()});
+    // Sort keys are computed once per listener, not once per comparison.
+    std::stable_sort(entries.begin(), entries.end(),
+                     [](const Entry& a, const Entry& b) {
+                         if (a.group != b.group) return a.group < b.group;
+                         if (a.rank != b.rank) return a.rank > b.rank;
+                         return a.id < b.id;
+                     });
+    QList<QPair<QString, QPointer<QAction>>> listeners;
+    listeners.reserve(entries.size());
+    for (const auto& entry : entries)
+        listeners.append({entry.id, entry.action});
     return listeners;
 }
 
@@ -285,6 +291,62 @@ bool commandsOverlap(const ecvKeySequences::Command& a,
                 !pluginContextShadows(second, first))
                 return true;
     return false;
+}
+
+// Per-refresh listener snapshot. Widget association, visibility, enablement
+// and focus cannot change while a refresh pass runs (rebinding guards
+// reentrant refreshes and no events are processed), so the expensive widget
+// walks are hoisted out of the pairwise exclusion checks. `keys` mirrors the
+// live action shortcuts: it is updated as each listener's effective bindings
+// are written, exactly what a later pairwise check reads from the action.
+struct ListenerInfo {
+    QString id;
+    // Guarded: a changed() observer may delete another registered action
+    // mid-pass, exactly what the live QPointer reads tolerated before.
+    QPointer<QAction> action;
+    QList<QWidget*> widgets;
+    QList<QWidget*> windows;  // parallel to widgets, popup-resolved
+    Qt::ShortcutContext context = Qt::WindowShortcut;
+    bool enabled = false;
+    bool visible = false;
+    bool dispatchable = false;
+    bool focusActive = false;
+    QList<QKeySequence> keys;
+};
+
+// Allocation-free equivalents of contextsOverlap()/inactiveAgainst() over the
+// snapshot; the decision logic is identical to the live-widget versions.
+bool cachedContextsOverlap(const ListenerInfo& a, const ListenerInfo& b) {
+    if (a.widgets.isEmpty() || b.widgets.isEmpty()) return false;
+    if (a.context == Qt::ApplicationShortcut ||
+        b.context == Qt::ApplicationShortcut)
+        return true;
+    for (int i = 0; i < a.widgets.size(); ++i) {
+        for (int j = 0; j < b.widgets.size(); ++j) {
+            if (a.windows[i] != b.windows[j]) continue;
+            if (a.context == Qt::WindowShortcut ||
+                b.context == Qt::WindowShortcut)
+                return true;
+            QWidget* aw = a.widgets[i];
+            QWidget* bw = b.widgets[j];
+            if (aw == bw ||
+                (a.context == Qt::WidgetWithChildrenShortcut &&
+                 aw->isAncestorOf(bw)) ||
+                (b.context == Qt::WidgetWithChildrenShortcut &&
+                 bw->isAncestorOf(aw)))
+                return true;
+        }
+    }
+    return false;
+}
+
+bool cachedInactiveAgainst(const ListenerInfo& listener,
+                           Qt::ShortcutContext competingContext) {
+    if (listener.context == Qt::ApplicationShortcut ||
+        (listener.context == Qt::WindowShortcut &&
+         competingContext != Qt::ApplicationShortcut))
+        return false;
+    return !listener.focusActive;
 }
 
 }  // anonymous namespace
@@ -324,6 +386,8 @@ bool ecvKeySequences::eventFilter(QObject* watched, QEvent* event) {
     switch (event->type()) {
         case QEvent::ActionAdded:
         case QEvent::ActionRemoved: {
+            // Association changes can alter scope overlap between owners.
+            m_configDirty = true;
             auto* action = static_cast<QActionEvent*>(event)->action();
             relevant =
                     action &&
@@ -340,6 +404,7 @@ bool ecvKeySequences::eventFilter(QObject* watched, QEvent* event) {
         case QEvent::ParentChange:
             // Reparenting changes the window scope and ancestor availability
             // of every descendant owner, and does not propagate to children.
+            m_configDirty = true;
             relevant = hostsShortcutOwner(widget);
             if (!relevant) {
                 const auto children = widget->children();
@@ -398,6 +463,7 @@ bool ecvKeySequences::registerCommand(const QString& id,
     if (id.isEmpty() || !action) return false;
     const QString previousId = action->property("shortcutCommandId").toString();
     if (!previousId.isEmpty()) return previousId == id;
+    m_configDirty = true;
     // Registration validation may refresh this newly appended instance before
     // its changed() connection is installed. Capture owner text first.
     action->setProperty("shortcutOriginalToolTip", action->toolTip());
@@ -460,6 +526,9 @@ bool ecvKeySequences::registerCommand(const QString& id,
     }
     action->setProperty("shortcutCommandId", id);
     connect(action, &QAction::changed, this, [this, action]() {
+        // Writes made by our own refresh pass never change context or
+        // topology; any other change may, even while refreshes are silenced.
+        if (!m_rebindingCommands) m_configDirty = true;
         if (m_rebindingCommands || m_silence) return;
         // External text updates become the base, never our generated suffix.
         if (action->toolTip() !=
@@ -475,6 +544,7 @@ bool ecvKeySequences::registerCommand(const QString& id,
         refreshCommandShortcuts();
     });
     connect(action, &QObject::destroyed, this, [this, id]() {
+        m_configDirty = true;
         auto& actions = m_commands[id].actions;
         for (int i = actions.size() - 1; i >= 0; --i)
             if (!actions[i]) actions.removeAt(i);
@@ -513,74 +583,10 @@ bool ecvKeySequences::registerPluginCommand(const QString& pluginId,
         entry.pluginId = pluginId;
         entry.pluginName = name;
         entry.category = category;
+        m_configDirty = true;
         emit commandsChanged();
     }
     return true;
-}
-
-QList<QKeySequence> ecvKeySequences::effectiveBindings(
-        const QString& id,
-        const QAction* action,
-        const QList<QPair<QString, QPointer<QAction>>>& listeners) const {
-    if (!action) return {};
-    auto effective = m_bindings.value(id);
-    if (effective.isEmpty()) return effective;
-    // Reparenting may merge previously disjoint scopes. Keep the committed
-    // configuration intact and suspend only ambiguous effective keys, using
-    // stable command-ID order then instance registration order. Splitting the
-    // scopes again restores the keys without a settings write.
-    for (const auto& listener : listeners) {
-        const auto earlier = listener.second;
-        if (earlier == action) break;
-        if (!earlier || !earlier->isEnabled() || !earlier->isVisible() ||
-            earlier->shortcuts().isEmpty() || !contextsOverlap(earlier, action))
-            continue;
-        const auto earlierWidgets = shortcutWidgets(earlier);
-        bool dispatchable = false;
-        for (QWidget* widget : earlierWidgets)
-            if (widget && widget->isVisible() && widget->isEnabled()) {
-                dispatchable = true;
-                break;
-            }
-        if (!dispatchable) continue;
-        if (inactiveAgainst(earlierWidgets, earlier->shortcutContext(),
-                            action->shortcutContext()) ||
-            inactiveAgainst(shortcutWidgets(action), action->shortcutContext(),
-                            earlier->shortcutContext()))
-            continue;
-        // Earlier instances have already been reconciled in this pass;
-        // a suspended key must not suppress another disjoint instance.
-        for (const auto& key : earlier->shortcuts())
-            for (int i = effective.size() - 1; i >= 0; --i)
-                if (ecvKeySequences::sequencesOverlap(effective[i], key))
-                    effective.removeAt(i);
-    }
-    for (auto it = g_keys.Data.constBegin(); it != g_keys.Data.constEnd();
-         ++it) {
-        for (const auto* modal : it->Siblings) {
-            if (!modal || !modal->isEnabled() || !modal->m_shortcut) continue;
-            auto* widget = qobject_cast<QWidget*>(modal->m_shortcut->parent());
-            if (!widget || !widget->isVisible() || !widget->isEnabled())
-                continue;
-            auto* focus = QApplication::focusWidget();
-            const auto context = modal->m_shortcut->context();
-            const bool ownsFocus =
-                    context == Qt::ApplicationShortcut ||
-                    (context == Qt::WindowShortcut && focus &&
-                     shortcutWindow(widget) == shortcutWindow(focus)) ||
-                    (context == Qt::WidgetShortcut && widget->hasFocus()) ||
-                    (context == Qt::WidgetWithChildrenShortcut && focus &&
-                     (widget == focus || widget->isAncestorOf(focus)));
-            if (!ownsFocus ||
-                !contextsOverlap(shortcutWidgets(action),
-                                 action->shortcutContext(), {widget}, context))
-                continue;
-            for (int i = effective.size() - 1; i >= 0; --i)
-                if (ecvKeySequences::sequencesOverlap(effective[i], it.key()))
-                    effective.removeAt(i);
-        }
-    }
-    return effective;
 }
 
 void ecvKeySequences::refreshCommandShortcuts() {
@@ -588,53 +594,278 @@ void ecvKeySequences::refreshCommandShortcuts() {
     bool changed = false;
     {
         QScopedValueRollback<bool> rebinding(m_rebindingCommands, true);
-        // One ordered snapshot per reconciliation, not one sort per action.
-        const auto listeners = commandListeners(m_commands);
-        for (const auto& listener : listeners) {
-            const auto action = listener.second;
-            if (!action) continue;
-            const auto effective =
-                    effectiveBindings(listener.first, action, listeners);
-            changed |= action->shortcuts() != effective;
-            action->setShortcuts(effective);
-            if (!action) continue;
-            QStringList keys;
-            for (const auto& key : effective)
-                keys.append(key.toString(QKeySequence::NativeText));
-            const auto configured = m_bindings.value(listener.first);
-            const QString state = !action->isEnabled() || !action->isVisible()
-                                          ? tr("Unavailable")
-                                  : configured.isEmpty() ? tr("Unbound")
-                                  : effective.isEmpty()  ? tr("Suspended")
-                                                         : keys.join("; ");
-            changed |= action->property("shortcutRenderedState").toString() !=
-                       state;
-            action->setProperty("shortcutRenderedState", state);
-            auto updateHint = [&](const char* original, const char* rendered,
-                                  bool status) {
-                const QString base = action->property(original).toString();
-                const QString hint = base +
-                                     (base.isEmpty() ? QString() : "\n") +
-                                     tr("Shortcut: %1").arg(state);
-                action->setProperty(rendered, hint);
-                if (status)
-                    action->setStatusTip(hint);
-                else
-                    action->setToolTip(hint);
-            };
-            updateHint("shortcutOriginalToolTip", "shortcutRenderedToolTip",
-                       false);
-            updateHint("shortcutOriginalStatusTip", "shortcutRenderedStatusTip",
-                       true);
+        // Order, stroke buckets and conflicts only depend on configuration
+        // and topology; rebuild them when a mutation marked them dirty.
+        if (m_configDirty) {
+            m_orderedListeners = commandListeners(m_commands);
+            m_strokeBuckets.clear();
+            m_listenerCache.clear();
+            m_listenerCache.reserve(m_orderedListeners.size());
+            for (int i = 0; i < m_orderedListeners.size(); ++i) {
+                ListenerCache cache;
+                cache.configured =
+                        m_bindings.value(m_orderedListeners[i].first);
+                for (const auto& key : cache.configured)
+                    if (!key.isEmpty()) {
+                        const QString stroke = QKeySequence(key[0]).toString(
+                                QKeySequence::PortableText);
+                        cache.strokes.append(stroke);
+                        m_strokeBuckets[stroke].append(i);
+                    }
+                m_listenerCache.append(cache);
+            }
         }
+        QWidget* focus = QApplication::focusWidget();
+        QWidget* focusWindow = focus ? shortcutWindow(focus) : nullptr;
+        // Focus and modal suspension feed every listener's exclusion decision;
+        // a change in either invalidates all cross-pass skip decisions.
+        const bool focusChanged = focus != m_lastFocus;
+        m_lastFocus = focus;
+        // Modal suspension may have flipped since the previous pass (the
+        // reconcile that precedes this refresh) or flip mid-pass through a
+        // reentrant changed() observer; both invalidate skip decisions.
+        // Enabled-state flips alone are not enough: a modal's suppression
+        // eligibility also depends on its owner widget, dispatch context and
+        // action availability, which can move without an enable flip
+        // (setContextWidget, owner reparent/visibility). Fingerprint the
+        // landscape once per pass; modal counts are small.
+        quint64 modalFingerprint = 0;
+        for (auto it = g_keys.Data.constBegin(); it != g_keys.Data.constEnd();
+             ++it) {
+            for (const auto* modal : it->Siblings) {
+                if (!modal || !modal->isEnabled() || !modal->m_shortcut)
+                    continue;
+                auto* widget =
+                        qobject_cast<QWidget*>(modal->m_shortcut->parent());
+                if (!widget || !widget->isVisible() || !widget->isEnabled())
+                    continue;
+                if (modal->m_action && (!modal->m_action->isEnabled() ||
+                                        !modal->m_action->isVisible()))
+                    continue;
+                modalFingerprint =
+                        modalFingerprint * 31 +
+                        reinterpret_cast<quintptr>(widget) +
+                        static_cast<quint64>(modal->m_shortcut->context()) *
+                                104729;
+            }
+        }
+        const bool modalChanged =
+                modalFingerprint != m_lastModalFingerprint ||
+                m_modalGeneration != m_lastRefreshModalGeneration;
+        m_lastModalFingerprint = modalFingerprint;
+        const quint64 modalGeneration = m_modalGeneration;
+        QList<ListenerInfo> infos;
+        infos.reserve(m_orderedListeners.size());
+        for (const auto& listener : m_orderedListeners) {
+            QAction* action = listener.second;
+            if (!action) continue;
+            ListenerInfo info;
+            info.id = listener.first;
+            info.action = action;
+            info.context = action->shortcutContext();
+            info.enabled = action->isEnabled();
+            info.visible = action->isVisible();
+            info.widgets = shortcutWidgets(action);
+            for (QWidget* widget : info.widgets) {
+                info.windows.append(shortcutWindow(widget));
+                if (widget && widget->isVisible() && widget->isEnabled())
+                    info.dispatchable = true;
+                if (widget && focus &&
+                    (widget == focus ||
+                     (info.context == Qt::WindowShortcut &&
+                      shortcutWindow(widget) == focusWindow) ||
+                     (info.context == Qt::WidgetWithChildrenShortcut &&
+                      widget->isAncestorOf(focus))))
+                    info.focusActive = true;
+            }
+            info.keys = action->shortcuts();
+            infos.append(info);
+        }
+        // Strokes whose earlier suppressors changed availability or keys in
+        // this pass; later members must recompute even if themselves unchanged.
+        QSet<QString> dirtyStrokes;
+        for (int i = 0; i < infos.size(); ++i) {
+            ListenerInfo& self = infos[i];
+            QAction* action = self.action;
+            if (!action) continue;
+            ListenerCache& cache = m_listenerCache[i];
+            // A listener is unchanged when its own availability and live keys
+            // match the previous pass, no earlier same-stroke suppressor
+            // changed, and neither focus nor modal suspension moved. Its
+            // effective bindings and rendered hints are then provably
+            // identical, so suppression and rendering are skipped entirely.
+            bool dirty = m_configDirty || focusChanged || modalChanged ||
+                         !cache.valid || cache.enabled != self.enabled ||
+                         cache.visible != self.visible ||
+                         cache.focusActive != self.focusActive ||
+                         cache.keys != self.keys;
+            if (!dirty)
+                for (const auto& stroke : cache.strokes)
+                    if (dirtyStrokes.contains(stroke)) {
+                        dirty = true;
+                        break;
+                    }
+            if (!dirty && m_modalGeneration != modalGeneration) dirty = true;
+            // A skipped listener keeps its previous effective bindings: the
+            // configured set may be larger (suspended keys), and later
+            // listeners read this mirror as the live suppressor keys.
+            auto effective = dirty ? cache.configured : cache.keys;
+            if (dirty) {
+                // Reparenting may merge previously disjoint scopes. Keep the
+                // committed configuration intact and suspend only ambiguous
+                // effective keys, using stable command-ID order then instance
+                // registration order. Splitting the scopes again restores the
+                // keys without a settings write.
+                if (!effective.isEmpty()) {
+                    // Only listeners sharing a first stroke can overlap a key
+                    // (matches() is prefix equality), so the bucket union is a
+                    // superset of the possible suppressors; live keys and scope
+                    // are still checked per candidate.
+                    QList<int> candidates;
+                    for (const auto& stroke : cache.strokes) {
+                        const auto bucket = m_strokeBuckets.value(stroke);
+                        for (int j : bucket)
+                            if (j < i) candidates.append(j);
+                    }
+                    std::sort(candidates.begin(), candidates.end());
+                    candidates.erase(
+                            std::unique(candidates.begin(), candidates.end()),
+                            candidates.end());
+                    for (int j : candidates) {
+                        const ListenerInfo& earlier = infos[j];
+                        if (!earlier.action || !earlier.enabled ||
+                            !earlier.visible || earlier.keys.isEmpty() ||
+                            !cachedContextsOverlap(earlier, self))
+                            continue;
+                        if (!earlier.dispatchable) continue;
+                        if (cachedInactiveAgainst(earlier, self.context) ||
+                            cachedInactiveAgainst(self, earlier.context))
+                            continue;
+                        // Earlier instances have already been reconciled in
+                        // this pass; a suspended key must not suppress another
+                        // disjoint instance.
+                        for (const auto& key : earlier.keys)
+                            for (int k = effective.size() - 1; k >= 0; --k)
+                                if (ecvKeySequences::sequencesOverlap(
+                                            effective[k], key))
+                                    effective.removeAt(k);
+                    }
+                }
+                // Modal owners stay live: a reentrant reconcile during this
+                // pass can suspend or restore them between listeners.
+                for (auto it = g_keys.Data.constBegin();
+                     it != g_keys.Data.constEnd(); ++it) {
+                    for (const auto* modal : it->Siblings) {
+                        if (!modal || !modal->isEnabled() || !modal->m_shortcut)
+                            continue;
+                        auto* widget = qobject_cast<QWidget*>(
+                                modal->m_shortcut->parent());
+                        if (!widget || !widget->isVisible() ||
+                            !widget->isEnabled())
+                            continue;
+                        const auto context = modal->m_shortcut->context();
+                        const bool ownsFocus =
+                                context == Qt::ApplicationShortcut ||
+                                (context == Qt::WindowShortcut && focus &&
+                                 shortcutWindow(widget) == focusWindow) ||
+                                (context == Qt::WidgetShortcut &&
+                                 widget->hasFocus()) ||
+                                (context == Qt::WidgetWithChildrenShortcut &&
+                                 focus &&
+                                 (widget == focus ||
+                                  widget->isAncestorOf(focus)));
+                        if (!ownsFocus ||
+                            !contextsOverlap(self.widgets, self.context,
+                                             {widget}, context))
+                            continue;
+                        for (int k = effective.size() - 1; k >= 0; --k)
+                            if (ecvKeySequences::sequencesOverlap(effective[k],
+                                                                  it.key()))
+                                effective.removeAt(k);
+                    }
+                }
+                changed |= action->shortcuts() != effective;
+                action->setShortcuts(effective);
+            }
+            self.keys = effective;
+            // The write above may have deleted this action through a
+            // changed() observer; the original pass re-checked the guarded
+            // pointer before rendering its hints.
+            if (!self.action) {
+                // Its suppression disappeared mid-pass; later same-stroke
+                // listeners must recompute against the live (null) pointer.
+                for (const auto& stroke : cache.strokes)
+                    dirtyStrokes.insert(stroke);
+                continue;
+            }
+            if (dirty) {
+                // Native-text rendering is only needed for the bound state;
+                // the availability states dominate visibility storms.
+                QString state;
+                if (!action->isEnabled() || !action->isVisible())
+                    state = tr("Unavailable");
+                else if (cache.configured.isEmpty())
+                    state = tr("Unbound");
+                else if (effective.isEmpty())
+                    state = tr("Suspended");
+                else {
+                    QStringList keys;
+                    for (const auto& key : effective)
+                        keys.append(key.toString(QKeySequence::NativeText));
+                    state = keys.join("; ");
+                }
+                changed |=
+                        action->property("shortcutRenderedState").toString() !=
+                        state;
+                action->setProperty("shortcutRenderedState", state);
+                auto updateHint = [&](const char* original,
+                                      const char* rendered, bool status) {
+                    const QString base = action->property(original).toString();
+                    const QString hint = base +
+                                         (base.isEmpty() ? QString() : "\n") +
+                                         tr("Shortcut: %1").arg(state);
+                    if (action->property(rendered).toString() == hint) return;
+                    action->setProperty(rendered, hint);
+                    if (status)
+                        action->setStatusTip(hint);
+                    else
+                        action->setToolTip(hint);
+                };
+                updateHint("shortcutOriginalToolTip", "shortcutRenderedToolTip",
+                           false);
+                updateHint("shortcutOriginalStatusTip",
+                           "shortcutRenderedStatusTip", true);
+            }
+            // Record this pass's outcome for the next skip decision, and flag
+            // strokes whose suppressor state moved for later listeners.
+            if (cache.enabled != self.enabled ||
+                cache.visible != self.visible ||
+                cache.dispatchable != self.dispatchable ||
+                cache.focusActive != self.focusActive ||
+                cache.keys != effective)
+                for (const auto& stroke : cache.strokes)
+                    dirtyStrokes.insert(stroke);
+            cache.valid = true;
+            cache.enabled = self.enabled;
+            cache.visible = self.visible;
+            cache.dispatchable = self.dispatchable;
+            cache.focusActive = self.focusActive;
+            cache.keys = effective;
+        }
+        // Record the pass-start generation: a mid-pass bump must force the
+        // next pass to recompute listeners reconciled before the bump.
+        m_lastRefreshModalGeneration = modalGeneration;
     }
-    QStringList conflictsNow;
-    for (const auto& conflict : conflicts(m_bindings))
-        conflictsNow.append(
-                conflict.first + "\n" + conflict.second + "\n" +
-                conflict.sequence.toString(QKeySequence::PortableText));
-    changed |= conflictsNow != m_runtimeConflicts;
-    m_runtimeConflicts = conflictsNow;
+    if (m_configDirty) {
+        QStringList conflictsNow;
+        for (const auto& conflict : conflicts(m_bindings))
+            conflictsNow.append(
+                    conflict.first + "\n" + conflict.second + "\n" +
+                    conflict.sequence.toString(QKeySequence::PortableText));
+        changed |= conflictsNow != m_runtimeConflicts;
+        m_runtimeConflicts = conflictsNow;
+        m_configDirty = false;
+    }
     if (changed) emit commandsChanged();
 }
 
@@ -679,10 +910,21 @@ void ecvKeySequences::reconcileModalShortcuts(ecvModalShortcut* preferred) {
     }
     // Retain owner intent and activation order through suspension and scope
     // changes. Disable displaced listeners before enabling their replacements.
+    QList<bool> wasEnabled;
+    wasEnabled.reserve(ordered.size());
+    for (const auto& sibling : ordered)
+        wasEnabled.append(sibling && sibling->isEnabled());
     for (const auto& sibling : ordered)
         if (sibling && !accepted.contains(sibling)) sibling->setSuspended(true);
     for (const auto& sibling : ordered)
         if (sibling && accepted.contains(sibling)) sibling->setSuspended(false);
+    // A refresh pass in progress uses this to detect that modal suppression
+    // moved under it (a changed() observer can reconcile reentrantly).
+    for (int i = 0; i < ordered.size(); ++i)
+        if (ordered[i] && wasEnabled[i] != ordered[i]->isEnabled()) {
+            ++m_modalGeneration;
+            break;
+        }
 }
 
 QList<ecvKeySequences::Command> ecvKeySequences::commands() const {
@@ -802,6 +1044,7 @@ bool ecvKeySequences::applyBindings(const Bindings& candidate,
         m_savedBindings = saved;
     }
     m_bindings = candidate;
+    m_configDirty = true;
     {
         // A transaction has one public notification, including effective scope
         // changes. Runtime-only refreshes still notify independently.
@@ -1022,6 +1265,9 @@ ecvModalShortcut* ecvKeySequences::addModalShortcut(
     shortcut->setContextWidget(parent, context);
 
     m_modalPriority.prepend(shortcut);
+    // A new suppressor exists even when no existing owner was displaced;
+    // refresh passes must not skip listeners it may suppress.
+    ++m_modalGeneration;
     connect(shortcut, &ecvModalShortcut::ownershipChanged, this,
             [this, shortcut](bool claimPriority) {
                 if (m_silence) return;
@@ -1123,6 +1369,9 @@ void ecvKeySequences::removeModalShortcut() {
     iter->Siblings.remove(shortcut);
     m_modalPriority.removeAll(shortcut);
     QObject::disconnect(shortcut);
+    // The suppressor set changed without a suspension flip; refresh passes
+    // must not skip listeners this modal used to suppress.
+    ++m_modalGeneration;
 
     CVLog::PrintVerbose(
             QString("[ecvKeySequences] Unregistered modal shortcut: %1")
