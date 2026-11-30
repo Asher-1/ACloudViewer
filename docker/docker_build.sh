@@ -288,13 +288,16 @@ ci_build() {
     fi
 }
 
+# App CI targets pin one Python (the newest supported release) on every
+# codename and branch, same single-Python policy as the macOS/Windows app
+# matrices; only the wheel targets below own a multi-version matrix.
 cuda-focal_export_env() {
     export DOCKER_TAG=cloudviewer-ci:cuda-focal
 
     export UBUNTU_VERSION=${UBUNTU_FOCAL}
     export BASE_IMAGE=nvidia/cuda:${CUDA_VERSION}-devel-ubuntu${UBUNTU_VERSION}
     export DEVELOPER_BUILD=ON
-    export PYTHON_VERSION=3.12
+    export PYTHON_VERSION=3.13
     export BUILD_SHARED_LIBS=OFF
     export BUILD_CUDA_MODULE=ON
     export BUILD_TENSORFLOW_OPS=OFF
@@ -307,7 +310,7 @@ cuda-jammy_export_env() {
     export UBUNTU_VERSION=${UBUNTU_JAMMY}
     export BASE_IMAGE=nvidia/cuda:${CUDA_VERSION_LATEST}-devel-ubuntu${UBUNTU_VERSION}
     export DEVELOPER_BUILD=ON
-    export PYTHON_VERSION=3.12
+    export PYTHON_VERSION=3.13
     export BUILD_SHARED_LIBS=OFF
     export BUILD_CUDA_MODULE=ON
     export BUILD_TENSORFLOW_OPS=OFF
@@ -320,7 +323,7 @@ cuda-noble_export_env() {
     export UBUNTU_VERSION=${UBUNTU_NOBLE}
     export BASE_IMAGE=nvidia/cuda:${CUDA_VERSION_LATEST}-devel-ubuntu${UBUNTU_VERSION}
     export DEVELOPER_BUILD=ON
-    export PYTHON_VERSION=3.12
+    export PYTHON_VERSION=3.13
     export BUILD_SHARED_LIBS=OFF
     export BUILD_CUDA_MODULE=ON
     export BUILD_TENSORFLOW_OPS=OFF
@@ -333,7 +336,7 @@ cuda-resolute_export_env() {
     export UBUNTU_VERSION=${UBUNTU_RESOLUTE}
     export BASE_IMAGE=nvidia/cuda:${CUDA_VERSION_RESOLUTE}-devel-ubuntu${UBUNTU_VERSION}
     export DEVELOPER_BUILD=ON
-    export PYTHON_VERSION=3.12
+    export PYTHON_VERSION=3.13
     export BUILD_SHARED_LIBS=OFF
     export BUILD_CUDA_MODULE=ON
     export BUILD_TENSORFLOW_OPS=OFF
@@ -346,7 +349,7 @@ cuda-focal-release_export_env() {
     export UBUNTU_VERSION=${UBUNTU_FOCAL}
     export BASE_IMAGE=nvidia/cuda:${CUDA_VERSION}-devel-ubuntu${UBUNTU_VERSION}
     export DEVELOPER_BUILD=OFF
-    export PYTHON_VERSION=3.12
+    export PYTHON_VERSION=3.13
     export BUILD_SHARED_LIBS=OFF
     export BUILD_CUDA_MODULE=ON
     export BUILD_TENSORFLOW_OPS=OFF
@@ -359,7 +362,7 @@ cuda-jammy-release_export_env() {
     export UBUNTU_VERSION=${UBUNTU_JAMMY}
     export BASE_IMAGE=nvidia/cuda:${CUDA_VERSION_LATEST}-devel-ubuntu${UBUNTU_VERSION}
     export DEVELOPER_BUILD=OFF
-    export PYTHON_VERSION=3.12
+    export PYTHON_VERSION=3.13
     export BUILD_SHARED_LIBS=OFF
     export BUILD_CUDA_MODULE=ON
     export BUILD_TENSORFLOW_OPS=OFF
@@ -372,7 +375,7 @@ cuda-noble-release_export_env() {
     export UBUNTU_VERSION=${UBUNTU_NOBLE}
     export BASE_IMAGE=nvidia/cuda:${CUDA_VERSION_LATEST}-devel-ubuntu${UBUNTU_VERSION}
     export DEVELOPER_BUILD=OFF
-    export PYTHON_VERSION=3.12
+    export PYTHON_VERSION=3.13
     export BUILD_SHARED_LIBS=OFF
     export BUILD_CUDA_MODULE=ON
     export BUILD_TENSORFLOW_OPS=OFF
@@ -385,7 +388,7 @@ cuda-resolute-release_export_env() {
     export UBUNTU_VERSION=${UBUNTU_RESOLUTE}
     export BASE_IMAGE=nvidia/cuda:${CUDA_VERSION_RESOLUTE}-devel-ubuntu${UBUNTU_VERSION}
     export DEVELOPER_BUILD=OFF
-    export PYTHON_VERSION=3.12
+    export PYTHON_VERSION=3.13
     export BUILD_SHARED_LIBS=OFF
     export BUILD_CUDA_MODULE=ON
     export BUILD_TENSORFLOW_OPS=OFF
@@ -398,7 +401,7 @@ cpu-focal_export_env() {
     export UBUNTU_VERSION=${UBUNTU_FOCAL}
     export BASE_IMAGE=ubuntu:${UBUNTU_VERSION}
     export DEVELOPER_BUILD=ON
-    export PYTHON_VERSION=3.12
+    export PYTHON_VERSION=3.13
     export BUILD_SHARED_LIBS=OFF
     export BUILD_CUDA_MODULE=OFF
     export BUILD_TENSORFLOW_OPS=OFF
@@ -411,7 +414,7 @@ cpu-jammy_export_env() {
     export UBUNTU_VERSION=${UBUNTU_JAMMY}
     export BASE_IMAGE=ubuntu:${UBUNTU_VERSION}
     export DEVELOPER_BUILD=ON
-    export PYTHON_VERSION=3.12
+    export PYTHON_VERSION=3.13
     export BUILD_SHARED_LIBS=OFF
     export BUILD_CUDA_MODULE=OFF
     export BUILD_TENSORFLOW_OPS=OFF
@@ -424,7 +427,7 @@ cpu-noble_export_env() {
     export UBUNTU_VERSION=${UBUNTU_NOBLE}
     export BASE_IMAGE=ubuntu:${UBUNTU_VERSION}
     export DEVELOPER_BUILD=ON
-    export PYTHON_VERSION=3.12
+    export PYTHON_VERSION=3.13
     export BUILD_SHARED_LIBS=OFF
     export BUILD_CUDA_MODULE=OFF
     export BUILD_TENSORFLOW_OPS=OFF
@@ -437,7 +440,7 @@ cpu-resolute_export_env() {
     export UBUNTU_VERSION=${UBUNTU_RESOLUTE}
     export BASE_IMAGE=ubuntu:${UBUNTU_VERSION}
     export DEVELOPER_BUILD=ON
-    export PYTHON_VERSION=3.12
+    export PYTHON_VERSION=3.13
     export BUILD_SHARED_LIBS=OFF
     export BUILD_CUDA_MODULE=OFF
     export BUILD_TENSORFLOW_OPS=OFF
@@ -450,7 +453,7 @@ cpu-focal-release_export_env() {
     export UBUNTU_VERSION=${UBUNTU_FOCAL}
     export BASE_IMAGE=ubuntu:${UBUNTU_VERSION}
     export DEVELOPER_BUILD=OFF
-    export PYTHON_VERSION=3.12
+    export PYTHON_VERSION=3.13
     export BUILD_SHARED_LIBS=OFF
     export BUILD_CUDA_MODULE=OFF
     export BUILD_TENSORFLOW_OPS=OFF
@@ -463,7 +466,7 @@ cpu-jammy-release_export_env() {
     export UBUNTU_VERSION=${UBUNTU_JAMMY}
     export BASE_IMAGE=ubuntu:${UBUNTU_VERSION}
     export DEVELOPER_BUILD=OFF
-    export PYTHON_VERSION=3.12
+    export PYTHON_VERSION=3.13
     export BUILD_SHARED_LIBS=OFF
     export BUILD_CUDA_MODULE=OFF
     export BUILD_TENSORFLOW_OPS=OFF
@@ -476,7 +479,7 @@ cpu-noble-release_export_env() {
     export UBUNTU_VERSION=${UBUNTU_NOBLE}
     export BASE_IMAGE=ubuntu:${UBUNTU_VERSION}
     export DEVELOPER_BUILD=OFF
-    export PYTHON_VERSION=3.12
+    export PYTHON_VERSION=3.13
     export BUILD_SHARED_LIBS=OFF
     export BUILD_CUDA_MODULE=OFF
     export BUILD_TENSORFLOW_OPS=OFF
@@ -489,7 +492,7 @@ cpu-resolute-release_export_env() {
     export UBUNTU_VERSION=${UBUNTU_RESOLUTE}
     export BASE_IMAGE=ubuntu:${UBUNTU_VERSION}
     export DEVELOPER_BUILD=OFF
-    export PYTHON_VERSION=3.12
+    export PYTHON_VERSION=3.13
     export BUILD_SHARED_LIBS=OFF
     export BUILD_CUDA_MODULE=OFF
     export BUILD_TENSORFLOW_OPS=OFF

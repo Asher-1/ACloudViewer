@@ -123,7 +123,7 @@ jobs:
             --build-arg QT_BASE_DIR="${QT_BASE_DIR}" \
             --build-arg DEVELOPER_BUILD=ON \
             --build-arg CMAKE_VERSION="${CMAKE_VERSION}" \
-            --build-arg PYTHON_VERSION=3.12 \
+            --build-arg PYTHON_VERSION=3.13 \
             --build-arg BUILD_SHARED_LIBS=OFF \
             --build-arg BUILD_CUDA_MODULE=OFF \
             --build-arg BUILD_TENSORFLOW_OPS=OFF \
