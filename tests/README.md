@@ -115,6 +115,15 @@ hermetic. Tests execute serially by default;
 CMake's outer build parallelism remains under the caller's budget. All targets
 are configuration-aware, use native CTest status, and fail on an empty selection.
 
+A bare `ctest` in the build tree runs the same hermetic unit selection. Every
+registered command is launched through `cloudviewer_test_gate`; commands outside
+`test-ci` exit with the skip code 77 before the real command starts unless
+`CLOUDVIEWER_TEST_RUN_HEAVY=1` is set. `tests/Run.cmake` sets that variable for
+every explicit profile/group entry, and a focused manual run opts in with
+`CLOUDVIEWER_TEST_RUN_HEAVY=1 ctest -R <test>`. The gate preserves the registered
+command, environment, working directory and exit status; capability labels,
+build closures and the catalog are unchanged.
+
 ## Migration status
 
 The root registration/catalog contract is active. Initial migration acceptance had

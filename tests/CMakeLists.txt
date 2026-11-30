@@ -21,6 +21,12 @@ function(cloudviewer_audit_test_registration directory)
 endfunction()
 cloudviewer_audit_test_registration("${CMAKE_SOURCE_DIR}")
 
+# Execution-policy launcher for every registered command (see Testing.cmake
+# and heavy_test_gate.cpp). It is an integration process, not a GoogleTest
+# unit target, and part of ALL so a bare ctest after a normal build finds it.
+add_executable(cloudviewer_test_gate heavy_test_gate.cpp)
+set_property(TARGET cloudviewer_test_gate PROPERTY CLOUDVIEWER_TEST_KIND integration)
+
 # Follow actual CMake link dependencies, including interface wrappers and aliases.
 # External process probes declare integration explicitly. Native unit-test
 # executables must resolve GoogleTest; linkage does not prove assertion coverage.
@@ -88,6 +94,14 @@ foreach(name IN LISTS registered_tests)
     endforeach()
 endforeach()
 file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/tests/catalog-$<CONFIG>.tsv" CONTENT "${catalog}")
+
+# Runtime opt-in manifest consumed by cloudviewer_test_gate: the finalized
+# registrations outside test-ci skip (77) on a bare ctest unless
+# CLOUDVIEWER_TEST_RUN_HEAVY is set (tests/Run.cmake sets it explicitly).
+get_property(heavy_tests GLOBAL PROPERTY CV_HEAVY_TEST_NAMES)
+string(REPLACE ";" "\n" heavy_manifest "${heavy_tests}")
+file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/tests/heavy-tests-$<CONFIG>.txt"
+    CONTENT "${heavy_manifest}\n")
 
 # CMake's contract is not a C++ unit test. Keep its configure/build matrix
 # independently runnable and invoke it from the unified root CI entry point.

@@ -57,8 +57,11 @@ if(BUILD_UNIT_TESTS)
       set_tests_properties(test_qpythonruntime_readline_isolation PROPERTIES TIMEOUT 60)
     endif()
   endif()
+  # pytest-randomly dereferences config.cache during configure and crashes
+  # when the cache provider is disabled; exclude it from plugin autoload so
+  # the hermetic no-cache invocation stays independent of installed plugins.
   cloudviewer_add_test(NAME test_qpythonruntime_binding_contracts
-    COMMAND ${PYTHON_EXECUTABLE} -m pytest -p no:cacheprovider -q
+    COMMAND ${PYTHON_EXECUTABLE} -m pytest -p no:cacheprovider -p no:randomly -q
       --acloudviewer_exe=$<TARGET_FILE:ACloudViewer>
       ${CMAKE_CURRENT_LIST_DIR})
   cloudviewer_set_plugin_test_env(test_qpythonruntime_binding_contracts)

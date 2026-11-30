@@ -24,7 +24,26 @@ function(cloudviewer_add_test)
     if(CVT_COMMAND_EXPAND_LISTS)
         list(APPEND options COMMAND_EXPAND_LISTS)
     endif()
-    add_test(NAME "${CVT_NAME}" COMMAND ${CVT_COMMAND} ${options})
+    # CTest fixes the command at add_test time and capability labels may be
+    # declared later in the owning directory, so every command runs through
+    # the execution-policy gate; the configure-time heavy manifest (written
+    # by tests/CMakeLists.txt from the finalized labels) decides which ones
+    # skip without an explicit opt-in.
+    # CMake resolves a bare target name only in the command's first position;
+    # the gate shifts every token, so normalize target references to generator
+    # expressions everywhere in the command.
+    set(command)
+    foreach(token IN LISTS CVT_COMMAND)
+        if(TARGET "${token}")
+            list(APPEND command "$<TARGET_FILE:${token}>")
+        else()
+            list(APPEND command "${token}")
+        endif()
+    endforeach()
+    add_test(NAME "${CVT_NAME}" COMMAND
+        "$<TARGET_FILE:cloudviewer_test_gate>"
+        "${CMAKE_BINARY_DIR}/tests/heavy-tests-$<CONFIG>.txt"
+        "${CVT_NAME}" ${command} ${options})
     if(CVT_LABELS)
         set_property(TEST "${CVT_NAME}" APPEND PROPERTY LABELS ${CVT_LABELS})
     endif()
@@ -43,6 +62,9 @@ function(cloudviewer_add_test)
         endforeach()
     endforeach()
     list(REMOVE_DUPLICATES targets)
+    # The gate launches every registered command, so it is a build
+    # prerequisite of every selection, including the hermetic CI group.
+    list(APPEND targets cloudviewer_test_gate)
     set_property(GLOBAL APPEND PROPERTY CV_TEST_NAMES "${CVT_NAME}")
     set_property(GLOBAL PROPERTY "CV_TEST_${key}_SOURCE" "${CMAKE_CURRENT_SOURCE_DIR}")
     set_property(GLOBAL PROPERTY "CV_TEST_${key}_TARGETS" "${targets}")
@@ -76,6 +98,10 @@ function(cloudviewer_finalize_local_tests)
             set(native TRUE)
         endif()
         foreach(target IN LISTS targets)
+            # The shared launcher is not evidence of a native command.
+            if(target STREQUAL "cloudviewer_test_gate")
+                continue()
+            endif()
             if(NOT TARGET "${target}")
                 # Later sibling directories may create this target (for
                 # example plugin replay tests referring to the GUI executable).
@@ -156,6 +182,18 @@ function(cloudviewer_finalize_local_tests)
                 set_tests_properties("${name}" PROPERTIES TIMEOUT 1200)
             endif()
             set_property(GLOBAL APPEND PROPERTY CV_CPP_TEST_NAMES "${name}")
+        endif()
+        # Bare ctest must stay a fast hermetic unit gate. Capability tests
+        # outside test-ci run only through an explicit opt-in: the gate skips
+        # them (77) unless CLOUDVIEWER_TEST_RUN_HEAVY is set; tests/Run.cmake
+        # sets it for every explicit profile/group entry. The finalized names
+        # form the runtime manifest written by tests/CMakeLists.txt.
+        if(NOT "test-system" IN_LIST labels AND NOT "test-ci" IN_LIST labels)
+            get_test_property("${name}" SKIP_RETURN_CODE skip_code)
+            if(NOT skip_code OR skip_code MATCHES "NOTFOUND$")
+                set_tests_properties("${name}" PROPERTIES SKIP_RETURN_CODE 77)
+            endif()
+            set_property(GLOBAL APPEND PROPERTY CV_HEAVY_TEST_NAMES "${name}")
         endif()
         # Native and script-driven model/device processes share the same lock.
         if("gpu" IN_LIST labels OR "model" IN_LIST labels)

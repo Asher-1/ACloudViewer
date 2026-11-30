@@ -85,6 +85,10 @@ if(NOT "graphics" IN_LIST profiles AND NOT "all" IN_LIST profiles)
     set(graphics_filter -LE "^graphics$")
 endif()
 find_program(CTEST_EXECUTABLE ctest REQUIRED)
+# Every Run.cmake profile/group entry is an explicit capability opt-in.
+# Registration wraps non-CI tests with a gate that skips (77) unless this is
+# set, so a bare `ctest` in the build tree stays a fast hermetic unit gate.
+set(ENV{CLOUDVIEWER_TEST_RUN_HEAVY} 1)
 # Some installed Vulkan drivers need an X connection even for device discovery.
 # Reuse the repository's Xvfb mechanism on displayless Linux hosts; Qt contracts
 # still use offscreen QPA and capability filtering still excludes graphics.

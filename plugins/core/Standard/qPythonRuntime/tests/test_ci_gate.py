@@ -23,7 +23,7 @@ def configure_gate(scenario, tmp_path):
     owner = source / "owner"
     owner.mkdir()
     cmake = ("cmake_minimum_required(VERSION 3.24)\n"
-             "project(gate NONE)\nenable_testing()\n"
+             "project(gate LANGUAGES CXX)\nenable_testing()\n"
              "option(BUILD_UNIT_TESTS \"Tests enabled\" ON)\n"
              "option(PLUGIN_PYTHON \"Plugin enabled\" ON)\n"
              "option(BUILD_PYTHON_MODULE \"Python modules enabled\" ON)\n"

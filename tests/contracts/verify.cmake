@@ -73,6 +73,14 @@ endfunction()
 if(UNIX AND NOT APPLE)
     configure_case(runtime-order TRUE "")
     set(runtime_dir "${OUTPUT_DIR}/runtime-order")
+    # Every registered command launches through the execution-policy gate,
+    # so the environment contract needs the gate binary present.
+    execute_process(COMMAND "${CMAKE_COMMAND}" --build "${runtime_dir}"
+        --target cloudviewer_test_gate
+        RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "runtime-order gate build failed:\n${output}\n${error}")
+    endif()
     execute_process(COMMAND "${CTEST_EXECUTABLE}" --test-dir "${runtime_dir}" -V
         RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
     set(expected "LD_LIBRARY_PATH=${runtime_dir}/python:${runtime_dir}/bin:${runtime_dir}/qt:${runtime_dir}/external/lib:${runtime_dir}/caller:${runtime_dir}/inherited")

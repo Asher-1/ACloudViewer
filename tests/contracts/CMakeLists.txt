@@ -22,6 +22,8 @@ if(CASE STREQUAL runtime-order)
         ENVIRONMENT "LD_LIBRARY_PATH=${CMAKE_BINARY_DIR}/inherited")
     cloudviewer_set_test_runtime_environment(fixture-runtime-order "${CMAKE_BINARY_DIR}/caller")
     cloudviewer_set_test_runtime_environment(fixture-runtime-order "${CMAKE_BINARY_DIR}/caller")
+    # The gate manifest is written by the root tests aggregation.
+    add_subdirectory("${ROOT}/tests" root-tests)
     return()
 endif()
 if(CASE STREQUAL model-disabled)
