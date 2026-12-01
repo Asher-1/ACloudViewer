@@ -24,6 +24,7 @@
 #include <ecvGenericPointCloud.h>
 #include <ecvGenericVisualizer3D.h>
 #include <ecvHObject.h>
+#include <ecvHObjectCaster.h>
 #include <ecvRenderingTools.h>
 #include <ecvRepresentationManager.h>
 #include <ecvUndoManager.h>
@@ -2392,6 +2393,48 @@ QString vtkGLView::pickObject(double x, double y) {
         return m_visualizer3D->pickLeafViewId(x, vtkY).c_str();
     }
     return QStringLiteral("-1");
+}
+
+bool vtkGLView::pick3DPoint(int x,
+                            int y,
+                            int pickRadius,
+                            ccHObject*& pickedEntity,
+                            int& pickedItemIndex) {
+    pickedEntity = nullptr;
+    pickedItemIndex = -1;
+    if (!m_visualizer3D) return false;
+
+    // Physical-pixel click -> VTK pixel space: same y-flip as pickObject
+    // (x/y already arrive physical from StartPicking; scaling again would
+    // double-apply the DPR).
+    double vtkY = y;
+    if (m_vtkWidget) {
+        const double dpr = getDevicePixelRatio();
+        vtkY = m_vtkWidget->height() * dpr - 1.0 - y;
+    }
+
+    std::string viewId;
+    vtkIdType pointId = -1;
+    if (!m_visualizer3D->pickPointAt(x, vtkY, pickRadius, viewId, pointId)) {
+        return false;
+    }
+
+    const unsigned int selectedID = QString::fromStdString(viewId).toUInt();
+    ccHObject* entity = getSceneDB() ? getSceneDB()->find(selectedID) : nullptr;
+    if (!entity && getOwnDB()) {
+        entity = getOwnDB()->find(selectedID);
+    }
+    if (!entity || !entity->isKindOf(CV_TYPES::POINT_CLOUD)) return false;
+
+    auto* cloud = ccHObjectCaster::ToGenericPointCloud(entity);
+    if (!cloud || pointId < 0 ||
+        pointId >= static_cast<vtkIdType>(cloud->size())) {
+        return false;
+    }
+
+    pickedEntity = entity;
+    pickedItemIndex = static_cast<int>(pointId);
+    return true;
 }
 
 QImage vtkGLView::renderToImage(int zoomFactor,

@@ -1726,6 +1726,12 @@ void ccHObject::draw(CC_DRAW_CONTEXT& context) {
             context.meshRenderingMode;
     const ecvColor::Rgbub savedDefaultPolylineColor =
             context.defaultPolylineColor;
+    // transformInfo is written in-place by some drawMeOnly implementations
+    // (clip-box handles, label markers). Save/restore it like the other
+    // per-entity fields so it cannot leak into siblings drawn afterwards
+    // (a leaked isApplyTransform would both mis-pose the sibling and skip
+    // its GL-trans pass in VtkDisplayTools::draw).
+    const TransformInfo savedTransformInfo = context.transformInfo;
 
     context.opacity = (viewRep && viewRep->properties().opacity.has_value())
                               ? viewRep->effectiveOpacity()
@@ -1813,6 +1819,7 @@ void ccHObject::draw(CC_DRAW_CONTEXT& context) {
     context.normalScale = savedNormalScale;
     context.meshRenderingMode = savedMeshRenderingMode;
     context.defaultPolylineColor = savedDefaultPolylineColor;
+    context.transformInfo = savedTransformInfo;
 
     // hide or show entities
     {

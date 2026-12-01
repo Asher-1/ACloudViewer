@@ -18,6 +18,7 @@
 
 class QLineEdit;
 class QLabel;
+class QGridLayout;
 class QScrollArea;
 class QPushButton;
 class QStackedWidget;
@@ -45,6 +46,7 @@ public:
 
 protected:
     void accept() override;
+    void showEvent(QShowEvent* event) override;
 
 private:
     class ClassRow;
@@ -75,6 +77,8 @@ private:
     QVBoxLayout* m_rowsLayout = nullptr;
     QLineEdit* m_directory = nullptr;
     QLineEdit* m_output = nullptr;
+    // The data grid keeps its fields clear of the camera page's scrollbar.
+    QGridLayout* m_dataLayout = nullptr;
     PointCloudCameraConfigurationDialog* m_cameraPage = nullptr;
     QLabel* m_error = nullptr;
     QScrollArea* m_errorScroll = nullptr;

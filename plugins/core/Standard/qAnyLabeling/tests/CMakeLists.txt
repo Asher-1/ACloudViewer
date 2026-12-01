@@ -386,6 +386,9 @@ cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_pointcloud_camera)
 # GL widget workflow needs a real (virtual) X server: run under xvfb-run
 # when available; without it the test simply cannot execute.
 find_program(QANYLABELING_XVFB_RUN xvfb-run)
+# The UI tests drive QTest gestures. The shared QT_COMPONENTS list does not
+# include the Test component, so the target is resolved here.
+find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Test QUIET)
 if(QANYLABELING_XVFB_RUN)
     cloudviewer_add_plugin_test(test_qanylabeling_pointcloud_ui
         SOURCES test_pointcloud_ui.cpp
@@ -398,7 +401,7 @@ if(QANYLABELING_XVFB_RUN)
             ${QAL_DIR}/qAnyLabeling.qrc
         INCLUDES ${QAL_DIR}/include
         LIBS Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Svg
-            Qt::OpenGL
+            Qt::OpenGL Qt${QT_VERSION_MAJOR}::Test
             Qt${QT_VERSION_MAJOR}::Concurrent)
     if(QT_VERSION_MAJOR GREATER_EQUAL 6)
         target_link_libraries(test_qanylabeling_pointcloud_ui PRIVATE
@@ -411,6 +414,26 @@ if(QANYLABELING_XVFB_RUN)
     cloudviewer_set_plugin_test_env(test_qanylabeling_pointcloud_ui)
     # Xvfb supplies the X11/GLX context required by the renderer assertions.
     set_property(TEST test_qanylabeling_pointcloud_ui APPEND PROPERTY
+        ENVIRONMENT "QT_QPA_PLATFORM=xcb")
+endif()
+
+# Loads the real plugin and pins the workspace close-chain integration
+# contract (upstream tests/test_pointcloud/test_integration.py): the ordered
+# image -> point cloud -> training/video veto chain, closeAfterApproval, and
+# the lazy/reused/minimize-restore open path. The point cloud GL widget needs
+# a real (virtual) X server, so run under xvfb-run like the pointcloud UI suite.
+if(QANYLABELING_XVFB_RUN)
+    cloudviewer_add_plugin_test(test_qanylabeling_pointcloud_integration
+        SOURCES test_pointcloud_integration.cpp
+        LIBS AICore CVPluginAPI CVPluginStub Qt${QT_VERSION_MAJOR}::Widgets)
+    cloudviewer_add_test(NAME test_qanylabeling_pointcloud_integration
+        COMMAND ${QANYLABELING_XVFB_RUN} -a
+            $<TARGET_FILE:test_qanylabeling_pointcloud_integration>
+            $<TARGET_FILE:QANYLABELING_PLUGIN>)
+    set_property(TEST test_qanylabeling_pointcloud_integration APPEND PROPERTY
+        LABELS "graphics")
+    cloudviewer_set_plugin_test_env(test_qanylabeling_pointcloud_integration)
+    set_property(TEST test_qanylabeling_pointcloud_integration APPEND PROPERTY
         ENVIRONMENT "QT_QPA_PLATFORM=xcb")
 endif()
 
@@ -771,7 +794,8 @@ foreach(_qal_contract_target IN ITEMS
     test_qanylabeling_ppocr_document test_qanylabeling_config
     test_qanylabeling_tagging test_qanylabeling_canvas
     test_qanylabeling_video_ui test_qanylabeling_remote
-    test_qanylabeling_pointcloud_ui test_qanylabeling_grounding_dino_api)
+    test_qanylabeling_pointcloud_ui test_qanylabeling_grounding_dino_api
+    test_qanylabeling_pointcloud_integration)
     if(TARGET ${_qal_contract_target})
         target_link_libraries(${_qal_contract_target} PRIVATE gtest)
     endif()

@@ -17,6 +17,7 @@
 #include <aicore/attribute_capi.h>
 #include <aicore/deeplsd_capi.h>
 #include <aicore/depth_capi.h>
+#include <aicore/dfine_capi.h>
 #include <aicore/facedetect_capi.h>
 #include <aicore/gkd_capi.h>
 #include <aicore/model_catalog_capi.h>
@@ -50,7 +51,8 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
         static const ecvAICoreBatch::OptionTable table = {
                 {"TASK",
                  "choice:detect|segment|semantic|pose|obb|classify|"
-                 "world|yoloe|rfdetr-detect|rfdetr-segment|sam3-pvs|"
+                 "world|yoloe|rfdetr-detect|rfdetr-segment|dfine-detect|sam3-"
+                 "pvs|"
                  "sam3-pcs|rmbg|gkd|facedetect|facedetect-dense|ocr|"
                  "depth|depth-nested|deeplsd|aliked|attribute|classify-vlm",
                  "detect", "qAnyLabeling inference workflow"},
@@ -93,19 +95,30 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
 
     static QString task(const ecvAICoreBatch::Args& args) {
         const QString value = args.str("TASK", QStringLiteral("detect"));
-        static const QSet<QString> allowed = {
-                "detect",        "segment",
-                "semantic",      "pose",
-                "obb",           "classify",
-                "world",         "yoloe",
-                "rfdetr-detect", "rfdetr-segment",
-                "sam3-pvs",      "sam3-pcs",
-                "rmbg",          "gkd",
-                "facedetect",    "facedetect-dense",
-                "ocr",           "depth",
-                "depth-nested",  "deeplsd",
-                "aliked",        "attribute",
-                "classify-vlm"};
+        static const QSet<QString> allowed = {"detect",
+                                              "segment",
+                                              "semantic",
+                                              "pose",
+                                              "obb",
+                                              "classify",
+                                              "world",
+                                              "yoloe",
+                                              "rfdetr-detect",
+                                              "rfdetr-segment",
+                                              "dfine-detect",
+                                              "sam3-pvs",
+                                              "sam3-pcs",
+                                              "rmbg",
+                                              "gkd",
+                                              "facedetect",
+                                              "facedetect-dense",
+                                              "ocr",
+                                              "depth",
+                                              "depth-nested",
+                                              "deeplsd",
+                                              "aliked",
+                                              "attribute",
+                                              "classify-vlm"};
         return allowed.contains(value) ? value : QString();
     }
 
@@ -199,6 +212,9 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
         if (taskName.startsWith("rfdetr"))
             return B::takeCString(aicore_rfdetr_model_cache_dir(),
                                   aicore_rfdetr_free_buffer);
+        if (taskName == QLatin1String("dfine-detect"))
+            return B::takeCString(aicore_dfine_model_cache_dir(),
+                                  aicore_dfine_free_buffer);
         if (taskName.startsWith("sam3"))
             return B::takeCString(aicore_sam3_model_cache_dir(),
                                   aicore_sam3_free_buffer);
@@ -241,6 +257,8 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
         }
         if (taskName.startsWith("rfdetr")) {
             ANYLABEL_SOURCE(aicore_rfdetr_model_by_filename);
+        } else if (taskName == QLatin1String("dfine-detect")) {
+            ANYLABEL_SOURCE(aicore_dfine_model_by_filename);
         } else if (taskName.startsWith("sam3")) {
             ANYLABEL_SOURCE(aicore_sam3_model_by_filename);
         } else if (taskName == QLatin1String("rmbg")) {
@@ -289,6 +307,13 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
                     append(e->filename, e->display_name, e->download_url,
                            e->segmentation_capable ? "rfdetr-segment"
                                                    : "rfdetr-detect");
+            }
+        } else if (taskName == QLatin1String("dfine-detect")) {
+            for (int i = 0; i < aicore_dfine_model_count(); ++i) {
+                const auto* e = aicore_dfine_model_at(i);
+                if (e)
+                    append(e->filename, e->display_name, e->download_url,
+                           "dfine-detect");
             }
         } else if (taskName.startsWith("sam3")) {
             for (int i = 0; i < aicore_sam3_model_count(); ++i) {

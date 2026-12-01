@@ -162,6 +162,10 @@ public:
             onCuboidCreated;
     std::function<void()> onCreationCancelled;
     std::function<void()> onCreationPreviewChanged;
+    // Upstream selection_started/cancelled/completed: the window recomputes
+    // the finish/cancel action state whenever the polygon or the brush
+    // stroke starts or ends.
+    std::function<void()> onSelectionStateChanged;
     const PointCloudCuboid* creationPreview() const {
         return m_hasCreationPreview ? &m_creationPreview : nullptr;
     }
@@ -205,6 +209,7 @@ public:
         m_tool = tool;
         cancelPolygon();
     }
+    Tool tool() const { return m_tool; }
     void setThrough(bool value) { m_through = value; }
     void setPointSize(int size) {
         m_pointSize = size;
@@ -218,10 +223,24 @@ public:
                 index < m_frame->labels.size() ? m_frame->labels[index] : 0;
         const QColor* rgb =
                 index < m_frame->rgb.size() ? &m_frame->rgb[index] : nullptr;
-        const QVector3D color = pointCloudDisplayColor(
-                label, point.w(), rgb, m_colorMode, m_pointSemanticColors,
-                m_intensityLow, m_intensityHigh);
+        const QVector3D color = selectedTint(
+                pointCloudDisplayColor(label, point.w(), rgb, m_colorMode,
+                                       m_pointSemanticColors, m_intensityLow,
+                                       m_intensityHigh),
+                label);
         return QColor::fromRgbF(color.x(), color.y(), color.z());
+    }
+    // Upstream _refresh_display: the selected instance rows tint their points
+    // toward the highlight color (40% display color, 60% [1, .85, .2]).
+    void setSelectedLabels(const QSet<quint32>& labels) {
+        if (m_selectedLabels == labels) return;
+        m_selectedLabels = labels;
+        updateColors();
+    }
+    QVector3D selectedTint(const QVector3D& color, quint32 label) const {
+        if (!label || !m_selectedLabels.contains(label)) return color;
+        return {color.x() * 0.4f + 0.6f, color.y() * 0.4f + 0.51f,
+                color.z() * 0.4f + 0.12f};
     }
     void setBrushSize(int size) { m_brushSize = size; }
     void setColorMode(ColorMode mode) {
@@ -242,6 +261,8 @@ public:
     const QVector<int>& visibleIndices() const { return m_visibleIndices; }
     // Read-only camera state, for tests that assert what a gesture changed.
     const PointCloudViewTransform& camera() const { return m_camera; }
+    // Test accessor: whether initializeGL has linked the point shader.
+    bool rendererReady() const { return m_shader.isLinked(); }
     void setSemanticColors(const QHash<quint16, QColor>& colors) {
         m_semanticColors = colors;
         m_upload = true;
@@ -329,13 +350,16 @@ public:
                 false, m_polygon.boundingRect());
         m_polygon.clear();
         update();
+        if (onSelectionStateChanged) onSelectionStateChanged();
     }
     void cancelPolygon() {
+        const bool hadSelection = !m_polygon.isEmpty() || m_brushing;
         m_polygon.clear();
         m_brushing = false;
         m_hasBrushPosition = false;
         m_stroke.clear();
         update();
+        if (hadSelection && onSelectionStateChanged) onSelectionStateChanged();
     }
 
 protected:
@@ -516,8 +540,12 @@ protected:
                 finishPolygon();
                 return;
             }
-            if (m_polygon.isEmpty() || m_last != m_polygon.last())
+            if (m_polygon.isEmpty() || m_last != m_polygon.last()) {
+                const bool started = m_polygon.isEmpty();
                 m_polygon.append(m_last);
+                if (started && onSelectionStateChanged)
+                    onSelectionStateChanged();
+            }
             update();
             return;
         }
@@ -525,6 +553,7 @@ protected:
             m_brushing = true;
             m_hasBrushPosition = false;
             collectBrush(m_last);
+            if (onSelectionStateChanged) onSelectionStateChanged();
             return;
         }
         m_panning = event->button() == Qt::RightButton ||
@@ -568,6 +597,7 @@ protected:
             for (int index : m_stroke) indices.append(index);
             m_stroke.clear();
             if (onSelection && !indices.isEmpty()) onSelection(indices);
+            if (onSelectionStateChanged) onSelectionStateChanged();
         }
         m_panning = false;
         m_orbiting = false;
@@ -857,11 +887,14 @@ private:
             const QVector4D& point = m_frame->points[i];
             const quint32 label =
                     i < m_frame->labels.size() ? m_frame->labels[i] : 0;
-            const auto color = pointCloudDisplayColor(
-                    label, point.w(),
-                    i < m_frame->rgb.size() ? &m_frame->rgb[i] : nullptr,
-                    m_colorMode, m_pointSemanticColors, m_intensityLow,
-                    m_intensityHigh);
+            const auto color = selectedTint(
+                    pointCloudDisplayColor(label, point.w(),
+                                           i < m_frame->rgb.size()
+                                                   ? &m_frame->rgb[i]
+                                                   : nullptr,
+                                           m_colorMode, m_pointSemanticColors,
+                                           m_intensityLow, m_intensityHigh),
+                    label);
             packed << point.x() << point.y() << point.z() << color.x()
                    << color.y() << color.z();
         }
@@ -1124,6 +1157,9 @@ private:
     int m_brushSize = 14;
     Tool m_tool = Browse;
     ColorMode m_colorMode = ColorMode::Semantic;
+    // Upstream _refresh_display: the label codes of the selected instance
+    // rows, tinted in the display colors.
+    QSet<quint32> m_selectedLabels;
     bool m_upload = true;
     bool m_through = false;
     bool m_brushing = false;

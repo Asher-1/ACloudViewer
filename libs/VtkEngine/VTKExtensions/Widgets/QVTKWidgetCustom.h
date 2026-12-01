@@ -284,8 +284,6 @@ public:
     bool& curAllowRectangularEntityPicking() {
         return curCtx().allowRectangularEntityPicking;
     }
-    int& curLastPointIndex() { return curCtx().lastPointIndex; }
-    QString& curLastPickedId() { return curCtx().lastPickedId; }
     bool& curTouchInProgress() { return curCtx().touchInProgress; }
     qreal& curTouchBaseDist() { return curCtx().touchBaseDist; }
     bool& curClickableItemsVisible() { return curCtx().clickableItemsVisible; }

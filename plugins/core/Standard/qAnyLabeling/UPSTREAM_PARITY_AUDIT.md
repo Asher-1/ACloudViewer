@@ -1941,21 +1941,32 @@ OCR asset repin (`ppocr-rec-en-q8_0.gguf`, gaps #2 / #4 / #4a):
   repin. The manifest edit and this correction were re-applied after the
   23:20 merge had restored the earlier text.
 - Complete OCR matrix (`validate_all.py --tasks ocr --full`, 161 rows):
-  the rerun with every reference configured started 2026-11-29 18:47 and
-  was at 90/161 with every candidate rc=0 when this section was written; the
-  dataset rows (SROIE / XFUND, ~14 min each on CUDA because the source Paddle
-  interpreter runs page by page) keep the matrix running for hours, and the
-  CPU / Vulkan passes follow serially in the same script. The verdict is in
-  `build_app/Testing/aicore_validation-ocr-paddle-{cuda,cpu,vulkan}-repin2.json`
-  once the runs end; until then the matrix is **in progress, not a pass**.
-  The first `--full` run (without the `ocr_cuda` and `xanylabeling`
-  references) is not evidence: 113 environment failures, 48 passes.
+  the CUDA rerun with every reference configured ended 2026-11-30
+  (generated_at 04:57:09+0800) with **every row passing** — 161/161 rows,
+  every candidate rc=0, zero `incomplete_reasons` (grouped by status and
+  return codes: `161 status=pass rcs=[0, 0]`). Its `verdict: FAIL` is
+  exclusively pollution-class, never a data row: `failures[]` holds six
+  integrity entries for files concurrent builds of this tree relinked or
+  edited mid-run (validation manifest, test_ocr_runtime, libAICore.so,
+  libggml-cuda.so, run_ocr_onnx_probe.py, validate_all.py). The CPU rerun
+  was aborted without producing a report (the validate_all process died at
+  row 136/161 on 2026-11-30 and wrote no JSON), so no CPU or Vulkan verdict
+  exists yet; clean reruns on the final build are scheduled. Per the
+  integrity note below, even the CUDA row pass is not a clean single-build
+  pass: a pass claim requires reruns on the final build whose `failures[]`
+  is empty. The first `--full` run
+  (`aicore_validation-ocr-paddle-cuda-repin.json`, without the `ocr_cuda`
+  and `xanylabeling` references) is not evidence: 113 environment failures,
+  48 passes.
 - Matrix integrity note (2026-11-30): `build_app/bin/libAICore.so` was
-  relinked twice by a concurrent full build of this tree while the CUDA pass
-  was running (23:48 and 00:41), so the rows before and after those relinks
-  did not run against one binary. The CUDA report therefore cannot be read
-  as a pass of a single build; the affected rows (or the whole CUDA pass)
-  must be rerun on the final build before any parity or release claim.
+  relinked repeatedly by concurrent builds of this tree during the CUDA
+  pass (23:48 and 00:41) and during the aborted CPU pass (13:49, 15:14 and
+  16:37 — the latter two through header-dependency closures pulled by
+  targeted test builds), so the rows before and after those relinks did
+  not run against one binary, and the CPU run additionally ended without a
+  report. The CUDA report therefore cannot be read as a pass of a single
+  build; the whole pass must be rerun on the final build with nothing else
+  building in this tree before any parity or release claim.
 - The 113 rows that take `{reference:ocr_cuda}` are the ONNX
   original/stored-weight and source-pipeline GPU comparisons; they need the
   dedicated onnxruntime-gpu venv (`requirements-ocr-onnx-gpu-reference.txt`)
@@ -2066,15 +2077,19 @@ D-FINE landing, slice one (2026-11-29):
   class names; the digest, tensor-name-collision and class-count guards were
   each shown to refuse and write no output; the header passes
   `g++ -fsyntax-only -Wall -Wextra` and clang-format.
-- Not done, so nothing is claimed for detection, accuracy, backend or speed:
-  the ggml engine, the CMake closure, the `aicore_model_kind` entry, the
+- Delivered 2026-11-30 (the section above records the gate numbers): the
+  ggml engine, the C API closure (`capi.cpp` / `model_catalog.cpp`, 29
+  exported symbols), the CMake closure, `AICORE_MODEL_DFINE = 18`, the
   catalog / `asset_digests.h` / `test_catalog_dump_urls` row, the manifest
-  rows, the probe and the consumer. `check_capi_coverage.py` is 1131/1183
-  (95%) with the 29 `aicore_dfine_*` declarations unreferenced, exactly at its
-  target: the probe must reference them when the engine lands, and one more
-  unreferenced declaration anywhere fails the audit. The OCR matrix occupies
-  the live `libAICore` and probes, so the engine cannot be compiled into
-  `build_app` until the three passes end.
+  task/scenario/input-asset rows, the probe
+  (`core/AICore/tests/dfine/probe_dfine_gate.py`) and the contract test
+  (all 29 declarations referenced; `check_capi_coverage.py` still PASS at
+  95%), the plugin consumer (task `dfine-detect`), and manifest scenario
+  rows that PASS on cpu, cuda and vulkan. The blob-injection hook was
+  deleted; the ratio=1 gate fixture needs no injection. Accuracy and
+  backend claims are scoped to the pinned gate fixture against the pinned
+  upstream ONNX; the speed claim awaits a comparable baseline (none exists
+  for a new task).
 
 GroundingDINO API as an upstream-shaped model (2026-11-30):
 
@@ -3036,6 +3051,570 @@ Evidence (this host, 2026-11-30):
   `test_viewport.py`: 17 rows, 7 covered, 8 adapted, 2 gap.
   `tests/check_pointcloud_upstream_map.py --upstream <checkout at 52017c62>`
   exits 0.
+
+## 2026-11-30: Point Cloud stage two, dialog cluster
+
+Scope: the 12 open rows of `tests/test_pointcloud/test_dialog.py`, against
+upstream `anylabeling/views/labeling/widgets/pointcloud_dialog.py`
+(`_leave_decision`, `can_close`, `close_after_approval`, `closeEvent`,
+`save_work`, `save_as`, `_saved_classes`, `_class_name`, `_edit_class`,
+`_remove_class`, `_bind_shortcuts`, `_navigate_shortcut`). Production change:
+`include/PointCloudWindow.h` (two members) and `src/PointCloudWindow.cpp`
+(one action pair plus one `showShortcuts()` rewrite). Test change:
+`tests/test_pointcloud_ui.cpp` (6 new `PointCloudDialogTest` cases plus the
+`canUndo` and `definedClassNames` observables). No AICore C ABI or layout
+change. No new translatable string: `Previous frame` and `Next frame` were
+already the shortcut dialog's hardcoded literals.
+
+What the port found — one real defect, confirmed by a controlled A/B:
+
+- **The shortcut dialog advertised frame keys that did nothing.**
+  `showShortcuts()` listed `Previous frame  A / PgUp` and `Next frame
+  D / PgDown` as string literals, while `navigateFrame(int)` had no caller
+  anywhere in the file — dead code. Upstream `_bind_shortcuts` binds those four
+  keys to `_navigate_shortcut`, which acts only while the focus is inside the
+  viewport, the detection panel, the frame list or the camera view.
+  `buildFramesPanel()` now creates the two actions through the existing
+  `shortcutAction()` helper with the same focus guard over `m_workspace`,
+  `m_fileList` and `m_tabs`, and `showShortcuts()` reads the bindings back from
+  the actions instead of repeating literals. The dialog and the keyboard agree,
+  and `navigateFrame` is the single owner of the step instead of a dead
+  definition.
+
+A/B evidence: with the two actions and the `showShortcuts()` change reverted in
+one build, `PointCloudDialogTest.FailedReplacementKeepsDirtyFrameAndHistory`
+fails on its `navigate` sub-case only (5 passed, 1 failed); restoring them
+returns 6/6. The other five cases pass in both builds, so the edit is
+load-bearing for exactly the navigation path and nothing else.
+
+Five rows are `adapted` rather than `covered`, because the plugin owns the fact
+through a different surface:
+
+- `test_discard_then_failed_replacement_retains_both_dirty_states`: the
+  navigate/list/open replacements that fail to load keep the dirty labels, the
+  undo history and the class definitions, and the frame list stays on its row.
+  The plugin has no config-dirty state and no reload/label-file/
+  label-directory entry points, so those three upstream operations are not
+  portable.
+- `test_successful_discard_restores_config_baseline_and_clears_history`:
+  Discard switches the frame, clears the dirty flag and the undo history.
+  The class definitions are read-only after load, so the upstream config
+  baseline restore is asserted as unchanged definition names rather than as a
+  restored baseline.
+- `test_discard_close_approval_does_not_destroy_or_mutate_pending_work`: the
+  leave approval neither saves nor drops the pending work. The window hides and
+  keeps its widgets; destruction belongs to the owner that sets
+  `WA_DeleteOnClose` (rows 151/152 below).
+- `test_dataset_config_is_loaded_and_unknown_ids_survive_definition_changes`:
+  the dataset config names class 60000 and its points and instance survive a
+  later config without that ID, the class list falling back to a derived name.
+  The plugin has no class removal command and names an undefined ID
+  `Class <id>` where upstream prints `Unknown`.
+- `test_leaving_with_only_config_changes_does_not_rewrite_labels`: a frame
+  whose labels are clean never reaches the label writer on leave or close and
+  creates no label file. The config-only dirty state that triggers the upstream
+  case does not exist in the plugin.
+
+Five rows stay `gap` with a reason:
+
+- `test_partial_save_keeps_only_config_dirty`: `saveWork()` writes labels and
+  cuboids only; class definitions are read-only after load and there is no
+  config-dirty state, so a partial save that leaves only the configuration
+  dirty is unreachable.
+- `test_failed_render_preparation_retains_previous_document`: `PointCloudView`
+  has no fallible render-preparation step equivalent to upstream
+  `viewport.validate_rendering`, so the injected failure has no counterpart.
+- `test_unknown_name_defaults_and_missing_definition_deletion`: upstream
+  `_edit_class`, `_remove_class` and `ClassDefinitionDialog` have no caller in
+  the pinned revision (checked at 52017c62), and the plugin exposes no class
+  editing UI, so the generated default names cannot be observed.
+- `test_close_hides_workspace_and_reopen_preserves_session` and
+  `test_approved_application_close_deletes_hidden_workspace`: the workspace
+  lifetime belongs to `AnnotationWindow`, which creates the point-cloud window
+  with `WA_DeleteOnClose`; that owner is being rewritten in a concurrent change
+  and is out of scope here.
+
+Evidence (this host, 2026-11-30):
+
+- `cmake --build build_app -j8`: builds clean, no `error:` line (2064 targets
+  after the tree-wide restore below).
+- `test_qanylabeling_pointcloud_ui` (Release, `xvfb-run -a`,
+  `QT_QPA_PLATFORM=xcb`): 70 tests, 69 PASS, 1 skipped
+  (`NativeFixtureAndCompositedScreenshotRetainProjectedGeometry`, the optional
+  `--screenshot`/`--fixture` evidence), 0 failed; the same counts reproduce
+  after the tree-wide rebuild. The 6 new cases pass; the product fix was then
+  justified by the A/B above.
+- ASan+UBSan+LeakSanitizer (the same translation units and link closure
+  rebuilt with `-O1 -g -fsanitize=address,undefined
+  -fno-omit-frame-pointer`): 70 tests, 69 PASS, 1 skipped, 0 failed, and the
+  same counts reproduce after the tree-wide rebuild. Zero UBSan
+  `runtime error`, zero `AddressSanitizer` error reports. LeakSanitizer
+  reports 82637 bytes in 2291 allocations — the autosave/selection/viewport
+  baseline plus the new cases' fontconfig and glib allocations — and filtering
+  the eleven leak stacks for any frame outside `libsanitizer`, `libfontconfig`
+  and `libglib` returns nothing.
+- `ctest --test-dir build_app -R qanylabeling --output-on-failure`:
+  100% passed, 0 failed out of 51 (285 s), first run clean. No
+  build-closure staleness this time because the tree was rebuilt whole.
+- `tests/upstream_pointcloud_test_map.json`: 368 rows, 150 covered, 102
+  adapted, 109 gap, 7 excluded (was 148 / 97 / 116 / 7). For
+  `test_dialog.py`: 17 rows, 5 covered, 8 adapted, 4 gap.
+  `tests/check_pointcloud_upstream_map.py --upstream <checkout at 52017c62>`
+  exits 0.
+
+Build-tree incident, recorded for the next session: the first full rebuild hit
+`lto1: internal compiler error: resolution sub id ... not in object file` while
+linking `pybind.cpython-311-x86_64-linux-gnu.so` (GCC 9, `-flto`). It
+reproduced once more after every pybind object had been rebuilt from scratch,
+so it is not object staleness. A tree-wide rebuild with `-k` then linked pybind
+successfully with no source change anywhere, which pins it to GCC 9 LTO
+nondeterminism in the archive member ordering rather than to a code defect.
+Recovering from that ICE, `cmake --build build_app --target pybind
+--clean-first` was used once and turned out to invoke the Makefile generator's
+global `clean` target, deleting the whole build tree's outputs (no source file
+was touched); the `-k` rebuild above restored all 2064 targets. Do not use
+`--clean-first` on this tree expecting a per-target clean.
+
+## 2026-11-30: Point Cloud stage two, task_dialog cluster
+
+Scope: the 13 open rows of `tests/test_pointcloud/test_task_dialog.py`, against
+upstream `anylabeling/views/labeling/pointcloud/task_dialog.py`
+(`_change_task`, `add_class`, `_set_classes`, `_validated_classes`,
+`_save_classes`, `_upload_classes`, `accept`, `_update_step`, `_back`). The
+wizard itself already existed in the plugin from the concurrent window rewrite;
+this round brought it under tests and fixed what the tests found. Production
+changes: `src/PointCloudTaskDialog.cpp` (task-draft indexing, the Load-classes
+button text, the task-switch error reset, the wizard's default-button chain,
+the upstream fixed wizard size, the data-page and footer scrollbar-gutter
+indent, the output-resolution semantics), `src/PointCloudWindow.cpp` (the task
+color mode is pinned after the tab switch), `src/PointCloudCameraPanel.cpp` and
+`include/PointCloudCameraPanel.h` (`scrollbarGutter()` introspection, the
+embedded sources height of one row, the row-height fix and `adjustSize` gated
+to the standalone dialog), `include/PointCloudTaskDialog.h` (the data-grid
+member and `showEvent`). Test changes: `tests/test_pointcloud_ui.cpp` (13 new
+`PointCloudTaskDialogTest` cases plus the row-observability helpers). No AICore
+C ABI change.
+
+What the port found — four real defects, each confirmed by the tests:
+
+- **Switching the task type did nothing.** The toggle lambda compared
+  `index == int(m_task)` with `m_task` a `bool` (`int(true)` is 1) while the
+  draft array is indexed 0 = detection / 1 = segmentation: switching to
+  segmentation returned early every time, and the leaving task's classes were
+  stored in the wrong slot. The same off-by-one selected the segmentation
+  button's text for the Load-classes confirmation. Upstream `_change_task`
+  stores the current classes in the leaving task's draft and rebuilds the rows
+  from the entering task's draft.
+- **The task color mode was clobbered by its own tab switch.** `createTask()`
+  set `m_taskColorModes` and switched the class tables *before*
+  `setDetectionTask()`, whose `taskChanged()` stores the current color mode
+  into the slot of the now-active task and reads it back — the previous task's
+  mode landed in the new task's slot. Upstream `_load_finished` switches the
+  tab first and pins the task's own mode afterwards; the port follows that
+  order.
+- **The wizard footer and the camera rows did not share their right edge.**
+  Three layers contributed: the wizard had no fixed size, so adding cameras
+  grew the page and forced the wizard's own scrollbar; the embedded sources
+  height grew with the camera count (`min(3, entries)` rows) instead of
+  upstream's one row; and the camera page's grid kept the geometry it computed
+  before the dialog reached its final size. The port sizes the wizard once from
+  the camera page's hint (upstream's formula, with the larger of size hint and
+  minimum so the scroll-free height survives the plugin's preview minimum),
+  indents the footer and the data page by the reserved scrollbar gutter plus
+  the camera page's own style margins, shows one sources row when embedded, and
+  re-activates the camera page layout in `showEvent`.
+- **Enter activated more than Next.** Upstream clears `autoDefault` on every
+  push button and makes only Next the default; the plugin left the row and
+  page buttons in the default chain.
+
+One production change landed without a test of its own: the output resolution
+in `validateData()` follows upstream's `Path.resolve()` semantics, where an
+output pointing at an existing file fails `is_dir()` instead of being climbed
+over. It is exercised through
+`PointCloudTaskDialogTest.InvalidDataAndCalibrationKeepCurrentStep`'s
+output-file case and `CreateLoadsTaskWithoutSavingClasses`' custom-output case.
+
+Two rows are `adapted` rather than `covered`:
+
+- `test_cancel_or_failed_creation_preserves_previous_task`: the rejected-wizard
+  and failed-load modes are driven and preserve the whole previous task;
+  upstream's third failure (an interrupted load) fails the load through the
+  same guarded branch the rejection exercises, and the synchronous plugin
+  loader reaches that branch from the progress dialog's cancel path, so it is
+  not driven as its own case.
+- `test_camera_browse_buttons_align_with_wizard_footer` is counted covered in
+  the map (the alignment is asserted directly for one to four cameras); the
+  upstream case's scroll-bar precondition (`sources_scroll` with a maximum)
+  does not apply, because the plugin's wizard keeps an adaptive-height policy
+  over the once-fixed page rather than the upstream fixed dialog height.
+
+Two test-side defects were fixed during the round: the cancel scenario clicked
+the wizard's confirm button instead of leaving it to the shared driver's
+reject, and the fresh-task label expectation carried the autosave fixture's
+labels (`{2, 30, 40, 70}`) although the scenario's dataset has no label file
+(`{2, 0, 0, 0}` — the brush sets point 0 only).
+
+The new translatable string `This step is optional. You can create the task
+now.` waits for the `lupdate` pass at the end of stage two, as the previous
+clusters' strings do.
+
+Evidence (this host, 2026-11-30):
+
+- `cmake --build build_app --target test_qanylabeling_pointcloud_ui -j8`:
+  builds clean, no `error:` line.
+- A/B: with the two product files stashed (`git stash push -- src/
+  PointCloudTaskDialog.cpp src/PointCloudWindow.cpp`), the 12 then-written
+  cases run 5 passed / 7 failed; restoring them returns 12/12. The remaining
+  alignment case was added after that A/B and fails on the unmodified wizard
+  too (the footer/camera-page edge differed by the stale grid width), so the
+  wizard sizing and gutter changes are load-bearing for it.
+- `test_qanylabeling_pointcloud_ui` (Release, `xvfb-run -a`,
+  `QT_QPA_PLATFORM=xcb`): 83 tests, 82 PASS, 1 skipped
+  (`NativeFixtureAndCompositedScreenshotRetainProjectedGeometry`, the optional
+  `--screenshot`/`--fixture` evidence), 0 failed.
+- ASan+UBSan+LeakSanitizer (`build_asan`, the same translation units rebuilt
+  with `-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer`, leak
+  detection on, `xvfb-run -a`, `QT_QPA_PLATFORM=xcb`): 83 tests, 82 PASS,
+  1 skipped, 0 failed; zero UBSan runtime errors and zero AddressSanitizer
+  reports. LeakSanitizer lists environment-level stacks only (glib
+  `g_malloc`/`g_realloc`, libfontconfig `FcValueSave`/`FcLangSetCreate`) with
+  no qAnyLabeling/ACloudViewer frame, matching the prior cluster baseline.
+- `tests/upstream_pointcloud_test_map.json`: 368 rows, 162 covered, 103
+  adapted, 96 gap, 7 excluded (was 150 / 102 / 109 / 7). For
+  `test_task_dialog.py`: 15 rows, 12 covered, 3 adapted.
+  `tests/check_pointcloud_upstream_map.py --upstream <checkout at 52017c62>`
+  exits 0.
+
+
+## 2026-11-30: Point Cloud stage two, controls cluster
+
+Upstream `tests/test_controls.py` (10 gaps, all covered) exercises the
+non-object-controls half of `controls.py`: `PointCloudListWidget`
+(toggle_selection list semantics, the hover trash, tooltips, double-click) and
+`ClassDefinitionDialog`, plus the upload icon's single-theme rendering. The
+plugin already owned the object-controls half of `PointCloudListWidget` (lock,
+visibility, remove for the segmentation rows) and the trash/tooltip paths;
+this cluster completed the widget's other half and added the class dialog.
+
+Product changes:
+
+- `PointCloudListWidget::mousePressEvent` gained the upstream
+  `toggle_selection` branch: a plain (NoModifier) click on a blank area or on
+  the selected current row clears the selection and the current item in the
+  press itself, with the release swallowed (`m_skipRelease`) so it does not
+  start a rubber band. Before, a second click on the selected row kept it
+  selected forever, which is exactly the upstream repeat-click contract. The
+  object-controls lists are unaffected because they never construct with
+  `toggle_selection` (the A/B below isolates the branch).
+- `PointCloudClassDialog` is new (`PointCloudControls.h/.cpp`, the upstream
+  `ClassDefinitionDialog`): inline validation in the upstream order (name,
+  `#RRGGBB` regex, then the unique ID for a new definition), a 22px color
+  preview button embedded inside the color input (parent widget + text
+  margins), the locked ID spin box while editing, the ID wheel-guard event
+  filter, and the upstream `pickColor` virtual as the QColorDialog injection
+  point. The `PointCloudTaskClass` io struct is reused for
+  `definition()`.
+- Product defect fixed in passing: `pointCloudSvgIcon` requested
+  `pointcloud-upload.svg` while the shipped resource is `upload.svg`, so every
+  `pointCloudIcon("upload", ...)`/`pointCloudIcon("pointcloud-upload", ...)`
+  consumer (upload actions, task-dialog load button) rendered an empty icon.
+  The name now aliases to `upload.svg` next to the existing rotate-cw/new
+  aliases.
+- `pointcloud_theme_error` was added to the point cloud theme palette (the
+  upstream `theme["error"]`) for the class-definition error label.
+- `AnnotationChatStyles.inc`: one palette row; no existing key changed.
+
+Tests: 12 new `PointCloudControlsTest` cases cover the ten gaps (the two
+parametrized upstream cases map to two cases each: new/edit dialog geometry
+and enter-saves/cancel-rejects). The upstream `patch.object(QColorDialog,
+"getColor")` maps to a `pickColor` override in a test subclass. Full binary:
+95 tests, 94 PASS, 1 skipped (the optional screenshot evidence), 0 failed.
+
+Evidence (this host, 2026-11-30):
+
+- `cmake --build build_app --target test_qanylabeling_pointcloud_ui -j8`:
+  builds clean. The first link attempt failed with `cannot find -lQt5::Test`
+  because the generate step ran before the re-configure settled; a fresh
+  build after re-configure links fine (the `Qt5::Test` imported target has
+  its RELEASE location from Qt5TestConfig).
+- A/B: with the toggle-selection press branch removed (the rest of the build
+  unchanged), `RepeatClickClearsSelectionAndCurrent` fails and
+  `ModifierMultiselectionAndLastCtrlDeselection` still passes (it relies on
+  the shared release hook, not the press branch). With the
+  `pointcloud-upload` alias removed, `UploadIconUsesOneThemeColor` fails with
+  `painted=false` (the empty-icon defect), reproducing the production bug.
+  Both fixes restored return 12/12.
+- `test_qanylabeling_pointcloud_ui` (Release, `xvfb-run -a`,
+  `QT_QPA_PLATFORM=xcb`), re-verified after clang-format: 95 tests, 94 PASS,
+  1 skipped, 0 failed.
+- `ctest -R qanylabeling`: 51/51 passed.
+- ASan+UBSan+LeakSanitizer (`build_asan`, leak detection on, `xvfb-run -a`,
+  `QT_QPA_PLATFORM=xcb`): 95 tests, 94 PASS, 1 skipped, 0 failed; zero UBSan
+  runtime errors and zero AddressSanitizer reports. LeakSanitizer lists
+  environment-level stacks only (glib `g_malloc`/`g_realloc`, allocator
+  interceptors) with no qAnyLabeling/ACloudViewer frame, matching the prior
+  cluster baseline.
+- `tests/upstream_pointcloud_test_map.json`: 368 rows, 172 covered, 103
+  adapted, 86 gap, 7 excluded (was 162 / 103 / 96 / 7). For
+  `test_controls.py`: 10 rows, all covered. The validator exits 0.
+
+
+## 2026-11-30: Point Cloud stage two, workspace_controls cluster
+
+Upstream `tests/test_workspace_controls.py` (10 gaps, all covered: two
+parametrize cases expand to three) drives the window-level behaviors around
+the class/instance/file lists: the operation target class, the loading
+bracket, the polygon finish/cancel actions, the save-as flow, the frame-list
+save semantics, the reviewed dots and the leave decision. The plugin already
+owned the edit-shortcut scope and the A/D navigation; this cluster completed
+the rest and fixed the real product defects underneath.
+
+Product changes:
+
+- `PointCloudWindow::applySelection` gained the upstream target rule: assign
+  and create paint the selected class, while add, remove and split target the
+  class of the selected instance (`key[0]`) and ignore the class list. The
+  add confirm ("Transfer N points from their existing instances?") and the
+  excluded-points status suffix follow the upstream wording. A/B: pointing
+  the target back at the class list makes the first add case reach the
+  operate rejection instead of the instance key.
+- `PointCloudWindow::setLoading` implements upstream `_set_loading` (the six
+  file/edit actions, the central widget and the toolbars, plus the navigation
+  focus), and the `loadFrame` bracket uses it through an RAII guard instead
+  of the scattered widget disables. The flag also drives the slot guards of
+  undo, redo, save-as and create-task, so a triggered action stays inert
+  during a load. A/B: without the flag a disabled-but-triggered save-as opens
+  a real modal dialog.
+- The polygon finish/cancel actions now track the viewport selection state
+  (`PointCloudView::onSelectionStateChanged` at the polygon and brush stroke
+  transitions, `updateSelectionActions` re-derives the states), and the
+  instance panel's locate/merge actions are members driven by
+  `updateInstanceActions` (upstream `_update_instance_actions`: the operation
+  enablement per class lock and selected instance, the checked-operation
+  fallback to assign, the two-selection merge rule).
+- `PointCloudWindow::toggleReviewed` extracts the review-signature flip from
+  the file-list context menu (upstream `_toggle_reviewed`).
+- The selected instance rows tint their points toward the upstream highlight
+  color (`PointCloudView::setSelectedLabels`, the 40/60 mix of
+  `_display_colors`), driven by the instance selection.
+- The class rows carry the shared locked/removable decoration (class 0 is
+  never removable), matching the upstream row refresh.
+- `confirmSaved` no longer cancels an active polygon: only the cuboid
+  creation is cancelled before the autosave, so a deferred save asks instead
+  of silently dropping the contour (upstream `_leave_decision`).
+- The Qt Test component is resolved in the plugin's test directory (the
+  shared `QT_COMPONENTS` list does not include it); a stale re-configure can
+  silently drop the imported target, so the resolution lives next to the
+  consumer.
+
+Test changes:
+
+- 13 new `PointCloudWorkspaceControlsTest` cases over the upstream
+  controls_window fixture (eight points, the labels sidecar mixing classes,
+  instances and unlabeled points): the instance target class (add, remove,
+  split), the clear/undo pair, the polygon gestures, the file toolbar and
+  save-as flow, the loading bracket, the merge/locate follow, the instance
+  second click, the A/D navigation from both focus widgets, the frame-list
+  save semantics, the checkboxes and reviewed dots, and the cancelled frame
+  switch.
+
+Validation:
+
+- A/B: restoring the class-list target makes the add case reach the operate
+  rejection dialog; emptying `setSelectedLabels` fails the second-click color
+  test; both restored to green afterwards.
+- Full binary: 108 tests, 107 PASS, 1 skipped, 0 failed after
+  clang-format.
+- `ctest -R qanylabeling`: 51/51 passed.
+- ASan+UBSan+LeakSanitizer (`build_asan`, leak detection on, `xvfb-run -a`,
+  `QT_QPA_PLATFORM=xcb`): 108 tests, 107 PASS, 1 skipped, 0 failed; zero UBSan
+  runtime errors and zero AddressSanitizer reports. LeakSanitizer lists
+  environment-level stacks only (glib `g_malloc`/`g_realloc`, fontconfig
+  `FcLangSetCreate`, allocator interceptors) with no qAnyLabeling/PointCloud
+  frame, matching the prior cluster baseline.
+- `tests/upstream_pointcloud_test_map.json`: 368 rows, 182 covered, 103
+  adapted, 76 gap, 7 excluded (was 172 / 103 / 86 / 7). For
+  `test_workspace_controls.py`: 14 rows, 11 covered, 3 adapted. The
+  validator exits 0.
+
+
+## 2026-11-30: Point Cloud stage two, integration cluster
+
+Upstream `tests/test_pointcloud/test_integration.py` (10 rows) pins the
+workspace-level close chain that ties the image task, the point cloud task and
+the auxiliary tool windows together. The plugin previously closed the
+workspace without ever consulting the point cloud window, so an unsaved point
+cloud task could be destroyed silently and a tool veto could not stop the exit.
+
+Product changes:
+
+- `AnnotationWindow::closeEvent` now runs the upstream ordered, vetoable chain
+  (upstream `LabelingWidget.closeEvent`): image `confirmSave` -> point cloud
+  `confirmSaved` (the leave decision) -> `UltralyticsTrainDialog`
+  `prepareForApplicationClose` + close -> `VideoAnnotationDialog` close +
+  `isVisible` veto -> point cloud `closeAfterApproval` -> accept. Any veto
+  ignores the event and leaves every later window untouched.
+- `PointCloudWindow` splits the leave decision into a query and an execute step
+  (upstream `can_close` / `close_after_approval`): `confirmSaved` stays
+  repeatable, while the new `closeAfterApproval` sets `m_closeApproved`, stops
+  the autosave timer, arms `WA_DeleteOnClose` and closes once. `closeEvent`
+  skips the leave decision when `m_closeApproved` is set, so the workspace
+  chain never raises a second save prompt for a decision it already ran.
+- `AnnotationWindow::openPointCloudAnnotation` restores a minimized workspace
+  via `showNormal` instead of `show` (upstream `open_pointcloud`), keeping the
+  lazy single-instance construct and the raise/activate follow.
+- A real defect in `VideoAnnotationDialog::confirmSave`: the answer was folded
+  as `question(...) == Discard || save()`, so a **Cancel** fell through to
+  `save()`, which trivially succeeds with no video loaded and overrode the
+  veto. Cancel now returns false outright, matching the
+  `AnnotationWindow::confirmSave` owner pattern; this is what lets a dirty
+  video window refuse the workspace close.
+
+Test changes:
+
+- 9 new `PointCloudIntegrationTest` cases load the real plugin through
+  `QPluginLoader` and drive only its public UI surface: the enabled/lazy entry,
+  reuse + minimize-restore, the QPointer clear-on-destroy reopen, the image
+  cancel veto, the point cloud cancel veto, the ordered both-approve close, the
+  video Cancel veto, and the failed/successful image save exits. The image
+  fixture turns off the default-on `Save Automatically` so an edit stays dirty
+  for the leave decision; the point cloud fixture drags a real cuboid and the
+  video fixture adds a real label.
+
+Validation:
+
+- A/B: reversing the four product hunks (`git apply -R`) drops the suite to
+  5 pass / 4 fail — exactly the minimize-restore, point-cloud-cancel,
+  both-approve-order and video-veto cases; the image-only cases still pass on
+  the baseline. Restoring the hunks returns 9/9, proving the product fix is
+  load-bearing.
+- `ctest -R qanylabeling` (`CLOUDVIEWER_TEST_RUN_HEAVY=1`, `xvfb-run -a`):
+  52/52 passed.
+- ASan+UBSan (`build_asan`, `xvfb-run -a`, `QT_QPA_PLATFORM=xcb`): 9/9
+  passed, zero UBSan runtime errors and zero AddressSanitizer reports.
+  LeakSanitizer lists environment-level stacks only (X11 `XGetVisualInfo`,
+  fontconfig) plus AICore static model-catalog init (`dup_cstr` under
+  `_GLOBAL__sub_I_model_catalog`), with no qAnyLabeling/PointCloud frame.
+  Two build-infrastructure defects blocked this evidence and were fixed at
+  their owners: (1) `NormsIndexesTableType`
+  (`libs/CV_db/include/ecvAdvancedTypes.h`) now carries class-level
+  `CV_DB_LIB_API` — its out-of-line key function `fromFile_MeOnly` emits the
+  vtable/typeinfo inside CV_DB_LIB, and UBSan consumers in CV_IO_LIB reference
+  that typeinfo across the .so boundary, so every real-plugin-loading test
+  failed to link under UBSan before; (2) GCC 9.4 miscompiles the UBSan vptr
+  instrumentation at -O2 in this plugin's lambda + member-function-pointer
+  patterns (`AnnotationWindow::createActions` read a corrupted captured
+  `this`, 0x1 or a `QAction*`; bisected: -O2 without sanitizers and -O2 with
+  `-fno-sanitize=vptr` both correct).
+  `plugins/core/Standard/qAnyLabeling/src/CMakeLists.txt` adds
+  `-fno-sanitize=vptr` only for sanitized GNU < 10 builds; regular and Clang
+  builds are untouched.
+- `tests/upstream_pointcloud_test_map.json`: 368 rows, 190 covered, 104
+  adapted, 66 gap, 8 excluded (was 182 / 103 / 76 / 7). For
+  `test_integration.py`: 10 rows, 8 covered, 1 adapted (the video branch of the
+  tool-veto loop; the training branch is owned by `test_training_dialog.cpp`),
+  1 excluded (the dynamic-import constructor failure has no C++ boundary). The
+  validator exits 0.
+
+
+## 2026-12-01: Point Cloud stage two, ui_details cluster
+
+Upstream `tests/test_pointcloud/test_ui_details.py` (8 gap rows) pins the
+pixel-level UI contract around the sidebar lists, the orthographic overlays and
+the window show sequence. Two rows were already correct in the plugin and only
+lacked a ported test; the other six needed product work, and two of those
+exposed latent defects no earlier test could see.
+
+Product changes:
+
+- `PointCloudWindow::buildListPanel` now adds the panel to the page layout
+  (upstream `_build_class_list`: `layout.addWidget(panel, 1)`). Root cause of
+  the header misalignment: the panel was an unmanaged child of the scroll page
+  at (0,0) whose width stayed at its sizeHint (100 px) inside a 280 px page, so
+  the row control columns — computed from `visualRect(index).right()`, which
+  reaches ~170 px for a class row — fell outside the ~90 px viewport and could
+  never sit under the header buttons. Latent at HEAD: no panel was stacked by
+  the page layout and every panel was narrower than its rows.
+- `PointCloudListWidget::setHeaderLayout` / `alignHeader` (upstream `set_header`
+  / `_align_header`) bind the panel header row and absorb the panel-to-viewport
+  distance into its right margin, recomputed on every viewport `Resize` so an
+  appearing vertical scrollbar moves the header with the row columns.
+  `bindListHeader` re-binds the shared class list on each task switch.
+- The segmentation class header carries the upstream lock-all action next to
+  the eye (`m_lockClasses`). The frame list rows carry the upstream padding and
+  flush indicator (`QListWidget#FileList::item` padding-left 3px, `::indicator`
+  margin-right 0), which puts the result checkbox center under the panel toggle
+  button center.
+- `PointCloudCuboidView::paintEvent` draws the rotation handle as the upstream
+  unlinked `rotate-cw` glyph (`draw_rotation_handle`), white while hovered,
+  instead of a circle joined to the box top by a line. The link line started at
+  the top-center resize handle and painted over its white hover highlight.
+- The orthographic overlays draw the measured extents only; the `#id` label
+  belongs to the main 3D viewport (upstream `_paint_overlay`).
+- Every point cloud file chooser passes `DontUseNativeDialog |
+  DontUseCustomDirectoryIcons` (upstream `open_file` / `open_directory`): the
+  window save-as, output-directory and dataset import/export choosers, and the
+  task dialog browse / load-classes / save-classes choosers.
+- `PointCloudWindow::show` settles `ensurePolished()` and `layout()->activate()`
+  before mapping (upstream `show`). The upstream `grab()` is **not portable**:
+  rendering a hidden `QOpenGLWidget` offscreen runs `initializeGL` against a
+  throwaway context, and the real show re-runs `initializeGL` with stale
+  `QOpenGLFunctions` / `QOpenGLShaderProgram` pointers — SIGSEGV immediately
+  after `enableAttributeArray(0)` (gdb: two `initializeGL` calls, the first from
+  `QOpenGLWidget::resizeEvent` during `grab()`). `grabFramebuffer()` fails the
+  same way with `Framebuffer incomplete attachment`. The wrong path was
+  deleted, not guarded; the row is recorded as adapted.
+- Deleted as redundant: the explicit `QPalette::Window` +
+  `setAutoFillBackground(true)` in the constructor. The pointcloud stylesheet
+  already owns the window background — its `QMainWindow#pointcloudWorkspace`
+  rule polishes `QPalette::Window` to the theme background before the Show
+  event. Evidence: the row passes with the hunk removed, and repointing that
+  QSS rule to `#123456` makes it fail with the probed palette color.
+
+Test changes:
+
+- 8 new cases: four `PointCloudWorkspaceTest` cases on the shared workspace
+  fixture (row lock/eye keep the current row and schedule no autosave; header
+  columns at 1050 and 1450 px in both tasks; the frame checkbox under the panel
+  toggle; the chooser options) and four `PointCloudUiDetails` cases (handle
+  hover/hit/signs/clear over all three axis pairs, the recorded overlay texts,
+  the icon distinction, the show sequence). New helpers: a `drawText` recording
+  paint engine/image, a delegate `initStyleOption` probe, a Show-event palette
+  probe and a `QFileDialog` options driver.
+- Fixture contract corrections found while porting: `loadPointCloudClassSection`
+  rejects detection ID 0, so the scrollbar fixture splits detection (40..119)
+  from segmentation (0 plus 40..119); Qt5 keeps `QListWidget::indexFromItem`
+  protected, so the checkbox probe uses `model()->index(row, 0)`; Qt5 has no
+  `QIcon::paint(QPainter*, QRectF)` overload, so the glyph paints into a
+  `QRect`.
+
+Validation:
+
+- A/B baseline (the panel-layout, `alignHeader`, frame-list stylesheet,
+  rotation-glyph, extents-text and chooser-options hunks reversed): 3 pass /
+  5 fail — exactly the header columns, file checkbox, resize hover, subview
+  titles and chooser cases. Restoring the hunks returns 8/8.
+- The two rows that pass on that baseline were mutation-checked so their
+  assertions are known to have teeth: making a row-control click also move the
+  current row fails the lock/eye case; aliasing `draw-cuboid` to the top view
+  glyph fails the icon case. Both mutations reverted.
+- Full binary after clang-format: 116 tests, 115 PASS, 1 skipped (the optional
+  native screenshot evidence), 0 failed.
+- `ctest -R qanylabeling` (`CLOUDVIEWER_TEST_RUN_HEAVY=1`, `xvfb-run -a`):
+  52/52 passed.
+- ASan+UBSan+LeakSanitizer (`build_asan`, leak detection on, `xvfb-run -a`,
+  `QT_QPA_PLATFORM=xcb`): 116 tests, 115 PASS, 1 skipped, 0 failed; zero UBSan
+  runtime errors and zero AddressSanitizer reports. LeakSanitizer lists
+  environment-level stacks only (glib `g_malloc`/`g_malloc0`/`g_realloc`,
+  fontconfig `FcLangSetCreate`/`FcValueSave`) with no qAnyLabeling/PointCloud
+  frame, matching the prior cluster baseline.
+- `tests/upstream_pointcloud_test_map.json`: 368 rows, 196 covered, 106
+  adapted, 58 gap, 8 excluded (was 190 / 104 / 66 / 8). For
+  `test_ui_details.py`: 12 rows, 9 covered, 3 adapted, 0 gap. The two adapted
+  rows are the GL show sequence (readiness asserted after show, not at the Show
+  event) and the choosers (the plugin workspace has no `open_file` /
+  `open_directory` dialog; its own choosers are driven). The validator exits 0.
+
 
 ## Historical evidence locators
 

@@ -239,6 +239,12 @@ bool FillModelDeviceInfo(enum aicore_model_kind model,
             minimum = 512ull * 1024 * 1024;
             recommended = 2ull * 1024 * 1024 * 1024;
             break;
+        case AICORE_MODEL_DFINE:
+            // D-FINE-S F32 is ~42 MB; same 640x640 attention-dominated
+            // scratch envelope as RF-DETR.
+            minimum = 512ull * 1024 * 1024;
+            recommended = 2ull * 1024 * 1024 * 1024;
+            break;
         case AICORE_MODEL_RMBG:
             // BiRefNet-Swin-L at 1024x1024: encoder activations dominate.
             minimum = 512ull * 1024 * 1024;

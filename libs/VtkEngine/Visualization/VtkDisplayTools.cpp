@@ -710,8 +710,16 @@ void VtkDisplayTools::drawMesh(CC_DRAW_CONTEXT& context, ccGenericMesh* mesh) {
                 }
             }
         }
-        vis->transformEntities(context);
     }
+
+    // Pose apply runs EVERY pass, not only on redraw: shared-template
+    // instances (normal arrows) draw the SAME template mesh once per
+    // entity, and ccHObject::draw consumes the template's redraw flag on
+    // the first instance — gating the pose on isRedraw() left every later
+    // facet's arrow at identity. transformEntities is a no-op without
+    // transformInfo and change-detects the actor write, so the unconditional
+    // call is cheap for ordinary meshes.
+    vis->transformEntities(context);
 
     // Per-frame property sync is for entities with a DEDICATED actor only.
     // Composite leaves share the group actor's material: writing a leaf's
@@ -1156,12 +1164,22 @@ void VtkDisplayTools::draw(const CC_DRAW_CONTEXT& context,
     // addActorToRenderer (rebuilds), hideShowEntities (visibility),
     // applyGLTransform / clearGLTransform / transformEntities (transforms).
     if (vis) {
-        std::string viewID = CVTools::FromQString(context.viewID);
-        if (context.hasGLTransAccum) {
-            vis->applyGLTransform(context.glTransAccum, viewID,
-                                  context.defaultViewPort);
-        } else {
-            vis->clearGLTransform(viewID, context.defaultViewPort);
+        // transformInfo-driven draws (planar-entity normal arrows, clip-box
+        // handles, label markers) already had their final pose composed and
+        // applied by transformEntities inside drawMesh/drawPolygon/drawSensor.
+        // This GL-trans pass must NOT touch them: clearGLTransform would reset
+        // the arrow to the world origin (the "normal arrow pose is completely
+        // wrong" symptom) and applyGLTransform would drop its local pose.
+        // Ordinary entities carry no transformInfo, so they keep the original
+        // accumulate/clear behaviour.
+        if (!context.transformInfo.isApplyTransform()) {
+            std::string viewID = CVTools::FromQString(context.viewID);
+            if (context.hasGLTransAccum) {
+                vis->applyGLTransform(context.glTransAccum, viewID,
+                                      context.defaultViewPort);
+            } else {
+                vis->clearGLTransform(viewID, context.defaultViewPort);
+            }
         }
     }
 }

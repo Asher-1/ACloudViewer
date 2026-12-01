@@ -190,7 +190,6 @@ public:
                                        bool viewerBasedPerspective,
                                        bool bubbleViewMode);
     static int sharedGetOptimizedFontSize(int baseFontSize);
-    static bool useVtkPick();
     static bool use2D();
 
     // ================================================================

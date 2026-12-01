@@ -57,6 +57,7 @@ enum aicore_model_kind {
     AICORE_MODEL_REID = 15,
     AICORE_MODEL_TAGGING = 16,
     AICORE_MODEL_RELATION = 17,
+    AICORE_MODEL_DFINE = 18,
 };
 
 enum aicore_model_capability {

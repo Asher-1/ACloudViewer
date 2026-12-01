@@ -64,6 +64,11 @@ public:
     QPointF project(const CuboidVector& world) const;
     CuboidVector localDelta(const QPointF& screen) const;
     QPointF handlePosition(int index) const;
+    // Test accessors: the hovered handle (-1 none, 0..7 resize, 8 rotate),
+    // the active resize signs and whether a drag gesture is in progress.
+    int hoverHandle() const { return m_hoverHandle; }
+    const std::array<int, 3>& dragSigns() const { return m_signs; }
+    bool dragging() const { return m_dragging; }
 
 protected:
     bool event(QEvent*) override;

@@ -435,8 +435,6 @@ int ecvViewManager::sharedGetOptimizedFontSize(int baseFontSize) {
     return ecvDisplayTools::GetOptimizedFontSize(baseFontSize);
 }
 
-bool ecvViewManager::useVtkPick() { return ecvDisplayTools::USE_VTK_PICK; }
-
 bool ecvViewManager::use2D() { return ecvDisplayTools::USE_2D; }
 
 // ============================================================================

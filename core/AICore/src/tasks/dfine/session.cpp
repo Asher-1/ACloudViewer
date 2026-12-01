@@ -18,11 +18,6 @@
 #include "common/image_utils.hpp"
 #include "ggml-backend.h"
 
-// Test-injection hook: numeric parity probes supply the exact preprocessed
-// blob so ggml and the upstream oracle run on identical input bytes.
-bool dfine_probe_use_blob = false;
-std::vector<float> dfine_probe_blob;
-
 namespace dfine {
 
 namespace {
@@ -531,7 +526,6 @@ Status Session::detect(const aicore_image_view& image,
     sizes.shape = {1, 2};
     sizes.is_int = true;
     sizes.i = {S, S};  // upstream: the padded canvas size, not the image
-    if (dfine_probe_use_blob) images.f = dfine_probe_blob;
     timings.preprocess_ms = ms_since(t0);
     timings.valid_fields |= AICORE_TIMING_PREPROCESS;
 

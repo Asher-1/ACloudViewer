@@ -1117,9 +1117,6 @@ void QVTKWidgetCustom::mousePressEvent(QMouseEvent* event) {
         return;
     }
 
-    curLastPointIndex() = -1;
-    curLastPickedId() = QString();
-
     if (isSignalOnlyInteraction(curInteractionFlags())) {
         m_signalOnlyButtons = event->buttons() | event->button();
         curLastMousePos() = qtCompatMouseEventPosInt(event);

@@ -22,6 +22,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -142,6 +143,74 @@ def vram_gate_decision(spec: RunSpec, args: argparse.Namespace
     if needed <= free:
         return None
     return {"needed_mib": needed, "free_mib": free}
+
+
+class VramBudget:
+    """VRAM reservation ledger for --jobs > 1 on GPU backends.
+
+    The advisory gate alone lets concurrent rows pass together before any
+    of them allocates. The ledger reserves each admitted row's estimate
+    against the free VRAM measured at run start, and a row that does not
+    fit waits for its own peers to finish instead of being skipped, so a
+    full matrix keeps full coverage. Peers always release (probe attempts
+    are timeout-bounded), so the wait cannot deadlock.
+    """
+
+    def __init__(self, capacity_mib: float | None):
+        self.capacity_mib = capacity_mib
+        self.reserved_mib = 0.0
+        self._cv = threading.Condition()
+
+    def admit(self, needed_mib: float
+              ) -> tuple[dict[str, float] | None, float]:
+        """Return (skip_gate, reserved_mib): skip_gate is None when the row
+        may run; reserved_mib is the amount to release afterwards (0 when
+        fail-open or skipped)."""
+        if self.capacity_mib is None:
+            return None, 0.0
+        with self._cv:
+            while True:
+                free = query_free_vram_mib()
+                if free is None:
+                    return None, 0.0
+                if (needed_mib <= self.capacity_mib - self.reserved_mib
+                        and needed_mib <= free):
+                    self.reserved_mib += needed_mib
+                    return None, needed_mib
+                if self.reserved_mib == 0.0:
+                    return {"needed_mib": needed_mib, "free_mib": free}, 0.0
+                self._cv.wait()
+
+    def release(self, reserved_mib: float) -> None:
+        if reserved_mib <= 0.0:
+            return
+        with self._cv:
+            self.reserved_mib -= reserved_mib
+            self._cv.notify_all()
+
+
+def adaptive_gpu_jobs(requested_jobs: int, specs: list[RunSpec],
+                      default_overhead: float,
+                      free_mib: float | None) -> int:
+    """Clamp --jobs to what the physical GPU can hold concurrently.
+
+    The safe invariant is concurrency-level, not per-row: even the worst
+    row must fit `jobs` times over. Per-row estimates proved unreliable for
+    the ONNX reference caching allocator (its arena peak exceeds the
+    source-derived estimate), so this sizes concurrency from the worst-case
+    unit `max(estimate) + overhead` against free VRAM instead of trusting
+    each row's estimate. Returns at least 1; fails open (returns
+    requested_jobs) when free VRAM is unknown or no specs are selected,
+    matching the advisory gate's fail-open rule.
+    """
+    if free_mib is None or not specs or requested_jobs <= 1:
+        return requested_jobs
+    worst_unit = max(estimate_spec_vram_mib(spec, default_overhead)
+                     for spec in specs) + max(0.0, default_overhead)
+    if worst_unit <= 0.0:
+        return requested_jobs
+    fit = int(free_mib // worst_unit)
+    return max(1, min(requested_jobs, fit))
 
 
 @dataclass
@@ -2208,7 +2277,7 @@ def compare_report(current: dict[str, Any], baseline: dict[str, Any],
                    allow_incomplete: bool = False) -> list[str]:
     failures: list[str] = []
     for key in ("backend", "profile", "repeats", "warmup_runs", "inference_runs",
-                "threads", "trellis_steps", "tier"):
+                "threads", "trellis_steps", "tier", "jobs"):
         baseline_value = baseline.get(key, "developer" if key == "profile"
                                       else None)
         current_value = current.get(key, "developer" if key == "profile"
@@ -2516,6 +2585,13 @@ def parse_args() -> argparse.Namespace:
                              "developer=2, release=10)")
     parser.add_argument("--trellis-steps", type=int, default=12)
     parser.add_argument("--threads", type=int, default=0)
+    parser.add_argument("--jobs", type=int, default=1,
+                        help="run up to N scenario rows concurrently; each "
+                             "row's repeats stay sequential so cross-attempt "
+                             "fingerprint stability gates are unchanged, but "
+                             "concurrent probes share the device, so pick N "
+                             "to fit its memory. Default 1 keeps the "
+                             "historical serial run.")
     parser.add_argument("--timeout", type=int, default=3600)
     parser.add_argument("--threshold", type=float, default=5.0)
     parser.add_argument("--gpu-idle-timeout", type=float, default=60.0,
@@ -2800,10 +2876,37 @@ def main() -> int:
         for path in paths:
             holders_by_path.setdefault(path, set()).add(task)
 
+    # Row-level parallelism (--jobs > 1) serializes the progress prints and
+    # the per-task cleanup counters with this lock; run_attempt only touches
+    # per-row state (its own report path and captured output), so rows are
+    # safe to overlap otherwise.
+    print_lock = threading.Lock()
+    # GPU concurrency must fit the physical card. Clamp --jobs so that
+    # jobs * (worst row estimate + overhead) <= free VRAM: per-row estimates
+    # proved unreliable for the ONNX reference arena, so the safe invariant
+    # is enforced at the concurrency level (worst case), not per row. Serial
+    # runs and the CPU backend keep the historical advisory gate unchanged.
+    free_vram_mib = (query_free_vram_mib()
+                     if args.backend != "cpu" else None)
+    if args.jobs > 1 and args.backend != "cpu":
+        effective_jobs = adaptive_gpu_jobs(
+            args.jobs, specs, args.vram_overhead_mib, free_vram_mib)
+        if effective_jobs != args.jobs:
+            print(f"VRAM adaptive jobs: {args.jobs} -> {effective_jobs} "
+                  f"(free {free_vram_mib:.0f} MiB)", flush=True)
+            args.jobs = effective_jobs
+    # --jobs > 1 on a GPU backend: reserve VRAM per admitted row so peers
+    # queue instead of over-admitting into an OOM (the advisory gate alone
+    # cannot see allocations that have not happened yet). Serial runs keep
+    # the historical advisory gate unchanged.
+    vram_budget = (VramBudget(free_vram_mib)
+                   if args.jobs > 1 and args.backend != "cpu" else None)
+
     def release_task_outputs(task: str) -> None:
-        probe_removed, model_removed = release_finished_task_outputs(
-            task, specs_left_per_task, consumed_by_task, holders_by_path,
-            args)
+        with print_lock:
+            probe_removed, model_removed = release_finished_task_outputs(
+                task, specs_left_per_task, consumed_by_task, holders_by_path,
+                args)
         if probe_removed:
             print(f"  cleaned {probe_removed} probe output file(s) for task "
                   f"{task}", flush=True)
@@ -2811,51 +2914,93 @@ def main() -> int:
             print(f"  pruned {len(model_removed)} cached model file(s) for "
                   f"task {task}", flush=True)
 
-    for index, spec in enumerate(specs, 1):
-        print(f"[{index}/{len(specs)}] {spec.key}", flush=True)
+    def run_row(index: int, spec: RunSpec
+                ) -> tuple[dict[str, Any], list[str], dict[str, Any] | None]:
+        """Run one row's attempts; return (row, failures, baseline_row).
+
+        failures includes any formatted baseline-side failures so the caller
+        only extends the shared lists. baseline_row is None unless the
+        interleaved A/B recorded a baseline row for this key.
+        """
+        with print_lock:
+            print(f"[{index}/{len(specs)}] {spec.key}", flush=True)
         # OOM guard: skip probes whose estimated working set cannot fit in
-        # the currently free VRAM instead of crashing mid-run.
-        gate = vram_gate_decision(spec, args)
+        # the currently free VRAM instead of crashing mid-run. Under
+        # --jobs > 1 the budget ledger reserves each admitted row's estimate
+        # and queues peers, so concurrent rows can no longer pass the gate
+        # together before any of them allocates.
+        needed_mib = estimate_spec_vram_mib(spec, args.vram_overhead_mib)
+        if vram_budget is not None:
+            gate, reserved_mib = vram_budget.admit(needed_mib)
+        else:
+            gate, reserved_mib = vram_gate_decision(spec, args), 0.0
         if gate is not None:
             row = vram_skipped_row(spec, gate)
-            results.append(row)
             release_task_outputs(spec.task)
-            print(f"  {VRAM_SKIP_STATUS}: need {gate['needed_mib']:.0f} MiB, "
-                  f"free {gate['free_mib']:.0f} MiB", flush=True)
-            continue
-        attempts: list[Attempt] = []
-        baseline_attempts: list[Attempt] = []
-        baseline_spec = baseline_specs.get(spec.key)
-        for repeat in range(args.repeats):
-            order = ("baseline", "candidate") if repeat % 2 == 0 else (
-                "candidate", "baseline")
-            for side in order:
-                if side == "baseline" and baseline_spec and baseline_args:
-                    attempt = run_attempt(baseline_spec, baseline_args)
-                    baseline_attempts.append(attempt)
-                    print(f"  baseline {repeat + 1}/{args.repeats}: "
-                          f"rc={attempt.returncode} "
-                          f"wall={attempt.duration_ms:.1f} ms", flush=True)
-                elif side == "candidate":
-                    attempt = run_attempt(spec, args)
-                    attempts.append(attempt)
-                    print(f"  candidate {repeat + 1}/{args.repeats}: "
-                          f"rc={attempt.returncode} "
-                          f"wall={attempt.duration_ms:.1f} ms", flush=True)
-        row, row_failures, baseline_row, baseline_row_failures = (
-            summarize_attempt_pair(spec, attempts, baseline_spec,
-                                   baseline_attempts, args.allow_incomplete))
-        results.append(row)
-        failures.extend(row_failures)
-        if args.baseline_build:
-            if not baseline_spec:
-                failures.append(f"{spec.key}: missing baseline build scenario")
-            else:
-                assert baseline_row is not None
+            with print_lock:
+                print(f"  {VRAM_SKIP_STATUS}: need {gate['needed_mib']:.0f} MiB, "
+                      f"free {gate['free_mib']:.0f} MiB", flush=True)
+            return row, [], None
+        try:
+            attempts: list[Attempt] = []
+            baseline_attempts: list[Attempt] = []
+            baseline_spec = baseline_specs.get(spec.key)
+            for repeat in range(args.repeats):
+                order = ("baseline", "candidate") if repeat % 2 == 0 else (
+                    "candidate", "baseline")
+                for side in order:
+                    if side == "baseline" and baseline_spec and baseline_args:
+                        attempt = run_attempt(baseline_spec, baseline_args)
+                        baseline_attempts.append(attempt)
+                        with print_lock:
+                            print(f"  baseline {repeat + 1}/{args.repeats}: "
+                                  f"rc={attempt.returncode} "
+                                  f"wall={attempt.duration_ms:.1f} ms", flush=True)
+                    elif side == "candidate":
+                        attempt = run_attempt(spec, args)
+                        attempts.append(attempt)
+                        with print_lock:
+                            print(f"  candidate {repeat + 1}/{args.repeats}: "
+                                  f"rc={attempt.returncode} "
+                                  f"wall={attempt.duration_ms:.1f} ms", flush=True)
+            row, row_failures, baseline_row, baseline_row_failures = (
+                summarize_attempt_pair(spec, attempts, baseline_spec,
+                                       baseline_attempts, args.allow_incomplete))
+            failures = list(row_failures)
+            if args.baseline_build:
+                if not baseline_spec:
+                    failures.append(f"{spec.key}: missing baseline build scenario")
+                else:
+                    assert baseline_row is not None
+                    failures.extend(f"baseline: {failure}"
+                                    for failure in baseline_row_failures)
+            release_task_outputs(spec.task)
+            return row, failures, baseline_row
+        finally:
+            if vram_budget is not None:
+                vram_budget.release(reserved_mib)
+
+    if args.jobs > 1:
+        # Submit every row, bound the concurrency with max_workers, and
+        # consume the futures in submission order so the report keeps the
+        # historical row order. Each row's repeats stay sequential inside
+        # run_row, so per-row stability and accuracy gates are unchanged.
+        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            futures = [pool.submit(run_row, index, spec)
+                       for index, spec in enumerate(specs, 1)]
+            for future in futures:
+                row, row_failures, baseline_row = future.result()
+                results.append(row)
+                failures.extend(row_failures)
+                if baseline_row is not None:
+                    baseline_results.append(baseline_row)
+    else:
+        for index, spec in enumerate(specs, 1):
+            row, row_failures, baseline_row = run_row(index, spec)
+            results.append(row)
+            failures.extend(row_failures)
+            if baseline_row is not None:
                 baseline_results.append(baseline_row)
-                failures.extend(f"baseline: {failure}"
-                                for failure in baseline_row_failures)
-        release_task_outputs(spec.task)
 
     assets_by_task: dict[str, set[str]] = {}
     for row in results:
@@ -2895,7 +3040,7 @@ def main() -> int:
         "profile": args.profile,
         "tier": "full" if args.full else "minimal",
         "minimal_skipped_tasks": minimal_skipped,
-        "repeats": args.repeats,
+        "repeats": args.repeats, "jobs": args.jobs,
         "warmup_runs": args.warmup_runs, "inference_runs": args.inference_runs,
         "threads": args.threads, "trellis_steps": args.trellis_steps,
         "gpu_idle_timeout": args.gpu_idle_timeout,

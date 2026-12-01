@@ -336,6 +336,22 @@ bool isOpacityRenderable(const ccHObject* obj) {
             obj->isKindOf(CV_TYPES::SENSOR));
 }
 
+// A facet owns no actor under its own viewID: its renderable content is the
+// contour polyline + polygon mesh children. Appearance edits (opacity / light)
+// must therefore recurse into children exactly like a group folder, otherwise
+// they address an actor-less ID (setMeshOpacity warns "not found", light stores
+// an override no actor reads).
+bool isOpacityComposite(const ccHObject* obj) {
+    return isOpacityFolder(obj) || (obj && obj->isKindOf(CV_TYPES::FACET));
+}
+
+// Renderable AND owning a dedicated actor under its own viewID. Facets are
+// renderable containers but their own ID has no actor, so the recursive apply
+// skips the facet itself and descends into its children.
+bool ownsAppearanceActor(const ccHObject* obj) {
+    return isOpacityRenderable(obj) && !(obj && obj->isKindOf(CV_TYPES::FACET));
+}
+
 ENTITY_TYPE opacityEntityType(const ccHObject* obj) {
     if (!obj) {
         return ENTITY_TYPE::ECV_POINT_CLOUD;
@@ -416,7 +432,7 @@ ecvGenericGLDisplay* applyOpacityToVtkOnly(ccHObject* obj,
     }
 
     ecvGenericGLDisplay* previewView = nullptr;
-    if (isOpacityRenderable(obj)) {
+    if (ownsAppearanceActor(obj)) {
         PROPERTY_PARAM param(obj, static_cast<double>(opacity));
         param.entityType = opacityEntityType(obj);
         param.viewId = obj->getViewId();
@@ -2937,7 +2953,7 @@ void ccPropertiesTreeDelegate::setEditorData(QWidget* editor,
             double intensity = 1.0;
             if (auto* view = ecvViewManager::instance().getEffectiveView()) {
                 if (m_currentObject) {
-                    if (isOpacityFolder(m_currentObject)) {
+                    if (isOpacityComposite(m_currentObject)) {
                         double totalIntensity = 0.0;
                         int renderableCount = 0;
 
@@ -3013,7 +3029,7 @@ void ccPropertiesTreeDelegate::setEditorData(QWidget* editor,
                 }
             }
 
-            if (isOpacityFolder(m_currentObject)) {
+            if (isOpacityComposite(m_currentObject)) {
                 // Folder/group: average opacity from renderable descendants
                 float totalOpacity = 0.0f;
                 int renderableCount = 0;
@@ -4236,7 +4252,7 @@ ecvGenericGLDisplay* ccPropertiesTreeDelegate::applyOpacityPreview(int val) {
     const float opacity = val / 100.0f;
     auto* defaultView = ecvViewManager::instance().getEffectiveView();
 
-    if (isOpacityFolder(m_currentObject)) {
+    if (isOpacityComposite(m_currentObject)) {
         return applyOpacityToVtkOnly(m_currentObject, opacity, defaultView);
     }
 
@@ -4269,14 +4285,14 @@ ecvGenericGLDisplay* ccPropertiesTreeDelegate::applyOpacityValue(int val) {
     // Convert slider value [0, 100] to opacity [0.0, 1.0]
     float opacity = val / 100.0f;
 
-    if (isOpacityFolder(m_currentObject)) {
+    if (isOpacityComposite(m_currentObject)) {
         auto* folderView = ecvViewManager::instance().getEffectiveView();
         std::function<void(ccHObject*, float)> applyOpacityRecursive =
                 [&applyOpacityRecursive, folderView, &previewView](
                         ccHObject* obj, float op) {
                     if (!obj || !obj->isEnabled()) return;
 
-                    if (isOpacityRenderable(obj)) {
+                    if (ownsAppearanceActor(obj)) {
                         if (std::abs(obj->getOpacity() - op) >= 0.001f) {
                             if (folderView) {
                                 auto* rep = ecvRepresentationManager::instance()
@@ -4315,6 +4331,11 @@ ecvGenericGLDisplay* ccPropertiesTreeDelegate::applyOpacityValue(int val) {
                 };
 
         applyOpacityRecursive(m_currentObject, opacity);
+        // Persist the facet's own opacity too: the slider readback averages
+        // the container + descendants, and the facet itself owns no actor.
+        if (m_currentObject->isKindOf(CV_TYPES::FACET)) {
+            m_currentObject->setOpacity(opacity);
+        }
         if (!previewView) {
             previewView = folderView;
         }
@@ -4755,7 +4776,7 @@ void ccPropertiesTreeDelegate::applyLightIntensityPreview(double intensity) {
         return;
     }
 
-    if (isOpacityFolder(m_currentObject)) {
+    if (isOpacityComposite(m_currentObject)) {
         m_lastPreviewView = applyLightIntensityToObjects(
                 m_currentObject, intensity, view, false);
         return;
@@ -4780,7 +4801,7 @@ void ccPropertiesTreeDelegate::applyLightIntensityValue(double intensity) {
         return;
     }
 
-    if (isOpacityFolder(m_currentObject)) {
+    if (isOpacityComposite(m_currentObject)) {
         applyLightIntensityToObjects(m_currentObject, intensity, view, false);
         return;
     }

@@ -3204,12 +3204,16 @@ bool VideoAnnotationDialog::save() {
 
 bool VideoAnnotationDialog::confirmSave() {
     if (!m_dirty) return true;
-    return QMessageBox::question(this, tr("Unsaved video annotations"),
-                                 tr("Save changes before switching videos?"),
-                                 QMessageBox::Save | QMessageBox::Discard |
-                                         QMessageBox::Cancel,
-                                 QMessageBox::Cancel) == QMessageBox::Discard ||
-           save();
+    const auto answer = QMessageBox::question(
+            this, tr("Unsaved video annotations"),
+            tr("Save changes before switching videos?"),
+            QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel,
+            QMessageBox::Cancel);
+    // Cancel vetoes the close outright (AnnotationWindow::confirmSave owner
+    // pattern); falling through to save() would let a trivially successful
+    // save override the veto and break the workspace close chain.
+    if (answer == QMessageBox::Cancel) return false;
+    return answer == QMessageBox::Discard || save();
 }
 
 void VideoAnnotationDialog::closeEvent(QCloseEvent* event) {

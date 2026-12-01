@@ -256,6 +256,11 @@ public:
     QString pick2DLabel(int x, int y) override;
     QString pick3DItem(int x = -1, int y = -1) override;
     QString pickObject(double x = -1, double y = -1) override;
+    bool pick3DPoint(int x,
+                     int y,
+                     int pickRadius,
+                     ccHObject*& pickedEntity,
+                     int& pickedItemIndex) override;
 
     // -- Per-view rendering (Phase M1.3) --
     QImage renderToImage(int zoomFactor = 1,

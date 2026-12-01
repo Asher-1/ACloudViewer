@@ -24,6 +24,7 @@
 
 #include "aicore/anycalib_capi.h"
 #include "aicore/asset_digests.h"
+#include "aicore/dfine_capi.h"
 #include "aicore/facedetect_capi.h"
 #include "aicore/gkd_capi.h"
 #include "aicore/instantmesh_capi.h"
@@ -169,6 +170,10 @@ void emitRuntimeCatalogs() {
         const aicore_rfdetr_model_entry* e = aicore_rfdetr_model_at(i);
         if (e)
             emitAsset("rfdetr", "rfdetr_models", e->filename, e->download_url);
+    }
+    for (int i = 0; i < aicore_dfine_model_count(); ++i) {
+        const aicore_dfine_model_entry* e = aicore_dfine_model_at(i);
+        if (e) emitAsset("dfine", "dfine_models", e->filename, e->download_url);
     }
     for (int i = 0; i < aicore_openpcdet_model_count(); ++i) {
         const aicore_openpcdet_model_entry* e = aicore_openpcdet_model_at(i);

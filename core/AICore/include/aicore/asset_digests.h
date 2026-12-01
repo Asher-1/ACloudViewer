@@ -112,6 +112,7 @@ inline constexpr AssetDigestEntry kAssetDigests[] = {
         {"deeplsd_wireframe-f16.gguf", "d3a5b607cdef5cbdf1ab2ec7b69086637e5c21857f4a78692c0def87483c380a" },
         {"deeplsd_wireframe-f32.gguf", "ffb4db6471bad8a926c2f888de2ff43dd1779739c43782586e85b310ff99698a" },
         {"deeplsd_wireframe-q8_0.gguf", "dfcd0955979f748be2fc754d85d4a21e4b1e1f28b60a789a30f6e702901e1ccb" },
+        {"dfine_s_obj2coco.gguf", "e73c565b95ed4398683b94a0c3058256a290dc8d07c7a248166624681d34d10a" },
         {"depth-anything-base-f16.gguf", "2975419c99702ca646d5b7120c53e35c9fee158f0a803577241d16957f75624b" },
         {"depth-anything-base-f32.gguf", "1b13b166e8a8b4f2c862f42d36edb2f9aab995a18cc527a52b9f160b99c6b8da" },
         {"depth-anything-base-q4_k.gguf", "43cd45d00f9024f4319f4beabd73155db5132e4b575bc52eff4131262c9d78f1" },

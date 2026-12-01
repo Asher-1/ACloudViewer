@@ -110,6 +110,7 @@ private:
     enum class ModelKind {
         Yolo,
         RFDetr,
+        DFine,
         SAM3,
         RMBG,
         GKD,
@@ -139,6 +140,7 @@ private:
     // this thread and reused until the path or device changes.
     void* m_relateDetector = nullptr;
     bool m_relateDetectorRfdetr = false;
+    bool m_relateDetectorDfine = false;
     QString m_relateDetectorPath;
     QString m_relateDetectorDevice;
     void releaseRelateDetector();

@@ -127,6 +127,7 @@
 #include "aicore/attribute_capi.h"
 #include "aicore/deeplsd_capi.h"
 #include "aicore/depth_capi.h"
+#include "aicore/dfine_capi.h"
 #include "aicore/facedetect_capi.h"
 #include "aicore/gkd_capi.h"
 #include "aicore/model_catalog_capi.h"
@@ -436,6 +437,8 @@ void setFileReviewStatus(QListWidgetItem* item, const QJsonValue& value) {
 }
 
 QString quantization(const QString& filename) {
+    if (filename == QStringLiteral("dfine_s_obj2coco.gguf"))
+        return QStringLiteral("f32");
     const QString stem = QFileInfo(filename).completeBaseName();
     for (const QString& suffix :
          {QStringLiteral("q8_0"), QStringLiteral("q4_0"),
@@ -2970,7 +2973,13 @@ void AnnotationWindow::openPointCloudAnnotation() {
         m_pointCloudWindow = new PointCloudWindow(this);
         m_pointCloudWindow->setAttribute(Qt::WA_DeleteOnClose);
     }
-    m_pointCloudWindow->show();
+    // Upstream open_pointcloud: restore a minimized window instead of showing
+    // it again, then raise and activate. m_pointCloudWindow is a QPointer, so
+    // a destroyed workspace (WA_DeleteOnClose) auto-clears and reopens fresh.
+    if (m_pointCloudWindow->isMinimized())
+        m_pointCloudWindow->showNormal();
+    else
+        m_pointCloudWindow->show();
     m_pointCloudWindow->raise();
     m_pointCloudWindow->activateWindow();
 }
@@ -7867,6 +7876,20 @@ void AnnotationWindow::populateModels() {
         model.task = entry->segmentation_capable
                              ? QStringLiteral("rfdetr-segment")
                              : QStringLiteral("rfdetr-detect");
+        model.family = modelFamily(model.filename);
+        m_models.append(model);
+        if (m_model->findText(model.family) < 0) m_model->addItem(model.family);
+    }
+    for (int i = 0; i < aicore_dfine_model_count(); ++i) {
+        const aicore_dfine_model_entry* entry = aicore_dfine_model_at(i);
+        if (!entry || !entry->filename) continue;
+        Model model;
+        model.filename = QString::fromUtf8(entry->filename);
+        model.url = QString::fromUtf8(entry->download_url ? entry->download_url
+                                                          : "");
+        model.quant = quantization(model.filename);
+        model.confDefault = entry->confidence_threshold;
+        model.task = QStringLiteral("dfine-detect");
         model.family = modelFamily(model.filename);
         m_models.append(model);
         if (m_model->findText(model.family) < 0) m_model->addItem(model.family);
@@ -13157,6 +13180,7 @@ void AnnotationWindow::runDetection() {
         return;
     }
     const bool rfdetr = found->task.startsWith(QStringLiteral("rfdetr-"));
+    const bool dfine = found->task == QStringLiteral("dfine-detect");
     const bool rmbg = found->task == QStringLiteral("rmbg");
     const bool ocr = found->task == QStringLiteral("ocr");
     const bool tagging = found->task == QStringLiteral("ram") ||
@@ -13187,6 +13211,7 @@ void AnnotationWindow::runDetection() {
                   : aliked     ? aicore_aliked_model_cache_dir()
                   : sam        ? aicore_sam3_model_cache_dir()
                   : rfdetr     ? aicore_rfdetr_model_cache_dir()
+                  : dfine      ? aicore_dfine_model_cache_dir()
                   : rmbg       ? aicore_rmbg_model_cache_dir()
                   : gkd        ? aicore_gkd_model_cache_dir()
                   : face       ? aicore_facedetect_model_cache_dir()
@@ -13210,6 +13235,8 @@ void AnnotationWindow::runDetection() {
         aicore_sam3_free_buffer(cache);
     else if (rfdetr)
         aicore_rfdetr_free_buffer(cache);
+    else if (dfine)
+        aicore_dfine_free_buffer(cache);
     else if (rmbg)
         aicore_rmbg_free_buffer(cache);
     else if (gkd)
@@ -14181,16 +14208,34 @@ void AnnotationWindow::onInference(const AnnotationInference& result) {
 }
 
 void AnnotationWindow::closeEvent(QCloseEvent* event) {
+    // Upstream closeEvent runs an ordered, vetoable approval chain: the image
+    // save first, then the point cloud leave decision, then the training and
+    // video tool vetoes. Only after every gate passes is the point cloud
+    // window closed for good (closeAfterApproval); any veto keeps it alive.
+    if (!confirmSave()) {
+        event->ignore();
+        return;
+    }
+    if (m_pointCloudWindow && !m_pointCloudWindow->confirmSaved()) {
+        event->ignore();
+        return;
+    }
     if (auto* trainDialog = findChild<UltralyticsTrainDialog*>()) {
         if (!trainDialog->prepareForApplicationClose()) {
             event->ignore();
             return;
         }
+        trainDialog->close();
     }
-    if (confirmSave())
-        event->accept();
-    else
-        event->ignore();
+    if (auto* video = findChild<VideoAnnotationDialog*>()) {
+        video->close();
+        if (video->isVisible()) {
+            event->ignore();
+            return;
+        }
+    }
+    if (m_pointCloudWindow) m_pointCloudWindow->closeAfterApproval();
+    event->accept();
 }
 
 void AnnotationWindow::hideEvent(QHideEvent* event) {

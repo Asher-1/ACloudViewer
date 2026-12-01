@@ -11,6 +11,7 @@
 #include <QDir>
 #include <memory>
 
+#include "aicore/dfine_capi.h"
 #include "aicore/relation_capi.h"
 #include "aicore/rfdetr_capi.h"
 #include "aicore/yolo_capi.h"
@@ -34,10 +35,17 @@ QString rfdetrDir() {
     return dir ? QString::fromUtf8(dir.get()) : QString();
 }
 
+QString dfineDir() {
+    std::unique_ptr<char, decltype(&aicore_dfine_free_buffer)> dir(
+            aicore_dfine_model_cache_dir(), aicore_dfine_free_buffer);
+    return dir ? QString::fromUtf8(dir.get()) : QString();
+}
+
 bool offered(const QString& file) {
     return !ecvAssetIntegrity::PinnedDigest(file).isEmpty() &&
            (file.endsWith(QStringLiteral("-f16.gguf")) ||
-            file.endsWith(QStringLiteral("-q8_0.gguf")));
+            file.endsWith(QStringLiteral("-q8_0.gguf")) ||
+            file == QStringLiteral("dfine_s_obj2coco.gguf"));
 }
 
 void addGroup(QList<Info>& out,
@@ -104,6 +112,20 @@ QList<Info> catalog() {
         info.url = QString::fromUtf8(e->download_url);
         info.dir = rfdetrDir();
         info.rfdetr = true;
+        QString name = QString::fromUtf8(e->display_name);
+        name.remove(QStringLiteral(" (recommended)"));
+        info.display = info.group + QStringLiteral(" · ") + name;
+        out << info;
+    }
+    for (int i = 0; i < aicore_dfine_model_count(); ++i) {
+        const auto* e = aicore_dfine_model_at(i);
+        if (!e || !offered(QString::fromUtf8(e->filename))) continue;
+        Info info;
+        info.filename = QString::fromUtf8(e->filename);
+        info.group = tr("D-FINE");
+        info.url = QString::fromUtf8(e->download_url);
+        info.dir = dfineDir();
+        info.dfine = true;
         QString name = QString::fromUtf8(e->display_name);
         name.remove(QStringLiteral(" (recommended)"));
         info.display = info.group + QStringLiteral(" · ") + name;

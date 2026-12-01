@@ -61,6 +61,7 @@ set(AICORE_DEEPLSD_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/deeplsd)
 set(AICORE_ALIKED_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/aliked)
 set(AICORE_FACEDETECT_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/facedetect)
 set(AICORE_RFDETR_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/rfdetr)
+set(AICORE_DFINE_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/dfine)
 set(AICORE_RMBG_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/rmbg)
 set(AICORE_OCR_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/ocr)
 set(AICORE_TABLE_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/table)
@@ -113,6 +114,7 @@ file(GLOB AICORE_DEEPLSD_SOURCES CONFIGURE_DEPENDS ${AICORE_DEEPLSD_SRC_DIR}/*.c
 file(GLOB AICORE_ALIKED_SOURCES CONFIGURE_DEPENDS ${AICORE_ALIKED_SRC_DIR}/*.cpp)
 file(GLOB AICORE_FACEDETECT_SOURCES CONFIGURE_DEPENDS ${AICORE_FACEDETECT_SRC_DIR}/*.cpp)
 file(GLOB AICORE_RFDETR_SOURCES CONFIGURE_DEPENDS ${AICORE_RFDETR_SRC_DIR}/*.cpp)
+file(GLOB AICORE_DFINE_SOURCES CONFIGURE_DEPENDS ${AICORE_DFINE_SRC_DIR}/*.cpp)
 file(GLOB AICORE_RMBG_SOURCES CONFIGURE_DEPENDS ${AICORE_RMBG_SRC_DIR}/*.cpp)
 file(GLOB AICORE_OCR_SOURCES CONFIGURE_DEPENDS ${AICORE_OCR_SRC_DIR}/*.cpp)
 file(GLOB AICORE_TABLE_SOURCES CONFIGURE_DEPENDS ${AICORE_TABLE_SRC_DIR}/*.cpp)
@@ -167,6 +169,9 @@ endif()
 if(NOT EXISTS ${AICORE_RFDETR_SRC_DIR}/rfdetr_model.cpp)
     message(FATAL_ERROR "AICore: missing RF-DETR module at ${AICORE_RFDETR_SRC_DIR}")
 endif()
+if(NOT EXISTS ${AICORE_DFINE_SRC_DIR}/session.cpp)
+    message(FATAL_ERROR "AICore: missing D-FINE module at ${AICORE_DFINE_SRC_DIR}")
+endif()
 if(NOT EXISTS ${AICORE_RMBG_SRC_DIR}/rmbg_graph.cpp)
     message(FATAL_ERROR "AICore: missing RMBG module at ${AICORE_RMBG_SRC_DIR}")
 endif()
@@ -218,6 +223,7 @@ add_library(${PROJECT_NAME} SHARED
     ${AICORE_ALIKED_SOURCES}
     ${AICORE_FACEDETECT_SOURCES}
     ${AICORE_RFDETR_SOURCES}
+    ${AICORE_DFINE_SOURCES}
     ${AICORE_RMBG_SOURCES}
     ${AICORE_OCR_SOURCES}
     ${AICORE_TABLE_SOURCES}
@@ -801,9 +807,9 @@ if(GGML_DYNAMIC_BACKENDS AND GGML_RUNTIME_LIB_DIR AND GGML_BACKEND_DIR)
 endif()
 
 set(_aicore_enabled_task_names
-    aliked deeplsd depth facedetect gaussian gkd lightglue lingbot loma ocr
-    openpcdet querysplat reid rfdetr rmbg sam3 sam3d tagging relation table
-    trellis instantmesh yolo llm vlx_seek wevisone)
+    aliked deeplsd depth dfine facedetect gaussian gkd lightglue lingbot loma
+    ocr openpcdet querysplat reid rfdetr rmbg sam3 sam3d tagging relation
+    table trellis instantmesh yolo llm vlx_seek wevisone)
 list(JOIN _aicore_enabled_task_names "," _aicore_enabled_tasks_csv)
 
 if(AICore_BUILD_TESTS)
@@ -816,6 +822,7 @@ if(AICore_BUILD_TESTS)
             ${AICORE_LOMA_SOURCES}
             ${AICORE_FACEDETECT_SOURCES}
             ${AICORE_RFDETR_SOURCES}
+            ${AICORE_DFINE_SOURCES}
             ${AICORE_RMBG_SOURCES}
             ${AICORE_OCR_SOURCES}
             ${AICORE_YOLO_SOURCES}

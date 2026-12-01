@@ -2883,6 +2883,7 @@
   "anycalib",
   "deeplsd",
   "depth",
+  "dfine",
   "facedetect",
   "gaussian",
   "gkd",
@@ -3088,6 +3089,26 @@
      "size_bytes": 150644
     }
    ]
+  },
+  {
+   "id": "dfine-gate-image",
+   "tasks": [
+    "dfine"
+   ],
+   "relative_path": "dfine_models/dfine_gate_image.png",
+   "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/D-FINE-GGUF/dfine_gate_image.png",
+   "sha256": "84ab4b47f9aee6a4a93090c99696bd621497ffc0fcbc918323f437a412d814e7",
+   "size_bytes": 154776
+  },
+  {
+   "id": "dfine-onnx-s-obj2coco",
+   "tasks": [
+    "dfine"
+   ],
+   "relative_path": "dfine_onnx/dfine_s_obj2coco.onnx",
+   "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/dfine_s_obj2coco.onnx",
+   "sha256": "b0667e9eb7b7d9676410fdbae6fcd229940c56b0f7a188805610934c7f8fa8c8",
+   "size_bytes": 41729003
   },
   {
    "id": "lingbot-parity-00000000",
@@ -10109,6 +10130,82 @@
     "require_metrics": []
    },
    "metric_parser": "rfdetr"
+  },
+  {
+   "id": "dfine-s-obj2coco-f32",
+   "task": "dfine",
+   "model_glob": "dfine_models/*.gguf",
+   "for_each_model": true,
+   "executable": "python",
+   "args": [
+    "{repo}/core/AICore/tests/dfine/probe_dfine_gate.py",
+    "--model",
+    "{model}",
+    "--lib-file",
+    "{build}/bin/libAICore.so",
+    "--backend",
+    "{backend}",
+    "--threads",
+    "{threads}",
+    "--image",
+    "{assets}/dfine_models/dfine_gate_image.png",
+    "--onnx",
+    "{assets}/dfine_onnx/dfine_s_obj2coco.onnx",
+    "--onnx-sha256",
+    "b0667e9eb7b7d9676410fdbae6fcd229940c56b0f7a188805610934c7f8fa8c8",
+    "--report",
+    "{scenario_report}",
+    "--runs",
+    "{inference_runs}",
+    "--warmup",
+    "{warmup_runs}"
+   ],
+   "input_ids": [
+    "dfine-gate-image",
+    "dfine-onnx-s-obj2coco"
+   ],
+   "accuracy_gate": "pinned 465x640 gate image through the public C ABI vs the SHA-pinned upstream ONNX: detection count and labels must match, score delta <= 0.005, box delta <= 1.5 px, steady across runs",
+   "accuracy": {
+    "reference": "upstream",
+    "reference_id": "X-AnyLabeling-v3.0.0:b0667e9eb7b7d9676410fdbae6fcd229940c56b0f7a188805610934c7f8fa8c8",
+    "checks": [
+     {
+      "metric": "count_match",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "label_match",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "max_score_delta",
+      "op": "<=",
+      "value": 0.005
+     },
+     {
+      "metric": "max_box_delta_px",
+      "op": "<=",
+      "value": 1.5
+     },
+     {
+      "metric": "steady",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "count_match",
+     "label_match",
+     "max_score_delta",
+     "max_box_delta_px",
+     "steady",
+     "detections"
+    ]
+   },
+   "fingerprint_policy": "stability_only",
+   "metric_parser": "generic"
   },
   {
    "id": "rmbg",
@@ -22594,7 +22691,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv6-tiny-source-pipeline-f32",
@@ -22671,7 +22769,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv6-small-source-pipeline-f32",
@@ -22748,7 +22847,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv6-medium-source-pipeline-f32",
@@ -22825,7 +22925,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv4-source-det-onnx-f32",
@@ -23232,7 +23333,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv3-japan-orientation-f32",
@@ -23385,7 +23487,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv5-mobile-selected-regions-f32",
@@ -23463,7 +23566,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv6-tiny-selected-regions-f32",
@@ -23541,7 +23645,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv6-small-selected-regions-f32",
@@ -23619,7 +23724,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv6-medium-selected-regions-f32",
@@ -23697,7 +23803,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv4-source-selected-regions-f32",
@@ -23775,7 +23882,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv3-japan-selected-regions-f32",
@@ -23853,7 +23961,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocr-cls-onnx-f16",
@@ -25581,7 +25690,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv4-source-labelled-scenes-f16",
@@ -25675,7 +25785,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv4-source-labelled-scenes-q8_0",
@@ -25769,7 +25880,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv3-japan-labelled-scenes-f32",
@@ -25863,7 +25975,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv3-japan-labelled-scenes-f16",
@@ -25957,7 +26070,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv3-japan-labelled-scenes-q8_0",
@@ -26051,7 +26165,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv5-mobile-labelled-scenes-f32",
@@ -26145,7 +26260,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv5-mobile-labelled-scenes-f16",
@@ -26239,7 +26355,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv5-mobile-labelled-scenes-q8_0",
@@ -26333,7 +26450,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv6-tiny-labelled-scenes-f32",
@@ -26427,7 +26545,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv6-tiny-labelled-scenes-f16",
@@ -26522,7 +26641,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv6-small-labelled-scenes-f32",
@@ -26616,7 +26736,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv6-small-labelled-scenes-f16",
@@ -26710,7 +26831,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv6-small-labelled-scenes-q8_0",
@@ -26804,7 +26926,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv6-medium-labelled-scenes-f32",
@@ -26898,7 +27021,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv6-medium-labelled-scenes-f16",
@@ -26992,7 +27116,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv6-medium-labelled-scenes-q8_0",
@@ -27086,7 +27211,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv4-source-xfund-zh-recognition-f32",
@@ -27164,7 +27290,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv4-source-xfund-zh-recognition-f16",
@@ -27242,7 +27369,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv4-source-xfund-zh-recognition-q8_0",
@@ -27320,7 +27448,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv3-japan-xfund-ja-recognition-f32",
@@ -27398,7 +27527,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv3-japan-xfund-ja-recognition-f16",
@@ -27476,7 +27606,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv3-japan-xfund-ja-recognition-q8_0",
@@ -27554,7 +27685,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv5-mobile-xfund-zh-recognition-f32",
@@ -27632,7 +27764,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv5-mobile-xfund-zh-recognition-f16",
@@ -27710,7 +27843,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv5-mobile-xfund-zh-recognition-q8_0",
@@ -27788,7 +27922,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv6-tiny-xfund-zh-recognition-f32",
@@ -27866,7 +28001,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv6-tiny-xfund-zh-recognition-f16",
@@ -27945,7 +28081,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv6-small-xfund-zh-recognition-f32",
@@ -28023,7 +28160,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv6-small-xfund-zh-recognition-f16",
@@ -28101,7 +28239,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv6-small-xfund-zh-recognition-q8_0",
@@ -28179,7 +28318,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv6-medium-xfund-zh-recognition-f32",
@@ -28257,7 +28397,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv6-medium-xfund-zh-recognition-f16",
@@ -28335,7 +28476,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv6-medium-xfund-zh-recognition-q8_0",
@@ -28413,7 +28555,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv5-mobile-orientation-f16",
@@ -29441,7 +29584,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv4-source-sroie-receipts-f16",
@@ -29634,7 +29778,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv4-source-sroie-receipts-q8_0",
@@ -29827,7 +29972,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv3-japan-sroie-receipts-f32",
@@ -30020,7 +30166,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv3-japan-sroie-receipts-f16",
@@ -30213,7 +30360,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv3-japan-sroie-receipts-q8_0",
@@ -30406,7 +30554,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv5-mobile-sroie-receipts-f32",
@@ -30599,7 +30748,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv5-mobile-sroie-receipts-f16",
@@ -30792,7 +30942,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv5-mobile-sroie-receipts-q8_0",
@@ -30985,7 +31136,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv6-tiny-sroie-receipts-f32",
@@ -31178,7 +31330,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv6-tiny-sroie-receipts-f16",
@@ -31372,7 +31525,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 4096
   },
   {
    "id": "ppocrv6-small-sroie-receipts-f32",
@@ -31565,7 +31719,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv6-small-sroie-receipts-f16",
@@ -31758,7 +31913,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv6-small-sroie-receipts-q8_0",
@@ -31951,7 +32107,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv6-medium-sroie-receipts-f32",
@@ -32144,7 +32301,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv6-medium-sroie-receipts-f16",
@@ -32337,7 +32495,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocrv6-medium-sroie-receipts-q8_0",
@@ -32530,7 +32689,8 @@
     ]
    },
    "fingerprint_policy": "stability_only",
-   "metric_parser": "generic"
+   "metric_parser": "generic",
+   "vram_estimate_mib": 9216
   },
   {
    "id": "ppocr-public-ch-labelled-scenes-f32",

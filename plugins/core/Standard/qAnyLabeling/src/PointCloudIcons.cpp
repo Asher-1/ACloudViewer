@@ -291,7 +291,6 @@ const QSet<QString>& svgNames() {
                                         QStringLiteral("pointcloud-upload"),
                                         QStringLiteral("settings"),
                                         QStringLiteral("command"),
-                                        QStringLiteral("keyboard"),
                                         QStringLiteral("lock"),
                                         QStringLiteral("unlock")};
     return names;
@@ -317,12 +316,17 @@ QPixmap pointCloudCenterPixmap(const QPixmap& pixmap) {
 
 QIcon pointCloudSvgIcon(const QString& name, const QColor& color) {
     // The plugin ships the lucide rotate-cw glyph as refresh.svg; upstream's
-    // images/new.svg is an alias of common/plus.svg.
+    // images/new.svg is an alias of common/plus.svg, and the upload glyph is
+    // shipped as upload.svg while the plugin names it pointcloud-upload.
     QString file = name;
     if (file == QStringLiteral("rotate-cw"))
         file = QStringLiteral("refresh");
     else if (file == QStringLiteral("new"))
         file = QStringLiteral("plus");
+    else if (file == QStringLiteral("pointcloud-upload"))
+        file = QStringLiteral("upload");
+    else if (file == QStringLiteral("pointcloud-download"))
+        file = QStringLiteral("download");
     QFile svg(QString::fromLatin1(kIconPrefix) + file + QStringLiteral(".svg"));
     if (!svg.open(QIODevice::ReadOnly)) return QIcon();
     QByteArray data = svg.readAll();

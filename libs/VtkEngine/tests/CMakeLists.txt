@@ -35,7 +35,9 @@ set(VTK_ENGINE_TESTS_VtkRendering
 set(VTK_ENGINE_TESTS_VtkUtils
     property_appearance)
 set(VTK_ENGINE_TESTS_Visualization
-    picking_target_lifetime)
+    picking_target_lifetime
+    planar_normal_arrow
+    facet_scene_perf)
 
 set(VTK_ENGINE_TEST_TARGETS "")
 foreach(owner IN LISTS VTK_ENGINE_TEST_OWNERS)

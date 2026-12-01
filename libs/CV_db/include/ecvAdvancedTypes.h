@@ -18,7 +18,11 @@
 ***************************************************/
 
 //! Array of compressed 3D normals (single index)
-class NormsIndexesTableType
+// Class-level export: fromFile_MeOnly is the out-of-line key function, so the
+// vtable/typeinfo is emitted here in CV_DB_LIB. Consumers in other libraries
+// (e.g. CV_io under UBSan vptr checks) reference that typeinfo across the .so
+// boundary and need it dynamically exported.
+class CV_DB_LIB_API NormsIndexesTableType
     : public ccArray<CompressedNormType, 1, CompressedNormType> {
 public:
     //! Default constructor

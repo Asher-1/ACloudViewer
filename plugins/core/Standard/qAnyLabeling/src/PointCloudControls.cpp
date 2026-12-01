@@ -9,7 +9,9 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QColorDialog>
 #include <QDialog>
+#include <QGridLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHash>
@@ -20,8 +22,10 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QScreen>
 #include <QScrollBar>
+#include <QSpinBox>
 #include <QStyle>
 #include <QStyledItemDelegate>
 #include <QToolButton>
@@ -30,6 +34,7 @@
 #include <QWheelEvent>
 
 #include "AnnotationChatConfig.h"
+#include "PointCloudDocument.h"
 #include "PointCloudIcons.h"
 #include "QtCompat.h"
 
@@ -357,14 +362,48 @@ PointCloudListWidget::controlAt(const QPoint& position) const {
     return {QModelIndex(), Control::None};
 }
 
+void PointCloudListWidget::setHeaderLayout(QHBoxLayout* header) {
+    m_header = header;
+    alignHeader();
+}
+
+// Upstream _align_header: the header's right margin absorbs the distance
+// between the panel edge and the viewport edge, so the last header button
+// stays over the last row control column even with a vertical scrollbar.
+void PointCloudListWidget::alignHeader() {
+    if (!m_header) return;
+    QWidget* parent = m_header->parentWidget();
+    if (!parent || !parent->layout()) return;
+    const int right =
+            viewport()->mapTo(parent, viewport()->rect().topRight()).x();
+    m_header->setContentsMargins(4, 2,
+                                 parent->contentsRect().right() - right + 4, 2);
+    parent->layout()->activate();
+}
+
 void PointCloudListWidget::mousePressEvent(QMouseEvent* event) {
     m_pressedControl = Control::None;
     m_pressedRow = QPersistentModelIndex();
+    m_skipRelease = false;
     if (event->button() == Qt::LeftButton) {
-        const auto hit = controlAt(qtCompatMouseEventPosInt(event));
+        const QPoint pos = qtCompatMouseEventPosInt(event);
+        const auto hit = controlAt(pos);
         if (hit.second != Control::None) {
             m_pressedControl = hit.second;
             m_pressedRow = QPersistentModelIndex(hit.first);
+            event->accept();
+            return;
+        }
+        // Upstream toggle_selection: a plain click on a blank area or on the
+        // selected current row clears the selection instead of re-selecting;
+        // the release is swallowed so it does not start a rubber band.
+        auto* item = itemAt(pos);
+        if (m_toggleSelection && event->modifiers() == Qt::NoModifier &&
+            (item == nullptr ||
+             (item == currentItem() && item->isSelected()))) {
+            clearSelection();
+            setCurrentItem(nullptr, QItemSelectionModel::NoUpdate);
+            m_skipRelease = true;
             event->accept();
             return;
         }
@@ -392,6 +431,11 @@ void PointCloudListWidget::mouseReleaseEvent(QMouseEvent* event) {
             }
         }
         m_pressedRow = QPersistentModelIndex();
+        event->accept();
+        return;
+    }
+    if (m_skipRelease) {
+        m_skipRelease = false;
         event->accept();
         return;
     }
@@ -441,7 +485,11 @@ bool PointCloudListWidget::viewportEvent(QEvent* event) {
         event->accept();
         return true;
     }
-    return QListWidget::viewportEvent(event);
+    const bool result = QListWidget::viewportEvent(event);
+    // Upstream viewportEvent: a viewport resize (scrollbar show/hide) moves
+    // the row control columns, so the header follows it.
+    if (event->type() == QEvent::Resize) alignHeader();
+    return result;
 }
 
 namespace {
@@ -619,4 +667,174 @@ void pointCloudShowShortcuts(const QVector<PointCloudShortcutGroup>& groups,
             });
     search->setFocus();
     dialog.exec();
+}
+
+// Upstream controls.py ClassDefinitionDialog.
+PointCloudClassDialog::PointCloudClassDialog(
+        const PointCloudTaskClass* original,
+        const QSet<int>& usedIds,
+        int suggestedId,
+        bool detection,
+        QWidget* parent)
+    : QDialog(parent), m_usedIds(usedIds), m_editing(original != nullptr) {
+    setWindowTitle(tr("Class definition"));
+    setMinimumWidth(400);
+    const bool dark = pointCloudDarkTheme(this);
+    setStyleSheet(
+            QStringLiteral("QLabel#classDefinitionError { color: %1; }"
+                           "QPushButton#classColorPreview {"
+                           " min-width: 0; min-height: 0; max-width: 22px;"
+                           " max-height: 22px; padding: 0; border: none;"
+                           " background-color: transparent; }"
+                           "QPushButton#classDefinitionSave {"
+                           " color: white; background-color: %2;"
+                           " border-color: %2; }")
+                    .arg(pointCloudThemeColor("error", dark).name(),
+                         pointCloudThemeColor("primary", dark).name()));
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(20, 20, 20, 20);
+    layout->setSpacing(16);
+    auto* form = new QGridLayout;
+    form->setHorizontalSpacing(16);
+    form->setVerticalSpacing(12);
+    form->setColumnStretch(1, 1);
+    m_idInput = new QSpinBox(this);
+    m_idInput->setObjectName(QStringLiteral("classDefinitionId"));
+    m_idInput->setRange(detection ? 1 : 0, 65535);
+    m_idInput->setValue(m_editing ? original->id : suggestedId);
+    m_idInput->setEnabled(!m_editing);
+    if (m_editing) m_idInput->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    m_idInput->setFocusPolicy(Qt::StrongFocus);
+    m_idInput->installEventFilter(this);
+    m_nameInput = new QLineEdit(m_editing ? original->name : QString(), this);
+    m_nameInput->setObjectName(QStringLiteral("classDefinitionName"));
+    m_nameInput->setPlaceholderText(tr("Class name"));
+    m_colorInput = new QLineEdit(
+            m_editing ? original->color.name() : QStringLiteral("#60A5FA"),
+            this);
+    m_colorInput->setObjectName(QStringLiteral("classDefinitionColor"));
+    m_colorInput->setPlaceholderText(QStringLiteral("#RRGGBB"));
+    m_colorInput->setMaxLength(7);
+    m_colorButton = new QPushButton(m_colorInput);
+    m_colorButton->setObjectName(QStringLiteral("classColorPreview"));
+    m_colorButton->setFixedSize(22, 22);
+    m_colorButton->setIconSize(QSize(22, 22));
+    m_colorButton->setAutoDefault(false);
+    m_colorButton->setToolTip(tr("Choose color"));
+    m_colorButton->setAccessibleName(tr("Choose color"));
+    connect(m_colorButton, &QPushButton::clicked, this,
+            [this] { chooseColor(); });
+    m_colorInput->setTextMargins(0, 0, 32, 0);
+    auto* colorRow = new QHBoxLayout(m_colorInput);
+    colorRow->setContentsMargins(0, 0, 8, 0);
+    colorRow->setSpacing(0);
+    colorRow->addStretch();
+    colorRow->addWidget(m_colorButton, 0, Qt::AlignVCenter);
+    const QVector<QPair<QString, QWidget*>> rows = {
+            {detection ? tr("Class ID") : tr("Semantic ID"), m_idInput},
+            {tr("Name"), m_nameInput},
+            {tr("Color"), m_colorInput},
+    };
+    int row = 0;
+    for (const auto& entry : rows) {
+        auto* label = new QLabel(entry.first, this);
+        label->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        label->setBuddy(entry.second);
+        form->addWidget(label, row, 0);
+        form->addWidget(entry.second, row, 1);
+        ++row;
+    }
+    layout->addLayout(form);
+    m_errorLabel = new QLabel(this);
+    m_errorLabel->setObjectName(QStringLiteral("classDefinitionError"));
+    m_errorLabel->setWordWrap(true);
+    m_errorLabel->setMinimumHeight(fontMetrics().height());
+    form->addWidget(m_errorLabel, 3, 1);
+    auto* buttons = new QHBoxLayout;
+    buttons->setSpacing(12);
+    m_saveButton = new QPushButton(tr("Save"), this);
+    m_saveButton->setObjectName(QStringLiteral("classDefinitionSave"));
+    m_cancelButton = new QPushButton(tr("Cancel"), this);
+    m_cancelButton->setObjectName(QStringLiteral("classDefinitionCancel"));
+    connect(m_saveButton, &QPushButton::clicked, this, &QDialog::accept);
+    connect(m_cancelButton, &QPushButton::clicked, this, &QDialog::reject);
+    buttons->addWidget(m_saveButton);
+    buttons->addStretch();
+    buttons->addWidget(m_cancelButton);
+    form->addLayout(buttons, 4, 1);
+    m_saveButton->setDefault(true);
+    connect(m_nameInput, &QLineEdit::textChanged, m_errorLabel, &QLabel::clear);
+    connect(m_idInput, qOverload<int>(&QSpinBox::valueChanged), m_errorLabel,
+            &QLabel::clear);
+    connect(m_colorInput, &QLineEdit::textChanged, m_errorLabel,
+            &QLabel::clear);
+    connect(m_colorInput, &QLineEdit::textChanged, this,
+            [this] { updateColorPreview(); });
+    updateColorPreview();
+    m_nameInput->setFocus();
+}
+
+bool PointCloudClassDialog::eventFilter(QObject* watched, QEvent* event) {
+    // Upstream: the ID spin box ignores the wheel unless it has focus.
+    if (watched == m_idInput && event->type() == QEvent::Wheel &&
+        !m_idInput->hasFocus()) {
+        event->ignore();
+        return true;
+    }
+    return QDialog::eventFilter(watched, event);
+}
+
+void PointCloudClassDialog::updateColorPreview() {
+    const QColor color(m_colorInput->text().trimmed());
+    QPixmap pixmap(48, 48);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(color.isValid()
+                             ? color
+                             : pointCloudThemeColor("surface",
+                                                    pointCloudDarkTheme(this)));
+    painter.drawRoundedRect(QRectF(1, 1, 46, 46), 8, 8);
+    painter.end();
+    m_colorButton->setIcon(QIcon(pixmap));
+}
+
+QColor PointCloudClassDialog::pickColor(const QColor& initial) {
+    return QColorDialog::getColor(initial, this, tr("Choose color"));
+}
+
+void PointCloudClassDialog::chooseColor() {
+    const QColor color = pickColor(QColor(m_colorInput->text()));
+    if (color.isValid()) m_colorInput->setText(color.name().toUpper());
+}
+
+PointCloudTaskClass PointCloudClassDialog::definition() const {
+    PointCloudTaskClass definition;
+    definition.id = m_idInput->value();
+    definition.name = m_nameInput->text().trimmed();
+    definition.color = QColor(m_colorInput->text().trimmed().toUpper());
+    return definition;
+}
+
+void PointCloudClassDialog::accept() {
+    const QString name = m_nameInput->text().trimmed();
+    const QString color = m_colorInput->text().trimmed().toUpper();
+    if (name.isEmpty()) {
+        m_errorLabel->setText(tr("Enter a class name."));
+        m_nameInput->setFocus();
+        return;
+    }
+    static const QRegularExpression pattern(QStringLiteral("#[0-9A-Fa-f]{6}"));
+    if (!pattern.match(color).hasMatch()) {
+        m_errorLabel->setText(tr("Enter a color in #RRGGBB format."));
+        m_colorInput->setFocus();
+        return;
+    }
+    if (!m_editing && m_usedIds.contains(m_idInput->value())) {
+        m_errorLabel->setText(tr("This semantic ID already has a definition."));
+        m_idInput->setFocus();
+        return;
+    }
+    QDialog::accept();
 }

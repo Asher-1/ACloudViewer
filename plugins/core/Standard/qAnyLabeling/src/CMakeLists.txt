@@ -72,3 +72,15 @@ target_sources(${PROJECT_NAME}
         ${CMAKE_CURRENT_LIST_DIR}/../../qSAM3/src/VideoTab.cpp
         ${CMAKE_CURRENT_LIST_DIR}/../../qSAM3/src/VideoMaskArchive.cpp
 )
+
+# GCC 9 miscompiles the UBSan vptr instrumentation at -O2 in this plugin's
+# lambda + member-function-pointer patterns (AnnotationWindow::createActions
+# reads a corrupted captured `this`, e.g. 0x1 or a QAction*). The same sources
+# are correct at -O2 without sanitizers and with -fno-sanitize=vptr. Keep the
+# remaining UBSan checks; drop only vptr, and only for sanitized GCC < 10
+# builds, so regular and Clang builds are untouched.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
+        AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 10
+        AND CMAKE_CXX_FLAGS MATCHES "-fsanitize=[^ ]*undefined")
+    target_compile_options(${PROJECT_NAME} PRIVATE -fno-sanitize=vptr)
+endif()

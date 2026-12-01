@@ -778,3 +778,79 @@ repo code that a VTK minor bump or a Retina screen exposed.
   cover two shared panels, all four modes, notification counts, idempotent writes,
   existing owner signal blocks, and color dialog apply/cancel. No Qt6 app build
   is available locally; Qt6 and other VTK versions remain unverified at runtime.
+
+## 33. Facet normal arrows render at the origin / wrong pose, one arrow per scene
+
+- **Symptom**: `ccFacet` normal arrows (shared unit cylinder + cone templates
+  drawn via `ccPlanarEntityInterface::glDrawNormal`) appear as a tiny stick
+  near the origin instead of on the facet; with N facets only the first
+  arrow is posed; arrow color falls back to the default mesh color.
+- **Essence**: four independent ownership bugs in the retained-mode VTK
+  path, all version-independent: (1) `VtkDisplayTools::draw`'s trailing
+  GL-trans block overwrote the `transformInfo` pose written by
+  `transformEntities`; (2) `transformInfo` leaked across sibling entities
+  because `ccHObject::draw` did not save/restore it; (3) the pose apply was
+  gated on `isRedraw()`, but `ccHObject::draw` consumes the shared
+  template's redraw flag on the FIRST instance, so instances 2..N never
+  got a pose; (4) `m_bodyId`/`m_headId` were computed before the lazy
+  symbol creation, leaving the first facet's IDs empty. Color: for
+  colorless meshes `ccMesh::draw` re-derives `defaultMeshColor` from
+  `defaultMeshFrontDiff`, discarding a caller-set `defaultMeshColor`.
+- **Fix**: gate the GL-trans block so it never clobbers `transformInfo`;
+  save/restore `transformInfo` in `ccHObject::draw`; call
+  `vis->transformEntities(context)` every pass (no-op without
+  transformInfo, change-detected actor write); compute IDs after symbol
+  creation; `glDrawNormal` pins both `defaultMeshColor` and
+  `defaultMeshFrontDiff`. Performance: arrows are retained actors (removed
+  only on hide/delete), and `VtkVis::drawMesh` caches one polydata per
+  fixed-ID colorless template mesh (N facets -> O(1) conversions).
+- **Verification**: new `planar_normal_arrow` test (two facets, distinct
+  contour colors) asserts per-facet body+head poses, per-facet diffuse
+  color, actor retention across plain redraws, and exact removal on hide;
+  passes 3x under Xvfb/xcb on Qt5/VTK 9.3 (`build_app`). No Qt6 tree
+  available locally; Qt6 runtime unverified.
+
+## 34. Test reads vtkProperty::GetColor() and sees a blended tint
+
+- **Symptom**: after `SetColor(1,0,0)` the test reads back
+  (0.917, 0.083, 0.083) although probes prove the write and an immediate
+  readback inside the writer are pure red.
+- **Essence**: `vtkProperty::GetColor()` is NOT the diffuse color — it
+  recomputes `ComputeCompositeColor(Ambient, AmbientColor, Diffuse,
+  DiffuseColor, Specular, SpecularColor)` on every call (VTK
+  `vtkProperty.cxx`). With the app's light coefficients
+  (ambient 0.3 / diffuse 0.7 / specular 0.2) the composite mixes in the
+  specular color, producing the 1/12-scale deviation. The rendered color
+  was correct; only the test's read API was wrong.
+- **Fix**: assert per-entity tints with `GetDiffuseColor()`, which returns
+  exactly what `SetColor` writes; never use `GetColor()` for single-color
+  assertions.
+- **Verification**: `planar_normal_arrow` color assertions pass 3x after
+  the switch; no production code change was needed.
+
+## 35. Facet Opacity / Light Intensity sliders do nothing (+ "Mesh not found")
+
+- **Symptom**: selecting a `ccFacet` and dragging the property panel's Opacity
+  slider logs `[VtkVis::setMeshOpacity] Mesh with id <N> not found` and changes
+  nothing; the Light Intensity slider is silently inert.
+- **Essence**: a facet owns NO actor under its own viewID — its renderable
+  content is the contour polyline + polygon mesh CHILDREN (each with its own
+  ID). The panel's single-entity path addresses the facet's own ID, so opacity
+  hits `setMeshOpacity`'s not-found branch (no actor, no source-object mapping)
+  and light stores an override under an ID no actor reads. The panel already
+  has recursive group-apply machinery (`applyOpacityToVtkOnly` /
+  `applyLightIntensityToObjects`), but `isOpacityFolder == isGroup()` excluded
+  facets. Version-independent ownership/routing issue, not a Qt/VTK delta.
+- **Fix** (owner: `app/db_tree/ecvPropertiesTreeDelegate.cpp`): add
+  `isOpacityComposite = isGroup || FACET` and route the opacity/light apply +
+  readback paths through it (reusing the existing recursion). Add
+  `ownsAppearanceActor = isOpacityRenderable && !FACET` so the opacity recursion
+  skips the facet's actor-less self-ID (avoids the warning) and descends into
+  children; persist the facet's own opacity for slider readback. Light keeps its
+  harmless self-override (aids the descendant-average readback).
+  `setPointCloudOpacity`/`setShapeOpacity` already no-op silently on absent
+  actors, so the hidden contour-vertices cloud raises no new warning.
+- **Verification**: `ACloudViewer` compiles+links; focused subset
+  (planar_normal_arrow / vtk_shortcuts / vtk_shortcuts_graphics / view_linkage)
+  passes 3x under Xvfb/xcb on Qt5/VTK 9.3. No Qt6 tree locally; change contains
+  no Qt-version conditional.

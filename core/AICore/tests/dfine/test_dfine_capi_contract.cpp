@@ -1,0 +1,131 @@
+// ----------------------------------------------------------------------------
+// -                        CloudViewer: www.cloudViewer.org                  -
+// ----------------------------------------------------------------------------
+// Copyright (c) 2018-2024 www.cloudViewer.org
+// SPDX-License-Identifier: MIT
+// ----------------------------------------------------------------------------
+//
+// D-FINE C API contract test — fast, no GGUF assets required. Covers ABI,
+// options lifecycle, error paths, the model catalog and warmup/shutdown.
+// Exercises every exported aicore_dfine_* declaration.
+
+#include <gtest/gtest.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include "aicore/dfine_capi.h"
+
+TEST(DfineCApiContract, AbiAndNullReleaseQueries) {
+    EXPECT_GE(aicore_dfine_abi_version(), 1);
+
+    // Null-safe teardown / lifecycle.
+    aicore_dfine_free(nullptr);
+    aicore_dfine_options_free(nullptr);
+    aicore_dfine_free_buffer(nullptr);
+
+    EXPECT_EQ(aicore_dfine_load_opts(nullptr, nullptr), nullptr);
+    EXPECT_EQ(aicore_dfine_is_ready(nullptr), 0);
+    EXPECT_EQ(aicore_dfine_last_error(nullptr), nullptr);
+    EXPECT_EQ(aicore_dfine_detection_count(nullptr), -1);
+    aicore_dfine_detection det{};
+    EXPECT_EQ(aicore_dfine_detection_at(nullptr, 0, &det), -1);
+    EXPECT_EQ(aicore_dfine_detection_at(nullptr, 0, nullptr), -1);
+    aicore_pipeline_timings timings{};
+    EXPECT_EQ(aicore_dfine_last_pipeline_timings(nullptr, &timings), -1);
+    EXPECT_EQ(aicore_dfine_detect_image(nullptr, nullptr, 0.f, 0), -1);
+}
+
+TEST(DfineCApiContract, ClassFilterOptionsAndFailedLoadIntrospection) {
+    // Options lifecycle.
+    aicore_dfine_options* opts = aicore_dfine_options_new();
+    ASSERT_NE(opts, nullptr);
+    aicore_dfine_options_set_device(opts, "cpu");
+    aicore_dfine_options_set_threads(opts, 1);
+
+    // Class-filter allowlist: null-safe, copies the array, and must not
+    // break loading (the filter is applied at post-process time only).
+    aicore_dfine_options_set_class_filter(nullptr, nullptr, 0);
+    aicore_dfine_options_set_class_filter(opts, nullptr, 0);
+    const uint32_t some_ids[] = {0u, 62u, 63u};
+    aicore_dfine_options_set_class_filter(opts, some_ids, 3);
+    aicore_dfine_options_set_class_filter(opts, some_ids, 0);  // reset
+    aicore_dfine_options_set_class_filter(opts, some_ids, 3);
+
+    // Class names: no model loaded -> NULL and count 0 (NULL ctx and failed
+    // load).
+    uint32_t n_names = 99u;
+    EXPECT_EQ(aicore_dfine_context_class_names(nullptr, &n_names), nullptr);
+    EXPECT_EQ(n_names, 0u);
+    EXPECT_EQ(aicore_dfine_context_class_names(nullptr, nullptr), nullptr);
+
+    // Loading a nonexistent file must fail cleanly and report an error.
+    aicore_dfine_ctx* ctx =
+            aicore_dfine_load_opts("/nonexistent/dfine-model.gguf", opts);
+    ASSERT_NE(ctx, nullptr);  // ctx is allocated; the model inside failed
+    EXPECT_EQ(aicore_dfine_is_ready(ctx), 0);
+    EXPECT_NE(aicore_dfine_last_error(ctx), nullptr);
+
+    // Introspection on a failed-load ctx: empty device/variant, zero sizes.
+    EXPECT_STREQ(aicore_dfine_context_variant(ctx), "");
+    EXPECT_EQ(aicore_dfine_context_image_size(ctx), 0u);
+    EXPECT_EQ(aicore_dfine_context_num_classes(ctx), 0u);
+    n_names = 99u;
+    EXPECT_EQ(aicore_dfine_context_class_names(ctx, &n_names), nullptr);
+    EXPECT_EQ(n_names, 0u);
+    EXPECT_NE(aicore_dfine_context_device(ctx), nullptr);
+    EXPECT_EQ(aicore_dfine_context_threads(ctx), 0);
+
+    // Detect on a failed-load ctx and with an invalid view both fail.
+    EXPECT_EQ(aicore_dfine_detect_image(ctx, nullptr, 0.f, 0), -1);
+    aicore_image_view view{};
+    EXPECT_EQ(aicore_dfine_detect_image(ctx, &view, 0.f, 0), -1);
+    // Timings without a detect: the ctx has none recorded yet.
+    aicore_pipeline_timings timings{};
+    EXPECT_EQ(aicore_dfine_last_pipeline_timings(ctx, &timings), -1);
+
+    aicore_dfine_free(ctx);
+    aicore_dfine_options_free(opts);
+}
+
+TEST(DfineCApiContract, CatalogSinglePublishedModel) {
+    // One published D-FINE container today (D-FINE-S COCO-80 F32).
+    EXPECT_EQ(aicore_dfine_model_count(), 1);
+    EXPECT_EQ(aicore_dfine_model_at(-1), nullptr);
+    EXPECT_EQ(aicore_dfine_model_at(aicore_dfine_model_count()), nullptr);
+    EXPECT_EQ(aicore_dfine_model_default_index(), 0);
+
+    const aicore_dfine_model_entry* first = aicore_dfine_model_at(0);
+    ASSERT_TRUE(first != nullptr && first->filename != nullptr &&
+                first->download_url != nullptr &&
+                first->display_name != nullptr &&
+                first->quant_note != nullptr && first->license_note != nullptr);
+    EXPECT_STREQ(first->filename, "dfine_s_obj2coco.gguf");
+    EXPECT_TRUE(std::strstr(first->download_url, "D-FINE-GGUF") != nullptr);
+    EXPECT_TRUE(first->confidence_threshold > 0.f &&
+                first->confidence_threshold < 1.f);
+
+    const aicore_dfine_model_entry* by_name =
+            aicore_dfine_model_by_filename(first->filename);
+    EXPECT_TRUE(by_name != nullptr &&
+                std::strcmp(by_name->download_url, first->download_url) == 0);
+    EXPECT_EQ(aicore_dfine_model_by_filename("nope.gguf"), nullptr);
+    EXPECT_EQ(aicore_dfine_model_by_filename(nullptr), nullptr);
+    EXPECT_TRUE(aicore_dfine_model_download_base() != nullptr &&
+                std::strstr(aicore_dfine_model_download_base(),
+                            "D-FINE-GGUF") != nullptr);
+}
+
+TEST(DfineCApiContract, CpuWarmupAndIdempotentShutdown) {
+    // Device enumeration / warmup.
+    EXPECT_EQ(aicore_dfine_warmup_backend("cpu"), 0);
+    aicore_dfine_shutdown();
+    aicore_dfine_shutdown();  // idempotent
+}
+
+TEST(DfineCApiContract, OwnedModelCacheDirectory) {
+    char* dir = aicore_dfine_model_cache_dir();
+    EXPECT_TRUE(dir != nullptr && std::strlen(dir) > 0);
+    aicore_dfine_free_buffer(dir);
+}

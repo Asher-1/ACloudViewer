@@ -19,7 +19,9 @@
 #include <VtkRendering/Core/VtkRenderingUtils.h>
 
 // ECV_DB
+#include <Tools/SelectionTools/cvHardwareSelector.h>
 #include <Tools/SelectionTools/cvSelectionHighlighter.h>
+#include <Tools/SelectionTools/cvSelectionPipeline.h>
 #include <ecvMesh.h>
 #include <ecvNormalVectors.h>
 #include <ecvPointCloud.h>
@@ -1583,6 +1585,10 @@ static bool UpdatePointCloudPolyData(vtkSmartPointer<vtkPolyData> polydata,
     // Use the vtkAlgorithm API (SetInputDataObject) which works for both.
     vtkMapper* mapper = it->second.actor->GetMapper();
     if (!mapper) return false;
+    // Same-input skip: retained shared-template actors (normal arrows) are
+    // re-fed the identical cached polydata on every redraw; Modified() here
+    // would invalidate their VBO each frame for no geometry change.
+    if (mapper->GetInputDataObject(0, 0) == polydata) return true;
     mapper->SetInputDataObject(polydata);
     if (polydata->GetPointData()->GetScalars()) {
         double minmax[2];
@@ -2023,8 +2029,28 @@ void VtkVis::drawMesh(const CC_DRAW_CONTEXT& context, ccGenericMesh* mesh) {
         return;
     }
 
-    auto polydata = Converters::Cc2Vtk::MeshToPolyData(pc, mesh);
-    if (!polydata) return;
+    // Shared-template reuse: fixed-ID colorless templates (the unit normal
+    // arrow symbols drawn once per facet/plane) carry identical geometry
+    // for every instance, so convert ONCE and share the polydata across
+    // all N actors — per-instance pose/color live on the actor, never in
+    // the geometry. O(1) conversion for N facets instead of O(N).
+    vtkSmartPointer<vtkPolyData> polydata;
+    const bool isTemplate = mesh->isFixedId() && !mesh->colorsShown() &&
+                            !mesh->sfShown() &&
+                            !(mesh->hasMaterials() && mesh->materialsShown());
+    if (isTemplate) {
+        auto it = m_templatePolyDataCache.find(mesh);
+        if (it != m_templatePolyDataCache.end()) {
+            polydata = it->second;
+        }
+    }
+    if (!polydata) {
+        polydata = Converters::Cc2Vtk::MeshToPolyData(pc, mesh);
+        if (!polydata) return;
+        if (isTemplate) {
+            m_templatePolyDataCache[mesh] = polydata;
+        }
+    }
 
     // Per-entity leaves evicted by the aggregation gate (wireframe/points,
     // normals-off, gaussian, stippling) build their dedicated actor HERE.
@@ -2793,10 +2819,32 @@ void VtkVis::transformEntities(const CC_DRAW_CONTEXT& context) {
             double* origin = actor->GetOrigin();
             vtkSmartPointer<vtkTransform> trans =
                     getTransformation(context, CCVector3d::fromArray(origin));
-            actor->SetUserTransform(trans);
-            actor->Modified();
-            // Actor transform changes the visible-prop bounds.
-            invalidateGeometryBounds();
+            // Compose the ancestor GL-transform accumulation so a
+            // transformInfo-driven entity (normal arrow, clip-box handle,
+            // label marker) also follows its owner's setGLTransformation
+            // drag. Final pose = glTransAccum * localPose. Without this the
+            // local pose would ignore the ancestor transform; the trailing
+            // GL-trans pass in VtkDisplayTools::draw is skipped for these
+            // entities (it would otherwise overwrite this pose).
+            if (context.hasGLTransAccum) {
+                vtkSmartPointer<vtkMatrix4x4> glMat =
+                        vtkSmartPointer<vtkMatrix4x4>::New();
+                const float* d = context.glTransAccum.data();
+                for (int r = 0; r < 4; ++r)
+                    for (int c = 0; c < 4; ++c)
+                        glMat->SetElement(r, c,
+                                          static_cast<double>(d[c * 4 + r]));
+                vtkSmartPointer<vtkMatrix4x4> composed =
+                        vtkSmartPointer<vtkMatrix4x4>::New();
+                vtkMatrix4x4::Multiply4x4(glMat, trans->GetMatrix(), composed);
+                trans->SetMatrix(composed);
+            }
+            // Change-detecting apply: a static arrow re-posed identically on
+            // every redraw must not Modified() the actor / invalidate cached
+            // scene bounds each frame.
+            if (setActorUserTransformIfChanged(actor, trans->GetMatrix())) {
+                invalidateGeometryBounds();
+            }
         }
     }
 }
@@ -4013,6 +4061,24 @@ bool VtkVis::removeEntities(const CC_DRAW_CONTEXT& context) {
     // eviction) would dereference.
     if (removeFlag) {
         removeSourceObject(removeViewID);
+        // Evict shared-template polydata entries whose instance actors were
+        // just removed (instance viewIDs are "<uniqueId>_<templateViewId>").
+        // The cache is tiny (a handful of templates), so the scan is O(1)
+        // in practice and keeps a destroyed template from being reused.
+        for (auto it = m_templatePolyDataCache.begin();
+             it != m_templatePolyDataCache.end();) {
+            const std::string tid =
+                    CVTools::FromQString(it->first->getViewId());
+            if (removeViewID == tid ||
+                (removeViewID.size() > tid.size() &&
+                 removeViewID.compare(removeViewID.size() - tid.size(),
+                                      tid.size(), tid) == 0 &&
+                 removeViewID[removeViewID.size() - tid.size() - 1] == '_')) {
+                it = m_templatePolyDataCache.erase(it);
+            } else {
+                ++it;
+            }
+        }
     }
 
     return removeFlag;
@@ -5885,7 +5951,10 @@ void VtkVis::setupInteractor(vtkRenderWindowInteractor* iren,
     iren->Initialize();
 
     auto pp = vtkSmartPointer<vtkPointPicker>::New();
-    pp->SetTolerance(pp->GetTolerance() * 2);
+    // VTK default tolerance (0.025 of the viewport diagonal); inflating it
+    // trades pick precision for hit rate — the tolerance-based software pick
+    // has no occlusion test, so a wide tolerance returns points far from the
+    // clicked pixel. Precision matters here; keep the default.
     iren->SetPicker(pp);
 }
 /********************************Actor
@@ -6635,6 +6704,85 @@ std::string VtkVis::nearestCameraFaceUnderPixel(double x, double y) {
         }
     }
     return std::string();
+}
+
+bool VtkVis::pickPointAt(double x,
+                         double y,
+                         int radiusPix,
+                         std::string& viewId,
+                         vtkIdType& pointId) {
+    viewId.clear();
+    pointId = -1;
+
+    auto* ren = getRendererCollection()->GetFirstRenderer();
+    if (!ren) return false;
+
+    // One hardware pass: POINT ids are rendered into the ID buffer and the
+    // clicked pixel (or, on a miss, the nearest hit within radiusPix via
+    // cvHardwareSelector's PointPickingRadius halo — the same behavior as
+    // vtkPVHardwareSelector::Select) yields the point that was actually
+    // rendered there. Depth tested by construction, so occluded and hidden
+    // points can never win.
+    vtkSmartPointer<cvHardwareSelector> selector;
+    selector.TakeReference(cvHardwareSelector::New());
+    selector->SetRenderer(ren);
+    selector->SetFieldAssociation(vtkDataObject::FIELD_ASSOCIATION_POINTS);
+    selector->SetSelectableProps(cvSelectionPipeline::dataSelectionProps(this));
+    if (radiusPix > 0) {
+        selector->SetPointPickingRadius(static_cast<unsigned int>(radiusPix));
+    }
+
+    const int px = static_cast<int>(x);
+    const int py = static_cast<int>(y);
+    int region[4] = {px, py, px, py};
+    vtkSmartPointer<vtkSelection> selection;
+    selection.TakeReference(selector->Select(region));
+    if (!selection || selection->GetNumberOfNodes() == 0) return false;
+
+    vtkSelectionNode* node = selection->GetNode(0);
+    if (!node) return false;
+    vtkActor* actor = vtkActor::SafeDownCast(vtkProp::SafeDownCast(
+            node->GetProperties()->Get(vtkSelectionNode::PROP())));
+    if (!actor) return false;
+
+    // Clouds only: reverse-map the hit actor through the cloud actor map so
+    // mesh/label/overlay actors leave this pick unresolved (the caller falls
+    // back to the CPU sweep, keeping the mesh triangle path unchanged).
+    auto cloudMap = getCloudActorMap();
+    if (!cloudMap) return false;
+    for (const auto& entry : *cloudMap) {
+        if (entry.second.actor.GetPointer() == actor) {
+            viewId = entry.first;
+            break;
+        }
+    }
+    if (viewId.empty()) return false;
+
+    // The hardware selector writes the hit ids as a vtkIdTypeArray selection
+    // list (vtkSelectionNode stores it as vtkAbstractArray).
+    auto* hitIds = vtkIdTypeArray::SafeDownCast(node->GetSelectionList());
+    if (!hitIds || hitIds->GetNumberOfTuples() == 0) return false;
+    const vtkIdType localId = hitIds->GetValue(0);
+
+    // Remap through vtkOriginalPointIds: Cc2Vtk::PointCloudToPolyData skips
+    // points hidden by the visibility table / SF display range, so the VTK
+    // point index equals the source cloud index only when no filtering was
+    // applied.
+    const auto it = cloudMap->find(viewId);
+    if (it == cloudMap->end() || !it->second.actor ||
+        !it->second.actor->GetMapper()) {
+        return false;
+    }
+    auto* polydata = vtkPolyData::SafeDownCast(
+            it->second.actor->GetMapper()->GetInputDataObject(0, 0));
+    auto* origIds = polydata ? vtkIdTypeArray::SafeDownCast(
+                                       polydata->GetPointData()->GetArray(
+                                               "vtkOriginalPointIds"))
+                             : nullptr;
+    pointId = (origIds && localId < origIds->GetNumberOfTuples())
+                      ? origIds->GetValue(localId)
+                      : localId;
+    return true;
 }
 
 std::string VtkVis::pickLeafViewId(double x, double y, vtkActor* hintActor) {

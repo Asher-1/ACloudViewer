@@ -24,6 +24,7 @@
 
 #include <cstring>
 
+#include "aicore/dfine_capi.h"
 #include "aicore/facedetect_capi.h"
 #include "aicore/gkd_capi.h"
 #include "aicore/rfdetr_capi.h"
@@ -66,6 +67,17 @@ TEST(ModelCatalogDefaults, RfDetrDefaultIsRecommended) {
     ASSERT_TRUE(e && e->quant_note);
     ASSERT_TRUE(noteHasRecommended(e->quant_note));
     ASSERT_TRUE(std::strcmp(e->filename, "rfdetr-nano-f16.gguf") == 0);
+}
+
+TEST(ModelCatalogDefaults, DfineDefaultIsRecommended) {
+    const int n = aicore_dfine_model_count();
+    ASSERT_TRUE(n > 0);
+    const int d = aicore_dfine_model_default_index();
+    ASSERT_TRUE(d >= 0 && d < n);
+    const aicore_dfine_model_entry* e = aicore_dfine_model_at(d);
+    ASSERT_TRUE(e && e->quant_note);
+    ASSERT_TRUE(noteHasRecommended(e->quant_note));
+    ASSERT_TRUE(std::strcmp(e->filename, "dfine_s_obj2coco.gguf") == 0);
 }
 
 TEST(ModelCatalogDefaults, YoloRoleDefaultsAreRecommended) {

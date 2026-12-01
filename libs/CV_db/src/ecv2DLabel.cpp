@@ -999,6 +999,25 @@ bool cc2DLabel::acceptClick(int x, int y, Qt::MouseButton button) {
     return false;
 }
 
+namespace {
+
+// Upstream cc2DLabel lifts every picked point from its entity's local frame
+// to the world frame before any projection or marker math. The VTK backend
+// bakes the same accumulated transform into the entity actors
+// (VtkVis::applyGLTransform), so label geometry emitted in raw local
+// coordinates detaches from its entity whenever the entity carries a
+// transformation.
+CCVector3 pickedPointWorldPos(const cc2DLabel::PickedPoint& pp) {
+    CCVector3 P = pp.getPointPosition();
+    ccGLMatrix trans;
+    if (pp.entity() && pp.entity()->getAbsoluteGLTransformation(trans)) {
+        trans.apply(P);
+    }
+    return P;
+}
+
+}  // namespace
+
 void cc2DLabel::drawMeOnly(CC_DRAW_CONTEXT& context) {
     if (m_pickedPoints.empty()) return;
     if (!MACRO_Foreground(context)) return;
@@ -1077,9 +1096,9 @@ void cc2DLabel::drawMeOnly3D(CC_DRAW_CONTEXT& context) {
                         CCVector3* C = const_cast<CCVector3*>(
                                 m_polyVertices->getPointPersistentPtr(2));
 
-                        *A = m_pickedPoints[0].getPointPosition();
-                        *B = m_pickedPoints[1].getPointPosition();
-                        *C = m_pickedPoints[2].getPointPosition();
+                        *A = pickedPointWorldPos(m_pickedPoints[0]);
+                        *B = pickedPointWorldPos(m_pickedPoints[1]);
+                        *C = pickedPointWorldPos(m_pickedPoints[2]);
 
                         ccGenericPointCloud* gencloud =
                                 ccHObjectCaster::ToGenericPointCloud(
@@ -1155,9 +1174,9 @@ void cc2DLabel::drawMeOnly3D(CC_DRAW_CONTEXT& context) {
                         c_unitTriMarker->getContourVertices()
                                 ->getPointPersistentPtr(2));
 
-                *A = m_pickedPoints[0].getPointPosition();
-                *B = m_pickedPoints[1].getPointPosition();
-                *C = m_pickedPoints[2].getPointPosition();
+                *A = pickedPointWorldPos(m_pickedPoints[0]);
+                *B = pickedPointWorldPos(m_pickedPoints[1]);
+                *C = pickedPointWorldPos(m_pickedPoints[2]);
 
                 // build-up point maker own 'context'
                 CC_DRAW_CONTEXT markerContext = context;
@@ -1197,8 +1216,8 @@ void cc2DLabel::drawMeOnly3D(CC_DRAW_CONTEXT& context) {
                         ;
                 float lineWidth = c_sizeFactor * context.renderZoom;
 
-                CCVector3 lineSt = m_pickedPoints[0].getPointPosition();
-                CCVector3 lineEd = m_pickedPoints[1].getPointPosition();
+                CCVector3 lineSt = pickedPointWorldPos(m_pickedPoints[0]);
+                CCVector3 lineEd = pickedPointWorldPos(m_pickedPoints[1]);
 
                 // we draw the line
                 WIDGETS_PARAMETER param(WIDGETS_TYPE::WIDGET_LINE_3D, m_lineID);
@@ -1242,7 +1261,7 @@ void cc2DLabel::drawMeOnly3D(CC_DRAW_CONTEXT& context) {
 
                 static constexpr float LABEL_MARKER_PIXEL_SIZE = 10.0f;
                 for (size_t i = 0; i < count; i++) {
-                    CCVector3 P = m_pickedPoints[i].getPointPosition();
+                    CCVector3 P = pickedPointWorldPos(m_pickedPoints[i]);
 
                     WIDGETS_PARAMETER param(WIDGETS_TYPE::WIDGET_POINT,
                                             QString::number(i) + m_sphereIdfix);
@@ -1374,7 +1393,7 @@ void cc2DLabel::drawMeOnly2D(CC_DRAW_CONTEXT& context) {
                 ev->getGLCameraParameters(camera);
             }
             for (size_t i = 0; i < count; i++) {
-                CCVector3 P3D = m_pickedPoints[i].getPointPosition();
+                CCVector3 P3D = pickedPointWorldPos(m_pickedPoints[i]);
                 camera.projectSafe(P3D, m_pickedPoints[i].pos2D);
             }
         }

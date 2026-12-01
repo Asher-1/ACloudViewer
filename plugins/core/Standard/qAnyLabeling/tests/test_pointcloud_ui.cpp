@@ -23,13 +23,16 @@
 #include <QFileDialog>
 #include <QGraphicsScene>
 #include <QGraphicsView>
+#include <QGridLayout>
 #include <QHash>
+#include <QHelpEvent>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QLineF>
 #include <QListWidget>
@@ -37,23 +40,33 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QOpenGLWidget>
+#include <QPaintEngine>
 #include <QPainter>
+#include <QPainterPath>
 #include <QProgressDialog>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QScreen>
 #include <QSettings>
 #include <QSlider>
 #include <QSpinBox>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QStatusBar>
+#include <QStyleOptionViewItem>
+#include <QStyledItemDelegate>
 #include <QTabWidget>
 #include <QTemporaryDir>
+#include <QTextItem>
 #include <QTimer>
+#include <QToolBar>
 #include <QToolButton>
+#include <QToolTip>
 #include <QVariantAnimation>
 #include <QWheelEvent>
 #include <QWindow>
 #include <QtEndian>
+#include <QtTest/QtTest>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -66,9 +79,85 @@
 #include "PointCloudControls.h"
 #include "PointCloudCuboidView.h"
 #include "PointCloudDatasetExporter.h"
+#include "PointCloudIcons.h"
+#include "PointCloudTaskDialog.h"
 #include "PointCloudView.h"
 #include "PointCloudWindow.h"
 #include "QtCompat.h"
+// Direct input synthesis via QApplication::sendEvent, so the suite keeps
+// its GoogleTest assertions (tests/README.md) without linking the Qt
+// test library. Default positions match the removed helpers
+// (the center of the target widget).
+namespace {
+
+QPoint synthesizedPos(const QWidget* widget, const QPoint& pos) {
+    return pos.isNull() ? QRect(QPoint(0, 0), widget->size()).center() : pos;
+}
+
+void sendMouseEvent(QWidget* widget,
+                    QEvent::Type type,
+                    Qt::MouseButton button,
+                    Qt::MouseButtons buttons,
+                    Qt::KeyboardModifiers modifiers,
+                    const QPoint& pos) {
+    const QPoint center = synthesizedPos(widget, pos);
+    QMouseEvent event(type, QPointF(center),
+                      QPointF(widget->mapToGlobal(center)), button, buttons,
+                      modifiers);
+    QApplication::sendEvent(widget, &event);
+}
+
+void testMouseMove(QWidget* widget, const QPoint& pos = QPoint()) {
+    sendMouseEvent(widget, QEvent::MouseMove, Qt::NoButton, Qt::NoButton,
+                   Qt::NoModifier, pos);
+}
+
+void testMousePress(QWidget* widget,
+                    Qt::MouseButton button,
+                    Qt::KeyboardModifiers modifiers,
+                    const QPoint& pos = QPoint()) {
+    sendMouseEvent(widget, QEvent::MouseButtonPress, button, button, modifiers,
+                   pos);
+}
+
+void testMouseRelease(QWidget* widget,
+                      Qt::MouseButton button,
+                      Qt::KeyboardModifiers modifiers,
+                      const QPoint& pos = QPoint()) {
+    sendMouseEvent(widget, QEvent::MouseButtonRelease, button, Qt::NoButton,
+                   modifiers, pos);
+}
+
+void testMouseClick(QWidget* widget,
+                    Qt::MouseButton button,
+                    Qt::KeyboardModifiers modifiers,
+                    const QPoint& pos = QPoint()) {
+    testMousePress(widget, button, modifiers, pos);
+    testMouseRelease(widget, button, modifiers, pos);
+}
+
+void testMouseDClick(QWidget* widget,
+                     Qt::MouseButton button,
+                     Qt::KeyboardModifiers modifiers,
+                     const QPoint& pos = QPoint()) {
+    sendMouseEvent(widget, QEvent::MouseButtonDblClick, button, button,
+                   modifiers, pos);
+}
+
+void testKeyClick(QWidget* widget, Qt::Key key) {
+    QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier);
+    QApplication::sendEvent(widget, &press);
+    QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
+    QApplication::sendEvent(widget, &release);
+}
+
+void testWait(int milliseconds) {
+    const QDeadlineTimer deadline(milliseconds);
+    while (!deadline.hasExpired())
+        QApplication::processEvents(QEventLoop::AllEvents, 50);
+}
+
+}  // namespace
 
 static QWheelEvent wheelEvent(
         const QPointF& position,
@@ -4539,6 +4628,1897 @@ TEST(PointCloudDialogTest, LeavingCleanFrameDoesNotWriteLabels) {
     EXPECT_FALSE(QFileInfo::exists(dataset + QStringLiteral("/2.label")));
 }
 
+// The wizard's error label is the only one carrying the error stylesheet.
+QLabel* taskDialogError(QDialog* dialog) {
+    for (auto* label : dialog->findChildren<QLabel*>())
+        if (label->styleSheet().contains(QStringLiteral("#e03e3e")))
+            return label;
+    return nullptr;
+}
+// Rows die through deleteLater; flush the pending deletes before counting.
+void flushTaskRows() {
+    QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QApplication::processEvents();
+}
+// The class rows own the wizard's unnamed spin boxes and edits; the data page
+// and the camera page name theirs.
+QList<QSpinBox*> taskDialogRowIds(QDialog* dialog) {
+    return dialog->findChildren<QSpinBox*>();
+}
+QList<QLineEdit*> taskDialogRowEdits(QDialog* dialog) {
+    // Each class row pairs one spin box with one name edit; a spin box also
+    // owns an internal unnamed line edit that must not be mistaken for a row.
+    // A removed row is out of its layout at once even though the widget still
+    // awaits deleteLater, so the layout membership decides the count.
+    QList<QLineEdit*> edits;
+    for (auto* spin : dialog->findChildren<QSpinBox*>()) {
+        QWidget* row = spin->parentWidget();
+        if (!row || !row->parentWidget() || !row->parentWidget()->layout() ||
+            row->parentWidget()->layout()->indexOf(row) < 0)
+            continue;
+        for (auto* edit : row->findChildren<QLineEdit*>())
+            if (edit->parentWidget() == row) edits.append(edit);
+    }
+    return edits;
+}
+QPushButton* taskDialogButton(QDialog* dialog, const QString& text) {
+    for (auto* button : dialog->findChildren<QPushButton*>())
+        if (button->text() == text) return button;
+    return nullptr;
+}
+// Upstream configure: the task radio, one class, the point cloud directory and
+// the optional output directory, ending on the camera page.
+void configureTaskDialog(QDialog* dialog,
+                         const QString& directory,
+                         bool detection,
+                         const QString& output = QString(),
+                         const QString& cameraDirectory = QString()) {
+    auto* pages = dialog->findChild<QStackedWidget*>();
+    auto* next = dialog->findChild<QPushButton*>("pointcloudConfirmButton");
+    ASSERT_TRUE(pages && next);
+    if (detection) {
+        dialog->findChild<QRadioButton*>("PointCloudTaskDetection")
+                ->setChecked(true);
+        const QList<QLineEdit*> edits = taskDialogRowEdits(dialog);
+        ASSERT_TRUE(edits.size() == 1);
+        edits.first()->setText("Vehicle");
+    } else {
+        dialog->findChild<QRadioButton*>("PointCloudTaskSegmentation")
+                ->setChecked(true);
+        flushTaskRows();
+        ASSERT_TRUE(taskDialogRowEdits(dialog).isEmpty());
+        taskDialogButton(dialog, "New class")->click();
+        flushTaskRows();
+        const QList<QLineEdit*> edits = taskDialogRowEdits(dialog);
+        ASSERT_TRUE(edits.size() == 1);
+        edits.first()->setText("Road");
+        taskDialogRowIds(dialog).first()->setValue(2);
+    }
+    next->click();
+    ASSERT_TRUE(pages->currentIndex() == 1)
+            << taskDialogError(dialog)->text().toStdString();
+    dialog->findChild<QLineEdit*>("PointCloudTaskDirectory")
+            ->setText(directory);
+    if (!output.isEmpty())
+        dialog->findChild<QLineEdit*>("PointCloudTaskOutput")->setText(output);
+    next->click();
+    ASSERT_TRUE(pages->currentIndex() == 2)
+            << taskDialogError(dialog)->text().toStdString();
+    if (!cameraDirectory.isEmpty())
+        dialog->findChild<QLineEdit*>("PointCloudCameraDirectory")
+                ->setText(cameraDirectory);
+}
+
+// Upstream tests drive CreateTaskDialog through a patched exec while the
+// window blocks in create_task. The wizard is modal here, so a timer reacts
+// once it appears; a step that fails midway must not leave the wizard open and
+// block the window forever.
+void driveTaskDialog(PointCloudWindow* window,
+                     const std::function<void(QDialog*)>& step) {
+    QTimer::singleShot(0, window, [window, step] {
+        auto* dialog = window->findChild<QDialog*>("PointCloudTaskDialog");
+        if (!dialog) return;
+        step(dialog);
+        if (dialog->isVisible()) dialog->reject();
+        QApplication::processEvents();
+    });
+}
+
+// Upstream test_toolbar_has_one_task_entry: the file toolbar opens with the
+// task entry alone and none of the standalone-dialog entries.
+TEST(PointCloudTaskDialogTest, ToolbarHasOneTaskEntry) {
+    AutosaveSession session;
+    ASSERT_TRUE(session.ok) << session.error.toStdString();
+    auto* toolbar = session.window.findChild<QToolBar*>("pointcloudFileTools");
+    ASSERT_TRUE(toolbar);
+    QStringList names;
+    for (QAction* action : toolbar->actions()) names.append(action->text());
+    ASSERT_TRUE(!names.isEmpty());
+    EXPECT_TRUE(names.first() == "Create task") << names.first().toStdString();
+    for (const char* absent :
+         {"Open file", "Open dir", "Output dir", "Camera image"})
+        EXPECT_FALSE(names.contains(QLatin1String(absent))) << absent;
+}
+
+// Upstream test_class_edits_validation_and_task_drafts.
+TEST(PointCloudTaskDialogTest, ClassValidationAndTaskDrafts) {
+    AutosaveSession session;
+    ASSERT_TRUE(session.ok) << session.error.toStdString();
+    auto& window = session.window;
+    const QMap<int, QString> windowClasses = definedClassNames(session.classes);
+    PointCloudTaskDialog dialog(&window);
+    auto* pages = dialog.findChild<QStackedWidget*>();
+    auto* next = dialog.findChild<QPushButton*>("pointcloudConfirmButton");
+    ASSERT_TRUE(pages && next);
+    QLabel* error = taskDialogError(&dialog);
+    ASSERT_TRUE(error);
+    // An empty setup cannot advance and reports the reason. Rows die through
+    // deleteLater, so the deferred deletes are flushed before counting.
+    const auto removeRows = [&] {
+        const QList<QPushButton*> removes =
+                dialog.findChildren<QPushButton*>("pointcloudIconButton");
+        for (auto* remove : removes) remove->click();
+        flushTaskRows();
+        return removes.size();
+    };
+    removeRows();
+    EXPECT_TRUE(taskDialogRowEdits(&dialog).isEmpty());
+    next->click();
+    EXPECT_TRUE(pages->currentIndex() == 0);
+    EXPECT_FALSE(error->isHidden());
+    // A single named class advances.
+    taskDialogButton(&dialog, "New class")->click();
+    QApplication::processEvents();
+    ASSERT_TRUE(taskDialogRowEdits(&dialog).size() == 1);
+    taskDialogRowEdits(&dialog).first()->setText("Vehicle");
+    next->click();
+    EXPECT_TRUE(pages->currentIndex() == 1);
+    taskDialogButton(&dialog, "Back")->click();
+    EXPECT_TRUE(pages->currentIndex() == 0);
+    // Neither an unnamed row nor a duplicate ID can advance.
+    taskDialogButton(&dialog, "New class")->click();
+    QApplication::processEvents();
+    const QList<QLineEdit*> edits = taskDialogRowEdits(&dialog);
+    ASSERT_TRUE(edits.size() == 2);
+    edits.last()->setText("Person");
+    taskDialogRowIds(&dialog).last()->setValue(1);
+    next->click();
+    EXPECT_TRUE(pages->currentIndex() == 0);
+    EXPECT_FALSE(error->isHidden());
+    // Upstream removes the duplicate row and keeps the first definition.
+    const QList<QPushButton*> removes =
+            dialog.findChildren<QPushButton*>("pointcloudIconButton");
+    ASSERT_TRUE(removes.size() == 2);
+    removes.last()->click();
+    flushTaskRows();
+    ASSERT_TRUE(taskDialogRowEdits(&dialog).size() == 1);
+    // Each task keeps its own draft; the rows never hold the unlabeled class.
+    dialog.findChild<QRadioButton*>("PointCloudTaskSegmentation")
+            ->setChecked(true);
+    flushTaskRows();
+    EXPECT_TRUE(taskDialogRowEdits(&dialog).isEmpty());
+    taskDialogButton(&dialog, "New class")->click();
+    flushTaskRows();
+    ASSERT_TRUE(taskDialogRowEdits(&dialog).size() == 1);
+    taskDialogRowEdits(&dialog).first()->setText("Road");
+    taskDialogRowIds(&dialog).first()->setValue(2);
+    dialog.findChild<QRadioButton*>("PointCloudTaskDetection")
+            ->setChecked(true);
+    flushTaskRows();
+    EXPECT_TRUE(taskDialogRowEdits(&dialog).first()->text() == "Vehicle");
+    dialog.findChild<QRadioButton*>("PointCloudTaskSegmentation")
+            ->setChecked(true);
+    flushTaskRows();
+    EXPECT_TRUE(taskDialogRowEdits(&dialog).first()->text() == "Road");
+    next->click();
+    EXPECT_TRUE(pages->currentIndex() == 1);
+    EXPECT_TRUE(dialog.result().detection == false);
+    ASSERT_TRUE(dialog.result().classes.size() == 2);
+    EXPECT_TRUE(dialog.result().classes.first().id == 0 &&
+                dialog.result().classes.first().name == "Unlabeled");
+    EXPECT_TRUE(dialog.result().classes.last().id == 2 &&
+                dialog.result().classes.last().name == "Road");
+    dialog.reject();
+    EXPECT_TRUE(definedClassNames(session.classes) == windowClasses);
+}
+
+// Upstream test_upload_requires_confirmation_and_matching_task.
+TEST(PointCloudTaskDialogTest, LoadClassesRequiresConfirmationAndTaskMatch) {
+    AutosaveSession session;
+    ASSERT_TRUE(session.ok) << session.error.toStdString();
+    auto& window = session.window;
+    QTemporaryDir temporary;
+    ASSERT_TRUE(temporary.isValid());
+    const QString path = temporary.filePath("classes.json");
+    ASSERT_TRUE(writeFile(path,
+                          R"({"version":1,"detection":{"classes":[)"
+                          R"({"id":1,"name":"Vehicle","color":"#6496F5"}]}})"));
+    PointCloudTaskDialog dialog(&window);
+    for (auto* remove :
+         dialog.findChildren<QPushButton*>("pointcloudIconButton"))
+        remove->click();
+    QApplication::processEvents();
+    taskDialogButton(&dialog, "New class")->click();
+    flushTaskRows();
+    ASSERT_TRUE(taskDialogRowEdits(&dialog).size() == 1);
+    taskDialogRowEdits(&dialog).first()->setText("Road");
+    taskDialogRowIds(&dialog).first()->setValue(2);
+    // The next file dialog is answered by the shared driver; the question is
+    // answered by the modal driver.
+    {
+        FileDialogDriver chooser(&dialog, path);
+        ModalDriver driver(&dialog);
+        driver.answer = QMessageBox::Cancel;
+        driver.start();
+        taskDialogButton(&dialog, "Load classes")->click();
+        flushTaskRows();
+        EXPECT_TRUE(taskDialogRowEdits(&dialog).size() == 1);
+        EXPECT_TRUE(taskDialogRowEdits(&dialog).first()->text() == "Road");
+    }
+    {
+        FileDialogDriver chooser(&dialog, path);
+        ModalDriver driver(&dialog);
+        driver.answer = QMessageBox::Ok;
+        driver.start();
+        taskDialogButton(&dialog, "Load classes")->click();
+        flushTaskRows();
+        const QList<QLineEdit*> edits = taskDialogRowEdits(&dialog);
+        ASSERT_TRUE(edits.size() == 1);
+        EXPECT_TRUE(edits.first()->text() == "Vehicle");
+        EXPECT_TRUE(taskDialogRowIds(&dialog).first()->value() == 1);
+    }
+    // A file without a section for the selected task is reported.
+    dialog.findChild<QRadioButton*>("PointCloudTaskSegmentation")
+            ->setChecked(true);
+    QApplication::processEvents();
+    EXPECT_TRUE(taskDialogRowEdits(&dialog).isEmpty());
+    {
+        FileDialogDriver chooser(&dialog, path);
+        ModalDriver driver(&dialog);
+        driver.start();
+        taskDialogButton(&dialog, "Load classes")->click();
+        QLabel* error = taskDialogError(&dialog);
+        ASSERT_TRUE(error);
+        EXPECT_FALSE(error->isHidden()) << error->text().toStdString();
+        EXPECT_TRUE(error->text().contains("does not contain"))
+                << error->text().toStdString();
+    }
+    EXPECT_TRUE(taskDialogRowEdits(&dialog).isEmpty());
+    dialog.reject();
+}
+
+// Upstream test_back_preserves_paths_classes_and_camera_settings.
+TEST(PointCloudTaskDialogTest, BackPreservesPathsClassesAndCameras) {
+    QTemporaryDir temporary;
+    ASSERT_TRUE(temporary.isValid());
+    const QString dataset = temporary.filePath("dataset");
+    ASSERT_TRUE(QDir().mkpath(dataset) &&
+                writeFile(dataset + QStringLiteral("/0000.bin"), cloudBytes()));
+    const QString cameraDirectory = temporary.filePath("image_00/data");
+    ASSERT_TRUE(QDir().mkpath(cameraDirectory));
+    QImage image(8, 8, QImage::Format_RGB32);
+    image.fill(Qt::gray);
+    ASSERT_TRUE(image.save(cameraDirectory + QStringLiteral("/0000.png")));
+    const QString calibration = temporary.filePath("calibration.json");
+    ASSERT_TRUE(writeFile(calibration,
+                          R"({"schema_version":1,"image_size":[8,8],)"
+                          R"("camera_model":"pinhole",)"
+                          R"("camera_matrix":[[50,0,50],[0,50,40],[0,0,1]],)"
+                          R"("T_pointcloud_to_camera":)"
+                          R"([[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]],)"
+                          R"("distortion_model":"none",)"
+                          R"("distortion_coefficients":[]})"));
+    PointCloudWindow window;
+    window.show();
+    PointCloudTaskDialog dialog(&window);
+    configureTaskDialog(&dialog, dataset, true, QString(), cameraDirectory);
+    auto* pages = dialog.findChild<QStackedWidget*>();
+    auto* next = dialog.findChild<QPushButton*>("pointcloudConfirmButton");
+    auto* back = taskDialogButton(&dialog, "Back");
+    ASSERT_TRUE(pages && next && back);
+    dialog.findChild<QLineEdit*>("PointCloudCameraCalibration")
+            ->setText(calibration);
+    back->click();
+    EXPECT_TRUE(pages->currentIndex() == 1);
+    EXPECT_TRUE(
+            dialog.findChild<QLineEdit*>("PointCloudTaskDirectory")->text() ==
+            dataset);
+    back->click();
+    EXPECT_TRUE(pages->currentIndex() == 0);
+    ASSERT_TRUE(taskDialogRowEdits(&dialog).size() == 1);
+    EXPECT_TRUE(taskDialogRowEdits(&dialog).first()->text() == "Vehicle");
+    next->click();
+    next->click();
+    next->click();
+    EXPECT_TRUE(dialog.QDialog::result() == QDialog::Accepted);
+    EXPECT_TRUE(samePath(dialog.result().outputDirectory, dataset));
+    ASSERT_TRUE(dialog.result().cameras.size() == 1);
+    EXPECT_TRUE(samePath(dialog.result().cameras.first().directory,
+                         cameraDirectory));
+    EXPECT_TRUE(dialog.result().cameras.first().hasCalibration);
+    // The wizard alone never touches the session.
+    EXPECT_TRUE(window.frame().path.isEmpty());
+    dialog.reject();
+}
+
+// Upstream test_camera_page_keyboard_finishes_or_cancels_wizard.
+TEST(PointCloudTaskDialogTest, CameraPageKeyboardFinishesOrCancels) {
+    QTemporaryDir temporary;
+    ASSERT_TRUE(temporary.isValid());
+    const QString dataset = temporary.filePath("dataset");
+    ASSERT_TRUE(QDir().mkpath(dataset) &&
+                writeFile(dataset + QStringLiteral("/0000.bin"), cloudBytes()));
+    PointCloudWindow window;
+    window.show();
+    for (bool accept : {true, false}) {
+        SCOPED_TRACE(accept);
+        PointCloudTaskDialog dialog(&window);
+        configureTaskDialog(&dialog, dataset, true);
+        dialog.show();
+        QApplication::processEvents();
+        // The camera page is on the wizard's last step; the Return and Escape
+        // keys are owned by the dialog's key handler (the default button and
+        // reject), the way upstream's focused field reaches them.
+        QKeyEvent press(QEvent::KeyPress,
+                        accept ? Qt::Key_Return : Qt::Key_Escape,
+                        Qt::NoModifier);
+        QKeyEvent release(QEvent::KeyRelease,
+                          accept ? Qt::Key_Return : Qt::Key_Escape,
+                          Qt::NoModifier);
+        QApplication::sendEvent(&dialog, &press);
+        QApplication::sendEvent(&dialog, &release);
+        QApplication::processEvents();
+        EXPECT_FALSE(dialog.isVisible());
+        EXPECT_TRUE((dialog.QDialog::result() == QDialog::Accepted) == accept);
+        dialog.deleteLater();
+        QApplication::processEvents();
+    }
+}
+
+// Upstream test_camera_browse_buttons_align_with_wizard_footer: every camera
+// row's browse buttons share the wizard footer's right edge. The plugin's
+// wizard keeps an adaptive height instead of the upstream fixed size, so the
+// scroll-bar precondition of the upstream case does not apply; the alignment
+// through the reserved scrollbar gutter is asserted instead.
+TEST(PointCloudTaskDialogTest, CameraBrowseButtonsAlignWithWizardFooter) {
+    QTemporaryDir temporary;
+    ASSERT_TRUE(temporary.isValid());
+    const QString dataset = temporary.filePath("dataset");
+    ASSERT_TRUE(QDir().mkpath(dataset) &&
+                writeFile(dataset + QStringLiteral("/0000.bin"), cloudBytes()));
+    PointCloudWindow window;
+    window.show();
+    PointCloudTaskDialog dialog(&window);
+    auto* pages = dialog.findChild<QStackedWidget*>();
+    auto* next = dialog.findChild<QPushButton*>("pointcloudConfirmButton");
+    ASSERT_TRUE(pages && next);
+    ASSERT_TRUE(taskDialogRowEdits(&dialog).size() == 1);
+    taskDialogRowEdits(&dialog).first()->setText("Vehicle");
+    next->click();
+    ASSERT_TRUE(pages->currentIndex() == 1);
+    dialog.findChild<QLineEdit*>("PointCloudTaskDirectory")->setText(dataset);
+    next->click();
+    ASSERT_TRUE(pages->currentIndex() == 2);
+    dialog.show();
+    QApplication::processEvents();
+    const auto right = [&dialog](QWidget* widget) {
+        return widget->mapTo(&dialog, QPoint()).x() + widget->width();
+    };
+    for (int count = 1; count <= 4; ++count) {
+        if (count > 1) {
+            ASSERT_TRUE(taskDialogButton(&dialog, "Add camera") &&
+                        taskDialogButton(&dialog, "Add camera")->isVisible());
+            taskDialogButton(&dialog, "Add camera")->click();
+            // Upstream qWaits after every row: the scrollbar and the row
+            // margins settle through the event loop, not synchronously.
+            waitMillis(10);
+        }
+        const QList<QLineEdit*> directories =
+                dialog.findChildren<QLineEdit*>("PointCloudCameraDirectory");
+        ASSERT_TRUE(directories.size() == count);
+        for (auto* directory : directories) {
+            auto* grid = static_cast<QGridLayout*>(
+                    directory->parentWidget()->layout());
+            ASSERT_TRUE(grid);
+            // The two rows are the image directory and the calibration.
+            for (int row = 1; row <= 2; ++row)
+                EXPECT_TRUE(right(grid->itemAtPosition(row, 1)->widget()) ==
+                            right(next))
+                        << right(grid->itemAtPosition(row, 1)->widget())
+                        << " vs " << right(next);
+        }
+    }
+    dialog.reject();
+    QApplication::processEvents();
+}
+
+// Upstream test_invalid_directories_and_calibration_keep_current_step.
+TEST(PointCloudTaskDialogTest, InvalidDataAndCalibrationKeepCurrentStep) {
+    QTemporaryDir temporary;
+    ASSERT_TRUE(temporary.isValid());
+    const QString empty = temporary.filePath("empty");
+    ASSERT_TRUE(QDir().mkpath(empty));
+    const QString dataset = temporary.filePath("dataset");
+    ASSERT_TRUE(QDir().mkpath(dataset) &&
+                writeFile(dataset + QStringLiteral("/0000.bin"), cloudBytes()));
+    PointCloudWindow window;
+    window.show();
+    PointCloudTaskDialog dialog(&window);
+    auto* pages = dialog.findChild<QStackedWidget*>();
+    auto* next = dialog.findChild<QPushButton*>("pointcloudConfirmButton");
+    QLabel* error = taskDialogError(&dialog);
+    ASSERT_TRUE(pages && next && error);
+    next->click();
+    ASSERT_TRUE(pages->currentIndex() == 1);
+    // A directory without frames keeps the step and reports the directory.
+    dialog.findChild<QLineEdit*>("PointCloudTaskDirectory")->setText(empty);
+    next->click();
+    EXPECT_TRUE(pages->currentIndex() == 1);
+    EXPECT_FALSE(error->isHidden());
+    // An output path pointing at a file keeps the step.
+    dialog.findChild<QLineEdit*>("PointCloudTaskDirectory")->setText(dataset);
+    dialog.findChild<QLineEdit*>("PointCloudTaskOutput")
+            ->setText(dataset + QStringLiteral("/0000.bin"));
+    next->click();
+    EXPECT_TRUE(pages->currentIndex() == 1);
+    EXPECT_FALSE(error->isHidden());
+    dialog.findChild<QLineEdit*>("PointCloudTaskOutput")->clear();
+    next->click();
+    ASSERT_TRUE(pages->currentIndex() == 2);
+    // A missing calibration file rejects the wizard without a configuration.
+    dialog.findChild<QLineEdit*>("PointCloudCameraDirectory")->setText(dataset);
+    dialog.findChild<QLineEdit*>("PointCloudCameraCalibration")
+            ->setText(temporary.filePath("missing.json"));
+    next->click();
+    // The wizard never accepted: the failed step keeps the setup open.
+    EXPECT_TRUE(dialog.QDialog::result() == QDialog::Rejected);
+    EXPECT_FALSE(error->isHidden());
+    EXPECT_TRUE(pages->currentIndex() == 2);
+    dialog.reject();
+}
+
+// Upstream test_create_loads_task_without_saving_classes: the wizard's classes
+// live in the session only, the output directory becomes the sequence's, and
+// the autosave and navigation keep them.
+TEST(PointCloudTaskDialogTest, CreateLoadsTaskWithoutSavingClasses) {
+    for (bool detection : {true, false}) {
+        for (bool customOutput : {false, true}) {
+            SCOPED_TRACE(detection);
+            SCOPED_TRACE(customOutput);
+            QTemporaryDir temporary;
+            ASSERT_TRUE(temporary.isValid());
+            QSettings::setDefaultFormat(QSettings::IniFormat);
+            QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                               temporary.path());
+            const QString dataset = temporary.filePath("dataset");
+            ASSERT_TRUE(QDir().mkpath(dataset));
+            const QString first = dataset + QStringLiteral("/0000.bin");
+            const QString second = dataset + QStringLiteral("/0001.bin");
+            ASSERT_TRUE(writeFile(first, cloudBytes()) &&
+                        writeFile(second, cloudBytes()));
+            // The dataset's own class file must not be rewritten by the task.
+            const QString existing =
+                    dataset + QStringLiteral("/pointcloud_classes.json");
+            const QByteArray existingBytes =
+                    R"({"version":1,"segmentation":{"classes":[)"
+                    R"({"id":0,"name":"Unlabeled","color":"#808080"}]}})";
+            ASSERT_TRUE(writeFile(existing, existingBytes));
+            const QString output = temporary.filePath("results");
+            if (customOutput) ASSERT_TRUE(QDir().mkpath(output));
+            AutosaveSession session;
+            ASSERT_TRUE(session.ok) << session.error.toStdString();
+            auto& window = session.window;
+            const QString destination = customOutput ? output : dataset;
+            driveTaskDialog(&window, [&](QDialog* dialog) {
+                configureTaskDialog(dialog, dataset, detection,
+                                    customOutput ? output : QString());
+                dialog->findChild<QPushButton*>("pointcloudConfirmButton")
+                        ->click();
+            });
+            ASSERT_TRUE(triggerText(&window, "Create task"));
+            EXPECT_TRUE(samePath(window.frame().path, first));
+            EXPECT_TRUE(session.files->count() == 2);
+            EXPECT_TRUE(samePath(window.outputDirectory(), destination));
+            EXPECT_TRUE(samePath(window.frame().labelPath,
+                                 destination + QStringLiteral("/0000.label")));
+            // The task's class list lives in the session, not on disk.
+            EXPECT_TRUE(fileBytes(existing) == existingBytes);
+            if (customOutput)
+                EXPECT_FALSE(QFileInfo::exists(
+                        destination + QStringLiteral("/pointcloud_classes."
+                                                     "json")));
+            const int expectedRow = detection ? 1 : 2;
+            EXPECT_TRUE(classListRow(session.classes, expectedRow) >= 0);
+            EXPECT_TRUE(session.classes->count() == (detection ? 1 : 2));
+            // The task type locks its tab and the point-colour mode.
+            auto* tabs = window.findChild<QTabWidget*>("pointcloudTabs");
+            ASSERT_TRUE(tabs);
+            EXPECT_TRUE(tabs->currentIndex() == (detection ? 0 : 1));
+            EXPECT_FALSE(tabs->isTabEnabled(detection ? 1 : 0));
+            tabs->setCurrentIndex(detection ? 1 : 0);
+            QApplication::processEvents();
+            EXPECT_TRUE(tabs->currentIndex() == (detection ? 0 : 1));
+            EXPECT_TRUE(window.findChild<QComboBox*>("PointCloudColorMode")
+                                ->currentIndex() ==
+                        (detection ? int(PointCloudColorMode::Rgb)
+                                   : int(PointCloudColorMode::Semantic)));
+            // The autosave machinery works from the task's label directory;
+            // the brush is a segmentation tool, so the label write is
+            // exercised through it and the clean path through saveWork.
+            EXPECT_TRUE(window.saveWork(true));
+            if (!detection) {
+                ASSERT_TRUE(session.paint(0, 2));
+                ASSERT_TRUE(waitFor([&] { return !unsaved(window); }));
+                // The fresh task starts unlabeled; the brush only set point 0.
+                EXPECT_TRUE(uint32Values(destination +
+                                         QStringLiteral("/0000.label")) ==
+                            QVector<quint32>({2, 0, 0, 0}));
+            }
+            session.files->setCurrentRow(1);
+            EXPECT_TRUE(samePath(window.frame().labelPath,
+                                 destination + QStringLiteral("/0001.label")));
+            EXPECT_TRUE(classListRow(session.classes, expectedRow) >= 0);
+        }
+    }
+}
+
+// Upstream test_save_labels_exports_current_classes_and_keeps_setup.
+TEST(PointCloudTaskDialogTest, SaveLabelsExportsCurrentClassesAndKeepsSetup) {
+    for (bool detection : {true, false}) {
+        SCOPED_TRACE(detection);
+        AutosaveSession session;
+        ASSERT_TRUE(session.ok) << session.error.toStdString();
+        QTemporaryDir temporary;
+        ASSERT_TRUE(temporary.isValid());
+        QDir().mkpath(temporary.filePath("custom"));
+        const QString target = temporary.filePath("custom/labels.json");
+        PointCloudTaskDialog dialog(&session.window);
+        auto* pages = dialog.findChild<QStackedWidget*>();
+        ASSERT_TRUE(pages);
+        if (detection)
+            dialog.findChild<QRadioButton*>("PointCloudTaskDetection")
+                    ->setChecked(true);
+        else {
+            dialog.findChild<QRadioButton*>("PointCloudTaskSegmentation")
+                    ->setChecked(true);
+            flushTaskRows();
+        }
+        if (detection)
+            taskDialogRowEdits(&dialog).first()->setText("Vehicle");
+        else {
+            taskDialogButton(&dialog, "New class")->click();
+            flushTaskRows();
+            ASSERT_TRUE(taskDialogRowEdits(&dialog).size() == 1);
+            taskDialogRowEdits(&dialog).first()->setText("Road");
+            taskDialogRowIds(&dialog).first()->setValue(2);
+        }
+        {
+            FileDialogDriver chooser(&dialog, target);
+            taskDialogButton(&dialog, "Save labels")->click();
+        }
+        QFile file(target);
+        ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+        const QJsonDocument document = QJsonDocument::fromJson(file.readAll());
+        ASSERT_TRUE(document.isObject());
+        const QJsonObject root = document.object();
+        EXPECT_TRUE(root.value("version").toDouble() == 1);
+        const QString section = detection ? "detection" : "segmentation";
+        ASSERT_TRUE(root.contains(section));
+        const QJsonArray classes =
+                root.value(section).toObject().value("classes").toArray();
+        if (detection) {
+            ASSERT_TRUE(classes.size() == 1);
+            EXPECT_TRUE(classes.first().toObject().value("id").toInt() == 1);
+        } else {
+            ASSERT_TRUE(classes.size() == 2);
+            EXPECT_TRUE(classes.first().toObject().value("id").toInt() == 0);
+            EXPECT_TRUE(classes.last().toObject().value("id").toInt() == 2);
+        }
+        EXPECT_TRUE(root.contains(detection ? "segmentation" : "detection") ==
+                    false);
+        // The save button follows the classes page.
+        EXPECT_TRUE(pages->currentIndex() == 0);
+        EXPECT_FALSE(taskDialogButton(&dialog, "Save labels")->isHidden());
+        dialog.findChild<QPushButton*>("pointcloudConfirmButton")->click();
+        EXPECT_TRUE(pages->currentIndex() == 1);
+        EXPECT_TRUE(taskDialogButton(&dialog, "Save labels")->isHidden());
+        taskDialogButton(&dialog, "Back")->click();
+        EXPECT_TRUE(pages->currentIndex() == 0);
+        EXPECT_FALSE(taskDialogButton(&dialog, "Save labels")->isHidden());
+        dialog.reject();
+    }
+}
+
+// Upstream test_save_labels_validation_cancel_and_write_failure.
+TEST(PointCloudTaskDialogTest, SaveLabelsValidationCancelAndFailure) {
+    AutosaveSession session;
+    ASSERT_TRUE(session.ok) << session.error.toStdString();
+    QTemporaryDir temporary;
+    ASSERT_TRUE(temporary.isValid());
+    PointCloudTaskDialog dialog(&session.window);
+    auto* pages = dialog.findChild<QStackedWidget*>();
+    QLabel* error = taskDialogError(&dialog);
+    ASSERT_TRUE(pages && error);
+    // An empty setup reports the reason without opening the file dialog.
+    const QList<QPushButton*> initial =
+            dialog.findChildren<QPushButton*>("pointcloudIconButton");
+    for (auto* remove : initial) remove->click();
+    QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QApplication::processEvents();
+    ASSERT_TRUE(taskDialogRowEdits(&dialog).isEmpty());
+    bool opened = false;
+    FileDialogDriver chooser(&dialog, temporary.filePath("labels.json"));
+    QObject::connect(&chooser.timer, &QTimer::timeout, &dialog,
+                     [&opened] { opened = true; });
+    taskDialogButton(&dialog, "Save labels")->click();
+    EXPECT_FALSE(opened);
+    EXPECT_TRUE(pages->currentIndex() == 0);
+    EXPECT_FALSE(error->isHidden());
+    // A cancelled file dialog writes nothing.
+    taskDialogButton(&dialog, "New class")->click();
+    flushTaskRows();
+    ASSERT_TRUE(taskDialogRowEdits(&dialog).size() == 1);
+    taskDialogRowEdits(&dialog).first()->setText("Vehicle");
+    {
+        FileDialogDriver cancelled(&dialog, QString());
+        taskDialogButton(&dialog, "Save labels")->click();
+    }
+    EXPECT_FALSE(QFileInfo::exists(temporary.filePath("labels.json")));
+    EXPECT_TRUE(taskDialogRowEdits(&dialog).first()->text() == "Vehicle");
+    // A write failure names the path and keeps the rows and the step.
+    PermissionRestore guard(temporary.path(), kReadOnlyFolder);
+    if (!guard.enforced())
+        GTEST_SKIP() << "Folder permissions are not enforced";
+    {
+        FileDialogDriver failing(&dialog, temporary.filePath("labels.json"));
+        taskDialogButton(&dialog, "Save labels")->click();
+    }
+    EXPECT_FALSE(QFileInfo::exists(temporary.filePath("labels.json")));
+    EXPECT_TRUE(taskDialogRowEdits(&dialog).size() == 1);
+    EXPECT_TRUE(taskDialogRowEdits(&dialog).first()->text() == "Vehicle");
+    EXPECT_TRUE(pages->currentIndex() == 0);
+    EXPECT_FALSE(error->isHidden());
+    dialog.reject();
+}
+
+// Upstream test_created_task_classes_cannot_be_edited_or_deleted: the task's
+// class list offers no editing entry, and the definitions survive navigation.
+TEST(PointCloudTaskDialogTest, CreatedTaskClassesAreImmutable) {
+    QTemporaryDir temporary;
+    ASSERT_TRUE(temporary.isValid());
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                       temporary.path());
+    const QString dataset = temporary.filePath("dataset");
+    ASSERT_TRUE(QDir().mkpath(dataset));
+    ASSERT_TRUE(writeFile(dataset + QStringLiteral("/0000.bin"), cloudBytes()));
+    AutosaveSession session;
+    ASSERT_TRUE(session.ok) << session.error.toStdString();
+    auto& window = session.window;
+    driveTaskDialog(&window, [&](QDialog* dialog) {
+        configureTaskDialog(dialog, dataset, true);
+        dialog->findChild<QPushButton*>("pointcloudConfirmButton")->click();
+    });
+    ASSERT_TRUE(triggerText(&window, "Create task"));
+    ASSERT_TRUE(samePath(window.frame().path,
+                         dataset + QStringLiteral("/0000.bin")));
+    // The task class has no remove control and no rename editor; the only
+    // surface that changes definitions is a class file load.
+    auto* classes = session.classes;
+    ASSERT_TRUE(classListRow(classes, 1) >= 0);
+    EXPECT_TRUE(classes->item(classListRow(classes, 1))->flags() &
+                Qt::ItemIsUserCheckable);
+    EXPECT_FALSE(classes->item(classListRow(classes, 1))->flags() &
+                 Qt::ItemIsEditable);
+    EXPECT_TRUE(window.findChild<QAction*>("PointCloudDatasetImport") &&
+                !window.findChild<QAction*>("PointCloudDatasetImport")
+                         ->text()
+                         .isEmpty());
+    // Navigation keeps the task's classes and its output directory.
+    session.files->setCurrentRow(0);
+    EXPECT_TRUE(samePath(window.frame().path,
+                         dataset + QStringLiteral("/0000.bin")));
+    EXPECT_TRUE(samePath(window.outputDirectory(), dataset));
+    ASSERT_TRUE(classListRow(classes, 1) >= 0);
+    EXPECT_TRUE(classes->item(classListRow(classes, 1))
+                        ->text()
+                        .contains("Vehicle"));
+}
+
+// Upstream test_cancel_or_failed_creation_preserves_previous_task: the task
+// configuration commits only after the frame loads, so a rejected setup or a
+// failed load keeps the whole previous task. A cancelled load returns false
+// through the same guarded branch.
+TEST(PointCloudTaskDialogTest, CancelledOrFailedCreationPreservesTask) {
+    for (const char* failure : {"cancel", "invalid_frame"}) {
+        SCOPED_TRACE(failure);
+        AutosaveSession session;
+        ASSERT_TRUE(session.ok) << session.error.toStdString();
+        auto& window = session.window;
+        const QString previousPath = session.first;
+        const QMap<int, QString> previousClasses =
+                definedClassNames(session.classes);
+        ASSERT_TRUE(session.files->count() == 2);
+        auto* tabs = window.findChild<QTabWidget*>("pointcloudTabs");
+        ASSERT_TRUE(tabs);
+        EXPECT_TRUE(tabs->currentIndex() == 1);
+        QTemporaryDir temporary;
+        ASSERT_TRUE(temporary.isValid());
+        const QString dataset = temporary.filePath("new");
+        ASSERT_TRUE(QDir().mkpath(dataset));
+        const bool broken = qstrcmp(failure, "invalid_frame") == 0;
+        ASSERT_TRUE(writeFile(dataset + QStringLiteral("/0000.bin"),
+                              broken ? QByteArray("invalid") : cloudBytes()));
+        driveTaskDialog(&window, [&](QDialog* dialog) {
+            configureTaskDialog(dialog, dataset, true);
+            if (!broken) {
+                // The wizard stays open; the shared driver rejects it and the
+                // window keeps the previous task untouched.
+                return;
+            }
+            // The last step accepts; the load then fails and reports the file.
+            // Upstream's third failure (an interrupted load) fails the load
+            // through the same guarded branch that this rejection exercises.
+            dialog->findChild<QPushButton*>("pointcloudConfirmButton")->click();
+        });
+        {
+            ModalDriver driver(&window);
+            driver.start();
+            ASSERT_TRUE(triggerText(&window, "Create task"));
+            if (!broken)
+                EXPECT_TRUE(driver.warnings.isEmpty() &&
+                            driver.confirmations.isEmpty());
+        }
+        EXPECT_TRUE(samePath(window.frame().path, previousPath));
+        EXPECT_TRUE(definedClassNames(session.classes) == previousClasses);
+        EXPECT_TRUE(session.files->count() == 2);
+        EXPECT_TRUE(session.files->currentRow() == 0);
+        EXPECT_TRUE(tabs->currentIndex() == 1);
+        // The previous session carries no locked task and the attempt keeps it.
+        EXPECT_TRUE(tabs->isTabEnabled(0));
+        EXPECT_TRUE(window.outputDirectory().isEmpty());
+        EXPECT_TRUE(unsaved(window) == false);
+        EXPECT_FALSE(
+                QFileInfo::exists(dataset + QStringLiteral("/0000.label")));
+    }
+}
+
+// Upstream test_create_calibrated_task_initializes_point_display: the camera
+// panel shows the calibrated source for the loaded frame and the viewport
+// colours are initialised.
+TEST(PointCloudTaskDialogTest, CreateCalibratedTaskInitializesDisplay) {
+    QTemporaryDir temporary;
+    ASSERT_TRUE(temporary.isValid());
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                       temporary.path());
+    const QString dataset = temporary.filePath("dataset");
+    ASSERT_TRUE(QDir().mkpath(dataset));
+    ASSERT_TRUE(writeFile(dataset + QStringLiteral("/0000.bin"), cloudBytes()));
+    const QString cameraDirectory = temporary.filePath("image_00/data");
+    ASSERT_TRUE(QDir().mkpath(cameraDirectory));
+    QImage image(64, 64, QImage::Format_RGB32);
+    image.fill(Qt::black);
+    ASSERT_TRUE(image.save(cameraDirectory + QStringLiteral("/0000.png")));
+    AutosaveSession session;
+    ASSERT_TRUE(session.ok) << session.error.toStdString();
+    auto& window = session.window;
+    driveTaskDialog(&window, [&](QDialog* dialog) {
+        configureTaskDialog(dialog, dataset, true, QString(), cameraDirectory);
+        dialog->findChild<QPushButton*>("pointcloudConfirmButton")->click();
+    });
+    ASSERT_TRUE(triggerText(&window, "Create task"));
+    ASSERT_TRUE(samePath(window.frame().path,
+                         dataset + QStringLiteral("/0000.bin")));
+    auto* panel = window.findChild<PointCloudCameraPanel*>();
+    ASSERT_TRUE(panel);
+    EXPECT_TRUE(panel->sources().size() == 1);
+    EXPECT_TRUE(samePath(panel->sources().first().directory, cameraDirectory));
+    EXPECT_TRUE(panel->hasImage());
+    EXPECT_TRUE(panel->imagePath().endsWith(QStringLiteral("0000.png")));
+    EXPECT_TRUE(
+            window.findChild<QAction*>("PointCloudCameraToggle")->isEnabled());
+    // Every point of the new frame has an initialised colour.
+    auto* view = window.findChild<QOpenGLWidget*>();
+    auto* perspective = dynamic_cast<PointCloudView*>(view);
+    ASSERT_TRUE(perspective);
+    ASSERT_TRUE(window.frame().labels.size() == 4);
+    for (int index = 0; index < 4; ++index) {
+        const QColor color = perspective->pointColorAt(index);
+        EXPECT_TRUE(color.isValid() && color.alpha() == 255) << index;
+    }
+    // A second task without cameras replaces the panel sources.
+    driveTaskDialog(&window, [&](QDialog* dialog) {
+        configureTaskDialog(dialog, dataset, false);
+        dialog->findChild<QPushButton*>("pointcloudConfirmButton")->click();
+    });
+    ASSERT_TRUE(triggerText(&window, "Create task"));
+    EXPECT_TRUE(panel->sources().isEmpty());
+    EXPECT_TRUE(!panel->hasImage());
+}
+
+// Upstream test_controls.py drives PointCloudListWidget (toggle_selection,
+// hover remove) and ClassDefinitionDialog directly.
+namespace {
+
+QPoint controlsRowPoint(QListWidget* widget, int row) {
+    return widget->visualItemRect(widget->item(row)).center();
+}
+
+QModelIndex controlsItemIndex(QListWidget* widget, int row) {
+    return widget->model()->index(row, 0);
+}
+
+// Stands in for the patched QtWidgets.QColorDialog.getColor.
+class PickerClassDialog : public PointCloudClassDialog {
+public:
+    using PointCloudClassDialog::PointCloudClassDialog;
+    QColor pickColor(const QColor&) override {
+        return QColor(QStringLiteral("#123456"));
+    }
+};
+
+// Upstream ClassDefinitionDialog geometry: the three fields share one grid
+// column, the labels center on their buddies and the save/cancel row spans
+// the same column; the color preview is embedded in the color input.
+void checkClassDialogAlignment(bool editing) {
+    PointCloudTaskClass original;
+    original.id = 10;
+    original.name = QStringLiteral("Vehicle");
+    original.color = QColor(QStringLiteral("#6496F5"));
+    PointCloudClassDialog dialog(editing ? &original : nullptr, QSet<int>(), 1,
+                                 false, nullptr);
+    dialog.show();
+    waitMillis(10);
+    auto* id = dialog.findChild<QSpinBox*>(QStringLiteral("classDefinitionId"));
+    auto* name =
+            dialog.findChild<QLineEdit*>(QStringLiteral("classDefinitionName"));
+    auto* color = dialog.findChild<QLineEdit*>(
+            QStringLiteral("classDefinitionColor"));
+    auto* save = dialog.findChild<QPushButton*>(
+            QStringLiteral("classDefinitionSave"));
+    auto* cancel = dialog.findChild<QPushButton*>(
+            QStringLiteral("classDefinitionCancel"));
+    auto* button =
+            dialog.findChild<QPushButton*>(QStringLiteral("classColorPreview"));
+    ASSERT_NE(id, nullptr);
+    ASSERT_NE(name, nullptr);
+    ASSERT_NE(color, nullptr);
+    ASSERT_NE(save, nullptr);
+    ASSERT_NE(cancel, nullptr);
+    ASSERT_NE(button, nullptr);
+    const QVector<QWidget*> inputs{id, name, color};
+    QVector<QLabel*> labels;
+    for (auto* label : dialog.findChildren<QLabel*>())
+        if (inputs.contains(label->buddy())) labels.append(label);
+    ASSERT_EQ(labels.size(), 3);
+    EXPECT_TRUE(dialog.findChild<QLabel*>(
+                        QStringLiteral("classDefinitionTitle")) == nullptr);
+    for (int width : {400, 560}) {
+        dialog.resize(width, dialog.height());
+        waitMillis(10);
+        const QRect first = id->geometry();
+        EXPECT_EQ(first.left(), name->geometry().left());
+        EXPECT_EQ(first.left(), color->geometry().left());
+        EXPECT_EQ(first.right(), name->geometry().right());
+        EXPECT_EQ(first.right(), color->geometry().right());
+        for (auto* label : labels)
+            EXPECT_LE(qAbs(label->geometry().center().y() -
+                           label->buddy()->geometry().center().y()),
+                      1);
+        EXPECT_EQ(save->geometry().left(), first.left());
+        EXPECT_EQ(cancel->geometry().right(), first.right());
+        EXPECT_TRUE(button->parentWidget() == color);
+        EXPECT_EQ(button->size(), QSize(22, 22));
+        EXPECT_TRUE(color->rect().contains(button->geometry()));
+        EXPECT_LE(qAbs(button->geometry().center().y() -
+                       color->rect().center().y()),
+                  1);
+        EXPECT_GE(color->textMargins().right(), button->width());
+    }
+}
+
+}  // namespace
+
+class PointCloudControlsTest : public ::testing::Test {
+protected:
+    void SetUp() override {
+        list = new PointCloudListWidget(true, true,
+                                        QStringLiteral("Delete instance"));
+        list->setObjectName(QStringLiteral("pointcloudList"));
+        list->resize(300, 160);
+        for (int index = 0; index < 3; ++index) {
+            auto* item = new QListWidgetItem(
+                    QStringLiteral("Instance %1").arg(index), list);
+            item->setSizeHint(QSize(200, 32));
+        }
+        list->show();
+        waitMillis(10);
+    }
+    void TearDown() override {
+        delete list;
+        waitMillis(10);
+    }
+    PointCloudListWidget* list = nullptr;
+};
+
+// Upstream test_repeat_click_clears_selection_and_current.
+TEST_F(PointCloudControlsTest, RepeatClickClearsSelectionAndCurrent) {
+    QStringList changes;
+    QObject::connect(
+            list, &QListWidget::itemSelectionChanged, list, [&changes, this] {
+                changes.append(QString::number(list->selectedItems().size()));
+            });
+    const QPoint point = controlsRowPoint(list, 0);
+    testMouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, point);
+    EXPECT_TRUE(list->currentItem() == list->item(0));
+    ASSERT_EQ(list->selectedItems().size(), 1);
+    EXPECT_TRUE(list->selectedItems().first() == list->item(0));
+    testMouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, point);
+    EXPECT_TRUE(list->selectedItems().isEmpty());
+    EXPECT_TRUE(list->currentItem() == nullptr);
+    ASSERT_GE(changes.size(), 2);
+    EXPECT_TRUE(changes[changes.size() - 2] == QStringLiteral("1"));
+    EXPECT_TRUE(changes.last() == QStringLiteral("0"));
+}
+
+// Upstream test_modifier_multiselection_and_last_ctrl_deselection.
+TEST_F(PointCloudControlsTest, ModifierMultiselectionAndLastCtrlDeselection) {
+    testMouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier,
+                   controlsRowPoint(list, 0));
+    testMouseClick(list->viewport(), Qt::LeftButton, Qt::ControlModifier,
+                   controlsRowPoint(list, 1));
+    EXPECT_EQ(list->selectedItems().size(), 2);
+    testMouseClick(list->viewport(), Qt::LeftButton, Qt::ShiftModifier,
+                   controlsRowPoint(list, 2));
+    EXPECT_TRUE(list->item(1)->isSelected());
+    EXPECT_TRUE(list->item(2)->isSelected());
+    list->clearSelection();
+    list->setCurrentItem(nullptr);
+    testMouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier,
+                   controlsRowPoint(list, 0));
+    testMouseClick(list->viewport(), Qt::LeftButton, Qt::ControlModifier,
+                   controlsRowPoint(list, 0));
+    EXPECT_TRUE(list->selectedItems().isEmpty());
+    EXPECT_TRUE(list->currentItem() == nullptr);
+}
+
+// Upstream
+// test_hover_delete_does_not_select_target_and_release_outside_cancels.
+TEST_F(PointCloudControlsTest,
+       HoverDeleteDoesNotSelectTargetAndReleaseOutsideCancels) {
+    list->setCurrentRow(0);
+    QVector<QListWidgetItem*> requests;
+    QObject::connect(
+            list, &PointCloudListWidget::removeRequested, list,
+            [&requests](QListWidgetItem* item) { requests.append(item); });
+    auto* target = list->item(1);
+    const QPoint point = list->removeRect(controlsItemIndex(list, 1)).center();
+    testMouseMove(list->viewport(), point);
+    testMouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, point);
+    ASSERT_EQ(requests.size(), 1);
+    EXPECT_TRUE(requests.first() == target);
+    EXPECT_TRUE(list->currentItem() == list->item(0));
+    ASSERT_EQ(list->selectedItems().size(), 1);
+    EXPECT_TRUE(list->selectedItems().first() == list->item(0));
+    testMousePress(list->viewport(), Qt::LeftButton, Qt::NoModifier, point);
+    testMouseRelease(list->viewport(), Qt::LeftButton, Qt::NoModifier,
+                     controlsRowPoint(list, 1));
+    EXPECT_EQ(requests.size(), 1);
+    list->item(2)->setData(PointCloudListWidget::RemovableRole, false);
+    const QPoint disabled =
+            list->removeRect(controlsItemIndex(list, 2)).center();
+    testMouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, disabled);
+    EXPECT_EQ(requests.size(), 1);
+}
+
+// Upstream test_only_remove_button_has_tooltip.
+TEST_F(PointCloudControlsTest, OnlyRemoveButtonHasTooltip) {
+    list->item(0)->setToolTip(QStringLiteral("Redundant row tooltip"));
+    const QPoint buttonPoint =
+            list->removeRect(controlsItemIndex(list, 0)).center();
+    QHelpEvent show(QEvent::ToolTip, buttonPoint,
+                    list->viewport()->mapToGlobal(buttonPoint));
+    QApplication::sendEvent(list->viewport(), &show);
+    EXPECT_EQ(QToolTip::text(), QStringLiteral("Delete instance"));
+    const QPoint rowPoint = controlsRowPoint(list, 0);
+    QHelpEvent hide(QEvent::ToolTip, rowPoint,
+                    list->viewport()->mapToGlobal(rowPoint));
+    QApplication::sendEvent(list->viewport(), &hide);
+    testWait(400);
+    EXPECT_FALSE(QToolTip::isVisible());
+}
+
+// Upstream test_class_double_click_preserves_edit_signal_and_selection.
+TEST_F(PointCloudControlsTest,
+       ClassDoubleClickPreservesEditSignalAndSelection) {
+    auto* widget = new PointCloudListWidget(
+            false, false, QStringLiteral("Remove definition"));
+    widget->resize(300, 100);
+    widget->addItem(QStringLiteral("Road"));
+    widget->show();
+    waitMillis(10);
+    QVector<QListWidgetItem*> edits;
+    QObject::connect(widget, &QListWidget::itemDoubleClicked, widget,
+                     [&edits](QListWidgetItem* item) { edits.append(item); });
+    const QPoint point = controlsRowPoint(widget, 0);
+    testMouseClick(widget->viewport(), Qt::LeftButton, Qt::NoModifier, point);
+    testMouseDClick(widget->viewport(), Qt::LeftButton, Qt::NoModifier, point);
+    ASSERT_EQ(edits.size(), 1);
+    EXPECT_TRUE(edits.first() == widget->item(0));
+    EXPECT_TRUE(widget->currentItem() == widget->item(0));
+    delete widget;
+    waitMillis(10);
+}
+
+// Upstream test_class_dialog_validates_inline_then_accepts_unique_definition.
+TEST_F(PointCloudControlsTest,
+       ClassDialogValidatesInlineThenAcceptsUniqueDefinition) {
+    PointCloudClassDialog dialog(nullptr, QSet<int>{0, 10}, 10, false, nullptr);
+    dialog.show();
+    waitMillis(10);
+    dialog.accept();
+    EXPECT_EQ(dialog.result(), static_cast<int>(QDialog::Rejected));
+    auto* error =
+            dialog.findChild<QLabel*>(QStringLiteral("classDefinitionError"));
+    auto* name =
+            dialog.findChild<QLineEdit*>(QStringLiteral("classDefinitionName"));
+    auto* color = dialog.findChild<QLineEdit*>(
+            QStringLiteral("classDefinitionColor"));
+    auto* id = dialog.findChild<QSpinBox*>(QStringLiteral("classDefinitionId"));
+    auto* save = dialog.findChild<QPushButton*>(
+            QStringLiteral("classDefinitionSave"));
+    ASSERT_NE(error, nullptr);
+    EXPECT_TRUE(error->text().contains(QStringLiteral("name")));
+    name->setText(QStringLiteral("  Road  "));
+    color->setText(QStringLiteral("#12345g"));
+    dialog.accept();
+    EXPECT_TRUE(error->text().contains(QStringLiteral("#RRGGBB")));
+    color->setText(QStringLiteral("#abc123"));
+    dialog.accept();
+    EXPECT_TRUE(error->text().contains(QStringLiteral("already")));
+    id->setValue(40);
+    testMouseClick(save, Qt::LeftButton, Qt::NoModifier, save->rect().center());
+    EXPECT_EQ(dialog.result(), static_cast<int>(QDialog::Accepted));
+    const PointCloudTaskClass definition = dialog.definition();
+    EXPECT_EQ(definition.id, 40);
+    EXPECT_EQ(definition.name, QStringLiteral("Road"));
+    EXPECT_TRUE(definition.color == QColor(QStringLiteral("#ABC123")));
+}
+
+// Upstream test_edit_dialog_locks_id_and_color_picker_updates_preview.
+TEST_F(PointCloudControlsTest, EditDialogLocksIdAndColorPickerUpdatesPreview) {
+    PointCloudTaskClass original;
+    original.id = 0;
+    original.name = QStringLiteral("Unlabeled");
+    original.color = QColor(QStringLiteral("#808080"));
+    PickerClassDialog dialog(&original, QSet<int>{0, 10}, 1, false, nullptr);
+    dialog.show();
+    waitMillis(10);
+    auto* id = dialog.findChild<QSpinBox*>(QStringLiteral("classDefinitionId"));
+    auto* button =
+            dialog.findChild<QPushButton*>(QStringLiteral("classColorPreview"));
+    auto* name =
+            dialog.findChild<QLineEdit*>(QStringLiteral("classDefinitionName"));
+    ASSERT_NE(id, nullptr);
+    EXPECT_FALSE(id->isEnabled());
+    ASSERT_NE(button, nullptr);
+    const qint64 previous = button->icon().cacheKey();
+    testMouseClick(button, Qt::LeftButton, Qt::NoModifier,
+                   button->rect().center());
+    auto* color = dialog.findChild<QLineEdit*>(
+            QStringLiteral("classDefinitionColor"));
+    ASSERT_NE(color, nullptr);
+    EXPECT_EQ(color->text(), QStringLiteral("#123456"));
+    EXPECT_NE(button->icon().cacheKey(), previous);
+    name->setText(QStringLiteral("Unknown"));
+    dialog.accept();
+    EXPECT_EQ(dialog.result(), static_cast<int>(QDialog::Accepted));
+    const PointCloudTaskClass definition = dialog.definition();
+    EXPECT_EQ(definition.id, 0);
+    EXPECT_EQ(definition.name, QStringLiteral("Unknown"));
+    EXPECT_TRUE(definition.color == QColor(QStringLiteral("#123456")));
+}
+
+// Upstream test_class_dialog_fields_buttons_and_embedded_color_stay_aligned.
+TEST_F(PointCloudControlsTest,
+       NewDialogFieldsButtonsAndEmbeddedColorStayAligned) {
+    checkClassDialogAlignment(false);
+}
+
+TEST_F(PointCloudControlsTest,
+       EditDialogFieldsButtonsAndEmbeddedColorStayAligned) {
+    checkClassDialogAlignment(true);
+}
+
+// Upstream test_class_dialog_cancel_rejects_and_enter_saves.
+TEST_F(PointCloudControlsTest, ClassDialogEnterSaves) {
+    PointCloudClassDialog dialog(nullptr, QSet<int>(), 40, false, nullptr);
+    auto* name =
+            dialog.findChild<QLineEdit*>(QStringLiteral("classDefinitionName"));
+    ASSERT_NE(name, nullptr);
+    name->setText(QStringLiteral("Road"));
+    dialog.show();
+    waitMillis(10);
+    testKeyClick(name, Qt::Key_Return);
+    EXPECT_EQ(dialog.result(), static_cast<int>(QDialog::Accepted));
+    EXPECT_EQ(dialog.definition().name, QStringLiteral("Road"));
+    EXPECT_FALSE(dialog.isVisible());
+}
+
+TEST_F(PointCloudControlsTest, ClassDialogCancelRejects) {
+    PointCloudClassDialog dialog(nullptr, QSet<int>(), 40, false, nullptr);
+    auto* name =
+            dialog.findChild<QLineEdit*>(QStringLiteral("classDefinitionName"));
+    auto* cancel = dialog.findChild<QPushButton*>(
+            QStringLiteral("classDefinitionCancel"));
+    ASSERT_NE(name, nullptr);
+    ASSERT_NE(cancel, nullptr);
+    name->setText(QStringLiteral("Road"));
+    dialog.show();
+    waitMillis(10);
+    testMouseClick(cancel, Qt::LeftButton, Qt::NoModifier,
+                   cancel->rect().center());
+    EXPECT_EQ(dialog.result(), static_cast<int>(QDialog::Rejected));
+    EXPECT_FALSE(dialog.isVisible());
+}
+
+// Upstream test_upload_icon_uses_one_theme_color.
+TEST_F(PointCloudControlsTest, UploadIconUsesOneThemeColor) {
+    const QImage image = pointCloudIcon(QStringLiteral("upload"),
+                                        QColor(QStringLiteral("#636363")),
+                                        QColor(QStringLiteral("#0071E3")))
+                                 .pixmap(18, 18)
+                                 .toImage();
+    bool painted = false;
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            const QColor pixel = image.pixelColor(x, y);
+            if (pixel.alpha()) {
+                painted = true;
+                EXPECT_EQ(pixel.red(), pixel.green());
+                EXPECT_EQ(pixel.green(), pixel.blue());
+            }
+        }
+    }
+    EXPECT_TRUE(painted);
+}
+
+// Upstream test_workspace_controls.py: the window behaviors around the
+// class/instance/file-list controls — the operation target class, the
+// loading bracket, the frame-list save semantics and the leave decision.
+namespace {
+
+constexpr int kControlsPoints = 8;
+
+// Upstream test_dialog.cloud: eight points along the z axis; index 6 sits at
+// the origin where the polygon tests can reach it.
+bool writeControlsCloud(const QString& path) {
+    QFile raw(path);
+    if (!raw.open(QIODevice::WriteOnly)) return false;
+    const QVector<QVector4D> points{
+            {0, 0, 2, 0},  {0.5, 0, 2, 0}, {0, 0, -2, 0}, {0.5, 0, -2, 0},
+            {1, 0, -2, 0}, {0, 0, 4, 0},   {0, 0, 0, 0},  {0, 0, -4, 0}};
+    for (const auto& point : points)
+        for (int axis = 0; axis < 4; ++axis) {
+            const float value = point[axis];
+            quint32 bits;
+            std::memcpy(&bits, &value, 4);
+            char bytes[4];
+            qToLittleEndian<quint32>(bits, reinterpret_cast<uchar*>(bytes));
+            if (raw.write(bytes, 4) != 4) return false;
+        }
+    return true;
+}
+
+bool writeLabelsFile(const QString& path, const QVector<quint32>& labels) {
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) return false;
+    for (quint32 label : labels) {
+        char bytes[4];
+        qToLittleEndian<quint32>(label, reinterpret_cast<uchar*>(bytes));
+        if (file.write(bytes, 4) != 4) return false;
+    }
+    return true;
+}
+
+QVector<quint32> readLabelsFile(const QString& path) {
+    QFile file(path);
+    QVector<quint32> labels;
+    if (!file.open(QIODevice::ReadOnly)) return labels;
+    const QByteArray raw = file.readAll();
+    for (int i = 0; i + 4 <= raw.size(); i += 4)
+        labels.append(qFromLittleEndian<quint32>(
+                reinterpret_cast<const uchar*>(raw.constData() + i)));
+    return labels;
+}
+
+}  // namespace
+
+// Upstream controls_window fixture: an eight-point frame whose labels sidecar
+// mixes classes, instances and unlabeled points.
+class PointCloudWorkspaceControlsTest : public ::testing::Test {
+protected:
+    void SetUp() override {
+        ASSERT_TRUE(temporary.isValid());
+        QCoreApplication::setOrganizationName("qAnyLabelingTests");
+        QCoreApplication::setApplicationName("PointCloudCamera");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                           temporary.path());
+        ASSERT_TRUE(writeControlsCloud(cloud(0)));
+        ASSERT_TRUE(writeLabelsFile(
+                labelPath(0), {10, 30, pack(30, 7), pack(30, 7), pack(30, 8),
+                               pack(10, 1), 0, 40}));
+        const QString classesPath = temporary.filePath("controls-classes.json");
+        QFile config(classesPath);
+        ASSERT_TRUE(config.open(QIODevice::WriteOnly));
+        config.write(R"({"version":1,"classes":[)"
+                     R"({"id":0,"name":"Unlabeled","color":"#808080"},)"
+                     R"({"id":10,"name":"Vehicle","color":"#6496f5"},)"
+                     R"({"id":30,"name":"Pedestrian","color":"#3fbf3f"},)"
+                     R"({"id":40,"name":"Cyclist","color":"#3f6fbf"}]})");
+        config.close();
+        workspace = std::make_unique<PointCloudWindow>();
+        workspace->show();
+        ASSERT_TRUE(workspace->openFile(cloud(0)));
+        ASSERT_TRUE(workspace->loadClassDefinitions(classesPath, &error));
+        tabs = workspace->findChild<QTabWidget*>("pointcloudTabs");
+        ASSERT_TRUE(tabs);
+        tabs->setCurrentIndex(1);
+        QApplication::processEvents();
+        classes = workspace->findChild<QListWidget*>("pointcloudList");
+        instances = workspace->findChild<PointCloudListWidget*>(
+                "pointcloudInstanceList");
+        files = workspace->findChild<QListWidget*>("FileList");
+        ASSERT_TRUE(classes && instances && files);
+    }
+
+    static quint32 pack(int semantic, int instance) {
+        return quint32((instance << 16) | semantic);
+    }
+    QString cloud(int index) const {
+        return temporary.filePath(QStringLiteral("controls%1.bin").arg(index));
+    }
+    QString labelPath(int index) const {
+        return temporary.filePath(
+                QStringLiteral("controls%1.label").arg(index));
+    }
+    const QVector<quint32>& labels() const { return workspace->frame().labels; }
+    // Upstream select_class: the class row becomes current.
+    void selectClass(int id) {
+        classes->setCurrentRow(classListRow(classes, id));
+        QApplication::processEvents();
+    }
+    // Upstream select_instance: the row is current and selected; upstream
+    // _current_instance needs both.
+    void selectInstance(int semantic, int instance) {
+        for (int row = 0; row < instances->count(); ++row) {
+            auto* item = instances->item(row);
+            if (item->data(Qt::UserRole).toInt() == instance &&
+                item->data(Qt::UserRole + 1).toInt() == semantic) {
+                instances->setCurrentRow(row);
+                item->setSelected(true);
+                QApplication::processEvents();
+                return;
+            }
+        }
+        FAIL() << "instance row (" << semantic << ", " << instance
+               << ") is not listed";
+    }
+    void setOperation(const QString& name) {
+        auto* action =
+                workspace->findChild<QAction*>("PointCloudOperation" + name);
+        ASSERT_TRUE(action);
+        action->setChecked(true);
+    }
+    void undo() {
+        ASSERT_TRUE(triggerText(workspace.get(), "Undo"));
+        QApplication::processEvents();
+    }
+
+    QTemporaryDir temporary;
+    std::unique_ptr<PointCloudWindow> workspace;
+    QString error;
+    QTabWidget* tabs = nullptr;
+    QListWidget* classes = nullptr;
+    PointCloudListWidget* instances = nullptr;
+    QListWidget* files = nullptr;
+};
+
+// Upstream test_instance_actions_show_and_edit_the_actual_target_class (add):
+// the add joins the class of the selected instance, not the class list
+// target.
+TEST_F(PointCloudWorkspaceControlsTest,
+       InstanceActionsTargetTheSelectedInstanceClassAdd) {
+    selectClass(10);
+    selectInstance(30, 7);
+    setOperation("Add");
+    EXPECT_EQ(classes->currentItem()->data(Qt::UserRole).toInt(), 10);
+    EXPECT_EQ(instances->currentItem()->data(Qt::UserRole).toInt(), 7);
+    const QVector<quint32> before = labels();
+
+    workspace->applySelection({0, 1});
+
+    EXPECT_EQ(labels()[1], pack(30, 7));
+    EXPECT_EQ(labels()[0], 10u);
+    undo();
+    EXPECT_EQ(labels(), before);
+}
+
+// Upstream (remove): the member of the selected instance loses its instance
+// ID and keeps its class.
+TEST_F(PointCloudWorkspaceControlsTest,
+       InstanceActionsTargetTheSelectedInstanceClassRemove) {
+    selectClass(10);
+    selectInstance(30, 7);
+    setOperation("Remove");
+
+    workspace->applySelection({0, 2});
+
+    EXPECT_EQ(labels()[2], 30u);
+    EXPECT_EQ(labels()[0], 10u);
+    undo();
+    EXPECT_EQ(labels()[2], pack(30, 7));
+}
+
+// Upstream (split): the new instance keeps the instance's class and gets an
+// ID the class does not use yet.
+TEST_F(PointCloudWorkspaceControlsTest,
+       InstanceActionsTargetTheSelectedInstanceClassSplit) {
+    selectClass(10);
+    selectInstance(30, 7);
+    setOperation("Split");
+    const QVector<quint32> before = labels();
+
+    workspace->applySelection({0, 2});
+
+    EXPECT_EQ(quint16(labels()[2] & 0xffffu), 30u);
+    const quint16 instance = quint16(labels()[2] >> 16);
+    EXPECT_NE(instance, 7);
+    EXPECT_NE(instance, 8);
+    undo();
+    EXPECT_EQ(labels(), before);
+}
+
+// Upstream test_clear_removes_both_labels_and_restores_them_with_undo: the
+// assign operation with class 0 clears both halfwords.
+TEST_F(PointCloudWorkspaceControlsTest,
+       ClearRemovesBothLabelsAndRestoresThemWithUndo) {
+    selectClass(10);
+    selectInstance(30, 7);
+    selectClass(0);
+    setOperation("Assign");
+    const QVector<quint32> before = labels();
+
+    workspace->applySelection({2});
+
+    EXPECT_EQ(labels()[2], 0u);
+    undo();
+    EXPECT_EQ(labels(), before);
+    setOperation("Assign");
+    EXPECT_EQ(classes->currentItem()->data(Qt::UserRole).toInt(), 0);
+}
+
+// Upstream test_frame_list_selection_saves_only_the_edited_frame: the dirty
+// frame autosaves on the switch, the untouched frames keep their files.
+TEST_F(PointCloudWorkspaceControlsTest,
+       FrameListSelectionSavesOnlyTheEditedFrame) {
+    ASSERT_TRUE(writeControlsCloud(cloud(1)));
+    ASSERT_TRUE(writeControlsCloud(cloud(2)));
+    const QVector<quint32> thirdLabels(kControlsPoints, pack(40, 9));
+    ASSERT_TRUE(writeLabelsFile(labelPath(2), thirdLabels));
+    ASSERT_TRUE(workspace->openFile(cloud(0)));
+    QApplication::processEvents();
+    ASSERT_EQ(files->count(), 3);
+    selectClass(10);
+    workspace->applySelection({6});
+    const QVector<quint32> expectedFirst = labels();
+
+    files->setCurrentRow(2);
+    QApplication::processEvents();
+
+    EXPECT_EQ(workspace->frame().path, cloud(2));
+    EXPECT_EQ(labels(), thirdLabels);
+    EXPECT_EQ(readLabelsFile(labelPath(0)), expectedFirst);
+    EXPECT_FALSE(QFileInfo::exists(labelPath(1)));
+
+    files->setCurrentRow(0);
+    QApplication::processEvents();
+
+    EXPECT_EQ(labels(), expectedFirst);
+    EXPECT_EQ(readLabelsFile(labelPath(2)), thirdLabels);
+}
+
+// Upstream test_cancelled_frame_list_selection_restores_current_frame: the
+// leave decision's cancel keeps the frame, its row and its labels.
+TEST_F(PointCloudWorkspaceControlsTest,
+       CancelledFrameListSelectionRestoresCurrentFrame) {
+    ASSERT_TRUE(writeControlsCloud(cloud(1)));
+    ASSERT_TRUE(workspace->openFile(cloud(0)));
+    QApplication::processEvents();
+    ASSERT_EQ(files->count(), 2);
+    const QVector<quint32> original = labels();
+    selectClass(10);
+    workspace->applySelection({6});
+    EXPECT_EQ(labels()[6], 10u);
+    // The deferred autosave asks before switching; the user cancels
+    // (upstream _leave_decision → "cancel"). The edited labels stay in
+    // memory: the cancelled switch leaves the whole scene untouched.
+    auto* polygonTool = workspace->findChild<QAction*>("PointCloudToolPolygon");
+    ASSERT_TRUE(polygonTool);
+    polygonTool->trigger();
+    auto* viewport = workspace->findChild<QOpenGLWidget*>();
+    ASSERT_TRUE(viewport);
+    testMousePress(viewport, Qt::LeftButton, Qt::NoModifier);
+    QApplication::processEvents();
+    {
+        ModalDriver driver(workspace.get());
+        driver.answer = QMessageBox::Cancel;
+        driver.start();
+        files->setCurrentRow(1);
+        QApplication::processEvents();
+    }
+    QApplication::processEvents();
+    EXPECT_EQ(files->currentRow(), 0);
+    EXPECT_EQ(labels()[6], 10u);
+    for (int i = 0; i < original.size(); ++i)
+        if (i != 6) EXPECT_EQ(labels()[i], original[i]);
+}
+
+// Upstream test_class_and_instance_controls_follow_valid_selections: the
+// merge and locate actions follow the selected instance rows.
+TEST_F(PointCloudWorkspaceControlsTest,
+       ClassAndInstanceControlsFollowValidSelections) {
+    QAction* locate = nullptr;
+    QAction* merge = nullptr;
+    for (auto* action : workspace->findChildren<QAction*>()) {
+        if (action->text() == "Locate instance") locate = action;
+        if (action->text() == "Merge into current instance") merge = action;
+    }
+    ASSERT_TRUE(locate && merge);
+    selectClass(0);
+    EXPECT_FALSE(classes->item(classListRow(classes, 0))
+                         ->data(PointCloudListWidget::RemovableRole)
+                         .toBool());
+    selectClass(10);
+    EXPECT_TRUE(classes->item(classListRow(classes, 10))
+                        ->data(PointCloudListWidget::RemovableRole)
+                        .toBool());
+    classes->setCurrentRow(-1);
+    QApplication::processEvents();
+    EXPECT_FALSE(locate->isEnabled());
+    EXPECT_FALSE(merge->isEnabled());
+
+    selectInstance(30, 7);
+    EXPECT_TRUE(locate->isEnabled());
+    EXPECT_FALSE(merge->isEnabled());
+    for (int row = 0; row < instances->count(); ++row) {
+        auto* item = instances->item(row);
+        if (item->data(Qt::UserRole).toInt() == 8 &&
+            item->data(Qt::UserRole + 1).toInt() == 30)
+            item->setSelected(true);
+    }
+    QApplication::processEvents();
+    EXPECT_TRUE(merge->isEnabled());
+    {
+        // The merge confirm is a Yes/No question; Ok would accept-reject it.
+        ModalDriver driver(workspace.get());
+        driver.answer = QMessageBox::Yes;
+        driver.start();
+        merge->trigger();
+        QApplication::processEvents();
+    }
+    QApplication::processEvents();
+    ASSERT_TRUE(instances->currentItem());
+    EXPECT_EQ(instances->currentItem()->data(Qt::UserRole).toInt(), 7);
+    int count30_7 = 0;
+    int count10_1 = 0;
+    for (quint32 label : labels()) {
+        if (label == pack(30, 7)) ++count30_7;
+        if (label == pack(10, 1)) ++count10_1;
+    }
+    EXPECT_EQ(count30_7, 3);
+    EXPECT_EQ(count10_1, 1);
+    EXPECT_FALSE(merge->isEnabled());
+    EXPECT_TRUE(locate->isEnabled());
+
+    {
+        ModalDriver driver(workspace.get());
+        driver.answer = QMessageBox::Yes;
+        driver.start();
+        instances->removeRequested(instances->currentItem());
+        QApplication::processEvents();
+    }
+    QApplication::processEvents();
+    EXPECT_FALSE(instances->currentItem());
+    EXPECT_FALSE(locate->isEnabled());
+    EXPECT_FALSE(merge->isEnabled());
+    undo();
+    // The undo reverts the deletion, restoring the merged frame state.
+    count30_7 = 0;
+    count10_1 = 0;
+    for (quint32 label : labels()) {
+        if (label == pack(30, 7)) ++count30_7;
+        if (label == pack(10, 1)) ++count10_1;
+    }
+    EXPECT_EQ(count30_7, 3);
+    EXPECT_EQ(count10_1, 1);
+    selectInstance(30, 7);
+    EXPECT_TRUE(locate->isEnabled());
+}
+
+// Upstream test_polygon_actions_follow_start_invalid_finish_cancel_and_commit:
+// the finish and cancel actions track the polygon, an invalid finish keeps
+// the contour, a commit paints the class and the undo restores it.
+TEST_F(PointCloudWorkspaceControlsTest,
+       PolygonActionsFollowInvalidFinishCancelAndCommit) {
+    auto* view = static_cast<PointCloudView*>(
+            workspace->findChild<QOpenGLWidget*>("PointCloudMainView"));
+    ASSERT_TRUE(view);
+    QAction* finish = nullptr;
+    QAction* cancel = nullptr;
+    for (auto* action : workspace->findChildren<QAction*>()) {
+        if (action->text() == "Finish polygon selection") finish = action;
+        if (action->text() == "Cancel unfinished selection") cancel = action;
+    }
+    ASSERT_TRUE(finish && cancel);
+    selectClass(10);
+    workspace->findChild<QAction*>("PointCloudToolPolygon")->trigger();
+    QApplication::processEvents();
+    const QPointF center = perspectiveProject(view->camera(), view->size(),
+                                              CuboidVector{0, 0, 0});
+    const QVector<QPointF> vertices{
+            center + QPointF(-5, -5), center + QPointF(5, -5),
+            center + QPointF(5, 5), center + QPointF(-5, 5)};
+    const auto clickVertex = [&](const QPointF& vertex) {
+        sendMouse(view, QEvent::MouseButtonPress, vertex, Qt::LeftButton,
+                  Qt::LeftButton);
+        QApplication::processEvents();
+    };
+    const QVector<quint32> before = labels();
+    EXPECT_FALSE(finish->isEnabled());
+    EXPECT_FALSE(cancel->isEnabled());
+
+    clickVertex(vertices[0]);
+    clickVertex(vertices[1]);
+    EXPECT_TRUE(finish->isEnabled());
+    EXPECT_TRUE(cancel->isEnabled());
+    finish->trigger();
+    QApplication::processEvents();
+    EXPECT_TRUE(view->selectionActive());
+    EXPECT_EQ(labels(), before);
+    EXPECT_FALSE(canUndo(*workspace));
+    cancel->trigger();
+    QApplication::processEvents();
+    EXPECT_FALSE(view->selectionActive());
+    EXPECT_FALSE(finish->isEnabled());
+    EXPECT_FALSE(cancel->isEnabled());
+    EXPECT_FALSE(canUndo(*workspace));
+
+    for (const auto& vertex : vertices) clickVertex(vertex);
+    finish->trigger();
+    QApplication::processEvents();
+    EXPECT_FALSE(view->selectionActive());
+    EXPECT_FALSE(finish->isEnabled());
+    EXPECT_FALSE(cancel->isEnabled());
+    EXPECT_EQ(labels()[6], 10u);
+    EXPECT_TRUE(canUndo(*workspace));
+    undo();
+    EXPECT_EQ(labels(), before);
+}
+
+// Upstream test_file_toolbar_exports_labels_and_preserves_edit_shortcut_scope:
+// the file toolbar owns the save-as flow and the viewport keeps the edit
+// shortcuts.
+TEST_F(PointCloudWorkspaceControlsTest,
+       FileToolbarExportsLabelsAndPreservesEditShortcutScope) {
+    auto* toolbar = workspace->findChild<QToolBar*>("pointcloudFileTools");
+    ASSERT_TRUE(toolbar);
+    QAction* saveAs = nullptr;
+    QAction* createTask = nullptr;
+    QAction* undoAction = nullptr;
+    QAction* redoAction = nullptr;
+    QAction* finish = nullptr;
+    QAction* cancel = nullptr;
+    for (auto* action : workspace->findChildren<QAction*>()) {
+        if (action->text() == "Save as") saveAs = action;
+        if (action->text() == "Create task") createTask = action;
+        if (action->text() == "Undo") undoAction = action;
+        if (action->text() == "Redo") redoAction = action;
+        if (action->text() == "Finish polygon selection") finish = action;
+        if (action->text() == "Cancel unfinished selection") cancel = action;
+    }
+    ASSERT_TRUE(saveAs && createTask && undoAction && redoAction && finish &&
+                cancel);
+    EXPECT_TRUE(toolbar->actions().contains(saveAs));
+    EXPECT_TRUE(toolbar->actions().contains(createTask));
+    EXPECT_TRUE(saveAs->shortcut().isEmpty());
+    auto* viewport = workspace->findChild<QOpenGLWidget*>();
+    ASSERT_TRUE(viewport);
+    for (auto* action : {undoAction, redoAction, finish, cancel}) {
+        EXPECT_TRUE(viewport->actions().contains(action));
+        EXPECT_EQ(action->shortcutContext(), Qt::WidgetWithChildrenShortcut);
+    }
+    // The second frame joins the sequence for the output-directory part.
+    ASSERT_TRUE(writeControlsCloud(cloud(1)));
+    ASSERT_TRUE(workspace->openFile(cloud(0)));
+    QApplication::processEvents();
+
+    selectClass(10);
+    workspace->applySelection({6});
+    QVector<quint32> expected = labels();
+    const QString destination = temporary.filePath("results/controls0.label");
+    ASSERT_TRUE(QDir().mkpath(QFileInfo(destination).absolutePath()));
+    {
+        FileDialogDriver chooser(workspace.get(), destination);
+        saveAs->trigger();
+        QApplication::processEvents();
+    }
+    QApplication::processEvents();
+    ASSERT_TRUE(QFileInfo::exists(destination));
+    EXPECT_EQ(workspace->frame().labelPath, destination);
+    EXPECT_FALSE(workspace->dirty());
+
+    selectClass(0);
+    setOperation("Assign");
+    workspace->applySelection({0});
+    expected[0] = 0;
+    ASSERT_TRUE(workspace->autosave());
+    EXPECT_EQ(readLabelsFile(destination), expected);
+
+    ASSERT_TRUE(workspace->openFile(cloud(0)));
+    QApplication::processEvents();
+    EXPECT_EQ(labels(), expected);
+    EXPECT_EQ(workspace->frame().labelPath, destination);
+    for (auto* action : workspace->findChildren<QAction*>())
+        if (action->text() == "Undo")
+            std::fprintf(stderr, "PROBE-UNDO %p enabled=%d\n", (void*)action,
+                         action->isEnabled());
+    EXPECT_FALSE(canUndo(*workspace));
+
+    const QString outputDirectory = temporary.filePath("automatic");
+    ASSERT_TRUE(QDir().mkpath(outputDirectory));
+    {
+        FileDialogDriver chooser(workspace.get(), outputDirectory);
+        workspace->changeOutputDirectory();
+        QApplication::processEvents();
+    }
+    QApplication::processEvents();
+    EXPECT_EQ(workspace->outputDirectory(), outputDirectory);
+    EXPECT_EQ(workspace->frame().labelPath,
+              outputDirectory + QStringLiteral("/controls0.label"));
+    EXPECT_EQ(readLabelsFile(outputDirectory +
+                             QStringLiteral("/controls0.label")),
+              expected);
+    const QByteArray previousExport = fileBytes(destination);
+    files->setCurrentRow(1);
+    QApplication::processEvents();
+    selectClass(10);
+    workspace->applySelection({1});
+    ASSERT_TRUE(workspace->autosave());
+    QVector<quint32> secondExpected(kControlsPoints, 0);
+    secondExpected[1] = 10;
+    EXPECT_EQ(readLabelsFile(outputDirectory +
+                             QStringLiteral("/controls1.label")),
+              secondExpected);
+    EXPECT_EQ(fileBytes(destination), previousExport);
+}
+
+// Upstream test_loading_blocks_file_actions_and_restores_edit_controls: the
+// loading bracket disables the file and edit actions and their slots stay
+// inert; the bracket restores everything including the undo/redo pair.
+TEST_F(PointCloudWorkspaceControlsTest,
+       LoadingBlocksFileActionsAndRestoresEditControls) {
+    QAction* saveAs = nullptr;
+    QAction* createTask = nullptr;
+    QAction* undoAction = nullptr;
+    QAction* redoAction = nullptr;
+    QAction* locate = nullptr;
+    for (auto* action : workspace->findChildren<QAction*>()) {
+        if (action->text() == "Save as") saveAs = action;
+        if (action->text() == "Create task") createTask = action;
+        if (action->text() == "Undo") undoAction = action;
+        if (action->text() == "Redo") redoAction = action;
+        if (action->text() == "Locate instance") locate = action;
+    }
+    ASSERT_TRUE(saveAs && createTask && undoAction && redoAction && locate);
+    selectClass(10);
+    workspace->applySelection({6});
+    selectInstance(30, 7);
+    EXPECT_TRUE(undoAction->isEnabled());
+    EXPECT_TRUE(locate->isEnabled());
+    const QVector<quint32> before = labels();
+
+    workspace->setLoading(true);
+    QApplication::processEvents();
+
+    EXPECT_FALSE(workspace->centralWidget()->isEnabled());
+    for (auto* action : {createTask, saveAs, undoAction, redoAction})
+        EXPECT_FALSE(action->isEnabled());
+    saveAs->trigger();
+    createTask->trigger();
+    undoAction->trigger();
+    QApplication::processEvents();
+    EXPECT_EQ(labels(), before);
+    EXPECT_TRUE(workspace->dirty());
+
+    workspace->setLoading(false);
+    workspace->refresh();
+    QApplication::processEvents();
+
+    EXPECT_TRUE(workspace->centralWidget()->isEnabled());
+    EXPECT_TRUE(saveAs->isEnabled());
+    EXPECT_TRUE(createTask->isEnabled());
+    EXPECT_TRUE(undoAction->isEnabled());
+    EXPECT_TRUE(locate->isEnabled());
+    EXPECT_FALSE(redoAction->isEnabled());
+    undoAction->trigger();
+    QApplication::processEvents();
+    EXPECT_FALSE(workspace->dirty());
+    EXPECT_TRUE(redoAction->isEnabled());
+}
+
+// Upstream test_instance_second_click_clears_target_and_restores_point_colors:
+// a second click on the current instance row clears the target and restores
+// the semantic colors without touching the eye filters.
+TEST_F(PointCloudWorkspaceControlsTest,
+       InstanceSecondClickClearsTargetAndRestoresPointColors) {
+    auto* colorMode = workspace->findChild<QComboBox*>("PointCloudColorMode");
+    ASSERT_TRUE(colorMode);
+    colorMode->setCurrentIndex(colorMode->findData(QStringLiteral("semantic")));
+    QApplication::processEvents();
+    int row = -1;
+    for (int candidate = 0; candidate < instances->count(); ++candidate) {
+        auto* item = instances->item(candidate);
+        if (item->data(Qt::UserRole).toInt() == 7 &&
+            item->data(Qt::UserRole + 1).toInt() == 30) {
+            row = candidate;
+            break;
+        }
+    }
+    ASSERT_GE(row, 0);
+    const QPoint position =
+            instances->visualItemRect(instances->item(row)).center();
+    QAction* locate = nullptr;
+    for (auto* action : workspace->findChildren<QAction*>())
+        if (action->text() == "Locate instance") locate = action;
+    ASSERT_TRUE(locate);
+    auto* view = static_cast<PointCloudView*>(
+            workspace->findChild<QOpenGLWidget*>("PointCloudMainView"));
+    ASSERT_TRUE(view);
+    const QColor originalColor = view->pointColorAt(2);
+    const QColor originalNeighbor = view->pointColorAt(1);
+
+    testMouseClick(instances->viewport(), Qt::LeftButton, Qt::NoModifier,
+                   position);
+    QApplication::processEvents();
+
+    ASSERT_TRUE(instances->currentItem());
+    EXPECT_EQ(instances->currentItem()->data(Qt::UserRole).toInt(), 7);
+    EXPECT_TRUE(locate->isEnabled());
+    EXPECT_NE(view->pointColorAt(2), originalColor);
+    EXPECT_EQ(view->pointColorAt(1), originalNeighbor);
+
+    testMouseClick(instances->viewport(), Qt::LeftButton, Qt::NoModifier,
+                   position);
+    QApplication::processEvents();
+
+    EXPECT_FALSE(instances->currentItem());
+    EXPECT_TRUE(instances->selectedItems().isEmpty());
+    EXPECT_EQ(view->pointColorAt(2), originalColor);
+    const auto& frameLabels = labels();
+    EXPECT_EQ(frameLabels[2], pack(30, 7));
+}
+
+// Upstream test_frame_navigation_shortcuts: the A/D keys navigate the
+// sequence while the workspace viewport or the frame list holds the focus.
+TEST_F(PointCloudWorkspaceControlsTest, FrameNavigationShortcutsFollowFocus) {
+    ASSERT_TRUE(writeControlsCloud(cloud(1)));
+    ASSERT_TRUE(workspace->openFile(cloud(0)));
+    QApplication::processEvents();
+    ASSERT_EQ(files->count(), 2);
+    workspace->show();
+    workspace->activateWindow();
+    QApplication::processEvents();
+    auto* viewport = workspace->findChild<QOpenGLWidget*>();
+    ASSERT_TRUE(viewport);
+    const auto navigate = [&](QWidget* widget) {
+        for (const auto& [key, index] : {std::pair{Qt::Key_A, 0},
+                                         {Qt::Key_D, 1},
+                                         {Qt::Key_D, 1},
+                                         {Qt::Key_A, 0}}) {
+            workspace->activateWindow();
+            widget->setFocus();
+            QApplication::processEvents();
+            QTest::keyClick(widget, key);
+            QApplication::processEvents();
+            ASSERT_EQ(workspace->frame().path, cloud(index));
+        }
+    };
+    navigate(viewport);
+    navigate(files);
+}
+
+// Upstream test_file_checkboxes_and_review_dots_track_saved_labels: the
+// checkbox mirrors the label file state and is not user-checkable; the
+// reviewed dot follows toggleReviewed and the saved labels.
+TEST_F(PointCloudWorkspaceControlsTest,
+       FileCheckboxesAndReviewDotsTrackSavedLabels) {
+    ASSERT_TRUE(writeControlsCloud(cloud(1)));
+    ASSERT_TRUE(workspace->openFile(cloud(0)));
+    QApplication::processEvents();
+    ASSERT_EQ(files->count(), 2);
+    auto* labeledItem = files->item(0);
+    auto* unlabeledItem = files->item(1);
+    const QVector<quint32> original = labels();
+    ASSERT_EQ(labeledItem->text(), QFileInfo(cloud(0)).fileName());
+    ASSERT_EQ(unlabeledItem->text(), QFileInfo(cloud(1)).fileName());
+    EXPECT_EQ(labeledItem->checkState(), Qt::Checked);
+    EXPECT_EQ(unlabeledItem->checkState(), Qt::Unchecked);
+    for (auto* item : {labeledItem, unlabeledItem}) {
+        EXPECT_FALSE(item->flags() & Qt::ItemIsUserCheckable);
+        EXPECT_FALSE(item->data(Qt::UserRole).toBool());
+        const QImage image = item->icon().pixmap(24, 24).toImage();
+        EXPECT_EQ(image.pixelColor(image.rect().center()).alpha(), 0);
+    }
+
+    // A click on the checkbox column and the Space key change nothing.
+    workspace->show();
+    QApplication::processEvents();
+    QPoint position = files->visualItemRect(labeledItem).center();
+    position.setX(14);
+    QTest::mouseClick(files->viewport(), Qt::LeftButton, Qt::NoModifier,
+                      position);
+    QTest::keyClick(files, ' ');
+    QApplication::processEvents();
+    EXPECT_EQ(labeledItem->checkState(), Qt::Checked);
+    EXPECT_EQ(labels(), original);
+
+    // The unlabeled frame cannot become reviewed; the current one can.
+    workspace->toggleReviewed(1);
+    QApplication::processEvents();
+    EXPECT_FALSE(unlabeledItem->data(Qt::UserRole).toBool());
+    EXPECT_FALSE(QFileInfo::exists(labelPath(1)));
+
+    workspace->toggleReviewed(0);
+    QApplication::processEvents();
+    EXPECT_TRUE(labeledItem->data(Qt::UserRole).toBool());
+    const QImage reviewed = labeledItem->icon().pixmap(24, 24).toImage();
+    EXPECT_GT(reviewed.pixelColor(reviewed.rect().center()).alpha(), 0);
+    EXPECT_TRUE(labeledItem->toolTip().contains("Reviewed"));
+    EXPECT_EQ(labels(), original);
+    EXPECT_EQ(readLabelsFile(labelPath(0)), original);
+
+    // An edit clears the current frame's reviewed mark until the save.
+    selectClass(0);
+    setOperation("Assign");
+    workspace->applySelection({0});
+    workspace->refresh();
+    EXPECT_FALSE(labeledItem->data(Qt::UserRole).toBool());
+    EXPECT_EQ(labeledItem->checkState(), Qt::Checked);
+    ASSERT_TRUE(workspace->autosave());
+    EXPECT_FALSE(labeledItem->data(Qt::UserRole).toBool());
+    workspace->toggleReviewed(0);
+    QApplication::processEvents();
+    EXPECT_TRUE(labeledItem->data(Qt::UserRole).toBool());
+    workspace->toggleReviewed(0);
+    QApplication::processEvents();
+    EXPECT_FALSE(labeledItem->data(Qt::UserRole).toBool());
+
+    // The second frame becomes checked once its labels are saved.
+    files->setCurrentRow(1);
+    QApplication::processEvents();
+    selectClass(30);
+    workspace->applySelection({1});
+    ASSERT_TRUE(workspace->autosave());
+    EXPECT_EQ(unlabeledItem->checkState(), Qt::Checked);
+    EXPECT_FALSE(unlabeledItem->data(Qt::UserRole).toBool());
+    QVector<quint32> expectedSecond(kControlsPoints, 0);
+    expectedSecond[1] = 30;
+    EXPECT_EQ(readLabelsFile(labelPath(1)), expectedSecond);
+}
+
 namespace {
 // Upstream test_selection.py feeds SelectionSnapshot.create explicit screen
 // positions, depths and a visibility mask. The plugin owns no such value type:
@@ -5162,6 +7142,458 @@ TEST(PointCloudViewportUnavailableTest, MissingOpenGLReportsAndKeepsTheCloud) {
     ASSERT_EQ(errors.size(), 1);
     EXPECT_TRUE(errors.first().contains(QStringLiteral("OpenGL")));
     EXPECT_EQ(frame.points.size(), 3);
+}
+
+// ---------------------------------------------------------------------------
+// Upstream test_ui_details.py: the eight remaining UI contracts.
+namespace {
+
+// Records every drawText call a widget render issues, the C++ stand-in for
+// upstream's RecordingPainter subclass.
+class TextRecordingEngine : public QPaintEngine {
+public:
+    QStringList texts;
+    bool begin(QPaintDevice*) override { return true; }
+    bool end() override { return true; }
+    void updateState(const QPaintEngineState&) override {}
+    void drawPath(const QPainterPath&) override {}
+    void drawPoints(const QPointF*, int) override {}
+    void drawLines(const QLineF*, int) override {}
+    void drawRects(const QRectF*, int) override {}
+    void drawEllipse(const QRectF&) override {}
+    void drawPolygon(const QPointF*, int, PolygonDrawMode) override {}
+    void drawPixmap(const QRectF&, const QPixmap&, const QRectF&) override {}
+    void drawTextItem(const QPointF&, const QTextItem& item) override {
+        texts.append(item.text());
+    }
+    void drawTiledPixmap(const QRectF&,
+                         const QPixmap&,
+                         const QPointF&) override {}
+    void drawImage(const QRectF&,
+                   const QImage&,
+                   const QRectF&,
+                   Qt::ImageConversionFlags) override {}
+    Type type() const override { return User; }
+};
+
+class TextRecordingImage : public QImage {
+public:
+    explicit TextRecordingImage(const QSize& size)
+        : QImage(size, QImage::Format_ARGB32_Premultiplied) {
+        fill(Qt::transparent);
+    }
+    QPaintEngine* paintEngine() const override { return &engine; }
+    mutable TextRecordingEngine engine;
+};
+
+// QStyledItemDelegate::initStyleOption is protected; upstream calls it freely.
+struct DelegateProbe : QStyledItemDelegate {
+    using QStyledItemDelegate::initStyleOption;
+    explicit DelegateProbe(QObject* parent) : QStyledItemDelegate(parent) {}
+};
+
+// Upstream Probe: records the window background at the native Show event.
+struct ShowPaletteProbe : QObject {
+    QColor windowColor;
+    bool sawShow = false;
+    bool eventFilter(QObject* object, QEvent* event) override {
+        if (event->type() == QEvent::Show) {
+            sawShow = true;
+            windowColor = static_cast<QWidget*>(object)->palette().color(
+                    QPalette::Window);
+        }
+        return QObject::eventFilter(object, event);
+    }
+};
+
+// Records the options of every modal file dialog, then rejects it.
+struct FileDialogOptionsDriver {
+    QTimer timer;
+    QVector<QFileDialog::Options> seen;
+    explicit FileDialogOptionsDriver(QWidget* parent) {
+        timer.setInterval(10);
+        QObject::connect(&timer, &QTimer::timeout, parent, [this] {
+            for (QWidget* widget : QApplication::topLevelWidgets()) {
+                auto* dialog = qobject_cast<QFileDialog*>(widget);
+                if (!dialog || !dialog->isVisible()) continue;
+                seen.append(dialog->options());
+                dialog->reject();
+                return;
+            }
+        });
+        timer.start();
+    }
+    ~FileDialogOptionsDriver() { timer.stop(); }
+};
+
+}  // namespace
+
+// Upstream test_segmentation_lock_and_eye_do_not_change_row_selection: the
+// row controls act on their own row, never on the current selection, and
+// neither schedules an autosave.
+TEST_F(PointCloudWorkspaceTest, SegmentationLockAndEyeKeepRowSelection) {
+    auto& window = *workspace;
+    auto* perspective = dynamic_cast<PointCloudView*>(view);
+    ASSERT_TRUE(perspective);
+    task->setCurrentIndex(1);
+    QApplication::processEvents();
+    const QString configPath = temporary.filePath("selection-classes.json");
+    QFile configFile(configPath);
+    ASSERT_TRUE(configFile.open(QIODevice::WriteOnly));
+    configFile.write(R"({"version":1,"classes":[)"
+                     R"({"id":0,"name":"Unlabeled","color":"#808080"},)"
+                     R"({"id":10,"name":"Car","color":"#6496f5"},)"
+                     R"({"id":30,"name":"Person","color":"#f6b26b"}]})");
+    configFile.close();
+    ASSERT_TRUE(window.loadClassDefinitions(configPath, &error));
+    auto* classes = classList();
+    ASSERT_TRUE(classes);
+    // Points 0..7 become class 10, points 8..9 class 30, as upstream assigns.
+    classes->setCurrentRow(classListRow(classes, 10));
+    QApplication::processEvents();
+    window.applySelection({0, 1, 2, 3, 4, 5, 6, 7});
+    classes->setCurrentRow(classListRow(classes, 30));
+    QApplication::processEvents();
+    window.applySelection({8, 9});
+    ASSERT_TRUE(window.saveWork());
+    const QByteArray baseline = fileBytes(window.frame().labelPath);
+    const int row30 = classListRow(classes, 30);
+    classes->setCurrentRow(row30);
+    QApplication::processEvents();
+    const int row10 = classListRow(classes, 10);
+    clickControl(classes, rowControls(classes, row10, false).lock);
+    EXPECT_EQ(classes->currentRow(), row30);
+    EXPECT_TRUE(classes->item(row10)
+                        ->data(PointCloudListWidget::LockedRole)
+                        .toBool());
+    EXPECT_FALSE(classes->item(row30)
+                         ->data(PointCloudListWidget::LockedRole)
+                         .toBool());
+    clickControl(classes, rowControls(classes, row10, false).eye);
+    EXPECT_EQ(classes->currentRow(), row30);
+    const QVector<int> hidden = perspective->visibleIndices();
+    for (int i = 0; i < 8; ++i) EXPECT_FALSE(hidden.contains(i));
+    EXPECT_TRUE(hidden.contains(8) && hidden.contains(9));
+    clickControl(classes, rowControls(classes, row10, false).eye);
+    EXPECT_EQ(perspective->visibleIndices().size(), 100);
+    // Upstream _schedule_autosave.assert_not_called(): the document stays
+    // clean and the saved label file is untouched after the autosave delay.
+    EXPECT_FALSE(window.dirty());
+    testWait(500);
+    EXPECT_EQ(fileBytes(window.frame().labelPath), baseline);
+}
+
+// Upstream test_header_icons_share_row_columns_even_with_scrollbars: the last
+// header buttons sit over the last row control columns at both widths, with
+// or without a vertical scrollbar.
+TEST_F(PointCloudWorkspaceTest, HeaderIconsShareRowColumnsEvenWithScrollbars) {
+    auto& window = *workspace;
+    QJsonArray entries;
+    entries.append(
+            QJsonObject{{QStringLiteral("id"), 0},
+                        {QStringLiteral("name"), QStringLiteral("Unlabeled")},
+                        {QStringLiteral("color"), QStringLiteral("#808080")}});
+    QJsonArray detectionEntries;
+    for (int id = 40; id < 120; ++id) {
+        const QJsonObject entry{
+                {QStringLiteral("id"), id},
+                {QStringLiteral("name"), QStringLiteral("Class %1").arg(id)},
+                {QStringLiteral("color"), QStringLiteral("#6496F5")}};
+        entries.append(entry);
+        detectionEntries.append(entry);
+    }
+    const QString configPath = temporary.filePath("scroll-classes.json");
+    QFile configFile(configPath);
+    ASSERT_TRUE(configFile.open(QIODevice::WriteOnly));
+    configFile.write(
+            QJsonDocument(QJsonObject{{QStringLiteral("version"), 1},
+                                      {QStringLiteral("detection"),
+                                       QJsonObject{{QStringLiteral("classes"),
+                                                    detectionEntries}}},
+                                      {QStringLiteral("segmentation"),
+                                       QJsonObject{{QStringLiteral("classes"),
+                                                    entries}}}})
+                    .toJson());
+    configFile.close();
+    ASSERT_TRUE(window.loadClassDefinitions(configPath, &error));
+    auto* instances = window.findChild<QListWidget*>("pointcloudInstanceList");
+    ASSERT_TRUE(instances && objects);
+    for (int tab : {1, 0}) {
+        task->setCurrentIndex(tab);
+        QApplication::processEvents();
+        const QVector<QListWidget*> listings =
+                tab == 1 ? QVector<QListWidget*>{classList(), instances}
+                         : QVector<QListWidget*>{classList(), objects};
+        for (auto* listing : listings)
+            if (!listing->count()) listing->addItem(QStringLiteral("Example"));
+        for (int width : {1050, 1450}) {
+            window.resize(width, 800);
+            testWait(20);
+            for (auto* listing : listings) {
+                const bool allowRemove = listing != classList();
+                const RowControls controls =
+                        rowControls(listing, 0, allowRemove);
+                QVector<int> row;
+                for (const QRect& rect :
+                     allowRemove ? QVector<QRect>{controls.lock, controls.eye,
+                                                  controls.remove}
+                                 : QVector<QRect>{controls.lock, controls.eye})
+                    row.append(listing->viewport()
+                                       ->mapToGlobal(rect.center())
+                                       .x());
+                auto buttons =
+                        listing->parentWidget()->findChildren<QToolButton*>();
+                std::sort(buttons.begin(), buttons.end(),
+                          [](const QToolButton* a, const QToolButton* b) {
+                              return a->mapToGlobal(QPoint()).x() <
+                                     b->mapToGlobal(QPoint()).x();
+                          });
+                ASSERT_GE(buttons.size(), 2);
+                QVector<int> header;
+                for (auto* button : buttons) {
+                    header.append(
+                            button->mapToGlobal(button->rect().center()).x());
+                    EXPECT_EQ(button->size(), QSize(24, 24));
+                    EXPECT_EQ(button->iconSize(), QSize(16, 16));
+                }
+                EXPECT_NEAR(header.last(), row.last(), 1)
+                        << listing->objectName().toStdString() << " width "
+                        << width;
+                EXPECT_NEAR(header[header.size() - 2], row[row.size() - 2], 1)
+                        << listing->objectName().toStdString() << " width "
+                        << width;
+            }
+        }
+    }
+}
+
+// Upstream test_file_checkbox_aligns_with_panel_toggle: the frame result
+// checkbox center sits under the panel toggle button center.
+TEST_F(PointCloudWorkspaceTest, FileCheckboxAlignsWithPanelToggle) {
+    auto* files = workspace->findChild<QListWidget*>("FileList");
+    ASSERT_TRUE(files && files->count());
+    auto* item = files->item(0);
+    QStyleOptionViewItem option;
+    option.initFrom(files);
+    DelegateProbe delegate(files);
+    delegate.initStyleOption(&option,
+                             files->model()->index(files->row(item), 0));
+    option.rect = files->visualItemRect(item);
+    const QRect rect = files->style()->subElementRect(
+            QStyle::SE_ItemViewItemCheckIndicator, &option, files);
+    const int checkbox =
+            files->viewport()
+                    ->mapToGlobal(rect.adjusted(2, 0, 0, 0).center())
+                    .x();
+    auto* button = files->parentWidget()->findChild<QToolButton*>();
+    ASSERT_TRUE(button);
+    const int toggle = button->mapToGlobal(button->rect().center()).x();
+    EXPECT_NEAR(checkbox, toggle, 1);
+}
+
+// Upstream test_resize_handle_hover_matches_hit_and_clears_after_drag: hover
+// follows the hit handle, paints it white, starts the matching resize signs,
+// and clears on cancel, commit and leave; a locked box offers no handle.
+TEST(PointCloudUiDetails, ResizeHandleHoverMatchesHitAndClearsAfterDrag) {
+    constexpr int kSigns[8][2] = {{-1, -1}, {0, -1}, {1, -1}, {1, 0},
+                                  {1, 1},   {0, 1},  {-1, 1}, {-1, 0}};
+    for (const auto axes : {std::pair<int, int>{0, 1}, {0, 2}, {1, 2}}) {
+        PointCloudCuboid seed;
+        seed.id = 1;
+        seed.size = {{4, 2, 1}};
+        PointCloudFrame frame;
+        frame.path = "hover.bin";
+        frame.points.append(QVector4D(0, 0, 0, 1));
+        frame.cuboids.append(seed);
+        PointCloudDocument document;
+        document.setFrame(frame);
+        PointCloudCuboidView view(axes.first, axes.second, "hover");
+        view.resize(600, 400);
+        view.setDocument(&document, seed.id);
+        view.focusCuboid();
+        int commits = 0;
+        view.onEdited = [&](const PointCloudCuboid& box) {
+            ++commits;
+            document.setCuboid(box);
+            view.setDocument(&document, seed.id);
+        };
+        const auto render = [&] {
+            QImage image(view.size(), QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            view.render(&image);
+            return image;
+        };
+        const QImage normal = render();
+        for (int i = 0; i < 8; ++i) {
+            const QPointF point = view.handlePosition(i);
+            sendMouse(&view, QEvent::MouseMove, point, Qt::NoButton,
+                      Qt::NoButton);
+            EXPECT_EQ(view.hoverHandle(), i);
+            EXPECT_NE(view.cursor().shape(), Qt::ArrowCursor);
+            const QPoint pixel = point.toPoint();
+            EXPECT_NE(normal.pixelColor(pixel), QColor("#ffffff"));
+            EXPECT_EQ(render().pixelColor(pixel), QColor("#ffffff"));
+            sendMouse(&view, QEvent::MouseButtonPress, point, Qt::LeftButton,
+                      Qt::LeftButton);
+            EXPECT_TRUE(view.dragging());
+            EXPECT_EQ(view.dragSigns()[axes.first], kSigns[i][0]);
+            EXPECT_EQ(view.dragSigns()[axes.second], kSigns[i][1]);
+            EXPECT_EQ(view.dragSigns()[3 - axes.first - axes.second], 0);
+            escape(&view);
+            EXPECT_EQ(view.hoverHandle(), -1);
+            EXPECT_FALSE(view.dragging());
+        }
+        // Every cancelled gesture left the document untouched.
+        EXPECT_EQ(commits, 0);
+        ASSERT_EQ(document.frame().cuboids.size(), 1);
+        EXPECT_EQ(document.frame().cuboids.first().size, seed.size);
+        // A committed drag clears the hover; a later hover clears on leave.
+        QPointF point = view.handlePosition(0);
+        sendMouse(&view, QEvent::MouseButtonPress, point, Qt::LeftButton,
+                  Qt::LeftButton);
+        sendMouse(&view, QEvent::MouseMove, point + QPointF(12, 8),
+                  Qt::NoButton, Qt::LeftButton);
+        EXPECT_EQ(view.hoverHandle(), 0);
+        EXPECT_EQ(commits, 0);
+        sendMouse(&view, QEvent::MouseButtonRelease, point + QPointF(12, 8),
+                  Qt::LeftButton, Qt::NoButton);
+        EXPECT_EQ(view.hoverHandle(), -1);
+        EXPECT_EQ(commits, 1);
+        point = view.handlePosition(0);
+        sendMouse(&view, QEvent::MouseMove, point, Qt::NoButton, Qt::NoButton);
+        EXPECT_NE(view.hoverHandle(), -1);
+        QEvent leave(QEvent::Leave);
+        QApplication::sendEvent(&view, &leave);
+        EXPECT_EQ(view.hoverHandle(), -1);
+        // A locked box offers no handle and keeps the arrow cursor.
+        seed.locked = true;
+        ASSERT_TRUE(document.setCuboid(seed));
+        view.setDocument(&document, seed.id);
+        sendMouse(&view, QEvent::MouseMove, view.handlePosition(0),
+                  Qt::NoButton, Qt::NoButton);
+        EXPECT_EQ(view.hoverHandle(), -1);
+        EXPECT_EQ(view.cursor().shape(), Qt::ArrowCursor);
+    }
+}
+
+// Upstream test_subviews_only_draw_view_titles: the "#id" label belongs to
+// the main 3D viewport; the orthographic views draw title and extents only.
+TEST(PointCloudUiDetails, SubviewsOnlyDrawViewTitles) {
+    PointCloudCuboid seed;
+    seed.id = 1;
+    seed.classId = 1;
+    seed.size = {{4, 2, 1}};
+    PointCloudFrame frame;
+    frame.path = "titles.bin";
+    for (const auto& corner : seed.corners())
+        frame.points.append(QVector4D(float(corner[0]), float(corner[1]),
+                                      float(corner[2]), .5f));
+    frame.labels.fill(0, frame.points.size());
+    frame.cuboids.append(seed);
+    PointCloudDocument document;
+    document.setFrame(frame);
+    for (const auto axes : {std::pair<int, int>{0, 1}, {0, 2}, {1, 2}}) {
+        PointCloudCuboidView side(axes.first, axes.second, "Subview");
+        side.resize(480, 360);
+        side.setDocument(&document, seed.id);
+        side.focusCuboid();
+        TextRecordingImage image(side.size());
+        side.render(&image);
+        EXPECT_TRUE(image.engine.texts.contains(QStringLiteral("Subview")));
+        for (const QString& text : image.engine.texts)
+            EXPECT_FALSE(text.startsWith(QLatin1Char('#')))
+                    << text.toStdString();
+    }
+    // The main viewport keeps the class-colored label above the box top; it
+    // disappears together with the hidden box (pixel proxy for the GL text).
+    PointCloudView main;
+    main.detection = true;
+    main.classNames.insert(1, QStringLiteral("Car"));
+    main.setSemanticColors({{1, QColor("#d92d20")}});
+    main.resize(640, 480);
+    main.setFrame(&frame);
+    main.show();
+    testWait(100);
+    main.fit();
+    QApplication::processEvents();
+    const auto countLabelPixels = [&](const QImage& image) {
+        double top = std::numeric_limits<double>::infinity();
+        for (const auto& corner : seed.corners())
+            top = std::min(
+                    top,
+                    perspectiveProject(main.camera(), main.size(), corner).y());
+        const int limit = int((top - 3) * main.devicePixelRatioF());
+        int count = 0;
+        for (int y = 0; y < std::min(limit, image.height()); ++y)
+            for (int x = 0; x < image.width(); ++x) {
+                const QColor c = image.pixelColor(x, y);
+                count += c.red() > 100 && c.red() > c.green() + 40 &&
+                         c.red() > c.blue() + 40;
+            }
+        return count;
+    };
+    const QImage before = main.grabFramebuffer();
+    ASSERT_FALSE(before.isNull());
+    EXPECT_GT(countLabelPixels(before), 0);
+    main.hiddenCuboids.insert(seed.id);
+    main.update();
+    QApplication::processEvents();
+    EXPECT_EQ(countLabelPixels(main.grabFramebuffer()), 0);
+}
+
+// Upstream test_draw_cuboid_icon_is_distinct_from_view_icons.
+TEST(PointCloudUiDetails, DrawCuboidIconIsDistinctFromViewIcons) {
+    const QImage icon = pointCloudIcon(QStringLiteral("draw-cuboid"),
+                                       QColor("#000000"), QColor("#0071E3"))
+                                .pixmap(32, 32)
+                                .toImage();
+    ASSERT_FALSE(icon.isNull());
+    for (const auto* name : {"top", "front", "side"}) {
+        const QImage view = pointCloudIcon(QString::fromLatin1(name),
+                                           QColor("#000000"), QColor("#0071E3"))
+                                    .pixmap(32, 32)
+                                    .toImage();
+        EXPECT_NE(icon, view) << name;
+    }
+}
+
+// Upstream test_workspace_prepares_gl_before_native_show: the workspace maps
+// with the theme background already set and shows a linked point renderer.
+// Qt5 cannot render a hidden QOpenGLWidget offscreen (the throwaway context
+// leaves stale GL pointers that crash the real initializeGL), so readiness is
+// asserted once the show sequence has run rather than at the Show event.
+TEST(PointCloudUiDetails, WorkspaceShowsReadyRendererAndThemeBackground) {
+    PointCloudWindow window;
+    auto* view = window.findChild<PointCloudView*>();
+    ASSERT_TRUE(view);
+    ShowPaletteProbe probe;
+    window.installEventFilter(&probe);
+    window.show();
+    QApplication::processEvents();
+    testWait(50);
+    ASSERT_TRUE(probe.sawShow);
+    const QColor background =
+            pointCloudThemeColor("background", pointCloudDarkTheme(&window));
+    EXPECT_EQ(probe.windowColor, background);
+    EXPECT_EQ(window.palette().color(QPalette::Window), background);
+    EXPECT_TRUE(view->rendererReady());
+}
+
+// Upstream test_file_and_folder_choosers_use_qt_without_shell_icon_lookup:
+// every point cloud file chooser disables the native dialog and the shell
+// directory icon lookup.
+TEST_F(PointCloudWorkspaceTest,
+       FileAndFolderChoosersUseQtWithoutShellIconLookup) {
+    auto& window = *workspace;
+    FileDialogOptionsDriver driver(&window);
+    window.changeOutputDirectory();
+    EXPECT_TRUE(triggerText(&window, "Save as"));
+    testWait(50);
+    ASSERT_EQ(driver.seen.size(), 2);
+    for (const auto options : driver.seen) {
+        EXPECT_TRUE(options.testFlag(QFileDialog::DontUseNativeDialog));
+        EXPECT_TRUE(options.testFlag(QFileDialog::DontUseCustomDirectoryIcons));
+    }
 }
 
 int main(int argc, char** argv) {

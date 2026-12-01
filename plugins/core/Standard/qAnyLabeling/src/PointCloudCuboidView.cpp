@@ -18,6 +18,7 @@
 #include <cmath>
 #include <limits>
 
+#include "PointCloudIcons.h"
 #include "QtCompat.h"
 
 namespace {
@@ -356,7 +357,6 @@ void PointCloudCuboidView::paintEvent(QPaintEvent*) {
     }
     p.setRenderHint(QPainter::Antialiasing, true);
     if (b) {
-        const auto r = boxRect();
         p.setPen(QPen(Qt::white, 1));
         p.setBrush(QColor(75, 169, 255, 20));
         const auto corners = b->corners();
@@ -373,15 +373,20 @@ void PointCloudCuboidView::paintEvent(QPaintEvent*) {
                 p.drawRect(QRectF(handlePosition(i) - QPointF(radius, radius),
                                   QSizeF(2 * radius, 2 * radius)));
             }
-            p.setPen(m_hoverHandle == 8 ? Qt::white : QColor("#4ba9ff"));
-            p.setBrush(Qt::NoBrush);
-            p.drawLine(QPointF(r.center().x(), r.top()), handlePosition(8));
-            p.drawEllipse(handlePosition(8), 5, 5);
+            // Upstream draw_rotation_handle: an unlinked rotate-cw glyph,
+            // white while hovered. A link line from the box top would paint
+            // over the top-center resize handle's hover highlight.
+            const QColor ink =
+                    m_hoverHandle == 8 ? QColor(Qt::white) : QColor("#4ba9ff");
+            pointCloudSvgIcon(QStringLiteral("rotate-cw"), ink)
+                    .paint(&p, QRect(handlePosition(8).toPoint() - QPoint(9, 9),
+                                     QSize(18, 18)));
         }
         p.setPen(QColor("#d4dae3"));
+        // Upstream _paint_overlay: the "#id" label belongs to the main 3D
+        // viewport only; a side view shows just the measured extents.
         p.drawText(10, height() - 10,
-                   QStringLiteral("#%1  %2 × %3")
-                           .arg(b->id)
+                   QStringLiteral("%1 × %2")
                            .arg(b->size[m_h], 0, 'f', 2)
                            .arg(b->size[m_v], 0, 'f', 2));
     }

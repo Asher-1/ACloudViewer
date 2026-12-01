@@ -46,6 +46,9 @@ class PointCloudWindow final : public QMainWindow {
 public:
     explicit PointCloudWindow(QWidget* parent = nullptr);
     ~PointCloudWindow() override;
+    // Upstream show: polish, activate the layout and render offscreen once
+    // so the GL viewport is initialized before the window becomes visible.
+    void show();
     bool openFile(const QString& path);
     void setDetectionTask(bool detection);
     bool loadClassDefinitions(const QString& path, QString* error = nullptr);
@@ -68,6 +71,24 @@ public:
     // Upstream save_work: writes the dirty labels and cuboids of the current
     // frame; with onlyChanged a clean frame is left alone.
     bool saveWork(bool onlyChanged = false);
+    // Upstream _leave_decision: autosaves first and asks only when that fails.
+    bool confirmSaved();
+    // Upstream close_after_approval: the workspace already ran confirmSaved,
+    // so mark the close approved and close without asking a second time.
+    void closeAfterApproval();
+    bool autosave();
+    // Upstream _toggle_reviewed: flips the stored review signature of one
+    // frame and refreshes its row icon.
+    void toggleReviewed(int row);
+    // Upstream _set_loading: disables the file and edit actions, the
+    // central widget and the toolbars while a frame loads.
+    void setLoading(bool loading);
+    // Upstream _apply_selection: paints the selected points with the checked
+    // operation; the viewport selection_completed signal drives it.
+    void applySelection(const QVector<int>& indices);
+    // Upstream _refresh: rebuilds the lists, the row decorations and the
+    // action states from the document.
+    void refresh();
     // Upstream _change_output_directory: saves the frame into the chosen
     // directory and only then makes it the sequence's output directory.
     void changeOutputDirectory();
@@ -75,6 +96,7 @@ public:
     const PointCloudCuboid* selectedCuboid() const;
     // The session state the upstream autosave tests read back.
     const PointCloudFrame& frame() const { return m_document.frame(); }
+    bool dirty() const { return m_document.dirty(); }
     const QString& outputDirectory() const { return m_outputDirectory; }
     const QMap<QString, QString>& labelOverrides() const {
         return m_labelOverrides;
@@ -140,15 +162,16 @@ private:
     // Upstream _frame_label_path: the label file a frame of the sequence
     // reads from and saves to.
     QString frameLabelPath(const QString& path) const;
-    // Upstream _leave_decision: autosaves first and asks only when that fails.
-    bool confirmSaved();
     void scheduleAutosave();
-    bool autosave();
     // Upstream detection.active: a cuboid being drawn or an active selection
     // defers the autosave.
     bool editActive() const;
-    void applySelection(const QVector<int>& indices);
-    void refresh();
+    // Upstream _update_selection_actions: the finish/cancel state of the
+    // active polygon or brush stroke.
+    void updateSelectionActions();
+    // Upstream _update_instance_actions: the operation, locate and merge
+    // enablement driven by the selected class and instance.
+    void updateInstanceActions();
     void updateVisibility();
     bool writeClassDefinitions(const QString& path, QString* error) const;
     void setupCuboids(QSplitter* workspace);
@@ -219,6 +242,9 @@ private:
     QMap<QString, QString> m_labelOverrides;
     bool m_changingFile = false;
     bool m_loading = false;
+    // Upstream _close_approved: set by closeAfterApproval so closeEvent skips
+    // the leave decision the workspace close chain already ran.
+    bool m_closeApproved = false;
     QProgressDialog* m_loadProgress = nullptr;
     QSet<quint16> m_hiddenSemantics;
     QSet<quint16> m_hiddenInstances;
@@ -247,6 +273,12 @@ private:
     QAction* m_segmentationTool = nullptr;
     QAction* m_finishAction = nullptr;
     QAction* m_cancelAction = nullptr;
+    // Upstream locate_action/merge_action of the instance panel.
+    QAction* m_locateAction = nullptr;
+    QAction* m_mergeAction = nullptr;
+    // Upstream _set_loading: the widget whose focus is restored when the
+    // loading ends.
+    QPointer<QWidget> m_navigationFocus;
     QAction* m_cameraControls = nullptr;
     QToolButton* m_cameraControlsButton = nullptr;
     QAction* m_classVisibility = nullptr;

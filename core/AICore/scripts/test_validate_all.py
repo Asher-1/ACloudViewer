@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 import zipfile
 import tarfile
@@ -2757,6 +2758,114 @@ class ValidateAllTests(unittest.TestCase):
                 row["metrics"]["vram_needed_mib"], 9000.0)
             self.assertIn("9000", row["error_summary"])
             self.assertIn("4000", row["error_summary"])
+
+    def test_vram_budget_reserves_and_releases(self):
+        original = VALIDATE_ALL.command_output
+        VALIDATE_ALL.command_output = lambda command: "8000\n"
+        try:
+            budget = VALIDATE_ALL.VramBudget(8000.0)
+            gate, reserved = budget.admit(5000.0)
+            self.assertIsNone(gate)
+            self.assertEqual(reserved, 5000.0)
+            self.assertEqual(budget.reserved_mib, 5000.0)
+            budget.release(reserved)
+            self.assertEqual(budget.reserved_mib, 0.0)
+            gate, reserved = budget.admit(5000.0)
+            self.assertIsNone(gate)
+            budget.release(reserved)
+            self.assertEqual(budget.reserved_mib, 0.0)
+        finally:
+            VALIDATE_ALL.command_output = original
+
+    def test_vram_budget_skips_row_larger_than_the_gpu(self):
+        original = VALIDATE_ALL.command_output
+        VALIDATE_ALL.command_output = lambda command: "8000\n"
+        try:
+            budget = VALIDATE_ALL.VramBudget(8000.0)
+            gate, reserved = budget.admit(9000.0)
+            self.assertEqual(
+                gate, {"needed_mib": 9000.0, "free_mib": 8000.0})
+            self.assertEqual(reserved, 0.0)
+            self.assertEqual(budget.reserved_mib, 0.0)
+        finally:
+            VALIDATE_ALL.command_output = original
+
+    def test_vram_budget_queues_peer_until_release(self):
+        original = VALIDATE_ALL.command_output
+        VALIDATE_ALL.command_output = lambda command: "8000\n"
+        try:
+            budget = VALIDATE_ALL.VramBudget(8000.0)
+            _, first = budget.admit(5000.0)
+            outcome = []
+            peer = threading.Thread(
+                target=lambda: outcome.append(budget.admit(5000.0)))
+            peer.start()
+            peer.join(timeout=0.3)
+            # The peer must queue for the reservation, not skip or over-admit.
+            self.assertTrue(peer.is_alive())
+            self.assertEqual(outcome, [])
+            budget.release(first)
+            peer.join(timeout=5.0)
+            self.assertFalse(peer.is_alive())
+            gate, reserved = outcome[0]
+            self.assertIsNone(gate)
+            self.assertEqual(reserved, 5000.0)
+            budget.release(reserved)
+            self.assertEqual(budget.reserved_mib, 0.0)
+        finally:
+            VALIDATE_ALL.command_output = original
+
+    def test_vram_budget_fails_open_without_capacity(self):
+        budget = VALIDATE_ALL.VramBudget(None)
+        gate, reserved = budget.admit(99999.0)
+        self.assertIsNone(gate)
+        self.assertEqual(reserved, 0.0)
+        budget.release(reserved)
+        self.assertEqual(budget.reserved_mib, 0.0)
+
+    def test_vram_budget_skips_on_external_pressure_when_idle(self):
+        original = VALIDATE_ALL.command_output
+        VALIDATE_ALL.command_output = lambda command: "2000\n"
+        try:
+            budget = VALIDATE_ALL.VramBudget(8000.0)
+            gate, reserved = budget.admit(5000.0)
+            self.assertEqual(
+                gate, {"needed_mib": 5000.0, "free_mib": 2000.0})
+            self.assertEqual(reserved, 0.0)
+        finally:
+            VALIDATE_ALL.command_output = original
+
+    def test_adaptive_jobs_clamps_to_card_capacity(self):
+        with tempfile.TemporaryDirectory() as temp:
+            heavy = self.make_spec(temp, vram_estimate_mib=9216.0)
+            light = self.make_spec(temp, vram_estimate_mib=4096.0)
+            specs = [heavy, light]
+            # Worst unit = 9216 + 1024 = 10240 MiB. A 12 GiB card with
+            # ~11000 MiB free fits exactly one such row -> serial.
+            self.assertEqual(VALIDATE_ALL.adaptive_gpu_jobs(
+                3, specs, 1024.0, 11000.0), 1)
+            # A 24 GiB card with ~23000 MiB free fits two -> concurrency 2.
+            self.assertEqual(VALIDATE_ALL.adaptive_gpu_jobs(
+                3, specs, 1024.0, 23000.0), 2)
+            # Never exceeds the requested concurrency even on a huge card.
+            self.assertEqual(VALIDATE_ALL.adaptive_gpu_jobs(
+                2, specs, 1024.0, 99000.0), 2)
+
+    def test_adaptive_jobs_never_below_one_and_fails_open(self):
+        with tempfile.TemporaryDirectory() as temp:
+            heavy = self.make_spec(temp, vram_estimate_mib=9216.0)
+            # Tiny free VRAM still yields a serial run, never zero jobs.
+            self.assertEqual(VALIDATE_ALL.adaptive_gpu_jobs(
+                3, [heavy], 1024.0, 4000.0), 1)
+            # Unknown free VRAM (no nvidia-smi) fails open to requested.
+            self.assertEqual(VALIDATE_ALL.adaptive_gpu_jobs(
+                3, [heavy], 1024.0, None), 3)
+            # No selected specs: nothing to size, keep requested.
+            self.assertEqual(VALIDATE_ALL.adaptive_gpu_jobs(
+                3, [], 1024.0, 11000.0), 3)
+            # A serial request is untouched.
+            self.assertEqual(VALIDATE_ALL.adaptive_gpu_jobs(
+                1, [heavy], 1024.0, 11000.0), 1)
 
     def test_compare_report_ignores_vram_skipped_rows(self):
         row = {

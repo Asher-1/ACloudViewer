@@ -555,10 +555,15 @@ private:
                                   QCoreApplication::translate(
                                           "PointCloudCameraConfigurationDialog",
                                           "JSON files (*.json)"),
-                                  nullptr, QFileDialog::DontUseNativeDialog)
+                                  nullptr,
+                                  QFileDialog::DontUseNativeDialog |
+                                          QFileDialog::
+                                                  DontUseCustomDirectoryIcons)
                         : QFileDialog::getExistingDirectory(
                                   this, field->placeholderText(), field->text(),
-                                  QFileDialog::DontUseNativeDialog);
+                                  QFileDialog::DontUseNativeDialog |
+                                          QFileDialog::
+                                                  DontUseCustomDirectoryIcons);
         if (!selected.isEmpty()) field->setText(selected);
     }
 };
@@ -685,6 +690,8 @@ void PointCloudCameraConfigurationDialog::addCamera(
     m_entries.append(entry);
     entry->removeRequested = [this, entry] { removeCamera(entry); };
     m_sourcesLayout->addWidget(entry);
+    // Upstream add_camera fixes the row height and lets the scroll area own
+    // the rest.
     entry->ensurePolished();
     if (auto* form = entry->layout()) form->activate();
     entry->setFixedHeight(entry->sizeHint().height());
@@ -695,14 +702,18 @@ void PointCloudCameraConfigurationDialog::addCamera(
     connect(entry->calibrationInput, &QLineEdit::textChanged, m_error,
             &QWidget::hide);
     updateSourcesHeight();
-    adjustSize();
+    // Upstream adjusts the size for a standalone dialog only.
+    if (!m_embedded) adjustSize();
     QTimer::singleShot(0, this, [this, entry] {
         if (m_entries.contains(entry)) m_scroll->ensureWidgetVisible(entry);
     });
 }
 
 void PointCloudCameraConfigurationDialog::updateSourcesHeight() {
-    const int visible = std::min(3, m_entries.size());
+    // Upstream: a standalone dialog shows up to three rows, while the embedded
+    // wizard shows one and scrolls the rest — its fixed page height and the
+    // footer gutter alignment then never depend on the camera count.
+    const int visible = m_embedded ? 1 : std::min(3, m_entries.size());
     if (!visible) return;
     int height = 0;
     for (int index = 0; index < visible; ++index)

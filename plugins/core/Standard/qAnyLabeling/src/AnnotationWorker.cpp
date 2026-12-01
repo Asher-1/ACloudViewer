@@ -29,6 +29,7 @@
 #include "aicore/attribute_capi.h"
 #include "aicore/deeplsd_capi.h"
 #include "aicore/depth_capi.h"
+#include "aicore/dfine_capi.h"
 #include "aicore/facedetect_capi.h"
 #include "aicore/gkd_capi.h"
 #include "aicore/image_view.h"
@@ -83,6 +84,8 @@ void AnnotationWorker::releaseRelateDetector() {
     if (!m_relateDetector) return;
     if (m_relateDetectorRfdetr)
         aicore_rfdetr_free(static_cast<aicore_rfdetr_ctx*>(m_relateDetector));
+    else if (m_relateDetectorDfine)
+        aicore_dfine_free(static_cast<aicore_dfine_ctx*>(m_relateDetector));
     else
         aicore_yolo_free(static_cast<aicore_yolo_ctx*>(m_relateDetector));
     m_relateDetector = nullptr;
@@ -107,6 +110,8 @@ AnnotationWorker::~AnnotationWorker() {
         aicore_depth_free(static_cast<aicore_depth_ctx*>(m_context));
     else if (m_kind == ModelKind::RFDetr)
         aicore_rfdetr_free(static_cast<aicore_rfdetr_ctx*>(m_context));
+    else if (m_kind == ModelKind::DFine)
+        aicore_dfine_free(static_cast<aicore_dfine_ctx*>(m_context));
     else if (m_kind == ModelKind::SAM3)
         aicore_sam3_free(static_cast<aicore_sam3_ctx*>(m_context));
     else if (m_kind == ModelKind::RMBG)
@@ -159,6 +164,7 @@ void AnnotationWorker::infer(const QString& modelPath,
         result.sourceIndices = prompt.roiSourceIndices;
     }
     const bool rfdetr = task.startsWith(QStringLiteral("rfdetr-"));
+    const bool dfine = task.startsWith(QStringLiteral("dfine-"));
     const bool world = task == QStringLiteral("world");
     const bool yoloe = task == QStringLiteral("yoloe");
     result.replaceShapes =
@@ -176,6 +182,7 @@ void AnnotationWorker::infer(const QString& modelPath,
             task.startsWith(QStringLiteral("depth"))   ? ModelKind::Depth
             : task.startsWith(QStringLiteral("sam3-")) ? ModelKind::SAM3
             : rfdetr                                   ? ModelKind::RFDetr
+            : dfine                                    ? ModelKind::DFine
             : task == QStringLiteral("rmbg")           ? ModelKind::RMBG
             : task == QStringLiteral("gkd")            ? ModelKind::GKD
             : task.startsWith(QStringLiteral("facedetect"))
@@ -221,6 +228,8 @@ void AnnotationWorker::infer(const QString& modelPath,
             aicore_depth_free(static_cast<aicore_depth_ctx*>(m_context));
         else if (m_kind == ModelKind::RFDetr)
             aicore_rfdetr_free(static_cast<aicore_rfdetr_ctx*>(m_context));
+        else if (m_kind == ModelKind::DFine)
+            aicore_dfine_free(static_cast<aicore_dfine_ctx*>(m_context));
         else if (m_kind == ModelKind::SAM3)
             aicore_sam3_free(static_cast<aicore_sam3_ctx*>(m_context));
         else if (m_kind == ModelKind::RMBG)
@@ -317,6 +326,27 @@ void AnnotationWorker::infer(const QString& modelPath,
                         QString::fromUtf8(aicore_rfdetr_last_error(nullptr));
                 if (result.error.isEmpty())
                     result.error = tr("Unable to load RF-DETR model");
+                emit finished(result);
+                return;
+            }
+            m_modelPath = modelPath;
+            m_device = device;
+            m_kind = kind;
+        } else if (dfine) {
+            aicore_dfine_options* options = aicore_dfine_options_new();
+            if (!options) {
+                result.error = tr("Unable to create D-FINE options");
+                emit finished(result);
+                return;
+            }
+            aicore_dfine_options_set_device(options, deviceBytes.constData());
+            m_context = aicore_dfine_load_opts(pathBytes.constData(), options);
+            aicore_dfine_options_free(options);
+            if (!m_context) {
+                result.error =
+                        QString::fromUtf8(aicore_dfine_last_error(nullptr));
+                if (result.error.isEmpty())
+                    result.error = tr("Unable to load D-FINE model");
                 emit finished(result);
                 return;
             }
@@ -1348,6 +1378,9 @@ void AnnotationWorker::infer(const QString& modelPath,
             const bool rfdetr = QFileInfo(prompt.relateDetectorPath)
                                         .fileName()
                                         .startsWith(QStringLiteral("rfdetr-"));
+            const bool dfine = QFileInfo(prompt.relateDetectorPath)
+                                       .fileName()
+                                       .startsWith(QStringLiteral("dfine"));
             // Confidence, NMS, box cap and the baked vocabulary are load-time
             // options, so they are part of the reuse key.
             const QString detectorKey =
@@ -1367,6 +1400,12 @@ void AnnotationWorker::infer(const QString& modelPath,
                     m_relateDetector = aicore_rfdetr_load_opts(
                             detectorBytes.constData(), o);
                     aicore_rfdetr_options_free(o);
+                } else if (dfine) {
+                    aicore_dfine_options* o = aicore_dfine_options_new();
+                    aicore_dfine_options_set_device(o, deviceBytes.constData());
+                    m_relateDetector = aicore_dfine_load_opts(
+                            detectorBytes.constData(), o);
+                    aicore_dfine_options_free(o);
                 } else {
                     aicore_yolo_options* o = aicore_yolo_options_new();
                     aicore_yolo_options_set_device(o, deviceBytes.constData());
@@ -1396,6 +1435,7 @@ void AnnotationWorker::infer(const QString& modelPath,
                     aicore_yolo_options_free(o);
                 }
                 m_relateDetectorRfdetr = rfdetr;
+                m_relateDetectorDfine = dfine;
                 m_relateDetectorPath = prompt.relateDetectorPath;
                 m_relateDetectorDevice = detectorKey;
             }
@@ -1419,6 +1459,27 @@ void AnnotationWorker::infer(const QString& modelPath,
                         aicore_rfdetr_detection d{};
                         if (aicore_rfdetr_detection_at(rf, i, &d) != 0)
                             continue;
+                        found.push_back(
+                                {{d.x1, d.y1, d.x2, d.y2},
+                                 d.score,
+                                 d.class_name && d.class_name[0]
+                                         ? QString::fromUtf8(d.class_name)
+                                         : tr("object"),
+                                 i});
+                    }
+                }
+            } else if (dfine) {
+                auto* df = static_cast<aicore_dfine_ctx*>(m_relateDetector);
+                if (aicore_dfine_detect_image(
+                            df, &view, options.detectConfidence,
+                            uint32_t(std::max(options.maxBoxes * 4, 100))) !=
+                    0) {
+                    detectorError =
+                            QString::fromUtf8(aicore_dfine_last_error(df));
+                } else {
+                    for (int i = 0; i < aicore_dfine_detection_count(df); ++i) {
+                        aicore_dfine_detection d{};
+                        if (aicore_dfine_detection_at(df, i, &d) != 0) continue;
                         found.push_back(
                                 {{d.x1, d.y1, d.x2, d.y2},
                                  d.score,
@@ -1885,6 +1946,32 @@ void AnnotationWorker::infer(const QString& modelPath,
             }
         }
         const char* resolved = aicore_rfdetr_context_device(context);
+        result.device = resolved ? QString::fromUtf8(resolved) : device;
+        emit finished(result);
+        return;
+    }
+    if (dfine) {
+        auto* context = static_cast<aicore_dfine_ctx*>(m_context);
+        if (aicore_dfine_detect_image(context, &view, float(confidence), 300) !=
+            0) {
+            result.error = QString::fromUtf8(aicore_dfine_last_error(context));
+        } else {
+            const int count = aicore_dfine_detection_count(context);
+            result.shapes.reserve(count);
+            for (int i = 0; i < count; ++i) {
+                aicore_dfine_detection box{};
+                if (aicore_dfine_detection_at(context, i, &box) != 0) continue;
+                AnnotationShape shape;
+                shape.type = QStringLiteral("rectangle");
+                shape.label = className(box.class_name, int(box.class_id));
+                shape.points = {
+                        QPointF(box.x1, box.y1), QPointF(box.x2, box.y1),
+                        QPointF(box.x2, box.y2), QPointF(box.x1, box.y2)};
+                shape.extra.insert(QStringLiteral("score"), double(box.score));
+                result.shapes.append(shape);
+            }
+        }
+        const char* resolved = aicore_dfine_context_device(context);
         result.device = resolved ? QString::fromUtf8(resolved) : device;
         emit finished(result);
         return;

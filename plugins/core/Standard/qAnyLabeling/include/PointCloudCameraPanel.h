@@ -57,6 +57,9 @@ public:
     int previewCount() const { return m_previews.size(); }
     QString previewDirectory() const;
     QString previewCaption() const;
+    // The reserved vertical-scrollbar width the fields stay clear of; the
+    // Create task wizard indents its footer and data page by the same amount.
+    int scrollbarGutter() const { return m_scrollbarGutter; }
     // The view the wheel steps when zoom is disabled.
     QGraphicsView* previewView() const { return m_preview; }
 

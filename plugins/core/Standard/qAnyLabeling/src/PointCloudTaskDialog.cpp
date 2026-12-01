@@ -7,6 +7,7 @@
 
 #include "PointCloudTaskDialog.h"
 
+#include <QApplication>
 #include <QColorDialog>
 #include <QDir>
 #include <QFile>
@@ -20,6 +21,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScreen>
 #include <QScrollArea>
 #include <QSpinBox>
 #include <QStackedWidget>
@@ -149,6 +151,14 @@ PointCloudTaskDialog::PointCloudTaskDialog(QWidget* parent) : QDialog(parent) {
     buildDataPage();
     m_cameraPage = new PointCloudCameraConfigurationDialog(m_pages, {}, true);
     m_cameraPage->layout()->setContentsMargins(0, 0, 0, 0);
+    // The camera page reserves a scrollbar gutter so its fields never touch
+    // the vertical scrollbar; its own style margins add to the indent the
+    // footer and the data page keep their fields clear of (upstream
+    // _scrollbar_gutter indents by the same total width).
+    m_cameraPage->ensurePolished();
+    const int gutter = m_cameraPage->scrollbarGutter() +
+                       m_cameraPage->contentsMargins().right();
+    m_dataLayout->setContentsMargins(0, 0, gutter, 0);
     auto* cameraHint = new QLabel(
             tr("This step is optional. You can create the task now."),
             m_cameraPage);
@@ -183,7 +193,10 @@ PointCloudTaskDialog::PointCloudTaskDialog(QWidget* parent) : QDialog(parent) {
     m_errorScroll->hide();
     layout->addWidget(m_errorScroll);
     auto* buttons = new QHBoxLayout;
-    buttons->setContentsMargins(0, 0, 0, 0);
+    buttons->setContentsMargins(0, 0,
+                                m_cameraPage->scrollbarGutter() +
+                                        m_cameraPage->contentsMargins().right(),
+                                0);
     buttons->setSpacing(10);
     m_saveButton = new QPushButton(tr("Save labels"), this);
     m_saveButton->setIcon(pointCloudTintedIcon("pointcloud-download",
@@ -205,11 +218,40 @@ PointCloudTaskDialog::PointCloudTaskDialog(QWidget* parent) : QDialog(parent) {
     connect(m_next, &QPushButton::clicked, this, &PointCloudTaskDialog::accept);
     buttons->addWidget(m_next);
     layout->addLayout(buttons);
-    setFixedWidth(680);
+    // Upstream: only the wizard's Next reacts to Enter; the row and page
+    // buttons stay out of the dialog's default chain.
+    for (auto* button : findChildren<QPushButton*>())
+        button->setAutoDefault(false);
+    m_next->setDefault(true);
+    // Upstream sizes the wizard once from the camera page's size hint, so the
+    // page's own scroll area owns the scrolling and the footer keeps the
+    // reserved scrollbar-gutter alignment for every camera count. The camera
+    // page fixes its preview height upstream, which keeps its size hint at its
+    // minimum; here the larger of the two keeps the page scroll-free.
+    const QMargins contents = layout->contentsMargins();
+    const int pageHeight = qMax(m_cameraPage->sizeHint().height(),
+                                m_cameraPage->minimumSizeHint().height());
+    const int height = contents.top() + m_progress->sizeHint().height() +
+                       pageHeight + buttons->sizeHint().height() +
+                       layout->spacing() * 2 + contents.bottom();
+    setFixedSize(
+            680,
+            qMin(height,
+                 QApplication::primaryScreen()->availableGeometry().height() -
+                         60));
     updateStep();
 }
 
 PointCloudTaskDialog::~PointCloudTaskDialog() = default;
+
+void PointCloudTaskDialog::showEvent(QShowEvent* event) {
+    QDialog::showEvent(event);
+    // The camera page's grid keeps the layout geometry it computed before the
+    // dialog reached its final fixed size; re-activate it against the real
+    // geometry so the footer and the page share their right edge.
+    m_cameraPage->layout()->invalidate();
+    m_cameraPage->layout()->activate();
+}
 
 void PointCloudTaskDialog::buildClassesPage() {
     auto* page = new QWidget(m_pages);
@@ -230,12 +272,17 @@ void PointCloudTaskDialog::buildClassesPage() {
                                          : "PointCloudTaskSegmentation");
         button->setChecked(index == 0);
         m_taskButtons[index] = button;
-        // Each task keeps its own class drafts (upstream self.drafts).
+        // Each task keeps its own class drafts (upstream _change_task: the
+        // current classes land in the leaving task's draft and the rows are
+        // rebuilt from the entering task's draft).
         connect(button, &QRadioButton::toggled, this, [this, index](bool on) {
-            if (!on || index == int(m_task)) return;
-            m_drafts[int(m_task)] = currentClasses();
+            const int current = m_task ? 0 : 1;
+            if (!on || index == current) return;
+            m_drafts[current] = currentClasses();
             m_task = index == 0;
             rebuildRows(m_drafts[index]);
+            m_error->hide();
+            m_errorScroll->hide();
         });
         tasks->addWidget(button);
     }
@@ -284,6 +331,7 @@ void PointCloudTaskDialog::rebuildRows(
 void PointCloudTaskDialog::buildDataPage() {
     auto* page = new QWidget(m_pages);
     auto* layout = new QGridLayout(page);
+    m_dataLayout = layout;
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setHorizontalSpacing(10);
     layout->setVerticalSpacing(12);
@@ -310,7 +358,9 @@ void PointCloudTaskDialog::buildDataPage() {
         auto* browse = new QPushButton(tr("Browse\xE2\x80\xA6"), page);
         connect(browse, &QPushButton::clicked, this, [this, fields, row] {
             const QString path = QFileDialog::getExistingDirectory(
-                    this, fields[row].title, fields[row].edit->text());
+                    this, fields[row].title, fields[row].edit->text(),
+                    QFileDialog::DontUseNativeDialog |
+                            QFileDialog::DontUseCustomDirectoryIcons);
             if (!path.isEmpty()) fields[row].edit->setText(path);
         });
         layout->addWidget(browse, row * 2 + 1, 1);
@@ -337,9 +387,11 @@ void PointCloudTaskDialog::removeClass(ClassRow* row) {
 }
 
 void PointCloudTaskDialog::loadClasses() {
-    const QString path =
-            QFileDialog::getOpenFileName(this, tr("Load classes"), QString(),
-                                         tr("Class definitions (*.json)"));
+    const QString path = QFileDialog::getOpenFileName(
+            this, tr("Load classes"), QString(),
+            tr("Class definitions (*.json)"), nullptr,
+            QFileDialog::DontUseNativeDialog |
+                    QFileDialog::DontUseCustomDirectoryIcons);
     if (path.isEmpty()) return;
     // Upstream _upload_classes: a version 1 file with a section for this task.
     QVector<PointCloudTaskClass> classes;
@@ -358,7 +410,7 @@ void PointCloudTaskDialog::loadClasses() {
     if (QMessageBox::question(
                 this, tr("Load classes"),
                 tr("Replace all %1 classes in this setup with this file?")
-                        .arg(m_taskButtons[int(m_task)]->text()),
+                        .arg(m_taskButtons[m_task ? 0 : 1]->text()),
                 QMessageBox::Ok | QMessageBox::Cancel,
                 QMessageBox::Cancel) != QMessageBox::Ok)
         return;
@@ -372,9 +424,11 @@ bool PointCloudTaskDialog::saveClasses() {
     // Same validated list the window receives (segmentation starts at ID 0).
     const QVector<PointCloudTaskClass> classes = m_result.classes;
     QString error;
-    const QString path =
-            QFileDialog::getSaveFileName(this, tr("Save labels"), QString(),
-                                         tr("Class definitions (*.json)"));
+    const QString path = QFileDialog::getSaveFileName(
+            this, tr("Save labels"), QString(),
+            tr("Class definitions (*.json)"), nullptr,
+            QFileDialog::DontUseNativeDialog |
+                    QFileDialog::DontUseCustomDirectoryIcons);
     if (path.isEmpty()) return false;
     // Upstream save_classes: one task section in a version 1 file.
     if (!savePointCloudClassConfig(path, m_task, classes, &error)) {
@@ -431,17 +485,22 @@ bool PointCloudTaskDialog::validateData() {
         return false;
     }
     m_result.files = files;
-    QDir output(m_output->text().trimmed().isEmpty()
-                        ? QFileInfo(files.first()).absolutePath()
-                        : m_output->text().trimmed());
-    output = QDir(output.canonicalPath().isEmpty() ? output.absolutePath()
-                                                   : output.canonicalPath());
-    while (!output.exists()) output.cdUp();
-    if (!output.exists() || !QFileInfo(output.path()).isWritable()) {
+    // Upstream resolves the output with Path.resolve() — the default is the
+    // frame's parent — and then climbs with Path.exists(), which is true for a
+    // file too: an output pointing at a file fails is_dir() instead of being
+    // climbed over.
+    QFileInfo output(m_output->text().trimmed().isEmpty()
+                             ? QFileInfo(files.first()).absolutePath()
+                             : m_output->text().trimmed());
+    output = QFileInfo(output.canonicalFilePath().isEmpty()
+                               ? output.absoluteFilePath()
+                               : output.canonicalFilePath());
+    while (!output.exists()) output.setFile(output.dir().absolutePath());
+    if (!output.isDir() || !output.isWritable()) {
         showError(tr("Choose a writable save directory."));
         return false;
     }
-    m_result.outputDirectory = output.absolutePath();
+    m_result.outputDirectory = output.absoluteFilePath();
     return true;
 }
 

@@ -90,7 +90,6 @@ bool g_redrawDisplayForceRedraw = true;
 }  // namespace
 
 bool ecvDisplayTools::USE_2D = true;
-bool ecvDisplayTools::USE_VTK_PICK = false;
 
 /// Returns a non-primary active view (ecvGenericGLDisplay*) if one exists
 /// and it differs from the primary ecvDisplayTools (ecvViewManager).
@@ -220,11 +219,6 @@ ecvDisplayTools::INTERACTION_FLAGS ecvDisplayTools::GetInteractionMode(
 
 void ecvDisplayTools::SetPickingMode(ecvViewContext& ctx, PICKING_MODE mode) {
     ctx.pickingMode = mode;
-}
-
-ecvDisplayTools::PICKING_MODE ecvDisplayTools::GetPickingMode(
-        const ecvViewContext& ctx) {
-    return ctx.pickingMode;
 }
 
 // default interaction flags
@@ -417,13 +411,10 @@ void ecvDisplayTools::onPointPicking(const CCVector3& p,
         ctx = &ecvViewManager::instance().resolveViewContext();
     }
     ctx->lastPickedPoint = p;
-    ctx->lastPointIndex = index;
-    ctx->lastPickedId = id.c_str();
 
 #ifdef QT_DEBUG
     CVLog::Print(QString("current selected index is %1").arg(index));
-    CVLog::Print(
-            QString("current selected entity id is %1").arg(ctx->lastPickedId));
+    CVLog::Print(QString("current selected entity id is %1").arg(id.c_str()));
     CVLog::Print(QString("current selected point coord is [%1, %2, %3]")
                          .arg(p.x)
                          .arg(p.y)
@@ -677,17 +668,6 @@ void ecvDisplayTools::SetPointSize(float size, bool silent, int viewport) {
     }
 }
 
-void ecvDisplayTools::SetPointSizeRecursive(int size) {
-    auto& vm = ecvViewManager::instance();
-    if (auto* root = vm.globalDBRoot()) {
-        root->setPointSizeRecursive(size);
-    }
-
-    if (auto* dt = vm.displayTools(); dt && dt->m_winDBRoot) {
-        dt->m_winDBRoot->setPointSizeRecursive(size);
-    }
-}
-
 void ecvDisplayTools::SetLineWidth(float width, bool silent, int viewport) {
     float newWidth =
             std::max(std::min(width, MAX_LINE_WIDTH_F), MIN_LINE_WIDTH_F);
@@ -713,17 +693,6 @@ void ecvDisplayTools::SetLineWidth(float width, bool silent, int viewport) {
                     ecvDisplayTools::LOWER_LEFT_MESSAGE, false, 2,
                     SCREEN_SIZE_MESSAGE);
         }
-    }
-}
-
-void ecvDisplayTools::SetLineWithRecursive(PointCoordinateType with) {
-    auto& vm = ecvViewManager::instance();
-    if (auto* root = vm.globalDBRoot()) {
-        root->setLineWidthRecursive(with);
-    }
-
-    if (auto* dt = vm.displayTools(); dt && dt->m_winDBRoot) {
-        dt->m_winDBRoot->setLineWidthRecursive(with);
     }
 }
 
@@ -935,11 +904,11 @@ void ecvDisplayTools::StartOpenGLPicking(ecvViewContext& ctx,
     CCVector3 P(0, 0, 0);
     CCVector3* pickedPoint = nullptr;
 
-    // NOTE: ctx.lastPointIndex/lastPickedId are deliberately NOT consulted
-    // here. They are written by the point/triangle picking paths only; this
-    // function serves FAST/ENTITY/RECT picking, so a leftover value from an
-    // earlier interaction resolved every click to a stale entity (the DB root
-    // "world") instead of what is under the cursor.
+    // NOTE: this function deliberately consults no ctx picking state.
+    // It serves FAST/ENTITY/RECT picking and resolves the entity from the
+    // pickObject() call below; a leftover value from an earlier interaction
+    // once resolved every click to a stale entity (the DB root "world")
+    // instead of what is under the cursor.
     {
         ecvGenericGLDisplay* pickView = primaryDT()->m_pickingTargetView;
         if (!pickView) pickView = ecvViewManager::instance().getActiveView();
@@ -1045,66 +1014,35 @@ void ecvDisplayTools::StartCPUBasedPointPicking(
     CCVector2d clickedPos(params.centerX,
                           ctx.glViewport.height() - 1 - params.centerY);
 
-    if (ecvDisplayTools::USE_VTK_PICK) {
-        int pickedIndex = -1;
-        ccHObject* pickedEntity = nullptr;
-        if (ctx.lastPointIndex >= 0) {
-            pickedIndex = ctx.lastPointIndex;
-            pickedEntity = GetPickedEntity(ctx, params);
+    // ParaView-aligned fast path: the point rendered at (or near) the clicked
+    // pixel IS the picked point. The GPU ID buffer is depth tested, so
+    // occluded back-surface points, SF-hidden points and floating outliers
+    // behind nothing can never win — the CPU octree sweep below has no
+    // occlusion test and ranks candidates "closest to camera" inside the pick
+    // window, which lands on front-most outlier points on noisy clouds.
+    {
+        ccHObject* gpuEntity = nullptr;
+        int gpuIndex = -1;
+        ecvGenericGLDisplay* gpuView = primaryDT()->m_pickingTargetView;
+        if (!gpuView) {
+            gpuView = ecvViewManager::instance().getActiveView();
         }
-
-        if (pickedEntity && pickedIndex >= 0) {
-            ccHObject* ent = nullptr;
-            bool isMesh = false;
-            ccGenericMesh* pickedMesh = nullptr;
-            if (pickedEntity->isKindOf(CV_TYPES::POINT_CLOUD)) {
-                ent = pickedEntity;
-            } else if (pickedEntity->isKindOf(CV_TYPES::MESH) &&
-                       !pickedEntity->isA(CV_TYPES::MESH_GROUP)) {
-                pickedMesh = ccHObjectCaster::ToGenericMesh(pickedEntity);
-                ent = pickedMesh->getAssociatedCloud();
-                isMesh = true;
-            } else {
-                return;
+        if (gpuView &&
+            gpuView->pick3DPoint(params.centerX, params.centerY,
+                                 params.pickWidth, gpuEntity, gpuIndex)) {
+            nearestEntity = gpuEntity;
+            nearestElementIndex = gpuIndex;
+            if (gpuEntity->isKindOf(CV_TYPES::POINT_CLOUD)) {
+                nearestPoint = *(ccHObjectCaster::ToGenericPointCloud(gpuEntity)
+                                         ->getPoint(gpuIndex));
             }
-
-            ccGenericPointCloud* tempEntity =
-                    ccHObjectCaster::ToGenericPointCloud(ent);
-            int pNum = static_cast<int>(tempEntity->size());
-
-            if (isMesh && pickedMesh) {
-                unsigned triCount = pickedMesh->size();
-                int triIdx = pickedIndex / 3;
-                if (triIdx >= 0 && static_cast<unsigned>(triIdx) < triCount) {
-                    nearestElementIndex = triIdx;
-                    nearestPoint = ctx.lastPickedPoint;
-                } else {
-                    nearestElementIndex = -1;
-                }
-            } else {
-                nearestElementIndex = pickedIndex;
-                if (pickedIndex >= pNum) {
-                    nearestPoint = ctx.lastPickedPoint;
-                    CVLog::Warning(QString("[ecvDisplayTools::"
-                                           "StartCPUBasedPointPicking] "
-                                           "Picking Error, %1 is more than "
-                                           "picked entity size %2")
-                                           .arg(pickedIndex)
-                                           .arg(tempEntity->size()));
-                    nearestElementIndex = pNum - 1;
-                } else {
-                    nearestPoint = *(tempEntity->getPoint(pickedIndex));
-                    CCVector3 temp = nearestPoint - ctx.lastPickedPoint;
-                    if (temp.norm() > 1) {
-                        ProcessPickingResult(params, nullptr, -1);
-                        return;
-                    }
-                }
-            }
-
-            nearestEntity = pickedEntity;
+            ProcessPickingResult(params, nearestEntity, nearestElementIndex,
+                                 &nearestPoint);
+            return;
         }
-    } else {
+    }
+
+    {
         try {
             ccHObject::Container toProcess;
             ecvGenericGLDisplay* pickView = primaryDT()->m_pickingTargetView;
@@ -1357,13 +1295,9 @@ void ecvDisplayTools::StartCPUBasedPointPicking(
             CVLog::Warning("[Picking][CPU] Not enough memory!");
         }
     }
-    if (!ecvDisplayTools::USE_VTK_PICK) {
-        ctx.lastPointIndex = nearestElementIndex;
-        ctx.lastPickedPoint = nearestPoint;
-        if (nearestEntity) {
-            ctx.lastPickedId = nearestEntity->getViewId();
-        }
-    }
+    // Record the picked point for the next FAST/ENTITY/RECT pick:
+    // StartOpenGLPicking reads ctx.lastPickedPoint as its label anchor.
+    ctx.lastPickedPoint = nearestPoint;
 
     ProcessPickingResult(params, nearestEntity, nearestElementIndex,
                          &nearestPoint);
@@ -1373,45 +1307,6 @@ void ecvDisplayTools::StartCPUBasedPointPicking(
         const PickingParameters& params) {
     StartCPUBasedPointPicking(ecvViewManager::instance().resolveViewContext(),
                               params);
-}
-
-ccHObject* ecvDisplayTools::GetPickedEntity(const ecvViewContext& ctx,
-                                            const PickingParameters& params) {
-    if (ctx.lastPickedId.isEmpty()) return nullptr;
-
-    ccHObject* pickedEntity = nullptr;
-    unsigned int selectedID = ctx.lastPickedId.toUInt();
-
-    ccHObject* sceneDB = nullptr;
-    ccHObject* localDB = nullptr;
-
-    if (primaryDT()->m_pickingTargetView) {
-        sceneDB = primaryDT()->m_pickingTargetView->getSceneDB();
-        localDB = primaryDT()->m_pickingTargetView->getOwnDB();
-    } else {
-        // Driven picks (RPC/tests): resolve the ACTIVE view's bound DB —
-        // identical to what a real click uses (see the cpuPick fallback).
-        if (auto* activeView = ecvViewManager::instance().getActiveView()) {
-            sceneDB = activeView->getSceneDB();
-            localDB = activeView->getOwnDB();
-        }
-    }
-    if (!sceneDB) sceneDB = primaryDT()->m_globalDBRoot;
-    if (!localDB) localDB = primaryDT()->m_winDBRoot;
-
-    if (params.pickInSceneDB && sceneDB) {
-        pickedEntity = sceneDB->find(selectedID);
-    }
-    if (!pickedEntity && params.pickInLocalDB && localDB) {
-        pickedEntity = localDB->find(selectedID);
-    }
-
-    return pickedEntity;
-}
-
-ccHObject* ecvDisplayTools::GetPickedEntity(const PickingParameters& params) {
-    return GetPickedEntity(ecvViewManager::instance().resolveViewContext(),
-                           params);
 }
 
 QPointF ecvDisplayTools::ToCenteredGLCoordinates(int x, int y) {
@@ -1602,8 +1497,6 @@ void ecvDisplayTools::UpdateScreen() {
         ecvViewManager::instance().refreshAll();
     }
 }
-
-void ecvDisplayTools::UpdateScreenSize() { ResizeGL(Width(), Height()); }
 
 CCVector3d ecvDisplayTools::ConvertMousePositionToOrientation(
         const ecvViewContext& ctx, int x, int y) {
@@ -1884,22 +1777,9 @@ float ecvDisplayTools::ComputePerspectiveZoom() {
             ecvViewManager::instance().resolveViewContext());
 }
 
-ccGLMatrixd& ecvDisplayTools::GetModelViewMatrix(ecvViewContext& ctx) {
-    if (!ctx.validModelviewMatrix) UpdateModelViewMatrix(ctx);
-    return ctx.viewMatd;
-}
-
-ccGLMatrixd& ecvDisplayTools::GetModelViewMatrix() {
-    return GetModelViewMatrix(ecvViewManager::instance().resolveViewContext());
-}
-
 ccGLMatrixd& ecvDisplayTools::GetProjectionMatrix(ecvViewContext& ctx) {
     if (!ctx.validProjectionMatrix) UpdateProjectionMatrix();
     return ctx.projMatd;
-}
-
-ccGLMatrixd& ecvDisplayTools::GetProjectionMatrix() {
-    return GetProjectionMatrix(ecvViewManager::instance().resolveViewContext());
 }
 
 ccGLMatrixd ecvDisplayTools::ComputeProjectionMatrix(
@@ -2004,15 +1884,6 @@ ccGLMatrixd ecvDisplayTools::ComputeProjectionMatrix(
     return projMatrix;
 }
 
-ccGLMatrixd ecvDisplayTools::ComputeProjectionMatrix(
-        bool withGLfeatures,
-        ProjectionMetrics* metrics /*=nullptr*/,
-        double* eyeOffset /*=nullptr*/) {
-    return ComputeProjectionMatrix(
-            ecvViewManager::instance().resolveViewContext(), withGLfeatures,
-            metrics, eyeOffset);
-}
-
 void ecvDisplayTools::UpdateProjectionMatrix(ecvViewContext& ctx) {
     ProjectionMetrics metrics;
 
@@ -2030,23 +1901,6 @@ void ecvDisplayTools::UpdateProjectionMatrix() {
     UpdateProjectionMatrix(ecvViewManager::instance().resolveViewContext());
 }
 
-CCVector3d ecvDisplayTools::GetRealCameraCenter(const ecvViewContext& ctx) {
-    if (ctx.viewportParams.perspectiveView) {
-        return ctx.viewportParams.getCameraCenter();
-    }
-
-    ccBBox box;
-    GetVisibleObjectsBB(box);
-
-    return CCVector3d(ctx.viewportParams.getCameraCenter().x,
-                      ctx.viewportParams.getCameraCenter().y,
-                      box.isValid() ? box.getCenter().z : 0.0);
-}
-
-CCVector3d ecvDisplayTools::GetRealCameraCenter() {
-    return GetRealCameraCenter(ecvViewManager::instance().resolveViewContext());
-}
-
 ccGLMatrixd ecvDisplayTools::ComputeModelViewMatrix(const ecvViewContext& ctx) {
     ccGLMatrixd viewMatd = ctx.viewportParams.computeViewMatrix();
     ccGLMatrixd scaleMatd =
@@ -2054,18 +1908,9 @@ ccGLMatrixd ecvDisplayTools::ComputeModelViewMatrix(const ecvViewContext& ctx) {
     return scaleMatd * viewMatd;
 }
 
-ccGLMatrixd ecvDisplayTools::ComputeModelViewMatrix() {
-    return ComputeModelViewMatrix(
-            ecvViewManager::instance().resolveViewContext());
-}
-
 void ecvDisplayTools::UpdateModelViewMatrix(ecvViewContext& ctx) {
     ctx.viewMatd = ComputeModelViewMatrix(ctx);
     ctx.validModelviewMatrix = true;
-}
-
-void ecvDisplayTools::UpdateModelViewMatrix() {
-    UpdateModelViewMatrix(ecvViewManager::instance().resolveViewContext());
 }
 
 void ecvDisplayTools::SetBaseViewMat(ecvViewContext& ctx, ccGLMatrixd& mat) {
@@ -2317,26 +2162,6 @@ void ecvDisplayTools::RedrawObject(ccHObject* obj,
     }
 }
 
-void ecvDisplayTools::RedrawObjects(std::initializer_list<ccHObject*> objects,
-                                    bool only2D /* = false*/,
-                                    bool forceRedraw /* = true*/) {
-    auto* dt = ecvViewManager::instance().displayTools();
-    if (!dt) return;
-    SetRedrawRecursive(false);
-    for (auto* obj : objects) {
-        if (obj) obj->setRedrawFlagRecursive(true);
-    }
-    // Redraw secondary views that own any of these entities.
-    for (auto* obj : objects) {
-        if (!obj) continue;
-        ecvGenericGLDisplay* disp = obj->getDisplay();
-        if (disp && disp != dt) {
-            disp->redraw(only2D, forceRedraw);
-        }
-    }
-    RedrawDisplay(only2D, forceRedraw);
-}
-
 void ecvDisplayTools::GetVisibleObjectsBB(ccBBox& box,
                                           const ecvGenericGLDisplay* display) {
     auto& vm = ecvViewManager::instance();
@@ -2459,21 +2284,6 @@ void ecvDisplayTools::RemoveFromOwnDB(ccHObject* obj) {
     }
     auto* dt = ecvViewManager::instance().displayTools();
     if (dt && dt->m_winDBRoot) dt->m_winDBRoot->removeChild(obj);
-}
-
-void ecvDisplayTools::SetRemoveViewIDs(std::vector<removeInfo>& removeinfos) {
-    ecvViewManager::instance().setRemoveViewIds(removeinfos);
-}
-
-void ecvDisplayTools::ZoomCamera(double zoomFactor, int viewport) {
-    if (auto* dt = ecvViewManager::instance().displayTools()) {
-        dt->zoomCamera(zoomFactor, viewport);
-    }
-    if (!GetViewportParameters().perspectiveView) {
-        UpdateZoom(ecvViewManager::instance().resolveViewContext(),
-                   static_cast<float>(zoomFactor));
-    }
-    UpdateDisplayParameters();
 }
 
 void ecvDisplayTools::SetInteractionMode(INTERACTION_FLAGS flags) {
@@ -3302,37 +3112,6 @@ QFont ecvDisplayTools::GetLabelDisplayFont() {
     return font;
 }
 
-void ecvDisplayTools::SetFocusToScreen() {
-#ifdef CV_WINDOWS
-    POINT lpPoint;
-    POINT oldlpPoint;
-    QPoint globalOldPoint = QCursor::pos();
-    oldlpPoint.x = globalOldPoint.x();
-    oldlpPoint.y = globalOldPoint.y();
-
-    QRect screenRect = GetScreenRect();
-    QPoint clickPos = screenRect.center();
-    lpPoint.x = clickPos.x();
-    lpPoint.y = clickPos.y();
-
-    SetCursorPos(lpPoint.x, lpPoint.y);
-    mouse_event(
-            MOUSEEVENTF_LEFTDOWN | MOUSEEVENTF_LEFTUP | MOUSEEVENTF_ABSOLUTE, 0,
-            0, 0, 0);
-    Sleep(20);
-    SetCursorPos(oldlpPoint.x, oldlpPoint.y);
-#else
-    CVLog::Warning("only supported in windows!");
-#endif
-
-    if (GetCurrentScreen()) {
-        GetCurrentScreen()->setFocus();
-        if (GetCurrentScreen()->parentWidget()) {
-            GetCurrentScreen()->parentWidget()->setFocus();
-        }
-    }
-}
-
 void ecvDisplayTools::ToBeRefreshed() {
     if (auto* av = ecvViewManager::instance().getEffectiveView()) {
         av->toBeRefreshed();
@@ -3429,10 +3208,6 @@ void ecvDisplayTools::SetGLViewport(ecvViewContext& ctx, const QRect& rect) {
 void ecvDisplayTools::SetGLViewport(const QRect& rect) {
     SetGLViewport(ecvViewManager::instance().resolveViewContext(), rect);
 }
-
-void ecvDisplayTools::drawCross() {}
-
-void ecvDisplayTools::drawTrihedron() {}
 
 void ecvDisplayTools::Draw3D(ecvViewContext& ctx, CC_DRAW_CONTEXT& CONTEXT) {
     CONTEXT.visible = true;
@@ -3536,49 +3311,6 @@ void ecvDisplayTools::RemoveEntities(const QStringList& viewIDs,
     for (const QString& removeViewId : viewIDs) {
         context.removeViewID = removeViewId;
         RemoveEntities(context);
-    }
-}
-
-void ecvDisplayTools::DrawBackground(CC_DRAW_CONTEXT& CONTEXT) {
-    const auto& ctx = ecvViewManager::instance().resolveViewContext();
-    CONTEXT.drawingFlags = CC_DRAW_2D;
-    if (ctx.interactionFlags & INTERACT_TRANSFORM_ENTITIES) {
-        CONTEXT.drawingFlags |= CC_VIRTUAL_TRANS_ENABLED;
-    }
-
-    // clear background
-    {
-        if (CONTEXT.clearDepthLayer) {
-        }
-        if (CONTEXT.clearColorLayer) {
-            const ecvGui::ParamStruct& displayParams = GetDisplayParameters();
-            if (displayParams.drawBackgroundGradient) {
-                // draw the default gradient color background
-                // we use the default background color for gradient start
-                const ecvColor::Rgbub& bkgCol2 =
-                        GetDisplayParameters().backgroundCol;
-
-                // and the inverse of the text color for gradient stop
-                ecvColor::Rgbub bkgCol1 = GetDisplayParameters().textDefaultCol;
-                bkgCol1.r = 255 - GetDisplayParameters().textDefaultCol.r;
-                bkgCol1.g = 255 - GetDisplayParameters().textDefaultCol.g;
-                bkgCol1.b = 255 - GetDisplayParameters().textDefaultCol.b;
-                CONTEXT.backgroundCol = bkgCol1;
-                CONTEXT.backgroundCol2 = bkgCol2;
-                CONTEXT.drawBackgroundGradient = true;
-
-            } else {
-                // use plain color as specified by the user
-                const ecvColor::Rgbub& bkgCol = displayParams.backgroundCol;
-                CONTEXT.backgroundCol = bkgCol;
-                CONTEXT.backgroundCol2 = bkgCol;
-                CONTEXT.drawBackgroundGradient = false;
-            }
-
-            if (auto* dt = ecvViewManager::instance().displayTools()) {
-                dt->setBackgroundColor(CONTEXT);
-            }
-        }
     }
 }
 
@@ -3829,20 +3561,6 @@ void ecvDisplayTools::DisplayText(
     ecvColor::Rgbub textColor(col);
     RenderText(x2, y2, text, realFont, textColor, id, display,
                bkgInfoForText[3], bkgInfoForText);
-}
-
-void ecvDisplayTools::DisplayTexture2DPosition(QImage image,
-                                               const QString& id,
-                                               int x,
-                                               int y,
-                                               int w,
-                                               int h,
-                                               unsigned char alpha /*=255*/) {
-    WIDGETS_PARAMETER param(WIDGETS_TYPE::WIDGET_IMAGE, id);
-    param.image = image;
-    param.opacity = alpha / 255.0f;
-    param.rect = QRect(x, y, w, h);
-    DrawWidgets(param, true);
 }
 
 void ecvDisplayTools::ClearBubbleView(ecvGenericGLDisplay* display) {
@@ -4236,26 +3954,6 @@ void ecvDisplayTools::RemoveBB(const QString& viewId) {
     CC_DRAW_CONTEXT context;
     context.removeViewID = viewId;
     RemoveBB(context);
-}
-
-void ecvDisplayTools::ChangeEntityProperties(PROPERTY_PARAM& propertyParam,
-                                             bool autoUpdate /* = true*/) {
-    if (propertyParam.entity) {
-        if (propertyParam.entity->isKindOf(CV_TYPES::PRIMITIVE)) {
-            propertyParam.entityType = ConvertToEntityType(CV_TYPES::PRIMITIVE);
-        } else {
-            propertyParam.entityType =
-                    ConvertToEntityType(propertyParam.entity->getClassID());
-        }
-
-        propertyParam.viewId = propertyParam.entity->getViewId();
-        if (auto* dt = ecvViewManager::instance().displayTools()) {
-            dt->changeEntityProperties(propertyParam);
-        }
-        if (autoUpdate) {
-            UpdateScreen();
-        }
-    }
 }
 
 void ecvDisplayTools::DrawWidgets(const WIDGETS_PARAMETER& param,

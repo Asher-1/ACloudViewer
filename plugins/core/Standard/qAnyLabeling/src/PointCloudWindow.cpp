@@ -201,6 +201,13 @@ void setupList(QListWidget* list, const QString& title) {
     list->setTextElideMode(Qt::ElideRight);
 }
 
+// Upstream set_header: the panel header row sits at layout index 0; binding
+// it keeps the header buttons over the row control columns.
+void bindListHeader(PointCloudListWidget* list, QVBoxLayout* host) {
+    list->setHeaderLayout(
+            qobject_cast<QHBoxLayout*>(host->itemAt(0)->layout()));
+}
+
 // Upstream _update_file_item: name, result check state, reviewed dot, tooltip.
 void updateFileItem(QListWidget* list,
                     int row,
@@ -357,6 +364,9 @@ PointCloudWindow::PointCloudWindow(QWidget* parent) : QMainWindow(parent) {
     m_autosave.setInterval(350);
     connect(&m_autosave, &QTimer::timeout, this, &PointCloudWindow::autosave);
     resize(1280, 800);
+    // The pointcloud stylesheet owns the window background: its
+    // QMainWindow#pointcloudWorkspace rule polishes QPalette::Window to the
+    // theme background before the native Show event.
     setStyleSheet(chatStyle("pointcloud", pointCloudDarkTheme(this)));
     m_splitter = new QSplitter(this);
     m_splitter->setChildrenCollapsible(false);
@@ -474,6 +484,11 @@ QWidget* PointCloudWindow::buildFramesPanel() {
     m_fileList = new QListWidget(panel);
     setupList(m_fileList, tr("Frames"));
     m_fileList->setObjectName(QStringLiteral("FileList"));
+    // Upstream _build_files_panel: the frame row padding and the flush
+    // indicator keep the result checkbox under the panel toggle button.
+    m_fileList->setStyleSheet(QStringLiteral(
+            "QListWidget#FileList::item { padding-left: 3px; }"
+            "QListWidget#FileList::indicator { margin-right: 0; }"));
     m_fileList->setIconSize(QSize(8, 8));
     m_fileList->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_fileList, &QListWidget::customContextMenuRequested, this,
@@ -483,33 +498,9 @@ QWidget* PointCloudWindow::buildFramesPanel() {
                 const int row = m_fileList->row(item);
                 const bool reviewed = item->data(Qt::UserRole).toBool();
                 QMenu menu(this);
-                menu.addAction(
-                        reviewed ? tr("Mark as not reviewed")
-                                 : tr("Mark as reviewed"),
-                        this, [this, row, reviewed] {
-                            const bool current =
-                                    row ==
-                                    m_files.indexOf(m_document.frame().path);
-                            if (!reviewed && current && !saveWork()) return;
-                            const QString path = m_files.value(row);
-                            const QString target =
-                                    current ? m_document.frame().labelPath
-                                            : frameLabelPath(path);
-                            const QString signature =
-                                    reviewSignature(path, target);
-                            if (!reviewed && signature.isEmpty()) {
-                                statusBar()->showMessage(
-                                        tr("Open this frame before marking "
-                                           "it as reviewed."),
-                                        12000);
-                                return;
-                            }
-                            QSettings(QStringLiteral("anylabeling"),
-                                      QStringLiteral("pointcloud"))
-                                    .setValue(reviewKey(target),
-                                              reviewed ? QString() : signature);
-                            updateFrameItems();
-                        });
+                menu.addAction(reviewed ? tr("Mark as not reviewed")
+                                        : tr("Mark as reviewed"),
+                               this, [this, row] { toggleReviewed(row); });
                 menu.exec(m_fileList->viewport()->mapToGlobal(position));
             });
     layout->addWidget(m_fileList, 1);
@@ -559,6 +550,7 @@ QWidget* PointCloudWindow::buildCenter(QWidget* parent) {
     viewHeader->addWidget(m_leftEntry, 0, Qt::AlignTop);
     m_leftEntry->hide();
     m_view = new PointCloudView(center);
+    m_view->setObjectName(QStringLiteral("PointCloudMainView"));
     buildViewToolbar(center);
     viewHeader->addWidget(m_viewToolbar, 1);
     auto* viewsEntry = new QFrame(center);
@@ -636,6 +628,7 @@ QWidget* PointCloudWindow::buildCenter(QWidget* parent) {
     m_view->onSelection = [this](const QVector<int>& selected) {
         applySelection(selected);
     };
+    m_view->onSelectionStateChanged = [this] { updateSelectionActions(); };
     const auto cameraPanel =
             [this](QWidget* parent,
                    std::initializer_list<std::pair<const char*, QString>>
@@ -722,9 +715,13 @@ void PointCloudWindow::buildViewToolbar(QWidget* parent) {
     m_cancelAction = shortcutAction(
             m_view, tr("Cancel unfinished selection"),
             [this] { cancelCreation(); }, QKeySequence(Qt::Key_Escape), true);
+    updateSelectionActions();
     m_undoAction = shortcutAction(
             m_view, tr("Undo"),
             [this] {
+                // Upstream _set_loading leaves the file and edit actions
+                // disabled, so a triggered undo cannot run during a load.
+                if (m_loading) return;
                 if (m_document.undo()) {
                     refresh();
                     updateCamera();
@@ -734,6 +731,7 @@ void PointCloudWindow::buildViewToolbar(QWidget* parent) {
     m_redoAction = shortcutAction(
             m_view, tr("Redo"),
             [this] {
+                if (m_loading) return;
                 if (m_document.redo()) {
                     refresh();
                     updateCamera();
@@ -899,8 +897,20 @@ QWidget* PointCloudWindow::buildTaskPanel() {
             [this] { toggleListVisibility(m_classList); }, "eye");
     m_classVisibility->setCheckable(true);
     m_classVisibility->setChecked(true);
-    m_classHost = buildListPanel(segmentationPage, tr("Classes"),
-                                 &m_classHeading, {m_classVisibility});
+    // Upstream _build_class_list: the segmentation header carries the same
+    // lock-all action as the detection labels header, next to the eye.
+    m_lockClasses = headerAction(
+            segmentationPage, tr("Lock all classes"),
+            [this] {
+                if (m_tabs->currentIndex() == 0)
+                    lockAllCuboids();
+                else
+                    toggleAllClassLocks();
+            },
+            "unlock");
+    m_classHost =
+            buildListPanel(segmentationPage, tr("Classes"), &m_classHeading,
+                           {m_lockClasses, m_classVisibility});
     m_classList =
             new PointCloudListWidget(false, false, QString(), segmentationPage);
     setupList(m_classList, tr("Classes: ID / name / full-frame points"));
@@ -938,16 +948,22 @@ QWidget* PointCloudWindow::buildTaskPanel() {
     // object selection.
     connect(m_classList, &QListWidget::currentItemChanged, this,
             [this](QListWidgetItem*, QListWidgetItem*) {
-                if (m_tabs->currentIndex() != 0) return;
+                if (m_tabs->currentIndex() != 0) {
+                    // Upstream _target_changed: a class change also
+                    // re-evaluates the segmentation operation enablement.
+                    updateInstanceActions();
+                    return;
+                }
                 cancelCreation();
                 m_selectedCuboid = 0;
                 refreshCuboids();
             });
     m_classHost->addWidget(m_classList, 1);
-    auto* locate = headerAction(
+    bindListHeader(m_classList, m_classHost);
+    m_locateAction = headerAction(
             segmentationPage, tr("Locate instance"),
             [this] { focusInstance(); }, "scan-search");
-    auto* merge = headerAction(
+    m_mergeAction = headerAction(
             segmentationPage, tr("Merge into current instance"),
             [this] { mergeInstances(); }, "squares-unite");
     m_instanceVisibility = headerAction(
@@ -957,7 +973,7 @@ QWidget* PointCloudWindow::buildTaskPanel() {
     m_instanceVisibility->setChecked(true);
     QVBoxLayout* instanceHost = buildListPanel(
             segmentationPage, tr("Instances"), &m_instanceHeading,
-            {locate, merge, m_instanceVisibility});
+            {m_locateAction, m_mergeAction, m_instanceVisibility});
     m_instanceList = new PointCloudListWidget(true, true, tr("Delete instance"),
                                               segmentationPage);
     setupList(m_instanceList, tr("Instances: class / ID / full-frame points"));
@@ -965,6 +981,7 @@ QWidget* PointCloudWindow::buildTaskPanel() {
     m_instanceList->setProperty("integratedPanel", true);
     m_instanceList->setMinimumHeight(120);
     instanceHost->addWidget(m_instanceList, 1);
+    bindListHeader(m_instanceList, instanceHost);
     connect(m_instanceList, &QListWidget::itemChanged, this,
             [this](QListWidgetItem*) { updateVisibility(); });
     connect(m_instanceList, &PointCloudListWidget::lockRequested, this,
@@ -977,21 +994,16 @@ QWidget* PointCloudWindow::buildTaskPanel() {
                 deleteInstance(quint16(item->data(Qt::UserRole + 1).toInt()),
                                quint16(item->data(Qt::UserRole).toInt()));
             });
+    // Upstream _target_changed: the instance selection drives the operation,
+    // locate and merge enablement.
+    connect(m_instanceList, &QListWidget::itemSelectionChanged, this,
+            [this] { updateInstanceActions(); });
     m_tabs->addTab(segmentation, QStringLiteral("Seg"));
     m_tabs->setTabToolTip(0, tr("Segmentation"));
     // Detection page: labels (the shared class list), then objects.
     QVBoxLayout* detectionLayout = nullptr;
     auto* detection = pageScrollArea(m_tabs, &detectionLayout);
     QWidget* detectionPage = detection->widget();
-    m_lockClasses = headerAction(
-            detectionPage, tr("Lock all classes"),
-            [this] {
-                if (m_tabs->currentIndex() == 0)
-                    lockAllCuboids();
-                else
-                    toggleAllClassLocks();
-            },
-            "unlock");
     m_labelHost = buildListPanel(detectionPage, tr("Labels"), &m_labelHeading,
                                  {m_lockClasses, m_classVisibility});
     m_lockObjects = headerAction(
@@ -1013,6 +1025,7 @@ QWidget* PointCloudWindow::buildTaskPanel() {
     m_cuboidList->setMinimumHeight(130);
     m_cuboidList->setContextMenuPolicy(Qt::ActionsContextMenu);
     objectsHost->addWidget(m_cuboidList, 1);
+    bindListHeader(m_cuboidList, objectsHost);
     connect(m_cuboidList, &QListWidget::itemChanged, this,
             [this](QListWidgetItem*) { updateVisibility(); });
     connect(m_cuboidList, &PointCloudListWidget::lockRequested, this,
@@ -1050,14 +1063,30 @@ QVBoxLayout* PointCloudWindow::buildListPanel(
         header->addWidget(button);
     }
     body->addLayout(header);
+    // Upstream _build_class_list: layout.addWidget(panel, 1). Without this the
+    // panel is an unmanaged child at (0,0), narrower than its rows, so the row
+    // controls overflow the viewport and miss the header columns.
+    if (auto* pageLayout = qobject_cast<QVBoxLayout*>(page->layout()))
+        pageLayout->addWidget(panel, 1);
     return body;
 }
 
 void PointCloudWindow::createTask() {
+    if (m_loading) return;
     if (!confirmSaved()) return;
     PointCloudTaskDialog dialog(this);
     if (dialog.exec() != QDialog::Accepted) return;
     const PointCloudTaskResult& task = dialog.result();
+    // Upstream applies the task configuration only after the frame has loaded
+    // (_load_finished), so a rejected setup or a failed load keeps the whole
+    // previous task. The loading itself needs the new output directory, hence
+    // the scoped rollback around it.
+    QScopedValueRollback<QString> output(m_outputDirectory,
+                                         task.outputDirectory);
+    QScopedValueRollback<QMap<QString, QString>> overrides(m_labelOverrides);
+    if (!task.files.isEmpty() && !loadFrame(task.files, 0)) return;
+    output.commit();
+    overrides.commit();
     m_taskLocked = false;
     for (int index = 0; index < 2; ++index) {
         m_tabs->setTabEnabled(index, true);
@@ -1077,29 +1106,28 @@ void PointCloudWindow::createTask() {
     m_classConfigPath.clear();
     m_hiddenSemantics.clear();
     m_otherHiddenSemantics.clear();
-    m_outputDirectory = task.outputDirectory;
-    m_taskColorModes[task.detection ? 0 : 1] = task.detection ? 2 : 0;
+    // The directory is remembered for the dataset of the loaded frame.
+    QSettings settings(QStringLiteral("anylabeling"),
+                       QStringLiteral("pointcloud"));
+    const QString key = outputDirectoryKey(m_document.frame().path);
+    if (m_outputDirectory.isEmpty())
+        settings.remove(key);
+    else
+        settings.setValue(key, m_outputDirectory);
     m_cameraPanel->setSources(task.cameras);
     m_cameraToggle->setEnabled(!task.cameras.isEmpty());
     m_cameraToggle->setChecked(!task.cameras.isEmpty());
     setDetectionTask(task.detection);
-    // Upstream create_task: the task starts without frame associations, and
-    // its output directory becomes the session's once the first frame loaded.
-    QScopedValueRollback<QString> output(m_outputDirectory,
-                                         task.outputDirectory);
-    QScopedValueRollback<QMap<QString, QString>> overrides(m_labelOverrides);
-    if (task.files.isEmpty() || loadFrame(task.files, 0)) {
-        // The directory is remembered for the dataset of the loaded frame.
-        QSettings settings(QStringLiteral("anylabeling"),
-                           QStringLiteral("pointcloud"));
-        const QString key = outputDirectoryKey(m_document.frame().path);
-        if (m_outputDirectory.isEmpty())
-            settings.remove(key);
-        else
-            settings.setValue(key, m_outputDirectory);
-        output.commit();
-        overrides.commit();
+    // Upstream _load_finished: the tab switch restored the stored per-task
+    // color mode, and the task's own mode is then pinned explicitly.
+    m_taskColorModes[task.detection ? 0 : 1] = task.detection ? 2 : 0;
+    {
+        const QSignalBlocker blocker(m_colorMode);
+        m_colorMode->setCurrentIndex(task.detection ? 2 : 0);
     }
+    setColorMode(m_colorMode->currentIndex());
+    // The load's refresh ran with the previous task's class tables.
+    refresh();
     updateCamera();
 }
 
@@ -1272,6 +1300,7 @@ void PointCloudWindow::taskChanged() {
     m_view->detection = detection;
     // The class list follows the active tab (upstream keeps one class list).
     (detection ? m_labelHost : m_classHost)->insertWidget(1, m_classList, 1);
+    bindListHeader(m_classList, detection ? m_labelHost : m_classHost);
     m_view->setCreating(false);
     for (auto* view : m_orthographic) view->setCreating(false);
     if (m_drawAction) m_drawAction->setChecked(false);
@@ -1769,6 +1798,19 @@ QString PointCloudWindow::frameLabelPath(const QString& path) const {
     return present(direct) || !present(sibling) ? direct : sibling;
 }
 
+// Upstream show: settle the window geometry before it is mapped.
+void PointCloudWindow::show() {
+    if (!isVisible()) {
+        // Upstream show(): settle the polish and layout before mapping the
+        // window. The upstream grab() is not portable: rendering a hidden
+        // QOpenGLWidget offscreen initializes it against a throwaway context,
+        // and the stale GL pointers crash the real initializeGL on show.
+        ensurePolished();
+        if (layout()) layout()->activate();
+    }
+    QMainWindow::show();
+}
+
 bool PointCloudWindow::openFile(const QString& path) {
     if (m_loading) return false;
     const QFileInfo info(path);
@@ -1851,6 +1893,17 @@ bool PointCloudWindow::loadFrame(const QStringList& files, int index) {
     if (m_loading || index < 0 || index >= files.size() || !confirmSaved())
         return false;
     const QScopedValueRollback<bool> loading(m_loading, true);
+    // Upstream _set_loading brackets the whole load; the guard restores the
+    // actions, toolbars and the navigation focus on every return path, and
+    // re-derives the action states the bracket has overridden.
+    struct LoadingGuard {
+        PointCloudWindow* window;
+        ~LoadingGuard() {
+            window->setLoading(false);
+            window->refresh();
+        }
+    } loadingGuard{this};
+    setLoading(true);
     const QString path = files[index];
     const QByteArray snapshot = datasetSnapshot();
     PointCloudFrame frame;
@@ -1875,15 +1928,6 @@ bool PointCloudWindow::loadFrame(const QStringList& files, int index) {
         progress.setMinimumDuration(500);
         progress.setAutoClose(false);
         m_loadProgress = &progress;
-        QVector<QPointer<QWidget>> disabled;
-        const auto disable = [&](QWidget* widget) {
-            if (widget && widget->isEnabled()) {
-                disabled.append(widget);
-                widget->setEnabled(false);
-            }
-        };
-        disable(centralWidget());
-        for (auto* toolbar : findChildren<QToolBar*>()) disable(toolbar);
         std::atomic<bool> cancelled{false};
         connect(&progress, &QProgressDialog::canceled, this,
                 [&] { cancelled.store(true); });
@@ -1917,8 +1961,6 @@ bool PointCloudWindow::loadFrame(const QStringList& files, int index) {
         const bool wasCancelled = cancelled.load() || progress.wasCanceled();
         m_loadProgress = nullptr;
         progress.close();
-        for (const auto& widget : disabled)
-            if (widget) widget->setEnabled(true);
         if (wasCancelled) {
             m_status->setText(tr("Point-cloud loading cancelled"));
             return false;
@@ -2026,13 +2068,15 @@ bool PointCloudWindow::saveWork(bool onlyChanged) {
 }
 
 void PointCloudWindow::saveAs() {
-    if (m_document.frame().path.isEmpty()) return;
+    if (m_loading || m_document.frame().path.isEmpty()) return;
     // Upstream save_as: autosave stays off while the dialog is open.
     m_autosave.stop();
     cancelCreation();
     const QString path = QFileDialog::getSaveFileName(
             this, tr("Save complete frame labels"),
-            m_document.frame().labelPath, tr("Point labels (*.label)"));
+            m_document.frame().labelPath, tr("Point labels (*.label)"), nullptr,
+            QFileDialog::DontUseNativeDialog |
+                    QFileDialog::DontUseCustomDirectoryIcons);
     if (path.isEmpty()) {
         scheduleAutosave();
         return;
@@ -2072,7 +2116,9 @@ void PointCloudWindow::changeOutputDirectory() {
             this, tr("Change output directory"),
             m_outputDirectory.isEmpty()
                     ? QFileInfo(m_document.frame().labelPath).absolutePath()
-                    : m_outputDirectory);
+                    : m_outputDirectory,
+            QFileDialog::DontUseNativeDialog |
+                    QFileDialog::DontUseCustomDirectoryIcons);
     if (chosen.isEmpty()) {
         scheduleAutosave();
         return;
@@ -2099,9 +2145,13 @@ void PointCloudWindow::changeOutputDirectory() {
 }
 
 bool PointCloudWindow::confirmSaved() {
-    // Upstream _leave_decision: autosave first, ask only when it fails.
+    // Upstream _leave_decision: autosave first, ask only when it fails. Only
+    // the cuboid creation is cancelled here — an active polygon keeps
+    // deferring the autosave, so the user is asked instead of losing it.
     m_autosave.stop();
-    cancelCreation();
+    m_view->setCreating(false);
+    for (auto* view : m_orthographic) view->setCreating(false);
+    if (m_drawAction) m_drawAction->setChecked(false);
     if (!m_document.dirty()) return true;
     if (autosave()) return true;
     const auto choice = QMessageBox::warning(
@@ -2112,6 +2162,54 @@ bool PointCloudWindow::confirmSaved() {
             QMessageBox::Cancel);
     if (choice == QMessageBox::Discard) return true;
     return choice == QMessageBox::Save && saveWork(true);
+}
+
+// Upstream close_after_approval: the workspace close chain already ran the
+// leave decision (confirmSaved), so approve the close, stop the autosave and
+// close without prompting again. WA_DeleteOnClose then destroys the window.
+void PointCloudWindow::closeAfterApproval() {
+    m_closeApproved = true;
+    setAttribute(Qt::WA_DeleteOnClose);
+    m_autosave.stop();
+    close();
+}
+
+// Upstream _toggle_reviewed: flips the stored review signature of one frame
+// and refreshes its row icon.
+void PointCloudWindow::toggleReviewed(int row) {
+    const bool reviewed = m_fileList->item(row)->data(Qt::UserRole).toBool();
+    const bool current = row == m_files.indexOf(m_document.frame().path);
+    if (!reviewed && current && !saveWork()) return;
+    const QString path = m_files.value(row);
+    const QString target =
+            current ? m_document.frame().labelPath : frameLabelPath(path);
+    const QString signature = reviewSignature(path, target);
+    if (!reviewed && signature.isEmpty()) {
+        statusBar()->showMessage(
+                tr("Open this frame before marking it as reviewed."), 12000);
+        return;
+    }
+    QSettings(QStringLiteral("anylabeling"), QStringLiteral("pointcloud"))
+            .setValue(reviewKey(target), reviewed ? QString() : signature);
+    updateFrameItems();
+}
+
+// Upstream _set_loading: disables the file and edit actions, the central
+// widget and the toolbars; the navigation focus is restored afterwards. The
+// flag also drives the slot guards, so a triggered action stays inert.
+void PointCloudWindow::setLoading(bool loading) {
+    m_loading = loading;
+    if (loading) m_navigationFocus = QApplication::focusWidget();
+    for (QAction* action : {m_createTaskAction, m_saveAsAction, m_uploadAction,
+                            m_exportAction, m_undoAction, m_redoAction})
+        action->setEnabled(!loading);
+    centralWidget()->setEnabled(!loading);
+    if (!loading && m_navigationFocus) {
+        m_navigationFocus->setFocus();
+        m_navigationFocus = nullptr;
+    }
+    for (auto* toolbar : findChildren<QToolBar*>())
+        toolbar->setEnabled(!loading);
 }
 
 void PointCloudWindow::scheduleAutosave() {
@@ -2147,13 +2245,20 @@ void PointCloudWindow::applySelection(const QVector<int>& indices) {
             break;
         }
     const auto& labels = m_document.frame().labels;
-    QVector<int> unique;
-    QVector<quint32> before;
-    for (int index : indices) {
-        if (index < 0 || index >= labels.size() || unique.contains(index))
-            continue;
-        unique.append(index);
-        before.append(labels[index]);
+    // Upstream _apply_selection: assign and create target the selected
+    // class; add, remove and split target the class of the selected
+    // instance (key[0]) and ignore the class list.
+    const auto key = currentInstanceKey();
+    const auto operationId = PointCloudDocument::Operation(operation);
+    quint16 semantic = currentSemantic();
+    if (operationId == PointCloudDocument::AddToInstance ||
+        operationId == PointCloudDocument::RemoveFromInstance ||
+        operationId == PointCloudDocument::SplitInstance) {
+        if (!key.second) {
+            statusBar()->showMessage(tr("Select an instance first."), 12000);
+            return;
+        }
+        semantic = key.first;
     }
     QString error;
     // Upstream editable_indices: locked classes and instances are not painted.
@@ -2166,8 +2271,38 @@ void PointCloudWindow::applySelection(const QVector<int>& indices) {
         statusBar()->showMessage(tr("No editable points selected."), 12000);
         return;
     }
-    if (!m_document.operate(editable, currentSemantic(), currentInstance(),
-                            PointCloudDocument::Operation(operation), &error)) {
+    if (operationId == PointCloudDocument::AddToInstance) {
+        // Upstream confirm: adding points that already belong to other
+        // instances of the same class transfers them.
+        int transferred = 0;
+        for (int index : editable) {
+            const quint32 label = labels[index];
+            const quint16 instance = quint16(label >> 16);
+            if (quint16(label & 0xffffu) == semantic && instance &&
+                instance != key.second)
+                ++transferred;
+        }
+        if (transferred &&
+            QMessageBox::question(
+                    this, windowTitle(),
+                    tr("Transfer %1 points from their existing instances? "
+                       "Other semantic classes are excluded.")
+                            .arg(transferred),
+                    QMessageBox::Yes | QMessageBox::No,
+                    // Upstream _confirm defaults to the conservative reject.
+                    QMessageBox::No) == QMessageBox::No)
+            return;
+    }
+    QVector<int> unique;
+    QVector<quint32> before;
+    for (int index : indices) {
+        if (index < 0 || index >= labels.size() || unique.contains(index))
+            continue;
+        unique.append(index);
+        before.append(labels[index]);
+    }
+    if (!m_document.operate(editable, semantic, key.second, operationId,
+                            &error)) {
         if (!error.isEmpty()) QMessageBox::warning(this, windowTitle(), error);
         return;
     }
@@ -2176,7 +2311,21 @@ void PointCloudWindow::applySelection(const QVector<int>& indices) {
         changed += labels[unique[i]] != before[i];
     refresh();
     updateCamera();
-    statusBar()->showMessage(tr("Modified %1 points.").arg(changed), 12000);
+    QString message = tr("Modified %1 points.").arg(changed);
+    if (operationId == PointCloudDocument::AddToInstance ||
+        operationId == PointCloudDocument::CreateInstance) {
+        // Upstream message suffix: the selected points of other classes
+        // were left alone.
+        int excluded = 0;
+        for (int index : editable)
+            if (quint16(labels[index] & 0xffffu) != semantic) ++excluded;
+        if (excluded)
+            message +=
+                    " " + tr("Excluded %1 points belonging to other semantic "
+                             "classes.")
+                                  .arg(excluded);
+    }
+    statusBar()->showMessage(message, 12000);
 }
 
 void PointCloudWindow::refresh() {
@@ -2260,8 +2409,12 @@ void PointCloudWindow::refresh() {
                 item->setCheckState(m_hiddenSemantics.contains(id)
                                             ? Qt::Unchecked
                                             : Qt::Checked);
-                item->setData(PointCloudListWidget::LockedRole,
-                              m_document.lockedClasses().contains(id));
+                // Upstream _update_file_item: the shared row refresh marks
+                // every row locked/removable — class 0 is not removable.
+                const bool locked = m_document.lockedClasses().contains(id);
+                item->setData(PointCloudListWidget::LockedRole, locked);
+                item->setData(PointCloudListWidget::RemovableRole,
+                              !locked && id != 0);
             }
             if (int(id) == currentClass) m_classList->setCurrentItem(item);
         }
@@ -2392,6 +2545,61 @@ void PointCloudWindow::refresh() {
                 tr("No points match the display filters. Check the class and "
                    "instance eye icons."),
                 12000);
+    updateInstanceActions();
+    updateSelectionActions();
+}
+
+// Upstream _update_selection_actions: finish closes a valid polygon, cancel
+// clears the polygon or brush stroke; both need an active selection.
+void PointCloudWindow::updateSelectionActions() {
+    const bool active = m_view->selectionActive();
+    m_finishAction->setEnabled(active &&
+                               m_view->tool() == PointCloudView::Polygon);
+    m_cancelAction->setEnabled(active || m_view->creating());
+}
+
+// Upstream _update_instance_actions: the operation, locate and merge
+// enablement driven by the selected class and instance.
+void PointCloudWindow::updateInstanceActions() {
+    if (!m_locateAction || !m_mergeAction) return;
+    const bool detection = m_tabs->currentIndex() == 0;
+    const quint16 semantic = currentSemantic();
+    const auto key = currentInstanceKey();
+    const bool selected = !detection && key.second != 0;
+    QSet<quint32> selectedLabels;
+    for (auto* item : m_instanceList->selectedItems())
+        selectedLabels.insert(
+                (quint32(quint16(item->data(Qt::UserRole).toInt())) << 16) |
+                quint16(item->data(Qt::UserRole + 1).toInt()));
+    m_view->setSelectedLabels(selectedLabels);
+    for (int i = 0; i < m_operationActions.size(); ++i) {
+        auto* action = m_operationActions[i];
+        const auto id = PointCloudDocument::Operation(i);
+        bool enabled = !detection;
+        if (id == PointCloudDocument::AssignSemantic)
+            enabled = enabled && !m_document.lockedClasses().contains(semantic);
+        else if (id == PointCloudDocument::CreateInstance)
+            enabled = enabled && semantic != 0 &&
+                      !m_document.lockedClasses().contains(semantic);
+        else
+            enabled = selected &&
+                      !m_document.instanceLocked((quint32(key.second) << 16) |
+                                                 key.first);
+        action->setEnabled(enabled);
+        if (!enabled && action->isChecked() && i != 0)
+            m_operationActions.first()->setChecked(true);
+    }
+    m_locateAction->setEnabled(selected);
+    m_mergeAction->setEnabled(false);
+    if (selected) {
+        const auto chosen = m_instanceList->selectedItems();
+        bool locked = false;
+        for (auto* item : chosen)
+            locked |= m_document.instanceLocked(
+                    (quint32(quint16(item->data(Qt::UserRole).toInt())) << 16) |
+                    quint16(item->data(Qt::UserRole + 1).toInt()));
+        m_mergeAction->setEnabled(chosen.size() > 1 && !locked);
+    }
 }
 
 void PointCloudWindow::updateVisibility() {
@@ -2599,7 +2807,7 @@ void PointCloudWindow::closeEvent(QCloseEvent* event) {
         event->ignore();
         return;
     }
-    if (confirmSaved())
+    if (m_closeApproved || confirmSaved())
         event->accept();
     else
         event->ignore();
@@ -3301,12 +3509,21 @@ void PointCloudWindow::datasetDialog(bool importing) {
     form->addRow(tr("ZIP archive"), pathRow);
     connect(browse, &QPushButton::clicked, &dialog, [&, importing] {
         const QString selected =
-                importing ? QFileDialog::getOpenFileName(
-                                    &dialog, tr("Import point-cloud dataset"),
-                                    path->text(), tr("ZIP archive (*.zip)"))
-                          : QFileDialog::getSaveFileName(
-                                    &dialog, tr("Export point-cloud dataset"),
-                                    path->text(), tr("ZIP archive (*.zip)"));
+                importing
+                        ? QFileDialog::getOpenFileName(
+                                  &dialog, tr("Import point-cloud dataset"),
+                                  path->text(), tr("ZIP archive (*.zip)"),
+                                  nullptr,
+                                  QFileDialog::DontUseNativeDialog |
+                                          QFileDialog::
+                                                  DontUseCustomDirectoryIcons)
+                        : QFileDialog::getSaveFileName(
+                                  &dialog, tr("Export point-cloud dataset"),
+                                  path->text(), tr("ZIP archive (*.zip)"),
+                                  nullptr,
+                                  QFileDialog::DontUseNativeDialog |
+                                          QFileDialog::
+                                                  DontUseCustomDirectoryIcons);
         if (!selected.isEmpty()) path->setText(selected);
     });
     auto* payload = new QCheckBox(tr("Include point-cloud files"), &dialog);

@@ -1113,6 +1113,25 @@ public:
     std::string pickLeafViewId(double x,
                                double y,
                                vtkActor* hintActor = nullptr);
+    /** ParaView-aligned GPU point pick: one hardware pass renders POINT ids
+     *  into the ID buffer and returns the point actually rendered at (or,
+     *  via cvHardwareSelector's PointPickingRadius halo, nearest to) the
+     *  display pixel. Depth tested, so occluded and hidden points can never
+     *  be returned. Only cloud actors resolve here; other entities return
+     *  false and let the caller fall back to the CPU sweep.
+     *  @param x,y display pixel (physical, bottom-left origin)
+     *  @param radiusPix halo radius in pixels (0 disables the halo search)
+     *  @param viewId   [out] cloud view id on success
+     *  @param pointId  [out] source cloud point index on success (remapped
+     *                  through vtkOriginalPointIds when visibility/SF
+     *                  filtering skipped points)
+     *  @return true when a rendered cloud point was resolved
+     */
+    bool pickPointAt(double x,
+                     double y,
+                     int radiusPix,
+                     std::string& viewId,
+                     vtkIdType& pointId);
     /** CAMERA-PICK PRIORITY probe (entity picking only): resolves the
      *  camera whose near-plane face actor lies under the display pixel.
      *  The faces are translucent (skipped by the hardware selection pass)
@@ -1679,6 +1698,15 @@ protected:
         }
     };
     std::unordered_map<std::string, CompositeLeafKey> m_leafGeometryKey;
+
+    /// Shared-template polydata cache: fixed-ID colorless template meshes
+    /// (e.g. the unit normal arrow symbols shared by every facet/plane)
+    /// have identical geometry for all instances, so the expensive
+    /// MeshToPolyData conversion runs ONCE per template instead of once
+    /// per entity. Keyed by template mesh pointer; entries are evicted
+    /// when the template's actors are removed (removeEntities).
+    std::unordered_map<const ccGenericMesh*, vtkSmartPointer<vtkPolyData>>
+            m_templatePolyDataCache;
 
     std::vector<int> m_selected_slice;
 

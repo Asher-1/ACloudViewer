@@ -4325,6 +4325,7 @@
 {"pointcloud_theme_primary", "#0071e3", "#0A84FF"},
 {"pointcloud_theme_primary_hover", "#0077ED", "#409CFF"},
 {"pointcloud_theme_primary_pressed", "#0068D0", "#0071e3"},
+{"pointcloud_theme_error", "#FF453A", "#FF453A"},
 {"pointcloud_theme_highlight", "#60A5FA", "#409CFF"},
 {"pointcloud_theme_selection", "#0071e3", "#0A84FF"},
 {"pointcloud_theme_selection_text", "#ffffff", "#ffffff"},

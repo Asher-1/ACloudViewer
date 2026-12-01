@@ -123,26 +123,45 @@ symmetric integral weights stored in the graph, and the `reg_scale` = 4 TopK of
 the localization quality estimation). The integral weighting is not `0..32`: the
 exported vector is `-4, -2, ..., 0, ..., 2, 4` and is used as stored.
 
-## Numeric gate (planned; not yet passed)
+## Numeric gate (passed 2026-11-30)
 
-Graph-level gate: for fixed images preprocessed exactly as `dfine.py`, compare
-the 300 `(labels, boxes, scores)` outputs of the ggml graph with an ONNX
-Runtime run of the pinned ONNX export (the upstream truth), reporting the
-label agreement count, the maximum absolute box difference in canvas pixels and
-the maximum absolute score difference. Service-level gate: boxes after the
-pad/ratio mapping match the upstream postprocess on the same inputs. The
-thresholds are pinned together with the reference export and recorded in
-`validation_manifest.json`; until then this task has no numeric gate and no
-accuracy claim.
+Accuracy truth is the ONNX Runtime run of the pinned upstream export
+(`b0667e9e...`, CVHub520/X-AnyLabeling v3.0.0) on the pinned 465x640 gate
+image (`84ab4b47...`, D-FINE-GGUF release asset; ratio=1 makes the PIL and
+engine preprocesses bit-identical). Through the public C ABI
+(`core/AICore/tests/dfine/probe_dfine_gate.py`, ctypes), per backend, three
+measured runs after one warmup:
 
-Backend parity does not replace the ONNX Runtime comparison. A backend is
-listed in `aicore_model_device_info_query` only after it passes the same gate.
+| backend | detections | count/label match | max score delta | max box delta | steady |
+|---------|-----------|-------------------|-----------------|---------------|--------|
+| cpu     | 2 | 1/1 | 7.5e-06 | 1.1e-4 px | 1 |
+| cuda    | 2 | 1/1 | 7.7e-04 | 0.120 px  | 1 |
+| vulkan  | 2 | 1/1 | 1.4e-03 | 0.122 px  | 1 |
 
-## Remaining delivery order
+Manifest checks (`validation_manifest.json`, scenario
+`dfine-s-obj2coco-f32`): `count_match == 1`, `label_match == 1`,
+`max_score_delta <= 0.005`, `max_box_delta_px <= 1.5`, `steady == 1`;
+stability fingerprints across candidates (`stability_only`). The scenario
+row passed on cpu, cuda and vulkan
+(`build_app/Testing/aicore_validation-dfine-{cpu,cuda,vulkan}.json`,
+verdict PASS each). Controlled A/B: D-FINE is new on this branch, no prior
+dfine build exists as `--baseline-build`; recorded as "no comparable
+baseline", and the per-backend steady timings above are the first baseline
+for future A/B. Backend parity does not replace the ONNX Runtime
+comparison: every listed backend passes the same gate.
 
-1. ggml engine under `src/tasks/dfine/`, CMake closure and the
-   `aicore_model_kind` entry.
-2. Catalog, `asset_digests.h` entry, `test_catalog_dump_urls` row,
-   `validation_manifest.json` rows and the accuracy/stability probe.
-3. Plugin consumer (qAnyLabeling model type `dfine`) through the public ABI
-   only.
+## Delivery record (2026-11-30)
+
+1. ggml engine under `src/tasks/dfine/` (three device segments joined by
+   ONNX-semantics host selectors), CMake closure and
+   `AICORE_MODEL_DFINE = 18`.
+2. Catalog (`model_catalog.cpp`, one F32 row),
+   `asset_digests.h` entry `e73c565b...`, `test_catalog_dump_urls` row,
+   `validation_manifest.json` task/scenario/input-asset rows, the
+   asset-free contract test `test_dfine_capi_contract` (5 cases, exercises
+   all 29 `aicore_dfine_*` declarations) and the cross-catalog default test.
+3. Plugin consumer (qAnyLabeling, task `dfine-detect`) through the public
+   ABI only: RelateDetectors catalog row, AnnotationWorker load/detect/free
+   paths (main context + relate detector), AnnotationWindow model list /
+   cache dir / free-buffer branches, `AnyLabelingBatchCommand.h`
+   `dfine-detect` whitelist.
