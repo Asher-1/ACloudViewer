@@ -18,15 +18,18 @@
 ***************************************************/
 
 //! Array of compressed 3D normals (single index)
-// Class-level export: fromFile_MeOnly is the out-of-line key function, so the
-// vtable/typeinfo is emitted here in CV_DB_LIB. Consumers in other libraries
-// (e.g. CV_io under UBSan vptr checks) reference that typeinfo across the .so
-// boundary and need it dynamically exported.
+// ELF/Mach-O consumers need the class's vtable/typeinfo exported for RTTI.
+// On Windows, export only the out-of-line members: exporting the class also
+// exports its ccArray/std::vector bases and causes duplicate STL definitions.
+#if defined(Q_OS_WIN)
+class NormsIndexesTableType
+#else
 class CV_DB_LIB_API NormsIndexesTableType
+#endif
     : public ccArray<CompressedNormType, 1, CompressedNormType> {
 public:
     //! Default constructor
-    NormsIndexesTableType();
+    CV_DB_LIB_API NormsIndexesTableType();
     ~NormsIndexesTableType() override = default;
 
     // inherited from ccArray/ccHObject
@@ -50,10 +53,10 @@ public:
     }
 
     // inherited from ccHObject/ccArray
-    bool fromFile_MeOnly(QFile& in,
-                         short dataVersion,
-                         int flags,
-                         LoadedIDMap& oldToNewIDMap) override;
+    CV_DB_LIB_API bool fromFile_MeOnly(QFile& in,
+                                       short dataVersion,
+                                       int flags,
+                                       LoadedIDMap& oldToNewIDMap) override;
 };
 
 //! Array of (uncompressed) 3D normals (Nx,Ny,Nz)

@@ -5,8 +5,7 @@ set -euo pipefail
 # conda env create -f .ci/conda_macos_cloudViewer.yml
 # conda activate cloudViewer
 
-# use lower target(11.0) version for compacibility
-export MACOSX_DEPLOYMENT_TARGET=11.0
+# Deployment target is shared with the wheel in util/ci_utils.sh.
 # the conda env file ships Qt6 only
 export USE_QT6=ON
 export DEVELOPER_BUILD=OFF

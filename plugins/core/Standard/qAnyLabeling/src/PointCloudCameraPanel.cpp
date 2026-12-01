@@ -713,7 +713,7 @@ void PointCloudCameraConfigurationDialog::updateSourcesHeight() {
     // Upstream: a standalone dialog shows up to three rows, while the embedded
     // wizard shows one and scrolls the rest — its fixed page height and the
     // footer gutter alignment then never depend on the camera count.
-    const int visible = m_embedded ? 1 : std::min(3, m_entries.size());
+    const int visible = m_embedded ? 1 : std::min(3, int(m_entries.size()));
     if (!visible) return;
     int height = 0;
     for (int index = 0; index < visible; ++index)

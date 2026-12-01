@@ -100,13 +100,10 @@ if [[ "$OSTYPE" == "darwin"* ]]; then
     CONDA_LIB_DIR="$CONDA_PREFIX/lib"
     CLOUDVIEWER_INSTALL_DIR=~/cloudViewer_install
 
-    # use lower target(11.0) version for compacibility
+    # Keep App and wheel on the documented macOS 13+ baseline. Current conda
+    # libglib needs 12.1; wheel tags cannot express minor versions after 10.x.
     PROCESSOR_ARCH=$(uname -m)
-    if [[ "$PROCESSOR_ARCH" == "arm64" ]]; then
-        export MACOSX_DEPLOYMENT_TARGET=11.0
-    else
-        export MACOSX_DEPLOYMENT_TARGET=10.15
-    fi
+    export MACOSX_DEPLOYMENT_TARGET=13.0
     echo "Processor Architecture: $PROCESSOR_ARCH"
     echo "MACOSX_DEPLOYMENT_TARGET: $MACOSX_DEPLOYMENT_TARGET"
 elif [[ "$OSTYPE" == "linux-gnu"* ]]; then

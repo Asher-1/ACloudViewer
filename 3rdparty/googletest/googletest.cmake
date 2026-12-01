@@ -3,7 +3,7 @@ include(FetchContent)
 FetchContent_Declare(
     ext_googletest
     PREFIX googletest
-    URL https://github.com/google/googletest/releases/download/v1.16.0/googletest-1.16.0.tar.gz
+    URL https://codeload.github.com/google/googletest/tar.gz/refs/tags/v1.16.0
     URL_HASH SHA256=78c676fc63881529bf97bf9d45948d905a66833fbfa5318ea2cd7478cb98f399
     DOWNLOAD_DIR "${CLOUDVIEWER_THIRD_PARTY_DOWNLOAD_DIR}/googletest"
     UPDATE_COMMAND ""

@@ -981,3 +981,38 @@ repo code that a VTK minor bump or a Retina screen exposed.
 - **Verification boundary** Qt5 object compilation, shared-library relink,
   serialization CTest and dynamic constructor/vtable/typeinfo exports pass;
   Qt6 headers pass syntax compilation. Native Windows CI remains required.
+
+## MSVC template-base exports and Qt6 camera row counts
+
+- **Symptom** Windows App/wheel linking reports LNK2005 for `std::vector<unsigned int>`
+  from CV_DB_LIB versus PlyOpenDlg; Qt6 Linux builds reject `std::min(int, qsizetype)`
+  in `PointCloudCameraConfigurationDialog::updateSourcesHeight`.
+- **Essence** MSVC class export implicitly exports template base specializations;
+  ELF/Mach-O RTTI visibility and Windows DLL member export need different scopes.
+  Qt6 changes QList::size() from int to qsizetype, so min cannot deduce one type.
+- **Fix owner** `ecvAdvancedTypes.h` keeps class visibility outside Windows and
+  exports only the two out-of-line members on Windows. The camera row-count
+  expression converts the QList size to the existing int pixel/count domain.
+- **Verification boundary** real Qt5 source compile, isolated CV_DB_LIB relink,
+  serialization CTest and dynamic RTTI checks pass; Qt6 headers compile. Camera
+  source at HEAD plus only the CI repair builds with Qt5 and Qt6. The 13
+  camera/task-dialog GoogleTest cases pass three CTest repetitions per major.
+  Native Windows CI remains required to establish the MSVC link result.
+
+## macOS conda runtime baseline and duplicate wheel rpaths
+
+- **Symptom** the wheel checker rejects a macosx_12_0 wheel against target 11.0:
+  its bundled conda libglib requires macOS 12.1. Repeated install_name_tool
+  -add_rpath commands also report duplicate paths while their errors are ignored.
+- **Essence** a compiler flag cannot lower an already compiled dylib's minimum
+  OS. Wheel tags from macOS 11 onward express major versions only. Existing
+  rpaths must be inspected before adding a path; other modification failures
+  must remain fatal.
+- **Fix owner** the existing shared Darwin branch in `util/ci_utils.sh` sets
+  App and wheel to the documented macOS 13+ baseline; remove the App's stale
+  local 11.0 setting. The wheel bundler checks existing LC_RPATH entries and
+  adds missing entries with checked subprocess status.
+- **Verification boundary** the 22 existing bundler tests pass; focused probes
+  accept Mach-O 12.1 under target 13.0, reject 14.0, verify idempotent rpath
+  insertion and failure propagation, and source the real Darwin CI branch.
+  Native macOS packaging/runtime acceptance remains a separate CI gate.

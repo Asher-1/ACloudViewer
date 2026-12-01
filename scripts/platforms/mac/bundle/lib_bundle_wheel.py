@@ -476,6 +476,15 @@ class CCWheelBundler:
         return rpaths
 
     @staticmethod
+    def _add_rpath(binary_path: Path, rpath: str) -> None:
+        if rpath not in CCWheelBundler._get_rpath(binary_path):
+            subprocess.run(
+                ["install_name_tool", "-add_rpath", rpath, str(binary_path)],
+                stdout=subprocess.PIPE,
+                check=True,
+            )
+
+    @staticmethod
     def _convert_rpaths(binary_path: Path, rpaths: list[str]) -> list[Path]:
         """Convert rpaths to absolute paths.
 
@@ -676,20 +685,12 @@ class CCWheelBundler:
         logger.info(" --- Qt PlugIns libs: add rpath to lib, number of qt libs: %i", len(libs_in_plugins))
         for file in libs_in_plugins:
             if file.is_file():
-                subprocess.run(
-                    ["install_name_tool", "-add_rpath", "@loader_path/../../lib", str(file)],
-                    stdout=subprocess.PIPE,
-                    check=False,
-                )
+                self._add_rpath(file, "@loader_path/../../lib")
 
         logger.info(" --- cuda or cpu libs: add rpath to lib, number of libs: %i", len(self.config.bin_abs_path_list))
         for file in self.config.bin_abs_path_list:
             if file.is_file() and file.suffix in (".so", ".dylib"):
-                subprocess.run(
-                    ["install_name_tool", "-add_rpath", "@loader_path/../lib", str(file)],
-                    stdout=subprocess.PIPE,
-                    check=False,
-                )
+                self._add_rpath(file, "@loader_path/../lib")
 
         # --- ajout des rpath pour les libraries
         logger.info(" --- Frameworks libs: add rpath to Frameworks")
@@ -698,11 +699,7 @@ class CCWheelBundler:
         for file in self.config.lib_path.iterdir():
             if file.is_file() and file.suffix in (".so", ".dylib"):
                 nb_frameworks_libs += 1
-                subprocess.run(
-                    ["install_name_tool", "-add_rpath", "@loader_path", str(file)],
-                    stdout=subprocess.PIPE,
-                    check=False,
-                )
+                self._add_rpath(file, "@loader_path")
 
         # TODO: make a function for this
         # Embed libs with an @executable_path dependencies
