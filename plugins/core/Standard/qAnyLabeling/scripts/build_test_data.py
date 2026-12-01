@@ -697,7 +697,7 @@ def main() -> int:
             subprocess.run(["git", "archive", UPSTREAM_REVISION],
                            cwd=args.upstream, stdout=stream, check=True)
         with tarfile.open(tar_path) as archive:
-            archive.extractall(snapshot)
+            archive.extractall(snapshot, filter="data")
         staging = Path(tmp) / ARCHIVE_ROOT
         staging.mkdir()
         provenance = stage_archive(snapshot, staging)

@@ -953,3 +953,19 @@ repo code that a VTK minor bump or a Retina screen exposed.
   case exits cleanly with 23 skips; graphics runs execute the cases. Existing
   CI shell contracts (18) and wheel bundler unit cases (22) pass. Native Qt6,
   macOS and Windows acceptance remains assigned to the new CI revision.
+
+## D-FINE graph lowering collides with Qt keyword macros
+
+- **Symptom** macOS and Windows Qt6 builds fail at the private
+  `Lower::emit` declaration in `core/AICore/src/tasks/dfine/graph.cpp`; later
+  member-not-found diagnostics are parser fallout.
+- **Essence** `aicore_log.hpp` includes `CVLog.h` and `QString`. Qt6's
+  `qnamespace.h` includes `qtmetamacros.h`, defining the empty `emit` macro.
+  The same Qt5 QString include chain does not expose that macro.
+- **Fix owner** rename the private graph-output helper to `store_output` and
+  update its two callers. Keep graph operations, Qt keywords, logging and the
+  public AICore ABI unchanged.
+- **Verification boundary** the original source fails with Qt6 6.9.3 headers
+  and with Qt5's keyword header explicitly included. The repaired source
+  compiles with both header sets. Native macOS/Windows builds remain the CI
+  acceptance gate; local checks do not establish their runtime acceptance.
