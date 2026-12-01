@@ -12,6 +12,7 @@
  * @brief Annotation and box label types for point cloud annotation.
  */
 
+#include <vtkBalloonWidget.h>
 #include <vtkSmartPointer.h>
 
 #include "qVTK.h"
@@ -64,7 +65,6 @@ struct BoxLabel {
     }
 };
 
-class vtkBalloonWidget;
 class vtkBoxWidgetCallback0;
 class vtkBoxWidgetCallback1;
 class vtkAnnotationBoxSource;

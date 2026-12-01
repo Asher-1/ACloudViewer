@@ -171,7 +171,7 @@ RUN apt-get clean \
 RUN if [ "${QT_MAJOR}" = "6" ]; then \
       cloudviewer-apt-install -q \
         qt6-base-dev qt6-base-dev-tools qt6-declarative-dev qt6-svg-dev \
-        qt6-websockets-dev qt6-wayland-dev qt6-tools-dev qt6-shadertools-dev \
+        qt6-websockets-dev qt6-wayland-dev qt6-tools-dev qt6-shadertools-dev qt6-image-formats-plugins \
         qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
         qml6-module-qtquick-window qml6-module-qtqml-workerscript \
         libqt6opengl6-dev libgl1-mesa-dev libglx-dev \

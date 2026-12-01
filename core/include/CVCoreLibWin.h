@@ -7,10 +7,12 @@
 
 #pragma once
 
-#include <QtCore/QtGlobal>
-
+#if defined(_WIN32)
 #if defined(CV_CORE_LIB_LIBRARY_BUILD)
-#define CV_CORE_LIB_API Q_DECL_EXPORT
+#define CV_CORE_LIB_API __declspec(dllexport)
 #else
-#define CV_CORE_LIB_API Q_DECL_IMPORT
+#define CV_CORE_LIB_API __declspec(dllimport)
+#endif
+#else
+#define CV_CORE_LIB_API __attribute__((visibility("default")))
 #endif

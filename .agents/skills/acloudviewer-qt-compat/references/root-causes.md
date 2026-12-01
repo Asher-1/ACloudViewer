@@ -1016,3 +1016,18 @@ repo code that a VTK minor bump or a Retina screen exposed.
   accept Mach-O 12.1 under target 13.0, reject 14.0, verify idempotent rpath
   insertion and failure propagation, and source the real Darwin CI branch.
   Native macOS packaging/runtime acceptance remains a separate CI gate.
+
+## CI: VTK smart-pointer completeness, CUDA export boundary and image codecs
+
+- **Symptom** MSVC Release cannot instantiate the exported `Annotaions` assignment: `vtkBalloonWidget*` cannot convert to `vtkObjectBase*`.
+- **Essence** the implicit assignment instantiates `vtkSmartPointer<T>` in translation units that only see a forward declaration of `T`.
+- **Fix owner** `Annotaion.h` includes `vtkBalloonWidget.h`; do not cast around the missing inheritance information. Forced assignment fails before and compiles after with both Qt majors.
+- **Symptom** Windows CUDA wheel compilation fails in Qt6 `QTypeInfoMerger` fold expressions.
+- **Essence** `Logging.h` needs the core export macro, but `CVCoreLibWin.h` pulled all of `QtGlobal` into otherwise Qt-free CUDA code.
+- **Fix owner** keep the same Windows import/export and ELF/Mach-O default visibility directly in `CVCoreLibWin.h`. All 25 core CUDA dependency scans are Qt-free; the three failing CUDA translation units compile locally. Native NVCC/MSVC remains a CI gate.
+- **Symptom** Qt6 Linux workspace integration times out after loading official sample data.
+- **Essence** Qt6 Docker images omitted image-format plugins present in the Qt5 images. WebP opens an unsupported-format modal warning and blocks the original test. This was reproduced with a debugger at `AnnotationWindow::openFile` for `02_polygon_cat_dog.webp`.
+- **Fix owner** install `qt6-image-formats-plugins` in both App and wheel Docker images. Preserve the cold download, all sample inputs, assertions and timeout. Restoring the plugin makes the original workspace test pass; the Qt6 decoder probe reads all 26 images.
+- **Symptom** independent CodeQL check reports type confusion in facet/plane normal-arrow dispatch.
+- **Essence** enum-based tests do not establish a C++ dynamic type for an unchecked downcast.
+- **Fix owner** checked `dynamic_cast` at all three hide/show dispatch sites in `ecvHObject.cpp`, retaining null handling and derived-type support.

@@ -2188,12 +2188,10 @@ void ccHObject::hideObject_recursive(bool recursive) {
             if (prim) {
                 prim->hideShowDrawings(context);
             }
-            if (obj) {
-                if (obj->isKindOf(CV_TYPES::FACET)) {
-                    static_cast<ccFacet*>(obj)->hideNormalArrowActors(context);
-                } else if (obj->isKindOf(CV_TYPES::PLANE)) {
-                    static_cast<ccPlane*>(obj)->hideNormalArrowActors(context);
-                }
+            if (auto* facet = dynamic_cast<ccFacet*>(obj)) {
+                facet->hideNormalArrowActors(context);
+            } else if (auto* plane = dynamic_cast<ccPlane*>(obj)) {
+                plane->hideNormalArrowActors(context);
             }
             if (prim) continue;
         } else if (hdInfo.hideType == ENTITY_TYPE::ECV_OCTREE ||
@@ -2276,21 +2274,17 @@ void ccHObject::toggleVisibility_recursive(bool visible, bool recursive) {
             hideBB(context);
             context.viewID = hdInfo.hideId;
             ccHObject* obj = find(hdInfo.hideId.toUInt());
-            if (obj) {
-                if (obj->isKindOf(CV_TYPES::FACET)) {
-                    static_cast<ccFacet*>(obj)->hideNormalArrowActors(context);
-                } else if (obj->isKindOf(CV_TYPES::PLANE)) {
-                    static_cast<ccPlane*>(obj)->hideNormalArrowActors(context);
-                }
+            if (auto* facet = dynamic_cast<ccFacet*>(obj)) {
+                facet->hideNormalArrowActors(context);
+            } else if (auto* plane = dynamic_cast<ccPlane*>(obj)) {
+                plane->hideNormalArrowActors(context);
             }
         } else {
             ccHObject* obj = find(hdInfo.hideId.toUInt());
-            if (obj) {
-                if (obj->isKindOf(CV_TYPES::FACET)) {
-                    static_cast<ccFacet*>(obj)->showNormalArrowActors(context);
-                } else if (obj->isKindOf(CV_TYPES::PLANE)) {
-                    static_cast<ccPlane*>(obj)->showNormalArrowActors(context);
-                }
+            if (auto* facet = dynamic_cast<ccFacet*>(obj)) {
+                facet->showNormalArrowActors(context);
+            } else if (auto* plane = dynamic_cast<ccPlane*>(obj)) {
+                plane->showNormalArrowActors(context);
             }
         }
     }
