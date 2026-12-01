@@ -44,8 +44,17 @@ OPTION:
     cuda-resolute-release      : CUDA CI, Ubuntu 26.04, release mode (Qt6, CUDA 13.x)
 
     # CUDA wheels (Dockerfile.wheel). Codename picks the Ubuntu/Qt/CUDA triple
-    # like the app CI: jammy=22.04/Qt5/12.6.3, noble=24.04/Qt6/12.6.3,
+    # like the app CI: focal=20.04/Qt5/12.6.3, jammy=22.04/Qt5/12.6.3,
+    # noble=24.04/Qt6/12.6.3,
     # resolute=26.04/Qt6/13.x. The manylinux tag follows the build glibc.
+    cuda_wheel_focal_py310_dev : CUDA Python 3.10 wheel, Ubuntu 20.04 (Qt5), developer mode
+    cuda_wheel_focal_py311_dev : CUDA Python 3.11 wheel, Ubuntu 20.04 (Qt5), developer mode
+    cuda_wheel_focal_py312_dev : CUDA Python 3.12 wheel, Ubuntu 20.04 (Qt5), developer mode
+    cuda_wheel_focal_py313_dev : CUDA Python 3.13 wheel, Ubuntu 20.04 (Qt5), developer mode
+    cuda_wheel_focal_py310     : CUDA Python 3.10 wheel, Ubuntu 20.04 (Qt5), release mode
+    cuda_wheel_focal_py311     : CUDA Python 3.11 wheel, Ubuntu 20.04 (Qt5), release mode
+    cuda_wheel_focal_py312     : CUDA Python 3.12 wheel, Ubuntu 20.04 (Qt5), release mode
+    cuda_wheel_focal_py313     : CUDA Python 3.13 wheel, Ubuntu 20.04 (Qt5), release mode
     cuda_wheel_noble_py310_dev : CUDA Python 3.10 wheel, Ubuntu 24.04 (Qt6), developer mode
     cuda_wheel_noble_py311_dev : CUDA Python 3.11 wheel, Ubuntu 24.04 (Qt6), developer mode
     cuda_wheel_noble_py312_dev : CUDA Python 3.12 wheel, Ubuntu 24.04 (Qt6), developer mode
@@ -116,14 +125,17 @@ print_usage_and_exit_docker_build() {
 
 cuda_wheel_build() {
     # Codename picks the Ubuntu/Qt/CUDA triple, mirroring the app CI matrix:
-    # jammy=22.04/Qt5/CUDA 12.6.3, noble=24.04/Qt6/12.6.3,
+    # focal=20.04/Qt5/CUDA 12.6.3, jammy=22.04/Qt5/12.6.3,
+    # noble=24.04/Qt6/12.6.3,
     # resolute=26.04/Qt6/CUDA 13.x (NVIDIA publishes no 12.6.3 for 26.04).
     # The wheel's manylinux tag follows the build glibc (python/setup.py):
-    # jammy=2_35, noble=2_39, resolute=2_4x; test-wheel runs on the matching
-    # Ubuntu release so pip accepts the tag.
+    # focal=2_31, jammy=2_35, noble=2_39, resolute=2_4x. Focal tests run
+    # inside the built image; the other codenames have matching hosted runners.
     WHEEL_CUDA_VERSION=${CUDA_VERSION}
     options="$(echo "$@" | tr ' ' '|')"
-    if [[ "jammy" =~ ^($options)$ ]]; then
+    if [[ "focal" =~ ^($options)$ ]]; then
+        UBUNTU_VERSION=${UBUNTU_FOCAL}
+    elif [[ "jammy" =~ ^($options)$ ]]; then
         UBUNTU_VERSION=${UBUNTU_JAMMY}
     elif [[ "noble" =~ ^($options)$ ]]; then
         UBUNTU_VERSION=${UBUNTU_NOBLE}
@@ -575,77 +587,13 @@ function main() {
         ;;
 
     # CUDA wheels
-    cuda_wheel_noble_py310_dev)
-        cuda_wheel_build noble py310 dev
-        ;;
-    cuda_wheel_noble_py311_dev)
-        cuda_wheel_build noble py311 dev
-        ;;
-    cuda_wheel_noble_py312_dev)
-        cuda_wheel_build noble py312 dev
-        ;;
-    cuda_wheel_noble_py313_dev)
-        cuda_wheel_build noble py313 dev
-        ;;
-    cuda_wheel_noble_py310)
-        cuda_wheel_build noble py310
-        ;;
-    cuda_wheel_noble_py311)
-        cuda_wheel_build noble py311
-        ;;
-    cuda_wheel_noble_py312)
-        cuda_wheel_build noble py312
-        ;;
-    cuda_wheel_noble_py313)
-        cuda_wheel_build noble py313
-        ;;
-    cuda_wheel_jammy_py310_dev)
-        cuda_wheel_build jammy py310 dev
-        ;;
-    cuda_wheel_jammy_py311_dev)
-        cuda_wheel_build jammy py311 dev
-        ;;
-    cuda_wheel_jammy_py312_dev)
-        cuda_wheel_build jammy py312 dev
-        ;;
-    cuda_wheel_jammy_py313_dev)
-        cuda_wheel_build jammy py313 dev
-        ;;
-    cuda_wheel_jammy_py310)
-        cuda_wheel_build jammy py310
-        ;;
-    cuda_wheel_jammy_py311)
-        cuda_wheel_build jammy py311
-        ;;
-    cuda_wheel_jammy_py312)
-        cuda_wheel_build jammy py312
-        ;;
-    cuda_wheel_jammy_py313)
-        cuda_wheel_build jammy py313
-        ;;
-    cuda_wheel_resolute_py310_dev)
-        cuda_wheel_build resolute py310 dev
-        ;;
-    cuda_wheel_resolute_py311_dev)
-        cuda_wheel_build resolute py311 dev
-        ;;
-    cuda_wheel_resolute_py312_dev)
-        cuda_wheel_build resolute py312 dev
-        ;;
-    cuda_wheel_resolute_py313_dev)
-        cuda_wheel_build resolute py313 dev
-        ;;
-    cuda_wheel_resolute_py310)
-        cuda_wheel_build resolute py310
-        ;;
-    cuda_wheel_resolute_py311)
-        cuda_wheel_build resolute py311
-        ;;
-    cuda_wheel_resolute_py312)
-        cuda_wheel_build resolute py312
-        ;;
-    cuda_wheel_resolute_py313)
-        cuda_wheel_build resolute py313
+    cuda_wheel_*)
+        if [[ "$1" =~ ^cuda_wheel_(focal|jammy|noble|resolute)_(py31[0-3])(_dev)?$ ]]; then
+            cuda_wheel_build "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]#_}"
+        else
+            echo "Error: invalid wheel target: ${1}." >&2
+            print_usage_and_exit_docker_build
+        fi
         ;;
     *)
         echo "Error: invalid argument: ${1}." >&2

@@ -20,10 +20,6 @@
 
 // PCL
 #include <pcl/common/io.h>
-#include <pcl/io/vtk_io.h>
-#include <pcl/io/vtk_lib_io.h>
-
-#include <pcl/io/impl/vtk_lib_io.hpp>
 
 // VTK
 #include <vtkCellArray.h>
@@ -852,51 +848,6 @@ pcl::PointCloud<pcl::PointXYZ>::Ptr cc2smReader::getRawXYZ() const {
     }
 
     return xyzCloud;
-}
-
-PCLCloud::Ptr cc2smReader::getVtkPolyDataAsSM(
-        vtkPolyData* const polydata) const {
-    // Set the colors of the pcl::PointCloud (if the pcl::PointCloud supports
-    // colors and the input vtkPolyData has colors)
-    vtkUnsignedCharArray* colors = vtkUnsignedCharArray::SafeDownCast(
-            polydata->GetPointData()->GetScalars());
-
-    // Set the normals of the pcl::PointCloud (if the pcl::PointCloud supports
-    // normals and the input vtkPolyData has normals)
-    vtkFloatArray* normals =
-            vtkFloatArray::SafeDownCast(polydata->GetPointData()->GetNormals());
-    PCLCloud::Ptr smCloud(new PCLCloud);
-    if (colors && normals) {
-        PointCloudRGBNormal::Ptr cloud(new PointCloudRGBNormal);
-        pcl::io::vtkPolyDataToPointCloud(polydata, *cloud);
-        TO_PCL_CLOUD(*cloud, *smCloud);
-    } else if (colors && !normals) {
-        PointCloudRGB::Ptr cloud(new PointCloudRGB);
-        pcl::io::vtkPolyDataToPointCloud(polydata, *cloud);
-        TO_PCL_CLOUD(*cloud, *smCloud);
-    } else if (!colors && normals) {
-        PointCloudNormal::Ptr cloud(new PointCloudNormal);
-        pcl::io::vtkPolyDataToPointCloud(polydata, *cloud);
-        TO_PCL_CLOUD(*cloud, *smCloud);
-    } else if (!colors && !normals) {
-        PointCloudT::Ptr cloud(new PointCloudT);
-        pcl::io::vtkPolyDataToPointCloud(polydata, *cloud);
-        TO_PCL_CLOUD(*cloud, *smCloud);
-    }
-
-    return smCloud;
-}
-
-PCLMesh::Ptr cc2smReader::getVtkPolyDataAsPclMesh(
-        vtkPolyData* const polydata) const {
-    PCLMesh::Ptr plcMesh(new PCLMesh);
-    vtkCellArray* mesh_polygons = polydata->GetPolys();
-    if (!mesh_polygons || mesh_polygons->GetNumberOfCells() == 0) {
-        return nullptr;
-    }
-
-    pcl::io::vtk2mesh(polydata, *plcMesh);
-    return plcMesh;
 }
 
 PCLMesh::Ptr cc2smReader::getPclMesh(ccGenericMesh* mesh) {

@@ -15,9 +15,7 @@ on:
   release:
     types: [released]
     # Product releases only; dependency releases (linux/windows-prebuild-deps)
-    # must not trigger tag builds that upload stray artifacts into them.
-    tags:
-      - 'v*'
+    # are excluded in skip-check: release events do not support a tags filter.
 
   pull_request:
     types: [opened, reopened, synchronize]
@@ -43,7 +41,8 @@ jobs:
       - name: Skip check
         id: check
         run: |
-          if [ "${GITHUB_REPOSITORY}" == "Asher-1/ACloudViewer" ]; then
+          if [ "${GITHUB_REPOSITORY}" == "Asher-1/ACloudViewer" ] && \
+             { [ "${GITHUB_EVENT_NAME}" != "release" ] || [[ "${GITHUB_REF}" == refs/tags/v* ]]; }; then
             echo "skip=no" >> $GITHUB_OUTPUT
           else
             echo "skip=yes" >> $GITHUB_OUTPUT
@@ -53,7 +52,7 @@ jobs:
     permissions:
       contents: write  # upload
       actions: write   # release
-    name: Build wheel ${{ matrix.ubuntu_codename }}
+    name: Build wheel ${{ matrix.ubuntu_codename }} Python ${{ matrix.python_version }}
     runs-on: ubuntu-latest
     needs: [skip-check]
     if: needs.skip-check.outputs.skip == 'no' && !contains(github.event.head_commit.message, '[skip ci]')
@@ -73,6 +72,18 @@ jobs:
             python_version: '3.11'
           - is_main: false
             python_version: '3.12'
+        # Focal is restored with the complete Python range on every PR too.
+        # Its runtime tests run in the built Ubuntu 20.04 image below; GitHub
+        # no longer provides an ubuntu-20.04 hosted runner.
+        include:
+          - ubuntu_codename: focal
+            python_version: '3.10'
+          - ubuntu_codename: focal
+            python_version: '3.11'
+          - ubuntu_codename: focal
+            python_version: '3.12'
+          - ubuntu_codename: focal
+            python_version: '3.13'
     env:
       DEVELOPER_BUILD: ${{ github.event.inputs.developer_build || 'ON' }}
       PYTHON_VERSION: ${{ matrix.python_version }}
@@ -187,10 +198,11 @@ jobs:
       # `docker/docker_build.sh xxx` command to execute locally.
       # cuda_wheel_<codename>_* targets follow the app CI Ubuntu spread in
       # docker_build.sh:
-      # jammy=22.04/apt Qt5 + CUDA 12.6.3, noble=24.04/apt Qt 6.4.2 + CUDA 12.6.3,
+      # focal=20.04/apt Qt5 + CUDA 12.6.3, jammy=22.04/apt Qt5 + CUDA 12.6.3,
+      # noble=24.04/apt Qt 6.4.2 + CUDA 12.6.3,
       # resolute=26.04/apt Qt 6.10.2 + CUDA 13.x. The wheel's manylinux tag
-      # follows the build glibc (python/setup.py): 2_35 / 2_39 / 2_4x, and
-      # test-wheel below runs on the matching Ubuntu release.
+      # follows the build glibc (python/setup.py): 2_31 / 2_35 / 2_39 / 2_4x.
+      # Focal tests use its build image; test-wheel uses matching hosts otherwise.
       - name: Docker build
         run: |
           set -o pipefail
@@ -216,6 +228,26 @@ jobs:
           # Show final disk usage
           df -h
           docker system df
+
+      - name: Test focal wheels on Ubuntu 20.04
+        if: matrix.ubuntu_codename == 'focal'
+        run: |
+          # Exercise both packages and the original Python suite against
+          # glibc 2.31, not the newer hosted runner's glibc. test_wheel creates
+          # a clean venv, including the PyTorch version recorded in the wheel.
+          for cuda in ON OFF; do
+            docker run --rm -e BUILD_CUDA_MODULE="$cuda" \
+              cloudviewer-ci:wheel bash -euc '
+                source util/ci_utils.sh
+                pi_tag="cp${PYTHON_VERSION//./}"
+                if [ "$BUILD_CUDA_MODULE" = ON ]; then
+                  test_wheel /root/install/cloudviewer-[0-9]*-"$pi_tag"-manylinux_2_31_*.whl
+                else
+                  test_wheel /root/install/cloudviewer_cpu*-"$pi_tag"-manylinux_2_31_*.whl
+                fi
+                run_python_tests
+              '
+          done
 
       - name: Save compiler cache to release assets
         # Overwrite the cell's persistent asset in place (--clobber). Runs
@@ -319,7 +351,7 @@ jobs:
             ${{ env.PIP_CPU_PKG_NAME }}
 
   test-wheel:
-    name: Test wheel ${{ matrix.ubuntu_codename }}
+    name: Test wheel ${{ matrix.ubuntu_codename }} Python ${{ matrix.python_version }}
     permissions:
       contents: read
     # Each cell tests on the same Ubuntu release it was built on: the wheel's

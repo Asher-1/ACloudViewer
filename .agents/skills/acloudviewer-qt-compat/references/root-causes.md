@@ -1045,3 +1045,25 @@ repo code that a VTK minor bump or a Retina screen exposed.
   original document/service/editor test passes ten repeats each on Qt5 and Qt6
   using isolated builds of committed sources; no test assertions or timing
   changes. Full hosted platform acceptance remains tied to the new CI SHA.
+
+## CI: direct assert dependency and headless PCL conversion boundary
+
+- **Symptom** Windows App and CUDA wheel builds fail in `CPUInfo.cpp` with
+  C3861: `assert` not found after the core export header stops importing Qt.
+- **Essence** the Windows-only processor probe relied on an unrelated header
+  to provide the C assert macro; it never included its owning standard header.
+- **Fix owner** include `<cassert>` directly in `CPUInfo.cpp`. The original
+  Windows source fails before and compiles after in both Release and Debug
+  with a Windows cross compiler; native MSVC acceptance remains a CI gate.
+- **Symptom** the macOS Qt6 App cannot find `pcl/io/vtk_lib_io.h` with the
+  selected conda-forge PCL 1.15.1 headless package.
+- **Essence** two unused plugin-internal conversion methods import PCL's
+  optional VTK bridge. Active mesh conversion already constructs VTK polydata;
+  neither method has a caller or belongs to the supported headless dependency.
+- **Fix owner** remove those methods, declarations and optional bridge headers
+  from `cc2smReader`; retain the active PCL/cloud/mesh and direct VTK paths.
+- **Verification boundary** the changed source compiles with both Qt majors
+  and the actual macOS CI PCL headless headers; all 48 qPCL algorithm sources
+  pass Qt6 compilation checks. The Qt5 plugin relinks, and a real cloud/mesh
+  conversion probe retains three coordinates and one triangle in PCL and VTK.
+  Native macOS Qt6 runtime acceptance remains tied to the new CI SHA.

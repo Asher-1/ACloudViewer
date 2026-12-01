@@ -247,8 +247,18 @@ describes CloudViewer's own libraries; it does not force VTK or PCL to be static
 |----------|---------------|-----------------|---------------------|
 | macOS 13+ (CI: Apple Silicon only) | Conda VTK 9.4 shared dylibs + PCL 1.15.1 | Conda VTK 9.4 shared dylibs; PCL plugins disabled | App and wheel use conda-forge with Qt6 and `MACOSX_DEPLOYMENT_TARGET=13.0`; package the required dylibs. No macOS VTK archive producer or download. |
 | Windows x64 | Prebuilt VTK 9.3.1 shared DLLs; PCL 1.14.1 built against that VTK | The same VTK archive, linking non-Qt modules; PCL plugins disabled | Qt6 conda environment plus the pinned VTK archive; bundle required DLLs. MSVC runtime is MD/MDd (`STATIC_WINDOWS_RUNTIME=OFF`). |
-| Linux x86_64 (20.04 / 22.04) | Prebuilt VTK 9.3.1 + PCL 1.14.1 shared libraries, matched to distro Qt5 | Qt-free VTK 9.3.1 static archive (wheel CI starts at 22.04); PCL plugins disabled | App uses the distro-specific dependency prefix; wheel embeds VTK in its extension. |
-| Linux x86_64 (24.04 / 26.04) | Prebuilt VTK 9.4.2 + PCL 1.15.1 shared libraries, matched to distro Qt6 | Qt-free VTK 9.3.1 static archive; PCL plugins disabled | App prefixes remain separate per distro/Qt minor; wheel reuses the 22.04-built static VTK archive. |
+| Linux x86_64 (20.04 / 22.04) | Prebuilt VTK 9.3.1 + PCL 1.14.1 shared libraries, matched to distro Qt5 | VTK 9.3.1 static archive built on 20.04, linking non-Qt modules; PCL plugins disabled | App uses the distro-specific dependency prefix; wheel embeds VTK in its extension. |
+| Linux x86_64 (24.04 / 26.04) | Prebuilt VTK 9.4.2 + PCL 1.15.1 shared libraries, matched to distro Qt6 | VTK 9.3.1 static archive, linking non-Qt modules; PCL plugins disabled | App prefixes remain separate per distro/Qt minor; wheel reuses the 20.04-built static VTK archive. |
+
+Ubuntu wheel CI covers focal/jammy/noble/resolute with Python 3.10–3.13 on
+main/tags. Focal also builds all four versions on every PR (other codenames
+test Python 3.13 on PRs). Each focal cell tests both CPU and CUDA wheels with
+the original Python suite inside its Ubuntu 20.04 build image, preserving the
+glibc 2.31 baseline without requiring a retired hosted runner.
+
+The pinned Linux archive also contains three legacy Qt support libraries;
+wheels do not link them. The archive producer excludes Qt modules through
+its existing `VTK_GROUP_ENABLE_Qt=NO` setting.
 
 `USE_VTK_BACKEND` defaults to ON on all three operating systems. App scripts
 set it ON and wheel scripts set it OFF. It selects VtkEngine rendering, not

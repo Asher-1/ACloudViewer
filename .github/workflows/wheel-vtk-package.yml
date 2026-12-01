@@ -26,24 +26,19 @@ on:
 # workflows are intentionally separate. macOS App and wheel use conda VTK;
 # no macOS archive is built.
 
-env:
-  PYTHON_VERSION: 3.11
-  CONDA_DEP_FILE_CLOUDVIEWER: ".ci/conda_qt.yml"
-
 jobs:
 
   Linux:
     permissions:
       contents: write
-    # TODO: Convert to docker
-    # One jammy-built archive covers ALL Linux wheel consumers (ubuntu-wheel
-    # jammy/noble/resolute): build on the OLDEST supported release, glibc and
+    # One focal-built archive covers ALL Linux wheel consumers (ubuntu-wheel
+    # focal/jammy/noble/resolute): build on the OLDEST supported release, glibc and
     # libstdc++ are forward-compatible, so the static objects link into
     # newer-distro wheels. Per-codename packages are only needed on the app
     # track (app-prebuild-deps), where Qt5/Qt6 couples VTK/PCL to the distro.
-    # No focal wheel exists; aarch64 has no wheel consumer yet (source-build
-    # default in CMakeLists until an arm64 producer/consumer pair lands).
-    runs-on: ubuntu-22.04
+    # aarch64 has no wheel consumer yet (source-build default in CMakeLists
+    # until an arm64 producer/consumer pair lands).
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
@@ -57,35 +52,25 @@ jobs:
       - name: Checkout source code
         uses: actions/checkout@v4
       
-      - name: Install dependencies
-        run: |
-          ./util/install_deps_ubuntu.sh assume-yes
-          sudo apt-get install -qy libjpeg-dev libpng-dev libtiff-dev libhdf5-dev libtbb-dev
-          
-      - name: Set up Python version
-        run: |
-          sed -i "s/3.10/${{ env.PYTHON_VERSION }}/g" ${{ env.CONDA_DEP_FILE_CLOUDVIEWER }}
-      - name: Set up Python version
-        uses: conda-incubator/setup-miniconda@v3
-        with:
-          activate-environment: qt_env
-          auto-activate-base: false
-          environment-file: ${{ env.CONDA_DEP_FILE_CLOUDVIEWER }}
       - name: Set up fixed CMake
         uses: ./.github/actions/setup-cmake
 
-      - name: CMake configure
-        shell: bash -l {0}
+      - name: Build static VTK on Ubuntu 20.04
         run: |
-          mkdir build
-          cd build
-          cmake -DBUILD_WITH_CONDA=ON -DBUILD_SHARED_LIBS=${{ matrix.BUILD_SHARED_LIBS }} ../3rdparty/vtk
-      - name: Build
-        shell: bash -l {0}
-        run: |
-          cd build
-          make -j$(nproc)
-          cmake -E sha256sum vtk*.tar.gz > checksum_linux_${{matrix.ARCHIVE_SUFFIX}}.txt
+          # Keep the oldest glibc baseline even though its hosted runner is
+          # retired. This archive has no Qt/Python/conda dependency.
+          cmake_root="$(dirname "$(dirname "$CLOUDVIEWER_CMAKE_BIN")")"
+          docker run --rm -e DEBIAN_FRONTEND=noninteractive \
+            -v "$GITHUB_WORKSPACE:/src" -v "$cmake_root:/opt/cmake:ro" \
+            -w /src ubuntu:20.04 bash -euc '
+              bash docker/scripts/apt_install.sh --no-install-recommends \
+                build-essential ca-certificates libgl1-mesa-dev libxt-dev
+              /opt/cmake/bin/cmake -S 3rdparty/vtk -B build \
+                -DBUILD_WITH_CONDA=OFF -DBUILD_SHARED_LIBS=OFF
+              /opt/cmake/bin/cmake --build build --parallel 4
+              /opt/cmake/bin/cmake -E sha256sum build/vtk*.tar.gz \
+                > build/checksum_linux_static.txt
+            '
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:

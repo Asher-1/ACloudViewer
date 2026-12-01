@@ -15,9 +15,7 @@ on:
   release:
     types: [released]
     # Product releases only; dependency releases (linux/windows-prebuild-deps)
-    # must not trigger tag builds that upload stray artifacts into them.
-    tags:
-      - 'v*'
+    # are excluded in skip-check: release events do not support a tags filter.
 
   pull_request:
     types: [opened, reopened, synchronize]
@@ -41,7 +39,8 @@ jobs:
       - name: Skip check
         id: check
         run: |
-          if [ "${GITHUB_REPOSITORY}" == "Asher-1/ACloudViewer" ]; then
+          if [ "${GITHUB_REPOSITORY}" == "Asher-1/ACloudViewer" ] && \
+             { [ "${GITHUB_EVENT_NAME}" != "release" ] || [[ "${GITHUB_REF}" == refs/tags/v* ]]; }; then
             echo "skip=no" >> $GITHUB_OUTPUT
           else
             echo "skip=yes" >> $GITHUB_OUTPUT
@@ -335,8 +334,7 @@ jobs:
 
       - name: Install system dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
+          sudo bash docker/scripts/apt_install.sh \
             libgl1-mesa-dev libfontconfig1 libfreetype6 \
             libxcb1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
             libxcb-keysyms1 libxcb-randr0 libxcb-render0 \
