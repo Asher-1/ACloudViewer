@@ -1273,6 +1273,11 @@ int PpocrDialog::pageCount() const {
 
 void PpocrDialog::refresh(const QString& selected) {
     const QSignalBlocker blocked(m_records);
+    if (auto* item = m_records->currentItem()) {
+        if (item->data(Qt::UserRole).isValid())
+            static_cast<PpocrRecentItem*>(m_records->itemWidget(item))
+                    ->setSelected(false);
+    }
     m_records->clear();
     const auto favorites = m_state.value("favorites").toArray();
     const auto files =
@@ -1325,13 +1330,16 @@ void PpocrDialog::refresh(const QString& selected) {
     tailLabel->setStyleSheet(QString("QLabel { color: %1; padding: 12px 0px; }")
                                      .arg(m_textSecondary.name()));
     m_records->setItemWidget(tail, tailLabel);
-    const int current = m_records->currentRow();
-    for (int i = 0; i < widgets.size(); ++i)
-        static_cast<PpocrRecentItem*>(widgets[i])->setSelected(i == current);
     selectRecord();
 }
 
 void PpocrDialog::selectRecord() {
+    for (int i = 0; i < m_records->count(); ++i) {
+        auto* item = m_records->item(i);
+        if (item->data(Qt::UserRole).isValid())
+            static_cast<PpocrRecentItem*>(m_records->itemWidget(item))
+                    ->setSelected(item == m_records->currentItem());
+    }
     m_name = m_records->currentItem()
                      ? m_records->currentItem()->data(Qt::UserRole).toString()
                      : QString();

@@ -1031,3 +1031,17 @@ repo code that a VTK minor bump or a Retina screen exposed.
 - **Symptom** independent CodeQL check reports type confusion in facet/plane normal-arrow dispatch.
 - **Essence** enum-based tests do not establish a C++ dynamic type for an unchecked downcast.
 - **Fix owner** checked `dynamic_cast` at all three hide/show dispatch sites in `ecvHObject.cpp`, retaining null handling and derived-type support.
+
+### PPOCR recent-record selection and deferred row deletion
+
+- **Symptom:** Qt6 `test_qanylabeling_ppocr_document` intermittently saves a
+  different record in `ui_state.json` favorites; the same original test can pass
+  on Qt5. Captured callback: `input.png` while current record is `input_1.png`.
+- **Essence:** `refresh()` alone updates row selection and the selected favorite
+  button identity. Later `currentItemChanged` only loads the document. Retired
+  row widgets also keep that identity until Qt delivers deferred deletion.
+- **Fix:** `PpocrDialog::selectRecord()` synchronizes every live record row;
+  `refresh()` releases the previous selected row before clearing the list. The
+  original document/service/editor test passes ten repeats each on Qt5 and Qt6
+  using isolated builds of committed sources; no test assertions or timing
+  changes. Full hosted platform acceptance remains tied to the new CI SHA.
