@@ -258,16 +258,16 @@ TEST_F(ShortcutTests, reviewedHostViewScopesAndDetachedAssociation) {
                    xml.name() == QStringLiteral("property")) {
             property = xml.attributes().value("name").toString();
         } else if (xml.isStartElement() && property == "shortcut" &&
-                   xml.name() == "string") {
+                   xml.name() == QStringLiteral("string")) {
             key = xml.readElementText();
         } else if (xml.isStartElement() && property == "shortcutContext" &&
-                   xml.name() == "enum") {
+                   xml.name() == QStringLiteral("enum")) {
             context = xml.readElementText();
         } else if (xml.isStartElement() && property == "shortcutViewCommand" &&
-                   xml.name() == "bool") {
+                   xml.name() == QStringLiteral("bool")) {
             viewCommand = xml.readElementText() == "true";
-        } else if (xml.isEndElement() && xml.name() == "action" &&
-                   viewCommand) {
+        } else if (xml.isEndElement() &&
+                   xml.name() == QStringLiteral("action") && viewCommand) {
             EXPECT_EQ(context, QString("Qt::ShortcutContext::WindowShortcut"))
                     << qPrintable(id);
             auto* action = new QAction(id, &host);

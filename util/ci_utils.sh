@@ -485,7 +485,7 @@ build_mac_wheel() {
         "-DCVCORELIB_SHARED=ON"
         "-DCVCORELIB_USE_CGAL=ON" # for delaunay triangulation such as facet
         "-DCVCORELIB_USE_QT_CONCURRENT=ON" # for parallel processing
-        "-DUSE_VTK_BACKEND=OFF" # no need vtk for wheel
+        "-DUSE_VTK_BACKEND=OFF" # VTK algorithms remain enabled; omit VtkEngine
         "-DBUILD_RECONSTRUCTION=ON"
         "-DBUILD_FILAMENT_FROM_SOURCE=ON"
         "-DBUILD_CUDA_MODULE=$BUILD_CUDA_MODULE"
@@ -872,7 +872,7 @@ build_pip_package() {
         "-DCVCORELIB_SHARED=ON"
         "-DCVCORELIB_USE_CGAL=ON" # for delaunay triangulation such as facet
         "-DCVCORELIB_USE_QT_CONCURRENT=ON" # for parallel processing
-        "-DUSE_VTK_BACKEND=OFF" # no need vtk for wheel
+        "-DUSE_VTK_BACKEND=OFF" # VTK algorithms remain enabled; omit VtkEngine
         "-DBUILD_RECONSTRUCTION=ON"
         "-DAICore_ENABLED=ON"
         # The Metal patch chain has never passed macOS device/model

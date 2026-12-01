@@ -9,6 +9,7 @@ dependencies:
   - pkg-config
   - openssl
   - libcurl=8.14.*
+  - vtk=9.4.* # shared VTK algorithms; bundled into the wheel
   - qt6-main>=6.4.* # reconstruction
   - xerces-c=3.2.* # reconstruction
   - llvm-openmp # AppleClang does not ship OpenMP runtime; required by reconstruction/CVCoreLib

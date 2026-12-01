@@ -193,6 +193,13 @@ if(USE_QT6)
         set_property(TARGET Qt6::Core PROPERTY INTERFACE_POSITION_INDEPENDENT_CODE "ON")
     endif()
     
+    if(MSVC)
+        # Qt's CXX-only /Zc:__cplusplus requirement also applies to the
+        # MSVC host compiler when CUDA translation units include Qt headers.
+        target_compile_options(Qt6::Core INTERFACE
+            "$<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:-Xcompiler=/Zc:__cplusplus>")
+    endif()
+
     message(STATUS "QT_BIN_DIR: " ${QT_BIN_DIR})
     message(STATUS "QT_ROOT_PATH: " ${QT_ROOT_PATH})
     message(STATUS "QT_LIB_DIR: " ${QT_LIB_DIR})

@@ -143,7 +143,7 @@ cmake --build . --config Release --target install
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `USE_VTK_BACKEND` | ON | Use VTK as rendering backend |
+| `USE_VTK_BACKEND` | ON | Enable the App's VtkEngine renderer; wheel scripts set OFF while retaining VTK algorithms |
 | `ENABLE_HEADLESS_RENDERING` | OFF | Use OSMesa for headless rendering (no GPU) |
 | `USE_QT6` | OFF | Use Qt6 instead of Qt5 (requires Qt6 6.2+) |
 
@@ -226,7 +226,7 @@ Use pre-installed system libraries instead of bundled versions:
 | `USE_SYSTEM_EIGEN3` | OFF | Use system Eigen3 |
 | `USE_SYSTEM_OPENCV` | OFF | Use system OpenCV |
 | `USE_SYSTEM_PCL` | OFF | Use system PCL |
-| `USE_SYSTEM_VTK` | OFF | Use system VTK |
+| `USE_SYSTEM_VTK` | Platform-dependent | macOS: ON; Linux: follows `USE_VTK_BACKEND`; Windows: OFF (shared prebuilt archive) |
 | `USE_SYSTEM_FLANN` | OFF | Use system FLANN |
 | `USE_SYSTEM_ASSIMP` | OFF | Use system Assimp |
 | `USE_SYSTEM_GLFW` | OFF | Use system GLFW |
@@ -237,6 +237,36 @@ Use pre-installed system libraries instead of bundled versions:
 | `USE_BLAS` | OFF (ON for ARM) | Use BLAS/LAPACK instead of MKL |
 
 > ⚠️ **Note**: Using system libraries may cause compatibility issues. Only enable if you know what you're doing.
+
+### App / Wheel Dependency Matrix
+
+The release build scripts select these dependencies. `BUILD_SHARED_LIBS=OFF`
+describes CloudViewer's own libraries; it does not force VTK or PCL to be static.
+
+| Platform | App VTK / PCL | Wheel VTK / PCL | Dependency delivery |
+|----------|---------------|-----------------|---------------------|
+| macOS (CI: Apple Silicon only) | Conda VTK 9.4 shared dylibs + PCL 1.15.1 | Conda VTK 9.4 shared dylibs; PCL plugins disabled | App and wheel use conda-forge with Qt6; package the required dylibs. No macOS VTK archive producer or download. |
+| Windows x64 | Prebuilt VTK 9.3.1 shared DLLs; PCL 1.14.1 built against that VTK | The same VTK archive, linking non-Qt modules; PCL plugins disabled | Qt6 conda environment plus the pinned VTK archive; bundle required DLLs. MSVC runtime is MD/MDd (`STATIC_WINDOWS_RUNTIME=OFF`). |
+| Linux x86_64 (20.04 / 22.04) | Prebuilt VTK 9.3.1 + PCL 1.14.1 shared libraries, matched to distro Qt5 | Qt-free VTK 9.3.1 static archive (wheel CI starts at 22.04); PCL plugins disabled | App uses the distro-specific dependency prefix; wheel embeds VTK in its extension. |
+| Linux x86_64 (24.04 / 26.04) | Prebuilt VTK 9.4.2 + PCL 1.15.1 shared libraries, matched to distro Qt6 | Qt-free VTK 9.3.1 static archive; PCL plugins disabled | App prefixes remain separate per distro/Qt minor; wheel reuses the 22.04-built static VTK archive. |
+
+`USE_VTK_BACKEND` defaults to ON on all three operating systems. App scripts
+set it ON and wheel scripts set it OFF. It selects VtkEngine rendering, not
+the VTK dependency source or shared/static linkage. Linux arm64 retains a
+source-build fallback because no matching prebuilt archive is published.
+
+Conda is a build dependency on macOS; installed Apps and pip wheels must carry
+their required runtime libraries and work without the build conda environment.
+Windows prebuild output is published to `ACloudViewer/windows-prebuild-deps`;
+consumers currently use the checksum-pinned `cloudViewer_downloads/vtk` asset.
+Promoting a new archive requires publishing the real asset and updating its URL
+and SHA-256 together; running the producer alone does not change the consumer.
+
+This matrix aligns dependency ownership and App/wheel build policy. It does
+not establish interchangeable C++ ABIs between platforms, Linux distributions,
+Qt minors, or App and wheel binaries. In particular, Linux App and wheel VTK
+versions/linkage differ. Each release still needs native build, package-load,
+and runtime tests; conda version ranges alone do not lock identical builds.
 
 ### Plugin Options
 

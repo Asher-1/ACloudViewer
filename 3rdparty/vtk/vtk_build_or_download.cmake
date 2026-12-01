@@ -1,12 +1,10 @@
 include(ExternalProject)
 
-# The VTK rendering backend (VtkEngine / QVTKOpenGLNativeWidget) is an
-# app-only feature: wheel builds set USE_VTK_BACKEND=OFF and must neither
-# link nor package any Qt-bound VTK module (the wheel archives are packaged
-# the same way, aligned with the upstream Open3D wheel mechanism). The
-# packaging project (3rdparty/vtk VTKArchiveBuild) passes
-# -DUSE_VTK_BACKEND=ON explicitly when producing the app shared archive.
-option(USE_VTK_BACKEND "Link/package the Qt-bound VTK rendering modules" OFF)
+# This recipe produces/consumes the Linux and Windows archives. macOS uses
+# the conda installation through find_package(VTK).
+if(APPLE)
+    message(FATAL_ERROR "macOS uses conda VTK; configure with USE_SYSTEM_VTK=ON.")
+endif()
 
 if(WIN32)
     set(VTK_LIB_SUFFIX $<$<CONFIG:Debug>:d>)
@@ -104,9 +102,9 @@ set(VTK_LIBRARIES
     vtkRenderingContextOpenGL2-${VTK_VERSION}${VTK_LIB_SUFFIX}
 )
 
-if(NOT USE_VTK_BACKEND)
-    # Drop the Qt-bound modules from the link list: wheel consumers never
-    # reference them, and the wheel archives are packaged without them.
+if(NOT VTK_GROUP_ENABLE_Qt STREQUAL "YES")
+    # Wheels link only non-Qt modules. Linux uses a Qt-free archive;
+    # Windows reuses the App archive, which also contains Qt modules.
     list(REMOVE_ITEM VTK_LIBRARIES
         vtkViewsQt-${VTK_VERSION}${VTK_LIB_SUFFIX}
         vtkGUISupportQt-${VTK_VERSION}${VTK_LIB_SUFFIX}
@@ -120,7 +118,9 @@ if(BUILD_VTK_FROM_SOURCE)
     # hardcoded shared suffix broke Ninja builds when BUILD_SHARED_LIBS=OFF
     # (the static packaging jobs and explicit source builds) because the
     # declared .so files never materialized.
-    if(BUILD_SHARED_LIBS)
+    if(WIN32 AND BUILD_SHARED_LIBS)
+        set(VTK_LIB_FILE_SUFFIX ${CMAKE_IMPORT_LIBRARY_SUFFIX})
+    elseif(BUILD_SHARED_LIBS)
         set(VTK_LIB_FILE_SUFFIX ${CMAKE_SHARED_LIBRARY_SUFFIX})
     else()
         set(VTK_LIB_FILE_SUFFIX ${CMAKE_STATIC_LIBRARY_SUFFIX})
@@ -140,9 +140,8 @@ if(BUILD_VTK_FROM_SOURCE)
         set(CONDA_LIB_DIR "")
     endif()
 
-    # Qt-bound modules are only enabled for the app rendering backend; wheel
-    # packages are built without any Qt dependency.
-    if(USE_VTK_BACKEND)
+    # Use VTK's native group setting for Qt modules in source archives.
+    if(VTK_GROUP_ENABLE_Qt STREQUAL "YES")
         set(VTK_QT_ARGS
             -DVTK_QT_VERSION:STRING=${QT_VERSION_MAJOR}
             "-D${QT_PREFIX}_DIR:PATH=${${QT_PREFIX}_DIR}"
@@ -159,30 +158,6 @@ if(BUILD_VTK_FROM_SOURCE)
             -DVTK_MODULE_ENABLE_VTK_GUISupportQt=NO)
     endif()
 
-    # VTK 9.3's bundled vtkzlib takes the classic-Mac branch in zutil.h on
-    # Apple (#define fdopen(fd,mode) NULL, OS_CODE redefined), which corrupts
-    # the macOS SDK 15.x <_stdio.h> fdopen declaration and breaks zutil.c
-    # under Xcode 16 (macos-15 wheel build failure). The SDK ships libz, so
-    # link it instead of building the broken bundled copy; vtkzlib then
-    # becomes an INTERFACE module and produces no library file. Only the
-    # source build is affected: the legacy x86_64 prebuilt archive still
-    # ships a bundled libvtkzlib and keeps it in the link list.
-    set(VTK_ZLIB_ARGS "")
-    set(VTK_PATCH_COMMAND "")
-    if(APPLE)
-        set(VTK_ZLIB_ARGS -DVTK_MODULE_USE_EXTERNAL_VTK_zlib=ON)
-        list(REMOVE_ITEM VTK_LIBRARIES vtkzlib-${VTK_VERSION}${VTK_LIB_SUFFIX})
-        # Same macos-15/Xcode 16 source-build breakage family as vtkzlib:
-        # bundled libpng 1.6.37 includes the retired classic-Mac <fp.h>
-        # whenever TARGET_OS_MAC is defined (always, via
-        # TargetConditionals.h). Backport the upstream 1.6.43 removal of
-        # that branch. APPLE-only so other platforms keep byte-identical
-        # sources and warm compiler caches.
-        set(VTK_PATCH_COMMAND PATCH_COMMAND ${CMAKE_COMMAND}
-            -DSOURCE_DIR=<SOURCE_DIR>
-            -P ${CMAKE_CURRENT_LIST_DIR}/patch_png_fp.cmake)
-    endif()
-
     ExternalProject_Add(ext_vtk
         PREFIX vtk
         URL https://www.vtk.org/files/release/${VTK_VERSION}/VTK-${VTK_VERSION}.1.tar.gz
@@ -190,13 +165,12 @@ if(BUILD_VTK_FROM_SOURCE)
         DOWNLOAD_DIR "${CLOUDVIEWER_THIRD_PARTY_DOWNLOAD_DIR}/vtk"
         # do not update
         UPDATE_COMMAND ""
-        ${VTK_PATCH_COMMAND}
         CMAKE_ARGS
             ${ExternalProject_CMAKE_ARGS_hidden}
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5
             # Forward the top-level switch instead of the hardcoded ON that
             # 902800ba69 introduced for the ubuntu-app shared package era: the
-            # packaging jobs (wheel static variants, linux/macOS static) pass
+            # packaging jobs (Linux wheel static variants) pass
             # BUILD_SHARED_LIBS=OFF at the top level, and a hardcoded ON made
             # ext_vtk build shared libraries into "*_static" archives (the
             # linux packaging job's vtkProbeOpenGLVersion link failure is one
@@ -209,7 +183,6 @@ if(BUILD_VTK_FROM_SOURCE)
             -DVTK_BUILD_EXAMPLES=OFF
             -DVTK_SMP_ENABLE_STDTHREAD=OFF # fix error LNK2019
             ${VTK_QT_ARGS}
-            ${VTK_ZLIB_ARGS}
             -DVTK_MODULE_ENABLE_VTK_IOPLY=YES
             -DVTK_GROUP_ENABLE_StandAlone=YES
             -DVTK_MODULE_ENABLE_VTK_ViewsCore=YES
@@ -221,29 +194,17 @@ if(BUILD_VTK_FROM_SOURCE)
     ExternalProject_Get_Property(ext_vtk INSTALL_DIR)
     set(VTK_LIB_DIR ${INSTALL_DIR}/${CloudViewer_INSTALL_LIB_DIR})
     set(VTK_INCLUDE_DIRS "${INSTALL_DIR}/include/vtk-${VTK_VERSION}/")
-    set(VTK_DIR "${SOURCE_DIR}/lib/cmake/vtk-${VTK_VERSION}")
+    set(VTK_DIR "${INSTALL_DIR}/lib/cmake/vtk-${VTK_VERSION}")
     set(VTK_CMAKE_FLAGS -DVTK_DIR=${VTK_DIR})
 
 else() #### download prebuilt vtk
 
     foreach(item IN LISTS VTK_LIBRARIES)
-        list(APPEND VTK_BUILD_BYPRODUCTS <SOURCE_DIR>/lib/${item}${CMAKE_STATIC_LIBRARY_SUFFIX})
+        list(APPEND VTK_BUILD_BYPRODUCTS <SOURCE_DIR>/lib/${CMAKE_STATIC_LIBRARY_PREFIX}${item}${CMAKE_STATIC_LIBRARY_SUFFIX})
     endforeach()
 
     if(LINUX_AARCH64)
-        message(FATAL "No precompiled vtk for platform. Enable BUILD_VTK_FROM_SOURCE")
-    elseif(APPLE_AARCH64)
-        # When the arm64 static archive (wheel-vtk-package.yml MacOS job) is
-        # published and pinned here, note it is built with the SDK zlib
-        # (VTK_MODULE_USE_EXTERNAL_VTK_zlib=ON, see the source branch): the
-        # link list must drop vtkzlib and link system z, as the source path
-        # does. The legacy x86_64 archive above still ships bundled vtkzlib.
-        message(FATAL "No precompiled vtk for platform. Enable BUILD_VTK_FROM_SOURCE")
-    elseif(APPLE)
-        set(VTK_URL
-            https://github.com/Asher-1/cloudViewer_downloads/releases/download/vtk/vtk_${VTK_VERSION}_macos_12.6.tar.gz
-        )
-        set(VTK_SHA256 3f549a082be9a361bf056db5840148501cae543bcf1f9ae3fb123cfd28a8e73c)
+        message(FATAL_ERROR "No precompiled vtk for platform. Enable BUILD_VTK_FROM_SOURCE")
     elseif(UNIX)
         set(VTK_URL
             https://github.com/Asher-1/cloudViewer_downloads/releases/download/vtk/vtk_${VTK_VERSION}_linux_x86_64_static.tar.gz
@@ -257,7 +218,7 @@ else() #### download prebuilt vtk
         # There is no staticrt/MT package — app-prebuild-deps.yml's Windows
         # job is the sole producer, so an MT request has no prebuilt to fetch.
         if (STATIC_WINDOWS_RUNTIME)
-            message(FATAL "No prebuilt MT (static-runtime) VTK for Windows; "
+            message(FATAL_ERROR "No prebuilt MT (static-runtime) VTK for Windows; "
                 "use the default MD runtime or build VTK from source.")
         endif()
         set(VTK_URL
@@ -271,7 +232,7 @@ else() #### download prebuilt vtk
             453020f9202e92f240c3e86e79613ad0c1e733029500eea0d8fc465f13479760
         )
     else()
-        message(FATAL "Unsupported platform")
+        message(FATAL_ERROR "Unsupported platform")
     endif()
 
     ExternalProject_Add(ext_vtk

@@ -764,6 +764,8 @@ private:
 };
 
 class LabelColorButton final : public QPushButton {
+    Q_OBJECT
+
 public:
     LabelColorButton(const QColor& color, QWidget* parent)
         : QPushButton(parent) {
@@ -3269,3 +3271,5 @@ bool VideoAnnotationDialog::eventFilter(QObject* watched, QEvent* event) {
     }
     return QDialog::eventFilter(watched, event);
 }
+
+#include "VideoAnnotationDialog.moc"

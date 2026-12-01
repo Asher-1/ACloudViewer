@@ -5,7 +5,12 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 
+// VTK's TBB backend declares emit(), which must precede Qt's emit macro.
+// clang-format off
+#include <vtkSMPTools.h>
+
 #include "cvSelectionHighlighter.h"
+// clang-format on
 
 #include "cvSelectionPipeline.h"
 #include "cvViewSelectionManager.h"
@@ -69,7 +74,6 @@
 #include <vtkRenderWindow.h>
 #include <vtkRenderer.h>
 #include <vtkRendererCollection.h>
-#include <vtkSMPTools.h>
 #include <vtkSelection.h>
 #include <vtkSelectionNode.h>
 #include <vtkTextProperty.h>

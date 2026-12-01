@@ -854,3 +854,102 @@ repo code that a VTK minor bump or a Retina screen exposed.
   (planar_normal_arrow / vtk_shortcuts / vtk_shortcuts_graphics / view_linkage)
   passes 3x under Xvfb/xcb on Qt5/VTK 9.3. No Qt6 tree locally; change contains
   no Qt-version conditional.
+
+## 2026-12-01 VTK packaging and Qt6 compiler failures
+
+- **Symptom** Windows Release moc compilation fails in `qmetatype.h` with
+  `vtkObjectBase::operator new` taking too few arguments. **Essence** VTK's
+  Windows class allocator hides placement new inherited by the QObject/VTK
+  widget observers. Qt6 instantiates their default constructors in preallocated
+  metatype storage. **Fix** expose placement new in `AbstractWidgetObserver`
+  while retaining the inherited VTK allocator for ordinary allocation.
+- **Symptom** Windows CUDA wheel compilation fails Qt6's `__cplusplus` check.
+  **Essence** Qt's CXX compile options do not reach nvcc's MSVC host compiler.
+  **Fix** propagate `/Zc:__cplusplus` through `-Xcompiler` on `Qt6::Core` for
+  NVIDIA CUDA compilation with an MSVC host.
+- **Symptom** CodeQL's VTK/TBB build fails on `profiling.h` declarations of
+  `emit()`. **Essence** Qt's `emit` macro is already active when VTK includes
+  TBB. **Fix** include `vtkSMPTools.h` before Qt-bearing headers in the owning
+  selection highlighter translation unit.
+- **Symptom** macOS arm64 wheel fails in VTK 9.3.1 `octree_node.txx` on
+  `_M_chilren`. **Essence** the const child accessor contains a misspelled
+  member, diagnosed by AppleClang during RenderingLabel compilation. **Fix**
+  apply the checked VTK macOS patch to use `m_children`, alongside the existing
+  libpng `<fp.h>` fix.
+- **Verification boundary** patch application/replay and rejection probes,
+  allocator syntax probes and the local Qt5 build are recorded under
+  `/tmp/acloudviewer-ci-vtk-20261201`. Native macOS, Windows/MSVC/CUDA and Qt6
+  acceptance still require their corresponding builds and tests.
+- **Symptom** the Qt-free wheel archive project requires Qt5 during configure.
+  **Essence** it unconditionally includes the application's Qt discovery despite
+  the packaging environment intentionally containing no Qt. **Fix** discover Qt
+  only when `USE_VTK_BACKEND=ON`. Configure with both Qt package discoveries
+  disabled fails before the fix and passes after it. The generated child command
+  retains `BUILD_SHARED_LIBS=OFF` and disables the Qt modules.
+- **Symptom** the macOS x86_64 prebuilt URL names a missing asset. **Essence**
+  the published asset has a `_static` suffix and a different SHA-256. **Fix**
+  pin the actual downloaded `vtk_9.3_macos_12.6_static.tar.gz` and its verified
+  digest. Archive inspection finds 152 static libraries, including legacy Qt
+  modules. Compatibility with the consumer's older macOS deployment target remains
+  unverified.
+
+### Follow-up: macOS dependency ownership (2026-12-01)
+
+- **Symptom** App uses conda VTK while the arm64 wheel recompiles VTK 9.3.1
+  and encounters bundled zlib/libpng/octree failures; an unused Intel archive
+  branch also remains. **Essence** `USE_VTK_BACKEND=OFF` incorrectly selects a
+  separate dependency source on macOS, although only VtkEngine rendering is
+  disabled and conda already provides compatible shared VTK. **Fix** always
+  discover macOS VTK from the conda prefix, add the same VTK 9.4 constraint to
+  the wheel environment, and remove the macOS archive job/download/source
+  patch path. This supersedes the source-patch and Intel URL fixes above.
+- **Symptom** a clean default configure selects the wheel dependency path
+  while VtkEngine ultimately defaults ON; the archive project separately
+  defaults the same option OFF. **Essence** dependency selection reads
+  `USE_VTK_BACKEND` before its declaration, and archive Qt-module selection
+  reuses an application option. **Fix** declare the application option once,
+  before selecting dependencies; the archive project uses VTK's own
+  `VTK_GROUP_ENABLE_Qt` (NO by default, YES in the Windows producer).
+- **Acceptance still required** native macOS conda configure/build, dylib
+  closure/signature and clean-environment wheel import, plus native Windows
+  and Qt6 regression checks. Linux configuration/unit probes cannot establish
+  those results.
+
+- **Local verification** all five macOS arm64 conda environment dry-runs
+  succeeded (App Python 3.13; wheel 3.10–3.13). Downloaded solver-selected VTK
+  9.4.2 and Qt 6.9.3 packages pass their SHA-256 checks; 283 VTK and 156 Qt
+  Mach-O libraries/modules declare minimum macOS versions no higher than 11.0.
+  Qt5 VtkEngine rebuild passed; four Xvfb/xcb graphics selections passed 3×;
+  existing shell contracts (18) and wheel bundler unit cases (22) passed.
+  Evidence and remaining native gates:
+  `/tmp/acloudviewer-ci-vtk-conda-20261201/REPORT.md`.
+
+### Follow-up: remaining CI compiler and harness failures (2026-12-01)
+
+- **Symptom** Qt6.4 rejects comparisons between `QXmlStreamReader::name()`
+  and narrow string literals in the shortcut tests. **Essence** the returned
+  string-view type does not provide that implicit conversion on every supported
+  Qt minor. **Fix** use the existing `QStringLiteral` comparison pattern for
+  all four remaining XML element names; assertions and cases are unchanged.
+- **Symptom** Qt6.10 rejects `findChild<LabelColorButton*>()`. **Essence** the
+  subclass lacks its own Qt meta-object, so a typed QObject search cannot
+  identify it correctly (older Qt could match a different QPushButton). **Fix**
+  add `Q_OBJECT` and the translation unit's automoc include.
+- **Symptom** annotation-tool CI reports a display skip and then segfaults.
+  **Essence** `GTEST_SKIP()` returns from its helper, not the calling test;
+  the test continues into VTK rendering without a display. **Fix** move the
+  existing capability check and GUI setup into fixture `SetUp()`, where GoogleTest
+  suppresses the body on a skip. Preserve all 23 cases and assertions; execute
+  the complete selection with a real Xvfb/xcb context for graphics acceptance.
+- **Symptom** source VTK consumers export a CMake directory outside the install
+  tree and Windows Ninja may wait for nonexistent `lib/*.dll` byproducts.
+  **Essence** the recipe reads an unset `SOURCE_DIR` and confuses DLLs with
+  import libraries. **Fix** export `INSTALL_DIR/lib/cmake/vtk-9.3` and declare
+  Windows `lib/*.lib` byproducts. The standalone producer now resolves and
+  validates its conda prefix before Qt/child dependency discovery.
+
+- **Verification** Qt5 annotation, shortcut and video UI targets rebuild; six
+  CTest registrations pass 3x with Xvfb/xcb. The displayless annotation negative
+  case exits cleanly with 23 skips; graphics runs execute the cases. Existing
+  CI shell contracts (18) and wheel bundler unit cases (22) pass. Native Qt6,
+  macOS and Windows acceptance remains assigned to the new CI revision.

@@ -62,11 +62,15 @@ void EnsureGui() {
     Q_UNUSED(app);
 }
 
-void RequireDisplay() {
+class AnnotationTool : public ::testing::Test {
+protected:
+    void SetUp() override {
 #if defined(__linux__)
-    if (!std::getenv("DISPLAY")) GTEST_SKIP() << "Use xvfb-run";
+        if (!std::getenv("DISPLAY")) GTEST_SKIP() << "Use xvfb-run";
 #endif
-}
+        EnsureGui();
+    }
+};
 
 // A view with a live interactor plus an 8-point cloud whose sidecar files live
 // in a temporary directory, exactly like a cloud opened from disk.
@@ -173,9 +177,7 @@ void ExpectLabels(VtkAnnotationTool& tool, const std::vector<int>& expected) {
 
 }  // namespace
 
-TEST(AnnotationTool, AViewlessToolFailsClosedInsteadOfCrashing) {
-    RequireDisplay();
-    EnsureGui();
+TEST_F(AnnotationTool, AViewlessToolFailsClosedInsteadOfCrashing) {
     AnnotationScene scene;
     VtkAnnotationTool inert(nullptr, ecvGenericAnnotationTool::SEMANTICS);
 
@@ -201,9 +203,7 @@ TEST(AnnotationTool, AViewlessToolFailsClosedInsteadOfCrashing) {
     inert.stop();
 }
 
-TEST(AnnotationTool, UnionModeAccumulatesUnsortedPickSlices) {
-    RequireDisplay();
-    EnsureGui();
+TEST_F(AnnotationTool, UnionModeAccumulatesUnsortedPickSlices) {
     AnnotationScene scene;
     scene.makeTool(ecvGenericAnnotationTool::SEMANTICS);
 
@@ -217,9 +217,7 @@ TEST(AnnotationTool, UnionModeAccumulatesUnsortedPickSlices) {
     ExpectLabels(*scene.tool, ExpectedLabels({1, 2, 3, 4, 5}, 1));
 }
 
-TEST(AnnotationTool, UnionModeCountsDistinctPointsAgainstTheMinimum) {
-    RequireDisplay();
-    EnsureGui();
+TEST_F(AnnotationTool, UnionModeCountsDistinctPointsAgainstTheMinimum) {
     AnnotationScene scene;
     scene.makeTool(ecvGenericAnnotationTool::SEMANTICS);
 
@@ -234,9 +232,7 @@ TEST(AnnotationTool, UnionModeCountsDistinctPointsAgainstTheMinimum) {
     ExpectLabels(*scene.tool, ExpectedLabels({}, 0));
 }
 
-TEST(AnnotationTool, IntersectModeKeepsOnlyTheOverlap) {
-    RequireDisplay();
-    EnsureGui();
+TEST_F(AnnotationTool, IntersectModeKeepsOnlyTheOverlap) {
     AnnotationScene scene;
     scene.makeTool(ecvGenericAnnotationTool::SEMANTICS);
 
@@ -248,9 +244,7 @@ TEST(AnnotationTool, IntersectModeKeepsOnlyTheOverlap) {
     ExpectLabels(*scene.tool, ExpectedLabels({2, 3, 4, 5}, 1));
 }
 
-TEST(AnnotationTool, TrimModeRemovesTheOverlap) {
-    RequireDisplay();
-    EnsureGui();
+TEST_F(AnnotationTool, TrimModeRemovesTheOverlap) {
     AnnotationScene scene;
     scene.makeTool(ecvGenericAnnotationTool::SEMANTICS);
 
@@ -262,9 +256,7 @@ TEST(AnnotationTool, TrimModeRemovesTheOverlap) {
     ExpectLabels(*scene.tool, ExpectedLabels({0, 1, 2, 3}, 1));
 }
 
-TEST(AnnotationTool, KeyboardModifiersMatchTheToolbarModes) {
-    RequireDisplay();
-    EnsureGui();
+TEST_F(AnnotationTool, KeyboardModifiersMatchTheToolbarModes) {
     AnnotationScene scene;
     scene.makeTool(ecvGenericAnnotationTool::SEMANTICS);
 
@@ -285,9 +277,7 @@ TEST(AnnotationTool, KeyboardModifiersMatchTheToolbarModes) {
     ExpectLabels(*scene.tool, ExpectedLabels({0, 1, 2, 3}, 2));
 }
 
-TEST(AnnotationTool, AltPickReannotatesAlreadyLabeledPoints) {
-    RequireDisplay();
-    EnsureGui();
+TEST_F(AnnotationTool, AltPickReannotatesAlreadyLabeledPoints) {
     AnnotationScene scene;
     scene.makeTool(ecvGenericAnnotationTool::SEMANTICS);
 
@@ -308,9 +298,7 @@ TEST(AnnotationTool, AltPickReannotatesAlreadyLabeledPoints) {
     ExpectLabels(*scene.tool, expected);
 }
 
-TEST(AnnotationTool, RetypingWithoutASelectionEditsTheLastAnnotation) {
-    RequireDisplay();
-    EnsureGui();
+TEST_F(AnnotationTool, RetypingWithoutASelectionEditsTheLastAnnotation) {
     AnnotationScene scene;
     scene.makeTool(ecvGenericAnnotationTool::SEMANTICS);
 
@@ -323,9 +311,7 @@ TEST(AnnotationTool, RetypingWithoutASelectionEditsTheLastAnnotation) {
     ExpectLabels(*scene.tool, ExpectedLabels({0, 1, 2, 3}, 3));
 }
 
-TEST(AnnotationTool, SelectExistedAnnotationReclaimsTheSliceBeforeRemoval) {
-    RequireDisplay();
-    EnsureGui();
+TEST_F(AnnotationTool, SelectExistedAnnotationReclaimsTheSliceBeforeRemoval) {
     AnnotationScene scene;
     scene.makeTool(ecvGenericAnnotationTool::SEMANTICS);
 
@@ -348,9 +334,7 @@ TEST(AnnotationTool, SelectExistedAnnotationReclaimsTheSliceBeforeRemoval) {
     ExpectLabels(*scene.tool, expected);
 }
 
-TEST(AnnotationTool, ShrinkingTheClassSetDropsOutOfRangeAnnotations) {
-    RequireDisplay();
-    EnsureGui();
+TEST_F(AnnotationTool, ShrinkingTheClassSetDropsOutOfRangeAnnotations) {
     AnnotationScene scene;
     scene.makeTool(ecvGenericAnnotationTool::SEMANTICS);
 
@@ -368,9 +352,7 @@ TEST(AnnotationTool, ShrinkingTheClassSetDropsOutOfRangeAnnotations) {
     EXPECT_EQ(std::vector<std::string>({kClasses[0], kClasses[1]}), labels);
 }
 
-TEST(AnnotationTool, ClassFileDrivesTheLabelRegistry) {
-    RequireDisplay();
-    EnsureGui();
+TEST_F(AnnotationTool, ClassFileDrivesTheLabelRegistry) {
     AnnotationScene scene;
     scene.makeTool(ecvGenericAnnotationTool::SEMANTICS);
 
@@ -389,9 +371,7 @@ TEST(AnnotationTool, ClassFileDrivesTheLabelRegistry) {
             scene.dir.filePath("missing.classes").toStdString()));
 }
 
-TEST(AnnotationTool, SemanticExportReloadsThroughSetInputCloud) {
-    RequireDisplay();
-    EnsureGui();
+TEST_F(AnnotationTool, SemanticExportReloadsThroughSetInputCloud) {
     AnnotationScene scene;
     // A sidecar class set makes the persisted indices deterministic.
     QFile classes(scene.dir.filePath("Classets.classes"));
@@ -417,9 +397,7 @@ TEST(AnnotationTool, SemanticExportReloadsThroughSetInputCloud) {
     reloaded.stop();
 }
 
-TEST(AnnotationTool, BoundingBoxExportFitsThePickedPoints) {
-    RequireDisplay();
-    EnsureGui();
+TEST_F(AnnotationTool, BoundingBoxExportFitsThePickedPoints) {
     AnnotationScene scene;
     scene.makeTool(ecvGenericAnnotationTool::BOUNDINGBOX);
 
@@ -444,9 +422,7 @@ TEST(AnnotationTool, BoundingBoxExportFitsThePickedPoints) {
     EXPECT_NEAR(0.0, data[6], 1e-6);
 }
 
-TEST(AnnotationTool, OriginAndAnnotationVisibilityAreExclusive) {
-    RequireDisplay();
-    EnsureGui();
+TEST_F(AnnotationTool, OriginAndAnnotationVisibilityAreExclusive) {
     AnnotationScene scene;
     scene.makeTool(ecvGenericAnnotationTool::SEMANTICS);
 
@@ -469,9 +445,7 @@ TEST(AnnotationTool, OriginAndAnnotationVisibilityAreExclusive) {
     EXPECT_EQ(1, annotated->GetVisibility());
 }
 
-TEST(AnnotationTool, RemoveAnnotationClearsEveryLabel) {
-    RequireDisplay();
-    EnsureGui();
+TEST_F(AnnotationTool, RemoveAnnotationClearsEveryLabel) {
     AnnotationScene scene;
     scene.makeTool(ecvGenericAnnotationTool::SEMANTICS);
 
@@ -484,9 +458,7 @@ TEST(AnnotationTool, RemoveAnnotationClearsEveryLabel) {
     ExpectLabels(*scene.tool, ExpectedLabels({}, 0));
 }
 
-TEST(AnnotationTool, PickingABoxActorReportsAndEditsTheSelection) {
-    RequireDisplay();
-    EnsureGui();
+TEST_F(AnnotationTool, PickingABoxActorReportsAndEditsTheSelection) {
     AnnotationScene scene;
     scene.makeTool(ecvGenericAnnotationTool::BOUNDINGBOX);
 
@@ -529,9 +501,7 @@ TEST(AnnotationTool, PickingABoxActorReportsAndEditsTheSelection) {
     EXPECT_EQ(1, missed);
 }
 
-TEST(AnnotationTool, DeleteRemovesThePickedBoxAndIsRepeatable) {
-    RequireDisplay();
-    EnsureGui();
+TEST_F(AnnotationTool, DeleteRemovesThePickedBoxAndIsRepeatable) {
     AnnotationScene scene;
     scene.makeTool(ecvGenericAnnotationTool::BOUNDINGBOX);
 
@@ -551,9 +521,7 @@ TEST(AnnotationTool, DeleteRemovesThePickedBoxAndIsRepeatable) {
     ExpectLabels(*scene.tool, ExpectedLabels({}, 0));
 }
 
-TEST(AnnotationTool, DeleteWithoutAPickedBoxLeavesTheCollectionAlone) {
-    RequireDisplay();
-    EnsureGui();
+TEST_F(AnnotationTool, DeleteWithoutAPickedBoxLeavesTheCollectionAlone) {
     AnnotationScene scene;
     scene.makeTool(ecvGenericAnnotationTool::BOUNDINGBOX);
 
@@ -564,9 +532,7 @@ TEST(AnnotationTool, DeleteWithoutAPickedBoxLeavesTheCollectionAlone) {
     ExpectLabels(*scene.tool, ExpectedLabels({0, 1, 2, 3}, 1));
 }
 
-TEST(AnnotationTool, SemanticDeleteRemovesTheLastAnnotationOnly) {
-    RequireDisplay();
-    EnsureGui();
+TEST_F(AnnotationTool, SemanticDeleteRemovesTheLastAnnotationOnly) {
     AnnotationScene scene;
     scene.makeTool(ecvGenericAnnotationTool::SEMANTICS);
 
@@ -586,9 +552,7 @@ TEST(AnnotationTool, SemanticDeleteRemovesTheLastAnnotationOnly) {
     ExpectLabels(*scene.tool, ExpectedLabels({}, 0));
 }
 
-TEST(AnnotationTool, ReinputDropsThePickedBoxBeforeTheCollectionIsReplaced) {
-    RequireDisplay();
-    EnsureGui();
+TEST_F(AnnotationTool, ReinputDropsThePickedBoxBeforeTheCollectionIsReplaced) {
     AnnotationScene scene;
     scene.makeTool(ecvGenericAnnotationTool::BOUNDINGBOX);
 
@@ -611,9 +575,7 @@ TEST(AnnotationTool, ReinputDropsThePickedBoxBeforeTheCollectionIsReplaced) {
     ExpectLabels(*scene.tool, ExpectedLabels({}, 0));
 }
 
-TEST(AnnotationTool, StopReleasesTheSessionAndDisconnectsThePickSignals) {
-    RequireDisplay();
-    EnsureGui();
+TEST_F(AnnotationTool, StopReleasesTheSessionAndDisconnectsThePickSignals) {
     AnnotationScene scene;
     scene.makeTool(ecvGenericAnnotationTool::SEMANTICS);
 
@@ -634,9 +596,7 @@ TEST(AnnotationTool, StopReleasesTheSessionAndDisconnectsThePickSignals) {
     EXPECT_FALSE(scene.tool->getCurrentAnnotations(labels));
 }
 
-TEST(AnnotationTool, ResetKeepsTheCloudButDropsAnnotationsAndSelection) {
-    RequireDisplay();
-    EnsureGui();
+TEST_F(AnnotationTool, ResetKeepsTheCloudButDropsAnnotationsAndSelection) {
     AnnotationScene scene;
     scene.makeTool(ecvGenericAnnotationTool::SEMANTICS);
 
@@ -653,9 +613,7 @@ TEST(AnnotationTool, ResetKeepsTheCloudButDropsAnnotationsAndSelection) {
     ExpectLabels(*scene.tool, ExpectedLabels({}, 0));
 }
 
-TEST(AnnotationTool, ToggleInteractorFlipsAreaPicking) {
-    RequireDisplay();
-    EnsureGui();
+TEST_F(AnnotationTool, ToggleInteractorFlipsAreaPicking) {
     AnnotationScene scene;
     scene.makeTool(ecvGenericAnnotationTool::SEMANTICS);
 

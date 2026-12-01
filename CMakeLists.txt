@@ -152,10 +152,10 @@ option(USE_SYSTEM_FFMPEG "Use system pre-installed ffmpeg"                      
 option(USE_SYSTEM_PCL "Use system pre-installed pcl"                            OFF)
 option(USE_SYSTEM_VTK "Use system pre-installed vtk"                            OFF)
 option(USE_SYSTEM_ZEROMQ          "Use system pre-installed ZeroMQ"             OFF)
-if(LINUX_AARCH64 OR APPLE_AARCH64)
-    # No published static archive for these architectures yet: keep defaulting
-    # to a source build until the wheel-vtk-package.yml arm64 archives are
-    # published on cloudViewer_downloads and pinned in vtk_build_or_download.
+# VtkEngine rendering is independent of VTK algorithms used by the wheel.
+option(USE_VTK_BACKEND "Use VtkEngine as the application rendering backend"      ON )
+if(LINUX_AARCH64)
+    # No published Linux arm64 archive yet; macOS uses conda VTK.
     option(BUILD_VTK_FROM_SOURCE      "Build VTK from source"                   ON )
 else()
     option(BUILD_VTK_FROM_SOURCE      "Build VTK from source"                   OFF)
@@ -169,21 +169,16 @@ endif()
 # PCL menu regardless; the toolbar only adds a right-rail entry.
 option(QPCL_PLUGIN_TOOLBAR           "Show the PCL Algorithms toolbar"          OFF)
 
-if(NOT WIN32)
-    if (USE_VTK_BACKEND)
-        message(STATUS "force to search system VTK on linux or macos due to no suitable prebuild libs.")
-        set(USE_SYSTEM_VTK ON)
-    else()
-        # Wheel build: consume the static, Qt-free VTK archive produced by
-        # wheel-vtk-package.yml (Open3D-aligned wheel mechanism) instead of
-        # recompiling VTK from source. Pass -DBUILD_VTK_FROM_SOURCE=ON
-        # explicitly for a local source build.
-        set(USE_SYSTEM_VTK OFF)
-    endif()
-    if (CLOUDVIEWER_NEED_PCL)
-        message(STATUS "force to search system PCL on linux or macos due to no suitable prebuild libs.")
-        set(USE_SYSTEM_PCL ON)
-    endif()
+if(APPLE)
+    # App and wheel share the conda VTK installation (shared dylibs).
+    set(USE_SYSTEM_VTK ON)
+elseif(UNIX)
+    # Linux app dependencies come from the distro-matched prebuilt prefix;
+    # wheels use the Qt-free static archive.
+    set(USE_SYSTEM_VTK ${USE_VTK_BACKEND})
+endif()
+if(NOT WIN32 AND CLOUDVIEWER_NEED_PCL)
+    set(USE_SYSTEM_PCL ON)
 endif()
 
 if(LINUX_AARCH64 OR APPLE_AARCH64)
@@ -233,9 +228,6 @@ if(BUILD_UNIT_TESTS OR AICore_BUILD_TESTS OR VTKENGINE_BUILD_TESTS)
 endif()
 
 option(PACKAGE "Package the build results with zip or not"                      OFF)
-
-# VTK ENGINE SUPPORT
-option(USE_VTK_BACKEND "Check to use VTK library as backend"                    ON )
 
 # other options
 option(CHANGE_TARGET_GENERATION_PATH_FOR_DEBUGGING 

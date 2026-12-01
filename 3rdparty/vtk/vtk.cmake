@@ -23,11 +23,6 @@ if(WIN32)
     endif()
 endif()
 
-if (APPLE)
-    set (CMAKE_OSX_DEPLOYMENT_TARGET "12.6" CACHE STRING
-        "Minimum OS X deployment version" FORCE)
-endif()
-
 # copy of var definitions from find_dependencies.cmake
 
 # CMake arguments for configuring ExternalProjects. Use the second _hidden
@@ -132,7 +127,7 @@ set(VTK_LIBRARIES
 )
 
 foreach(item IN LISTS VTK_LIBRARIES)
-    list(APPEND VTK_BUILD_BYPRODUCTS <INSTALL_DIR>/${CloudViewer_INSTALL_LIB_DIR}/${CMAKE_SHARED_LIBRARY_PREFIX}${item}${CMAKE_SHARED_LIBRARY_SUFFIX})
+    list(APPEND VTK_BUILD_BYPRODUCTS <INSTALL_DIR>/${CloudViewer_INSTALL_LIB_DIR}/${CMAKE_IMPORT_LIBRARY_PREFIX}${item}${CMAKE_IMPORT_LIBRARY_SUFFIX})
 endforeach()
 
 if (BUILD_WITH_CONDA)

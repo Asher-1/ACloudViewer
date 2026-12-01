@@ -5,10 +5,10 @@ on:
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
-# Static, Qt-free VTK archives for the **wheel** builds on Linux and macOS,
+# Static, Qt-free VTK archives for the Linux **wheel** builds,
 # aligned with the upstream Open3D wheel mechanism (prebuilt static VTK
 # consumed by BUILD_VTK_FROM_SOURCE=OFF). The VTKArchiveBuild project below
-# does not pass -DUSE_VTK_BACKEND=ON, so vtk_build_or_download.cmake disables
+# uses VTK_GROUP_ENABLE_Qt=NO, so vtk_build_or_download.cmake disables
 # the Qt-bound modules (GUISupportQt / RenderingQt / ViewsQt) in both the link
 # list and the source build.
 #
@@ -23,7 +23,8 @@ on:
 # The app builds consume their own prebuilt packages instead, produced by
 # app-prebuild-deps.yml (Linux Docker tarballs + the Windows Qt6-linked
 # shared VTK archive); macOS app uses conda pcl/vtk directly. The two
-# workflows are intentionally separate.
+# workflows are intentionally separate. macOS App and wheel use conda VTK;
+# no macOS archive is built.
 
 env:
   PYTHON_VERSION: 3.11
@@ -89,52 +90,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: vtk_linux_${{matrix.ARCHIVE_SUFFIX}}
-          path: |
-            build/vtk*.tar.gz
-            build/checksum*.txt
-          if-no-files-found: error
-
-  MacOS:
-    permissions:
-      contents: write
-    # Same runner as macos.yml (macos-15 = arm64): the only macOS wheel
-    # consumer is the macos.yml arm64 build, so an x86_64 archive would have
-    # no consumer. 3rdparty/vtk/CMakeLists.txt aligns the deployment target
-    # with the wheel (arm64 = 11.0), naming the archive
-    # vtk_9.3_macos_11.0_arm64_static.tar.gz.
-    runs-on: macos-15
-    steps:
-      - name: Checkout source code
-        uses: actions/checkout@v4
-
-      - name: Set up Python version
-        run: |
-          sed -i "" "s/3.10/${{ env.PYTHON_VERSION }}/g" ${{ env.CONDA_DEP_FILE_CLOUDVIEWER }}
-      - name: Set up Python version
-        uses: conda-incubator/setup-miniconda@v3
-        with:
-          activate-environment: qt_env
-          auto-activate-base: false
-          environment-file: ${{ env.CONDA_DEP_FILE_CLOUDVIEWER }}
-      - name: Set up fixed CMake
-        uses: ./.github/actions/setup-cmake
-
-      - name: CMake configure
-        shell: bash -l {0}
-        run: |
-          mkdir build
-          cd build
-          cmake -DBUILD_WITH_CONDA=ON -DBUILD_SHARED_LIBS=OFF ../3rdparty/vtk
-      - name: Build
-        shell: bash -l {0}
-        run: |
-          cd build
-          make -j2
-          cmake -E sha256sum vtk*.tar.gz > checksum_macos_arm64_static.txt
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: vtk_macos_arm64_static
           path: |
             build/vtk*.tar.gz
             build/checksum*.txt

@@ -2778,10 +2778,13 @@ else()
     endforeach()
 endif()
 
-# why compiling from source on windows
-# main reason: use prebuild pcl and vtk with conda 
-# which indeed not compiled vtk with qt support on windows
-# Note: import_3rdparty_library(3rdparty_pcl) is not supported on linux and macos platform
+# Windows builds PCL against our Qt-enabled VTK archive. macOS uses conda
+# PCL/VTK; Linux app uses its prebuilt prefix and wheel uses static VTK.
+if(USE_VTK_BACKEND)
+    set(VTK_GROUP_ENABLE_Qt YES)
+else()
+    set(VTK_GROUP_ENABLE_Qt NO)
+endif()
 if (WIN32)
     find_package(Boost REQUIRED COMPONENTS
                  filesystem
@@ -2867,11 +2870,8 @@ else()
         endif()
     endif()
 
-    # Wheel builds (USE_VTK_BACKEND=OFF) consume the static, Qt-free VTK
-    # archive produced by wheel-vtk-package.yml (Open3D-aligned wheel
-    # mechanism). The legacy VTK 9.1 source-build file (vtk_build.cmake) is
-    # retired; BUILD_VTK_FROM_SOURCE=ON still routes to the source branch of
-    # vtk_build_or_download.cmake for explicit local source builds.
+    # Linux wheels use the Qt-free static archive; macOS always discovers
+    # conda VTK below, independently of the application rendering backend.
     if(NOT USE_SYSTEM_VTK)
         include(${CloudViewer_3RDPARTY_DIR}/vtk/vtk_build_or_download.cmake)
         # GROUPED_ALIAS: the static wheel/docs archive is linked by GNU ld in
@@ -2897,14 +2897,11 @@ else()
         if(UNIX AND NOT APPLE)
             target_link_libraries(3rdparty_vtk INTERFACE ${CMAKE_DL_LIBS})
         endif()
-        if(APPLE AND BUILD_VTK_FROM_SOURCE)
-            # vtk_build_or_download.cmake builds VTK with the SDK zlib on
-            # Apple (bundled vtkzlib is broken under Xcode 16) and drops
-            # vtkzlib from VTK_LIBRARIES; link the system libz in its place.
-            target_link_libraries(3rdparty_vtk INTERFACE z)
-        endif()
     else()
-        # VTK
+        set(_vtk_qt_targets)
+        if(USE_VTK_BACKEND)
+            list(APPEND _vtk_qt_targets VTK::RenderingQt VTK::GUISupportQt)
+        endif()
         find_package_3rdparty_library(3rdparty_vtk
             PACKAGE VTK
             TARGETS
@@ -2941,10 +2938,8 @@ else()
                 VTK::RenderingFreeType
                 VTK::ViewsCore
                 VTK::ViewsContext2D
-                VTK::RenderingQt
                 VTK::RenderingOpenGL2
                 VTK::RenderingContextOpenGL2
-                VTK::GUISupportQt
                 VTK::CommonSystem
                 VTK::kissfft
                 VTK::pugixml
@@ -2957,10 +2952,11 @@ else()
                 VTK::ViewsInfovis     # vtkSCurveSpline
                 # for MacOS
                 VTK::ParallelCore
+                ${_vtk_qt_targets}
         )
+        unset(_vtk_qt_targets)
         if(NOT 3rdparty_vtk_FOUND)
-            message(WARNING "VTK not found in system")
-            set(USE_SYSTEM_VTK OFF)
+            message(FATAL_ERROR "VTK not found in the dependency prefix. On macOS, activate the conda environment from .ci/conda_macos*.yml.")
         else()
             set(VTK_VERSION ${3rdparty_vtk_VERSION})
         endif()

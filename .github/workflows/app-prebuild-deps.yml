@@ -207,12 +207,10 @@ jobs:
         uses: ./.github/actions/setup-cmake
       - name: Config
         # Move build directory to C: https://github.com/actions/virtual-environments/issues/1341
-        # App cells only need the shared (dllrt) archive: BUILD_SHARED_LIBS=ON
-        # with STATIC_WINDOWS_RUNTIME=OFF. The staticrt variant for wheel
-        # builds is produced by wheel-vtk-package.yml instead.
-        # USE_VTK_BACKEND=ON enables the Qt-bound rendering modules that
-        # vtk_build_or_download.cmake gates behind it. Keep comments OUT of
-        # the backtick continuation: a comment line inside it joins the cmake
+        # App and wheel cells share the dllrt archive: BUILD_SHARED_LIBS=ON
+        # with STATIC_WINDOWS_RUNTIME=OFF.
+        # VTK_GROUP_ENABLE_Qt=YES enables the archive's Qt-bound modules.
+        # Keep comments OUT of the backtick continuation: a comment line inside it joins the cmake
         # command and cmake's '#' comment handling swallows the rest.
         run: |
           $ErrorActionPreference = 'Stop'
@@ -224,16 +222,20 @@ jobs:
             -DBUILD_SHARED_LIBS=ON `
             -DBUILD_WITH_CONDA=ON `
             -DUSE_QT6=ON `
-            -DUSE_VTK_BACKEND=ON `
+            -DVTK_GROUP_ENABLE_Qt=YES `
             "${{ env.SRC_DIR }}\3rdparty\vtk"
+          if ($LASTEXITCODE -ne 0) { throw "VTK configure failed: $LASTEXITCODE" }
           ls
       - name: Build
         working-directory: ${{ env.BUILD_DIR }}
         run: |
           $ErrorActionPreference = 'Stop'
           cmake --build . --parallel ${{ env.NPROC }} --config Release
+          if ($LASTEXITCODE -ne 0) { throw "VTK Release build failed: $LASTEXITCODE" }
           cmake --build . --parallel ${{ env.NPROC }} --config Debug
+          if ($LASTEXITCODE -ne 0) { throw "VTK Debug build failed: $LASTEXITCODE" }
           cmake -E sha256sum (get-item vtk*.tar.gz).Name > checksum_win_shared.txt
+          if ($LASTEXITCODE -ne 0) { throw "VTK checksum failed: $LASTEXITCODE" }
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
@@ -260,4 +262,5 @@ jobs:
           $ErrorActionPreference = 'Stop'
           gh release upload "$env:RELEASE_TAG" (Join-Path ${{ env.BUILD_DIR }} $tarball) `
             --repo Asher-1/ACloudViewer --clobber
+          if ($LASTEXITCODE -ne 0) { throw "VTK release upload failed: $LASTEXITCODE" }
           Write-Host "Published $tarball to $env:RELEASE_TAG"

@@ -90,6 +90,19 @@ export PATH="$CONDA_PREFIX/lib:$CONDA_PREFIX/lib/pkgconfig:$CONDA_PREFIX/lib/cma
 
 ---
 
+### VTK / PCL dependency source
+
+Both App and wheel builds use conda-forge VTK 9.4 shared dylibs, discovered
+through the active conda prefix. The App environment also provides PCL 1.15.1;
+the wheel does not enable the PCL plugins. No macOS VTK archive needs to be
+built or downloaded. Current macOS CI covers Apple Silicon (`macos-15`) only.
+
+`USE_VTK_BACKEND` defaults ON for the application's VtkEngine rendering.
+Wheel build scripts set it OFF and still link VTK algorithms. The existing
+wheel bundler embeds required dylibs and rewrites their loading paths, so
+installing the wheel does not require the build conda environment. Packaging
+checks every bundled Mach-O against `MACOSX_DEPLOYMENT_TARGET` before release.
+
 ## Building the APP (GUI + CLI)
 
 > **qSIBR note:** The CI workflow sets `PLUGIN_STANDARD_QSIBR=OFF` on macOS.
