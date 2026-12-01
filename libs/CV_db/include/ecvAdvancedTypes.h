@@ -26,7 +26,7 @@ class CV_DB_LIB_API NormsIndexesTableType
     : public ccArray<CompressedNormType, 1, CompressedNormType> {
 public:
     //! Default constructor
-    CV_DB_LIB_API NormsIndexesTableType();
+    NormsIndexesTableType();
     ~NormsIndexesTableType() override = default;
 
     // inherited from ccArray/ccHObject
@@ -50,10 +50,10 @@ public:
     }
 
     // inherited from ccHObject/ccArray
-    CV_DB_LIB_API bool fromFile_MeOnly(QFile& in,
-                                       short dataVersion,
-                                       int flags,
-                                       LoadedIDMap& oldToNewIDMap) override;
+    bool fromFile_MeOnly(QFile& in,
+                         short dataVersion,
+                         int flags,
+                         LoadedIDMap& oldToNewIDMap) override;
 };
 
 //! Array of (uncompressed) 3D normals (Nx,Ny,Nz)

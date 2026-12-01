@@ -28,10 +28,9 @@ endif()
 
 ExternalProject_Add(ext_zeromq
     PREFIX zeromq
-    URL https://github.com/zeromq/libzmq/releases/download/v4.3.5/zeromq-4.3.5.tar.gz
-    # Cached GitHub redirects can outlive their signed download tokens.
-    HTTP_HEADER "Cache-Control: no-cache"
-    URL_HASH SHA256=6653ef5910f17954861fe72332e68b03ca6e4d9c7160eb3a8de5a5a913bfab43
+    # Tag archives avoid expiring GitHub release-asset redirects.
+    URL https://codeload.github.com/zeromq/libzmq/tar.gz/refs/tags/v4.3.5
+    URL_HASH SHA256=6c972d1e6a91a0ecd79c3236f04cf0126f2f4dfbbad407d72b4606a7ba93f9c6
     DOWNLOAD_DIR "${CLOUDVIEWER_THIRD_PARTY_DOWNLOAD_DIR}/zeromq"
     # do not update
     UPDATE_COMMAND ""

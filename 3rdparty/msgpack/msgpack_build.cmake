@@ -2,10 +2,9 @@ include(ExternalProject)
 
 ExternalProject_Add(ext_msgpack-c
         PREFIX msgpack-c
-        URL https://github.com/msgpack/msgpack-c/releases/download/cpp-3.3.0/msgpack-3.3.0.tar.gz
-        # Cached GitHub redirects can outlive their signed download tokens.
-        HTTP_HEADER "Cache-Control: no-cache"
-        URL_HASH SHA256=6e114d12a5ddb8cb11f669f83f32246e484a8addd0ce93f274996f1941c1f07b
+        # Tag archives avoid expiring GitHub release-asset redirects.
+        URL https://codeload.github.com/msgpack/msgpack-c/tar.gz/refs/tags/cpp-3.3.0
+        URL_HASH SHA256=754c3ace499a63e45b77ef4bcab4ee602c2c414f58403bce826b76ffc2f77d0b
         DOWNLOAD_DIR "${CLOUDVIEWER_THIRD_PARTY_DOWNLOAD_DIR}/msgpack"
         # do not configure
         CONFIGURE_COMMAND ""

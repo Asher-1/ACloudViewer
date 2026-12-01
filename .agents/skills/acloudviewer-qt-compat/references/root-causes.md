@@ -969,3 +969,15 @@ repo code that a VTK minor bump or a Retina screen exposed.
   and with Qt5's keyword header explicitly included. The repaired source
   compiles with both header sets. Native macOS/Windows builds remain the CI
   acceptance gate; local checks do not establish their runtime acceptance.
+
+## Windows DLL class and member exports conflict
+
+- **Symptom** Windows App and wheel compilation fails with MSVC C2487 on
+  `NormsIndexesTableType` in `ecvAdvancedTypes.h`.
+- **Essence** the class-level `CV_DB_LIB_API` already exports its members;
+  repeating it on the constructor and `fromFile_MeOnly` is invalid on MSVC.
+- **Fix owner** remove the two member export annotations, retaining class-level
+  export so Linux consumers still resolve the virtual type information.
+- **Verification boundary** Qt5 object compilation, shared-library relink,
+  serialization CTest and dynamic constructor/vtable/typeinfo exports pass;
+  Qt6 headers pass syntax compilation. Native Windows CI remains required.
