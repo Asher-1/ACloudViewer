@@ -1164,3 +1164,21 @@ repo code that a VTK minor bump or a Retina screen exposed.
   LASzip headers. With the flag removed both byte types and the LASzip VLR
   interface compile. The complete plugin links and all four LAS VLR cases pass
   on Qt 5.15.2 and Qt 6.4.2, with three test repetitions on each.
+## Conda LASzip 3.4.3 pollutes Windows RPC byte lookup
+
+- **Symptom** — At PR #160 head `2720e8276`, the [CPU Release App](https://github.com/Asher-1/ACloudViewer/actions/runs/46842541771/job/143327520450)
+  and [CUDA Release App](https://github.com/Asher-1/ACloudViewer/actions/runs/46842541771/job/143327519967)
+  reach the qLASIO source files and fail in `rpcndr.h` with C2872.
+- **Cause** — The Conda LASzip 3.4.3 API header has a global `using namespace std;`.
+  `LasDetails.cpp` and `LasMetadata.cpp` see it before the SDK's RPC declarations.
+  Unqualified `byte` in those declarations then resolves to both `::byte` and
+  `std::byte`. The previous probe included the SDK before LASzip.
+- **Fix** — `FindLASzip.cmake` exposes a build-local header to Windows qLASIO
+  consumers. It removes the using directive and qualifies the two stream types
+  as LASzip 3.5 does. The original package provides the DLL and import library.
+- **Verification** — LASzip-first inclusion reproduces the ambiguity with the
+  conda-forge win-64 header and MinGW RPC headers. The CMake target selects the
+  generated header before the Conda prefix and links against `laszip3.dll`.
+  The LAS test source now includes the SDK after `LasVlr.h` on Windows.
+  The qLASIO target links and the LAS tests pass on Linux with Qt 5.15.2 and
+  Qt 6.4.2. Native Release App acceptance still requires the Windows runner.

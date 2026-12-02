@@ -10,7 +10,7 @@ find_library(LASZIP_LIBRARY
         )
 
 find_path(LASZIP_INCLUDE_DIR
-        NAMES laszip
+        NAMES laszip/laszip_api.h
         HINTS /usr/include
         /usr/local/include
         $ENV{CONDA_PREFIX}/include
@@ -50,5 +50,25 @@ if (LASzip_FOUND AND NOT TARGET LASzip::LASzip)
         set_target_properties(LASzip::LASzip PROPERTIES
                 IMPORTED_LOCATION ${LASZIP_LIBRARY})
     endif ()
-    target_include_directories(LASzip::LASzip INTERFACE ${LASZIP_INCLUDE_DIR})
+    target_include_directories(LASzip::LASzip SYSTEM INTERFACE "${LASZIP_INCLUDE_DIR}")
+
+    if (WIN32)
+        # The older Conda LASzip header imports every std namespace name. That
+        # makes the Windows SDK's global byte ambiguous in C++17. Keep the
+        # package immutable and expose a build-local compatibility copy.
+        set(_laszip_api "${LASZIP_INCLUDE_DIR}/laszip/laszip_api.h")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_laszip_api}")
+        file(READ "${_laszip_api}" _laszip_header)
+        if (_laszip_header MATCHES "using namespace std;")
+            string(REPLACE "using namespace std;" "" _laszip_header "${_laszip_header}")
+            string(REPLACE ", istream&" ", std::istream&" _laszip_header "${_laszip_header}")
+            string(REPLACE ", ostream&" ", std::ostream&" _laszip_header "${_laszip_header}")
+            set(_laszip_compat_include "${CMAKE_CURRENT_BINARY_DIR}/laszip-include")
+            file(GENERATE OUTPUT "${_laszip_compat_include}/laszip/laszip_api.h"
+                CONTENT "${_laszip_header}")
+            # Search the compatibility copy before the shared Conda prefix.
+            set_property(TARGET LASzip::LASzip PROPERTY SYSTEM FALSE)
+            target_include_directories(LASzip::LASzip BEFORE INTERFACE "${_laszip_compat_include}")
+        endif ()
+    endif ()
 endif ()
