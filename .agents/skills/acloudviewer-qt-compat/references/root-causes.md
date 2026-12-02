@@ -1067,3 +1067,35 @@ repo code that a VTK minor bump or a Retina screen exposed.
   pass Qt6 compilation checks. The Qt5 plugin relinks, and a real cloud/mesh
   conversion probe retains three coordinates and one triangle in PCL and VTK.
   Native macOS Qt6 runtime acceptance remains tied to the new CI SHA.
+
+
+## Exported annotation owners instantiate invalid implicit copies on MSVC
+
+- **Symptom**: PR #160 head `8524b03970290468ee38936f0354d06a4476fa58`,
+  Windows CUDA App job `142754886084`, fails with C2665 in
+  `vtkSmartPointer::operator=` for `vtkBoxWidgetRestricted` and
+  `vtkBoxWidgetCallback1`; both instantiations originate in
+  `Annotation::operator=`. The CPU sibling is cancelled by matrix fail-fast.
+- **Essence**: exporting the class makes MSVC instantiate its implicit copy
+  operations where the VTK pointees are incomplete. Including the balloon
+  widget header only addressed one member of the collection. More
+  fundamentally, `Annotation` owns and deletes its anchor-point arrays, and
+  `Annotaions` owns and deletes its annotations and label buffer: shallow
+  copies cannot preserve those ownership contracts. All repository consumers
+  access these owners through pointers, not value copies.
+- **Fix owner**: explicitly delete copy construction and assignment on both
+  annotation owners in `Annotaion.h`; restore the balloon widget forward
+  declaration. Do not generate unused copies or expose implementation headers
+  to make unsafe copies compile. Existing constructors, layout and runtime
+  annotation behavior are unchanged.
+- **Verification**: a pre-fix header consumer reproduces incomplete-pointee
+  assignment errors; a post-fix compile probe verifies both owners are
+  noncopyable. From an isolated HEAD source snapshot plus this header, compile
+  all three annotation implementation units and all three existing annotation
+  tests, relink the VtkEngine library and test consumers using generated build
+  commands, then run `annotation`, `annotation_box_widget`, `annotation_tool`
+  under Xvfb/xcb three times on Qt 5.15.2 / VTK 9.3 and Qt 6.4.2 / VTK 9.4.
+  All 43 GoogleTest cases pass per repetition on both majors (258 executions,
+  no skips). Other linked objects and dependencies come from the existing
+  respective build trees. Native MSVC acceptance remains a remote CI gate.
+  Evidence: `/tmp/acloudviewer-ci-annotation-20261202/`.

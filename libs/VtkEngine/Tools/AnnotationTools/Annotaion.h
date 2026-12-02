@@ -12,12 +12,12 @@
  * @brief Annotation and box label types for point cloud annotation.
  */
 
-#include <vtkBalloonWidget.h>
 #include <vtkSmartPointer.h>
 
 #include "qVTK.h"
 
 class vtkPoints;
+class vtkBalloonWidget;
 
 #include <vector>
 
@@ -107,6 +107,10 @@ public:
     Annotation(vtkPoints* points, std::vector<int>& slice, std::string type_);
 
     ~Annotation();
+
+    // Anchor-point storage belongs to this annotation.
+    Annotation(const Annotation&) = delete;
+    Annotation& operator=(const Annotation&) = delete;
 
     /**
      * @brief getBoxLabel get boxLabel from annotaion tranformation
@@ -248,6 +252,10 @@ public:
     /// @param interactor VTK interactor for balloon and box widgets.
     explicit Annotaions(vtkRenderWindowInteractor* interactor = nullptr);
     ~Annotaions();
+
+    // The collection owns its annotations and label buffer.
+    Annotaions(const Annotaions&) = delete;
+    Annotaions& operator=(const Annotaions&) = delete;
 
     /// @param num Number of annotations to preserve (0 = all).
     void preserve(size_t num = 0);
