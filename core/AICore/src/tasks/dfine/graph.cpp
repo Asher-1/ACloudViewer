@@ -257,7 +257,9 @@ struct Lower {
         return t;
     }
 
-    ggml_tensor* emit(const Node& nd, ggml_tensor* t) {
+    // Not named `emit`: this TU pulls <QString> through CVLog.h, and Qt6
+    // headers define the `emit` keyword macro (Qt5 QString does not).
+    ggml_tensor* emit_node(const Node& nd, ggml_tensor* t) {
         if (!t) return nullptr;
         const TensorInfo* ti = info(nd.outputs[0]);
         if (ti) {
@@ -566,7 +568,7 @@ struct Lower {
         ggml_tensor* x = get(nd.inputs[0]);
         if (!x) return nullptr;
         ggml_tensor* y = mean ? ggml_mean(g.ctx, x) : ggml_sum_rows(g.ctx, x);
-        return y;  // emit() reshapes to the audited keepdims output
+        return y;  // emit_node() reshapes to the audited keepdims output
     }
 
     ggml_tensor* gather(const Node& nd) {
@@ -594,7 +596,7 @@ struct Lower {
         ne[d] = 1;
         ggml_tensor* v = ggml_view_4d(g.ctx, x, ne[0], ne[1], ne[2], ne[3],
                                       x->nb[1], x->nb[2], x->nb[3], offset);
-        return v;  // emit() reshapes to the index-free output shape
+        return v;  // emit_node() reshapes to the index-free output shape
     }
 
     ggml_tensor* slice(const Node& nd) {
@@ -822,7 +824,7 @@ struct Lower {
         if (git != gelu_at.end()) {
             ggml_tensor* x = get(git->second);
             if (!x) return false;
-            return emit(nd, ggml_gelu_erf(g.ctx, x)) != nullptr;
+            return emit_node(nd, ggml_gelu_erf(g.ctx, x)) != nullptr;
         }
         const std::string& op = nd.op;
         ggml_tensor* out = nullptr;
@@ -879,7 +881,7 @@ struct Lower {
             out = clip(nd);
         else if (op == "Reshape" || op == "Squeeze" || op == "Unsqueeze" ||
                  op == "Flatten")
-            out = get(nd.inputs[0]);  // emit() reshapes to the output shape
+            out = get(nd.inputs[0]);  // emit_node() reshapes to the shape
         else if (op == "Relu")
             out = ggml_relu(g.ctx, get(nd.inputs[0]));
         else if (op == "Sigmoid")
@@ -890,7 +892,7 @@ struct Lower {
             return fail("unsupported device op " + op + " at " + nd.name);
         if (!out)
             return err.empty() ? fail("lowering failed: " + nd.name) : false;
-        return emit(nd, out) != nullptr;
+        return emit_node(nd, out) != nullptr;
     }
 };
 
