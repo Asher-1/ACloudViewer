@@ -222,6 +222,10 @@ jobs:
       - name: Test focal wheels on Ubuntu 20.04
         if: matrix.ubuntu_codename == 'focal'
         run: |
+          # Python coverage comes from the shared build matrix: 3.13 only
+          # on non-main branches, 3.10-3.13 on main/product tags.
+          # There is no Ubuntu 20.04 hosted runner, so this cell runs the
+          # same test_wheel/run_python_tests helpers inside its build image.
           # Exercise both packages and the original Python suite against
           # glibc 2.31, not the newer hosted runner's glibc. test_wheel creates
           # a clean venv, including the PyTorch version recorded in the wheel.
