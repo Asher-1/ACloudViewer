@@ -687,7 +687,9 @@ TEST_F(ShortcutTests, dialogDefaultsAndAlternatives) {
             row = i;
     ASSERT_TRUE(row >= 0);
     ASSERT_TRUE(table->item(row, 1)->text().contains("Meta+9"));
-    table->selectRow(row);
+    table->setCurrentCell(
+            row, 0,
+            QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
     ASSERT_TRUE(QMetaObject::invokeMethod(&dialog, "onResetSelected",
                                           Qt::DirectConnection));
     EXPECT_EQ(action.shortcut(), QKeySequence("Ctrl+8"));
