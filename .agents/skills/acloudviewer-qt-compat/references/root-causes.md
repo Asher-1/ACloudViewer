@@ -1147,3 +1147,20 @@ repo code that a VTK minor bump or a Retina screen exposed.
   pass three times each with Qt 5.15.2 and Qt 6.4.2. Local evidence is in
   `/tmp/acloudviewer-ci-quazip-20261202/`. Native Windows Release App
   builds and the wheel build/test are the CI acceptance gates.
+
+## qLASIO disables std::byte required by Qt 6 on Windows
+
+- **Symptom** — In PR #160 at `22873d412`, the [CUDA Release App build](https://github.com/Asher-1/ACloudViewer/actions/runs/46827234379/job/143275805042)
+  compiles and links QuaZip. The qLASIO moc compilation then fails in
+  `QtCore/qtypes.h:16` with C1189.
+- **Cause** — qLASIO passes `_HAS_STD_BYTE=0`, a workaround added before
+  the current Qt 6 build. Qt requires `std::byte` and rejects this flag.
+  qLASIO uses the LASzip API's `laszip_U8` types for byte data.
+- **Fix** — Delete the target-local override and use the toolchain's
+  C++17 standard library configuration.
+- **Verification** — Generated commands with the Windows CMake branch
+  enabled lose the flag on all qLASIO translation units. Qt's header guard
+  reproduces the error in a MinGW probe with the Windows and conda-forge
+  LASzip headers. With the flag removed both byte types and the LASzip VLR
+  interface compile. The complete plugin links and all four LAS VLR cases pass
+  on Qt 5.15.2 and Qt 6.4.2, with three test repetitions on each.
