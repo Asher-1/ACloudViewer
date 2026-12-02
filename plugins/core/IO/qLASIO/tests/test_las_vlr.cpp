@@ -9,8 +9,10 @@
 
 #ifdef _WIN32
 // LASzip's declarations must coexist with the Windows RPC types in C++17.
-#include <rpcndr.h>
+// clang-format off
 #include <windows.h>
+#include <rpcndr.h>
+// clang-format on
 
 static_assert(sizeof(byte) == 1);
 #endif

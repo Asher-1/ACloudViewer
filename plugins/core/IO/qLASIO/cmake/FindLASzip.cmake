@@ -64,10 +64,11 @@ if (LASzip_FOUND AND NOT TARGET LASzip::LASzip)
             string(REPLACE ", istream&" ", std::istream&" _laszip_header "${_laszip_header}")
             string(REPLACE ", ostream&" ", std::ostream&" _laszip_header "${_laszip_header}")
             set(_laszip_compat_include "${CMAKE_CURRENT_BINARY_DIR}/laszip-include")
+            file(MAKE_DIRECTORY "${_laszip_compat_include}/laszip")
             file(GENERATE OUTPUT "${_laszip_compat_include}/laszip/laszip_api.h"
                 CONTENT "${_laszip_header}")
             # Search the compatibility copy before the shared Conda prefix.
-            set_property(TARGET LASzip::LASzip PROPERTY SYSTEM FALSE)
+            set_property(TARGET LASzip::LASzip PROPERTY IMPORTED_NO_SYSTEM TRUE)
             target_include_directories(LASzip::LASzip BEFORE INTERFACE "${_laszip_compat_include}")
         endif ()
     endif ()
