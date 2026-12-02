@@ -11,7 +11,7 @@ job uploads (artifacts and releases).
 | Windows | `windows.yml` | `workflow_dispatch` (`developer_build`, `cold_build`), `schedule` (Mon 03:00 UTC, cold-build gate), `push: main`, `release: released`, `pull_request` | `windows-2022` | app: `CONFIG` (Release/Debug) x `BUILD_CUDA_MODULE` (ON/OFF), py3.13 only; agent: CUDA ON/OFF; wheel: CUDA ON x py3.10–3.13 (PR: py3.13); test-wheel: py3.10–3.13 (PR: py3.13) | `windows`, `agent-integration`, `build-wheel`, `test-wheel` |
 | Ubuntu | `ubuntu.yml` | `workflow_dispatch`, `push: main`, `release: released`, `pull_request` | `ubuntu-latest` (+ `ubuntu-20.04/22.04/24.04` for agent job) | docker: `cpu-focal`, `cpu-jammy`, `cpu-noble` (app: py3.13 via pyenv) | `skip-check`, `build-and-run-docker`, `agent-integration`, `aicore-tests` |
 | Ubuntu CUDA | `ubuntu-cuda.yml` | same as Ubuntu | `ubuntu-latest` | docker: `cuda-focal`, `cuda-jammy`, `cuda-noble` (app: py3.13 via pyenv) | `skip-check`, `build-and-run-docker` |
-| Ubuntu Wheel | `ubuntu-wheel.yml` | `workflow_dispatch`, `push: main`, `release: released`, `pull_request` | build: `ubuntu-latest` + Docker; test: focal build container, jammy/noble/resolute matching hosted release | focal/jammy/noble/resolute × py3.10–3.13 (PR: focal all four, others py3.13); CPU + CUDA packages; fork PRs skipped | `skip-check`, `build-wheel` (includes focal runtime tests), `test-wheel` |
+| Ubuntu Wheel | `ubuntu-wheel.yml` | `workflow_dispatch`, `push: main`, `release: released`, `pull_request` | build: `ubuntu-latest` + Docker; test: focal build container, jammy/noble/resolute matching hosted release | focal/jammy/noble/resolute × py3.10–3.13 (non-main: py3.13); CPU + CUDA packages; fork PRs skipped | `skip-check`, `build-wheel` (includes focal runtime tests), `test-wheel` |
 | MacOS | `macos.yml` | `workflow_dispatch`, `push: main`, `release: released`, `pull_request` | `macos-15` arm64 | app: py3.13 only; wheel: py3.10–3.13 (PR: py3.13) | `MacOS`, `agent-integration` (macos-15), `build-wheel`, `test-wheel` |
 | CodeQL Security Analysis | `codeql.yml` | `push: main`, `pull_request: main`, `schedule` (Mon 00:00 UTC), `workflow_dispatch` (`cpp-optimization`) | `ubuntu-24.04` | Python + C/C++ analyses | `analyze-python`, `analyze-cpp` |
 | Documentation | `documentation.yml` | `workflow_dispatch`, `push: main`, `pull_request`, `release` | `ubuntu-latest` | — | `build-docs`, `deploy-docs` |
@@ -51,8 +51,9 @@ of it:
   (3.10–3.13) on main/tags; newest supported version only on non-main
   branches (`is_main` + `exclude` pattern, `ubuntu-wheel.yml` is the
   reference; macOS/Windows mirror it).
-- **Focal wheel coverage:** Ubuntu 20.04 builds all four Python versions on
-  every branch. Its CPU and CUDA wheels run `test_wheel` and the original
+- **Focal wheel coverage:** Ubuntu 20.04 follows the same Python matrix as
+  the other Ubuntu versions: 3.10–3.13 on main/tags, 3.13 on non-main branches.
+  Its CPU and CUDA wheels run `test_wheel` and the original
   `run_python_tests` suite inside the built focal image before artifact upload;
   a newer hosted runner does not establish the glibc 2.31 runtime baseline.
 - **When a newer Python becomes the newest supported release**, move all

@@ -251,10 +251,10 @@ describes CloudViewer's own libraries; it does not force VTK or PCL to be static
 | Linux x86_64 (24.04 / 26.04) | Prebuilt VTK 9.4.2 + PCL 1.15.1 shared libraries, matched to distro Qt6 | VTK 9.3.1 static archive, linking non-Qt modules; PCL plugins disabled | App prefixes remain separate per distro/Qt minor; wheel reuses the 20.04-built static VTK archive. |
 
 Ubuntu wheel CI covers focal/jammy/noble/resolute with Python 3.10–3.13 on
-main/tags. Focal also builds all four versions on every PR (other codenames
-test Python 3.13 on PRs). Each focal cell tests both CPU and CUDA wheels with
-the original Python suite inside its Ubuntu 20.04 build image, preserving the
-glibc 2.31 baseline without requiring a retired hosted runner.
+main/tags. All four Ubuntu versions build and test only Python 3.13 on
+non-main branches, including PRs. Each focal cell tests both CPU and CUDA
+wheels with the original Python suite inside its Ubuntu 20.04 build image,
+preserving the glibc 2.31 baseline without requiring a retired hosted runner.
 
 The pinned Linux archive also contains three legacy Qt support libraries;
 wheels do not link them. The archive producer excludes Qt modules through

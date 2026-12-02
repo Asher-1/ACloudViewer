@@ -59,9 +59,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Mirrors the app CI Ubuntu spread: jammy=22.04/Qt5/CUDA 12.6.3,
+        # Mirrors the app CI: focal=20.04 and jammy=22.04 use Qt5/CUDA 12.6.3;
         # noble=24.04/Qt6/12.6.3, resolute=26.04/Qt6/CUDA 13.x.
-        ubuntu_codename: ['jammy', 'noble', 'resolute']
+        # Focal runtime tests use the built Ubuntu 20.04 image below;
+        # GitHub no longer provides an ubuntu-20.04 hosted runner.
+        ubuntu_codename: ['focal', 'jammy', 'noble', 'resolute']
         python_version: ['3.10', '3.11', '3.12', '3.13']
         is_main:
           - ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
@@ -72,18 +74,6 @@ jobs:
             python_version: '3.11'
           - is_main: false
             python_version: '3.12'
-        # Focal is restored with the complete Python range on every PR too.
-        # Its runtime tests run in the built Ubuntu 20.04 image below; GitHub
-        # no longer provides an ubuntu-20.04 hosted runner.
-        include:
-          - ubuntu_codename: focal
-            python_version: '3.10'
-          - ubuntu_codename: focal
-            python_version: '3.11'
-          - ubuntu_codename: focal
-            python_version: '3.12'
-          - ubuntu_codename: focal
-            python_version: '3.13'
     env:
       DEVELOPER_BUILD: ${{ github.event.inputs.developer_build || 'ON' }}
       PYTHON_VERSION: ${{ matrix.python_version }}
