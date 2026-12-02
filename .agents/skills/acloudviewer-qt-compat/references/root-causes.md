@@ -1124,3 +1124,26 @@ repo code that a VTK minor bump or a Retina screen exposed.
   existing build trees. Local evidence is in
   `/tmp/acloudviewer-ci-selection-20261202/`. The native proof is the
   Windows Release App matrix on the repair commit.
+
+## Windows FAR loses its empty expansion after QtCompat removes far
+
+- **Symptom** — PR #160 head `f18a77103` compiles selection algebra on
+  Windows. Both [CPU Release](https://github.com/Asher-1/ACloudViewer/actions/runs/46815710411/job/143236689480)
+  and [CUDA Release](https://github.com/Asher-1/ACloudViewer/actions/runs/46815710411/job/143236689158)
+  reach QuaZip's `JlCompress.cpp` and fail at Conda `zconf.h:421` with
+  C2146 at `Bytef` and C2371 for `far`.
+- **Cause** — The Windows SDK defines `FAR` and `NEAR` as aliases of
+  empty `far` and `near` macros. QtCompat removes the lowercase macros
+  for C++ code using those parameter names. zlib sees `FAR` is still
+  defined, and its type declaration receives the unexpanded token `far`.
+- **Fix** — At the QtCompat Windows header boundary, keep the uppercase
+  macros empty when removing the lowercase macros. QuaZip and Filament
+  retain their respective header contracts across include order.
+- **Verification** — With the Microsoft macro definitions and conda-forge
+  win-64 zlib headers, a MinGW probe reproduces the `Bytef` error before
+  the change. The fixed header block cross-compiles the zlib typedefs and
+  permits ordinary parameters named `near` and `far`. The complete QuaZip
+  target, a ZIP write/read round trip and all 10 existing QtCompat tests
+  pass three times each with Qt 5.15.2 and Qt 6.4.2. Local evidence is in
+  `/tmp/acloudviewer-ci-quazip-20261202/`. Native Windows Release App
+  builds and the wheel build/test are the CI acceptance gates.

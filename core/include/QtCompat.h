@@ -241,12 +241,15 @@
 #ifdef Q_OS_WIN
 #include <QtCore/qt_windows.h>
 #include <mlang.h>
-// windows.h (via qt_windows.h) defines the legacy 16-bit empty macros
-// near/far, which break third-party headers using them as identifiers
-// (filament math/mat4.h ortho()/frustum() parameters; Windows wheel
-// LineSetBuffers.cpp compile failure). Qt does not undef them itself.
+// Filament uses near/far as parameter names. Preserve the Windows SDK's
+// empty FAR/NEAR expansion for consumers such as zlib after removing the
+// lowercase macros that the SDK aliases them to.
 #undef near
 #undef far
+#undef NEAR
+#undef FAR
+#define NEAR
+#define FAR
 #else
 #include <iconv.h>
 
