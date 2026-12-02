@@ -217,7 +217,7 @@ cvSelectionData cvSelectionAlgebra::performOperation(Operation op,
             return unionOf(a, b);
         case Operation::INTERSECTION:
             return intersectionOf(a, b);
-        case Operation::DIFFERENCE:
+        case Operation::SUBTRACTION:
             return differenceOf(a, b);
         case Operation::SYMMETRIC_DIFF:
             return symmetricDifferenceOf(a, b);

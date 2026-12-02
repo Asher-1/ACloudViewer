@@ -425,7 +425,7 @@ TEST(SelectionParaViewAlignment, BooleanOperatorsMatchPerElementTruthTable) {
                       cvSelectionAlgebra::Operation::INTERSECTION, A, B)));
     EXPECT_EQ(IdSet(cvSelectionAlgebra::differenceOf(A, B)),
               IdSet(cvSelectionAlgebra::performOperation(
-                      cvSelectionAlgebra::Operation::DIFFERENCE, A, B)));
+                      cvSelectionAlgebra::Operation::SUBTRACTION, A, B)));
     EXPECT_EQ(IdSet(cvSelectionAlgebra::symmetricDifferenceOf(A, B)),
               IdSet(cvSelectionAlgebra::performOperation(
                       cvSelectionAlgebra::Operation::SYMMETRIC_DIFF, A, B)));

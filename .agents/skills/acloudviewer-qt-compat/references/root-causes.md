@@ -1099,3 +1099,28 @@ repo code that a VTK minor bump or a Retina screen exposed.
   no skips). Other linked objects and dependencies come from the existing
   respective build trees. Native MSVC acceptance remains a remote CI gate.
   Evidence: `/tmp/acloudviewer-ci-annotation-20261202/`.
+
+## Windows SDK macro expands the selection subtraction enum
+
+- **Symptom** — PR #160 head `38e0a7700`, Windows CUDA Release App job
+  [143185143969](https://github.com/Asher-1/ACloudViewer/actions/runs/46800409160/job/143185143969),
+  reaches `cvSelectionAlgebra.cpp:220` after compiling all three annotation
+  units and stops with MSVC C2589 and C2062. Matrix fail-fast cancels the
+  CPU Release job before it finishes.
+- **Cause** — The Windows SDK defines `DIFFERENCE` as `11`. Platform
+  headers can introduce the macro after the header's early `#undef`, and the
+  preprocessor expands it even after the scope operator in
+  `Operation::DIFFERENCE`.
+- **Fix** — Name the enumerator `SUBTRACTION` and remove the `#undef` from
+  the public header. The enumerator keeps value 2 and calls `differenceOf`.
+  The Windows App matrix lets both CPU and CUDA builds finish independently.
+- **Verification** — A MinGW probe with the real Win32 headers expands
+  the former switch label to `Operation::11` and fails. The new enumerator
+  compiles to a Windows object with the SDK macro still defined. Rebuild the
+  four selection-tool translation units and Qt metadata, relink VtkEngine
+  and the seven selection test targets, and run them with Xvfb/xcb. All 57
+  cases pass in each of three repetitions on both Qt 5.15.2 / VTK 9.3 and
+  Qt 6.4.2 / VTK 9.4. Other objects and dependencies come from their
+  existing build trees. Local evidence is in
+  `/tmp/acloudviewer-ci-selection-20261202/`. The native proof is the
+  Windows Release App matrix on the repair commit.
