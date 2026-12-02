@@ -16,11 +16,14 @@ INTERSECTION_SOURCE = """void quantizeVerts() {
     if (!mesh)
         return;
     size_t N = mesh->verts.size();
+    for (Vptr v = verts.getFirst(); v != NULL; v = verts.getNext(v))
+    {
 #ifdef _WIN32
     Vec3d raw = mesh->verts[v->ref].pos;
 #else
     Vec3d raw = TopoCache::mesh->verts[v->ref].pos;
 #endif
+    }
 }
 """
 
@@ -58,6 +61,9 @@ class CorkWindowsMsvcPatchTests(unittest.TestCase):
                       topology)
         self.assertIn("if (!TopoCache::mesh)", intersection)
         self.assertIn("size_t N = TopoCache::mesh->verts.size();", intersection)
+        self.assertIn(
+            "for (Vptr v = TopoCache::verts.getFirst(); v != NULL; "
+            "v = TopoCache::verts.getNext(v))", intersection)
         self.assertIn("Vec3d raw = TopoCache::mesh->verts[v->ref].pos;",
                       intersection)
         self.assertEqual(

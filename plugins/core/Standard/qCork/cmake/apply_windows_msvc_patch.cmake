@@ -27,6 +27,8 @@ set(_mesh_size_before "size_t N = mesh->verts.size();")
 set(_mesh_size_after "size_t N = TopoCache::mesh->verts.size();")
 set(_mesh_position_before "Vec3d raw = mesh->verts[v->ref].pos;")
 set(_mesh_position_after "Vec3d raw = TopoCache::mesh->verts[v->ref].pos;")
+set(_vertex_iteration_before "for (Vptr v = verts.getFirst(); v != NULL; v = verts.getNext(v))")
+set(_vertex_iteration_after "for (Vptr v = TopoCache::verts.getFirst(); v != NULL; v = TopoCache::verts.getNext(v))")
 
 function(cork_count_occurrences source needle output)
     string(REPLACE "${needle}" "" _without_needle "${source}")
@@ -63,11 +65,14 @@ cork_source_state("${_intersection_source}" "${_mesh_size_before}" "${_mesh_size
     0 "intersection vertex count" _mesh_size_state)
 cork_source_state("${_intersection_source}" "${_mesh_position_before}" "${_mesh_position_after}"
     1 "intersection vertex position" _mesh_position_state)
+cork_source_state("${_intersection_source}" "${_vertex_iteration_before}" "${_vertex_iteration_after}"
+    0 "intersection vertex iteration" _vertex_iteration_state)
 
 if(_topology_state STREQUAL "patched" AND
    _mesh_null_state STREQUAL "patched" AND
    _mesh_size_state STREQUAL "patched" AND
-   _mesh_position_state STREQUAL "patched")
+   _mesh_position_state STREQUAL "patched" AND
+   _vertex_iteration_state STREQUAL "patched")
     message(STATUS "Cork MSVC source fixes are present and verified")
     return()
 endif()
@@ -91,6 +96,8 @@ string(REPLACE "${_mesh_size_before}" "${_mesh_size_after}"
     _patched_intersection_source "${_patched_intersection_source}")
 string(REPLACE "${_mesh_position_before}" "${_mesh_position_after}"
     _patched_intersection_source "${_patched_intersection_source}")
+string(REPLACE "${_vertex_iteration_before}" "${_vertex_iteration_after}"
+    _patched_intersection_source "${_patched_intersection_source}")
 
 file(WRITE "${_topology_file}" "${_patched_topology_source}")
 file(WRITE "${_intersection_file}" "${_patched_intersection_source}")
@@ -105,11 +112,14 @@ cork_source_state("${_intersection_source}" "${_mesh_size_before}" "${_mesh_size
     0 "intersection vertex count" _mesh_size_state)
 cork_source_state("${_intersection_source}" "${_mesh_position_before}" "${_mesh_position_after}"
     1 "intersection vertex position" _mesh_position_state)
+cork_source_state("${_intersection_source}" "${_vertex_iteration_before}" "${_vertex_iteration_after}"
+    0 "intersection vertex iteration" _vertex_iteration_state)
 
 if(NOT _topology_state STREQUAL "patched" OR
    NOT _mesh_null_state STREQUAL "patched" OR
    NOT _mesh_size_state STREQUAL "patched" OR
-   NOT _mesh_position_state STREQUAL "patched")
+   NOT _mesh_position_state STREQUAL "patched" OR
+   NOT _vertex_iteration_state STREQUAL "patched")
     message(FATAL_ERROR "Cork MSVC source fixes failed post-apply verification")
 endif()
 
