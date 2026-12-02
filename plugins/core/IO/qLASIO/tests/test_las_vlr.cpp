@@ -9,8 +9,8 @@
 
 #ifdef _WIN32
 // LASzip's declarations must coexist with the Windows RPC types in C++17.
-#include <windows.h>
 #include <rpcndr.h>
+#include <windows.h>
 
 static_assert(sizeof(byte) == 1);
 #endif
