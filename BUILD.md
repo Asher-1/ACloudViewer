@@ -246,7 +246,7 @@ describes CloudViewer's own libraries; it does not force VTK or PCL to be static
 | Platform | App VTK / PCL | Wheel VTK / PCL | Dependency delivery |
 |----------|---------------|-----------------|---------------------|
 | macOS 13+ (CI: Apple Silicon only) | Conda VTK 9.4 shared dylibs + PCL 1.15.1 | Conda VTK 9.4 shared dylibs; PCL plugins disabled | App and wheel use conda-forge with Qt6 and `MACOSX_DEPLOYMENT_TARGET=13.0`; package the required dylibs. No macOS VTK archive producer or download. |
-| Windows x64 | Prebuilt VTK 9.3.1 shared DLLs; PCL 1.14.1 built against that VTK | The same VTK archive, linking non-Qt modules; PCL plugins disabled | Qt6 conda environment plus the pinned VTK archive; bundle required DLLs. MSVC runtime is MD/MDd (`STATIC_WINDOWS_RUNTIME=OFF`). |
+| Windows x64 | Prebuilt VTK 9.3.1 shared DLLs; PCL 1.14.1 built from source against that VTK | The same VTK archive, linking non-Qt modules; PCL plugins disabled | Qt6 conda environment plus the pinned VTK archive; bundle required DLLs. MSVC runtime is MD/MDd (`STATIC_WINDOWS_RUNTIME=OFF`). |
 | Linux x86_64 (20.04 / 22.04) | Prebuilt VTK 9.3.1 + PCL 1.14.1 shared libraries, matched to distro Qt5 | VTK 9.3.1 static archive built on 20.04, linking non-Qt modules; PCL plugins disabled | App uses the distro-specific dependency prefix; wheel embeds VTK in its extension. |
 | Linux x86_64 (24.04 / 26.04) | Prebuilt VTK 9.4.2 + PCL 1.15.1 shared libraries, matched to distro Qt6 | VTK 9.3.1 static archive, linking non-Qt modules; PCL plugins disabled | App prefixes remain separate per distro/Qt minor; wheel reuses the 20.04-built static VTK archive. |
 
@@ -800,8 +800,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for build requirements and development gu
 
 **Windows:**
 - Use Visual Studio 2022 for best compatibility
-- Static runtime linking is recommended for distribution
-- Qt 5.12 or Qt 6.2+ supported
+- Release App and wheels use the dynamic MSVC runtime and Qt6.
 
 **Linux:**
 - Ubuntu 20.04+ recommended
@@ -809,9 +808,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for build requirements and development gu
 - Consider using system Qt for easier deployment
 
 **macOS:**
-- Universal binaries (ARM64) supported
+- CI builds Apple Silicon packages targeting macOS 13.0 or later.
 - Code signing required for distribution
-- Homebrew or Conda for dependency management
+- Build dependencies come from conda-forge.
 
 ### Qt Serialization Compatibility
 

@@ -187,7 +187,7 @@ source of truth for Qt shims: `core/include/QtCompat.h`.
 | Linux noble (24.04) | Qt 6.4.2 (apt) | VTK 9.4.2 + PCL 1.15.1 | `-DUSE_QT6=ON` |
 | Linux resolute (26.04) | Qt 6.10.2 (apt) | VTK 9.4.2 + PCL 1.15.1 | CUDA 13.x images force gcc-14 |
 | macOS (conda) | Qt 6 (`qt6-main`) | conda VTK | no Vulkan; `PLUGIN_STANDARD_QSIBR=OFF`; QVTK reports device pixels |
-| Windows (conda) | Qt 6 (`qt6-main`) | conda VTK | Vulkan/CUDA allowed |
+| Windows (conda) | Qt 6 (`qt6-main`) | Prebuilt VTK 9.3.1 shared DLLs; App builds PCL 1.14.1 | Vulkan/CUDA allowed |
 
 A Qt6 build pairs with VTK 9.4.2 (`-DVTK_QT_VERSION=6`), a Qt5 build with
 VTK 9.3.1; each Qt minor needs its own VTK/PCL prefix (forward-ABI only).

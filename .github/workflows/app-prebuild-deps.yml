@@ -8,25 +8,24 @@ concurrency:
   group: app-prebuild-deps-${{ github.ref }}
   cancel-in-progress: true
 
-# Builds the prebuilt dependency packages consumed by the **app** CI only:
+# Builds the per-Ubuntu App dependency layers and Windows shared VTK:
 #
 # - Linux (focal/jammy/noble/resolute): the heavy source-compiled layer
 #   (eigen / metslib / laszip / xerces-c / VTK / PCL) is built ONCE per Ubuntu
 #   release and published on the ACloudViewer `linux-prebuild-deps` release;
 #   ubuntu.yml / ubuntu-cuda.yml download + extract it via
 #   docker/build_vtk_pcl_deps.sh consume instead of recompiling.
-# - Windows: the Qt6-linked shared VTK archive consumed by windows.yml app
-#   cells (vtk_build_or_download.cmake WIN32 branch); published on the
-#   ACloudViewer `windows-prebuild-deps` release. Qt6 must match the conda
-#   env (.ci/conda_windows_cloudViewer.yml, qt6-main) so the exported
-#   VTK::GUISupportQt targets reference Qt6::OpenGL.
+# - Windows: builds the Qt6-linked shared VTK archive for both App and
+#   wheel and publishes it to ACloudViewer `windows-prebuild-deps`. The
+#   download recipe currently pins the cloudViewer_downloads/vtk asset.
+#   Build against the App conda environment so VTK::GUISupportQt
+#   references Qt6::OpenGL.
 # - macOS: no packaging job — the macOS app consumes conda-forge
 #   pcl=1.15.1 (headless) + vtk=9.4.* (Qt6) straight from
 #   .ci/conda_macos_cloudViewer.yml (see its inline comment).
 #
-# The wheel builds use their own static packages produced by
-# wheel-vtk-package.yml (aligned with the upstream Open3D wheel mechanism);
-# the two workflows are intentionally separate.
+# Linux wheels consume the static archive from wheel-vtk-package.yml.
+# macOS wheels use conda VTK.
 #
 # The Linux tarball is built by reusing the SAME Dockerfile.ci with
 # PREBUILD_DEPS_ONLY=ON, so the generated artifact is byte-identical to what

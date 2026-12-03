@@ -165,16 +165,16 @@ Artifact uploads marked *always* run with `if: always()` +
 
 ## 6. Prebuilt Dependency Distribution Map (app vs wheel)
 
-The prebuilt dependency packaging is split by consumer, aligned with the
-upstream Open3D mechanism (wheel builds consume prebuilt static VTK; app
-builds consume per-platform prebuilt dependency layers):
+Linux builds use per-distribution dependency layers for the App and a
+Focal-built static VTK archive for wheels. Windows shares a VTK archive
+between the App and wheel. Both macOS builds use conda-forge.
 
 | Consumer | Package | Producer workflow | Published at | Notes |
 |----------|---------|-------------------|--------------|-------|
 | Linux app (`ubuntu.yml`, `ubuntu-cuda.yml`) | `vtk-pcl-deps-<codename>-vtk9.3.1-pcl1.14.1.tar.gz` (+ noble/resolute vtk9.4.2/pcl1.15.1) | `app-prebuild-deps.yml` (Docker, `PREBUILD_DEPS_ONLY=ON`) | ACloudViewer release `linux-prebuild-deps` | installed into `/usr`; consumed via `docker/build_vtk_pcl_deps.sh consume` |
-| Windows app (`windows.yml`) | `vtk_9.3_win_shared.tar.gz` (Qt6-linked shared) | `app-prebuild-deps.yml` Windows job | ACloudViewer release `windows-prebuild-deps` | `vtk_build_or_download.cmake` WIN32 else branch; Qt6 must match the conda env. **Transition note**: the current SHA pin still downloads the Qt6-rebuilt asset (453020f9) from the cloudViewer_downloads `vtk` release (URL unchanged); the pin switches to `windows-prebuild-deps` once the app-prebuild-deps Windows job runs (needs the merge to main first) |
+| Windows app (`windows.yml`) | `vtk_9.3_win_shared.tar.gz` (Qt6-linked shared) | `app-prebuild-deps.yml` Windows job | ACloudViewer release `windows-prebuild-deps` | Uses the pinned asset from the cloudViewer_downloads `vtk` release; see [BUILD.md](../../BUILD.md#app--wheel-dependency-matrix) for archive promotion. The App builds PCL from source against this VTK. |
 | macOS app (`macos.yml`) | conda `pcl=1.15.1` + `vtk=9.4.*` (Qt6) | none (conda-forge) | `.ci/conda_macos_cloudViewer.yml` | headless PCL + Qt6-enabled VTK from conda-forge |
-| Windows wheel (`windows.yml build-wheel`) | `vtk_9.3_win_shared.tar.gz` (Qt6-linked shared — **same archive as the Windows app**) | `app-prebuild-deps.yml` Windows job | ACloudViewer release `windows-prebuild-deps` | `Build-PipPackage` leaves `STATIC_WINDOWS_RUNTIME` at its OFF default → `vtk_build_or_download.cmake` WIN32 else (shared) branch; the wheel links only the non-Qt libraries via `USE_VTK_BACKEND=OFF`. No staticrt variant: it would have no consumer (the app matrix excludes `STATIC_RUNTIME=ON`), so `wheel-vtk-package.yml` has no Windows job |
+| Windows wheel (`windows.yml build-wheel`) | `vtk_9.3_win_shared.tar.gz` (Qt6-linked shared — **same archive as the Windows app**) | `app-prebuild-deps.yml` Windows job | ACloudViewer release `windows-prebuild-deps` | Uses the same pinned asset as the App, with `STATIC_WINDOWS_RUNTIME=OFF` and `USE_VTK_BACKEND=OFF`. The wheel links non-Qt VTK modules. |
 | Linux wheel (`ubuntu-wheel.yml`) | `vtk_9.3_linux_x86_64_static.tar.gz` (static, non-Qt link set) | `wheel-vtk-package.yml` Linux job | cloudViewer_downloads release `vtk` | `vtk_build_or_download.cmake` UNIX branch (BUILD_VTK_FROM_SOURCE=OFF); focal baseline, compatible with focal/jammy/noble/resolute consumers. The pinned archive's objects identify Ubuntu 20.04/GCC 9.4; its URL and SHA-256 are unchanged |
 | macOS wheel (`macos.yml build-wheel`) | conda `vtk=9.4.*` shared dylibs | conda-forge | `.ci/conda_macos.yml` | arm64 only in CI; `USE_SYSTEM_VTK=ON` even with `USE_VTK_BACKEND=OFF`. The existing wheel bundler copies the dependency closure, rewrites install names and signs the payload; no macOS VTK archive |
 
@@ -182,8 +182,7 @@ Rules:
 - The Qt-bound VTK modules (`GUISupportQt` / `RenderingQt` / `ViewsQt`) are
   gated behind `USE_VTK_BACKEND=ON` in `vtk_build_or_download.cmake`: app
   builds enable them; wheel builds set `USE_VTK_BACKEND=OFF` and never link
-  them. Linux/macOS wheel archives are built Qt-free; the Windows wheel
-  reuses the app's Qt6 shared archive but links only its non-Qt libraries.
+  them. The Linux wheel archive producer excludes the Qt modules.
 - Workflow files must exist on the default branch for `workflow_dispatch`
   to find them; dispatching a renamed workflow against a feature branch
   requires merging it to main first.
@@ -193,10 +192,9 @@ Rules:
 
 ### macOS conda consolidation (2026-12-01)
 
-This supersedes the static-wheel generalization and Linux/macOS archive rule
-above: only Linux wheels use the Qt-free static archive. macOS App and wheel
-both consume conda shared VTK; only the App needs PCL. The macOS archive job,
-Intel download branch and Apple VTK source-patch path have been removed.
+Both macOS builds consume shared VTK from conda-forge and the App also
+uses PCL. The macOS archive job, Intel download branch and Apple VTK
+source-patch path have been removed.
 `USE_VTK_BACKEND` keeps its original application rendering meaning and defaults
 ON on all three operating systems; wheel builders explicitly set it OFF while
 retaining VTK algorithms. Declare it before selecting the dependency source.
