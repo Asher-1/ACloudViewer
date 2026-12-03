@@ -1705,7 +1705,7 @@ int main(int argc, char** argv) {
     if (contextShape.value(QStringLiteral("group_id")).toInt() != 7 ||
         contextShape.value(QStringLiteral("difficult")).toBool() != true ||
         contextShape.value(QStringLiteral("kie_linking")).toArray() !=
-                QJsonArray{QJsonArray{0, 1}}) {
+                QJsonArray{QJsonValue(QJsonArray{0, 1})}) {
         std::fprintf(stderr,
                      "Label dialog context did not persist to the sidecar: "
                      "%s\n",

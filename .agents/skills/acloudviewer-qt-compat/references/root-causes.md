@@ -58,6 +58,13 @@ Each entry: **Symptom → Essence → Fix (owner) → Verification**. Append new
   that already runs inside `xvfb-run` must not force `offscreen`; owner
   `.github/workflows/ubuntu.yml` Level 4 (`QT_QPA_PLATFORM: xcb`).
 
+- **Symptom**: macOS App CI builds and packages successfully, then the facet
+  render assertions fail at `GetReadyForRendering()`.
+- **Essence**: the unified CI profile exports `QT_QPA_PLATFORM=offscreen`,
+  so the facet test cannot initialize its `QOpenGLWidget`.
+- **Fix**: unset the inherited QPA at the `facet_scene_perf` CTest entry.
+  Qt selects Cocoa on macOS, Windows QPA on Windows, and xcb under Linux Xvfb.
+
 ## 5. QFileDialog::selectFile() is async on Qt6 (feature 28)
 
 - **Symptom**: test times out "Select a specific flags file", or exports to the wrong

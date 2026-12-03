@@ -7,7 +7,9 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <vector>
@@ -83,18 +85,24 @@ TEST(GroundingSourceMath, DecoderLogisticPacket) {
 }
 
 TEST(GroundingSourceMath, ProposalLogPacketBoundaries) {
-    // Independent ONNX Runtime 1.28.0 Log kernel, optimizations disabled.
-    // Hash every raw float bit so both packet heads and tails are covered.
+    // Independent CPU ONNX Runtime 1.28.0 Log outputs with optimizations
+    // disabled. The logical block lengths are for 1, 4, and 16 threads.
+    // Packed results have fixed bits; partial packets use the host's logf.
     struct Case {
         int count;
-        uint64_t expected[3];
+        int block[3];
+        uint64_t packet_hash[3];
     };
     const Case cases[] = {
-            {5, {0x9689d6b4ae45d6d3, 0x9689d6b4ae45d6d3, 0x9689d6b4ae45d6d3}},
+            {5,
+             {5, 5, 5},
+             {0x197278eab272a173, 0x197278eab272a173, 0x197278eab272a173}},
             {30001,
-             {0x64a49badcc3bde50, 0x1544ff784efc6747, 0xa55cee7fb6222082}},
+             {30001, 2501, 2442},
+             {0x5203b010f79f1e1d, 0x3ac3c6b8627a8ecf, 0xdd6e243febe44265}},
             {79788,
-             {0xf6532251ed600176, 0x79403a8b93d11cd8, 0xec5818992672bceb}},
+             {79788, 4987, 2494},
+             {0xf6532251ed600176, 0x6d0af385ada8945e, 0xd038587c3da0df25}},
     };
     const int threads[] = {1, 4, 16};
     for (const auto& item : cases) {
@@ -106,13 +114,23 @@ TEST(GroundingSourceMath, ProposalLogPacketBoundaries) {
             std::memcpy(&value, &raw, sizeof(value));
         }
         for (int i = 0; i < 3; ++i) {
+            SCOPED_TRACE(::testing::Message()
+                         << item.count << '/' << threads[i]);
             source_math::log_rows(input.data(), output.data(), item.count,
                                   threads[i]);
             uint64_t hash = 14695981039346656037ull;
-            for (float value : output)
-                hash = (hash ^ bits(value)) * 1099511628211ull;
-            EXPECT_EQ(hash, item.expected[i])
-                    << item.count << '/' << threads[i];
+            const int block = item.block[i];
+            for (int j = 0; j < item.count; ++j) {
+                const int first = j / block * block;
+                const int last = std::min(first + block, item.count);
+                const int packet = j / 4 * 4;
+                if (packet < first || packet + 4 > last) {
+                    EXPECT_EQ(bits(output[j]), bits(std::log(input[j]))) << j;
+                } else {
+                    hash = (hash ^ bits(output[j])) * 1099511628211ull;
+                }
+            }
+            EXPECT_EQ(hash, item.packet_hash[i]);
             // Proposal initialization uses the same buffer for input/output.
             auto inplace = input;
             source_math::log_rows(inplace.data(), inplace.data(), item.count,

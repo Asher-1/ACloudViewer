@@ -66,6 +66,12 @@ foreach(owner IN LISTS VTK_ENGINE_TEST_OWNERS)
         cloudviewer_add_test(NAME ${subject} COMMAND test_${subject})
         cloudviewer_set_bin_runtime_output_directory(test_${subject})
         cloudviewer_set_plugin_test_env(${subject})
+        if(subject STREQUAL "facet_scene_perf")
+            # QOpenGLWidget needs the native QPA (xcb under the Linux CI Xvfb).
+            # The unified CI profile sets offscreen for ordinary widget tests.
+            set_property(TEST ${subject} APPEND PROPERTY
+                ENVIRONMENT_MODIFICATION "QT_QPA_PLATFORM=unset:")
+        endif()
         list(APPEND VTK_ENGINE_TEST_TARGETS test_${subject})
     endforeach()
 endforeach()
