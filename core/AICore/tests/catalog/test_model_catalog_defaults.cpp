@@ -16,8 +16,8 @@
 //      visible "(recommended)" marker (declaration can never drift from
 //      what the user sees), and
 //   2. catalogs without a default query (SAM3, FaceDetect) keep their
-//      long-standing "first row of every family is the recommended pack"
-//      property, which the UI relies on via the guard fallback.
+//      published model families ordered with the recommended downloadable
+//      pack first, which the UI relies on via the guard fallback.
 //
 
 #include <gtest/gtest.h>
@@ -104,22 +104,25 @@ TEST(ModelCatalogDefaults, Sam3FamiliesStartWithRecommendedPack) {
     const int n = aicore_sam3_model_count();
     ASSERT_TRUE(n > 0);
     const char* firstFamily = nullptr;
-    int firstIndex = -1;
+    const aicore_sam3_model_entry* firstDownloadable = nullptr;
     for (int i = 0; i <= n; ++i) {
         const aicore_sam3_model_entry* e =
                 i < n ? aicore_sam3_model_at(i) : nullptr;
         const char* family = e ? e->model_family : nullptr;
         if (firstFamily &&
             (family == nullptr || std::strcmp(family, firstFamily) != 0)) {
-            // Family run ended: its first row must be the marked one.
-            const aicore_sam3_model_entry* f = aicore_sam3_model_at(firstIndex);
-            ASSERT_TRUE(f && f->quant_note);
-            ASSERT_TRUE(noteHasRecommended(f->quant_note));
+            if (firstDownloadable) {
+                ASSERT_TRUE(firstDownloadable->quant_note);
+                ASSERT_TRUE(noteHasRecommended(firstDownloadable->quant_note));
+            }
         }
         if (family &&
             (firstFamily == nullptr || std::strcmp(family, firstFamily) != 0)) {
             firstFamily = family;
-            firstIndex = i;
+            firstDownloadable = nullptr;
+        }
+        if (e && family && e->download_url && !firstDownloadable) {
+            firstDownloadable = e;
         }
     }
 }

@@ -630,6 +630,9 @@ add_executable(test_grounding_source_math
     grounding/test_grounding_source_math.cpp
     ../src/common/source_math.cpp)
 target_link_libraries(test_grounding_source_math PRIVATE gtest_main)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(test_grounding_source_math PRIVATE -ffp-contract=off)
+endif()
 _aicore_test_common(test_grounding_source_math)
 set_tests_properties(test_grounding_source_math PROPERTIES LABELS "fast;accuracy")
 aicore_add_capi_tool(test_grounding_probe
@@ -722,9 +725,9 @@ aicore_add_capi_test(test_rmbg_capi_performance rmbg LABELS capi;model;gpu;perfo
 aicore_add_capi_test(test_sam3_capi_contract sam3)
 
 # Cross-catalog default-row contract (see tests/catalog/ header): locks the
-# aicore_<task>_model_default_index() declarations and the
-# "first row of every family is the recommended pack" catalogs to the
-# visible "(recommended)" marker. Fast, no GGUF assets.
+# aicore_<task>_model_default_index() declarations and each published
+# family's first downloadable row to the visible "(recommended)" marker.
+# Fast, no GGUF assets.
 aicore_add_capi_test(test_model_catalog_defaults catalog)
 aicore_add_capi_test(test_shared_model_catalog catalog)
 
