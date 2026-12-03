@@ -458,6 +458,35 @@ struct Lower {
         return y;
     }
 
+    ggml_tensor* instance_norm(const Node& nd) {
+        const TensorInfo* ti = info(nd.inputs[0]);
+        if (!ti || ti->shape.size() != 3)
+            return fail_null("InstanceNormalization requires [N,C,spatial]");
+        auto* x = get(nd.inputs[0]);
+        auto* scale = get(nd.inputs[1]);
+        auto* bias = get(nd.inputs[2]);
+        if (!x || !scale || !bias) return nullptr;
+        auto* y = ggml_norm(g.ctx, cont(g.ctx, x),
+                            attr_float(nd, "epsilon", 1e-5f));
+        scale = ggml_reshape_4d(g.ctx, scale, 1, ti->shape[1], 1, 1);
+        bias = ggml_reshape_4d(g.ctx, bias, 1, ti->shape[1], 1, 1);
+        return ggml_add(g.ctx, ggml_mul(g.ctx, y, scale), bias);
+    }
+
+    ggml_tensor* mask_contract(const Node& nd) {
+        if (attr_str(nd, "equation", "") != "bqc,bchw->bqhw")
+            return fail_null("unsupported mask contraction");
+        auto* query = get(nd.inputs[0]);
+        auto* feature = get(nd.inputs[1]);
+        if (!query || !feature || query->ne[2] != 1 || feature->ne[3] != 1)
+            return fail_null("mask contraction requires batch one");
+        auto* pixels = ggml_reshape_2d(g.ctx, cont(g.ctx, feature),
+                                       feature->ne[0] * feature->ne[1],
+                                       feature->ne[2]);
+        pixels = ggml_cont(g.ctx, ggml_transpose(g.ctx, pixels));
+        return ggml_mul_mat(g.ctx, pixels, cont(g.ctx, query));
+    }
+
     ggml_tensor* softmax(const Node& nd) {
         ggml_tensor* x = get(nd.inputs[0]);
         if (!x) return nullptr;
@@ -511,9 +540,11 @@ struct Lower {
     }
 
     ggml_tensor* resize(const Node& nd) {
-        if (attr_str(nd, "mode", "nearest") != "nearest" ||
-            attr_str(nd, "coordinate_transformation_mode", "asymmetric") !=
-                    "asymmetric")
+        const auto mode = attr_str(nd, "mode", "nearest");
+        const auto coordinates = attr_str(nd, "coordinate_transformation_mode", "asymmetric");
+        const bool nearest = mode == "nearest" && coordinates == "asymmetric";
+        const bool linear = mode == "linear" && coordinates == "half_pixel";
+        if ((!nearest && !linear) || attr_int(nd, "antialias", 0) != 0)
             return fail_null("unsupported Resize mode");
         ggml_tensor* x = get(nd.inputs[0]);
         if (!x) return nullptr;
@@ -522,13 +553,19 @@ struct Lower {
         // ggml nearest maps i -> floor(i * in / out): ONNX asymmetric/floor.
         return ggml_interpolate(g.ctx, cont(g.ctx, x), ti->shape[r - 1],
                                 ti->shape[r - 2], x->ne[2], x->ne[3],
-                                GGML_SCALE_MODE_NEAREST);
+                                nearest ? GGML_SCALE_MODE_NEAREST : GGML_SCALE_MODE_BILINEAR);
     }
 
     ggml_tensor* reduce_max(const Node& nd) {
         // ggml has no reduce-max op. Exact composition over ne0:
         // argmax -> one-hot rows of an identity matrix -> masked sum.
-        const auto axes = attr_ints(nd, "axes");
+        std::vector<int64_t> axes;
+        if (nd.inputs.size() > 1 && !nd.inputs[1].empty()) {
+            if (!const_ints_of(m, nd.inputs[1], &axes))
+                return fail_null("ReduceMax axes not constant");
+        } else {
+            axes = attr_ints(nd, "axes");
+        }
         const TensorInfo* ti = info(nd.inputs[0]);
         const int r = (int)ti->shape.size();
         if (axes.size() != 1 || norm_axis(axes[0], r) != r - 1)
@@ -796,17 +833,20 @@ struct Lower {
             if (!single_consumer(add.outputs[0], add_idx, &mul_idx))
                 return fail("GELU Mul consumer");
             const Node& mul = m.nodes[mul_idx];
-            if (mul.op != "Mul" || (mul.inputs[0] != x && mul.inputs[1] != x))
-                return fail("GELU Mul(x) missing");
+            if (mul.op != "Mul") return fail("GELU first Mul missing");
             if (!single_consumer(mul.outputs[0], mul_idx, &fin_idx))
                 return fail("GELU final Mul consumer");
             const Node& fin = m.nodes[fin_idx];
             float half = 0.f;
+            const bool x_first = mul.inputs[0] == x || mul.inputs[1] == x;
+            const Node& scale = x_first ? fin : mul;
+            const Node& product = x_first ? mul : fin;
             if (fin.op != "Mul" ||
-                !(const_scalar(m, fin.inputs[0], &half) ||
-                  const_scalar(m, fin.inputs[1], &half)) ||
+                (product.inputs[0] != x && product.inputs[1] != x) ||
+                !(const_scalar(m, scale.inputs[0], &half) ||
+                  const_scalar(m, scale.inputs[1], &half)) ||
                 half != 0.5f)
-                return fail("GELU Mul(0.5) missing");
+                return fail("GELU Mul(x)/Mul(0.5) chain missing");
             fused_skip[div_idx] = true;
             fused_skip[i] = true;
             fused_skip[add_idx] = true;
@@ -842,6 +882,10 @@ struct Lower {
             out = gemm(nd);
         else if (op == "LayerNormalization")
             out = layer_norm(nd);
+        else if (op == "InstanceNormalization")
+            out = instance_norm(nd);
+        else if (op == "Einsum")
+            out = mask_contract(nd);
         else if (op == "Softmax")
             out = softmax(nd);
         else if (op == "GridSample")
@@ -887,6 +931,10 @@ struct Lower {
             out = ggml_sigmoid(g.ctx, get(nd.inputs[0]));
         else if (op == "Log")
             out = ggml_log(g.ctx, get(nd.inputs[0]));
+        else if (op == "Floor")
+            out = ggml_floor(g.ctx, get(nd.inputs[0]));
+        else if (op == "Ceil")
+            out = ggml_ceil(g.ctx, get(nd.inputs[0]));
         else
             return fail("unsupported device op " + op + " at " + nd.name);
         if (!out)

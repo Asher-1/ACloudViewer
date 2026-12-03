@@ -79,7 +79,7 @@ struct ModelRow {
 // Build the flat model list at init time.
 static std::vector<ModelRow> buildModels() {
     std::vector<ModelRow> rows;
-    rows.reserve(kVariantCount * kQuantCount);
+    rows.reserve(kVariantCount * kQuantCount + 7);
     for (int vi = 0; vi < kVariantCount; ++vi) {
         for (int qi = 0; qi < kQuantCount; ++qi) {
             std::string filename = std::string("rfdetr-") + kVariantNames[vi] +
@@ -95,6 +95,21 @@ static std::vector<ModelRow> buildModels() {
                             isSegmentationVariant(vi)});
         }
     }
+    for (const char* variant :
+         {"nano", "small", "medium", "base", "base-coco", "large"}) {
+        const std::string filename =
+                std::string("rfdetr-") + variant + "-xanylabeling-f32.gguf";
+        const std::string display = std::string("RF-DETR ") + variant +
+                                    " (X-AnyLabeling source) - F32";
+        rows.push_back({aicore::capi::dup_cstr(filename.c_str()), nullptr,
+                        aicore::capi::dup_cstr(display.c_str()),
+                        "F32 - pinned official export; local conversion",
+                        "Apache-2.0 (Roboflow RF-DETR)", 0});
+    }
+    rows.push_back({"rfdetr-seg-preview-xanylabeling-f32.gguf", nullptr,
+                    "RF-DETR Seg-Preview (X-AnyLabeling source) - F32",
+                    "F32 - pinned official export; local conversion",
+                    "Apache-2.0 (Roboflow RF-DETR)", 1});
     return rows;
 }
 

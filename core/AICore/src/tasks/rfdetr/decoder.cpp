@@ -13,8 +13,10 @@
 #include <string>
 #include <vector>
 
+#include "common/source_math.hpp"
 #include "ggml.h"
 #include "tasks/rfdetr/common.hpp"
+#include "tasks/rfdetr/projector.hpp"
 #include "tasks/rfdetr/trace.hpp"
 #include "tasks/rfdetr/transformer_ops.hpp"
 
@@ -30,15 +32,6 @@ ggml_tensor* fetch(const Model& m, const std::string& name) {
         return nullptr;
     }
     return it->second;
-}
-
-ggml_tensor* linear(ggml_context* ctx,
-                    ggml_tensor* x,
-                    ggml_tensor* W,
-                    ggml_tensor* b) {
-    ggml_tensor* y = ggml_mul_mat(ctx, W, x);
-    y = ggml_add(ctx, y, b);
-    return y;
 }
 
 /* Self-attention with packed in_proj weight (PyTorch nn.MultiheadAttention).
@@ -58,7 +51,9 @@ ggml_tensor* self_attn_packed(ggml_context* ctx,
                               ggml_tensor* b_in_proj,
                               ggml_tensor* W_out_proj,
                               ggml_tensor* b_out_proj,
-                              int n_heads) {
+                              int n_heads,
+                              ggml_tensor* folded_value,
+                              bool source_scaling) {
     const int dim = (int)qk_in->ne[0];
     const int N_q = (int)qk_in->ne[1];
     const int head_dim = dim / n_heads;
@@ -71,13 +66,10 @@ ggml_tensor* self_attn_packed(ggml_context* ctx,
                                    (size_t)0 * W_row_size);
     ggml_tensor* Wk = ggml_view_2d(ctx, W_in_proj, dim, dim, W_row_size,
                                    (size_t)dim * W_row_size);
-    ggml_tensor* Wv = ggml_view_2d(ctx, W_in_proj, dim, dim, W_row_size,
-                                   (size_t)(2 * dim) * W_row_size);
 
     /* Materialize so mul_mat sees contiguous (dim, dim) tensors. */
     Wq = ggml_cont(ctx, Wq);
     Wk = ggml_cont(ctx, Wk);
-    Wv = ggml_cont(ctx, Wv);
 
     /* Slice bias: ne = (3*dim,). */
     const size_t b_esz = ggml_element_size(b_in_proj);
@@ -85,16 +77,22 @@ ggml_tensor* self_attn_packed(ggml_context* ctx,
             ggml_view_1d(ctx, b_in_proj, dim, (size_t)0 * dim * b_esz);
     ggml_tensor* bk =
             ggml_view_1d(ctx, b_in_proj, dim, (size_t)1 * dim * b_esz);
-    ggml_tensor* bv =
-            ggml_view_1d(ctx, b_in_proj, dim, (size_t)2 * dim * b_esz);
     bq = ggml_cont(ctx, bq);
     bk = ggml_cont(ctx, bk);
-    bv = ggml_cont(ctx, bv);
 
     /* Projections. */
-    ggml_tensor* q = ggml_add(ctx, ggml_mul_mat(ctx, Wq, qk_in), bq);
-    ggml_tensor* k = ggml_add(ctx, ggml_mul_mat(ctx, Wk, qk_in), bk);
-    ggml_tensor* v = ggml_add(ctx, ggml_mul_mat(ctx, Wv, v_in), bv);
+    ggml_tensor* q = ops::linear(ctx, Wq, qk_in, bq, source_scaling);
+    ggml_tensor* k = ops::linear(ctx, Wk, qk_in, bk, source_scaling);
+    ggml_tensor* v = folded_value;
+    if (!v) {
+        ggml_tensor* Wv = ggml_cont(
+                ctx, ggml_view_2d(ctx, W_in_proj, dim, dim, W_row_size,
+                                  static_cast<size_t>(2 * dim) * W_row_size));
+        ggml_tensor* bv = ggml_cont(
+                ctx, ggml_view_1d(ctx, b_in_proj, dim,
+                                  static_cast<size_t>(2 * dim) * b_esz));
+        v = ops::linear(ctx, Wv, v_in, bv, source_scaling);
+    }
 
     /* Reshape per-head. */
     q = ggml_reshape_3d(ctx, q, head_dim, n_heads, N_q);
@@ -105,25 +103,27 @@ ggml_tensor* self_attn_packed(ggml_context* ctx,
     k = ggml_cont(ctx, ggml_permute(ctx, k, 0, 2, 1, 3));
     v = ggml_cont(ctx, ggml_permute(ctx, v, 0, 2, 1, 3));
 
-    ggml_tensor* logits = ggml_mul_mat(ctx, k, q);
-    logits = ggml_scale(ctx, logits, 1.0f / std::sqrt((float)head_dim));
-    logits = ggml_soft_max(ctx, logits);
+    ggml_tensor* logits = ops::mul_mat(ctx, k, q, source_scaling, false);
+    const float scale = std::sqrt(1.0f / std::sqrt((float)head_dim));
+    logits = ggml_scale(
+            ctx, logits,
+            source_scaling ? scale * scale : 1.0f / std::sqrt((float)head_dim));
+    logits = ops::softmax(ctx, logits, source_scaling);
 
     ggml_tensor* v_t = ggml_cont(ctx, ggml_permute(ctx, v, 1, 0, 2, 3));
-    ggml_tensor* out = ggml_mul_mat(ctx, v_t, logits);
+    ggml_tensor* out = ops::mul_mat(ctx, v_t, logits, source_scaling, false);
 
     out = ggml_cont(ctx, ggml_permute(ctx, out, 0, 2, 1, 3));
     out = ggml_reshape_2d(ctx, out, dim, N_q);
 
-    out = ggml_mul_mat(ctx, W_out_proj, out);
-    out = ggml_add(ctx, out, b_out_proj);
+    out = ops::linear(ctx, W_out_proj, out, b_out_proj, source_scaling);
     return out;
 }
 
 /* MSDeformAttn bilinear-sampling + weighted-sum custom op.
  *
  * userdata layout (struct DefAttnArgs):
- *   H, W      spatial extent of memory
+ *   sides     spatial side of each concatenated memory level
  *   n_heads, n_points
  *
  * Inputs (via dst->src[]):
@@ -137,19 +137,19 @@ ggml_tensor* self_attn_packed(ggml_context* ctx,
  *     torch's transpose+reshape view at the end of
  * ms_deform_attn_core_pytorch.)
  *
- * Single level (n_levels=1) — rfdetr-base only uses P4. */
+ * Sampling points are contiguous within each level, then head and query. */
 struct DefAttnArgs {
-    int H, W;
     int n_heads;
     int n_points;
     int head_dim;
+    std::vector<int> sides;
+    bool source_coordinates = false;
 };
 
 void def_attn_op(ggml_tensor* dst, int ith, int nth, void* userdata) {
     const DefAttnArgs* a = (const DefAttnArgs*)userdata;
-    const int H = a->H, W = a->W;
     const int n_heads = a->n_heads;
-    const int n_points = a->n_points;
+    const int n_points = a->n_points * static_cast<int>(a->sides.size());
     const int head_dim = a->head_dim;
 
     const ggml_tensor* value = dst->src[0];
@@ -181,6 +181,11 @@ void def_attn_op(ggml_tensor* dst, int ith, int nth, void* userdata) {
 
         for (int h = 0; h < n_heads; ++h) {
             for (int p = 0; p < n_points; ++p) {
+                const size_t level = static_cast<size_t>(p / a->n_points);
+                const int W = a->sides[level], H = W;
+                size_t offset = 0;
+                for (size_t l = 0; l < level; ++l)
+                    offset += size_t(a->sides[l]) * a->sides[l];
                 const float sx = sloc_data[(size_t)q * sloc_stride_q +
                                            (size_t)h * sloc_stride_h +
                                            (size_t)p * sloc_stride_p + 0];
@@ -194,8 +199,16 @@ void def_attn_op(ggml_tensor* dst, int ith, int nth, void* userdata) {
                 /* sampling_locations in [0,1]; bilinear with
                  * align_corners=False: ix = sx*W - 0.5,  iy = sy*H - 0.5
                  * Padding mode = zeros: corners outside image contribute 0. */
-                const float ix = sx * (float)W - 0.5f;
-                const float iy = sy * (float)H - 0.5f;
+                // Preserve the exported [0,1] -> [-1,1] -> pixel round trip.
+                // Folding it changes sampling at near-boundary coordinates.
+                const float ix = a->source_coordinates
+                                         ? (((sx * 2.0f - 1.0f) + 1.0f) * W -
+                                            1.0f) * 0.5f
+                                         : sx * (float)W - 0.5f;
+                const float iy = a->source_coordinates
+                                         ? (((sy * 2.0f - 1.0f) + 1.0f) * H -
+                                            1.0f) * 0.5f
+                                         : sy * (float)H - 0.5f;
                 const int ix0 = (int)std::floor(ix);
                 const int iy0 = (int)std::floor(iy);
                 const int ix1 = ix0 + 1;
@@ -215,7 +228,8 @@ void def_attn_op(ggml_tensor* dst, int ith, int nth, void* userdata) {
                 const int t01 = safe_token(ix0, iy1);
                 const int t11 = safe_token(ix1, iy1);
 
-                const float* head_slot = val_data + (size_t)h * val_stride_h;
+                const float* head_slot = val_data + offset * val_stride_i +
+                                         (size_t)h * val_stride_h;
                 for (int d = 0; d < head_dim; ++d) {
                     float s = 0.0f;
                     if (t00 >= 0)
@@ -279,8 +293,11 @@ ggml_tensor* cross_attn_deformable(ggml_context* ctx,
      *   raw ne = (n_heads*n_points*2, NQ).
      *   Reshape to (2, n_points, n_heads, NQ) (xy fastest, then p, then h, then
      * q). */
-    ggml_tensor* so_raw = linear(ctx, query_in, W_so, b_so);
-    ggml_tensor* so = ggml_reshape_4d(ctx, so_raw, 2, n_points, n_heads, NQ);
+    ggml_tensor* so_raw = ops::linear(ctx, W_so, query_in, b_so,
+                                      args_userdata->source_coordinates);
+    ggml_tensor* so = ggml_reshape_4d(ctx, so_raw, 2,
+                                      n_points * args_userdata->sides.size(),
+                                      n_heads, NQ);
 
     /* sampling_locations = ref_xy + (so / n_points) * ref_wh * 0.5
      * = ref_xy + so * (0.5 / n_points) * ref_wh.
@@ -297,14 +314,17 @@ ggml_tensor* cross_attn_deformable(ggml_context* ctx,
     /* attention_weights: Linear(dim, n_heads*L*n_points). For L=1:
      *   raw ne = (n_heads*n_points, NQ).
      *   Reshape to (n_points, n_heads, NQ). Softmax over ne[0]=n_points. */
-    ggml_tensor* aw_raw = linear(ctx, query_in, W_aw, b_aw);
-    ggml_tensor* aw = ggml_reshape_3d(ctx, aw_raw, n_points, n_heads, NQ);
-    aw = ggml_soft_max(ctx, aw);
+    ggml_tensor* aw_raw = ops::linear(ctx, W_aw, query_in, b_aw,
+                                      args_userdata->source_coordinates);
+    ggml_tensor* aw = ggml_reshape_3d(
+            ctx, aw_raw, n_points * args_userdata->sides.size(), n_heads, NQ);
+    aw = ops::softmax(ctx, aw, args_userdata->source_coordinates);
 
     /* value: Linear(dim, dim) over memory. ne = (dim, N_in).
      *   Reshape to (head_dim, n_heads, N_in) — torch transpose+view equivalent.
      */
-    ggml_tensor* val = linear(ctx, memory, W_vp, b_vp);
+    ggml_tensor* val = ops::linear(ctx, W_vp, memory, b_vp,
+                                   args_userdata->source_coordinates);
     val = ggml_reshape_3d(ctx, val, head_dim, n_heads, N_in);
     val = ggml_cont(ctx, val);
 
@@ -313,8 +333,6 @@ ggml_tensor* cross_attn_deformable(ggml_context* ctx,
     sloc = ggml_cont(ctx, sloc);
     aw = ggml_cont(ctx, aw);
 
-    args_userdata->H = H;
-    args_userdata->W = W;
     args_userdata->n_heads = n_heads;
     args_userdata->n_points = n_points;
     args_userdata->head_dim = head_dim;
@@ -327,8 +345,8 @@ ggml_tensor* cross_attn_deformable(ggml_context* ctx,
                            /*n_tasks*/ GGML_N_TASKS_MAX, (void*)args_userdata);
 
     /* Output projection. */
-    ggml_tensor* out = ggml_mul_mat(ctx, W_op, sampled);
-    out = ggml_add(ctx, out, b_op);
+    ggml_tensor* out = ops::linear(ctx, W_op, sampled, b_op,
+                                   args_userdata->source_coordinates);
     return out;
 }
 
@@ -385,17 +403,26 @@ ggml_tensor* decoder_layer(ggml_context* ctx,
 
     /* ---- Self-attention ---- */
     ggml_tensor* qk_input = ggml_add(ctx, tgt, query_pos);
-    ggml_tensor* sa = self_attn_packed(ctx, qk_input, tgt, W_ip, b_ip, W_op,
-                                       b_op, sa_heads);
+    const auto folded = m.tensors.find(p + "self_attn.value");
+    ggml_tensor* sa = self_attn_packed(
+            ctx, qk_input, tgt, W_ip, b_ip, W_op, b_op, sa_heads,
+            folded == m.tensors.end() ? nullptr : folded->second,
+            m.config.postprocess_mode == RfDetrPostprocessMode::XAnyLabeling);
     publish(pub + "self_attn.output", sa);
 
     /* Post-LN: tgt = norm1(tgt + sa) */
     ggml_tensor* x = ggml_add(ctx, tgt, sa);
-    x = ops::layer_norm(ctx, x, n1w, n1b);
+    x = ops::layer_norm(
+            ctx, x, n1w, n1b,
+            m.config.postprocess_mode == RfDetrPostprocessMode::XAnyLabeling,
+            true);
     publish(pub + "norm1.output", x);
 
     /* ---- Deformable cross-attention ---- */
     ggml_tensor* ca_query = ggml_add(ctx, x, query_pos);
+    args_userdata->sides = projector_sides(m.config);
+    args_userdata->source_coordinates =
+            m.config.postprocess_mode == RfDetrPostprocessMode::XAnyLabeling;
     ggml_tensor* ca = cross_attn_deformable(
             ctx, ca_query, memory, ref_xy, ref_wh, W_so, b_so, W_aw, b_aw, W_vp,
             b_vp, W_cop, b_cop, ca_heads, n_points, H, W, args_userdata);
@@ -403,22 +430,28 @@ ggml_tensor* decoder_layer(ggml_context* ctx,
 
     /* Post-LN: tgt = norm2(tgt + ca) */
     x = ggml_add(ctx, x, ca);
-    x = ops::layer_norm(ctx, x, n2w, n2b);
+    x = ops::layer_norm(
+            ctx, x, n2w, n2b,
+            m.config.postprocess_mode == RfDetrPostprocessMode::XAnyLabeling,
+            true);
     publish(pub + "norm2.output", x);
 
     /* ---- FFN (linear1 → ReLU → linear2). Default activation in rfdetr is
      *      "relu" (see TransformerDecoderLayer.__init__). ---- */
-    ggml_tensor* h = ggml_mul_mat(ctx, W_l1, x);
-    h = ggml_add(ctx, h, b_l1);
+    const bool source_math =
+            m.config.postprocess_mode == RfDetrPostprocessMode::XAnyLabeling;
+    ggml_tensor* h = ops::linear(ctx, W_l1, x, b_l1, source_math);
     publish(pub + "linear1.output", h);
     h = ggml_relu(ctx, h);
-    h = ggml_mul_mat(ctx, W_l2, h);
-    h = ggml_add(ctx, h, b_l2);
+    h = ops::linear(ctx, W_l2, h, b_l2, source_math);
     publish(pub + "linear2.output", h);
 
     /* Post-LN: tgt = norm3(tgt + ffn) */
     x = ggml_add(ctx, x, h);
-    x = ops::layer_norm(ctx, x, n3w, n3b);
+    x = ops::layer_norm(
+            ctx, x, n3w, n3b,
+            m.config.postprocess_mode == RfDetrPostprocessMode::XAnyLabeling,
+            true);
     publish(pub + "output", x);
     return x;
 }
@@ -428,7 +461,8 @@ ggml_tensor* decoder_layer(ggml_context* ctx,
 void compute_query_sine_embed(const float* refpoints,
                               int num_queries,
                               int d_half,
-                              float* out) {
+                              float* out,
+                              bool source_scaling) {
     /* Matches gen_sineembed_for_position(pos_tensor, dim=128) for 4D refpoints
      * with concat order [pos_y, pos_x, pos_w, pos_h].
      *
@@ -446,7 +480,9 @@ void compute_query_sine_embed(const float* refpoints,
          */
         const int kk = (k / 2) * 2; /* 2*(k//2) */
         inv_dim_t[(size_t)k] =
-                std::exp(-std::log(10000.0f) * (float)kk / (float)d_half);
+                source_scaling ? std::pow(10000.0f, (float)kk / (float)d_half)
+                               : std::exp(-std::log(10000.0f) * (float)kk /
+                                          (float)d_half);
     }
     /* Order of components in `out`: [y, x, w, h]. Input refpoints order is
      * [cx, cy, w, h] (the LWDETR convention). So component index -> refpoint
@@ -458,9 +494,16 @@ void compute_query_sine_embed(const float* refpoints,
             float* out_block =
                     out + (size_t)q * 4 * d_half + (size_t)c * d_half;
             for (int k = 0; k < d_half; k += 2) {
-                const float arg = v * inv_dim_t[(size_t)k];
-                out_block[k] = std::sin(arg);
-                out_block[k + 1] = std::cos(arg);
+                const float arg = source_scaling ? v / inv_dim_t[(size_t)k]
+                                                 : v * inv_dim_t[(size_t)k];
+                if (source_scaling) {
+                    aicore::source_math::trig_rows(&arg, out_block + k, 1, 0);
+                    aicore::source_math::trig_rows(&arg, out_block + k + 1, 1,
+                                                   1);
+                } else {
+                    out_block[k] = std::sin(arg);
+                    out_block[k + 1] = std::cos(arg);
+                }
             }
         }
     }
@@ -535,7 +578,10 @@ static ggml_tensor* decoder_forward_impl(
          * The final layer's post-norm output is also the regular
          * `decoder.norm.output` (single source of truth). */
         if (out_per_layer) {
-            ggml_tensor* xn = ops::layer_norm(ctx, x, nfw, nfb);
+            ggml_tensor* xn = ops::layer_norm(
+                    ctx, x, nfw, nfb,
+                    m.config.postprocess_mode ==
+                            RfDetrPostprocessMode::XAnyLabeling);
             publish("decoder.layer." + std::to_string(i) + ".post_norm", xn);
             out_per_layer[i] = xn;
             /* Avoid recomputing the final norm: when this is the last layer
@@ -547,7 +593,9 @@ static ggml_tensor* decoder_forward_impl(
         }
     }
 
-    x = ops::layer_norm(ctx, x, nfw, nfb);
+    x = ops::layer_norm(
+            ctx, x, nfw, nfb,
+            m.config.postprocess_mode == RfDetrPostprocessMode::XAnyLabeling);
     publish("decoder.norm.output", x);
     return x;
 }

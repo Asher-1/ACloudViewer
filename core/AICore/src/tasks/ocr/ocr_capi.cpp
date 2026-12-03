@@ -1327,14 +1327,16 @@ aicore_ocr_ctx* aicore_ocr_context_create(const aicore_ocr_options* options) {
         }
         ctx->layoutLoaded = true;
     }
-    // Script tag from the rec catalog filename (ppocr-rec-<lang>-*).
-    const std::string recPath = options->rec_model_path;
-    const auto langPos = recPath.find("ppocr-rec-");
-    if (langPos != std::string::npos) {
-        std::string tail = recPath.substr(langPos + std::strlen("ppocr-rec-"));
-        const auto dash = tail.find('-');
-        if (dash != std::string::npos) tail = tail.substr(0, dash);
-        if (!tail.empty()) ctx->language = tail;
+    // The converted source identity survives user renames and relocation.
+    const int sourceNameKey =
+            gguf_find_key(ctx->recWeights.gguf, "ocr.source.name");
+    if (sourceNameKey >= 0 &&
+        gguf_get_kv_type(ctx->recWeights.gguf, sourceNameKey) ==
+                GGUF_TYPE_STRING) {
+        const std::string sourceName =
+                gguf_get_val_str(ctx->recWeights.gguf, sourceNameKey);
+        if (sourceName.rfind("en_", 0) == 0) ctx->language = "en";
+        if (sourceName.rfind("japan_", 0) == 0) ctx->language = "ja";
     }
     // det_limit_type 0 (default) aligns with PaddleOCR 3.0.1's public OCR
     // pipeline: "min"-type resize with limit_side_len 64. det_max_side

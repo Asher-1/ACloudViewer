@@ -90,11 +90,12 @@ TEST(RfdetrCApiContract, InvalidRgbAndMissingImageFail) {
 
 TEST(RfdetrCApiContract, CatalogPartitionsDetectionAndSegmentation) {
     // Model catalog contract.
-    // 44 models = 11 variants (5 detection + 6 segmentation) x 4 quants
-    // (f32, f16, q8_0, q4_K).
-    EXPECT_EQ(aicore_rfdetr_model_count(), 44);
-    EXPECT_EQ(aicore_rfdetr_detection_model_count(), 20);
-    EXPECT_EQ(aicore_rfdetr_segmentation_model_count(), 24);
+    // 44 published models + seven pinned local X-AnyLabeling source
+    // conversions. 11 variants (5 detection + 6 segmentation) x 4 quants (f32,
+    // f16, q8_0, q4_K).
+    EXPECT_EQ(aicore_rfdetr_model_count(), 51);
+    EXPECT_EQ(aicore_rfdetr_detection_model_count(), 26);
+    EXPECT_EQ(aicore_rfdetr_segmentation_model_count(), 25);
     EXPECT_EQ(aicore_rfdetr_detection_model_count() +
                       aicore_rfdetr_segmentation_model_count(),
               aicore_rfdetr_model_count());
@@ -112,14 +113,20 @@ TEST(RfdetrCApiContract, CatalogPartitionsDetectionAndSegmentation) {
                 std::strstr(aicore_rfdetr_model_download_base(),
                             "RF-DETR-GGUF") != nullptr);
 
+    const auto* exact = aicore_rfdetr_model_by_filename(
+            "rfdetr-nano-xanylabeling-f32.gguf");
+    ASSERT_NE(exact, nullptr);
+    EXPECT_EQ(exact->download_url, nullptr);
+    EXPECT_EQ(exact->segmentation_capable, 0);
+
     // Role-tagged catalog accessors.
     const aicore_rfdetr_model_entry* det0 = aicore_rfdetr_detection_model_at(0);
     EXPECT_TRUE(det0 != nullptr && det0->segmentation_capable == 0);
-    EXPECT_EQ(aicore_rfdetr_detection_model_at(20), nullptr);
+    EXPECT_EQ(aicore_rfdetr_detection_model_at(26), nullptr);
     const aicore_rfdetr_model_entry* seg0 =
             aicore_rfdetr_segmentation_model_at(0);
     EXPECT_TRUE(seg0 != nullptr && seg0->segmentation_capable == 1);
-    EXPECT_EQ(aicore_rfdetr_segmentation_model_at(24), nullptr);
+    EXPECT_EQ(aicore_rfdetr_segmentation_model_at(25), nullptr);
 }
 
 TEST(RfdetrCApiContract, FailedLoadIntrospectionAndInfoRelease) {

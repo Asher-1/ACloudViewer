@@ -224,6 +224,7 @@ void AnnotationWorker::infer(const QString& modelPath,
                                       : QString();
     const bool modelChanged =
             m_modelPath != modelPath || m_metricModelPath != metricModelPath ||
+            m_catalogModelFilename != prompt.catalogModelFilename ||
             m_device != device || m_kind != kind ||
             (kind == ModelKind::Ocr &&
              (m_ocrLayoutModelPath != prompt.ocrLayoutModelPath ||
@@ -443,7 +444,10 @@ void AnnotationWorker::infer(const QString& modelPath,
             m_kind = kind;
         } else if (kind == ModelKind::WeVisOne) {
             const QByteArray nameBytes =
-                    QFileInfo(modelPath).fileName().toUtf8();
+                    (prompt.catalogModelFilename.isEmpty()
+                             ? QFileInfo(modelPath).fileName()
+                             : prompt.catalogModelFilename)
+                            .toUtf8();
             const auto* entry =
                     aicore_wevisone_model_by_filename(nameBytes.constData());
             if (!entry || !entry->family || !entry->quantization) {
@@ -457,17 +461,18 @@ void AnnotationWorker::infer(const QString& modelPath,
                 emit finished(result);
                 return;
             }
-            // The three-file set is loaded from the directory of the selected
-            // VLM file (mmproj f16 and the f32 decoder are its catalog
-            // partners, fetched next to it by the window).
-            const QByteArray directoryBytes =
-                    QFileInfo(modelPath).absolutePath().toUtf8();
+            // A custom VLM path does not relocate its catalog-owned partners.
+            char* cache = aicore_wevisone_model_cache_dir();
+            const QByteArray directoryBytes(cache ? cache : "");
+            aicore_wevisone_free_buffer(cache);
             aicore_wevisone_options_set_device(options,
                                                deviceBytes.constData());
             aicore_wevisone_options_set_size(options, entry->family);
             aicore_wevisone_options_set_precision(options, entry->quantization);
             aicore_wevisone_options_set_models_dir(options,
                                                    directoryBytes.constData());
+            aicore_wevisone_options_set_vlm_gguf(options,
+                                                 pathBytes.constData());
             m_context = aicore_wevisone_load_opts(options);
             aicore_wevisone_options_free(options);
             if (!m_context ||
@@ -596,7 +601,11 @@ void AnnotationWorker::infer(const QString& modelPath,
             options.det_unclip_ratio = 1.5f;
             options.rec_max_batch = 6;
             const auto* preset = aicore_ocr_preset_by_rec_filename(
-                    QFileInfo(modelPath).fileName().toUtf8().constData());
+                    (prompt.catalogModelFilename.isEmpty()
+                             ? QFileInfo(modelPath).fileName()
+                             : prompt.catalogModelFilename)
+                            .toUtf8()
+                            .constData());
             if (preset) {
                 options.det_max_side = preset->det_max_side;
                 options.det_box_thresh = preset->det_thresh;
@@ -817,6 +826,7 @@ void AnnotationWorker::infer(const QString& modelPath,
             m_promptCount = vocabulary.size();
             m_visualPrompts = prompt.visualPrompts;
         }
+        m_catalogModelFilename = prompt.catalogModelFilename;
     }
     if (kind == ModelKind::SAM3) {
         auto* context = static_cast<aicore_sam3_ctx*>(m_context);

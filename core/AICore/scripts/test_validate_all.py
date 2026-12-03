@@ -3295,6 +3295,67 @@ class NativeModelPortManifestTests(unittest.TestCase):
         self.rows = VALIDATE_ALL.load_manifest(
             VALIDATE_ALL.DEFAULT_MANIFEST)["scenarios"]
 
+    def test_dfine_variants_cannot_reuse_the_small_model_oracle(self):
+        manifest = VALIDATE_ALL.load_manifest(
+            MODULE_PATH.with_name("validation_manifest.json"))
+        sources = json.loads((MODULE_PATH.parents[1] / "tools" /
+                              "dfine_sources.json").read_text())["models"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for variant in sources:
+                path = root / "assets" / "dfine_models" / (variant + ".gguf")
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"expansion fixture")
+            args = SimpleNamespace(
+                tasks="dfine", assets=root / "assets", repo=root,
+                build=root / "build", backend="cpu", image="image",
+                image2="image2", face_image="face", sam_image="sam",
+                yolo_image="yolo", threads=1, warmup_runs=1,
+                inference_runs=2, trellis_steps=1, gpu_idle_timeout=60.,
+                full=True, models="")
+            specs, diagnostics = VALIDATE_ALL.expand_specs(
+                manifest, args, root / "reports")
+        self.assertEqual(diagnostics["missing_assets"], [])
+        self.assertEqual(diagnostics["uncovered_assets"], [])
+        self.assertEqual(len(specs), 8)
+        for spec in specs:
+            command = spec.command
+            model = Path(command[command.index("--model") + 1]).stem
+            source = sources[model]
+            self.assertEqual(Path(command[command.index("--onnx") + 1]).name,
+                             source["file"])
+            self.assertEqual(command[command.index("--onnx-sha256") + 1],
+                             source["sha256"])
+
+    def test_rfdetr_exact_sources_have_positive_negative_and_topk_consumers(self):
+        spec = importlib.util.spec_from_file_location(
+            "rfdetr_converter", MODULE_PATH.parents[1] / "tools" /
+            "convert_rfdetr_onnx_gguf.py")
+        converter = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(converter)
+        sources = converter.SOURCES
+        for variant, source in sources.items():
+            rows = [row for row in self.rows
+                    if row["id"].startswith(f"rfdetr-{variant}-source-")]
+            self.assertEqual(len(rows), 3)
+            for row in rows:
+                self.assertEqual(row["model_glob"],
+                                 f"rfdetr_models/rfdetr-{variant}-xanylabeling-f32.gguf")
+                self.assertIn(f"rfdetr-onnx-{variant}", row["input_ids"])
+                self.assertEqual(row["args"][row["args"].index("--onnx-sha256") + 1],
+                                 source["sha256"])
+                checks = {check["metric"]: (check["op"], check["value"])
+                          for check in row["accuracy"]["checks"]}
+                self.assertEqual(checks["label_match"], ("==", 1))
+                if row["id"].endswith("-gate-image"):
+                    self.assertEqual(checks["detections"], ("==", 0))
+                    self.assertEqual(checks["reference_detections"], ("==", 0))
+                else:
+                    self.assertEqual(checks["detections"], (">=", 1))
+            low = next(row for row in rows if "--threshold" in row["args"])
+            self.assertEqual(low["args"][low["args"].index("--threshold") + 1], "0.01")
+            self.assertEqual(low["args"][low["args"].index("--top-k") + 1], "300")
+
     def test_florence_storage_image_task_matrix_and_external_reference(self):
         rows = [row for row in self.rows if row["task"] == "florence2"]
         self.assertEqual(len(rows), 56)

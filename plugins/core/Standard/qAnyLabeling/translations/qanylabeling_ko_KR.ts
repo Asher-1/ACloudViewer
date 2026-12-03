@@ -53,6 +53,88 @@
     <context>
         <name>AnnotationWindow</name>
         <message>
+            <source>Custom file</source>
+            <translation>사용자 지정 파일</translation>
+        </message>
+        <message>
+            <source>Missing file</source>
+            <translation>파일 없음</translation>
+        </message>
+        <message>
+            <source>Invalid file</source>
+            <translation>잘못된 파일</translation>
+        </message>
+        <message>
+            <source>User-owned GGUF: %1
+Template: %2
+The task checks model compatibility when loading.</source>
+            <translation>사용자 GGUF: %1
+템플릿: %2
+불러올 때 모델 호환성을 확인합니다.</translation>
+        </message>
+        <message>
+            <source>Import GGUF...</source>
+            <translation>GGUF 가져오기...</translation>
+        </message>
+        <message>
+            <source>Select a catalog model as the task template, then choose a compatible GGUF.</source>
+            <translation>카탈로그 모델을 작업 템플릿으로 선택한 다음 호환되는 GGUF를 선택하세요.</translation>
+        </message>
+        <message>
+            <source>Remove reference</source>
+            <translation>참조 제거</translation>
+        </message>
+        <message>
+            <source>Delete cached file...</source>
+            <translation>캐시 파일 삭제...</translation>
+        </message>
+        <message>
+            <source>Import compatible GGUF</source>
+            <translation>호환되는 GGUF 가져오기</translation>
+        </message>
+        <message>
+            <source>GGUF models (*.gguf)</source>
+            <translation>GGUF 모델 (*.gguf)</translation>
+        </message>
+        <message>
+            <source>Cannot import model</source>
+            <translation>모델을 가져올 수 없음</translation>
+        </message>
+        <message>
+            <source>Select a readable GGUF model of at least 64 KiB.</source>
+            <translation>읽을 수 있는 64 KiB 이상의 GGUF 모델을 선택하세요.</translation>
+        </message>
+        <message>
+            <source>Delete cached model</source>
+            <translation>캐시된 모델 삭제</translation>
+        </message>
+        <message>
+            <source>Delete this cached file? Other tasks may use it and will need to download it again.
+
+%1</source>
+            <translation>이 캐시 파일을 삭제할까요? 다른 작업에서 사용 중일 수 있으며 다시 다운로드해야 합니다.
+
+%1</translation>
+        </message>
+        <message>
+            <source>Cannot delete model</source>
+            <translation>모델을 삭제할 수 없음</translation>
+        </message>
+        <message>
+            <source>The cached file is in use or cannot be removed:
+%1</source>
+            <translation>캐시 파일이 사용 중이거나 삭제할 수 없습니다:
+%1</translation>
+        </message>
+        <message>
+            <source>Custom: %1 [%2 / %3]</source>
+            <translation>사용자 지정: %1 [%2 / %3]</translation>
+        </message>
+        <message>
+            <source>Custom GGUF is missing or invalid: %1</source>
+            <translation>사용자 지정 GGUF가 없거나 잘못되었습니다: %1</translation>
+        </message>
+        <message>
             <source>Browse models...</source>
             <translation>모델 찾아보기...</translation>
         </message>

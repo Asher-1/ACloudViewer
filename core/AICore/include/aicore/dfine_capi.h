@@ -103,6 +103,24 @@ AICORE_CAPI int aicore_dfine_detection_count(const aicore_dfine_ctx* ctx);
 AICORE_CAPI int aicore_dfine_detection_at(const aicore_dfine_ctx* ctx,
                                           int index,
                                           aicore_dfine_detection* out);
+/** Returns 1 for a loaded segmentation model, 0 otherwise. */
+AICORE_CAPI int aicore_dfine_context_has_segmentation(
+        const aicore_dfine_ctx* ctx);
+/** Sets segmentation NMS IoU in (0, 1]; <= 0 restores the GGUF default.
+ * Returns 0 on success, -1 on invalid arguments. */
+AICORE_CAPI int aicore_dfine_set_iou_threshold(aicore_dfine_ctx* ctx,
+                                               float iou);
+/** Copies the binary mask (0/255, original-image resolution) for detection
+ * index. With buf=NULL and buf_size=0, returns the required byte count.
+ * Returns 0 for a detection-only model and -1 for invalid arguments or an
+ * undersized buffer. Width/height may be NULL. Storage remains context-owned
+ * until the next inference; the caller owns the copied bytes. */
+AICORE_CAPI int aicore_dfine_detection_mask(const aicore_dfine_ctx* ctx,
+                                            int index,
+                                            unsigned char* buf,
+                                            int buf_size,
+                                            int32_t* width,
+                                            int32_t* height);
 /** Stage timings of the most recent detect call (preprocess / inference /
  *  postprocess; valid_fields reports only the stages that ran). Returns 0 on
  *  success, -1 on invalid arguments. */
@@ -149,6 +167,7 @@ typedef struct aicore_dfine_model_entry {
     const char* license_note;
     // Suggested annotation threshold; appended to this read-only catalog.
     float confidence_threshold;
+    int segmentation_capable;
 } aicore_dfine_model_entry;
 
 /** Number of published catalog entries. */

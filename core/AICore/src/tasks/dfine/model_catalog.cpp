@@ -5,10 +5,9 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 //
-// Published D-FINE GGUF catalog. One container today: the deterministic
-// first-party conversion of the pinned upstream D-FINE-S ONNX export
-// (COCO-80, 640x640, NMS-free), published by ACloudViewer in the
-// D-FINE-GGUF release of Asher-1/cloudViewer_downloads. The entry strings
+// D-FINE GGUF catalog. S is published in the D-FINE-GGUF release of
+// Asher-1/cloudViewer_downloads; M/L/X use local deterministic conversions
+// of the pinned upstream exports until publication acceptance. The strings
 // are static-storage literals, so the entry pointers stay valid forever and
 // need no lifetime management.
 
@@ -31,6 +30,43 @@ const aicore_dfine_model_entry kModels[] = {
                 "(recommended) F32 — full precision reference",
                 "Apache-2.0 (D-FINE)",
                 0.40f,
+                0,
+        },
+        {
+                "dfine_m_obj2coco.gguf",
+                nullptr,
+                "D-FINE-M (COCO-80)",
+                "F32 — local conversion",
+                "Apache-2.0 (D-FINE)",
+                0.40f,
+                0,
+        },
+        {
+                "dfine_l_obj2coco.gguf",
+                nullptr,
+                "D-FINE-L (COCO-80)",
+                "F32 — local conversion",
+                "Apache-2.0 (D-FINE)",
+                0.40f,
+                0,
+        },
+        {
+                "dfine_x_obj2coco.gguf",
+                nullptr,
+                "D-FINE-X (COCO-80)",
+                "F32 — local conversion",
+                "Apache-2.0 (D-FINE)",
+                0.40f,
+                0,
+        },
+        {
+                "dfine_seg_n_coco.gguf",
+                nullptr,
+                "D-FINE-Seg-N (COCO-80)",
+                "F32 — local conversion",
+                "Apache-2.0 (D-FINE-seg)",
+                0.50f,
+                1,
         },
 };
 
@@ -49,7 +85,7 @@ AICORE_CAPI const aicore_dfine_model_entry* aicore_dfine_model_at(int index) {
 }
 
 AICORE_CAPI int aicore_dfine_model_default_index(void) {
-    return 0;  // D-FINE-S is the only published container
+    return 0;  // Published D-FINE-S remains the default.
 }
 
 AICORE_CAPI const aicore_dfine_model_entry* aicore_dfine_model_by_filename(

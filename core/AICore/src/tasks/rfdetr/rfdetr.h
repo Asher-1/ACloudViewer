@@ -55,10 +55,9 @@ typedef struct rfdetr_image rfdetr_image;
  * models they're set to {nullptr, 0, 0}.
  *
  * mask layout: row-major (y, x), 1 byte per pixel, 0=background, 255=foreground
- * (thresholded). mask_width/mask_height are the MODEL resolution (e.g.
- * 640x640) — the seg-head output is thresholded in place and NOT upsampled
- * to the image size. Display code (rfdetr_visualize_overlay_mask,
- * rfdetr_render, the qRFDetr plugin) must stretch the mask over the frame;
+ * (thresholded). Legacy models keep their head resolution; X-AnyLabeling
+ * exports resize float logits to the original image before thresholding.
+ * Display code must use mask_width/mask_height and stretch over the frame;
  * boxes (x1..y2) are already scaled to the original image.
  *
  * Ownership: the mask buffer is allocated alongside the rfdetr_detection
@@ -71,6 +70,7 @@ typedef struct {
     const uint8_t* mask;  /* row-major (y, x) binary mask, or NULL */
     int mask_width;       /* width in pixels of the mask, or 0 */
     int mask_height;      /* height in pixels of the mask, or 0 */
+    uint32_t query_index; /* task-private selection identity for the mask */
 } rfdetr_detection;
 
 /* Init / detect parameters (forward-declared; full impl in Plan 2/3) */

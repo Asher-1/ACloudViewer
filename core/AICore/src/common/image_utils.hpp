@@ -111,14 +111,16 @@ Image resize_u8_antialias(const Image& src,
                           ResampleFilter filter,
                           ResampleImpl implementation);
 
-// Pillow 13 mode-F bilinear resize of planar floats, with double coefficients,
+// Pillow 13 mode-F resize of planar floats, with double coefficients,
 // a float intermediate and its dimension-dependent pass order.
-std::vector<float> resize_f32_bilinear_pil(const float* chw,
-                                           int width,
-                                           int height,
-                                           int channels,
-                                           int out_width,
-                                           int out_height);
+std::vector<float> resize_f32_pil(
+        const float* chw,
+        int width,
+        int height,
+        int channels,
+        int out_width,
+        int out_height,
+        ResampleFilter filter = ResampleFilter::Bilinear);
 
 }  // namespace img
 }  // namespace aicore

@@ -1683,6 +1683,68 @@ runs; this readback does not establish that every earlier timeout shared the
 same cause. Receipt:
 `build_app/Testing/parity-continuation/model-port-inspection/grounding/common-v81-scoped-strict-f32/cached-workspace-receipt.json`.
 
+
+## Facet and mixed-scene CPU sync repeatedly constructed unused materials
+
+- **Symptom** — A frame-free scene sync spent most of its time in disabled
+  objects' visibility handling. Ordinary mixed-scene sync constructed 4,173
+  default materials per sample for a scene with nine actors.
+- **Essence** — The visibility and selection-box cleanup paths used a full
+  draw context. That requested a new material and UUID for each context.
+  A typed null pointer also constructs a QSharedPointer control block on
+  Qt5 and Qt6.
+- **Fix** — Use the visibility context in `ccHObject` to initialize an empty
+  material pointer directly. Preserve the regular draw context for rendering,
+  including the octree path, and retain visibility dispatch in the bound views.
+- **Verification** — Ten focused tests passed three times each with Qt5 and
+  Qt6 under Xvfb. A callback trace recorded 20 material constructions per
+  mixed-scene sample after the change. Actor and visibility-dispatch counts
+  matched. See `FACET_SCENE_PERF.md` §10.15 for details.
+
+## Model-file deletion test dismissed a question without choosing its button
+
+- **Symptom:** the custom-GGUF workspace test reached a delete confirmation but
+  the selected cache file remained after its simulated Yes response.
+- **Essence:** calling `QMessageBox::done()` did not select a standard button;
+  the static `question()` result therefore did not exercise the Yes path.
+- **Fix owner:** the existing plugin test clicks the requested standard button,
+  as a user does. Production confirmation keeps No as the default.
+- **Verification:** import, reference removal, cancelled deletion and selected
+  cache-file deletion pass three times on Qt5 5.15.2 and Qt6 6.4.2. Evidence is
+  retained under `build_app/Testing/parity-continuation/model-port-inspection/custom-gguf-v84/`.
+
+## Closing a comparative view called a private selection binding method
+
+- **Symptom** — The VTK application failed to compile with both Linux Qt
+  majors because `ecvMultiViewWidget::onCloseView()` called the private
+  `cvSelectionToolController::setVisualizer()` method.
+- **Essence** — The layout duplicated the comparative view's teardown. The
+  comparative view clears its active subview through `ecvViewManager`, and
+  the selection controller owns the binding through `activeViewChanged`.
+- **Fix** — Close through `vtkComparativeViewWidget::shutdown()`. Its teardown
+  releases the active subview and detaches highlighting before destroying the
+  subviews. The layout disconnects the view's outgoing signals before removal.
+- **Verification** — Recompiled and linked `ACloudViewer` with Linux Qt 5.15.2
+  and VTK 9.3.1, and with Qt 6.4.2 and VTK 9.4.2. Eleven focused CTest targets
+  passed three times on each setup under Xvfb with software GL. The added
+  regression closes an active comparative subview through the layout and
+  checks that the controller releases its visualizer and the view manager
+  unregisters the subviews.
+
+## Renamed OCR GGUF changed the reported recognition language
+
+- **Symptom:** importing an English recognition GGUF with a custom filename
+  completed inference but reported Chinese; the paired real Run comparison
+  failed on both Qt majors.
+- **Essence:** the OCR context derived its language tag from the path basename,
+  even though the converter already records the source identity in GGUF.
+- **Fix owner:** `ocr_capi.cpp` reads `ocr.source.name` and maps the existing
+  English/Japanese source prefixes there. Recognition math is unchanged.
+- **Verification:** canonical and renamed English, Chinese and Japanese files
+  return identical typed results and language tags. All four custom-import
+  registrations pass three times on Qt5 and Qt6; seven selected OCR CPU
+  numerical scenarios pass. GPU numerical verification remains queued.
+
 ## Facet scene tests abort on displayless Linux CI
 
 - **Symptom** — `facet_scene_perf` aborts with

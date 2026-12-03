@@ -13,35 +13,6 @@
 #include "ecvPointCloud.h"
 #include "ecvViewManager.h"
 
-namespace {
-
-void removeObjectFromDisplays(const ccHObject* obj) {
-    if (!obj || !ecvViewManager::instance().activeWidget()) return;
-    CC_DRAW_CONTEXT context;
-    context.removeViewID = obj->getViewId();
-    context.removeEntityType = obj->getEntityType();
-    context.display = obj->getDisplay();
-    if (auto* disp = context.display
-                             ? context.display
-                             : ecvViewManager::instance().getEffectiveView())
-        disp->removeEntities(context);
-}
-
-void hideShowObjectOnDisplays(const ccHObject* obj, bool visible) {
-    if (!obj || !ecvViewManager::instance().activeWidget()) return;
-    CC_DRAW_CONTEXT context;
-    context.visible = visible;
-    context.viewID = obj->getViewId();
-    context.hideShowEntityType = obj->getEntityType();
-    context.display = obj->getDisplay();
-    if (auto* disp = context.display
-                             ? context.display
-                             : ecvViewManager::instance().getEffectiveView())
-        disp->hideShowEntities(context);
-}
-
-}  // namespace
-
 ccGenericPrimitive::ccGenericPrimitive(QString name /*=QString()*/,
                                        const ccGLMatrix* transMat /*=0*/)
     : ccMesh(new ccPointCloud("vertices")), m_drawPrecision(0) {
@@ -244,10 +215,38 @@ const ccGLMatrix& ccGenericPrimitive::getGLTransformationHistory() const {
     return m_transformation;
 }
 
-void ccGenericPrimitive::clearDrawings() { removeObjectFromDisplays(this); }
+void ccGenericPrimitive::removeObjectFromDisplay(const ccHObject& object) {
+    const auto& views = ecvViewManager::instance();
+    if (!views.activeWidget()) return;
+    CC_DRAW_CONTEXT context;
+    context.removeViewID = object.getViewId();
+    context.removeEntityType = object.getEntityType();
+    context.display = object.getDisplay();
+    auto* view = context.display ? context.display : views.getEffectiveView();
+    if (view) {
+        view->removeEntities(context);
+    }
+}
+
+void ccGenericPrimitive::hideShowObjectOnDisplay(const ccHObject& object,
+                                               bool visible) {
+    const auto& views = ecvViewManager::instance();
+    if (!views.activeWidget()) return;
+    auto context = CC_DRAW_CONTEXT::ForVisibility();
+    context.visible = visible;
+    context.viewID = object.getViewId();
+    context.hideShowEntityType = object.getEntityType();
+    context.display = object.getDisplay();
+    auto* view = context.display ? context.display : views.getEffectiveView();
+    if (view) {
+        view->hideShowEntities(context);
+    }
+}
+
+void ccGenericPrimitive::clearDrawings() { removeObjectFromDisplay(*this); }
 
 void ccGenericPrimitive::hideShowDrawings(CC_DRAW_CONTEXT& context) {
-    hideShowObjectOnDisplays(this, context.visible);
+    hideShowObjectOnDisplay(*this, context.visible);
 }
 
 void ccGenericPrimitive::applyTransformationToVertices() {

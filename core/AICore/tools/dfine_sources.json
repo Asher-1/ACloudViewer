@@ -3,10 +3,40 @@
   "upstream": "X-AnyLabeling-GGML 52017c62 (v4.3.4)",
   "classes_yaml": "anylabeling/configs/auto_labeling/dfine_s_obj2coco.yaml",
   "models": {
+    "dfine_seg_n_coco": {
+      "task": "segment",
+      "file": "dfine_seg_n_coco.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v4.0.0/dfine_seg_n_coco.onnx",
+      "sha256": "b94aead8b4521d1378dcf33f2a41ae5c1999bd7dd2e63c8d1a2a0b997ef1cb87",
+      "bytes": 18760427,
+      "config_file": "anylabeling/configs/auto_labeling/dfine_seg_n_coco.yaml",
+      "config_sha256": "9dbb5f62ce21de4fcb2d8e2f6dee93c20e47e9e69154355b326c50bd8dee0eee"
+    },
     "dfine_s_obj2coco": {
       "file": "dfine_s_obj2coco.onnx",
       "sha256": "b0667e9eb7b7d9676410fdbae6fcd229940c56b0f7a188805610934c7f8fa8c8",
       "bytes": 41729003
+    },
+    "dfine_m_obj2coco": {
+      "file": "dfine_m_obj2coco.onnx",
+      "sha256": "ee8e14312592366eae19fd8da181b255dc2d09a7824f9028cdb2c362a303eaca",
+      "bytes": 77823473,
+      "config_file": "anylabeling/configs/auto_labeling/dfine_m_obj2coco.yaml",
+      "config_sha256": "0243dcc61f2fcb46c225e46edc82dd8b7a3cb54e44f75212527ca69ef10454fa"
+    },
+    "dfine_l_obj2coco": {
+      "file": "dfine_l_obj2coco.onnx",
+      "sha256": "2304e3b89803d53b83a050aa9f23d5d17ba5630df11885d951d65229e86992c8",
+      "bytes": 124103407,
+      "config_file": "anylabeling/configs/auto_labeling/dfine_l_obj2coco.yaml",
+      "config_sha256": "92ac9d520a285e442b66561a29b5b6257082205516ab4fd93cff47b0fdf766c3"
+    },
+    "dfine_x_obj2coco": {
+      "file": "dfine_x_obj2coco.onnx",
+      "sha256": "f8e0411ecb4166f9c0e839b83fcf1c5d3b23c29409f5ad12349c25464d3b629a",
+      "bytes": 248089550,
+      "config_file": "anylabeling/configs/auto_labeling/dfine_x_obj2coco.yaml",
+      "config_sha256": "49484cb2f414bf31b55ef9eb0bee3cb168f56c8d664cfadb517d66bbf174eafb"
     }
   }
 }

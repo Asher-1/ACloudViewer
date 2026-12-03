@@ -1,8 +1,6 @@
 #pragma once
 
-
 #include "tasks/rfdetr/model_loader.hpp"
-
 
 struct ggml_context;
 struct ggml_tensor;
@@ -16,10 +14,9 @@ namespace rfdetr {
  *   q = k = tgt + query_pos
  *   sa  = self_attn(q, k, v=tgt)              # nn.MultiheadAttention, 8 heads
  *   tgt = norm1(tgt + sa)
- *   ca  = deformable_cross_attn(tgt+query_pos, memory, refpoints)  # MSDeformAttn, 16 heads, 2 points
- *   tgt = norm2(tgt + ca)
- *   ffn = linear2(relu(linear1(tgt)))
- *   tgt = norm3(tgt + ffn)
+ *   ca  = deformable_cross_attn(tgt+query_pos, memory, refpoints)  #
+ * MSDeformAttn, 16 heads, 2 points tgt = norm2(tgt + ca) ffn =
+ * linear2(relu(linear1(tgt))) tgt = norm3(tgt + ffn)
  *
  * With lite_refpoint_refine=True and bbox_reparam=True, refpoints are NOT
  * refined inside the decoder — every layer receives the same initial
@@ -50,12 +47,14 @@ namespace rfdetr {
  *   decoder.norm.output                    (256, 300, 1)   final
  *
  * Returns the final-norm output ne = (256, 300, 1). nullptr on error. */
-ggml_tensor* decoder_forward(ggml_context* ctx, const Model& m,
+ggml_tensor* decoder_forward(ggml_context* ctx,
+                             const Model& m,
                              ggml_tensor* tgt,
                              ggml_tensor* memory,
                              ggml_tensor* refpoints,
                              ggml_tensor* query_pos,
-                             int memory_H, int memory_W);
+                             int memory_H,
+                             int memory_W);
 
 /* Variant of decoder_forward that also returns per-layer post-norm outputs.
  *
@@ -73,14 +72,15 @@ ggml_tensor* decoder_forward(ggml_context* ctx, const Model& m,
  *
  * The caller must reserve space in `out_per_layer` for `decoder.layers`
  * pointers BEFORE calling. */
-ggml_tensor* decoder_forward_with_intermediates(
-    ggml_context* ctx, const Model& m,
-    ggml_tensor* tgt,
-    ggml_tensor* memory,
-    ggml_tensor* refpoints,
-    ggml_tensor* query_pos,
-    int memory_H, int memory_W,
-    ggml_tensor** out_per_layer);
+ggml_tensor* decoder_forward_with_intermediates(ggml_context* ctx,
+                                                const Model& m,
+                                                ggml_tensor* tgt,
+                                                ggml_tensor* memory,
+                                                ggml_tensor* refpoints,
+                                                ggml_tensor* query_pos,
+                                                int memory_H,
+                                                int memory_W,
+                                                ggml_tensor** out_per_layer);
 
 /* Compute query_sine_embed for a (4, num_queries) refpoints buffer.
  *
@@ -95,7 +95,10 @@ ggml_tensor* decoder_forward_with_intermediates(
  *                    out[2k+1] = cos(v / 10000^(2k/128))
  *
  * Exposed for tests + the decoder pre-pass. CPU-only.  */
-void compute_query_sine_embed(const float* refpoints, int num_queries,
-                              int d_half, float* out);
+void compute_query_sine_embed(const float* refpoints,
+                              int num_queries,
+                              int d_half,
+                              float* out,
+                              bool source_scaling = false);
 
 }  // namespace rfdetr

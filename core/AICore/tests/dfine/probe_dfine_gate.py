@@ -44,6 +44,8 @@ def main():
     ap.add_argument("--report", required=True)
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--warmup", type=int, default=1)
+    ap.add_argument("--threshold", type=float)
+    ap.add_argument("--iou", type=float, default=0.7)
     args = ap.parse_args()
 
     try:
@@ -97,6 +99,14 @@ def main():
     lib.aicore_dfine_detection_at.argtypes = [
         C.c_void_p, C.c_int, C.POINTER(Detection)]
     lib.aicore_dfine_detection_at.restype = C.c_int
+    lib.aicore_dfine_context_has_segmentation.argtypes = [C.c_void_p]
+    lib.aicore_dfine_context_has_segmentation.restype = C.c_int
+    lib.aicore_dfine_set_iou_threshold.argtypes = [C.c_void_p, C.c_float]
+    lib.aicore_dfine_set_iou_threshold.restype = C.c_int
+    lib.aicore_dfine_detection_mask.argtypes = [
+        C.c_void_p, C.c_int, C.c_void_p, C.c_int,
+        C.POINTER(C.c_int32), C.POINTER(C.c_int32)]
+    lib.aicore_dfine_detection_mask.restype = C.c_int
 
     class Timings(C.Structure):
         _fields_ = [("abi_version", C.c_uint32), ("valid_fields", C.c_uint32),
@@ -161,7 +171,8 @@ def main():
     entry = lib.aicore_dfine_model_by_filename(stem.encode())
     if not entry:
         return fail(f"model {stem} missing from the catalog")
-    threshold = float(entry.contents.confidence_threshold)
+    threshold = (args.threshold if args.threshold is not None else
+                 float(entry.contents.confidence_threshold))
     cache_dir = lib.aicore_dfine_model_cache_dir()
     lib.aicore_dfine_free_buffer(cache_dir) if cache_dir else None
 
@@ -182,20 +193,68 @@ def main():
     blob = np.expand_dims(blob.transpose(2, 0, 1), 0)
     so = ort.SessionOptions()
     so.log_severity_level = 3
+    so.intra_op_num_threads = args.threads
     sess = ort.InferenceSession(args.onnx, so,
                                 providers=["CPUExecutionProvider"])
-    labels, boxes, scores = sess.run(
-        None, {"images": blob, "orig_target_sizes": np.array([[S, S]])})
+    segmentation = len(sess.get_outputs()) == 4
+    reference_masks = []
+    if segmentation:
+        import cv2
+        blob = np.asarray(im.resize((S, S), Image.BILINEAR), np.float32)
+        blob = np.ascontiguousarray(blob.transpose(2, 0, 1)[None] / 255.0)
+        labels, boxes, scores, masks = sess.run(None, {"input": blob})
+    else:
+        labels, boxes, scores = sess.run(
+            None, {"images": blob, "orig_target_sizes": np.array([[S, S]])})
     sc = scores[0]
     ref = []
-    for i in np.argsort(-sc):
+    selected = np.argsort(-sc)
+    if segmentation:
+        clipped = boxes[0].clip(0, S).astype(np.float32)
+        selected = np.flatnonzero(
+            (sc >= threshold) & (labels[0] >= 0) & (labels[0] < CLASS_NAMES) &
+            (clipped[:, 2] > clipped[:, 0]) & (clipped[:, 3] > clipped[:, 1]))
+        if len(selected):
+            # Upstream dfine_seg.py uses class-offset, greedy numpy_nms.
+            shifted = clipped[selected] + labels[0][selected, None] * (
+                clipped[selected].max() + 1)
+            order = sc[selected].argsort()
+            kept = []
+            while order.size:
+                index = order[-1]
+                kept.append(index)
+                order = order[:-1]
+                xy1 = np.maximum(shifted[index, :2], shifted[order, :2])
+                xy2 = np.minimum(shifted[index, 2:], shifted[order, 2:])
+                wh = np.maximum(0, xy2 - xy1)
+                intersection = wh[:, 0] * wh[:, 1]
+                area = ((shifted[:, 2] - shifted[:, 0]) *
+                        (shifted[:, 3] - shifted[:, 1]))
+                iou = intersection / (area[index] + area[order] - intersection)
+                order = order[iou <= args.iou]
+            selected = selected[kept]
+        scaled = clipped.copy()
+        scaled[:, [0, 2]] *= w / S
+        scaled[:, [1, 3]] *= h / S
+    for i in selected:
         if sc[i] < threshold:
             break
-        b = boxes[0][i]
-        x1 = float(max(0.0, min((b[0] - pad_w) / ratio, float(w))))
-        y1 = float(max(0.0, min((b[1] - pad_h) / ratio, float(h))))
-        x2 = float(max(0.0, min((b[2] - pad_w) / ratio, float(w))))
-        y2 = float(max(0.0, min((b[3] - pad_h) / ratio, float(h))))
+        if segmentation:
+            x1, y1, x2, y2 = map(float, scaled[i])
+            mask = cv2.resize(masks[0, i], (w, h),
+                              interpolation=cv2.INTER_LINEAR) >= 0.5
+            ix1, iy1, ix2, iy2 = scaled[i].astype(int)
+            mask[:iy1] = False
+            mask[iy2:] = False
+            mask[:, :ix1] = False
+            mask[:, ix2:] = False
+            reference_masks.append(mask)
+        else:
+            b = boxes[0][i]
+            x1 = float(max(0.0, min((b[0] - pad_w) / ratio, float(w))))
+            y1 = float(max(0.0, min((b[1] - pad_h) / ratio, float(h))))
+            x2 = float(max(0.0, min((b[2] - pad_w) / ratio, float(w))))
+            y2 = float(max(0.0, min((b[3] - pad_h) / ratio, float(h))))
         ref.append((int(labels[0][i]), float(sc[i]), (x1, y1, x2, y2)))
 
     # ---- engine run through the public C ABI ------------------------------
@@ -214,6 +273,12 @@ def main():
         return fail(f"engine load failed: {msg}")
 
     variant = lib.aicore_dfine_context_variant(ctx).decode()
+    if lib.aicore_dfine_context_has_segmentation(ctx) != int(segmentation):
+        lib.aicore_dfine_free(ctx)
+        return fail("segmentation introspection mismatch")
+    if lib.aicore_dfine_set_iou_threshold(ctx, args.iou):
+        lib.aicore_dfine_free(ctx)
+        return fail("IoU threshold rejected")
     image_size = lib.aicore_dfine_context_image_size(ctx)
     num_classes = lib.aicore_dfine_context_num_classes(ctx)
     n_names = C.c_uint32(0)
@@ -232,10 +297,12 @@ def main():
     else:
         first_name = ""
 
-    rgb = np.ascontiguousarray(np.array(im, dtype=np.uint8))
-    view = ImageView(rgb.ctypes.data, w, h, rgb.strides[0], 1)  # RGB8
+    rgb = np.zeros((h, w + 7, 3), dtype=np.uint8)
+    rgb[:, :w] = np.asarray(im)[:, :, ::-1]
+    view = ImageView(rgb.ctypes.data, w, h, rgb.strides[0], 4)  # padded BGR8
 
     runs = []
+    mask_runs, mask_ious = [], []
     timings = Timings()
     for k in range(args.warmup + args.runs):
         rc = lib.aicore_dfine_detect_image(ctx, C.byref(view), threshold, 0)
@@ -248,6 +315,7 @@ def main():
             continue
         n = lib.aicore_dfine_detection_count(ctx)
         dets = []
+        mask_digests, run_ious = [], []
         for i in range(n):
             d = Detection()
             if lib.aicore_dfine_detection_at(ctx, i, C.byref(d)) != 0:
@@ -257,6 +325,26 @@ def main():
             dets.append((int(d.class_id), name, float(d.score),
                          (float(d.x1), float(d.y1), float(d.x2),
                           float(d.y2))))
+            if segmentation:
+                mw, mh = C.c_int32(), C.c_int32()
+                length = lib.aicore_dfine_detection_mask(
+                    ctx, i, None, 0, C.byref(mw), C.byref(mh))
+                if (mw.value, mh.value, length) != (w, h, w * h):
+                    raise RuntimeError("mask geometry mismatch")
+                data = np.empty((h, w), np.uint8)
+                if lib.aicore_dfine_detection_mask(
+                        ctx, i, data.ctypes.data, length,
+                        C.byref(mw), C.byref(mh)) != length:
+                    raise RuntimeError("mask read failed")
+                if lib.aicore_dfine_detection_mask(
+                        ctx, i, data.ctypes.data, length - 1, None, None) != -1:
+                    raise RuntimeError("undersized mask buffer accepted")
+                mask_digests.append(hashlib.sha256(data.tobytes()).hexdigest())
+                if i < len(reference_masks):
+                    truth = reference_masks[i]
+                    union = int(np.count_nonzero((data != 0) | truth))
+                    intersection = int(np.count_nonzero((data != 0) & truth))
+                    run_ious.append(intersection / union if union else 1.0)
         # out-of-range read must fail
         if lib.aicore_dfine_detection_at(ctx, n, C.byref(Detection())) != -1:
             lib.aicore_dfine_free(ctx)
@@ -265,6 +353,8 @@ def main():
             lib.aicore_dfine_free(ctx)
             return fail("last_pipeline_timings failed after detect")
         runs.append(dets)
+        mask_runs.append(mask_digests)
+        mask_ious.append(run_ious)
 
     steady = int(len(runs) > 1 and all(r == runs[0] for r in runs[1:]))
     dets = runs[0] if runs else []
@@ -272,8 +362,8 @@ def main():
     def key(t):
         return (-t[2], t[0])
 
-    eng = sorted(dets, key=key)
-    ref_sorted = sorted(ref, key=lambda t: (-t[1], t[0]))
+    eng = dets if segmentation else sorted(dets, key=key)
+    ref_sorted = ref if segmentation else sorted(ref, key=lambda t: (-t[1], t[0]))
     count_match = int(len(eng) == len(ref_sorted))
     label_match = int(count_match == 1 and
                       all(e[0] == r[0] for e, r in zip(eng, ref_sorted)))
@@ -326,6 +416,16 @@ def main():
             "e2e_ms": timings.e2e_ms,
         },
     }
+    if segmentation:
+        report.update(
+            segmentation=True,
+            min_mask_iou=min(mask_ious[0], default=1.0),
+            mean_mask_iou=float(np.mean(mask_ious[0])) if mask_ious[0] else 1.0,
+            mask_steady=int(len(mask_runs) > 1 and all(
+                row == mask_runs[0] for row in mask_runs[1:])),
+            mask_digests=mask_runs[0],
+            source_sha256=got,
+            iou_threshold=args.iou)
     with open(args.report, "w", encoding="utf-8") as f:
         json.dump(report, f, indent=1)
     # Stdout carries no gate metric names: the generic parser flattens both

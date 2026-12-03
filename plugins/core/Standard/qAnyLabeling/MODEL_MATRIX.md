@@ -1,5 +1,64 @@
 # qAnyLabeling AICore model matrix
 
+## Exact RF-DETR source continuation — 2026-12-03 (v92–v94)
+
+The existing RF-DETR GGML owner now accepts pinned X-AnyLabeling Nano, Small,
+Medium, Base and Base-COCO exports through five local F32 catalog entries.
+The offline converter verifies source/config/template digests, reconstructs
+QKV tensors, omits training groups, and preserves the Base export's fixed
+position grid and pruned backbone. Application inference uses the public
+typed AICore API and native GGML; ONNX Runtime is limited to the truth probe.
+
+Nano/Small/Medium pass nine CPU scenarios (18 process attempts), including
+positive bus images, explicit negative synthetic images and exact ordered
+300-result low-threshold comparisons. F32 convolution inputs correct the
+source-profile drift caused by the stock F16 im2col operation; the legacy
+model path retains its previous numerical choices. Qt5 and Qt6 each pass
+the three RF-DETR registrations three times. The expanded five-checkpoint,
+15-scenario CPU gate is running; Vulkan/CUDA wait behind the active full
+Grounding and OCR gates. Evidence is under
+`build_app/Testing/parity-continuation/model-port-inspection/rfdetr-v91`,
+`rfdetr-v93` and `rfdetr-v94`.
+
+The current structural inventory binds 15 of 204 configurations across the
+91 adapter types. These are dependency declarations, not 204 completed model
+ports. Official RF-DETR Large has a 768-channel backbone and two projector
+levels (80/20), unlike the existing same-name 384-channel single-level GGUF;
+its SHA-pinned topology receipt remains separate from implemented ports.
+Publication and live vendor-service acceptance retain their existing status.
+
+## Custom GGUF acceptance update — 2026-12-03 (v88)
+
+The four affected workspace and real Run registrations now pass three times
+on **Qt5 5.15.2 and Qt6 6.4.2** (12 executions per major). Both receipts confirm
+unchanged runtime artifacts. Coverage includes import/persistence/missing-file
+references, reference-only removal, cancelled/confirmed cache-file deletion,
+renamed classification and OCR models, and a renamed multi-file VLM with its
+companions retained in the shared cache. OCR language now comes from the
+existing `ocr.source.name` GGUF metadata instead of the external filename.
+The seven selected post-fix OCR CPU numerical scenarios also pass; CUDA and
+Vulkan are queued. This closes the scoped custom-import/file-management Qt
+gate, not the complete upstream migration or release matrix.
+
+Evidence: `build_app/Testing/parity-continuation/model-port-inspection/custom-gguf-v84/dual-qt-custom-import-v88-closure.json`.
+
+## Continuation checkpoint — 2026-12-03 (v83–v87)
+
+Exact D-FINE S/M/L/X detection exports now have pinned source/config identities,
+GGUF conversion and native GGML consumers. CPU passes all eight scenarios,
+including a positive bus case for every checkpoint; CUDA/Vulkan are queued.
+The 204-config / 91-adapter inventory has ten complete structural dependency
+bindings, which are not complete migration/release evidence. Segmentation
+checkpoints and the remaining registrations retain their separate backlog.
+
+Custom GGUF import/reference persistence and per-file management are
+implemented through the existing catalog picker. A real paired OCR import
+test exposed a filename-derived language-tag defect; its owner fix and the
+complete dual-Qt repeats are in progress. The fresh frozen v83 complete
+23-scenario three-backend regression is also running. Current receipts and
+boundaries are recorded in `TODOS2.md` (v83–v87); historical passes below do not
+substitute for these pending final-runtime gates.
+
 ## Current acceptance checkpoint — 2026-12-02 (v81/v82)
 
 The OpenVision F32 precision fix passes every affected manifest consumer on
@@ -1717,3 +1776,31 @@ is not a prerequisite implied by the GGML-only runtime rule. Exact checkpoint
 identity, supported operators and numeric acceptance remain required for every
 migrated model; historical fixed-builder backlog prose does not establish an
 additional user requirement.
+
+
+## Exact RF-DETR detection and legacy compatibility checkpoint — 2026-12-03 (v97)
+
+All six official Nano, Small, Medium, Base, Base-COCO and Large detection
+exports now have local F32 conversions in the existing RF-DETR GGML task.
+Large reuses that owner with its verified 768-channel backbone, P3/P5
+projectors and 24-head/two-level/four-point cross-attention. There is no
+application ONNX Runtime or TensorRT inference dependency. All 18 selected
+CPU source-truth scenarios pass (36 successful process attempts), with
+unchanged score/box/rank gates. The three RF-DETR CTest registrations pass
+three repetitions on both real Qt5 and Qt6 runtimes. All 44 previously
+published models retain bit-exact CPU typed boxes, scores and binary-mask
+digests against the preceding frozen runtime, including repeated padded-BGR
+inputs. This is scoped numerical/compatibility evidence, not a performance
+or full-release claim.
+
+Evidence: `build_app/Testing/parity-continuation/model-port-inspection/rfdetr-v97/cpu-completion-receipt.json`,
+`legacy-compatibility-receipt.json` and `gpu-receipt.json` in the same folder.
+Vulkan/CUDA use the latest v97 frozen runtime and remain queued after the
+full Grounding, D-FINE and OCR gates. Older RF subset GPU queues were
+superseded before GPU execution; their completed CPU receipts remain intact.
+The structural inventory now binds 16 of 204 configurations, across the
+91 upstream adapters; these declarations do not establish 204 completed
+ports. RF-DETR Seg-Preview is the next exact export under inspection.
+Custom GGUF import/file-management retains the v88 dual-Qt acceptance.
+Publication remains paused and real vendor-service verification remains
+explicitly deferred by the operator.

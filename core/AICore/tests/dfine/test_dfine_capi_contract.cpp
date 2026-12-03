@@ -89,9 +89,8 @@ TEST(DfineCApiContract, ClassFilterOptionsAndFailedLoadIntrospection) {
     aicore_dfine_options_free(opts);
 }
 
-TEST(DfineCApiContract, CatalogSinglePublishedModel) {
-    // One published D-FINE container today (D-FINE-S COCO-80 F32).
-    EXPECT_EQ(aicore_dfine_model_count(), 1);
+TEST(DfineCApiContract, CatalogPublishedAndLocalModels) {
+    EXPECT_EQ(aicore_dfine_model_count(), 4);
     EXPECT_EQ(aicore_dfine_model_at(-1), nullptr);
     EXPECT_EQ(aicore_dfine_model_at(aicore_dfine_model_count()), nullptr);
     EXPECT_EQ(aicore_dfine_model_default_index(), 0);
@@ -110,6 +109,16 @@ TEST(DfineCApiContract, CatalogSinglePublishedModel) {
             aicore_dfine_model_by_filename(first->filename);
     EXPECT_TRUE(by_name != nullptr &&
                 std::strcmp(by_name->download_url, first->download_url) == 0);
+    const char* local[] = {"dfine_m_obj2coco.gguf", "dfine_l_obj2coco.gguf",
+                           "dfine_x_obj2coco.gguf"};
+    for (int i = 0; i < 3; ++i) {
+        const auto* entry = aicore_dfine_model_at(i + 1);
+        ASSERT_NE(entry, nullptr);
+        EXPECT_STREQ(entry->filename, local[i]);
+        EXPECT_EQ(entry->download_url, nullptr);
+        EXPECT_EQ(aicore_dfine_model_by_filename(local[i]), entry);
+        EXPECT_FLOAT_EQ(entry->confidence_threshold, 0.4f);
+    }
     EXPECT_EQ(aicore_dfine_model_by_filename("nope.gguf"), nullptr);
     EXPECT_EQ(aicore_dfine_model_by_filename(nullptr), nullptr);
     EXPECT_TRUE(aicore_dfine_model_download_base() != nullptr &&

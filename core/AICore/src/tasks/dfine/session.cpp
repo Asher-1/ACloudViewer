@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <numeric>
 #include <vector>
@@ -297,7 +298,11 @@ bool host_tile(const Node& nd,
     const HostVal* x = need(hv, nd.inputs[0], err);
     const HostVal* rep = need(hv, nd.inputs[1], err);
     if (!x || !rep) return false;
-    const int r = (int)x->shape.size();
+    auto shape = x->shape;
+    const bool expand = nd.op == "Expand";
+    if (expand && rep->shape.size() == 1 && rep->shape[0] > int64_t(shape.size()))
+        shape.insert(shape.begin(), size_t(rep->shape[0]) - shape.size(), 1);
+    const int r = int(shape.size());
     if ((int)rep->shape.size() != 1 || rep->shape[0] != r) {
         *err = "Tile repeats rank";
         return false;
@@ -307,9 +312,13 @@ bool host_tile(const Node& nd,
     v.shape.resize(r);
     for (int d = 0; d < r; ++d) {
         const int64_t rp = rep->is_int ? rep->i[d] : (int64_t)rep->f[d];
-        v.shape[d] = x->shape[d] * rp;
+        if (expand && shape[d] != 1 && rp != 1 && shape[d] != rp) {
+            *err = "Expand broadcast mismatch";
+            return false;
+        }
+        v.shape[d] = expand ? std::max(shape[d], rp) : shape[d] * rp;
     }
-    const auto src_st = strides_of(x->shape);
+    const auto src_st = strides_of(shape);
     const auto dst_st = strides_of(v.shape);
     const int64_t n = numel_of(v.shape);
     if (v.is_int)
@@ -322,7 +331,7 @@ bool host_tile(const Node& nd,
         for (int d = 0; d < r; ++d) {
             coord[d] = rem / dst_st[d];
             rem %= dst_st[d];
-            off += (coord[d] % x->shape[d]) * src_st[d];
+            off += (coord[d] % shape[d]) * src_st[d];
         }
         if (v.is_int)
             v.i[k] = x->i[off];
@@ -330,6 +339,54 @@ bool host_tile(const Node& nd,
             v.f[k] = x->f[off];
     }
     out[nd.outputs[0]] = std::move(v);
+    return true;
+}
+
+bool host_gather_nd(const Node& nd, HostStore& hv, std::string* err) {
+    const HostVal* data = need(hv, nd.inputs[0], err);
+    const HostVal* indices = need(hv, nd.inputs[1], err);
+    if (!data || !indices || indices->shape.empty() ||
+        attr_int(nd, "batch_dims", 0) != 0)
+        return false;
+    const int64_t depth = indices->shape.back();
+    if (depth <= 0 || depth > static_cast<int64_t>(data->shape.size())) {
+        *err = "GatherND index depth out of range";
+        return false;
+    }
+    HostVal result;
+    result.is_int = data->is_int;
+    result.shape.assign(indices->shape.begin(), indices->shape.end() - 1);
+    result.shape.insert(result.shape.end(), data->shape.begin() + depth,
+                        data->shape.end());
+    const auto strides = strides_of(data->shape);
+    const int64_t slices = indices->numel() / depth;
+    const int64_t size = numel_of(std::vector<int64_t>(
+            data->shape.begin() + depth, data->shape.end()));
+    if (result.is_int)
+        result.i.resize(slices * size);
+    else
+        result.f.resize(slices * size);
+    for (int64_t i = 0; i < slices; ++i) {
+        int64_t offset = 0;
+        for (int64_t j = 0; j < depth; ++j) {
+            int64_t index = indices->is_int
+                                    ? indices->i[i * depth + j]
+                                    : int64_t(indices->f[i * depth + j]);
+            if (index < 0) index += data->shape[j];
+            if (index < 0 || index >= data->shape[j]) {
+                *err = "GatherND index out of range";
+                return false;
+            }
+            offset += index * strides[j];
+        }
+        if (result.is_int)
+            std::copy_n(data->i.data() + offset, size,
+                        result.i.data() + i * size);
+        else
+            std::copy_n(data->f.data() + offset, size,
+                        result.f.data() + i * size);
+    }
+    hv[nd.outputs[0]] = std::move(result);
     return true;
 }
 
@@ -377,7 +434,9 @@ bool host_cast(const Node& nd,
         v.is_int = true;
         v.i.resize(n);
         for (int64_t k = 0; k < n; ++k)
-            v.i[k] = x->is_int ? x->i[k] : (int64_t)x->f[k];
+            v.i[k] = to == 9     ? x->at(k) != 0.f
+                     : x->is_int ? x->i[k]
+                                 : (int64_t)x->f[k];
     } else {
         *err = "Cast target type not in the audited export";
         return false;
@@ -433,11 +492,27 @@ bool host_binop(const Node& nd,
         }
         if (v.is_int) {
             const int64_t x = a->i[oa], y = b->i[ob];
-            v.i[k] = is_div ? (y != 0 ? x / y : 0) : (is_sub ? x - y : x * y);
+            if (nd.op == "Mod") {
+                if (y == 0) {
+                    *err = "integer Mod by zero";
+                    return false;
+                }
+                v.i[k] = x % y;
+                if (v.i[k] && (v.i[k] < 0) != (y < 0)) v.i[k] += y;
+            } else if (nd.op == "Equal")
+                v.i[k] = x == y;
+            else if (nd.op == "And")
+                v.i[k] = x != 0 && y != 0;
+            else if (nd.op == "Add")
+                v.i[k] = x + y;
+            else
+                v.i[k] = is_div ? (y != 0 ? x / y : 0)
+                                : (is_sub ? x - y : x * y);
         } else {
             const float x = a->at(oa), y = b->at(ob);
-            v.f[k] = is_div ? (y != 0.f ? x / y : 0.f)
-                            : (is_sub ? x - y : x * y);
+            v.f[k] = nd.op == "Add" ? x + y
+                     : is_div       ? (y != 0.f ? x / y : 0.f)
+                                    : (is_sub ? x - y : x * y);
         }
     }
     out[nd.outputs[0]] = std::move(v);
@@ -450,11 +525,74 @@ bool eval_host_node(const Model& m,
                     std::string* err) {
     if (nd.op == "TopK") return host_topk(nd, hv, hv, err);
     if (nd.op == "GatherElements") return host_gather_elements(nd, hv, hv, err);
-    if (nd.op == "Tile") return host_tile(nd, hv, hv, err);
+    if (nd.op == "GatherND") return host_gather_nd(nd, hv, err);
+    if (nd.op == "Tile" || nd.op == "Expand") return host_tile(nd, hv, hv, err);
     if (nd.op == "Unsqueeze") return host_unsqueeze(nd, hv, hv, err);
     if (nd.op == "Cast") return host_cast(nd, hv, hv, err);
-    if (nd.op == "Div" || nd.op == "Mul" || nd.op == "Sub")
+    if (nd.op == "Concat") {
+        const auto* info = m.find(nd.outputs[0]);
+        if (!info) return false;
+        HostVal result;
+        result.shape = info->shape;
+        const int axis =
+                int(norm_axis(attr_int(nd, "axis", 0), result.shape.size()));
+        const int64_t outer = numel_of(std::vector<int64_t>(
+                result.shape.begin(), result.shape.begin() + axis));
+        const int64_t inner = numel_of(std::vector<int64_t>(
+                result.shape.begin() + axis + 1, result.shape.end()));
+        const auto* first = need(hv, nd.inputs[0], err);
+        if (!first) return false;
+        result.is_int = first->is_int;
+        if (result.is_int)
+            result.i.resize(numel_of(result.shape));
+        else
+            result.f.resize(numel_of(result.shape));
+        int64_t offset = 0;
+        for (const auto& name : nd.inputs) {
+            const auto* input = need(hv, name, err);
+            if (!input || input->is_int != result.is_int) return false;
+            const int64_t size = input->shape[axis] * inner;
+            for (int64_t o = 0; o < outer; ++o) {
+                const int64_t dst = o * result.shape[axis] * inner + offset;
+                if (result.is_int)
+                    std::copy_n(input->i.data() + o * size, size,
+                                result.i.data() + dst);
+                else
+                    std::copy_n(input->f.data() + o * size, size,
+                                result.f.data() + dst);
+            }
+            offset += size;
+        }
+        hv[nd.outputs[0]] = std::move(result);
+        return true;
+    }
+    if (nd.op == "Div" || nd.op == "Mul" || nd.op == "Sub" || nd.op == "Add" ||
+        nd.op == "Mod" || nd.op == "Equal" || nd.op == "And")
         return host_binop(nd, hv, hv, err);
+    if (nd.op == "Sign" || nd.op == "Not") {
+        const auto* input = need(hv, nd.inputs[0], err);
+        if (!input) return false;
+        HostVal result = *input;
+        result.is_int = true;
+        result.i.resize(input->numel());
+        for (int64_t i = 0; i < input->numel(); ++i) {
+            const float x = input->at(i);
+            result.i[i] =
+                    nd.op == "Not" ? x == 0.f : int(x > 0.f) - int(x < 0.f);
+        }
+        result.f.clear();
+        hv[nd.outputs[0]] = std::move(result);
+        return true;
+    }
+    if (nd.op == "Reshape" || nd.op == "Squeeze" || nd.op == "Identity") {
+        const auto* input = need(hv, nd.inputs[0], err);
+        const auto* info = m.find(nd.outputs[0]);
+        if (!input || !info) return false;
+        HostVal result = *input;
+        result.shape = info->shape;
+        hv[nd.outputs[0]] = std::move(result);
+        return true;
+    }
     *err = "runtime host op not supported: " + nd.op + " (" + nd.name + ")";
     return false;
 }
@@ -493,6 +631,7 @@ Status Session::detect(const aicore_image_view& image,
                        float threshold,
                        uint32_t top_k) {
     detections.clear();
+    mask_width = mask_height = 0;
     timings = aicore_pipeline_timings{};
     timings.abi_version = AICORE_PIPELINE_TIMINGS_ABI_VERSION;
     if (!ready) return fail(*this, ERR_MODEL_LOAD, "model not loaded");
@@ -505,21 +644,24 @@ Status Session::detect(const aicore_image_view& image,
     const int S = model.image_size;
     const int w = img.width, h = img.height;
     const double ratio = std::min((double)S / w, (double)S / h);
-    const int nw = std::max(1, (int)(w * ratio));
-    const int nh = std::max(1, (int)(h * ratio));
+    const int nw = model.segmentation ? S : std::max(1, (int)(w * ratio));
+    const int nh = model.segmentation ? S : std::max(1, (int)(h * ratio));
     const int pad_x = (S - nw) / 2, pad_y = (S - nh) / 2;
-    std::vector<uint8_t> resized((size_t)nw * nh * 3);
-    aicore::img::cv_resize_linear_u8(img, resized.data(), nw, nh, 3);
+    const auto resized = aicore::img::resize_u8_antialias(
+            img, nw, nh, aicore::img::ResampleFilter::Bilinear,
+            aicore::img::ResampleImpl::kPil13);
     HostVal images;
     images.shape = {1, 3, S, S};
     images.f.assign((size_t)3 * S * S, 0.f);
     for (int y = 0; y < nh; ++y) {
-        const uint8_t* row = resized.data() + (size_t)y * nw * 3;
+        const uint8_t* row = resized.row(y);
         for (int x = 0; x < nw; ++x) {
             const size_t dst = (size_t)(pad_y + y) * S + (pad_x + x);
             for (int c = 0; c < 3; ++c)
                 images.f[(size_t)c * S * S + dst] =
-                        row[(size_t)x * 3 + c] * (1.f / 255.f);
+                        model.segmentation
+                                ? row[(size_t)x * 3 + c] / 255.f
+                                : row[(size_t)x * 3 + c] * (1.f / 255.f);
         }
     }
     HostVal sizes;
@@ -533,8 +675,8 @@ Status Session::detect(const aicore_image_view& image,
     const auto t1 = Clock::now();
     HostStore hv;
     seed_host(model, hv);
-    hv["images"] = std::move(images);
-    hv["orig_target_sizes"] = std::move(sizes);
+    hv[model.image_input] = std::move(images);
+    if (!model.segmentation) hv["orig_target_sizes"] = std::move(sizes);
     int next_seg = 0;
     auto seg_ready = [&](int k) {
         for (const auto& in : model.segments[k].inputs)
@@ -586,27 +728,126 @@ Status Session::detect(const aicore_image_view& image,
     if (!labels || !boxes || !scores) return fail(*this, ERR_INFERENCE, perr);
     const float thr = threshold > 0.f ? threshold : model.conf_threshold;
     const int64_t nq = labels->numel();
-    for (int64_t q = 0; q < nq; ++q) {
-        const float score = scores->at(q);
-        if (score < thr) continue;  // sorted descending: could break, but
-        const uint32_t cls = (uint32_t)labels->at(q);  // keep filter exact
-        if (!class_filter.empty() &&
-            std::find(class_filter.begin(), class_filter.end(), cls) ==
-                    class_filter.end())
-            continue;
-        Detection d;
-        d.class_id = cls;
-        d.score = score;
-        const float bx1 = boxes->at(q * 4 + 0);
-        const float by1 = boxes->at(q * 4 + 1);
-        const float bx2 = boxes->at(q * 4 + 2);
-        const float by2 = boxes->at(q * 4 + 3);
-        d.x1 = std::max(0.f, std::min((float)w, (bx1 - pad_x) / (float)ratio));
-        d.y1 = std::max(0.f, std::min((float)h, (by1 - pad_y) / (float)ratio));
-        d.x2 = std::max(0.f, std::min((float)w, (bx2 - pad_x) / (float)ratio));
-        d.y2 = std::max(0.f, std::min((float)h, (by2 - pad_y) / (float)ratio));
-        detections.push_back(d);
-        if (top_k > 0 && detections.size() >= top_k) break;
+    if (model.segmentation) {
+        const HostVal* masks = need(hv, "masks", &perr);
+        if (!masks || masks->shape.size() != 4 || masks->shape[0] != 1 ||
+            masks->shape[1] != nq || boxes->numel() != nq * 4 ||
+            scores->numel() != nq)
+            return fail(*this, ERR_INFERENCE, "invalid segmentation outputs");
+        std::vector<std::pair<int64_t, Detection>> candidates;
+        for (int64_t q = 0; q < nq; ++q) {
+            const int64_t cls =
+                    labels->is_int ? labels->i[q] : int64_t(labels->at(q));
+            if (scores->at(q) < thr || cls < 0 || cls >= model.num_classes)
+                continue;
+            Detection d;
+            d.class_id = uint32_t(cls);
+            d.score = scores->at(q);
+            d.x1 = std::clamp(boxes->at(q * 4), 0.f, float(S));
+            d.y1 = std::clamp(boxes->at(q * 4 + 1), 0.f, float(S));
+            d.x2 = std::clamp(boxes->at(q * 4 + 2), 0.f, float(S));
+            d.y2 = std::clamp(boxes->at(q * 4 + 3), 0.f, float(S));
+            if (d.x2 > d.x1 && d.y2 > d.y1)
+                candidates.emplace_back(q, std::move(d));
+        }
+        std::stable_sort(candidates.begin(), candidates.end(),
+                         [](const auto& a, const auto& b) {
+                             return a.second.score > b.second.score;
+                         });
+        std::vector<size_t> keep;
+        const float iou =
+                iou_threshold > 0.f ? iou_threshold : model.iou_threshold;
+        // O(Q^2) greedy class-aware NMS matches the upstream adapter; Q <= 300.
+        for (size_t i = 0; i < candidates.size(); ++i) {
+            const auto& d = candidates[i].second;
+            bool suppressed = false;
+            for (size_t j : keep) {
+                const auto& p = candidates[j].second;
+                if (d.class_id != p.class_id) continue;
+                const double ix = std::max(0., double(std::min(d.x2, p.x2)) -
+                                                       std::max(d.x1, p.x1));
+                const double iy = std::max(0., double(std::min(d.y2, p.y2)) -
+                                                       std::max(d.y1, p.y1));
+                const double overlap = ix * iy;
+                const double area =
+                        (double(d.x2) - d.x1) * (double(d.y2) - d.y1) +
+                        (double(p.x2) - p.x1) * (double(p.y2) - p.y1);
+                if (overlap / (area - overlap) > iou) {
+                    suppressed = true;
+                    break;
+                }
+            }
+            if (!suppressed) keep.push_back(i);
+        }
+        const int mw = int(masks->shape[3]), mh = int(masks->shape[2]);
+        mask_width = w;
+        mask_height = h;
+        for (size_t i : keep) {
+            auto& d = candidates[i].second;
+            if (!class_filter.empty() &&
+                std::find(class_filter.begin(), class_filter.end(),
+                          d.class_id) == class_filter.end())
+                continue;
+            d.x1 *= float(w) / S;
+            d.x2 *= float(w) / S;
+            d.y1 *= float(h) / S;
+            d.y2 *= float(h) / S;
+            const float* mask = masks->f.data() + candidates[i].first * mw * mh;
+            d.mask.assign(size_t(w) * h, 0);
+            // OpenCV INTER_LINEAR F32: half-pixel coordinates, no antialias.
+            // Resize only the final box crop; all other pixels remain zero.
+            for (int y = int(d.y1); y < int(d.y2); ++y) {
+                const float fy = float((y + .5) * mh / h - .5);
+                const int sy = int(std::floor(fy));
+                const float ay = fy - sy;
+                const int y0 = std::clamp(sy, 0, mh - 1),
+                          y1 = std::clamp(sy + 1, 0, mh - 1);
+                for (int x = int(d.x1); x < int(d.x2); ++x) {
+                    const float fx = float((x + .5) * mw / w - .5);
+                    const int sx = int(std::floor(fx));
+                    const float ax = fx - sx;
+                    const int x0 = std::clamp(sx, 0, mw - 1),
+                              x1 = std::clamp(sx + 1, 0, mw - 1);
+                    const float a = mask[y0 * mw + x0] * (1.f - ax) +
+                                    mask[y0 * mw + x1] * ax;
+                    const float b = mask[y1 * mw + x0] * (1.f - ax) +
+                                    mask[y1 * mw + x1] * ax;
+                    d.mask[size_t(y) * w + x] =
+                            (a * (1.f - ay) + b * ay) >= model.mask_threshold
+                                    ? 255
+                                    : 0;
+                }
+            }
+            detections.push_back(std::move(d));
+            if (top_k && detections.size() >= top_k) break;
+        }
+    } else {
+        for (int64_t q = 0; q < nq; ++q) {
+            const float score = scores->at(q);
+            if (score < thr) continue;  // sorted descending: could break, but
+            const uint32_t cls = (uint32_t)labels->at(q);  // keep filter exact
+            if (!class_filter.empty() &&
+                std::find(class_filter.begin(), class_filter.end(), cls) ==
+                        class_filter.end())
+                continue;
+            Detection d;
+            d.class_id = cls;
+            d.score = score;
+            const float bx1 = boxes->at(q * 4 + 0);
+            const float by1 = boxes->at(q * 4 + 1);
+            const float bx2 = boxes->at(q * 4 + 2);
+            const float by2 = boxes->at(q * 4 + 3);
+            d.x1 = std::max(0.f,
+                            std::min((float)w, (bx1 - pad_x) / (float)ratio));
+            d.y1 = std::max(0.f,
+                            std::min((float)h, (by1 - pad_y) / (float)ratio));
+            d.x2 = std::max(0.f,
+                            std::min((float)w, (bx2 - pad_x) / (float)ratio));
+            d.y2 = std::max(0.f,
+                            std::min((float)h, (by2 - pad_y) / (float)ratio));
+            detections.push_back(d);
+            if (top_k > 0 && detections.size() >= top_k) break;
+        }
     }
     timings.postprocess_ms = ms_since(t2);
     timings.valid_fields |= AICORE_TIMING_POSTPROCESS;

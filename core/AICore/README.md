@@ -9,6 +9,7 @@ ggml and its CPU/GPU backends remain private implementation details.
 | Need | Source of truth |
 |---|---|
 | Runtime topology, ownership, and data flow | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
+| Proposed Python bindings, batch inference, and wheel integration | [`docs/PYTHON_BINDINGS_DESIGN.md`](docs/PYTHON_BINDINGS_DESIGN.md) (design, not implemented) |
 | Model, parity, and performance tests | [`tests/TESTING.md`](tests/TESTING.md) |
 | Build switches | [`../../BUILD.md`](../../BUILD.md), [`../../cmake/AICoreOptions.cmake`](../../cmake/AICoreOptions.cmake) |
 | ggml version and archive digest | [`../../3rdparty/llama/llama_cpp.cmake`](../../3rdparty/llama/llama_cpp.cmake) |

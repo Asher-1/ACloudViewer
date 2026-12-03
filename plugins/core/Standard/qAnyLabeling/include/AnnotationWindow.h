@@ -112,11 +112,19 @@ private:
         float iouDefault = -1.0f;
         QString segmenterFilename;
         QString groundingOutputDefault;
+        // User-owned file; filename/family template metadata stays
+        // catalog-owned.
+        QString localPath;
+        QString templateFamily;
     };
 
     void createUi();
     void createActions();
     void populateModels();
+    QString addCustomModel(const QString& path,
+                           const QString& family,
+                           const QString& filename);
+    void saveCustomModels() const;
     void refreshQuantizations();
     QString modelCacheDirectory(const QString& task) const;
     // Prompt field state of the selected WeVisOne-VL task.

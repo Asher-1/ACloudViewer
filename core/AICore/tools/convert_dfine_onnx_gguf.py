@@ -214,6 +214,37 @@ def graph_hparams(model):
     }
 
 
+def segmentation_hparams(model, config):
+    """Audit the segmentation export independently of detection node names."""
+    from onnx import numpy_helper
+
+    inputs = {value.name: shape(value) for value in model.graph.input}
+    outputs = {value.name: shape(value) for value in model.graph.output}
+    if inputs != {"input": [1, 3, 640, 640]} or outputs != {
+            "labels": [1, 300], "boxes": [1, 300, 4],
+            "scores": [1, 300], "masks": [1, 300, 160, 160]}:
+        fail(f"segmentation input/output contract: {inputs}, {outputs}")
+    initializers = {item.name: numpy_helper.to_array(item)
+                    for item in model.graph.initializer}
+    bias = initializers.get("model.decoder.enc_score_head.bias")
+    if bias is None or bias.ndim != 1:
+        fail("segmentation score head bias is missing")
+    equations = [attribute_value(attr) for node in model.graph.node
+                 if node.op_type == "Einsum" for attr in node.attribute
+                 if attr.name == "equation"]
+    if equations != ["bqc,bchw->bqhw"]:
+        fail(f"segmentation mask contraction: {equations}")
+    return {
+        "dfine.task": "segment",
+        "dfine.eval_spatial_size": 640,
+        "dfine.num_classes": int(bias.size),
+        "dfine.preprocess.resize": "bilinear_stretch",
+        "dfine.postprocess.nms": "class_aware",
+        "dfine.postprocess.iou_threshold": float(config["iou_threshold"]),
+        "dfine.postprocess.mask_threshold": float(config["mask_threshold"]),
+    }
+
+
 def load_classes(path: Path):
     import yaml
 
@@ -268,8 +299,17 @@ def main() -> int:
             f"and gguf: {exc}") from exc
 
     model = onnx.load(str(args.model), load_external_data=False)
-    classes, threshold = load_classes(args.upstream / sources["classes_yaml"])
-    hparams = graph_hparams(model)
+    config = args.upstream / (source.get("config_file", sources["classes_yaml"])
+                             if source else sources["classes_yaml"])
+    if (source and source.get("config_sha256") and
+            sha256(config) != source["config_sha256"]):
+        raise SystemExit("upstream config SHA-256 mismatch")
+    classes, threshold = load_classes(config)
+    if source and source.get("task") == "segment":
+        import yaml
+        hparams = segmentation_hparams(model, yaml.safe_load(config.read_text()))
+    else:
+        hparams = graph_hparams(model)
     if hparams["dfine.num_classes"] != len(classes):
         fail(f"{hparams['dfine.num_classes']} score classes but "
              f"{len(classes)} configured class names")
@@ -295,6 +335,9 @@ def main() -> int:
     writer.add_string("dfine.source.upstream", sources["upstream"])
     if source is not None:
         writer.add_string("dfine.source.filename", source["file"])
+        if source.get("config_sha256"):
+            writer.add_string("dfine.source.config_sha256",
+                              source["config_sha256"])
     writer.add_string("dfine.variant", args.variant)
     writer.add_uint32("dfine.onnx.ir_version", model.ir_version)
     writer.add_array("dfine.onnx.opsets", [
@@ -357,8 +400,7 @@ def main() -> int:
     print(f"{args.output}: {len(model.graph.node)} nodes, "
           f"{len(model.graph.initializer)} tensors, "
           f"{hparams['dfine.num_classes']} classes, "
-          f"reg_max {hparams['dfine.reg_max']}, "
-          f"{hparams['dfine.decoder.layer_count']} decoder layers")
+          f"task {hparams.get('dfine.task', 'detect')}")
     return 0
 
 

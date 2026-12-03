@@ -178,18 +178,26 @@ bool Model::load(const std::string& path, std::string* error) {
     if (!kv_str(gguf, "dfine.variant", &variant))
         return fail("missing dfine.variant");
     if (!kv_u32(gguf, "dfine.eval_spatial_size", &image_size) ||
-        !kv_u32(gguf, "dfine.num_classes", &num_classes) ||
-        !kv_u32(gguf, "dfine.num_queries", &num_queries) ||
-        !kv_u32(gguf, "dfine.reg_max", &reg_max) ||
-        !kv_u32(gguf, "dfine.encoder.layer_count", &encoder_layers) ||
-        !kv_u32(gguf, "dfine.decoder.layer_count", &decoder_layers) ||
-        !kv_u32(gguf, "dfine.decoder.anchor_count", &anchor_count))
+        !kv_u32(gguf, "dfine.num_classes", &num_classes))
         return fail("missing D-FINE hyperparameter keys");
     if (!kv_f32(gguf, "dfine.postprocess.conf_threshold", &conf_threshold))
         return fail("missing dfine.postprocess.conf_threshold");
-    if (!kv_str(gguf, "dfine.decoder.reg_scale_tensor", &reg_scale_tensor) ||
-        !kv_str(gguf, "dfine.decoder.anchor_tensor", &anchor_tensor))
-        return fail("missing reg_scale/anchor tensor names");
+    std::string task = "detect";
+    if (gguf_find_key(gguf, "dfine.task") >= 0 &&
+        !kv_str(gguf, "dfine.task", &task))
+        return fail("invalid dfine.task");
+    if (task != "detect" && task != "segment")
+        return fail("unknown dfine.task");
+    segmentation = task == "segment";
+    if (segmentation) {
+        image_input = "input";
+        if (!kv_f32(gguf, "dfine.postprocess.iou_threshold", &iou_threshold) ||
+            !kv_f32(gguf, "dfine.postprocess.mask_threshold",
+                    &mask_threshold) ||
+            !(iou_threshold > 0.f && iou_threshold <= 1.f) ||
+            !(mask_threshold > 0.f && mask_threshold < 1.f))
+            return fail("invalid segmentation thresholds");
+    }
     if (!kv_str_array(gguf, "dfine.class_names", &class_names) ||
         static_cast<int>(class_names.size()) != num_classes)
         return fail("dfine.class_names missing or inconsistent");
@@ -218,8 +226,9 @@ bool Model::load(const std::string& path, std::string* error) {
         ti.host = name == "orig_target_sizes";
         info[name] = ti;
     }
-    if (!info.count("images") || !info.count("orig_target_sizes"))
-        return fail("graph inputs must declare images and orig_target_sizes");
+    if (!info.count(image_input) ||
+        (!segmentation && !info.count("orig_target_sizes")))
+        return fail("graph inputs do not match the D-FINE task");
     // Weight shapes/dtypes (ONNX logical order). ggml pads every tensor to 4
     // dims and drops the original rank (scalars vs [1]), so the converter
     // pins the exact ONNX shapes in dfine.graph.initializer_shapes.
@@ -240,7 +249,7 @@ bool Model::load(const std::string& path, std::string* error) {
         ti.host = true;
         info[name] = ti;
     }
-    if (info.size() < weights.size() + 2)
+    if (info.size() < weights.size() + inputs_json.size())
         return fail("initializer shapes do not cover every weight");
 
     // Topology.
@@ -277,7 +286,7 @@ bool Model::load(const std::string& path, std::string* error) {
     if (!plan_segments(*this, error)) return false;
 
     // Contract checks against the audited topology.
-    const TensorInfo* img = find("images");
+    const TensorInfo* img = find(image_input);
     if (!img || img->shape.size() != 4 || img->shape[0] != 1 ||
         img->shape[1] != 3 || img->shape[2] != image_size ||
         img->shape[3] != image_size)

@@ -372,6 +372,31 @@ TEST_P(FactoryViews, CreatesAndDestroysTheActualOwner) {
     }
     EXPECT_EQ(ecvViewManager::instance().getAllViews().size(), before.size());
 }
+
+TEST(ViewLinkage, ClosingActiveComparativeViewReleasesSelectionBinding) {
+    scene();
+    auto& views = ecvViewManager::instance();
+    const auto before = views.getAllViews();
+    Cell cell("Render View (Comparative)");
+    ASSERT_TRUE(cell.created);
+    auto* comparison = cell.multi->findChild<vtkComparativeViewWidget*>();
+    ASSERT_NE(comparison, nullptr);
+    ASSERT_FALSE(comparison->subViews().isEmpty());
+    auto* frame = cell.multi->activeFrame();
+    ASSERT_NE(frame, nullptr);
+
+    auto* subView = comparison->subViews().front();
+    auto* selection = cvSelectionToolController::instance()->manager();
+    views.setActiveView(subView);
+    ASSERT_EQ(selection->getVisualizer(), subView->getVisualizer3D());
+
+    cell.multi->onCloseView(frame);
+    pump();
+    EXPECT_EQ(views.getAllViews(), before);
+    EXPECT_EQ(views.getActiveView(), nullptr);
+    EXPECT_EQ(selection->getVisualizer(), nullptr);
+}
+
 INSTANTIATE_TEST_SUITE_P(All18,
                          FactoryViews,
                          ::testing::Values("Render View",

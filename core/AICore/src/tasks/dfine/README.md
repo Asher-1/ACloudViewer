@@ -4,6 +4,32 @@ This directory owns the AICore `dfine` task: a first-party ggml port of the
 X-AnyLabeling D-FINE object-detection service (X-AnyLabeling-GGML `52017c62`,
 v4.3.4). The public C ABI is `core/AICore/include/aicore/dfine_capi.h`.
 
+## Exact-checkpoint continuation — 2026-12-03
+
+The catalog now includes the source S, M, L and X `obj2coco` exports. The
+existing native GGML engine handles their different encoder/decoder depths;
+no ONNX Runtime or TensorRT runtime was added. M/L/X remain local F32 entries
+with no download URL until publication is approved. Source URLs, byte counts,
+SHA-256 values and pinned upstream configuration hashes are recorded in
+`core/AICore/tools/dfine_sources.json`. Conversion checks preserve every source
+initializer and graph node and reject a mismatched configuration before writing.
+
+All eight CPU scenarios pass against their own upstream ONNX export: one
+original fixture and one positive bus fixture for each checkpoint, two process
+attempts per scenario. The positive cases return S=8, M=5, L=8 and X=5
+detections; count/labels match, maximum score error is below 2.2e-6 and maximum
+box error is below 0.000184 px. The bus fixture exposed the previous OpenCV
+resize mismatch; preprocessing now uses the shared PIL-compatible bilinear
+antialias implementation required by the upstream adapter. Existing thresholds
+remain unchanged. This evidence makes no performance claim.
+
+Frozen CPU evidence:
+`build_app/Testing/parity-continuation/model-port-inspection/dfine-v86/cpu/validation-cpu.json`.
+CUDA/Vulkan eight-scenario runs are queued after the complete Grounding GPU
+regression. D-FINE segmentation is a separate upstream adapter and remains
+unimplemented; these detection results do not qualify its five configurations.
+The historical delivery records below describe earlier checkpoints.
+
 Status as of 2026-11-29: the GGUF container converter and the public header
 exist. The ggml engine, catalog/digest entries, validation-manifest rows, the
 probe and the CMake closure are **not** implemented, so no detection result,

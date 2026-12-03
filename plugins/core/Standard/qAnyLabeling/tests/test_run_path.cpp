@@ -10,6 +10,7 @@
 // images come from the shared data cache; when they are absent the test is
 // skipped (exit 77) instead of downloading.
 
+#include <QtCompat.h>
 #include <aicore/attribute_capi.h>
 #include <aicore/grounding_capi.h>
 #include <aicore/sam3_capi.h>
@@ -28,6 +29,7 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QImage>
 #include <QInputDialog>
@@ -51,6 +53,7 @@
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QTreeWidget>
 #include <cstdio>
 #include <functional>
 
@@ -141,6 +144,44 @@ bool selectModel(QMainWindow* window,
     quant->setCurrentIndex(quantIndex);
     backend->setCurrentIndex(cpuIndex);
     return true;
+}
+
+bool importCustomModel(QMainWindow* window,
+                       const QString& filename,
+                       const QString& path) {
+    auto* browse = window->findChild<QPushButton*>("AnnotationModelBrowse");
+    if (!browse) return false;
+    bool imported = false;
+    QTimer::singleShot(0, [&]() {
+        auto* dialog =
+                qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* tree = dialog ? dialog->findChild<QTreeWidget*>(
+                                      "AnnotationModelCatalog")
+                            : nullptr;
+        auto* importModel = dialog ? dialog->findChild<QPushButton*>(
+                                             "AnnotationModelImport")
+                                   : nullptr;
+        if (!tree || !importModel) {
+            if (dialog) dialog->reject();
+            return;
+        }
+        const auto rows = tree->findItems(
+                filename, Qt::MatchExactly | Qt::MatchRecursive, 0);
+        if (rows.size() != 1) {
+            dialog->reject();
+            return;
+        }
+        tree->setCurrentItem(rows.front());
+        QTimer::singleShot(0, [&]() {
+            auto* fileDialog = qobject_cast<QFileDialog*>(
+                    QApplication::activeModalWidget());
+            if (fileDialog) qtCompatFileDialogSelectAndAccept(fileDialog, path);
+        });
+        importModel->click();
+        imported = dialog->result() == QDialog::Accepted;
+    });
+    browse->click();
+    return imported;
 }
 
 // Click Run and wait until the status label changes to something other than
@@ -281,6 +322,14 @@ int runOcr(QMainWindow* window,
                        !document["checked"].toBool(),
                "OCR replaces prior annotations, preserves document metadata "
                "and saves unchecked state"))
+        return 1;
+    const QString customPath = work.filePath("renamed-recognizer.gguf");
+    if (!check(QFile::copy(root + "ocr_models/ppocr-rec-en-q8_0.gguf",
+                           customPath) &&
+                       importCustomModel(window, "ppocr-rec-en-q8_0.gguf",
+                                         customPath),
+               "import renamed recognizer with catalog detector/classifier "
+               "dependencies"))
         return 1;
     for (int i = 0; i < detected.size(); ++i) {
         const auto shape = detected[i].toObject();
@@ -770,6 +819,22 @@ int runClassifier(QMainWindow* window,
                "closed classifier rejects in-flight result without rewriting "
                "flags"))
         return 1;
+    const QString customPath = work.filePath("renamed-classifier.gguf");
+    if (!check(QFile::copy(root + "yolo_models/yolo26n-cls-q8_0.gguf",
+                           customPath),
+               "copy custom classifier outside the model cache"))
+        return 1;
+    const bool imported =
+            importCustomModel(window, "yolo26n-cls-q8_0.gguf", customPath);
+    QString customStatus;
+    if (!check(imported && runAndWait(window, &customStatus, nullptr) &&
+                       readJson(sidecar)["flags"].toObject() == savedFlags &&
+                       readJson(sidecar)["shapes"].toArray().size() == 1,
+               "renamed user GGUF executes the original task and matches the "
+               "catalog classifier")) {
+        std::fprintf(stderr, "%s\n", customStatus.toUtf8().constData());
+        return 1;
+    }
     std::fprintf(
             stdout,
             "Classifier real-model workflow: 1000 categories, one selected; "
@@ -1616,6 +1681,14 @@ int runWeVisOne(QMainWindow* window,
                "Detection boxes carry the queried labels in source pixels, "
                "replace the prior shapes and save unchecked"))
         return 1;
+
+    const QString customPath = work.filePath("renamed-wevisone.gguf");
+    if (!check(QFile::copy(vlmWeights, customPath) &&
+                       importCustomModel(window, "wevisone-vlm-2b-q8_0.gguf",
+                                         customPath),
+               "import renamed VLM with catalog projector and mask decoder"))
+        return 1;
+    text->setText("sofa, pillow, lamp");
 
     // Replace (Off) (upstream preserve_existing_annotations): the rerun
     // appends its boxes to the existing shapes instead of clearing them.

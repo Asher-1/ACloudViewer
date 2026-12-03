@@ -41,6 +41,21 @@ void centered_normalize(const float* x, float* y, int columns, float epsilon) {
     for (int col = 0; col < columns; ++col) y[col] /= denominator;
 }
 
+void residual_normalize(const float* x, float* y, int columns, float epsilon) {
+    // Fused residual LayerNorm uses E[x^2] - E[x]^2, unlike the standalone
+    // Welford kernel. Preserve scalar accumulation and final division.
+    float mean = 0.f, square = 0.f;
+    for (int col = 0; col < columns; ++col) {
+        mean += x[col];
+        square += x[col] * x[col];
+    }
+    mean /= columns;
+    const float denominator =
+            std::sqrt(square / columns - mean * mean + epsilon);
+    for (int col = 0; col < columns; ++col)
+        y[col] = (x[col] - mean) / denominator;
+}
+
 static float reduce(const float* x,
                     int n,
                     float mean = 0.f,

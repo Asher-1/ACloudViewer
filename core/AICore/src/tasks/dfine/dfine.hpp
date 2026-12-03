@@ -88,25 +88,23 @@ struct Segment {
 struct Model {
     gguf_context* gguf = nullptr;
     ggml_context* meta = nullptr;  // weight descriptors + host data
-    std::map<std::string, ggml_tensor*> weights;  // GGUF name (dfine.*) -> tensor
+    std::map<std::string, ggml_tensor*>
+            weights;  // GGUF name (dfine.*) -> tensor
     std::vector<Node> nodes;
-    std::map<std::string, TensorInfo> info;     // value name -> shape/residency
-    std::map<std::string, HostConst> consts;    // folded host constants
-    std::vector<Segment> segments;              // three device segments
-    std::vector<int> boundaries;                // TopK/GatherElements node idx
+    std::map<std::string, TensorInfo> info;   // value name -> shape/residency
+    std::map<std::string, HostConst> consts;  // folded host constants
+    std::vector<Segment> segments;            // three device segments
+    std::vector<int> boundaries;              // TopK/GatherElements node idx
 
     // Graph-declared hyperparameters (converter contract).
     std::string variant;
     int image_size = 640;
     int num_classes = 80;
-    int num_queries = 300;
-    int reg_max = 33;
-    int encoder_layers = 1;
-    int decoder_layers = 3;
-    int anchor_count = 8400;
     float conf_threshold = 0.40f;
-    std::string reg_scale_tensor;
-    std::string anchor_tensor;
+    bool segmentation = false;
+    std::string image_input = "images";
+    float iou_threshold = 0.70f;
+    float mask_threshold = 0.50f;
     std::vector<std::string> class_names;
 
     ~Model();

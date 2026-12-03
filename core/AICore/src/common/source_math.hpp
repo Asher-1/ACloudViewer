@@ -16,6 +16,10 @@ void centered_normalize(const float* input,
                         float* output,
                         int columns,
                         float epsilon);
+void residual_normalize(const float* input,
+                        float* output,
+                        int columns,
+                        float epsilon);
 void reduce_rows(const float* input, float* output, int rows, int columns);
 void group_norm(const float* input, float* output, int groups, int columns);
 void trig_rows(const float* input, float* output, int count, int cosine);

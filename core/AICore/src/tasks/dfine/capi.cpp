@@ -12,8 +12,10 @@
 // C-facing engine). The class-name pointer array is built once at load so
 // aicore_dfine_context_class_names hands out stable const char* storage.
 
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <new>
 #include <string>
 #include <vector>
@@ -169,6 +171,41 @@ AICORE_CAPI int aicore_dfine_last_pipeline_timings(
         const aicore_dfine_ctx* ctx, aicore_pipeline_timings* out) {
     if (ctx == nullptr) return -1;
     return aicore::capi::copy_pipeline_timings(ctx->session.timings, out);
+}
+
+AICORE_CAPI int aicore_dfine_context_has_segmentation(
+        const aicore_dfine_ctx* ctx) {
+    return ctx && ctx->session.ready && ctx->session.model.segmentation ? 1 : 0;
+}
+
+AICORE_CAPI int aicore_dfine_set_iou_threshold(aicore_dfine_ctx* ctx,
+                                               float iou) {
+    if (!ctx || !ctx->session.ready || !std::isfinite(iou) || iou > 1.f)
+        return -1;
+    ctx->session.iou_threshold = iou;
+    return 0;
+}
+
+AICORE_CAPI int aicore_dfine_detection_mask(const aicore_dfine_ctx* ctx,
+                                            int index,
+                                            unsigned char* buf,
+                                            int buf_size,
+                                            int32_t* width,
+                                            int32_t* height) {
+    if (width) *width = 0;
+    if (height) *height = 0;
+    if (!ctx || !ctx->session.ready || index < 0 || buf_size < 0 ||
+        size_t(index) >= ctx->session.detections.size())
+        return -1;
+    const auto& mask = ctx->session.detections[index].mask;
+    if (mask.empty()) return 0;
+    if (mask.size() > size_t(std::numeric_limits<int>::max())) return -1;
+    if (width) *width = ctx->session.mask_width;
+    if (height) *height = ctx->session.mask_height;
+    if (!buf) return buf_size == 0 ? int(mask.size()) : -1;
+    if (size_t(buf_size) < mask.size()) return -1;
+    std::memcpy(buf, mask.data(), mask.size());
+    return int(mask.size());
 }
 
 AICORE_CAPI const char* aicore_dfine_context_variant(

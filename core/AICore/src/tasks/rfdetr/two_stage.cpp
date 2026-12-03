@@ -28,17 +28,6 @@ ggml_tensor* fetch(const Model& m, const std::string& name) {
     return it->second;
 }
 
-/* Apply a Linear layer (W: (in, out), b: (out,)) to a (in, N) tokens tensor.
- *   ggml_mul_mat(W, x): contracts ne[0]=in → (out, N) */
-ggml_tensor* linear(ggml_context* ctx,
-                    ggml_tensor* x,
-                    ggml_tensor* W,
-                    ggml_tensor* b) {
-    ggml_tensor* y = ggml_mul_mat(ctx, W, x);
-    y = ggml_add(ctx, y, b);
-    return y;
-}
-
 }  // namespace
 
 void compute_proposal_grid(int width, int height, float wh_value, float* out) {
@@ -190,13 +179,17 @@ TwoStageOutput two_stage_forward(ggml_context* ctx,
     ggml_tensor* W_eo = fetch(m, "two_stage.enc_output.0.weight");
     ggml_tensor* b_eo = fetch(m, "two_stage.enc_output.0.bias");
     if (!W_eo || !b_eo) return out;
-    ggml_tensor* y = linear(ctx, tokens, W_eo, b_eo);
+    ggml_tensor* y = ops::linear(
+            ctx, W_eo, tokens, b_eo,
+            m.config.postprocess_mode == RfDetrPostprocessMode::XAnyLabeling);
 
     /* 3. enc_output_norm[0]: LayerNorm(256) over channel dim (ne[0]). */
     ggml_tensor* w_ln = fetch(m, "two_stage.enc_output_norm.0.weight");
     ggml_tensor* b_ln = fetch(m, "two_stage.enc_output_norm.0.bias");
     if (!w_ln || !b_ln) return out;
-    y = ops::layer_norm(ctx, y, w_ln, b_ln);
+    y = ops::layer_norm(
+            ctx, y, w_ln, b_ln,
+            m.config.postprocess_mode == RfDetrPostprocessMode::XAnyLabeling);
     publish("two_stage.enc_output_norm.output", y);
     out.enc_output_norm_out = y;
 
@@ -204,7 +197,9 @@ TwoStageOutput two_stage_forward(ggml_context* ctx,
     ggml_tensor* W_cls = fetch(m, "two_stage.enc_out_class_embed.0.weight");
     ggml_tensor* b_cls = fetch(m, "two_stage.enc_out_class_embed.0.bias");
     if (!W_cls || !b_cls) return out;
-    out.cls_all = linear(ctx, y, W_cls, b_cls);
+    out.cls_all = ops::linear(
+            ctx, W_cls, y, b_cls,
+            m.config.postprocess_mode == RfDetrPostprocessMode::XAnyLabeling);
 
     /* 5. enc_out_bbox_embed[0]: MLP(256 → 256 → 256 → 4), ReLU between layers
      * (rfdetr/models/math.py:MLP uses F.relu, NOT GELU). */
@@ -222,11 +217,18 @@ TwoStageOutput two_stage_forward(ggml_context* ctx,
             fetch(m, "two_stage.enc_out_bbox_embed.0.layers.2.bias");
     if (!W_b0 || !b_b0 || !W_b1 || !b_b1 || !W_b2 || !b_b2) return out;
 
-    ggml_tensor* h = linear(ctx, y, W_b0, b_b0);
+    ggml_tensor* h = ops::linear(
+            ctx, W_b0, y, b_b0,
+            m.config.postprocess_mode == RfDetrPostprocessMode::XAnyLabeling);
     h = ggml_relu(ctx, h);
-    h = linear(ctx, h, W_b1, b_b1);
+    h = ops::linear(
+            ctx, W_b1, h, b_b1,
+            m.config.postprocess_mode == RfDetrPostprocessMode::XAnyLabeling);
     h = ggml_relu(ctx, h);
-    ggml_tensor* bbox_delta = linear(ctx, h, W_b2, b_b2); /* (4, N) */
+    ggml_tensor* bbox_delta = ops::linear(
+            ctx, W_b2, h, b_b2,
+            m.config.postprocess_mode ==
+                    RfDetrPostprocessMode::XAnyLabeling); /* (4, N) */
 
     /* 6. bbox_reparam (=True for rfdetr-base): combine delta with proposals.
      *   cxcy = delta[:2] * proposals[2:] + proposals[:2]

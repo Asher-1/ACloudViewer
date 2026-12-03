@@ -53,6 +53,7 @@
 #include <QLineEdit>
 #include <QLineF>
 #include <QListWidget>
+#include <QLockFile>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -2085,6 +2086,9 @@ void AnnotationWindow::createUi() {
             QString key = model.task;
             key += QLatin1Char('\n');
             key += model.filename;
+            if (!model.localPath.isEmpty())
+                key += QLatin1Char('\n') + model.localPath + QLatin1Char('\n') +
+                       model.templateFamily;
             return key;
         };
         for (const Model& model : m_models) {
@@ -2110,8 +2114,12 @@ void AnnotationWindow::createUi() {
                 familyItems.insert(familyKey, family);
             }
             auto* variant = new QTreeWidgetItem(family);
-            variant->setText(0, model.filename);
-            variant->setToolTip(0, model.filename);
+            variant->setText(0,
+                             model.localPath.isEmpty()
+                                     ? model.filename
+                                     : QFileInfo(model.localPath).fileName());
+            variant->setToolTip(0, model.localPath.isEmpty() ? model.filename
+                                                             : model.localPath);
             variant->setData(0, Qt::UserRole, model.filename);
             variant->setData(0, Qt::UserRole + 1, model.family);
             variant->setData(0, Qt::UserRole + 2, model.task);
@@ -2124,7 +2132,8 @@ void AnnotationWindow::createUi() {
                                              modelCacheDirectory(model.task));
             const QString directory = modelCacheDirectories.value(model.task);
             const QString path =
-                    directory.isEmpty()
+                    !model.localPath.isEmpty() ? model.localPath
+                    : directory.isEmpty()
                             ? QString()
                             : QDir(directory).filePath(model.filename);
             QString cacheStatus;
@@ -2136,9 +2145,11 @@ void AnnotationWindow::createUi() {
                 cacheStatus = tr("Unavailable");
                 cacheDetails = tr("AICore did not provide a model cache path.");
             } else if (!QFileInfo::exists(path)) {
-                cacheStatus = model.url.isEmpty() ? tr("Convert locally")
-                                                  : tr("Not cached");
-                cacheDetails = model.url.isEmpty()
+                cacheStatus = !model.localPath.isEmpty() ? tr("Missing file")
+                              : model.url.isEmpty()      ? tr("Convert locally")
+                                                         : tr("Not cached");
+                cacheDetails = !model.localPath.isEmpty() ? path
+                               : model.url.isEmpty()
                                        ? tr("This catalog row has no published "
                                             "download; provide the converted "
                                             "GGUF at the AICore cache path.")
@@ -2147,7 +2158,8 @@ void AnnotationWindow::createUi() {
                                             "starts.");
             } else {
                 const QByteArray digest =
-                        model.digestHex.isEmpty()
+                        !model.localPath.isEmpty() ? QByteArray()
+                        : model.digestHex.isEmpty()
                                 ? ecvAssetIntegrity::PinnedDigest(
                                           model.filename)
                                 : model.digestHex;
@@ -2158,20 +2170,32 @@ void AnnotationWindow::createUi() {
                 if (ecvAssetIntegrity::isVerified(
                             path, anchor, 64 * 1024, gguf,
                             ecvAssetIntegrity::OnMiss::CheapChecksOnly)) {
-                    cacheStatus = tr("Cached");
+                    cacheStatus = model.localPath.isEmpty() ? tr("Cached")
+                                                            : tr("Custom file");
                     cacheDetails =
-                            tr("File is present in the AICore cache "
-                               "and passes the local cache checks. "
-                               "This view does not hash model files; "
-                               "the shared catalog download path checks "
-                               "the pinned digest when fetching.");
+                            !model.localPath.isEmpty()
+                                    ? tr("User-owned GGUF: %1\nTemplate: %2\n"
+                                         "The task checks model compatibility "
+                                         "when loading.")
+                                              .arg(path, model.templateFamily)
+                                    : tr("File is present in the AICore cache "
+                                         "and passes the local cache checks. "
+                                         "This view does not hash model files; "
+                                         "the shared catalog download path "
+                                         "checks "
+                                         "the pinned digest when fetching.");
                 } else {
-                    cacheStatus = tr("Invalid cache");
+                    cacheStatus = model.localPath.isEmpty()
+                                          ? tr("Invalid cache")
+                                          : tr("Invalid file");
                     cacheDetails =
-                            tr("Cached file failed the AICore "
-                               "integrity or format check; inference "
-                               "will replace it when a catalog download "
-                               "is available.");
+                            !model.localPath.isEmpty()
+                                    ? path
+                                    : tr("Cached file failed the AICore "
+                                         "integrity or format check; inference "
+                                         "will replace it when a catalog "
+                                         "download "
+                                         "is available.");
                 }
             }
             variant->setText(1, cacheStatus);
@@ -2191,20 +2215,159 @@ void AnnotationWindow::createUi() {
         help->setWordWrap(true);
         auto* buttons = new QDialogButtonBox(
                 QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+        auto* files = new QHBoxLayout;
+        auto* importModel = new QPushButton(tr("Import GGUF..."), &dialog);
+        importModel->setObjectName(QStringLiteral("AnnotationModelImport"));
+        importModel->setToolTip(
+                tr("Select a catalog model as the task template, then choose a "
+                   "compatible GGUF."));
+        auto* openFolder = new QPushButton(tr("Open folder"), &dialog);
+        openFolder->setObjectName(QStringLiteral("AnnotationModelFolder"));
+        auto* removeModel = new QPushButton(&dialog);
+        removeModel->setObjectName(QStringLiteral("AnnotationModelRemove"));
+        files->addWidget(importModel);
+        files->addWidget(openFolder);
+        files->addWidget(removeModel);
+        files->addStretch();
+        QString importedFamily;
+        QString importedFilename;
+        const auto selectedModel = [this, tree]() -> const Model* {
+            const auto* item = tree->currentItem();
+            if (!item) return nullptr;
+            const QString family = item->data(0, Qt::UserRole + 1).toString();
+            const QString filename = item->data(0, Qt::UserRole).toString();
+            for (const auto& model : m_models)
+                if (model.family == family && model.filename == filename)
+                    return &model;
+            return nullptr;
+        };
         buttons->button(QDialogButtonBox::Ok)->setText(tr("Select model"));
         buttons->button(QDialogButtonBox::Ok)->setEnabled(false);
         layout->addWidget(search);
         layout->addWidget(favoritesOnly);
         layout->addWidget(tree, 1);
         layout->addWidget(help);
+        layout->addLayout(files);
         layout->addWidget(buttons);
         const auto isVariant = [](const QTreeWidgetItem* item) {
             return item && !item->data(0, Qt::UserRole).toString().isEmpty();
         };
-        const auto updateSelection = [tree, buttons, isVariant]() {
+        const auto updateSelection = [this, tree, buttons, isVariant,
+                                      selectedModel, importModel, openFolder,
+                                      removeModel]() {
             buttons->button(QDialogButtonBox::Ok)
                     ->setEnabled(isVariant(tree->currentItem()));
+            const Model* model = selectedModel();
+            const bool local =
+                    model && model->filename.endsWith(QStringLiteral(".gguf"),
+                                                      Qt::CaseInsensitive);
+            const bool idle = !m_inferenceRunning && !m_batchRunning &&
+                              !m_downloader->isBusy();
+            importModel->setEnabled(idle && local &&
+                                    model->localPath.isEmpty());
+            openFolder->setEnabled(local);
+            removeModel->setText(model && !model->localPath.isEmpty()
+                                         ? tr("Remove reference")
+                                         : tr("Delete cached file..."));
+            const QString path =
+                    !local ? QString()
+                    : !model->localPath.isEmpty()
+                            ? model->localPath
+                            : QDir(modelCacheDirectory(model->task))
+                                      .filePath(model->filename);
+            removeModel->setEnabled(
+                    idle && local &&
+                    (!model->localPath.isEmpty() || QFileInfo::exists(path)));
         };
+        connect(m_worker, &AnnotationWorker::finished, &dialog,
+                [updateSelection](const AnnotationInference&) {
+                    updateSelection();
+                });
+        connect(m_downloader, &ecvModelDownloader::finished, &dialog,
+                [updateSelection](bool, const QString&) { updateSelection(); });
+        connect(importModel, &QPushButton::clicked, &dialog, [&]() {
+            const Model* model = selectedModel();
+            if (!model || !importModel->isEnabled()) return;
+            // Copy the template before appending can reallocate m_models.
+            const QString family = model->family;
+            const QString filename = model->filename;
+            const QString path = QFileDialog::getOpenFileName(
+                    &dialog, tr("Import compatible GGUF"), QString(),
+                    tr("GGUF models (*.gguf)"));
+            if (path.isEmpty()) return;
+            if (!QFileInfo(path).isReadable() ||
+                !path.endsWith(QStringLiteral(".gguf"), Qt::CaseInsensitive) ||
+                !ecvAssetIntegrity::isVerified(
+                        path, {}, 64 * 1024, true,
+                        ecvAssetIntegrity::OnMiss::CheapChecksOnly)) {
+                QMessageBox::warning(
+                        &dialog, tr("Cannot import model"),
+                        tr("Select a readable GGUF model of at least 64 KiB."));
+                return;
+            }
+            importedFamily = addCustomModel(path, family, filename);
+            if (importedFamily.isEmpty()) {
+                QMessageBox::warning(
+                        &dialog, tr("Cannot import model"),
+                        tr("Select a readable GGUF model of at least 64 KiB."));
+                return;
+            }
+            importedFilename = filename;
+            saveCustomModels();
+            dialog.accept();
+        });
+        connect(openFolder, &QPushButton::clicked, &dialog, [&]() {
+            const Model* model = selectedModel();
+            if (!model || !openFolder->isEnabled()) return;
+            const QString directory =
+                    model->localPath.isEmpty()
+                            ? modelCacheDirectory(model->task)
+                            : QFileInfo(model->localPath).absolutePath();
+            if (QDir().mkpath(directory))
+                QDesktopServices::openUrl(QUrl::fromLocalFile(directory));
+        });
+        connect(removeModel, &QPushButton::clicked, &dialog, [&]() {
+            const Model* model = selectedModel();
+            if (!model || !removeModel->isEnabled()) return;
+            if (!model->localPath.isEmpty()) {
+                const QString family = model->family;
+                m_models.erase(std::remove_if(m_models.begin(), m_models.end(),
+                                              [&](const Model& item) {
+                                                  return item.family == family;
+                                              }),
+                               m_models.end());
+                saveCustomModels();
+                m_model->removeItem(m_model->findText(family));
+                dialog.reject();
+                return;
+            }
+            const QString directory = modelCacheDirectory(model->task);
+            const QString path = QDir(directory).filePath(model->filename);
+            if (directory.isEmpty() ||
+                QMessageBox::question(
+                        &dialog, tr("Delete cached model"),
+                        tr("Delete this cached file? Other tasks may use it "
+                           "and will need to download it again.\n\n%1")
+                                .arg(path),
+                        QMessageBox::Yes | QMessageBox::No,
+                        QMessageBox::No) != QMessageBox::Yes)
+                return;
+            // Coordinate with the shared downloader's destination owner.
+            QLockFile lock(QDir(QDir(directory).canonicalPath())
+                                   .filePath(model->filename +
+                                             QStringLiteral(".download.lock")));
+            lock.setStaleLockTime(0);
+            if (!lock.tryLock(0) || !QFile::remove(path)) {
+                QMessageBox::warning(&dialog, tr("Cannot delete model"),
+                                     tr("The cached file is in use or cannot "
+                                        "be removed:\n%1")
+                                             .arg(path));
+                return;
+            }
+            tree->currentItem()->setText(1, tr("Not cached"));
+            tree->currentItem()->setToolTip(1, path);
+            updateSelection();
+        });
         connect(tree, &QTreeWidget::currentItemChanged, &dialog,
                 [updateSelection](QTreeWidgetItem*, QTreeWidgetItem*) {
                     updateSelection();
@@ -2282,12 +2445,17 @@ void AnnotationWindow::createUi() {
         tree->expandAll();
         applyFilter();
         updateSelection();
-        if (dialog.exec() != QDialog::Accepted ||
-            !isVariant(tree->currentItem()))
-            return;
+        if (dialog.exec() != QDialog::Accepted) return;
+        if (importedFamily.isEmpty() && !isVariant(tree->currentItem())) return;
         const QTreeWidgetItem* selected = tree->currentItem();
-        const QString family = selected->data(0, Qt::UserRole + 1).toString();
-        const QString filename = selected->data(0, Qt::UserRole).toString();
+        const QString family =
+                importedFamily.isEmpty()
+                        ? selected->data(0, Qt::UserRole + 1).toString()
+                        : importedFamily;
+        const QString filename =
+                importedFamily.isEmpty()
+                        ? selected->data(0, Qt::UserRole).toString()
+                        : importedFilename;
         const int familyIndex = m_model->findText(family);
         if (familyIndex < 0) return;
         m_model->setCurrentIndex(familyIndex);
@@ -8150,6 +8318,49 @@ QString AnnotationWindow::modelCacheDirectory(const QString& task) const {
     return resolve(aicore_yolo_model_cache_dir, aicore_yolo_free_buffer);
 }
 
+QString AnnotationWindow::addCustomModel(const QString& path,
+                                         const QString& family,
+                                         const QString& filename) {
+    const QFileInfo file(path);
+    // Keep unavailable references visible so they can be located or removed.
+    if (path.isEmpty()) return {};
+    const QString canonical =
+            file.exists() ? file.canonicalFilePath() : file.absoluteFilePath();
+    for (const auto& model : m_models)
+        if (model.localPath == canonical && model.templateFamily == family &&
+            model.filename == filename)
+            return model.family;
+    const auto base = std::find_if(
+            m_models.cbegin(), m_models.cend(), [&](const Model& model) {
+                return model.localPath.isEmpty() && model.family == family &&
+                       model.filename == filename;
+            });
+    if (base == m_models.cend()) return {};
+    Model model = *base;
+    model.localPath = canonical;
+    model.templateFamily = family;
+    model.family = tr("Custom: %1 [%2 / %3]").arg(canonical, family, filename);
+    model.url.clear();
+    model.digestHex.clear();
+    m_models.append(model);
+    m_model->addItem(model.family);
+    return model.family;
+}
+
+void AnnotationWindow::saveCustomModels() const {
+    QVariantList references;
+    for (const auto& model : m_models) {
+        if (model.localPath.isEmpty()) continue;
+        QVariantMap reference;
+        reference.insert(QStringLiteral("path"), model.localPath);
+        reference.insert(QStringLiteral("family"), model.templateFamily);
+        reference.insert(QStringLiteral("filename"), model.filename);
+        references.append(reference);
+    }
+    QSettings().setValue(QStringLiteral("qAnyLabeling/customModels"),
+                         references);
+}
+
 void AnnotationWindow::populateModels() {
     for (int i = 0; i < aicore_model_count(AICORE_MODEL_FAMILY_DEPTH); ++i) {
         const aicore_model_entry* entry =
@@ -8535,6 +8746,16 @@ void AnnotationWindow::populateModels() {
         model.iouDefault = 0.80f;
         m_models.append(model);
         if (m_model->findText(model.family) < 0) m_model->addItem(model.family);
+    }
+    const auto references =
+            QSettings()
+                    .value(QStringLiteral("qAnyLabeling/customModels"))
+                    .toList();
+    for (const auto& value : references) {
+        const auto reference = value.toMap();
+        addCustomModel(reference.value(QStringLiteral("path")).toString(),
+                       reference.value(QStringLiteral("family")).toString(),
+                       reference.value(QStringLiteral("filename")).toString());
     }
     refreshQuantizations();
     // Runtime registry projection (single point in ecvAICoreDeviceUiHelper):
@@ -13684,7 +13905,9 @@ void AnnotationWindow::runDetection() {
         m_status->setText(tr("Model cache is unavailable"));
         return;
     }
-    const QString path = QDir(directory).filePath(found->filename);
+    const QString path = found->localPath.isEmpty()
+                                 ? QDir(directory).filePath(found->filename)
+                                 : found->localPath;
     if (found->task == QStringLiteral("depth-nested")) {
         const char* metricName = "depth-anything-nested-metric.gguf";
         const aicore_model_entry* metric =
@@ -13694,8 +13917,7 @@ void AnnotationWindow::runDetection() {
             return;
         }
         const QString metricPath =
-                QDir(QFileInfo(path).absolutePath())
-                        .filePath(QString::fromLatin1(metricName));
+                QDir(directory).filePath(QString::fromLatin1(metricName));
         const ecvAssetIntegrity::Anchor metricAnchor{
                 QCryptographicHash::Sha256,
                 ecvAssetIntegrity::PinnedDigest(
@@ -13728,8 +13950,7 @@ void AnnotationWindow::runDetection() {
             m_status->setText(tr("Face landmark model unavailable"));
             return;
         }
-        const QString landmarkPath =
-                QDir(QFileInfo(path).absolutePath()).filePath(landmarkFilename);
+        const QString landmarkPath = QDir(directory).filePath(landmarkFilename);
         const ecvAssetIntegrity::Anchor landmarkAnchor{
                 QCryptographicHash::Sha256,
                 ecvAssetIntegrity::PinnedDigest(landmarkFilename)};
@@ -13764,8 +13985,7 @@ void AnnotationWindow::runDetection() {
         const QString layoutFilename = m_ocrLayout->currentData().toString();
         if (!layoutFilename.isEmpty()) dependencies.append(layoutFilename);
         for (const QString& dependency : dependencies) {
-            const QString detPath =
-                    QDir(QFileInfo(path).absolutePath()).filePath(dependency);
+            const QString detPath = QDir(directory).filePath(dependency);
             const ecvAssetIntegrity::Anchor detAnchor{
                     QCryptographicHash::Sha256,
                     ecvAssetIntegrity::PinnedDigest(dependency)};
@@ -13806,8 +14026,7 @@ void AnnotationWindow::runDetection() {
             m_status->setText(tr("Text encoder unavailable"));
             return;
         }
-        const QString textPath =
-                QDir(QFileInfo(path).absolutePath()).filePath(textFilename);
+        const QString textPath = QDir(directory).filePath(textFilename);
         const ecvAssetIntegrity::Anchor textAnchor{
                 QCryptographicHash::Sha256,
                 ecvAssetIntegrity::PinnedDigest(textFilename)};
@@ -13873,7 +14092,8 @@ void AnnotationWindow::runDetection() {
     }
     const ecvAssetIntegrity::Anchor anchor{
             QCryptographicHash::Sha256,
-            found->digestHex.isEmpty()
+            !found->localPath.isEmpty() ? QByteArray()
+            : found->digestHex.isEmpty()
                     ? ecvAssetIntegrity::PinnedDigest(filename)
                     : found->digestHex};
     if (ecvAssetIntegrity::isVerified(path, anchor, 64 * 1024, true)) {
@@ -13956,8 +14176,8 @@ void AnnotationWindow::runDetection() {
                 }
                 const QString partnerName =
                         QString::fromUtf8(partner->filename);
-                const QString partnerPath = QDir(QFileInfo(path).absolutePath())
-                                                    .filePath(partnerName);
+                const QString partnerPath =
+                        QDir(directory).filePath(partnerName);
                 const ecvAssetIntegrity::Anchor partnerAnchor{
                         QCryptographicHash::Sha256,
                         ecvAssetIntegrity::PinnedDigest(partnerName)};
@@ -13980,6 +14200,11 @@ void AnnotationWindow::runDetection() {
             }
         }
         startInference(path);
+        return;
+    }
+    if (!found->localPath.isEmpty()) {
+        m_status->setText(
+                tr("Custom GGUF is missing or invalid: %1").arg(path));
         return;
     }
     if (found->url.isEmpty()) {
@@ -14007,7 +14232,7 @@ void AnnotationWindow::runDetection() {
 }
 
 void AnnotationWindow::startInference(const QString& modelPath) {
-    const QString filename = QFileInfo(modelPath).fileName();
+    const QString filename = m_quant->currentData().toString();
     const auto model =
             std::find_if(m_models.cbegin(), m_models.cend(),
                          [&filename, this](const Model& item) {
@@ -14064,7 +14289,9 @@ void AnnotationWindow::startInference(const QString& modelPath) {
                 "Enter comma-separated class names or select a visual prompt"));
         return;
     }
+    const QString directory = modelCacheDirectory(model->task);
     AnnotationPrompt prompt = m_canvas->prompt();
+    prompt.catalogModelFilename = filename;
     prompt.maskEpsilon = maskEpsilon();
     prompt.preserveShapes = m_replaceToggle->isChecked();
     prompt.ramTagMode = m_ramTagMode;
@@ -14177,8 +14404,7 @@ void AnnotationWindow::startInference(const QString& modelPath) {
             const QByteArray architecture = [&]() {
                 for (int i = 0; i < aicore_relation_model_count(); ++i) {
                     const auto* e = aicore_relation_model_at(i);
-                    if (e && QString::fromUtf8(e->filename) ==
-                                     QFileInfo(modelPath).fileName())
+                    if (e && QString::fromUtf8(e->filename) == filename)
                         return QByteArray(e->architecture);
                 }
                 return QByteArray();
@@ -14356,8 +14582,7 @@ void AnnotationWindow::startInference(const QString& modelPath) {
     if (openVocabulary && model->supportsText && !visualPrompt) {
         const QString filename = m_textModel->currentData().toString();
         if (filename.isEmpty()) return;
-        prompt.textModelPath =
-                QDir(QFileInfo(modelPath).absolutePath()).filePath(filename);
+        prompt.textModelPath = QDir(directory).filePath(filename);
     }
     if (model->task == QStringLiteral("world") &&
         !m_objectTagger->currentData().toString().isEmpty()) {
@@ -14393,34 +14618,27 @@ void AnnotationWindow::startInference(const QString& modelPath) {
                                   .filePath(model->segmenterFilename);
     }
     if (task == QStringLiteral("depth-nested")) {
-        metricModelPath = QDir(QFileInfo(modelPath).absolutePath())
-                                  .filePath(QStringLiteral(
-                                          "depth-anything-nested-metric.gguf"));
+        metricModelPath = QDir(directory).filePath(
+                QStringLiteral("depth-anything-nested-metric.gguf"));
     }
     if (task == QStringLiteral("facedetect-dense")) {
-        metricModelPath =
-                QDir(QFileInfo(modelPath).absolutePath())
-                        .filePath(m_faceLandmark->currentData().toString());
+        metricModelPath = QDir(directory).filePath(
+                m_faceLandmark->currentData().toString());
     }
     if (task == QStringLiteral("ocr")) {
-        const QString detFilename =
-                ocrDetPartner(QFileInfo(modelPath).fileName());
+        const QString detFilename = ocrDetPartner(filename);
         if (detFilename.isEmpty()) {
             m_status->setText(tr("OCR det model unavailable"));
             return;
         }
-        metricModelPath =
-                QDir(QFileInfo(modelPath).absolutePath()).filePath(detFilename);
+        metricModelPath = QDir(directory).filePath(detFilename);
         if (m_ocrAngleClassifier->isChecked())
             prompt.ocrClassifierModelPath =
-                    QDir(QFileInfo(modelPath).absolutePath())
-                            .filePath(ocrClassifierPartner(
-                                    QFileInfo(modelPath).fileName()));
+                    QDir(directory).filePath(ocrClassifierPartner(filename));
         const QString layoutFilename = m_ocrLayout->currentData().toString();
         if (!layoutFilename.isEmpty())
             prompt.ocrLayoutModelPath =
-                    QDir(QFileInfo(modelPath).absolutePath())
-                            .filePath(layoutFilename);
+                    QDir(directory).filePath(layoutFilename);
     }
     m_ocrSkipRequested = false;
     prompt.iouThreshold = m_iou->value();
@@ -14439,9 +14657,24 @@ void AnnotationWindow::onInference(const AnnotationInference& result) {
                             .arg(m_batchIndex));
         return;
     }
+    const QString filename = m_quant->currentData().toString();
+    const auto selected = std::find_if(
+            m_models.cbegin(), m_models.cend(), [&](const Model& model) {
+                return model.family == m_model->currentText() &&
+                       model.filename == filename;
+            });
+    const QString expectedPath =
+            selected == m_models.cend()      ? QString()
+            : !selected->localPath.isEmpty() ? selected->localPath
+            : selected->task == QStringLiteral("remote-server") ||
+                            selected->task ==
+                                    QStringLiteral("grounding_dino_api")
+                    ? filename
+                    : QDir(modelCacheDirectory(selected->task))
+                              .filePath(filename);
     if (result.generation != m_generation || result.imagePath != m_imagePath ||
-        QFileInfo(result.modelPath).fileName() !=
-                m_quant->currentData().toString()) {
+        QFileInfo(result.modelPath).absoluteFilePath() !=
+                QFileInfo(expectedPath).absoluteFilePath()) {
         const QString message = tr("Inference inputs changed; run again");
         if (m_batchRunning)
             finishBatch(message);

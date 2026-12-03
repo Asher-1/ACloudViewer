@@ -132,6 +132,7 @@ private:
     void* m_landmarkContext = nullptr;
     void* m_groundingSegmenter = nullptr;
     QString m_modelPath;
+    QString m_catalogModelFilename;
     QString m_metricModelPath;
     QString m_ocrLayoutModelPath;
     QString m_ocrClassifierModelPath;

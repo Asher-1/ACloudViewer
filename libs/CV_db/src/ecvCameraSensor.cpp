@@ -98,20 +98,6 @@ void removeObjectFromDisplays(const ccHObject* obj) {
     }
 }
 
-void hideShowObjectOnDisplays(const ccHObject* obj, bool visible) {
-    if (!obj) return;
-    CC_DRAW_CONTEXT context;
-    context.visible = visible;
-    context.viewID = obj->getViewId();
-    context.hideShowEntityType = obj->getEntityType();
-
-    for (auto* view : ecvViewManager::instance().getAllViews()) {
-        if (!view) continue;
-        context.display = view;
-        view->hideShowEntities(context);
-    }
-}
-
 ecvGenericGLDisplay* resolveViewDisplay(ecvGenericGLDisplay* display) {
     if (display && display->viewContext()) {
         return display;
@@ -1776,10 +1762,16 @@ void ccCameraSensor::hideShowDrawings(CC_DRAW_CONTEXT& context) {
     context.viewID = this->getViewId();
     if (context.display) context.display->hideShowEntities(context);
 
-    if (m_frustumInfos.frustumHull) {
-        hideShowObjectOnDisplays(
-                m_frustumInfos.frustumHull,
-                context.visible && m_frustumInfos.drawSidePlanes);
+    if (const auto* hull = m_frustumInfos.frustumHull) {
+        auto hullContext = CC_DRAW_CONTEXT::ForVisibility();
+        hullContext.visible = context.visible && m_frustumInfos.drawSidePlanes;
+        hullContext.viewID = hull->getViewId();
+        hullContext.hideShowEntityType = hull->getEntityType();
+        for (auto* view : ecvViewManager::instance().getAllViews()) {
+            if (!view) continue;
+            hullContext.display = view;
+            view->hideShowEntities(hullContext);
+        }
     }
 }
 
