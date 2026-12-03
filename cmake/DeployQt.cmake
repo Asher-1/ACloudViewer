@@ -66,7 +66,7 @@ function( DeployQt )
 	if( _deploy_qt_plugins )
 		add_dependencies( ${DEPLOY_QT_TARGET} ${_deploy_qt_plugins} )
 	endif()
-	
+
 	get_target_property( name ${DEPLOY_QT_TARGET} NAME )
 		
 	if ( APPLE )
@@ -107,7 +107,7 @@ function( DeployQt )
 				--qt-plugins-dir "${qt_plugins_dir}"
 				--lib-path "${qt_libs_dir}" --lib-path "${CMAKE_BINARY_DIR}/bin" )
 		endif()
-		
+
 		# Single source of truth for the backend-module suffix is
 		# AICoreRuntimeLayout.cmake (GGML_MODULE_SUFFIX: ".so" on all
 		# non-Windows platforms, cache value from ggml configure takes

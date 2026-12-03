@@ -53,6 +53,15 @@ bool waitFor(const std::function<bool()>& predicate, int timeout = 4000) {
 struct Request {
     QByteArray headers, body;
 };
+QByteArray httpHeaderValue(const QByteArray& headers, const QByteArray& name) {
+    for (const QByteArray& line : headers.split('\n')) {
+        const int separator = line.indexOf(':');
+        if (separator >= 0 && line.left(separator).trimmed().compare(
+                                      name, Qt::CaseInsensitive) == 0)
+            return line.mid(separator + 1).trimmed();
+    }
+    return {};
+}
 }  // namespace
 
 TEST(PpocrDocumentTest, DocumentServiceAndEditors) {
@@ -329,13 +338,14 @@ TEST(PpocrDocumentTest, DocumentServiceAndEditors) {
     REQUIRE(received.value("layoutParsingResults").toArray().size() == 2);
     REQUIRE(received.value("_ppocr_meta").toObject().value("api_job_id") ==
             "test-job");
-    REQUIRE(requests[0].headers.contains("Authorization: bearer secret-test"));
+    REQUIRE(httpHeaderValue(requests[0].headers, "Authorization") ==
+            "bearer secret-test");
     REQUIRE(requests[0].headers.contains("multipart/form-data"));
     REQUIRE(requests[0].body.contains("PaddleOCR-VL-1.6") &&
             requests[0].body.contains("147384") &&
             requests[0].body.contains("useLayoutDetection"));
     REQUIRE(!PpocrServiceClient::optionalPayload().contains("fileType"));
-    REQUIRE(!requests[2].headers.contains("Authorization"));
+    REQUIRE(httpHeaderValue(requests[2].headers, "Authorization").isNull());
     mode = 1;
     client.parseFile(imagePath, settings);
     REQUIRE(waitFor([&]() { return finished == 2; }) && failure == "wrong key");
@@ -503,8 +513,10 @@ TEST(PpocrDocumentTest, DocumentServiceAndEditors) {
     REQUIRE(discovered[1].toObject().value("model_id") == "empty-map");
     REQUIRE(discovered[2].toObject().value("display_name") == "Last OCR");
     REQUIRE(remoteRequests[0].headers.startsWith("GET /v1/predict/v1/models "));
-    REQUIRE(remoteRequests[1].headers.contains("Token: remote-secret") &&
-            !remoteRequests[1].headers.contains("Authorization:"));
+    REQUIRE(httpHeaderValue(remoteRequests[1].headers, "Token") ==
+                    "remote-secret" &&
+            httpHeaderValue(remoteRequests[1].headers, "Authorization")
+                    .isNull());
     remote.serverUrl = remoteBase + "/v1/models";
     client.probeService(remote, "a-last");
     REQUIRE(waitFor([&]() { return probes == 2; }) &&
@@ -774,7 +786,8 @@ TEST(PpocrDocumentTest, DocumentServiceAndEditors) {
     }));
     REQUIRE(requests.size() == 3 &&
             requests[0].headers.startsWith("POST /jobs") &&
-            requests[0].headers.contains("Authorization: bearer secret-test"));
+            httpHeaderValue(requests[0].headers, "Authorization") ==
+                    "bearer secret-test");
     REQUIRE(!QFileInfo::exists(work + "/xanylabeling_data/paddleocr/jsons/" +
                                otherName + ".json"));
     auto* modelCombo = dialog->findChild<QComboBox*>("PpocrModel");

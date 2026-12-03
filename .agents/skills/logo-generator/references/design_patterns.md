@@ -131,7 +131,7 @@ Dot matrix is one of the most versatile and SVG-friendly patterns. The key is ch
     <circle cx="50" cy="65" r="3"/>
     <circle cx="37.01" cy="57.5" r="3"/>
     <circle cx="37.01" cy="42.5" r="3"/>
-    
+
     <!-- Ring 2: 12 dots, radius 25 from center, dot size 2.5 -->
     <circle cx="50" cy="25" r="2.5"/>
     <circle cx="62.5" cy="28.35" r="2.5"/>
@@ -393,11 +393,11 @@ Dot matrix is one of the most versatile and SVG-friendly patterns. The key is ch
 <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
   <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
     <!-- Approximated golden spiral using arcs -->
-    <path d="M 50 50 
-             A 5 5 0 0 1 55 50 
-             A 8 8 0 0 1 55 58 
-             A 13 13 0 0 1 42 58 
-             A 21 21 0 0 1 42 37 
+    <path d="M 50 50
+             A 5 5 0 0 1 55 50
+             A 8 8 0 0 1 55 58
+             A 13 13 0 0 1 42 58
+             A 21 21 0 0 1 42 37
              A 34 34 0 0 1 76 37"/>
     <!-- Center point -->
     <circle cx="50" cy="50" r="2" fill="currentColor" stroke="none"/>
@@ -423,12 +423,12 @@ Dot matrix is one of the most versatile and SVG-friendly patterns. The key is ch
     <path d="M 50 50 Q 50 30, 70 30" stroke="currentColor" stroke-width="2" fill="none"/>
     <path d="M 30 70 Q 20 40, 35 35" stroke="currentColor" stroke-width="1.5" fill="none" opacity="0.5"/>
     <path d="M 35 35 Q 50 35, 50 50" stroke="currentColor" stroke-width="1.5" fill="none" opacity="0.5"/>
-    
+
     <!-- Primary nodes (large) -->
     <circle cx="30" cy="70" r="5" fill="currentColor"/>
     <circle cx="50" cy="50" r="6" fill="currentColor"/>
     <circle cx="70" cy="30" r="5" fill="currentColor"/>
-    
+
     <!-- Secondary nodes (small, subtle) -->
     <circle cx="35" cy="35" r="2.5" fill="currentColor" opacity="0.4"/>
     <circle cx="65" cy="55" r="2" fill="currentColor" opacity="0.3"/>
@@ -504,7 +504,7 @@ Dot matrix is one of the most versatile and SVG-friendly patterns. The key is ch
     <line x1="70" y1="35" x2="70" y2="65" stroke="currentColor" stroke-width="1"/>
     <!-- Diagonal accent -->
     <path d="M 30 35 Q 50 50, 70 65" stroke="currentColor" stroke-width="2" fill="none" stroke-dasharray="4 2"/>
-    
+
     <!-- Rounded rectangle nodes -->
     <rect x="24" y="29" width="12" height="12" rx="3" fill="currentColor"/>
     <rect x="44" y="29" width="12" height="12" rx="3" fill="currentColor"/>
@@ -570,7 +570,7 @@ Dot matrix is one of the most versatile and SVG-friendly patterns. The key is ch
     <circle cx="50" cy="80" r="1.5"/><circle cx="65" cy="80" r="1.5"/>
     <circle cx="80" cy="80" r="1.5"/>
   </g>
-  
+
   <!-- Foreground: bold circle with inner detail -->
   <g>
     <circle cx="50" cy="50" r="22" fill="none" stroke="currentColor" stroke-width="2.5"/>

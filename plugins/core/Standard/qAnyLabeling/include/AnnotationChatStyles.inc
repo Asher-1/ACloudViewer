@@ -3,7 +3,8 @@
 // anylabeling/views/labeling/utils/theme.py SHA-256 d784333b2544b05d17f37360244784951dd6fb325ae719fa3a621f02407176fe
 // anylabeling/views/labeling/chatbot/config.py SHA-256 e23abb2ae8844a9eb3c752063764fa4794ead72ef89e55325e8ad2f3e062ec29
 // anylabeling/views/labeling/chatbot/style.py SHA-256 33b8635e340724cabe409add92a03fdc21bedc24e3dc213ba0008ab794628a0c
-{"dialog", R"chatstyle(
+static const char* const style_text_0[] = {
+    R"chatstyle(
         QDialog {
             background-color: #ffffff;
             border: none;
@@ -59,7 +60,10 @@
         QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
             width: 0px;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_1[] = {
+    R"chatstyle(
         QDialog {
             background-color: #1c1c1e;
             border: none;
@@ -115,8 +119,10 @@
         QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
             width: 0px;
         }
-    )chatstyle"},
-{"menu", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_2[] = {
+    R"chatstyle(
             QMenu {
                 background-color: #F9F9F9;
                 border: 1px solid #E5E5E5;
@@ -136,7 +142,10 @@
                 background-color: #E5E5E5;
                 margin: 4px 2px;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_3[] = {
+    R"chatstyle(
             QMenu {
                 background-color: #2c2c2e;
                 border: 1px solid #3a3a3c;
@@ -156,17 +165,24 @@
                 background-color: #3a3a3c;
                 margin: 4px 2px;
             }
-        )chatstyle"},
-{"main_splitter", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_4[] = {
+    R"chatstyle(
             QSplitter::handle {
                 background-color: #E5E5E5;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_5[] = {
+    R"chatstyle(
             QSplitter::handle {
                 background-color: #3a3a3c;
             }
-        )chatstyle"},
-{"provider_button", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_6[] = {
+    R"chatstyle(
             QPushButton {
                 background-color: transparent;
                 border: none;
@@ -188,7 +204,10 @@
             QPushButton:hover:!checked {
                 background-color: #e5e5e5;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_7[] = {
+    R"chatstyle(
             QPushButton {
                 background-color: transparent;
                 border: none;
@@ -210,54 +229,76 @@
             QPushButton:hover:!checked {
                 background-color: #3a3a3c;
             }
-        )chatstyle"},
-{"left_widget", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_8[] = {
+    R"chatstyle(
             QWidget {
                 background-color: #f5f5f7;
                 border-right: 1px solid #E5E5E5;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_9[] = {
+    R"chatstyle(
             QWidget {
                 background-color: #2c2c2e;
                 border-right: 1px solid #3a3a3c;
             }
-        )chatstyle"},
-{"middle_widget", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_10[] = {
+    R"chatstyle(
             QWidget {
                 background-color: #ffffff;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_11[] = {
+    R"chatstyle(
             QWidget {
                 background-color: #1c1c1e;
             }
-        )chatstyle"},
-{"chat_scroll_area", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_12[] = {
+    R"chatstyle(
             QScrollArea {
                 background-color: #ffffff;
                 border: none;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_13[] = {
+    R"chatstyle(
             QScrollArea {
                 background-color: #1c1c1e;
                 border: none;
             }
-        )chatstyle"},
-{"image_preview", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_14[] = {
+    R"chatstyle(
             QLabel {
                 background-color: #ffffff;
                 border: 1px solid #E5E5E5;
                 border-radius: 8px;
                 padding: 8px;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_15[] = {
+    R"chatstyle(
             QLabel {
                 background-color: #1c1c1e;
                 border: 1px solid #3a3a3c;
                 border-radius: 8px;
                 padding: 8px;
             }
-        )chatstyle"},
-{"button", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_16[] = {
+    R"chatstyle(
             QPushButton {
                 border: none;
                 background: transparent;
@@ -266,7 +307,10 @@
                 background-color: #DBDBDB;
                 border-radius: 8px;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_17[] = {
+    R"chatstyle(
             QPushButton {
                 border: none;
                 background: transparent;
@@ -275,8 +319,10 @@
                 background-color: #3a3a3c;
                 border-radius: 8px;
             }
-        )chatstyle"},
-{"model_button", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_18[] = {
+    R"chatstyle(
             QPushButton {
                 background-color: #F9F9F9;
                 border-radius: 8px;
@@ -293,7 +339,10 @@
                 outline: none;
                 border: none;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_19[] = {
+    R"chatstyle(
             QPushButton {
                 background-color: #2c2c2e;
                 border-radius: 8px;
@@ -310,8 +359,10 @@
                 outline: none;
                 border: none;
             }
-        )chatstyle"},
-{"settings_edit", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_20[] = {
+    R"chatstyle(
             QLineEdit {
                 border: 1px solid #E5E5E5;
                 border-radius: 8px;
@@ -328,7 +379,10 @@
                 border: 3px solid #0071e3;
                 background-color: #F9F9F9;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_21[] = {
+    R"chatstyle(
             QLineEdit {
                 border: 1px solid #3a3a3c;
                 border-radius: 8px;
@@ -345,8 +399,10 @@
                 border: 3px solid #0A84FF;
                 background-color: #2c2c2e;
             }
-        )chatstyle"},
-{"help_btn", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_22[] = {
+    R"chatstyle(
             QPushButton {
                 border: none;
                 background: transparent;
@@ -357,7 +413,10 @@
                 background-color: #F9F9F9;
                 border-radius: 8px;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_23[] = {
+    R"chatstyle(
             QPushButton {
                 border: none;
                 background: transparent;
@@ -368,8 +427,10 @@
                 background-color: #2c2c2e;
                 border-radius: 8px;
             }
-        )chatstyle"},
-{"tab_widget", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_24[] = {
+    R"chatstyle(
         QTabWidget::pane {
             border: none;
             background: transparent;
@@ -401,7 +462,10 @@
         QTabBar::tab:hover:!selected {
             background: #e5e5e5;
         }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_25[] = {
+    R"chatstyle(
         QTabWidget::pane {
             border: none;
             background: transparent;
@@ -433,8 +497,10 @@
         QTabBar::tab:hover:!selected {
             background: #3a3a3c;
         }
-        )chatstyle"},
-{"settings_tabs", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_26[] = {
+    R"chatstyle(
         QTabBar {
             background: #ffffff;
             border: none;
@@ -466,7 +532,10 @@
             border: none;
             image: none;
         }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_27[] = {
+    R"chatstyle(
         QTabBar {
             background: #1c1c1e;
             border: none;
@@ -498,8 +567,10 @@
             border: none;
             image: none;
         }
-        )chatstyle"},
-{"slider", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_28[] = {
+    R"chatstyle(
         QSlider {
             height: 20px;
         }
@@ -525,7 +596,10 @@
             background: #0071e3;
             border-radius: 2px;
         }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_29[] = {
+    R"chatstyle(
         QSlider {
             height: 20px;
         }
@@ -551,46 +625,68 @@
             background: #0A84FF;
             border-radius: 2px;
         }
-        )chatstyle"},
-{"right_splitter", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_30[] = {
+    R"chatstyle(
             QSplitter::handle {
                 background-color: #E5E5E5;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_31[] = {
+    R"chatstyle(
             QSplitter::handle {
                 background-color: #3a3a3c;
             }
-        )chatstyle"},
-{"right_widget", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_32[] = {
+    R"chatstyle(
             QWidget {
                 background-color: #ffffff;
                 border-left: none;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_33[] = {
+    R"chatstyle(
             QWidget {
                 background-color: #1c1c1e;
                 border-left: none;
             }
-        )chatstyle"},
-{"chat_container", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_34[] = {
+    R"chatstyle(
             QWidget {
                 background-color: #ffffff;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_35[] = {
+    R"chatstyle(
             QWidget {
                 background-color: #1c1c1e;
             }
-        )chatstyle"},
-{"input_container", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_36[] = {
+    R"chatstyle(
             QWidget {
                 background-color: transparent;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_37[] = {
+    R"chatstyle(
             QWidget {
                 background-color: transparent;
             }
-        )chatstyle"},
-{"input_frame", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_38[] = {
+    R"chatstyle(
             QFrame#inputFrame {
                 border: 1px solid #E5E5E5;
                 border-radius: 8px;
@@ -599,7 +695,10 @@
             QFrame#inputFrame:focus-within {
                 border: 1px solid #0071e3;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_39[] = {
+    R"chatstyle(
             QFrame#inputFrame {
                 border: 1px solid #3a3a3c;
                 border-radius: 8px;
@@ -608,8 +707,10 @@
             QFrame#inputFrame:focus-within {
                 border: 1px solid #0A84FF;
             }
-        )chatstyle"},
-{"message_input", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_40[] = {
+    R"chatstyle(
             QTextEdit {
                 border: none;
                 background-color: #F9F9F9;
@@ -635,7 +736,10 @@
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
                 height: 0px;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_41[] = {
+    R"chatstyle(
             QTextEdit {
                 border: none;
                 background-color: #2c2c2e;
@@ -661,8 +765,10 @@
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
                 height: 0px;
             }
-        )chatstyle"},
-{"send_button", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_42[] = {
+    R"chatstyle(
             QPushButton {
                 border: none;
                 background-color: #F9F9F9;
@@ -676,7 +782,10 @@
             QPushButton:disabled {
                 opacity: 0.5;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_43[] = {
+    R"chatstyle(
             QPushButton {
                 border: none;
                 background-color: #2c2c2e;
@@ -690,34 +799,46 @@
             QPushButton:disabled {
                 opacity: 0.5;
             }
-        )chatstyle"},
-{"message_bubble_user", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_44[] = {
+    R"chatstyle(
             QWidget#messageBubble {
                 background-color: #f5f5f7;
                 border-radius: 8px;
                 padding: 4px;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_45[] = {
+    R"chatstyle(
             QWidget#messageBubble {
                 background-color: #2c2c2e;
                 border-radius: 8px;
                 padding: 4px;
             }
-        )chatstyle"},
-{"message_bubble_assistant", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_46[] = {
+    R"chatstyle(
             QWidget#messageBubble {
                 background-color: None;
                 border-radius: 8px;
                 padding: 4px;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_47[] = {
+    R"chatstyle(
             QWidget#messageBubble {
                 background-color: None;
                 border-radius: 8px;
                 padding: 4px;
             }
-        )chatstyle"},
-{"message_content", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_48[] = {
+    R"chatstyle(
             QLabel {
                 color: #1d1d1f;
                 font-size: 13px;
@@ -725,7 +846,10 @@
                 padding: 0px 0px;
                 font-weight: normal;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_49[] = {
+    R"chatstyle(
             QLabel {
                 color: #f5f5f7;
                 font-size: 13px;
@@ -733,8 +857,10 @@
                 padding: 0px 0px;
                 font-weight: normal;
             }
-        )chatstyle"},
-{"message_content_error", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_50[] = {
+    R"chatstyle(
             QLabel {
                 color: #FF453A;
                 font-size: 13px;
@@ -742,7 +868,10 @@
                 padding: 0px 0px;
                 font-weight: normal;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_51[] = {
+    R"chatstyle(
             QLabel {
                 color: #FF453A;
                 font-size: 13px;
@@ -750,30 +879,42 @@
                 padding: 0px 0px;
                 font-weight: normal;
             }
-        )chatstyle"},
-{"message_role", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_52[] = {
+    R"chatstyle(
             QLabel {
                 background-color: transparent;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_53[] = {
+    R"chatstyle(
             QLabel {
                 background-color: transparent;
             }
-        )chatstyle"},
-{"message_role_background", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_54[] = {
+    R"chatstyle(
             #roleLabelContainer {
                 background-color: #d2d2d7;
                 border-radius: 8px;
                 padding: 4px;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_55[] = {
+    R"chatstyle(
             #roleLabelContainer {
                 background-color: #48484a;
                 border-radius: 8px;
                 padding: 4px;
             }
-        )chatstyle"},
-{"message_button", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_56[] = {
+    R"chatstyle(
             QPushButton {
                 border: none;
                 background: transparent;
@@ -791,7 +932,10 @@
             QPushButton:pressed {
                 background-color: #d5d5d5;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_57[] = {
+    R"chatstyle(
             QPushButton {
                 border: none;
                 background: transparent;
@@ -809,8 +953,10 @@
             QPushButton:pressed {
                 background-color: #48484a;
             }
-        )chatstyle"},
-{"message_editor", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_58[] = {
+    R"chatstyle(
             QTextEdit {
                 border: 3px solid #0071e3;
                 border-radius: 8px;
@@ -818,7 +964,10 @@
                 color: #1d1d1f;
                 font-size: 13px;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_59[] = {
+    R"chatstyle(
             QTextEdit {
                 border: 3px solid #0A84FF;
                 border-radius: 8px;
@@ -826,19 +975,26 @@
                 color: #f5f5f7;
                 font-size: 13px;
             }
-        )chatstyle"},
-{"message_edit_controls", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_60[] = {
+    R"chatstyle(
             QWidget {
                border: none;
                 background: transparent;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_61[] = {
+    R"chatstyle(
             QWidget {
                border: none;
                 background: transparent;
             }
-        )chatstyle"},
-{"message_resend", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_62[] = {
+    R"chatstyle(
             QPushButton {
                 background-color: transparent;
                 border: 1px solid transparent;
@@ -851,7 +1007,10 @@
                 border: 1px solid #E5E5E5;
                 color: #0071e3;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_63[] = {
+    R"chatstyle(
             QPushButton {
                 background-color: transparent;
                 border: 1px solid transparent;
@@ -864,8 +1023,10 @@
                 border: 1px solid #3a3a3c;
                 color: #0A84FF;
             }
-        )chatstyle"},
-{"message_cancel", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_64[] = {
+    R"chatstyle(
             QPushButton {
                 background-color: transparent;
                 border: 1px solid transparent;
@@ -877,7 +1038,10 @@
                 background-color: #ffffff;
                 border: 1px solid #E5E5E5;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_65[] = {
+    R"chatstyle(
             QPushButton {
                 background-color: transparent;
                 border: 1px solid transparent;
@@ -889,8 +1053,10 @@
                 background-color: #1c1c1e;
                 border: 1px solid #3a3a3c;
             }
-        )chatstyle"},
-{"message_save", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_66[] = {
+    R"chatstyle(
             QPushButton {
                 background-color: #0071e3;
                 border: 1px solid #0071e3;
@@ -902,7 +1068,10 @@
             QPushButton:hover {
                 background-color: #0071e3;
             }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_67[] = {
+    R"chatstyle(
             QPushButton {
                 background-color: #0A84FF;
                 border: 1px solid #0A84FF;
@@ -914,10 +1083,12 @@
             QPushButton:hover {
                 background-color: #0A84FF;
             }
-        )chatstyle"},
+)chatstyle",
+};
 // anylabeling/views/labeling/vqa/config.py SHA-256 02a95ae49e2623f51fe8c95b78438c1dfb515a5c3841525a5fcfdb06f5305081
 // anylabeling/views/labeling/vqa/style.py SHA-256 ea8d122482c4b6f841b1400a25bf5f2fac2ab3e2673704c7ced204fd3f97a40c
-{"vqa_filename_label", R"chatstyle(
+static const char* const style_text_68[] = {
+    R"chatstyle(
         QLabel {
             color: #1d1d1f;
             font-size: 13px;
@@ -925,7 +1096,10 @@
             background-color: transparent;
             border: none;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_69[] = {
+    R"chatstyle(
         QLabel {
             color: #f5f5f7;
             font-size: 13px;
@@ -933,36 +1107,48 @@
             background-color: transparent;
             border: none;
         }
-    )chatstyle"},
-{"vqa_image_label", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_70[] = {
+    R"chatstyle(
         QLabel {
             background-color: #ffffff;
             border: 1px solid #E5E5E5;
             border-radius: 8px;
             padding: 4px;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_71[] = {
+    R"chatstyle(
         QLabel {
             background-color: #1c1c1e;
             border: 1px solid #3a3a3c;
             border-radius: 8px;
             padding: 4px;
         }
-    )chatstyle"},
-{"vqa_image_container", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_72[] = {
+    R"chatstyle(
         QWidget {
             background-color: #F9F9F9;
             border: 1px solid #E5E5E5;
             border-radius: 8px;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_73[] = {
+    R"chatstyle(
         QWidget {
             background-color: #2c2c2e;
             border: 1px solid #3a3a3c;
             border-radius: 8px;
         }
-    )chatstyle"},
-{"vqa_page_input", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_74[] = {
+    R"chatstyle(
         QLineEdit {
             border: 1px solid #E5E5E5;
             border-radius: 8px;
@@ -981,7 +1167,10 @@
             background-color: #F9F9F9;
             outline: none;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_75[] = {
+    R"chatstyle(
         QLineEdit {
             border: 1px solid #3a3a3c;
             border-radius: 8px;
@@ -1000,17 +1189,24 @@
             background-color: #2c2c2e;
             outline: none;
         }
-    )chatstyle"},
-{"vqa_main_splitter", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_76[] = {
+    R"chatstyle(
         QSplitter::handle {
             background-color: #E5E5E5;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_77[] = {
+    R"chatstyle(
         QSplitter::handle {
             background-color: #3a3a3c;
         }
-    )chatstyle"},
-{"vqa_panel_button", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_78[] = {
+    R"chatstyle(
         QPushButton {
             border: none;
             background: transparent;
@@ -1024,7 +1220,10 @@
         QPushButton:pressed {
             background-color: #e5e5e5;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_79[] = {
+    R"chatstyle(
         QPushButton {
             border: none;
             background: transparent;
@@ -1038,8 +1237,10 @@
         QPushButton:pressed {
             background-color: #3a3a3c;
         }
-    )chatstyle"},
-{"vqa_button", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_80[] = {
+    R"chatstyle(
         QPushButton {
             border: none;
             background: transparent;
@@ -1048,7 +1249,10 @@
             background-color: #DBDBDB;
             border-radius: 8px;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_81[] = {
+    R"chatstyle(
         QPushButton {
             border: none;
             background: transparent;
@@ -1057,8 +1261,10 @@
             background-color: #3a3a3c;
             border-radius: 8px;
         }
-    )chatstyle"},
-{"vqa_title_label", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_82[] = {
+    R"chatstyle(
         QLabel {
             font-size: 16px;
             font-weight: 500;
@@ -1066,7 +1272,10 @@
             background: none;
             border: none;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_83[] = {
+    R"chatstyle(
         QLabel {
             font-size: 16px;
             font-weight: 500;
@@ -1074,23 +1283,30 @@
             background: none;
             border: none;
         }
-    )chatstyle"},
-{"vqa_message_label", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_84[] = {
+    R"chatstyle(
         QLabel {
             font-size: 13px;
             color: #1d1d1f;
             background: none;
             border: none;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_85[] = {
+    R"chatstyle(
         QLabel {
             font-size: 13px;
             color: #f5f5f7;
             background: none;
             border: none;
         }
-    )chatstyle"},
-{"vqa_prompt_input", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_86[] = {
+    R"chatstyle(
         QTextEdit {
             border: 1px solid #E5E5E5;
             border-radius: 8px;
@@ -1115,7 +1331,10 @@
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
             height: 0px;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_87[] = {
+    R"chatstyle(
         QTextEdit {
             border: 1px solid #3a3a3c;
             border-radius: 8px;
@@ -1140,8 +1359,10 @@
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
             height: 0px;
         }
-    )chatstyle"},
-{"vqa_dialog_button_primary", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_88[] = {
+    R"chatstyle(
         QPushButton {
             background-color: #0071e3;
             color: white;
@@ -1159,7 +1380,10 @@
         QPushButton:pressed {
             background-color: #0068D0;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_89[] = {
+    R"chatstyle(
         QPushButton {
             background-color: #0A84FF;
             color: white;
@@ -1177,8 +1401,10 @@
         QPushButton:pressed {
             background-color: #0071e3;
         }
-    )chatstyle"},
-{"vqa_dialog_button_secondary", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_90[] = {
+    R"chatstyle(
         QPushButton {
             background-color: #f5f5f7;
             color: #1d1d1f;
@@ -1196,7 +1422,10 @@
         QPushButton:pressed {
             background-color: #d5d5d5;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_91[] = {
+    R"chatstyle(
         QPushButton {
             background-color: #2c2c2e;
             color: #f5f5f7;
@@ -1214,8 +1443,10 @@
         QPushButton:pressed {
             background-color: #48484a;
         }
-    )chatstyle"},
-{"vqa_dialog_button_success", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_92[] = {
+    R"chatstyle(
         QPushButton {
             background-color: #10b981;
             color: white;
@@ -1233,7 +1464,10 @@
         QPushButton:pressed {
             background-color: #047857;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_93[] = {
+    R"chatstyle(
         QPushButton {
             background-color: #10b981;
             color: white;
@@ -1251,8 +1485,10 @@
         QPushButton:pressed {
             background-color: #047857;
         }
-    )chatstyle"},
-{"vqa_dialog_button_danger", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_94[] = {
+    R"chatstyle(
         QPushButton {
             background-color: #dc2626;
             color: white;
@@ -1270,7 +1506,10 @@
         QPushButton:pressed {
             background-color: #991b1b;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_95[] = {
+    R"chatstyle(
         QPushButton {
             background-color: #dc2626;
             color: white;
@@ -1288,10 +1527,12 @@
         QPushButton:pressed {
             background-color: #991b1b;
         }
-    )chatstyle"},
+)chatstyle",
+};
 // anylabeling/views/labeling/classifier/config.py SHA-256 f50020958812a200e1f0c2a612bcc38ad2adb32811a60e9c11142cf890bdf372
 // anylabeling/views/labeling/classifier/style.py SHA-256 f86bc999eac7039f044a6e43035f38b69c65fdf04959ec98f824b1584da0f507
-{"cls_filename_label", R"chatstyle(
+static const char* const style_text_96[] = {
+    R"chatstyle(
         QLabel {
             color: #1d1d1f;
             font-size: 13px;
@@ -1299,7 +1540,10 @@
             background-color: transparent;
             border: none;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_97[] = {
+    R"chatstyle(
         QLabel {
             color: #f5f5f7;
             font-size: 13px;
@@ -1307,19 +1551,26 @@
             background-color: transparent;
             border: none;
         }
-    )chatstyle"},
-{"cls_image_container", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_98[] = {
+    R"chatstyle(
         QWidget {
             background-color: transparent;
             border: none;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_99[] = {
+    R"chatstyle(
         QWidget {
             background-color: transparent;
             border: none;
         }
-    )chatstyle"},
-{"cls_button", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_100[] = {
+    R"chatstyle(
         QPushButton {
             border: none;
             background: transparent;
@@ -1328,7 +1579,10 @@
             background-color: #DBDBDB;
             border-radius: 8px;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_101[] = {
+    R"chatstyle(
         QPushButton {
             border: none;
             background: transparent;
@@ -1337,8 +1591,10 @@
             background-color: #3a3a3c;
             border-radius: 8px;
         }
-    )chatstyle"},
-{"cls_panel_button", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_102[] = {
+    R"chatstyle(
         QPushButton {
             border: 1px solid transparent;
             background: transparent;
@@ -1354,7 +1610,10 @@
             background-color: #d5d5d5;
             border-color: #E5E5E5;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_103[] = {
+    R"chatstyle(
         QPushButton {
             border: 1px solid transparent;
             background: transparent;
@@ -1370,8 +1629,10 @@
             background-color: #48484a;
             border-color: #3a3a3c;
         }
-    )chatstyle"},
-{"cls_main_splitter", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_104[] = {
+    R"chatstyle(
         QSplitter::handle {
             background-color: #E5E5E5;
             width: 3px;
@@ -1380,7 +1641,10 @@
         QSplitter::handle:hover {
             background-color: #d2d2d7;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_105[] = {
+    R"chatstyle(
         QSplitter::handle {
             background-color: #3a3a3c;
             width: 3px;
@@ -1389,8 +1653,10 @@
         QSplitter::handle:hover {
             background-color: #48484a;
         }
-    )chatstyle"},
-{"cls_dialog_button_primary", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_106[] = {
+    R"chatstyle(
         QPushButton {
             background-color: #0071e3;
             color: white;
@@ -1413,7 +1679,10 @@
             color: #86868b;
             border: 1px solid #E5E5E5;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_107[] = {
+    R"chatstyle(
         QPushButton {
             background-color: #0A84FF;
             color: white;
@@ -1436,8 +1705,10 @@
             color: #aeaeb2;
             border: 1px solid #3a3a3c;
         }
-    )chatstyle"},
-{"cls_dialog_button_secondary", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_108[] = {
+    R"chatstyle(
         QPushButton {
             background-color: #f5f5f7;
             color: #1d1d1f;
@@ -1460,7 +1731,10 @@
             color: #86868b;
             border: 1px solid #E5E5E5;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_109[] = {
+    R"chatstyle(
         QPushButton {
             background-color: #2c2c2e;
             color: #f5f5f7;
@@ -1483,8 +1757,10 @@
             color: #aeaeb2;
             border: 1px solid #3a3a3c;
         }
-    )chatstyle"},
-{"cls_dialog_button_light_green", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_110[] = {
+    R"chatstyle(
         QPushButton {
             background-color: #90ee90;
             color: #1d1d1f;
@@ -1507,7 +1783,10 @@
             color: #86868b;
             border: 1px solid #E5E5E5;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_111[] = {
+    R"chatstyle(
         QPushButton {
             background-color: #90ee90;
             color: #1d1d1f;
@@ -1530,17 +1809,54 @@
             color: #aeaeb2;
             border: 1px solid #3a3a3c;
         }
-    )chatstyle"},
-{"cls_theme_text", "#1d1d1f", "#f5f5f7"},
-{"cls_theme_text_secondary", "#86868b", "#aeaeb2"},
-{"cls_theme_background", "#ffffff", "#1c1c1e"},
-{"cls_theme_surface_pressed", "#d5d5d5", "#48484a"},
-{"cls_theme_primary", "#0071e3", "#0A84FF"},
-{"cls_theme_success", "#30D158", "#30D158"},
-{"cls_theme_error", "#FF453A", "#FF453A"},
+)chatstyle",
+};
+static const char* const style_text_112[] = {
+    R"chatstyle(#1d1d1f)chatstyle",
+};
+static const char* const style_text_113[] = {
+    R"chatstyle(#f5f5f7)chatstyle",
+};
+static const char* const style_text_114[] = {
+    R"chatstyle(#86868b)chatstyle",
+};
+static const char* const style_text_115[] = {
+    R"chatstyle(#aeaeb2)chatstyle",
+};
+static const char* const style_text_116[] = {
+    R"chatstyle(#ffffff)chatstyle",
+};
+static const char* const style_text_117[] = {
+    R"chatstyle(#1c1c1e)chatstyle",
+};
+static const char* const style_text_118[] = {
+    R"chatstyle(#d5d5d5)chatstyle",
+};
+static const char* const style_text_119[] = {
+    R"chatstyle(#48484a)chatstyle",
+};
+static const char* const style_text_120[] = {
+    R"chatstyle(#0071e3)chatstyle",
+};
+static const char* const style_text_121[] = {
+    R"chatstyle(#0A84FF)chatstyle",
+};
+static const char* const style_text_122[] = {
+    R"chatstyle(#30D158)chatstyle",
+};
+static const char* const style_text_123[] = {
+    R"chatstyle(#30D158)chatstyle",
+};
+static const char* const style_text_124[] = {
+    R"chatstyle(#FF453A)chatstyle",
+};
+static const char* const style_text_125[] = {
+    R"chatstyle(#FF453A)chatstyle",
+};
 // anylabeling/views/labeling/ppocr/config.py SHA-256 ccfa9d0ad5f2e9173359d76920e50b9d329ec3962a98bbe70fa5a994af6f99c2
 // anylabeling/views/labeling/ppocr/style.py SHA-256 84a9f1708c0fe3d49b9c07773451dc32e5dd75e8bdda116638f6de9c3ffab5d9
-{"ppocr_dialog", R"chatstyle(
+static const char* const style_text_126[] = {
+    R"chatstyle(
         QDialog {
             background-color: #F9F9F9;
             color: #1d1d1f;
@@ -1596,7 +1912,10 @@
             width: 28px;
             border: none;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_127[] = {
+    R"chatstyle(
         QDialog {
             background-color: #2c2c2e;
             color: #f5f5f7;
@@ -1652,8 +1971,10 @@
             width: 28px;
             border: none;
         }
-    )chatstyle"},
-{"ppocr_primary_button", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_128[] = {
+    R"chatstyle(
         QPushButton {
             background: rgb(70, 88, 255);
             color: white;
@@ -1668,7 +1989,10 @@
         QPushButton:disabled {
             background: rgb(180, 186, 220);
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_129[] = {
+    R"chatstyle(
         QPushButton {
             background: rgb(70, 88, 255);
             color: white;
@@ -1683,8 +2007,10 @@
         QPushButton:disabled {
             background: rgb(180, 186, 220);
         }
-    )chatstyle"},
-{"ppocr_secondary_button", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_130[] = {
+    R"chatstyle(
         QPushButton {
             background: #ffffff;
             color: #1d1d1f;
@@ -1700,7 +2026,10 @@
         QPushButton:disabled {
             color: #86868b;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_131[] = {
+    R"chatstyle(
         QPushButton {
             background: #1c1c1e;
             color: #f5f5f7;
@@ -1716,8 +2045,10 @@
         QPushButton:disabled {
             color: #aeaeb2;
         }
-    )chatstyle"},
-{"ppocr_danger_button", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_132[] = {
+    R"chatstyle(
         QPushButton {
             background: rgb(255, 69, 58);
             color: white;
@@ -1729,7 +2060,10 @@
         QPushButton:hover {
             background: rgb(230, 44, 33);
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_133[] = {
+    R"chatstyle(
         QPushButton {
             background: rgb(255, 69, 58);
             color: white;
@@ -1741,8 +2075,10 @@
         QPushButton:hover {
             background: rgb(230, 44, 33);
         }
-    )chatstyle"},
-{"ppocr_icon_button", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_134[] = {
+    R"chatstyle(
         QPushButton {
             background: transparent;
             border: none;
@@ -1757,7 +2093,10 @@
             background: rgb(241, 245, 255);
             color: rgb(70, 88, 255);
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_135[] = {
+    R"chatstyle(
         QPushButton {
             background: transparent;
             border: none;
@@ -1772,8 +2111,10 @@
             background: #48484a;
             color: rgb(70, 88, 255);
         }
-    )chatstyle"},
-{"ppocr_sidebar_icon_button", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_136[] = {
+    R"chatstyle(
         QPushButton {
             background: transparent;
             border: none;
@@ -1791,7 +2132,10 @@
         QPushButton:pressed {
             background: rgb(241, 245, 255);
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_137[] = {
+    R"chatstyle(
         QPushButton {
             background: transparent;
             border: none;
@@ -1809,8 +2153,10 @@
         QPushButton:pressed {
             background: #48484a;
         }
-    )chatstyle"},
-{"ppocr_sidebar_panel", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_138[] = {
+    R"chatstyle(
         QWidget#PPOCRSidebar {
             background: #ffffff;
             border-right: 1px solid #E5E5E5;
@@ -1821,7 +2167,10 @@
             max-height: 1px;
             border: none;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_139[] = {
+    R"chatstyle(
         QWidget#PPOCRSidebar {
             background: #1c1c1e;
             border-right: 1px solid #3a3a3c;
@@ -1832,8 +2181,10 @@
             max-height: 1px;
             border: none;
         }
-    )chatstyle"},
-{"ppocr_sidebar_search", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_140[] = {
+    R"chatstyle(
         QLineEdit {
             background: #ffffff;
             color: #1d1d1f;
@@ -1841,7 +2192,10 @@
             border-radius: 10px;
             padding: 8px 12px;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_141[] = {
+    R"chatstyle(
         QLineEdit {
             background: #1c1c1e;
             color: #f5f5f7;
@@ -1849,8 +2203,10 @@
             border-radius: 10px;
             padding: 8px 12px;
         }
-    )chatstyle"},
-{"ppocr_chip_button", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_142[] = {
+    R"chatstyle(
         QPushButton {
             background: #ffffff;
             color: #1d1d1f;
@@ -1861,7 +2217,10 @@
         QPushButton:hover {
             color: rgb(70, 88, 255);
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_143[] = {
+    R"chatstyle(
         QPushButton {
             background: #1c1c1e;
             color: #f5f5f7;
@@ -1872,21 +2231,28 @@
         QPushButton:hover {
             color: rgb(70, 88, 255);
         }
-    )chatstyle"},
-{"ppocr_floating_action_bar", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_144[] = {
+    R"chatstyle(
         QFrame {
             background: rgb(255, 255, 255);
             border: 1px solid #E5E5E5;
             border-radius: 18px;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_145[] = {
+    R"chatstyle(
         QFrame {
             background: #2c2c2e;
             border: 1px solid #3a3a3c;
             border-radius: 18px;
         }
-    )chatstyle"},
-{"ppocr_floating_action_button", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_146[] = {
+    R"chatstyle(
         QPushButton {
             background: transparent;
             color: #1d1d1f;
@@ -1901,7 +2267,10 @@
             background: transparent;
             color: rgb(70, 88, 255);
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_147[] = {
+    R"chatstyle(
         QPushButton {
             background: transparent;
             color: #f5f5f7;
@@ -1916,21 +2285,28 @@
             background: transparent;
             color: rgb(70, 88, 255);
         }
-    )chatstyle"},
-{"ppocr_section_panel", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_148[] = {
+    R"chatstyle(
         QWidget {
             background: #ffffff;
             border: 1px solid #E5E5E5;
             border-radius: 8px;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_149[] = {
+    R"chatstyle(
         QWidget {
             background: #1c1c1e;
             border: 1px solid #3a3a3c;
             border-radius: 8px;
         }
-    )chatstyle"},
-{"ppocr_preview_panel", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_150[] = {
+    R"chatstyle(
         QWidget#PPOCRPreviewPanel {
             background: rgb(247, 249, 255);
         }
@@ -2028,7 +2404,10 @@
             width: 12px;
             height: 12px;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_151[] = {
+    R"chatstyle(
         QWidget#PPOCRPreviewPanel {
             background: #2c2c2e;
         }
@@ -2126,8 +2505,10 @@
             width: 12px;
             height: 12px;
         }
-    )chatstyle"},
-{"ppocr_source_file_info", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_152[] = {
+    R"chatstyle(
         QFrame#PPOCRSourceFileInfoFrame {
             background: #ffffff;
             border: none;
@@ -2156,7 +2537,10 @@
             font-size: 11px;
             font-weight: 400;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_153[] = {
+    R"chatstyle(
         QFrame#PPOCRSourceFileInfoFrame {
             background: #1c1c1e;
             border: none;
@@ -2185,8 +2569,10 @@
             font-size: 11px;
             font-weight: 400;
         }
-    )chatstyle"},
-{"ppocr_model_combo", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_154[] = {
+    R"chatstyle(
         QComboBox {
             combobox-popup: 0;
             background: transparent;
@@ -2240,7 +2626,10 @@
             background: rgb(241, 245, 255);
             color: rgb(70, 88, 255);
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_155[] = {
+    R"chatstyle(
         QComboBox {
             combobox-popup: 0;
             background: transparent;
@@ -2294,8 +2683,10 @@
             background: #48484a;
             color: rgb(70, 88, 255);
         }
-    )chatstyle"},
-{"ppocr_result_header", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_156[] = {
+    R"chatstyle(
         QWidget#PPOCRResultPanel {
             background: rgb(247, 249, 255);
         }
@@ -2517,7 +2908,8 @@
             background: transparent;
             border: none;
         }
-        QLabel#PPOCRPageDividerText {
+        QLabel#PPOCRPageDividerText)chatstyle",
+    R"chatstyle( {
             background: transparent;
             border: none;
             color: #86868b;
@@ -2551,7 +2943,10 @@
             border: none;
             padding: 0px;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_157[] = {
+    R"chatstyle(
         QWidget#PPOCRResultPanel {
             background: #2c2c2e;
         }
@@ -2778,7 +3173,8 @@
             border: none;
             color: #aeaeb2;
             font-size: 12px;
-            font-weight: 500;
+            font-wei)chatstyle",
+    R"chatstyle(ght: 500;
             padding: 0px 4px;
         }
         QFrame#PPOCRPageDividerLineLeft {
@@ -2807,36 +3203,48 @@
             border: none;
             padding: 0px;
         }
-    )chatstyle"},
-{"ppocr_page_control", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_158[] = {
+    R"chatstyle(
         QWidget#PageControl {
             background: #ffffff;
             border: 1px solid #E5E5E5;
             border-radius: 16px;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_159[] = {
+    R"chatstyle(
         QWidget#PageControl {
             background: #1c1c1e;
             border: 1px solid #3a3a3c;
             border-radius: 16px;
         }
-    )chatstyle"},
-{"ppocr_overlay_label", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_160[] = {
+    R"chatstyle(
         QLabel {
             color: rgb(133, 144, 255);
             font-size: 13px;
             font-weight: 600;
             background: transparent;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_161[] = {
+    R"chatstyle(
         QLabel {
             color: rgb(133, 144, 255);
             font-size: 13px;
             font-weight: 600;
             background: transparent;
         }
-    )chatstyle"},
-{"ppocr_recents_item", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_162[] = {
+    R"chatstyle(
         QWidget {
             background: transparent;
             border: 1px solid transparent;
@@ -2846,7 +3254,10 @@
             background: transparent;
             border: none;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_163[] = {
+    R"chatstyle(
         QWidget {
             background: transparent;
             border: 1px solid transparent;
@@ -2856,8 +3267,10 @@
             background: transparent;
             border: none;
         }
-    )chatstyle"},
-{"ppocr_recents_item_selected", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_164[] = {
+    R"chatstyle(
         QWidget {
             background: rgb(241, 245, 255);
             border: 1px solid #0071e3;
@@ -2867,7 +3280,10 @@
             background: transparent;
             border: none;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_165[] = {
+    R"chatstyle(
         QWidget {
             background: #48484a;
             border: 1px solid #0A84FF;
@@ -2877,8 +3293,10 @@
             background: transparent;
             border: none;
         }
-    )chatstyle"},
-{"ppocr_sidebar_tab", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_166[] = {
+    R"chatstyle(
         QPushButton {
             background: transparent;
             border: none;
@@ -2890,7 +3308,10 @@
         QPushButton:hover {
             color: rgb(70, 88, 255);
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_167[] = {
+    R"chatstyle(
         QPushButton {
             background: transparent;
             border: none;
@@ -2902,8 +3323,10 @@
         QPushButton:hover {
             color: rgb(70, 88, 255);
         }
-    )chatstyle"},
-{"ppocr_sidebar_tab_active", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_168[] = {
+    R"chatstyle(
         QPushButton {
             background: transparent;
             border: none;
@@ -2915,7 +3338,10 @@
         QPushButton:hover {
             color: rgb(70, 88, 255);
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_169[] = {
+    R"chatstyle(
         QPushButton {
             background: transparent;
             border: none;
@@ -2927,47 +3353,64 @@
         QPushButton:hover {
             color: rgb(70, 88, 255);
         }
-    )chatstyle"},
-{"ppocr_card", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_170[] = {
+    R"chatstyle(
         QFrame#PPOCRBlockCardContentFrame {
             background: rgb(255, 255, 255);
             border: 1px solid transparent;
             border-radius: 0px;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_171[] = {
+    R"chatstyle(
         QFrame#PPOCRBlockCardContentFrame {
             background: #2c2c2e;
             border: 1px solid transparent;
             border-radius: 0px;
         }
-    )chatstyle"},
-{"ppocr_card_active", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_172[] = {
+    R"chatstyle(
         QFrame#PPOCRBlockCardContentFrame {
             background: rgb(255, 255, 255);
             border: 1px solid transparent;
             border-radius: 0px;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_173[] = {
+    R"chatstyle(
         QFrame#PPOCRBlockCardContentFrame {
             background: #2c2c2e;
             border: 1px solid transparent;
             border-radius: 0px;
         }
-    )chatstyle"},
-{"ppocr_card_edited", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_174[] = {
+    R"chatstyle(
         QFrame#PPOCRBlockCardContentFrame {
             background: rgb(255, 255, 255);
             border: 1px solid rgb(255, 156, 40);
             border-radius: 0px;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_175[] = {
+    R"chatstyle(
         QFrame#PPOCRBlockCardContentFrame {
             background: #2c2c2e;
             border: 1px solid rgb(255, 156, 40);
             border-radius: 0px;
         }
-    )chatstyle"},
-{"ppocr_card_label_text", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_176[] = {
+    R"chatstyle(
         QLabel {
             background: rgb(70, 88, 255);
             color: white;
@@ -2977,7 +3420,10 @@
             font-size: 10px;
             font-weight: 600;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_177[] = {
+    R"chatstyle(
         QLabel {
             background: rgb(70, 88, 255);
             color: white;
@@ -2987,8 +3433,10 @@
             font-size: 10px;
             font-weight: 600;
         }
-    )chatstyle"},
-{"ppocr_card_label_table", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_178[] = {
+    R"chatstyle(
         QLabel {
             background: rgb(47, 189, 113);
             color: white;
@@ -2998,7 +3446,10 @@
             font-size: 10px;
             font-weight: 600;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_179[] = {
+    R"chatstyle(
         QLabel {
             background: rgb(47, 189, 113);
             color: white;
@@ -3008,8 +3459,10 @@
             font-size: 10px;
             font-weight: 600;
         }
-    )chatstyle"},
-{"ppocr_card_label_image", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_180[] = {
+    R"chatstyle(
         QLabel {
             background: rgb(189, 76, 255);
             color: white;
@@ -3019,7 +3472,10 @@
             font-size: 10px;
             font-weight: 600;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_181[] = {
+    R"chatstyle(
         QLabel {
             background: rgb(189, 76, 255);
             color: white;
@@ -3029,8 +3485,10 @@
             font-size: 10px;
             font-weight: 600;
         }
-    )chatstyle"},
-{"ppocr_card_label_header", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_182[] = {
+    R"chatstyle(
         QLabel {
             background: rgb(182, 178, 241);
             color: white;
@@ -3040,7 +3498,10 @@
             font-size: 10px;
             font-weight: 600;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_183[] = {
+    R"chatstyle(
         QLabel {
             background: rgb(182, 178, 241);
             color: white;
@@ -3050,8 +3511,10 @@
             font-size: 10px;
             font-weight: 600;
         }
-    )chatstyle"},
-{"ppocr_card_label_formula", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_184[] = {
+    R"chatstyle(
         QLabel {
             background: rgb(250, 219, 20);
             color: white;
@@ -3061,7 +3524,10 @@
             font-size: 10px;
             font-weight: 600;
         }
-    )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_185[] = {
+    R"chatstyle(
         QLabel {
             background: rgb(250, 219, 20);
             color: white;
@@ -3071,21 +3537,73 @@
             font-size: 10px;
             font-weight: 600;
         }
-    )chatstyle"},
-{"ppocr_theme_text", "#1d1d1f", "#f5f5f7"},
-{"ppocr_theme_text_secondary", "#86868b", "#aeaeb2"},
-{"ppocr_theme_background", "#ffffff", "#1c1c1e"},
-{"ppocr_theme_background_secondary", "#F9F9F9", "#2c2c2e"},
-{"ppocr_theme_surface", "#f5f5f7", "#2c2c2e"},
-{"ppocr_theme_surface_pressed", "#d5d5d5", "#48484a"},
-{"ppocr_theme_surface_hover", "#e5e5e5", "#3a3a3c"},
-{"ppocr_theme_border", "#E5E5E5", "#3a3a3c"},
-{"ppocr_theme_scrollbar", "#c1c1c1", "#48484a"},
-{"ppocr_theme_primary", "#0071e3", "#0A84FF"},
+)chatstyle",
+};
+static const char* const style_text_186[] = {
+    R"chatstyle(#1d1d1f)chatstyle",
+};
+static const char* const style_text_187[] = {
+    R"chatstyle(#f5f5f7)chatstyle",
+};
+static const char* const style_text_188[] = {
+    R"chatstyle(#86868b)chatstyle",
+};
+static const char* const style_text_189[] = {
+    R"chatstyle(#aeaeb2)chatstyle",
+};
+static const char* const style_text_190[] = {
+    R"chatstyle(#ffffff)chatstyle",
+};
+static const char* const style_text_191[] = {
+    R"chatstyle(#1c1c1e)chatstyle",
+};
+static const char* const style_text_192[] = {
+    R"chatstyle(#F9F9F9)chatstyle",
+};
+static const char* const style_text_193[] = {
+    R"chatstyle(#2c2c2e)chatstyle",
+};
+static const char* const style_text_194[] = {
+    R"chatstyle(#f5f5f7)chatstyle",
+};
+static const char* const style_text_195[] = {
+    R"chatstyle(#2c2c2e)chatstyle",
+};
+static const char* const style_text_196[] = {
+    R"chatstyle(#d5d5d5)chatstyle",
+};
+static const char* const style_text_197[] = {
+    R"chatstyle(#48484a)chatstyle",
+};
+static const char* const style_text_198[] = {
+    R"chatstyle(#e5e5e5)chatstyle",
+};
+static const char* const style_text_199[] = {
+    R"chatstyle(#3a3a3c)chatstyle",
+};
+static const char* const style_text_200[] = {
+    R"chatstyle(#E5E5E5)chatstyle",
+};
+static const char* const style_text_201[] = {
+    R"chatstyle(#3a3a3c)chatstyle",
+};
+static const char* const style_text_202[] = {
+    R"chatstyle(#c1c1c1)chatstyle",
+};
+static const char* const style_text_203[] = {
+    R"chatstyle(#48484a)chatstyle",
+};
+static const char* const style_text_204[] = {
+    R"chatstyle(#0071e3)chatstyle",
+};
+static const char* const style_text_205[] = {
+    R"chatstyle(#0A84FF)chatstyle",
+};
 // anylabeling/views/labeling/utils/theme.py SHA-256 d784333b2544b05d17f37360244784951dd6fb325ae719fa3a621f02407176fe
 // anylabeling/views/labeling/utils/style.py SHA-256 ee7759684f94a79d29a8aa9afa8c31c6919c6b6e169370a90907e0cbc50897b9
 // anylabeling/views/labeling/pointcloud/style.py SHA-256 8dc4084a75adfbe76cb16f48d657473f018e0aca8593bc253fdee4f6c8c0f763
-{"pointcloud", R"chatstyle(
+static const char* const style_text_206[] = {
+    R"chatstyle(
         QDialog {
             background-color: #ffffff;
             color: #1d1d1f;
@@ -3215,7 +3733,7 @@
             color: #1d1d1f;
             spacing: 6px;
         }
-        
+
         QCheckBox::indicator {
             width: 16px;
             height: 16px;
@@ -3231,7 +3749,7 @@
             border: 1px solid #d2d2d7;
             image: url(:/CC/plugin/qAnyLabeling/images/checkmark.svg);
         }
-    
+
         QPushButton {
             background-color: #f5f5f7;
             color: #1d1d1f;
@@ -3278,7 +3796,7 @@
             border-bottom: 1px solid #E5E5E5;
             padding: 4px 8px;
         }
-        
+
         QScrollBar:vertical {
             background-color: #F9F9F9;
             width: 8px;
@@ -3318,8 +3836,8 @@
             background-color: #F9F9F9;
             border: none;
         }
-    
-    
+
+
         QMainWindow#pointcloudWorkspace {
             background-color: #ffffff;
             color: #1d1d1f;
@@ -3359,7 +3877,8 @@
         QFrame#pointcloudListPanel {
             background-color: #f5f5f7;
             border: 1px solid #E5E5E5;
-            border-top-left-radius: 6px;
+          )chatstyle",
+    R"chatstyle(  border-top-left-radius: 6px;
             border-top-right-radius: 6px;
             border-bottom-left-radius: 0;
             border-bottom-right-radius: 0;
@@ -3586,7 +4105,8 @@
             background-color: #e5e5e5;
         }
         QMainWindow#pointcloudWorkspace QToolButton:pressed {
-            background-color: #d5d5d5;
+   )chatstyle",
+    R"chatstyle(         background-color: #d5d5d5;
         }
         QMainWindow#pointcloudWorkspace QToolButton:checked {
             background-color: #f5f5f7;
@@ -3676,7 +4196,7 @@
             background-color: #E5E5E5;
             margin: 4px 0;
         }
-        
+
         QListWidget[pointcloudList="true"]::indicator {
             width: 16px;
             height: 16px;
@@ -3692,13 +4212,16 @@
             border: 1px solid #d2d2d7;
             image: url(:/CC/plugin/qAnyLabeling/images/checkmark.svg);
         }
-    
+
         QListWidget[pointcloudList="true"]::indicator {
             width: 14px;
             height: 14px;
             margin-right: 4px;
         }
-        )chatstyle", R"chatstyle(
+)chatstyle",
+};
+static const char* const style_text_207[] = {
+    R"chatstyle(
         QDialog {
             background-color: #1c1c1e;
             color: #f5f5f7;
@@ -3828,7 +4351,7 @@
             color: #f5f5f7;
             spacing: 6px;
         }
-        
+
         QCheckBox::indicator {
             width: 16px;
             height: 16px;
@@ -3844,7 +4367,7 @@
             border: 1px solid #d2d2d7;
             image: url(:/CC/plugin/qAnyLabeling/images/checkmark.svg);
         }
-    
+
         QPushButton {
             background-color: #2c2c2e;
             color: #f5f5f7;
@@ -3891,7 +4414,7 @@
             border-bottom: 1px solid #3a3a3c;
             padding: 4px 8px;
         }
-        
+
         QScrollBar:vertical {
             background-color: #2c2c2e;
             width: 8px;
@@ -3931,8 +4454,8 @@
             background-color: #2c2c2e;
             border: none;
         }
-    
-    
+
+
         QMainWindow#pointcloudWorkspace {
             background-color: #1c1c1e;
             color: #f5f5f7;
@@ -3972,7 +4495,8 @@
         QFrame#pointcloudListPanel {
             background-color: #2c2c2e;
             border: 1px solid #3a3a3c;
-            border-top-left-radius: 6px;
+          )chatstyle",
+    R"chatstyle(  border-top-left-radius: 6px;
             border-top-right-radius: 6px;
             border-bottom-left-radius: 0;
             border-bottom-right-radius: 0;
@@ -4199,7 +4723,8 @@
             background-color: #3a3a3c;
         }
         QMainWindow#pointcloudWorkspace QToolButton:pressed {
-            background-color: #48484a;
+   )chatstyle",
+    R"chatstyle(         background-color: #48484a;
         }
         QMainWindow#pointcloudWorkspace QToolButton:checked {
             background-color: #2c2c2e;
@@ -4289,7 +4814,7 @@
             background-color: #3a3a3c;
             margin: 4px 0;
         }
-        
+
         QListWidget[pointcloudList="true"]::indicator {
             width: 16px;
             height: 16px;
@@ -4305,27 +4830,229 @@
             border: 1px solid #d2d2d7;
             image: url(:/CC/plugin/qAnyLabeling/images/checkmark.svg);
         }
-    
+
         QListWidget[pointcloudList="true"]::indicator {
             width: 14px;
             height: 14px;
             margin-right: 4px;
         }
-        )chatstyle"},
-{"pointcloud_theme_text", "#1d1d1f", "#f5f5f7"},
-{"pointcloud_theme_text_secondary", "#86868b", "#aeaeb2"},
-{"pointcloud_theme_background", "#ffffff", "#1c1c1e"},
-{"pointcloud_theme_background_secondary", "#F9F9F9", "#2c2c2e"},
-{"pointcloud_theme_surface", "#f5f5f7", "#2c2c2e"},
-{"pointcloud_theme_surface_hover", "#e5e5e5", "#3a3a3c"},
-{"pointcloud_theme_surface_pressed", "#d5d5d5", "#48484a"},
-{"pointcloud_theme_border", "#E5E5E5", "#3a3a3c"},
-{"pointcloud_theme_scrollbar", "#c1c1c1", "#48484a"},
-{"pointcloud_theme_scrollbar_hover", "#a8a8a8", "#636366"},
-{"pointcloud_theme_primary", "#0071e3", "#0A84FF"},
-{"pointcloud_theme_primary_hover", "#0077ED", "#409CFF"},
-{"pointcloud_theme_primary_pressed", "#0068D0", "#0071e3"},
-{"pointcloud_theme_error", "#FF453A", "#FF453A"},
-{"pointcloud_theme_highlight", "#60A5FA", "#409CFF"},
-{"pointcloud_theme_selection", "#0071e3", "#0A84FF"},
-{"pointcloud_theme_selection_text", "#ffffff", "#ffffff"},
+)chatstyle",
+};
+static const char* const style_text_208[] = {
+    R"chatstyle(#1d1d1f)chatstyle",
+};
+static const char* const style_text_209[] = {
+    R"chatstyle(#f5f5f7)chatstyle",
+};
+static const char* const style_text_210[] = {
+    R"chatstyle(#86868b)chatstyle",
+};
+static const char* const style_text_211[] = {
+    R"chatstyle(#aeaeb2)chatstyle",
+};
+static const char* const style_text_212[] = {
+    R"chatstyle(#ffffff)chatstyle",
+};
+static const char* const style_text_213[] = {
+    R"chatstyle(#1c1c1e)chatstyle",
+};
+static const char* const style_text_214[] = {
+    R"chatstyle(#F9F9F9)chatstyle",
+};
+static const char* const style_text_215[] = {
+    R"chatstyle(#2c2c2e)chatstyle",
+};
+static const char* const style_text_216[] = {
+    R"chatstyle(#f5f5f7)chatstyle",
+};
+static const char* const style_text_217[] = {
+    R"chatstyle(#2c2c2e)chatstyle",
+};
+static const char* const style_text_218[] = {
+    R"chatstyle(#e5e5e5)chatstyle",
+};
+static const char* const style_text_219[] = {
+    R"chatstyle(#3a3a3c)chatstyle",
+};
+static const char* const style_text_220[] = {
+    R"chatstyle(#d5d5d5)chatstyle",
+};
+static const char* const style_text_221[] = {
+    R"chatstyle(#48484a)chatstyle",
+};
+static const char* const style_text_222[] = {
+    R"chatstyle(#E5E5E5)chatstyle",
+};
+static const char* const style_text_223[] = {
+    R"chatstyle(#3a3a3c)chatstyle",
+};
+static const char* const style_text_224[] = {
+    R"chatstyle(#c1c1c1)chatstyle",
+};
+static const char* const style_text_225[] = {
+    R"chatstyle(#48484a)chatstyle",
+};
+static const char* const style_text_226[] = {
+    R"chatstyle(#a8a8a8)chatstyle",
+};
+static const char* const style_text_227[] = {
+    R"chatstyle(#636366)chatstyle",
+};
+static const char* const style_text_228[] = {
+    R"chatstyle(#0071e3)chatstyle",
+};
+static const char* const style_text_229[] = {
+    R"chatstyle(#0A84FF)chatstyle",
+};
+static const char* const style_text_230[] = {
+    R"chatstyle(#0077ED)chatstyle",
+};
+static const char* const style_text_231[] = {
+    R"chatstyle(#409CFF)chatstyle",
+};
+static const char* const style_text_232[] = {
+    R"chatstyle(#0068D0)chatstyle",
+};
+static const char* const style_text_233[] = {
+    R"chatstyle(#0071e3)chatstyle",
+};
+static const char* const style_text_234[] = {
+    R"chatstyle(#60A5FA)chatstyle",
+};
+static const char* const style_text_235[] = {
+    R"chatstyle(#409CFF)chatstyle",
+};
+static const char* const style_text_236[] = {
+    R"chatstyle(#0071e3)chatstyle",
+};
+static const char* const style_text_237[] = {
+    R"chatstyle(#0A84FF)chatstyle",
+};
+static const char* const style_text_238[] = {
+    R"chatstyle(#ffffff)chatstyle",
+};
+static const char* const style_text_239[] = {
+    R"chatstyle(#ffffff)chatstyle",
+};
+static const Style styles[] = {
+{"dialog", {style_text_0, 1}, {style_text_1, 1}},
+{"menu", {style_text_2, 1}, {style_text_3, 1}},
+{"main_splitter", {style_text_4, 1}, {style_text_5, 1}},
+{"provider_button", {style_text_6, 1}, {style_text_7, 1}},
+{"left_widget", {style_text_8, 1}, {style_text_9, 1}},
+{"middle_widget", {style_text_10, 1}, {style_text_11, 1}},
+{"chat_scroll_area", {style_text_12, 1}, {style_text_13, 1}},
+{"image_preview", {style_text_14, 1}, {style_text_15, 1}},
+{"button", {style_text_16, 1}, {style_text_17, 1}},
+{"model_button", {style_text_18, 1}, {style_text_19, 1}},
+{"settings_edit", {style_text_20, 1}, {style_text_21, 1}},
+{"help_btn", {style_text_22, 1}, {style_text_23, 1}},
+{"tab_widget", {style_text_24, 1}, {style_text_25, 1}},
+{"settings_tabs", {style_text_26, 1}, {style_text_27, 1}},
+{"slider", {style_text_28, 1}, {style_text_29, 1}},
+{"right_splitter", {style_text_30, 1}, {style_text_31, 1}},
+{"right_widget", {style_text_32, 1}, {style_text_33, 1}},
+{"chat_container", {style_text_34, 1}, {style_text_35, 1}},
+{"input_container", {style_text_36, 1}, {style_text_37, 1}},
+{"input_frame", {style_text_38, 1}, {style_text_39, 1}},
+{"message_input", {style_text_40, 1}, {style_text_41, 1}},
+{"send_button", {style_text_42, 1}, {style_text_43, 1}},
+{"message_bubble_user", {style_text_44, 1}, {style_text_45, 1}},
+{"message_bubble_assistant", {style_text_46, 1}, {style_text_47, 1}},
+{"message_content", {style_text_48, 1}, {style_text_49, 1}},
+{"message_content_error", {style_text_50, 1}, {style_text_51, 1}},
+{"message_role", {style_text_52, 1}, {style_text_53, 1}},
+{"message_role_background", {style_text_54, 1}, {style_text_55, 1}},
+{"message_button", {style_text_56, 1}, {style_text_57, 1}},
+{"message_editor", {style_text_58, 1}, {style_text_59, 1}},
+{"message_edit_controls", {style_text_60, 1}, {style_text_61, 1}},
+{"message_resend", {style_text_62, 1}, {style_text_63, 1}},
+{"message_cancel", {style_text_64, 1}, {style_text_65, 1}},
+{"message_save", {style_text_66, 1}, {style_text_67, 1}},
+{"vqa_filename_label", {style_text_68, 1}, {style_text_69, 1}},
+{"vqa_image_label", {style_text_70, 1}, {style_text_71, 1}},
+{"vqa_image_container", {style_text_72, 1}, {style_text_73, 1}},
+{"vqa_page_input", {style_text_74, 1}, {style_text_75, 1}},
+{"vqa_main_splitter", {style_text_76, 1}, {style_text_77, 1}},
+{"vqa_panel_button", {style_text_78, 1}, {style_text_79, 1}},
+{"vqa_button", {style_text_80, 1}, {style_text_81, 1}},
+{"vqa_title_label", {style_text_82, 1}, {style_text_83, 1}},
+{"vqa_message_label", {style_text_84, 1}, {style_text_85, 1}},
+{"vqa_prompt_input", {style_text_86, 1}, {style_text_87, 1}},
+{"vqa_dialog_button_primary", {style_text_88, 1}, {style_text_89, 1}},
+{"vqa_dialog_button_secondary", {style_text_90, 1}, {style_text_91, 1}},
+{"vqa_dialog_button_success", {style_text_92, 1}, {style_text_93, 1}},
+{"vqa_dialog_button_danger", {style_text_94, 1}, {style_text_95, 1}},
+{"cls_filename_label", {style_text_96, 1}, {style_text_97, 1}},
+{"cls_image_container", {style_text_98, 1}, {style_text_99, 1}},
+{"cls_button", {style_text_100, 1}, {style_text_101, 1}},
+{"cls_panel_button", {style_text_102, 1}, {style_text_103, 1}},
+{"cls_main_splitter", {style_text_104, 1}, {style_text_105, 1}},
+{"cls_dialog_button_primary", {style_text_106, 1}, {style_text_107, 1}},
+{"cls_dialog_button_secondary", {style_text_108, 1}, {style_text_109, 1}},
+{"cls_dialog_button_light_green", {style_text_110, 1}, {style_text_111, 1}},
+{"cls_theme_text", {style_text_112, 1}, {style_text_113, 1}},
+{"cls_theme_text_secondary", {style_text_114, 1}, {style_text_115, 1}},
+{"cls_theme_background", {style_text_116, 1}, {style_text_117, 1}},
+{"cls_theme_surface_pressed", {style_text_118, 1}, {style_text_119, 1}},
+{"cls_theme_primary", {style_text_120, 1}, {style_text_121, 1}},
+{"cls_theme_success", {style_text_122, 1}, {style_text_123, 1}},
+{"cls_theme_error", {style_text_124, 1}, {style_text_125, 1}},
+{"ppocr_dialog", {style_text_126, 1}, {style_text_127, 1}},
+{"ppocr_primary_button", {style_text_128, 1}, {style_text_129, 1}},
+{"ppocr_secondary_button", {style_text_130, 1}, {style_text_131, 1}},
+{"ppocr_danger_button", {style_text_132, 1}, {style_text_133, 1}},
+{"ppocr_icon_button", {style_text_134, 1}, {style_text_135, 1}},
+{"ppocr_sidebar_icon_button", {style_text_136, 1}, {style_text_137, 1}},
+{"ppocr_sidebar_panel", {style_text_138, 1}, {style_text_139, 1}},
+{"ppocr_sidebar_search", {style_text_140, 1}, {style_text_141, 1}},
+{"ppocr_chip_button", {style_text_142, 1}, {style_text_143, 1}},
+{"ppocr_floating_action_bar", {style_text_144, 1}, {style_text_145, 1}},
+{"ppocr_floating_action_button", {style_text_146, 1}, {style_text_147, 1}},
+{"ppocr_section_panel", {style_text_148, 1}, {style_text_149, 1}},
+{"ppocr_preview_panel", {style_text_150, 1}, {style_text_151, 1}},
+{"ppocr_source_file_info", {style_text_152, 1}, {style_text_153, 1}},
+{"ppocr_model_combo", {style_text_154, 1}, {style_text_155, 1}},
+{"ppocr_result_header", {style_text_156, 2}, {style_text_157, 2}},
+{"ppocr_page_control", {style_text_158, 1}, {style_text_159, 1}},
+{"ppocr_overlay_label", {style_text_160, 1}, {style_text_161, 1}},
+{"ppocr_recents_item", {style_text_162, 1}, {style_text_163, 1}},
+{"ppocr_recents_item_selected", {style_text_164, 1}, {style_text_165, 1}},
+{"ppocr_sidebar_tab", {style_text_166, 1}, {style_text_167, 1}},
+{"ppocr_sidebar_tab_active", {style_text_168, 1}, {style_text_169, 1}},
+{"ppocr_card", {style_text_170, 1}, {style_text_171, 1}},
+{"ppocr_card_active", {style_text_172, 1}, {style_text_173, 1}},
+{"ppocr_card_edited", {style_text_174, 1}, {style_text_175, 1}},
+{"ppocr_card_label_text", {style_text_176, 1}, {style_text_177, 1}},
+{"ppocr_card_label_table", {style_text_178, 1}, {style_text_179, 1}},
+{"ppocr_card_label_image", {style_text_180, 1}, {style_text_181, 1}},
+{"ppocr_card_label_header", {style_text_182, 1}, {style_text_183, 1}},
+{"ppocr_card_label_formula", {style_text_184, 1}, {style_text_185, 1}},
+{"ppocr_theme_text", {style_text_186, 1}, {style_text_187, 1}},
+{"ppocr_theme_text_secondary", {style_text_188, 1}, {style_text_189, 1}},
+{"ppocr_theme_background", {style_text_190, 1}, {style_text_191, 1}},
+{"ppocr_theme_background_secondary", {style_text_192, 1}, {style_text_193, 1}},
+{"ppocr_theme_surface", {style_text_194, 1}, {style_text_195, 1}},
+{"ppocr_theme_surface_pressed", {style_text_196, 1}, {style_text_197, 1}},
+{"ppocr_theme_surface_hover", {style_text_198, 1}, {style_text_199, 1}},
+{"ppocr_theme_border", {style_text_200, 1}, {style_text_201, 1}},
+{"ppocr_theme_scrollbar", {style_text_202, 1}, {style_text_203, 1}},
+{"ppocr_theme_primary", {style_text_204, 1}, {style_text_205, 1}},
+{"pointcloud", {style_text_206, 3}, {style_text_207, 3}},
+{"pointcloud_theme_text", {style_text_208, 1}, {style_text_209, 1}},
+{"pointcloud_theme_text_secondary", {style_text_210, 1}, {style_text_211, 1}},
+{"pointcloud_theme_background", {style_text_212, 1}, {style_text_213, 1}},
+{"pointcloud_theme_background_secondary", {style_text_214, 1}, {style_text_215, 1}},
+{"pointcloud_theme_surface", {style_text_216, 1}, {style_text_217, 1}},
+{"pointcloud_theme_surface_hover", {style_text_218, 1}, {style_text_219, 1}},
+{"pointcloud_theme_surface_pressed", {style_text_220, 1}, {style_text_221, 1}},
+{"pointcloud_theme_border", {style_text_222, 1}, {style_text_223, 1}},
+{"pointcloud_theme_scrollbar", {style_text_224, 1}, {style_text_225, 1}},
+{"pointcloud_theme_scrollbar_hover", {style_text_226, 1}, {style_text_227, 1}},
+{"pointcloud_theme_primary", {style_text_228, 1}, {style_text_229, 1}},
+{"pointcloud_theme_primary_hover", {style_text_230, 1}, {style_text_231, 1}},
+{"pointcloud_theme_primary_pressed", {style_text_232, 1}, {style_text_233, 1}},
+{"pointcloud_theme_highlight", {style_text_234, 1}, {style_text_235, 1}},
+{"pointcloud_theme_selection", {style_text_236, 1}, {style_text_237, 1}},
+{"pointcloud_theme_selection_text", {style_text_238, 1}, {style_text_239, 1}},
+};

@@ -5,6 +5,7 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 
+#include <QByteArray>
 #include <QString>
 
 #include "AnnotationChatConfig.h"
@@ -14,15 +15,23 @@
 // own translation unit so every style consumer (chat, classifier, PPOCR,
 // point cloud) links the same table without pulling in AnnotationChat.cpp.
 QString chatStyle(const char* name, bool dark) {
-    static const struct {
-        const char* name;
-        const char* light;
-        const char* dark;
-    } styles[] = {
-#include "AnnotationChatStyles.inc"
+    struct StyleText {
+        const char* const* chunks;
+        int count;
     };
+    struct Style {
+        const char* name;
+        StyleText light;
+        StyleText dark;
+    };
+#include "AnnotationChatStyles.inc"
     for (const auto& style : styles)
-        if (qstrcmp(style.name, name) == 0)
-            return QString::fromUtf8(dark ? style.dark : style.light);
+        if (qstrcmp(style.name, name) == 0) {
+            const StyleText& source = dark ? style.dark : style.light;
+            QByteArray bytes;
+            for (int i = 0; i < source.count; ++i)
+                bytes.append(source.chunks[i]);
+            return QString::fromUtf8(bytes);
+        }
     return {};
 }

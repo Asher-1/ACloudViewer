@@ -67,9 +67,10 @@ void handleConnection(QTcpSocket* socket) {
                 buffer.mid(processed, headEnd - processed).split('\n');
         for (const QByteArray& header : headers) {
             const QByteArray trimmed = header.trimmed();
-            if (trimmed.startsWith("Content-Length:"))
+            if (trimmed.toLower().startsWith("content-length:"))
                 contentLength = trimmed.mid(15).trimmed().toInt();
-            if (trimmed.startsWith("Token:")) token = trimmed.mid(6).trimmed();
+            if (trimmed.toLower().startsWith("token:"))
+                token = trimmed.mid(6).trimmed();
             if (trimmed.toLower().startsWith("content-type:"))
                 contentType = trimmed.mid(13).trimmed();
         }

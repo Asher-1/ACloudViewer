@@ -141,4 +141,3 @@ defaults; explicit routes still validate. Backup under `~/.dsh-backup/`.
 Requires dsh restart (module cached in the running process); a dsh upgrade
 overwrites node_modules — re-apply the patch afterwards. The `~/.npm/_npx/`
 copy is a separate older cache, unused by `~/.npm-global/bin/dsh web`.
-

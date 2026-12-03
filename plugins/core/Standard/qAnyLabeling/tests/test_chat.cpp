@@ -77,6 +77,15 @@ QJsonObject readJson(const QString& path) {
     if (!file.open(QIODevice::ReadOnly)) return {};
     return QJsonDocument::fromJson(file.readAll()).object();
 }
+QByteArray httpHeaderValue(const QByteArray& headers, const QByteArray& name) {
+    for (const QByteArray& line : headers.split('\n')) {
+        const int separator = line.indexOf(':');
+        if (separator >= 0 && line.left(separator).trimmed().compare(
+                                      name, Qt::CaseInsensitive) == 0)
+            return line.mid(separator + 1).trimmed();
+    }
+    return {};
+}
 }  // namespace
 TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
     int argc = probeArgc;
@@ -1664,7 +1673,7 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
                     "preserve-model" &&
             cachedModels.value(settings.model).toObject().value("selected") ==
                     true &&
-            headers.contains("Authorization: Bearer json-secret"));
+            httpHeaderValue(headers, "Authorization") == "Bearer json-secret");
     auto* browseModels = chat->findChild<QPushButton*>("ChatBrowseModels");
     REQUIRE(browseModels);
     const int beforeBrowseModels = modelRequests;

@@ -1707,7 +1707,11 @@ int main(int argc, char** argv) {
         contextShape.value(QStringLiteral("kie_linking")).toArray() !=
                 QJsonArray{QJsonArray{0, 1}}) {
         std::fprintf(stderr,
-                     "Label dialog context did not persist to the sidecar\n");
+                     "Label dialog context did not persist to the sidecar: "
+                     "%s\n",
+                     QJsonDocument(contextShape)
+                             .toJson(QJsonDocument::Compact)
+                             .constData());
         return 1;
     }
     // Second pass: Delete removes the selected linking pair and clearing

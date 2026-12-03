@@ -87,7 +87,7 @@ void handleConnection(QTcpSocket* socket) {
                 buffer.mid(processed, headEnd - processed).split('\n');
         for (const QByteArray& header : headers) {
             const QByteArray trimmed = header.trimmed();
-            if (trimmed.startsWith("Content-Length:"))
+            if (trimmed.toLower().startsWith("content-length:"))
                 contentLength = trimmed.mid(15).trimmed().toInt();
         }
         const int bodyEnd = headEnd + 4 + contentLength;

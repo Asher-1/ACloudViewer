@@ -32,3 +32,5 @@ plugins/core/Standard/qAnyLabeling/resources/ram/*.txt text eol=lf
 *.PDF	 diff=astextplain
 *.rtf	 diff=astextplain
 *.RTF	 diff=astextplain
+# Unified patch context uses a leading space to represent an empty line.
+*.patch whitespace=-blank-at-eol,-blank-at-eof

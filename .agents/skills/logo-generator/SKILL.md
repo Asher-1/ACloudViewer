@@ -188,7 +188,7 @@ For more patterns and combinations, see `references/design_patterns.md`.
 
 **PNG export fails**: Verify cairosvg is installed (`pip install cairosvg`)
 
-**Showcase generation fails**: 
+**Showcase generation fails**:
 - Check `.env` file has valid `GEMINI_API_KEY`
 - Verify reference PNG exists and is readable
 - Check API quota/rate limits
