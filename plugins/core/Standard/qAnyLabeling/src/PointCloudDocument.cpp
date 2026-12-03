@@ -98,7 +98,7 @@ bool pointCloudPathPresent(const QString& path) {
 }
 
 #ifdef Q_OS_WIN
-using NativeStat = struct __stat64;
+typedef struct ::_stat64 NativeStat;
 #else
 using NativeStat = struct stat;
 #endif
