@@ -1675,3 +1675,18 @@ The previous Qt5 1200-second timeout does not reproduce in these current
 runs; this readback does not establish that every earlier timeout shared the
 same cause. Receipt:
 `build_app/Testing/parity-continuation/model-port-inspection/grounding/common-v81-scoped-strict-f32/cached-workspace-receipt.json`.
+
+## Facet scene tests abort on displayless Linux CI
+
+- **Symptom** — `facet_scene_perf` aborts with
+  `QWidget: Must construct a QApplication before a QWidget` on Jammy CPU,
+  Noble CPU, and Noble CUDA.
+- **Essence** — The test entry point ran GoogleTest before constructing
+  `QApplication` when `DISPLAY` was absent. The scene-style and name-traversal
+  tests still run in this mode, and the scene-style fixture creates a widget.
+- **Fix** — Create a stack `QApplication` whenever the suite is enabled.
+  On displayless Linux, default to the offscreen platform when the caller
+  has not selected a platform. Keep the existing per-test Xvfb guards for GL.
+- **Verification** — Both displayless cases pass on Qt 5.15.2 / VTK 9.3.1
+  and Qt 6.4.2 / VTK 9.4.2. All nine cases pass three times on each build
+  under Xvfb with the xcb platform.

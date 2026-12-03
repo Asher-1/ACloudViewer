@@ -1220,10 +1220,13 @@ TEST(FacetScenePerf, NameTraversalPreservesHiddenAndStructuralParents) {
 
 int main(int argc, char** argv) {
     ::testing::InitGoogleTest(&argc, argv);
-#if defined(__linux__)
-    if (!std::getenv("DISPLAY")) return RUN_ALL_TESTS();
-#endif
     if (!std::getenv("CLOUDVIEWER_TEST_RUN_HEAVY")) return RUN_ALL_TESTS();
+#if defined(__linux__)
+    if (qEnvironmentVariableIsEmpty("DISPLAY") &&
+        qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) {
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+    }
+#endif
     QSurfaceFormat::setDefaultFormat(QVTKOpenGLNativeWidget::defaultFormat());
     QApplication app(argc, argv);
     PerfLog log;
