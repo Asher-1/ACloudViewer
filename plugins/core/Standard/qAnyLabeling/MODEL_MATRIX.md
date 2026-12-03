@@ -1,5 +1,22 @@
 # qAnyLabeling AICore model matrix
 
+## Current acceptance checkpoint — 2026-12-02 (v81/v82)
+
+The OpenVision F32 precision fix passes every affected manifest consumer on
+CPU, CUDA and Vulkan: three scenarios per backend, two independent process
+attempts each, unchanged thresholds and execution artifacts. Both previous
+Vulkan bus box errors are now 0 px; shared SAM2 implementation/assets are
+reused. This is an affected-checkpoint gate, not a fresh complete 23-row Vulkan
+matrix. The exact-GGUF/cache picker and populated-cache image/region description
+workflow also pass repeated real-GL Qt5/Qt6 workspace checks. Full receipts and
+explicit remaining work are in the v81/v82 checkpoint at the top of
+`TODOS2.md` and
+`build_app/Testing/parity-continuation/model-port-inspection/grounding/common-v81-scoped-strict-f32/`.
+The executable source inventory now pins `52017c623014d5c8f23bce90761d9f1df9a8a9e1`
+(204 configs / 91 adapters); structural manifest matches do not certify complete
+checkpoint migration. Runtime inference remains GGML-only. Historical tables
+and rollout notes below remain separate from this current scoped evidence.
+
 The model picker is driven directly by the public AICore catalogs at runtime.
 The unpublished attribute (PULC) models are described separately by the public
 task-owned recipe; local-file support does not create a download catalog and does
@@ -511,22 +528,160 @@ Source configurations without a matching local AICore contract are intentionally
 not added to this table. Their exact families, including local VQA/VLM and
 Grounding, are tracked in the "Source models with no matching AICore catalog" map below.
 
-## Upstream `configs/auto_labeling` type coverage (source cd26942a)
+## Upstream ONNX / TensorRT migration scope — 2026-12-02
 
-Derived mechanically from the 206 source YAML files (100 distinct `type`
-values) against the live AICore catalogs and this plugin's workers. A
-`type` is *wired* only when a public catalog publishes the matching GGUF
-weights and a worker consumes them. Composite `type`s compose
-already-published models or algorithms. Three model-reuse decisions
-(2026-11-01) close most of the former "missing" rows without any new
-conversion work:
+The active source baseline is the local X-AnyLabeling-GGML checkout at
+`52017c623014d5c8f23bce90761d9f1df9a8a9e1` (v4.3.4). Its `models.yaml`
+references **204 model configurations and 91 adapter types**. Resolving each
+referenced config gives 193 configurations with ONNX weights (including
+auxiliary files paired with ONNX), one TensorRT `.engine`, seven PyTorch
+weight-only configs (`.pt` / `.pth`), and three configs with no direct
+weight-file path. Florence-2's `microsoft/Florence-2-large-ft` Hugging Face
+model ID is still a local inference checkpoint and remains a GGUF migration
+target; only GroundingDINO API and Remote Server are service entries. The count is pinned to the
+[GGML fork's model registry](https://github.com/Asher-1/X-AnyLabeling-GGML/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/anylabeling/configs/models.yaml);
+the official project's [task overview](https://github.com/CVHub520/X-AnyLabeling/blob/main/README.md)
+and [custom model backend guide](https://github.com/CVHub520/X-AnyLabeling/blob/main/docs/en/custom_model.md)
+are live references and may advance beyond that pin.
 
-1. **YOLO reuse**: the published qYOLO catalog (yolo26/yolov8 det, seg,
+The table below is the exact source-side denominator by adapter `type`, not a
+completion table. Each config still needs an identity mapping to its official
+checkpoint, GGUF asset, AICore consumer and numeric evidence. Tracking, SAHI,
+and composite entries cannot be closed by matching only their detector
+backbone, and a different model with the same output shape is not an exact
+migration.
+
+<details>
+<summary>Pinned source type inventory (91 types, 204 configs)</summary>
+
+| Type | Configs | Type | Configs | Type | Configs |
+|---|---:|---|---:|---|---:|
+| `clrnet` | 1 | `damo_yolo` | 4 | `deimv2` | 3 |
+| `depth_anything` | 3 | `depth_anything_v2` | 3 | `dfine` | 4 |
+| `dfine_seg` | 5 | `doclayout_yolo` | 1 | `edge_sam` | 2 |
+| `efficientvit_sam` | 2 | `florence2` | 1 | `geco` | 1 |
+| `gold_yolo` | 4 | `grounding_dino` | 2 | `grounding_dino_api` | 1 |
+| `grounding_sam2` | 1 | `internimage_cls` | 1 | `open_vision` | 1 |
+| `ppocr_v4` | 2 | `ppocr_v5` | 1 | `ppocr_v6` | 3 |
+| `pulc_attribute` | 2 | `ram` | 2 | `remote_server` | 1 |
+| `rfdetr` | 6 | `rfdetr_seg` | 1 | `rio_detr` | 10 |
+| `rmbg` | 3 | `rtdetr` | 1 | `rtdetrv2` | 5 |
+| `rtmdet_pose` | 1 | `sam_hq` | 4 | `sam_med2d` | 1 |
+| `scrfd` | 1 | `segment_anything` | 6 | `segment_anything_2` | 4 |
+| `segment_anything_2_video` | 4 | `segment_anything_3` | 1 | `u_rtdetr` | 2 |
+| `upn` | 1 | `yolo11` | 1 | `yolo11_cls` | 1 |
+| `yolo11_det_track` | 1 | `yolo11_obb` | 1 | `yolo11_obb_track` | 1 |
+| `yolo11_pose` | 1 | `yolo11_pose_track` | 1 | `yolo11_sahi` | 1 |
+| `yolo11_seg` | 1 | `yolo11_seg_track` | 1 | `yolo12` | 5 |
+| `yolo26` | 2 | `yolo26_det_track` | 1 | `yolo26_obb` | 1 |
+| `yolo26_obb_track` | 1 | `yolo26_pose` | 1 | `yolo26_pose_track` | 1 |
+| `yolo26_sahi` | 1 | `yolo26_seg` | 1 | `yolo26_seg_track` | 1 |
+| `yolo_nas` | 3 | `yoloe` | 2 | `yolov10` | 6 |
+| `yolov5` | 5 | `yolov5_cls` | 1 | `yolov5_det_track` | 1 |
+| `yolov5_obb` | 4 | `yolov5_ram` | 1 | `yolov5_resnet` | 1 |
+| `yolov5_sahi` | 1 | `yolov5_sam` | 1 | `yolov5_seg` | 1 |
+| `yolov6` | 6 | `yolov6_face` | 3 | `yolov7` | 1 |
+| `yolov8` | 12 | `yolov8_cls` | 1 | `yolov8_det_track` | 1 |
+| `yolov8_obb` | 1 | `yolov8_obb_track` | 1 | `yolov8_pose` | 2 |
+| `yolov8_pose_track` | 1 | `yolov8_sahi` | 1 | `yolov8_sam2` | 1 |
+| `yolov8_seg` | 6 | `yolov8_seg_track` | 1 | `yolov9` | 4 |
+| `yolow` | 5 | `yolow_ram` | 1 | `yolox` | 1 |
+| `yolox_dwpose` | 1 |  |  |  |  |
+
+</details>
+
+The AICore `test_catalog_dump_urls` inventory currently exposes 691 GGUF asset
+rows across 29 task owners. This is a count of quantized weights and dependent
+assets, not a count of migrated upstream configs. A config is migrated only
+when its model architecture and exact source checkpoint have a GGUF catalog
+entry, an AICore consumer, and a passing CPU/CUDA/Vulkan source-truth gate.
+Sharing a result shape or workflow does not close another checkpoint's row.
+Compositions may reuse an already migrated component, but the component
+weights and semantics still need their own identity and acceptance.
+
+Production `libAICore.so` in the frozen v69 build links ggml libraries and no
+ONNX Runtime or TensorRT library. ONNX files are conversion inputs and
+independent-reference formats; TensorRT `.engine` files are not runtime
+dependencies. There are, however, custom GGML execution paths that retain
+ONNX-derived graph programs in the GGUF/runtime representation: the OCR
+`onnxLowered` program in `core/AICore/src/common/paddle_graph.cpp` and the
+face model executor in `core/AICore/src/tasks/facedetect/antispoof_graph.*`.
+They build and execute ggml operations and do not call ONNX Runtime, but under
+the stricter native-architecture requirement they remain migration work: move
+the fixed supported model graphs into model-specific GGML builders, retain the
+ONNX graph only in offline conversion/reference tooling, then remove the
+runtime graph-program interpreter and its ONNX naming. Until that work passes,
+do not describe those paths as native fixed-graph ports.
+
+This 2026-12-02 scope supersedes the historical “served by catalog equivalent”
+decisions in the matrix below. Those rows may document compatible task
+contracts, but they do **not** count as checkpoint migration. In particular,
+YOLO versions, DETR families, SAM variants, classification backbones, and lane
+models remain open until their own official weights and architecture-specific
+heads are migrated or the upstream config is explicitly classified as a
+service/algorithm entry. Do not substitute a different architecture and mark
+the source model covered.
+
+### UI alignment status
+
+The auto-label panel is embedded in the workbench above the canvas, matching
+the upstream placement. The remaining model-selection difference is material:
+upstream uses a searchable popup grouped by provider, with favorites, custom
+configs, and per-model downloaded-file actions ([upstream selector](https://github.com/CVHub520/X-AnyLabeling/blob/main/anylabeling/views/labeling/widgets/auto_labeling/auto_labeling.py));
+the C++ panel currently offers a flat task-family combo plus quantization and
+backend selectors. The current
+flat combo is catalog-backed and does not load upstream ONNX/TensorRT configs.
+Continue the layout port by keeping the AICore catalog authoritative while
+adding task grouping, search, favorite state, exact GGUF model names, and
+download-state actions from that same catalog. `AnnotationChat.cpp` already
+owns a searchable, grouped `ChatModelPopup` with persisted favorites; inspect
+whether its row/popup owner can be generalized before creating a second picker.
+The auto-label groups must be derived from AICore catalog task/capability data,
+not a second plugin model list. An upstream custom-config action may load only a
+GGUF configuration validated by its owning AICore task; ONNX and TensorRT
+configurations remain conversion/reference inputs, never runtime models. Each
+model-specific control must appear only for the selected task, as the existing
+Florence, GroundingDINO, OCR, SAM and WeVisOne controls do. Verify the panel and
+popup in both Qt majors.
+
+### 2026-12-02 follow-up: catalog picker and popup reuse audit
+
+The catalog browser now groups the existing `m_models` projection by task,
+family and exact filename, with search and persisted per-file favorites. It
+also exposes the two existing service pseudo-entries (GroundingDINO API and
+Remote Server); those entries route through their existing service owners and
+do not create model assets. Selecting a local leaf updates the existing family
+and quantization controls, while download and digest verification remain in
+the task-owned AICore catalog path. The Qt test now exercises Florence exact-
+file selection and both service rows; build and runtime gates are recorded in
+the latest TODO status.
+
+The existing `ChatModelPopup` was inspected before keeping this separate
+hierarchical browser. Its row contract is a provider-specific string model ID
+with `vision` metadata and a two-section favorites/provider layout; the
+annotation selector needs task → family → exact GGUF filename, task-specific
+selection and service pseudo-entries. Generalizing the chat row would either
+discard that hierarchy or replace its provider/favorite interaction owner.
+The native `QTreeWidget` therefore remains the smaller owner for the
+annotation-specific hierarchy. Per-model download-state/manage actions and a
+GGUF-only custom configuration flow remain open.
+
+## Historical type disposition (source cd26942a; superseded by strict migration policy)
+
+This historical table was derived mechanically from 206 source YAML files
+(100 distinct `type` values) against the then-live AICore catalogs and plugin
+workers. Its `wired`, `composite`, and `served-by-equivalent` labels describe
+the earlier compatibility audit, not completion under the current exact
+checkpoint migration policy. The following reuse decisions were accepted on
+2026-11-01 and are retained for provenance; they do not close source models
+now:
+
+1. **Historical YOLO reuse**: the published qYOLO catalog (yolo26/yolov8 det, seg,
    pose, obb, semantic, classify, depth, world, YOLOE, reid, mclip bridge;
    77 variants x f16/q8) is the supported YOLO model set. Upstream
    configs naming other YOLO architectures are served by the catalog
    equivalent; no new YOLO conversions are planned.
-2. **SAM reuse**: interactive segmentation is served by the SAM3/SAM2.1
+2. **Historical SAM reuse**: interactive segmentation is served by the SAM3/SAM2.1
    catalog (point, box and text prompts). Upstream SAM variants
    (`sam_hq`, `edge_sam`, `efficientvit_sam`, `sam_med2d`) share the same
    result contract and are served by the catalog equivalent; text-prompted
@@ -553,8 +708,8 @@ conversion work:
    needs its own graph, and the sampling kernel is promoted to shared code
    only when `dfine` becomes the second consumer.
 
-Summary: **25 wired, 28 composite, 3 remote/policy, 4 confirmed missing
-families, 40 served-by-equivalent (no conversion planned)** (corrected 2026-11-28:
+Historical summary only: **25 wired, 28 composite, 3 remote/policy, 4 confirmed missing
+families, 40 served-by-equivalent** (corrected 2026-11-28:
 `open_vision` moved from the remote table to the missing local families).
 
 ### Wired through public AICore catalogs
@@ -653,13 +808,15 @@ content-addressed, so flipping URLs cannot silently change weights),
 not a code change, and requires HF credentials this repository does
 not hold.
 
-## Source models with no matching AICore catalog
+## Historical source-family backlog (not current status)
 
-This map moved here from the retired `TODO.md` (README links updated). The source families below have missing or partially implemented model coverage.
-Existing catalog-backed subsets remain available in the model picker. For
-missing models, implement the inference task, GGUF catalog and validation first;
-then add the plugin worker and matching interaction. The names below are source
-config `type` values or exact source model families.
+This map moved here from the retired `TODO.md` and predates several landed
+ports. Its checkboxes, “missing” labels and dated rollout narratives are kept
+for provenance, not as current status. Use the 2026-12-02 source denominator
+and migration policy above, together with the latest acceptance table in
+`TODOS2.md`, to determine current state. No historical “wired” or
+“served-by-equivalent” row closes an exact source checkpoint without the
+per-config evidence required above.
 
 Current OCR scope (2026-10-17): qOCR keeps its merged workflow; the public OCR
 task now also supports the optional direction classifier, all six active source
@@ -1440,5 +1597,123 @@ cpp} (namespace aicore::img); facedetect keeps a using-shim header (its
   removed, validate_all re-run) auto-downloaded every fixture and reached
   verdict PASS 9/9 — every machine now self-provisions the fixtures.
 
+### 2026-12-02: Catalog-derived upstream model picker
+
+`AnnotationWindow` now exposes a searchable task → model-family → exact-GGUF
+picker alongside the embedded model panel. It projects `m_models`, which is
+already populated from public AICore catalogs and task-owned presets; it adds
+no plugin-side model inventory. Search covers task, family and filename,
+favorites persist in `QSettings`, and choosing a leaf selects its exact GGUF
+quantization in the existing panel. The added plugin test exercises a Florence
+exact-file search and selection. Formatting, diff-whitespace and translation
+XML checks pass; the Qt5 window test and actual Qt6 source compilation remain
+pending. Model download and integrity verification still use the existing
+task-owned catalog path when inference starts. A per-model download-state or
+manage-files action remains open, as does any GGUF-only custom configuration
+workflow. ONNX and TensorRT runtime model loading remains out of scope.
+
+### 2026-12-02 picker build and source-boundary checks
+
+This follow-up supersedes the earlier description of a flat-only selector.
+The current dialog projects the existing catalog-backed model records into
+task → family → exact GGUF rows, with search, persisted favorites and the two
+existing service entries. Its Qt test now checks exact Florence selection,
+both service routes, task-specific controls, and that every selectable local
+row is GGUF with no family/file collision across tasks. Qt6 build and test
+pass. Qt5 build passes; the heavy plugin-window test is still running its
+cached-model path. The catalog count is deliberately not presented as upstream
+checkpoint coverage: the 204-config / 91-type exact migration inventory above
+remains open. The previous chained `QStringBuilder` expressions in the picker
+also caused a Qt5 compile error and a Qt6 runtime crash; explicit `QString`
+appends now build on both majors and the Qt6 picker test passes.
 
 
+
+
+
+### 2026-12-02 picker validation correction
+
+The updated picker-window assertions now pass on Qt5.15.2 and Qt6.4.2. Qt5
+uses a fresh isolated data root, so the catalog, exact Florence GGUF selection,
+two service routes and task-control assertions run without loading the local
+VLM cache. The separate Qt5 run with a downloaded vision model timed out at
+1200 seconds inside AI Describe and returned no assertion verdict; it is not
+counted as a picker failure or a pass for the VLM path. Per-model downloaded
+state and file-management actions remain open under AICore catalog/cache
+ownership. The detailed receipt is
+build_app/Testing/parity-continuation/model-port-inspection/reuse-compatibility-v68/v69/qanylabeling-picker-tests.json.
+
+
+### 2026-12-02 live upstream scope and local-cache picker correction
+
+The live official README lists task categories for classification, detection,
+instance and semantic segmentation, pose, face, tracking, rotated detection,
+depth, relations, Segment Anything, matting, proposals, tagging, OCR, layout,
+document parsing, vision foundation models, VLM, lane detection, counting and
+grounding. Its current updates include SAM 3.1 video, RelateAnything,
+multi-task attributes, Unlimited-OCR-2 and WeVisOne-VL. See the
+[official task matrix](https://github.com/CVHub520/X-AnyLabeling/blob/main/README.md)
+and its
+[custom model/backend guide](https://github.com/CVHub520/X-AnyLabeling/blob/main/docs/en/custom_model.md).
+The pinned fork inventory remains
+[52017c6 models.yaml](https://github.com/Asher-1/X-AnyLabeling-GGML/blob/52017c623014d5c8f23bce90761d9f1df9a8a9e1/anylabeling/configs/models.yaml).
+Neither the official category list nor AICore's aggregate catalog-row count
+proves every source checkpoint has been migrated; exact checkpoint coverage
+remains the 204-config / 91-adapter ledger above.
+
+The ACloudViewer picker now includes a `Local cache` column with service,
+unavailable, convert-locally, not-cached, cached and invalid-cache states. It
+reuses the existing AICore-owned cache path and `ecvAssetIntegrity`; opening the
+dialog performs only cheap checks and never hashes a multi-GB weight. Its
+tooltip explicitly distinguishes those checks from the pinned SHA-256 digest
+verification performed by the shared downloader during fetch. Search,
+task/family/exact-GGUF selection and favorites remain backed by the same
+catalog-derived records. The official source also offers custom YAML loading
+and delete controls, but those are not copied as arbitrary model loading or
+plugin-owned cache deletion: an AICore task owner must first define GGUF
+conversion, dependency closure and safe deletion ownership.
+
+Verification correction for this exact source revision: Qt5 plugin build and
+isolated picker/window test pass. Qt6 syntax-only checks pass, but the available
+Qt6 build tree is an isolated parity project without the qAnyLabeling target;
+the earlier Qt6 picker test predates the cache column and does not close the
+Qt6 integration gate.
+
+The full frozen Grounding Vulkan matrix is still 21/23, with the two stable
+`max_box_error_px=2` failures against the unchanged `<=1` limit. A current
+focused two-attempt recheck is retained at
+`build_app/Testing/parity-continuation/model-port-inspection/grounding/common-v77-focused-vulkan-recheck/validation-vulkan.json`.
+The apparent `Vulkan0` skip in tokenizer logs belongs to the vocabulary-only
+BERT handle: production Grounding sessions acquire the requested Vulkan lease,
+and the SAM2 composition reports `Vulkan0`. No numeric root cause is proven;
+keep the two failures open and do not relax the gate.
+
+
+### Cache picker owner fix and complete dual-Qt check — 2026-12-02
+
+The exact-model picker now reports per-file cache states using each task's
+public AICore cache directory. Only directories are reused between catalog
+rows; filenames are resolved independently. This fixes a review finding where
+all quantizations of a task inherited the first model's full path. The existing
+window test creates two isolated same-task cache-display fixtures with distinct
+Cached / Invalid cache states; these files never enter inference. The status
+view performs cheap cache checks and does not claim to rehash model weights.
+
+The plugin and workspace probe build on Qt5 5.15.2 and Qt6 6.4.2. Both actual
+CTest registrations now run the GL workspace through xvfb-run / xcb, and both
+pass three consecutive repetitions. Strict plugin/AICore boundary checking
+also passes. Receipt and complete logs:
+`build_app/Testing/parity-continuation/model-port-inspection/reuse-compatibility-v68/v80-cache-picker/receipt.json`.
+These isolated-cache runs exercise model selection, exact quantization, search,
+favorites/service rows and cache status; the earlier cached local-VLM timeout
+remains unresolved. Custom-model import and downloaded-file management remain
+open upstream UI gaps.
+
+Inference scope clarification: the runtime dependency audit confirms GGML
+execution without ONNX Runtime or TensorRT. OCR/face graph descriptions are
+lowered into GGML operations; their ONNX ancestry is not an ONNX inference
+engine. Replacing these GGML builders with fixed architecture-specific builders
+is not a prerequisite implied by the GGML-only runtime rule. Exact checkpoint
+identity, supported operators and numeric acceptance remain required for every
+migrated model; historical fixed-builder backlog prose does not establish an
+additional user requirement.

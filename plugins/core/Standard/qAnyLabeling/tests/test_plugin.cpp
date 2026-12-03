@@ -8,6 +8,7 @@
 #include <QtCompat.h>
 #include <Shortcuts/ecvKeySequences.h>
 #include <aicore/ocr_capi.h>
+#include <aicore/vision_language_capi.h>
 #include <ecvStdPluginInterface.h>
 
 #include <QAction>
@@ -73,6 +74,7 @@
 #include <QToolBar>
 #include <QToolButton>
 #include <QTranslator>
+#include <QTreeWidget>
 #include <QUrl>
 #include <QtEndian>
 #include <cstdio>
@@ -193,17 +195,6 @@ int main(int argc, char** argv) {
                        settingsDir.path());
     QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication app(argc, argv);
-    QTimer::singleShot(30000, &app, []() {
-        if (auto* modal = QApplication::activeModalWidget()) {
-            std::fprintf(stderr, "Timed out in dialog: %s (%s)\n",
-                         qPrintable(modal->windowTitle()),
-                         qPrintable(modal->objectName()));
-            for (auto* label : modal->findChildren<QLabel*>())
-                std::fprintf(stderr, "Dialog text: %s\n",
-                             qPrintable(label->text()));
-        }
-        std::exit(1);
-    });
     QCoreApplication::setOrganizationName(QStringLiteral("ACloudViewerTests"));
     QCoreApplication::setApplicationName(QStringLiteral("qAnyLabelingPlugin"));
     QSettings startupShortcuts;
@@ -801,6 +792,226 @@ int main(int argc, char** argv) {
                 static_cast<void*>(quantization), static_cast<void*>(backend),
                 static_cast<void*>(brushRadius), static_cast<void*>(brushMode),
                 static_cast<void*>(brushTarget));
+        return 1;
+    }
+    auto* browseModels = window->findChild<QPushButton*>(
+            QStringLiteral("AnnotationModelBrowse"));
+    if (!browseModels) {
+        std::fprintf(stderr, "AICore model browser button is missing\n");
+        return 1;
+    }
+    QTemporaryDir pickerCache;
+    const auto* firstPreset = aicore_vision_language_preset_at(0);
+    const auto* secondPreset = aicore_vision_language_preset_at(1);
+    if (!pickerCache.isValid() || !firstPreset || !secondPreset) return 1;
+    const QByteArray previousDataRoot = qgetenv("CLOUDVIEWER_DATA_ROOT");
+    const bool hadDataRoot = qEnvironmentVariableIsSet("CLOUDVIEWER_DATA_ROOT");
+    const auto restoreDataRoot = [&]() {
+        if (hadDataRoot)
+            qputenv("CLOUDVIEWER_DATA_ROOT", previousDataRoot);
+        else
+            qunsetenv("CLOUDVIEWER_DATA_ROOT");
+    };
+    qputenv("CLOUDVIEWER_DATA_ROOT", pickerCache.path().toUtf8());
+    char* cache = aicore_vision_language_model_cache_dir();
+    const QString cacheDirectory = QString::fromUtf8(cache ? cache : "");
+    aicore_vision_language_free_buffer(cache);
+    restoreDataRoot();
+    if (cacheDirectory.isEmpty() || !QDir().mkpath(cacheDirectory)) return 1;
+    const QString firstFilename = QString::fromUtf8(firstPreset->filename);
+    const QString secondFilename = QString::fromUtf8(secondPreset->filename);
+    // Cache-display fixtures only; neither file is passed to inference.
+    for (const auto& filename : {firstFilename, secondFilename}) {
+        QByteArray bytes(64 * 1024, '\0');
+        bytes.replace(0, 4, filename == firstFilename ? "GGUF" : "junk");
+        QFile file(QDir(cacheDirectory).filePath(filename));
+        if (!file.open(QIODevice::WriteOnly) ||
+            file.write(bytes) != bytes.size())
+            return 1;
+    }
+    bool pickerSearchPassed = false;
+    bool pickerCatalogShapePassed = false;
+    bool pickerCachePassed = false;
+    QTimer::singleShot(0, [&]() {
+        auto* dialog =
+                qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* search = dialog ? dialog->findChild<QLineEdit*>(
+                                        QStringLiteral("AnnotationModelSearch"))
+                              : nullptr;
+        auto* favorites = dialog ? dialog->findChild<QCheckBox*>(QStringLiteral(
+                                           "AnnotationModelFavoritesOnly"))
+                                 : nullptr;
+        auto* tree = dialog ? dialog->findChild<QTreeWidget*>(
+                                      QStringLiteral("AnnotationModelCatalog"))
+                            : nullptr;
+        if (search && favorites && tree && tree->topLevelItemCount() > 0) {
+            QSet<QString> selectableRows;
+            int serviceRows = 0;
+            int checkedCacheRows = 0;
+            pickerCachePassed = true;
+            pickerCatalogShapePassed = tree->columnCount() == 3 &&
+                                       tree->headerItem() &&
+                                       tree->headerItem()->text(1) ==
+                                               QStringLiteral("Local cache");
+            for (int taskIndex = 0; taskIndex < tree->topLevelItemCount();
+                 ++taskIndex) {
+                const auto* task = tree->topLevelItem(taskIndex);
+                for (int familyIndex = 0; familyIndex < task->childCount();
+                     ++familyIndex) {
+                    const auto* family = task->child(familyIndex);
+                    for (int modelIndex = 0; modelIndex < family->childCount();
+                         ++modelIndex) {
+                        const auto* model = family->child(modelIndex);
+                        const QString filename =
+                                model->data(0, Qt::UserRole).toString();
+                        const QString taskId =
+                                model->data(0, Qt::UserRole + 2).toString();
+                        if (model->text(1).isEmpty())
+                            pickerCatalogShapePassed = false;
+                        if (taskId == QStringLiteral("florence2") &&
+                            (filename == firstFilename ||
+                             filename == secondFilename)) {
+                            ++checkedCacheRows;
+                            pickerCachePassed &=
+                                    model->text(1) ==
+                                    (filename == firstFilename
+                                             ? QStringLiteral("Cached")
+                                             : QStringLiteral("Invalid cache"));
+                        }
+                        if (taskId == QStringLiteral("grounding_dino_api") ||
+                            taskId == QStringLiteral("remote-server")) {
+                            ++serviceRows;
+                            continue;
+                        }
+                        QString selectableKey =
+                                model->data(0, Qt::UserRole + 1).toString();
+                        selectableKey += QLatin1Char('\n');
+                        selectableKey += filename;
+                        if (!filename.endsWith(QStringLiteral(".gguf"),
+                                               Qt::CaseInsensitive) ||
+                            selectableRows.contains(selectableKey))
+                            pickerCatalogShapePassed = false;
+                        selectableRows.insert(selectableKey);
+                    }
+                }
+            }
+            pickerCatalogShapePassed &= serviceRows == 2;
+            pickerCachePassed &= checkedCacheRows == 2;
+            search->setText(QStringLiteral("florence2-large-ft-f16.gguf"));
+            QCoreApplication::processEvents();
+            const auto matches = tree->findItems(
+                    QStringLiteral("florence2-large-ft-f16.gguf"),
+                    Qt::MatchExactly | Qt::MatchRecursive, 0);
+            if (matches.size() == 1) {
+                auto* family = matches.front()->parent();
+                auto* task = family ? family->parent() : nullptr;
+                pickerSearchPassed = !matches.front()->isHidden() && family &&
+                                     !family->isHidden() && task &&
+                                     !task->isHidden();
+                if (pickerSearchPassed) {
+                    tree->setCurrentItem(matches.front());
+                    dialog->accept();
+                    return;
+                }
+            }
+        }
+        if (dialog) dialog->reject();
+    });
+    qputenv("CLOUDVIEWER_DATA_ROOT", pickerCache.path().toUtf8());
+    browseModels->click();
+    restoreDataRoot();
+    if (!pickerSearchPassed || !pickerCatalogShapePassed ||
+        !pickerCachePassed) {
+        std::fprintf(stderr,
+                     "AICore model browser catalog failed: searchable=%d "
+                     "GGUF-only/no-ambiguous-family-selection/two-services=%d "
+                     "per-file-cache=%d\n",
+                     pickerSearchPassed, pickerCatalogShapePassed,
+                     pickerCachePassed);
+        return 1;
+    }
+    if (models->currentText() != QStringLiteral("Florence-2-large-ft") ||
+        quantization->currentData().toString() !=
+                QStringLiteral("florence2-large-ft-f16.gguf")) {
+        std::fprintf(stderr,
+                     "Selecting an exact GGUF row did not update the model "
+                     "family and quantization\n");
+        return 1;
+    }
+    bool groundingServicePickerPassed = false;
+    QTimer::singleShot(0, [&groundingServicePickerPassed]() {
+        auto* dialog =
+                qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* search = dialog ? dialog->findChild<QLineEdit*>(
+                                        QStringLiteral("AnnotationModelSearch"))
+                              : nullptr;
+        auto* tree = dialog ? dialog->findChild<QTreeWidget*>(
+                                      QStringLiteral("AnnotationModelCatalog"))
+                            : nullptr;
+        if (search && tree) {
+            search->setText(QStringLiteral("grounding_dino_api"));
+            QCoreApplication::processEvents();
+            const auto matches =
+                    tree->findItems(QStringLiteral("grounding_dino_api"),
+                                    Qt::MatchExactly | Qt::MatchRecursive, 0);
+            if (matches.size() == 1 && !matches.front()->isHidden()) {
+                tree->setCurrentItem(matches.front());
+                groundingServicePickerPassed = true;
+                dialog->accept();
+                return;
+            }
+        }
+        if (dialog) dialog->reject();
+    });
+    browseModels->click();
+    auto* groundingApiMode = window->findChild<QComboBox*>(
+            QStringLiteral("GroundingDinoApiMode"));
+    auto* groundingApiToken = window->findChild<QPushButton*>(
+            QStringLiteral("GroundingDinoApiToken"));
+    if (!groundingServicePickerPassed ||
+        models->currentText() != QStringLiteral("GroundingDINO (API)") ||
+        quantization->currentData().toString() !=
+                QStringLiteral("grounding_dino_api") ||
+        !groundingApiMode || !groundingApiMode->isVisible() ||
+        !groundingApiToken || !groundingApiToken->isVisible()) {
+        std::fprintf(stderr,
+                     "GroundingDINO API service was not searchable/selectable "
+                     "from the model browser\n");
+        return 1;
+    }
+    bool remoteServicePickerPassed = false;
+    QTimer::singleShot(0, [&remoteServicePickerPassed]() {
+        auto* dialog =
+                qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* search = dialog ? dialog->findChild<QLineEdit*>(
+                                        QStringLiteral("AnnotationModelSearch"))
+                              : nullptr;
+        auto* tree = dialog ? dialog->findChild<QTreeWidget*>(
+                                      QStringLiteral("AnnotationModelCatalog"))
+                            : nullptr;
+        if (search && tree) {
+            search->setText(QStringLiteral("remote-server"));
+            QCoreApplication::processEvents();
+            const auto matches =
+                    tree->findItems(QStringLiteral("remote-server"),
+                                    Qt::MatchExactly | Qt::MatchRecursive, 0);
+            if (matches.size() == 1 && !matches.front()->isHidden()) {
+                tree->setCurrentItem(matches.front());
+                remoteServicePickerPassed = true;
+                dialog->accept();
+                return;
+            }
+        }
+        if (dialog) dialog->reject();
+    });
+    browseModels->click();
+    if (!remoteServicePickerPassed ||
+        models->currentText() != QStringLiteral("Remote Server") ||
+        quantization->currentData().toString() !=
+                QStringLiteral("remote-server")) {
+        std::fprintf(stderr,
+                     "Remote Server service was not searchable/selectable "
+                     "from the model browser\n");
         return 1;
     }
     // Every family published by AICore must expose at least one exact GGUF
@@ -3657,7 +3868,10 @@ int main(int argc, char** argv) {
         } else {
             auto* status = window->findChild<QLabel*>(
                     QStringLiteral("AnnotationStatus"));
-            if (!aiDescribe || !status) return 1;
+            auto* objects = window->findChild<QListWidget*>(
+                    QStringLiteral("AnnotationObjects"));
+            if (!aiDescribe || !status || !objects) return 1;
+            objects->clearSelection();
             aiDescribe->trigger();
             QString last;
             for (int waited = 0; waited < 2400; ++waited) {

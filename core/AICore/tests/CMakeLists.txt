@@ -560,7 +560,7 @@ add_executable(test_ocr_db_postprocess ocr/test_ocr_db_postprocess.cpp
     ${_ocr_geom_dir}/ocr_db_postprocess.cpp ${_ocr_geom_dir}/ocr_rec_crop.cpp
     ${_ocr_geom_dir}/ocr_box_score.cpp)
 foreach(_t test_ocr_rec_crop test_ocr_db_postprocess)
-    target_link_libraries(${_t} PRIVATE gtest)
+    target_link_libraries(${_t} PRIVATE CVCoreLib gtest)
     target_include_directories(${_t} PRIVATE ${_ocr_geom_dir}
         ${CMAKE_CURRENT_SOURCE_DIR}/../src ${CMAKE_CURRENT_SOURCE_DIR}/../include
         ${CMAKE_CURRENT_SOURCE_DIR}/..)
@@ -622,6 +622,18 @@ endif()
 _aicore_test_common(test_tagging_probe NO_CTEST)
 
 aicore_add_capi_test(test_llm_capi_contract llm)
+aicore_add_capi_test(test_vision_language_capi_contract florence2)
+aicore_add_capi_tool(test_vision_language_probe
+    florence2/test_vision_language_probe.cpp LIBS Qt::Core Qt::Gui)
+aicore_add_capi_test(test_grounding_capi_contract grounding)
+add_executable(test_grounding_source_math
+    grounding/test_grounding_source_math.cpp
+    ../src/common/source_math.cpp)
+target_link_libraries(test_grounding_source_math PRIVATE gtest_main)
+_aicore_test_common(test_grounding_source_math)
+set_tests_properties(test_grounding_source_math PROPERTIES LABELS "fast;accuracy")
+aicore_add_capi_tool(test_grounding_probe
+    grounding/test_grounding_probe.cpp LIBS Qt::Core Qt::Gui)
 aicore_add_capi_test(test_attribute_capi_contract attribute)
 aicore_add_capi_test(test_attribute_capi_e2e attribute LIBS 3rdparty_jsoncpp LABELS capi;model;e2e)
 target_include_directories(test_attribute_capi_e2e PRIVATE ${JSONCPP_INCLUDE_DIRS})

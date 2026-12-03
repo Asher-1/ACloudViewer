@@ -1,0 +1,431 @@
+#!/usr/bin/env python3
+"""Run the pinned X-AnyLabeling SAM2.1 or SAM-HQ ONNX pipeline on CPU.
+
+The original encoder, decoder and prompt processing run unchanged. Only the
+session factory sets an explicit CPU provider and bounded reference threads.
+Raw encoder inputs, decoder outputs and source-resolution masks are retained.
+"""
+
+import argparse
+import ast
+from copy import deepcopy
+import importlib.util
+import json
+import logging
+from pathlib import Path
+import traceback
+from types import SimpleNamespace
+
+import cv2
+import numpy as np
+import onnxruntime as ort
+import PIL
+from PIL import Image
+
+from digest_utils import sha256_file as sha256
+
+REVISION = "52017c623014d5c8f23bce90761d9f1df9a8a9e1"
+SOURCE = "anylabeling/services/auto_labeling/__base__/sam2.py"
+SOURCE_SHA256 = "1598de1aad9c4dddba497d04b6c668ee951ff0e1552b2d6f9c85aeb43f89d325"
+PIPELINE_SOURCE = "anylabeling/services/auto_labeling/grounding_sam2.py"
+PIPELINE_SHA256 = "4e8a2e009d1580920292f0a96049bb575f795e1153458580bb1b1bee63b1a4f2"
+ENCODER_SHA256 = "af018af6814a7efb64e4370ec3e3ca756daadf7fc5e174d494118d196e3c7e62"
+DECODER_SHA256 = "cd90ebcaa2649c5fc1976c3a707388a4aa456a57799741f724ed193779fdd29c"
+SAM_HQ_SOURCE = "anylabeling/services/auto_labeling/grounding_sam.py"
+SAM_HQ_SOURCE_SHA256 = "7dd0ba6eba4fb6afd36a4242c9d5c3c96cbdac78dd9da21ce3619afd73088b37"
+SAM_HQ_ENCODER_SHA256 = "ffcdd1134e4078b30649a976a4ded694ffb13600bd390b8ac84f363e8d4591d8"
+SAM_HQ_DECODER_SHA256 = "77a3697b68d5ce4ae9a76218cff7cbc73aab5f8b01ea570ef8eb6b4380f3e1ac"
+
+
+def pack_captures(args, prompt):
+    """Package authenticated source captures without rerunning inference."""
+    sam_hq = args.family == "sam-hq"
+    source_digest, encoder_digest, decoder_digest = (
+        (SAM_HQ_SOURCE_SHA256, SAM_HQ_ENCODER_SHA256,
+         SAM_HQ_DECODER_SHA256) if sam_hq else
+        (SOURCE_SHA256, ENCODER_SHA256, DECODER_SHA256))
+    if sam_hq and args.crop:
+        raise ValueError("the pinned SAM-HQ pipeline has no SAM2 crop mode")
+    exemplars = [
+        dict(type="rectangle", data=box, label=1) for box in args.exemplar
+    ]
+    detector = None
+    if args.detector_reference:
+        if (not args.detector_reference_sha256 or sha256(
+                args.detector_reference) != args.detector_reference_sha256):
+            raise ValueError("detector reference SHA-256 mismatch")
+        detector = json.loads(args.detector_reference.read_text())
+        if (detector["upstream_revision"] != REVISION or
+                detector["image_sha256"] != sha256(args.image)):
+            raise ValueError("incompatible detector source reference")
+        if sam_hq and detector.get(
+                "pipeline_source_digest") != SAM_HQ_SOURCE_SHA256:
+            raise ValueError("incompatible original GroundingSAM detector")
+    if detector:
+        caption = args.text.strip().lower()
+        if not caption.endswith("."):
+            caption += "."
+        if (prompt or args.crop or
+                detector.get("caption", caption) != caption or
+                detector.get("text", args.text) != args.text or
+                detector.get("keywords", "") != args.keywords or
+                detector.get("exemplars", []) != exemplars or
+                detector["box_threshold"] != args.box_threshold or
+                detector.get("text_threshold",
+                             args.text_threshold) != args.text_threshold):
+            raise ValueError("detector reference request mismatch")
+    elif args.text or args.keywords or exemplars:
+        raise ValueError("conditioned requests require a detector reference")
+    detections = detector["detections"] if detector else [None]
+    if len(args.pack_captures) != len(detections):
+        raise ValueError("one source mask capture is required per detection")
+    segments, provenance = [], []
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    for index, (path,
+                detection) in enumerate(zip(args.pack_captures, detections)):
+        capture = json.loads(path.read_text())
+        expected_prompt = ([
+            dict(type="rectangle", data=detection["box"], label=1)
+        ] if detection else prompt)
+        if (capture["upstream_revision"] != REVISION or
+                capture.get("family", "sam2") != args.family or
+                capture.get("crop", False) != args.crop or
+                capture["source_sha256"] != source_digest or
+                capture["encoder_sha256"] != encoder_digest or
+                capture["decoder_sha256"] != decoder_digest or
+                capture["image_sha256"] != sha256(args.image) or
+                capture["prompt"] != expected_prompt):
+            raise ValueError("incompatible segmenter source capture: " +
+                             str(path))
+        if args.crop and (capture["pipeline_sha256"] != PIPELINE_SHA256 or
+                          capture["crop_padding"] != args.crop_padding):
+            raise ValueError("source crop pipeline or padding mismatch")
+        arrays = path.parent / capture["arrays"]["path"]
+        if sha256(arrays) != capture["arrays"]["sha256"]:
+            raise ValueError("source capture array SHA-256 mismatch")
+        with np.load(arrays) as values:
+            mask = values["mask"]
+            if mask.ndim != 2 or not np.isin(mask, [0, 1]).all():
+                raise ValueError(
+                    "source mask must be binary and two-dimensional")
+            mask = mask.astype(np.uint8)
+        if int(mask.sum()) != capture["foreground_pixels"]:
+            raise ValueError("source foreground count mismatch")
+        mask_path = args.output.with_suffix(f".mask_{index}.u8")
+        mask_path.write_bytes(mask.tobytes())
+        score = float(
+            np.asarray(
+                capture["scores"]).reshape(-1)[capture["selected_index"]])
+        if not np.isfinite(score):
+            raise ValueError("source mask score is not finite")
+        if detection:
+            segment = dict(detection)
+        else:
+            y, x = np.nonzero(mask)
+            box = [int(x.min()),
+                   int(y.min()),
+                   int(x.max()),
+                   int(y.max())] if x.size else [0] * 4
+            segment = dict(label="AUTOLABEL_OBJECT", score=1., box=box)
+        segment.update(mask_score=score,
+                       mask=dict(path=mask_path.name,
+                                 width=mask.shape[1],
+                                 height=mask.shape[0],
+                                 sha256=sha256(mask_path)))
+        segments.append(segment)
+        provenance.append(
+            dict(capture=path.name,
+                 sha256=sha256(path),
+                 arrays_sha256=sha256(arrays)))
+    report = dict(
+        upstream_revision=REVISION,
+        image_sha256=sha256(args.image),
+        request=dict(
+            text=args.text,
+            keywords=args.keywords,
+            exemplars=args.exemplar,
+            positive=[
+                m["data"]
+                for m in prompt
+                if m["type"] == "point" and m["label"] == 1
+            ],
+            negative=[
+                m["data"]
+                for m in prompt
+                if m["type"] == "point" and m["label"] == 0
+            ],
+            box=next((m["data"] for m in prompt if m["type"] == "rectangle"),
+                     []),
+            crop=args.crop,
+            crop_padding=args.crop_padding),
+        box_threshold=args.box_threshold,
+        text_threshold=args.text_threshold,
+        segments=segments,
+        captures=provenance)
+    if detector:
+        report["detector_capture_sha256"] = sha256(args.detector_reference)
+    args.output.write_text(json.dumps(report, indent=2) + "\n")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--family", choices=("sam2", "sam-hq"), default="sam2")
+    parser.add_argument("--source", type=Path)
+    parser.add_argument("--encoder", type=Path)
+    parser.add_argument("--decoder", type=Path)
+    parser.add_argument("--image", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--threads", type=int, default=4)
+    parser.add_argument("--pack-captures", nargs="+", type=Path)
+    parser.add_argument("--detector-reference", type=Path)
+    parser.add_argument("--detector-reference-sha256")
+    parser.add_argument("--text", default="")
+    parser.add_argument("--keywords", default="")
+    parser.add_argument("--exemplar", action="append", default=[])
+    parser.add_argument("--box-threshold", type=float, default=.3)
+    parser.add_argument("--text-threshold", type=float, default=.25)
+    parser.add_argument("--crop", action="store_true")
+    parser.add_argument("--crop-padding", type=float, default=.2)
+    parser.add_argument(
+        "--point",
+        action="append",
+        default=[],
+        help="Source-image x,y,label (0 background, 1 foreground)")
+    parser.add_argument("--box",
+                        action="append",
+                        default=[],
+                        help="Source-image x1,y1,x2,y2")
+    args = parser.parse_args()
+    prompt = []
+    for value in args.point:
+        point = [float(number) for number in value.split(",")]
+        if len(point) != 3 or not np.isfinite(point).all() or point[2] not in (
+                0, 1):
+            raise ValueError("invalid point: " + value)
+        prompt.append(dict(type="point", data=point[:2], label=int(point[2])))
+    for value in args.box:
+        box = [float(number) for number in value.split(",")]
+        if len(box) != 4 or not np.isfinite(box).all():
+            raise ValueError("invalid box: " + value)
+        prompt.append(dict(type="rectangle", data=box, label=1))
+    args.exemplar = [[float(number)
+                      for number in value.split(",")]
+                     for value in args.exemplar]
+    if any(
+            len(box) != 4 or not np.isfinite(box).all()
+            for box in args.exemplar):
+        raise ValueError("invalid visual exemplar")
+    if args.pack_captures:
+        pack_captures(args, prompt)
+        return
+    if args.text or args.keywords or args.exemplar or args.detector_reference:
+        parser.error("detector conditioning is only used with --pack-captures")
+    if not all((args.source, args.encoder, args.decoder)):
+        parser.error(
+            "--source, --encoder and --decoder are required for inference")
+    if args.threads < 1 or PIL.__version__ != "13.0.0":
+        raise ValueError("positive threads and Pillow 13.0.0 are required")
+    sam_hq = args.family == "sam-hq"
+    if sam_hq and args.crop:
+        raise ValueError("the pinned SAM-HQ pipeline has no SAM2 crop mode")
+    source_name, source_digest, encoder_digest, decoder_digest = (
+        (SAM_HQ_SOURCE, SAM_HQ_SOURCE_SHA256, SAM_HQ_ENCODER_SHA256,
+         SAM_HQ_DECODER_SHA256) if sam_hq else
+        (SOURCE, SOURCE_SHA256, ENCODER_SHA256, DECODER_SHA256))
+    for path, expected in ((args.source / source_name, source_digest),
+                           (args.encoder, encoder_digest), (args.decoder,
+                                                            decoder_digest)):
+        if sha256(path) != expected:
+            raise ValueError("reference SHA-256 mismatch: " + str(path))
+    sessions = []
+    observed = {}
+
+    def cpu_session(path, device="cpu", **unused):
+        if device != "cpu":
+            raise ValueError("this reference is CPU-only")
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = args.threads
+        options.inter_op_num_threads = 1
+        options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+        session = ort.InferenceSession(path,
+                                       sess_options=options,
+                                       providers=["CPUExecutionProvider"])
+        sessions.append(session)
+        if sam_hq:
+
+            def capture(names, inputs):
+                outputs = session.run(names, inputs)
+                if "point_coords" in inputs:
+                    observed.update(logits=outputs[2],
+                                    scores=outputs[1],
+                                    decoder_masks=outputs[0],
+                                    point_coords=inputs["point_coords"],
+                                    point_labels=inputs["point_labels"])
+                else:
+                    observed["pixels"] = inputs[session.get_inputs()[0].name]
+                return outputs
+
+            return SimpleNamespace(run=capture, get_inputs=session.get_inputs)
+        return session
+
+    if sam_hq:
+        source_path = args.source / source_name
+        source = ast.parse(source_path.read_text(encoding="utf-8"))
+        owner = next(node for node in source.body
+                     if isinstance(node, ast.ClassDef) and
+                     node.name == "SegmentAnythingONNX")
+        namespace = dict(
+            np=np,
+            cv2=cv2,
+            deepcopy=deepcopy,
+            onnxruntime=SimpleNamespace(
+                get_available_providers=lambda: ["CPUExecutionProvider"],
+                InferenceSession=cpu_session))
+        exec(
+            compile(ast.Module(body=[owner], type_ignores=[]), str(source_path),
+                    "exec"), namespace)
+        model = namespace["SegmentAnythingONNX"](str(args.encoder),
+                                                 str(args.decoder))
+    else:
+        specification = importlib.util.spec_from_file_location(
+            "sam2_upstream_reference", args.source / source_name)
+        module = importlib.util.module_from_spec(specification)
+        specification.loader.exec_module(module)
+        module._create_session = cpu_session
+        model = module.SegmentAnything2ONNX(str(args.encoder),
+                                            str(args.decoder), "cpu")
+    pixels = np.asarray(Image.open(args.image).convert("RGB"))
+    if not prompt:
+        raise ValueError("at least one point or box is required")
+    if not sam_hq:
+        forward = model.decoder.forward_decoder
+
+        def capture(inputs):
+            outputs = forward(inputs)
+            observed.update(logits=outputs[0],
+                            scores=outputs[1],
+                            point_coords=inputs[3],
+                            point_labels=inputs[4])
+            return outputs
+
+        model.decoder.forward_decoder = capture
+    if args.crop:
+        if not args.box or not np.isfinite(
+                args.crop_padding) or args.crop_padding < 0:
+            raise ValueError("cropping requires a box and nonnegative padding")
+        source_path = args.source / PIPELINE_SOURCE
+        if sha256(source_path) != PIPELINE_SHA256:
+            raise ValueError("reference SHA-256 mismatch: " + str(source_path))
+        source = ast.parse(source_path.read_text(encoding="utf-8"))
+        owner = next(
+            node for node in source.body
+            if isinstance(node, ast.ClassDef) and node.name == "GroundingSAM2")
+        method = next(node for node in owner.body
+                      if isinstance(node, ast.FunctionDef) and
+                      node.name == "predict_shapes")
+        namespace = dict(np=np,
+                         cv2=cv2,
+                         logger=logging.getLogger(__name__),
+                         traceback=traceback,
+                         qt_img_to_rgb_cv_img=lambda image, path: pixels,
+                         AutoLabelingResult=lambda shapes, replace: shapes)
+        # Execute the original crop/prompt/restoration method unchanged. The
+        # adapters replace only Qt image transport, the cache and shape export.
+        exec(
+            compile(ast.Module(body=[method], type_ignores=[]),
+                    str(source_path), "exec"), namespace)
+        encoded = {}
+        encode = model.encode
+
+        def capture_encode(image):
+            value = encode(image)
+            encoded.update(pixels=image, embedding=value)
+            return value
+
+        restored = {}
+
+        def capture_mask(mask, **unused):
+            restored["mask"] = mask.copy()
+            return []
+
+        model.encode = capture_encode
+        cache = {}
+        context = SimpleNamespace(model=model,
+                                  image_embedding_cache=SimpleNamespace(
+                                      get=cache.get, put=cache.__setitem__),
+                                  stop_inference=False,
+                                  cropping_mode=True,
+                                  padding_ratio=args.crop_padding,
+                                  marks=prompt,
+                                  post_process=capture_mask)
+        namespace["predict_shapes"](context, object(), str(args.image), None)
+        if "mask" not in restored:
+            raise ValueError("upstream cropping did not return a mask")
+        masks = restored["mask"]
+        binary = (masks > 0).astype(np.uint8)
+        embedding = encoded["embedding"]
+        prepared_pixels = encoded["pixels"]
+    else:
+        embedding = model.encode(pixels)
+        if sam_hq:
+            points, labels = [], []
+            for mark in prompt:
+                if mark["type"] == "point":
+                    points.append(mark["data"])
+                    labels.append(mark["label"])
+                else:
+                    points.extend((mark["data"][:2], mark["data"][2:]))
+                    labels.extend((2, 3))
+            masks = model.predict_masks(embedding, np.asarray(points),
+                                        np.asarray(labels))
+        else:
+            masks = model.predict_masks(embedding, prompt)
+        binary = (masks[0, 0] > 0).astype(np.uint8)
+        prepared_pixels = pixels
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    arrays = args.output.with_suffix(".npz")
+    np.savez(arrays,
+             pixels=observed.pop("pixels")
+             if sam_hq else model.encoder.prepare_input(prepared_pixels),
+             **embedding,
+             **observed,
+             full_logits=masks,
+             mask=binary)
+    contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL,
+                                   cv2.CHAIN_APPROX_NONE)
+    contours = [
+        cv2.approxPolyDP(contour, .001 * cv2.arcLength(contour, True), True)
+        for contour in contours
+    ]
+    mask_path = args.output.with_suffix(".mask.u8")
+    mask_path.write_bytes(binary.tobytes())
+    report = dict(family=args.family,
+                  upstream_revision=REVISION,
+                  source_sha256=source_digest,
+                  pipeline_sha256=PIPELINE_SHA256 if args.crop else None,
+                  crop=args.crop,
+                  crop_padding=args.crop_padding if args.crop else None,
+                  encoder_sha256=encoder_digest,
+                  decoder_sha256=decoder_digest,
+                  image_sha256=sha256(args.image),
+                  prompt=prompt,
+                  providers=[session.get_providers() for session in sessions],
+                  threads=args.threads,
+                  onnxruntime_version=ort.__version__,
+                  pillow_version=PIL.__version__,
+                  opencv_version=cv2.__version__,
+                  scores=observed["scores"].tolist(),
+                  selected_index=int(np.argmax(observed["scores"])),
+                  foreground_pixels=int(binary.sum()),
+                  contours=[contour[:, 0].tolist() for contour in contours],
+                  arrays=dict(path=arrays.name, sha256=sha256(arrays)))
+    report["mask"] = dict(path=mask_path.name,
+                          width=binary.shape[1],
+                          height=binary.shape[0],
+                          sha256=sha256(mask_path))
+    args.output.write_text(json.dumps(report, indent=2) + "\n",
+                           encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

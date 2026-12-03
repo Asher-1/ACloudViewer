@@ -17,6 +17,7 @@
 #include <VTKExtensions/Views/vtkOrthoSliceViewWidget.h>
 #include <Visualization/VtkVis.h>
 #include <Visualization/vtkGLView.h>
+#include <ecvFacet.h>
 #include <ecvMesh.h>
 #include <ecvPointCloud.h>
 #include <ecvScalarField.h>
@@ -26,15 +27,19 @@
 #include <vtkActor.h>
 #include <vtkActorCollection.h>
 #include <vtkAnnotationLink.h>
+#include <vtkCallbackCommand.h>
 #include <vtkChart.h>
 #include <vtkCommand.h>
 #include <vtkContextActor.h>
 #include <vtkContextScene.h>
+#include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkIdTypeArray.h>
 #include <vtkImageData.h>
 #include <vtkIntArray.h>
 #include <vtkInteractorStyle.h>
+#include <vtkLinearTransform.h>
 #include <vtkMapper.h>
+#include <vtkMatrix4x4.h>
 #include <vtkNew.h>
 #include <vtkPlot.h>
 #include <vtkPolyData.h>
@@ -54,23 +59,34 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QDir>
+#include <QDoubleSpinBox>
 #include <QElapsedTimer>
 #include <QItemSelectionModel>
 #include <QListWidget>
 #include <QLocale>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
 #include <QPointer>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSettings>
+#include <QSlider>
 #include <QSortFilterProxyModel>
 #include <QSpinBox>
+#include <QStandardItemModel>
 #include <QTabWidget>
 #include <QTableView>
 #include <QTemporaryDir>
+#include <QTreeView>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <functional>
+#include <memory>
 #include <set>
 
 #include "MainWindow.h"
+#include "db_tree/ecvPropertiesTreeDelegate.h"
 #include "ecvApplication.h"
 #include "ecvMultiViewWidget.h"
 #include "ecvPythonView.h"
@@ -458,9 +474,25 @@ TEST_P(ChartLinkage, NativeChartAndFactorySpreadsheetRoundTrip) {
     EXPECT_EQ(model->rowCount(), 2);
     EXPECT_EQ(publications, 1);
     proxy->setFilterFixedString({});
+    auto* sourceWindow = vtkGenericOpenGLRenderWindow::SafeDownCast(
+            source->findChild<QVTKOpenGLNativeWidget*>()->renderWindow());
+    ASSERT_NE(sourceWindow, nullptr);
+    const bool wasReady = sourceWindow->GetReadyForRendering();
+    const bool parallel =
+            source->chartType() == vtkChartView::PARALLEL_COORDINATES;
+    if (parallel) sourceWindow->SetReadyForRendering(false);
     table->selectionModel()->select(
             proxy->index(1, 0),
             QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    if (parallel) {
+        sourceWindow->SetReadyForRendering(wasReady);
+        // A hidden receiver must consume linked rows without needing a paint.
+        ASSERT_FALSE(source->isVisible());
+        auto* selected = chart(source)->GetPlot(0)->GetSelection();
+        ASSERT_NE(selected, nullptr);
+        ASSERT_EQ(selected->GetNumberOfValues(), 1);
+        EXPECT_EQ(selected->GetValue(0), 1);
+    }
     pump();
     EXPECT_EQ(publications, 2);
     expectSelection(a, {3});
@@ -508,6 +540,12 @@ INSTANTIATE_TEST_SUITE_P(NativePublishers,
                                            "Parallel Coordinates View"));
 
 TEST(ViewLinkage, RealRenderReactionPublishesToFactoryReceivers) {
+    auto* window = MainWindow::TheInstance();
+    ASSERT_NE(window, nullptr);
+    window->resize(1200, 800);
+    window->show();
+    pump();
+
     auto* a = scene().a;
     auto* b = scene().b;
     auto* manager = cvViewSelectionManager::instance();
@@ -522,13 +560,17 @@ TEST(ViewLinkage, RealRenderReactionPublishesToFactoryReceivers) {
     auto* sheet = tableCell.multi->findChild<ecvSpreadSheetView*>();
     ASSERT_NE(sheet, nullptr);
     sheet->getModel()->setSelectionOnly(true);
-    auto* window = MainWindow::TheInstance();
     auto* tabs = window->findChild<ecvTabbedMultiViewWidget*>();
+    ASSERT_NE(tabs, nullptr);
     tabs->setCurrentTab(0);
     pump();
     auto* primary = dynamic_cast<vtkGLView*>(
             ecvViewManager::instance().getActiveView());
     ASSERT_NE(primary, nullptr);
+    auto* widget = qobject_cast<QVTKOpenGLNativeWidget*>(primary->asWidget());
+    ASSERT_NE(widget, nullptr);
+    ASSERT_TRUE(widget->isVisible());
+    ASSERT_TRUE(widget->isValid());
     primary->redraw(false, true);
     primary->zoomGlobal();
     auto* vis = primary->getVisualizer3D();
@@ -545,8 +587,19 @@ TEST(ViewLinkage, RealRenderReactionPublishesToFactoryReceivers) {
         if (item->mode() == SelectionMode::SELECT_SURFACE_POINTS)
             reaction = item;
     ASSERT_NE(reaction, nullptr);
+    auto* pipeline = manager->getPipeline();
+    ASSERT_NE(pipeline, nullptr);
+    ASSERT_EQ(manager->getVisualizer(), vis);
     QObject observer;
     int publications = 0, completions = 0;
+    int captureNodes = -1;
+    QString captureError;
+    QObject::connect(pipeline, &cvSelectionPipeline::selectionCompleted,
+                     &observer, [&](vtkSelection* selection) {
+                         captureNodes = selection->GetNumberOfNodes();
+                     });
+    QObject::connect(pipeline, &cvSelectionPipeline::errorOccurred, &observer,
+                     [&](const QString& error) { captureError = error; });
     QObject::connect(manager,
                      qOverload<const cvSelectionData&>(
                              &cvViewSelectionManager::selectionChanged),
@@ -555,8 +608,6 @@ TEST(ViewLinkage, RealRenderReactionPublishesToFactoryReceivers) {
     QObject::connect(cvSelectionToolController::instance(),
                      &cvSelectionToolController::selectionFinished, &observer,
                      [&](const cvSelectionData&) { ++completions; });
-    reaction->parentAction()->trigger();
-    ASSERT_TRUE(reaction->isActive());
     const auto* size = vis->getRenderWindow()->GetSize();
     ASSERT_GT(size[0], 2);
     ASSERT_GT(size[1], 2);
@@ -575,13 +626,67 @@ TEST(ViewLinkage, RealRenderReactionPublishesToFactoryReceivers) {
         EXPECT_GE(projected[2], 0);
         EXPECT_LE(projected[2], 1);
     }
-    auto* style = vis->getRenderWindow()->GetInteractor()->GetInteractorStyle();
-    // Drive the real installed VTK observer, not a test publisher or OS input.
-    style->InvokeEvent(vtkCommand::SelectionChangedEvent, region);
-    pump();
-    cvRenderViewSelectionReaction::endActiveSelection();
+    auto* interactor = vis->getRenderWindow()->GetInteractor();
+    ASSERT_NE(interactor, nullptr);
+    auto drawRectangle = [&] {
+        reaction->parentAction()->trigger();
+        ASSERT_TRUE(reaction->isActive());
+        auto* style = interactor->GetInteractorStyle();
+        ASSERT_NE(style, nullptr);
+        ASSERT_TRUE(style->HasObserver(vtkCommand::SelectionChangedEvent));
+        // Exercise the VTK observer installed by the selection reaction.
+        style->InvokeEvent(vtkCommand::SelectionChangedEvent, region);
+        pump();
+        cvRenderViewSelectionReaction::endActiveSelection();
+    };
+    const auto selectable = cvSelectionPipeline::dataSelectionProps(vis);
+    EXPECT_EQ(selectable.count(selectedActor), 1u);
+    auto* renderWindow =
+            vtkGenericOpenGLRenderWindow::SafeDownCast(vis->getRenderWindow());
+    ASSERT_NE(renderWindow, nullptr);
+    const bool renderReady = renderWindow->GetReadyForRendering();
+
+    auto* subtract = cvSelectionToolController::instance()
+                             ->getSelectionActions()
+                             .subtractSelection;
+    ASSERT_NE(subtract, nullptr);
+    ASSERT_FALSE(subtract->isChecked());
+    subtract->setChecked(true);
+    EXPECT_EQ(manager->getCurrentModifier(),
+              SelectionModifier::SELECTION_SUBTRACTION);
+    subtract->setChecked(false);
+    EXPECT_EQ(manager->getCurrentModifier(),
+              SelectionModifier::SELECTION_DEFAULT);
+
+    interactor->SetControlKey(0);
+    interactor->SetShiftKey(1);
+    drawRectangle();
+    interactor->SetShiftKey(0);
+    EXPECT_EQ(captureNodes, 2);
+    EXPECT_TRUE(captureError.isEmpty());
+    EXPECT_EQ(publications, 0);
+    EXPECT_EQ(completions, 0);
+    EXPECT_EQ(manager->getCurrentModifier(),
+              SelectionModifier::SELECTION_DEFAULT);
+    captureNodes = -1;
+    const int control = interactor->GetControlKey();
+    const int shift = interactor->GetShiftKey();
+    const auto modifierBefore = manager->getCurrentModifier();
+    drawRectangle();
+    const auto modifierAfter = manager->getCurrentModifier();
     QVector<qint64> ids;
     for (qint64 i = 0; i < 13; ++i) ids.push_back(i);
+    SCOPED_TRACE(::testing::Message()
+                 << "renderReady=" << renderReady << " control=" << control
+                 << " shift=" << shift
+                 << " modifierBefore=" << static_cast<int>(modifierBefore)
+                 << " modifierAfter=" << static_cast<int>(modifierAfter)
+                 << " selectableProps=" << selectable.size()
+                 << " captureNodes=" << captureNodes
+                 << " captureError=" << captureError.toStdString());
+    EXPECT_TRUE(renderReady);
+    EXPECT_EQ(captureNodes, 2);
+    EXPECT_TRUE(captureError.isEmpty());
     EXPECT_EQ(publications, 1);
     EXPECT_EQ(completions, 1);
     const auto selected = manager->currentSelection();
@@ -625,11 +730,24 @@ TEST(ViewLinkage, RealRenderReactionPublishesToFactoryReceivers) {
     expectChartRows(target, {});
     expectOverlay(vis, a, {});
 
+    // A window that temporarily cannot render must reject a stale capture.
+    renderWindow->SetReadyForRendering(false);
+    auto unavailable = pipeline->executeRectangleSelection(
+            region, cvSelectionPipeline::SURFACE_POINTS);
+    renderWindow->SetReadyForRendering(true);
+    EXPECT_EQ(unavailable, nullptr);
+    EXPECT_FALSE(captureError.isEmpty());
+    captureError.clear();
+    auto recovered = pipeline->executeRectangleSelection(
+            region, cvSelectionPipeline::SURFACE_POINTS);
+    ASSERT_NE(recovered, nullptr);
+    EXPECT_EQ(recovered->GetNumberOfNodes(), 2u);
+    EXPECT_TRUE(captureError.isEmpty());
+
     // Numerical boundary checks, not an alternate publication route.
     tabs->setCurrentTab(0);
     pump();
     primary->redraw(false, true);
-    auto* pipeline = manager->getPipeline();
     int outside[] = {-100, -100, -70, -70};
     auto empty = pipeline->executeRectangleSelection(
             outside, cvSelectionPipeline::SURFACE_POINTS);
@@ -889,6 +1007,340 @@ TEST(ViewLinkage, OrthographicSliceOwnsTextureObjects) {
     EXPECT_EQ(actor->GetProperty()->GetTexture("albedoTex"),
               texture.GetPointer());
     EXPECT_EQ(texture->GetReferenceCount(), owned);
+}
+
+// Exercise the real property editors, including live preview and commit.
+TEST(ViewLinkage, FacetEditorsUpdateDerivedArrowsAndPreserveCompatibleBatches) {
+    auto* window = MainWindow::TheInstance();
+    const int perfCount = qEnvironmentVariableIntValue("ACV_PERF_UI_FACETS");
+    const bool quiet =
+            perfCount > 0 && !qEnvironmentVariableIsSet("ACV_PERF_SHOW_WINDOW");
+    const auto flags = window->windowFlags();
+    const auto opacity = window->windowOpacity();
+    const bool visible = window->isVisible();
+    const bool withoutActivation =
+            window->testAttribute(Qt::WA_ShowWithoutActivating);
+    const auto restoreWindow = qScopeGuard([=]() {
+        if (!quiet) return;
+        window->setVisible(false);
+        window->setWindowFlags(flags);
+        window->setWindowOpacity(opacity);
+        window->setAttribute(Qt::WA_ShowWithoutActivating, withoutActivation);
+        if (visible) window->show();
+    });
+    if (quiet) {
+        window->setAttribute(Qt::WA_ShowWithoutActivating);
+        window->setWindowFlag(Qt::WindowTransparentForInput);
+        window->setWindowOpacity(0);
+    }
+    window->show();
+    pump();
+    auto* view = dynamic_cast<vtkGLView*>(
+            ecvViewManager::instance().getAllViews().first());
+    ASSERT_NE(view, nullptr);
+    ecvViewManager::instance().setActiveView(view);
+    auto* root = new ccHObject("facet-editor-fixture");
+    root->setVisible(true);
+    std::vector<ccFacet*> facets;
+    const int side =
+            static_cast<int>(std::ceil(std::sqrt(std::max(8, perfCount))));
+    QElapsedTimer initialBuild;
+    initialBuild.start();
+    for (int i = 0; i < std::max(16, perfCount); ++i) {
+        ccPointCloud source("source");
+        ASSERT_TRUE(source.reserve(4));
+        const int x = 3 * (perfCount > 0 ? i % side : i);
+        const int y = perfCount > 0 ? 3 * (i / side) : 0;
+        source.addPoint(CCVector3(x, y, 0));
+        source.addPoint(CCVector3(x + 1, y, 0));
+        source.addPoint(CCVector3(x + 1, y + 1, 0));
+        source.addPoint(CCVector3(x, y + 1, 0));
+        auto* facet = ccFacet::Create(&source);
+        ASSERT_NE(facet, nullptr);
+        ASSERT_NE(facet->getPolygon(), nullptr)
+                << "Facet batching requires CGAL triangulation";
+        facet->setVisible(true);
+        facet->showNormalVector(true);
+        root->addChild(facet);
+        facets.push_back(facet);
+    }
+    window->addToDB(root, false, true, false, true);
+    root->setRedrawFlagRecursive(true);
+    view->redraw(false, true);
+    auto* vis = view->getVisualizer3D();
+    for (auto* facet : facets)
+        ASSERT_TRUE(vis->isCompositeLeaf(
+                facet->getPolygon()->getViewId().toStdString()));
+
+    if (perfCount > 0) {
+        std::printf("[facet-ui] N=%zu createAddDraw=%.3fms\n", facets.size(),
+                    double(initialBuild.nsecsElapsed()) / 1e6);
+        auto rw = vis->getRenderWindow();
+        auto* widget = qobject_cast<QVTKOpenGLNativeWidget*>(view->asWidget());
+        ASSERT_NE(widget, nullptr);
+        ASSERT_TRUE(widget->isValid());
+        widget->makeCurrent();
+        auto* gl = widget->context()->functions();
+        std::printf("[facet-ui] GL=%s size=%dx%d dpr=%.2f actors=%d\n",
+                    reinterpret_cast<const char*>(gl->glGetString(GL_RENDERER)),
+                    rw->GetSize()[0], rw->GetSize()[1],
+                    widget->devicePixelRatioF(),
+                    vis->getCurrentRenderer()->GetActors()->GetNumberOfItems());
+        vis->getCurrentRenderer()->ResetCamera();
+        for (int i = 0; i < 2; ++i) {
+            window->setSelectedInDB(facets[i], true);
+            pump();
+            rw->WaitForCompletion();
+        }
+        int renders = 0;
+        vtkNew<vtkCallbackCommand> counter;
+        counter->SetClientData(&renders);
+        counter->SetCallback([](vtkObject*, unsigned long, void* data, void*) {
+            ++*static_cast<int*>(data);
+        });
+        const auto observer = rw->AddObserver(vtkCommand::StartEvent, counter);
+        std::vector<double> times;
+        std::vector<int> frameCounts;
+        for (int i = 0; i < 20; ++i) {
+            const int before = renders;
+            QElapsedTimer timer;
+            timer.start();
+            window->setSelectedInDB(facets[i % 2], true);
+            pump();
+            rw->WaitForCompletion();
+            times.push_back(double(timer.nsecsElapsed()) / 1e6);
+            frameCounts.push_back(renders - before);
+            EXPECT_GT(renders - before, 0);
+            EXPECT_TRUE(facets[i % 2]->isSelected());
+            EXPECT_FALSE(facets[(i + 1) % 2]->isSelected());
+        }
+        rw->RemoveObserver(observer);
+        std::sort(times.begin(), times.end());
+        std::printf(
+                "[facet-ui] N=%zu samples=20 p50=%.3fms p95=%.3fms "
+                "renders=%d min=%d max=%d\n",
+                facets.size(), (times[9] + times[10]) / 2, times[18], renders,
+                *std::min_element(frameCounts.begin(), frameCounts.end()),
+                *std::max_element(frameCounts.begin(), frameCounts.end()));
+        window->setSelectedInDB(facets[1], false);
+    }
+
+    QTreeView tree;
+    QStandardItemModel model;
+    tree.setModel(&model);
+    ccPropertiesTreeDelegate delegate(&model, &tree);
+    const auto edit =
+            [&](ccHObject* object, int role, double value,
+                const std::function<void(QDoubleSpinBox*)>& beforeCommit = {}) {
+                delegate.fillModel(object);
+                auto* item = new QStandardItem;
+                item->setData(role);
+                model.appendRow({new QStandardItem, item});
+                std::unique_ptr<QWidget> editor(delegate.createEditor(
+                        &tree, QStyleOptionViewItem(), item->index()));
+                EXPECT_NE(nullptr, editor);
+                if (!editor) return;
+                delegate.setEditorData(editor.get(), item->index());
+                auto* spin = editor->findChild<QDoubleSpinBox*>();
+                EXPECT_NE(nullptr, spin);
+                if (!spin) return;
+                spin->setValue(value);  // Real valueChanged preview connection.
+                if (beforeCommit) beforeCommit(spin);
+                EXPECT_TRUE(QMetaObject::invokeMethod(spin, "editingFinished",
+                                                      Qt::DirectConnection));
+            };
+    edit(root, ccPropertiesTreeDelegate::OBJECT_VIEW_LIGHT_KIT_INTENSITY, 0.4);
+    for (auto* facet : facets) {
+        const auto id = facet->getPolygon()->getViewId().toStdString();
+        EXPECT_TRUE(vis->isCompositeLeaf(id));
+        EXPECT_NEAR(0.18,
+                    vis->actorForRenderingProperties(id)
+                            ->GetProperty()
+                            ->GetAmbient(),
+                    1e-6);
+    }
+    edit(facets[0], ccPropertiesTreeDelegate::OBJECT_OPACITY, 0.12);
+    EXPECT_NEAR(0.12, facets[0]->getOpacity(), 1e-6);
+    const auto firstId = facets[0]->getPolygon()->getViewId().toStdString();
+    EXPECT_FALSE(vis->isCompositeLeaf(firstId));
+    EXPECT_NEAR(0.12, vis->getActorById(firstId)->GetProperty()->GetOpacity(),
+                1e-6);
+    int firstArrows = 0;
+    auto* actors = vis->getCurrentRenderer()->GetActors();
+    for (actors->InitTraversal(); auto* actor = actors->GetNextActor();) {
+        auto* transform = actor->GetUserTransform();
+        if (!transform ||
+            std::abs(transform->GetMatrix()->GetElement(0, 3) - 0.5) > 0.01 ||
+            std::abs(transform->GetMatrix()->GetElement(1, 3) - 0.5) > 0.01)
+            continue;
+        ++firstArrows;
+        EXPECT_NEAR(0.12, actor->GetProperty()->GetOpacity(), 1e-6);
+        EXPECT_NEAR(0.18, actor->GetProperty()->GetAmbient(), 1e-6);
+    }
+    EXPECT_EQ(2, firstArrows);
+    EXPECT_TRUE(vis->isCompositeLeaf(
+            facets[1]->getPolygon()->getViewId().toStdString()));
+    if (perfCount == 0) {
+        auto& views = ecvViewManager::instance();
+        Cell render("Render View");
+        ASSERT_TRUE(render.created);
+        auto* secondary = dynamic_cast<vtkGLView*>(views.getActiveView());
+        ASSERT_NE(secondary, nullptr);
+        ASSERT_NE(secondary, view);
+        auto* secondaryVis = secondary->getVisualizer3D();
+        for (size_t i = 8; i < facets.size(); ++i) {
+            facets[i]->setDisplay_recursive(secondary);
+            facets[i]->setRedrawFlagRecursive(true);
+        }
+        secondary->redraw(false, true);
+        view->redraw(false, true);
+        views.setActiveView(view);
+        const auto secondId =
+                facets[8]->getPolygon()->getViewId().toStdString();
+        ASSERT_TRUE(secondaryVis->isCompositeLeaf(secondId));
+        const auto lightRole =
+                ccPropertiesTreeDelegate::OBJECT_VIEW_LIGHT_KIT_INTENSITY;
+        edit(root, lightRole, 0.55, [&](QDoubleSpinBox*) {
+            EXPECT_NEAR(0.55, vis->getObjectLightIntensity(firstId), 1e-6);
+            EXPECT_NEAR(0.55, secondaryVis->getObjectLightIntensity(secondId),
+                        1e-6);
+            EXPECT_TRUE(secondaryVis->isCompositeLeaf(secondId));
+        });
+        edit(facets[8], lightRole, 0.6, [&](QDoubleSpinBox* spin) {
+            EXPECT_TRUE(secondaryVis->isCompositeLeaf(secondId));
+            spin->setValue(0.55);
+        });
+        EXPECT_TRUE(secondaryVis->isCompositeLeaf(secondId));
+        edit(facets[8], lightRole, 0.8, [&](QDoubleSpinBox*) {
+            EXPECT_TRUE(secondaryVis->isCompositeLeaf(secondId));
+            EXPECT_NEAR(0.55, secondaryVis->getObjectLightIntensity(secondId),
+                        1e-6);
+        });
+        EXPECT_FALSE(secondaryVis->isCompositeLeaf(secondId));
+        EXPECT_NEAR(0.8, secondaryVis->getObjectLightIntensity(secondId), 1e-6);
+        const auto siblingId =
+                facets[9]->getPolygon()->getViewId().toStdString();
+        edit(root, lightRole, 0.65);
+        EXPECT_NEAR(0.8, secondaryVis->getObjectLightIntensity(secondId), 1e-6);
+        EXPECT_NEAR(0.65, secondaryVis->getObjectLightIntensity(siblingId),
+                    1e-6);
+        EXPECT_TRUE(secondaryVis->isCompositeLeaf(siblingId));
+        edit(facets[9], lightRole, 0.65, [&](QDoubleSpinBox* spin) {
+            auto* slider = spin->parentWidget()->findChild<QSlider*>();
+            ASSERT_NE(nullptr, slider);
+            ASSERT_FALSE(slider->isSliderDown());
+            slider->triggerAction(QAbstractSlider::SliderSingleStepAdd);
+            EXPECT_FALSE(secondaryVis->isCompositeLeaf(siblingId));
+            EXPECT_NEAR(0.66, secondaryVis->getObjectLightIntensity(siblingId),
+                        1e-6);
+        });
+    }
+    delegate.clearModel();
+    window->removeFromDB(root);
+}
+
+TEST(ViewLinkage, OrdinaryMeshEditorUpdatesOwningView) {
+    auto* window = MainWindow::TheInstance();
+    window->show();
+    pump();
+    auto& vm = ecvViewManager::instance();
+    auto* primary = dynamic_cast<vtkGLView*>(vm.getAllViews().front());
+    ASSERT_NE(nullptr, primary);
+    Cell render("Render View");
+    ASSERT_TRUE(render.created);
+    auto* secondary = dynamic_cast<vtkGLView*>(vm.getActiveView());
+    ASSERT_NE(nullptr, secondary);
+    ASSERT_NE(primary, secondary);
+
+    auto* cloud = new ccPointCloud("vertices");
+    ASSERT_TRUE(cloud->reserve(3));
+    cloud->addPoint(CCVector3(0, 0, 0));
+    cloud->addPoint(CCVector3(1, 0, 0));
+    cloud->addPoint(CCVector3(0, 1, 0));
+    auto* mesh = new ccMesh(cloud);
+    ASSERT_TRUE(mesh->reserve(1));
+    mesh->addTriangle(0, 1, 2);
+    mesh->addChild(cloud);
+    mesh->setVisible(true);
+    window->addToDB(mesh, false, true, false, true);
+    mesh->setDisplay_recursive(secondary);
+    mesh->setRedrawFlagRecursive(true);
+    secondary->redraw(false, true);
+    const auto id = mesh->getViewId().toStdString();
+    auto* actor = secondary->getVisualizer3D()->getActorById(id);
+    ASSERT_NE(nullptr, actor);
+    ASSERT_DOUBLE_EQ(1.0, actor->GetProperty()->GetOpacity());
+    ASSERT_EQ(nullptr, primary->getVisualizer3D()->getActorById(id));
+
+    auto* selectionManager = cvSelectionToolController::instance()->manager();
+    EXPECT_EQ(secondary->getVisualizer3D(), selectionManager->getVisualizer());
+    vm.setActiveView(nullptr);
+    EXPECT_EQ(nullptr, selectionManager->getVisualizer());
+    vm.setActiveView(primary);
+    EXPECT_EQ(primary->getVisualizer3D(), selectionManager->getVisualizer());
+    ASSERT_EQ(primary, vm.getEffectiveView());
+    ASSERT_EQ(secondary, mesh->getDisplay());
+
+    QTreeView tree;
+    QStandardItemModel model;
+    tree.setModel(&model);
+    ccPropertiesTreeDelegate delegate(&model, &tree);
+    delegate.fillModel(mesh);
+    auto* item = new QStandardItem;
+    item->setData(ccPropertiesTreeDelegate::OBJECT_OPACITY);
+    model.appendRow({new QStandardItem, item});
+    std::unique_ptr<QWidget> editor(delegate.createEditor(
+            &tree, QStyleOptionViewItem(), item->index()));
+    ASSERT_NE(nullptr, editor);
+    delegate.setEditorData(editor.get(), item->index());
+    auto* spin = editor->findChild<QDoubleSpinBox*>();
+    ASSERT_NE(nullptr, spin);
+    spin->setValue(0.35);
+    EXPECT_NEAR(0.35, actor->GetProperty()->GetOpacity(), 1e-6) << "preview";
+    ASSERT_TRUE(QMetaObject::invokeMethod(spin, "editingFinished",
+                                          Qt::DirectConnection));
+    pump();
+    EXPECT_NEAR(0.35, mesh->getOpacity(), 1e-6) << "recorded";
+    actor = secondary->getVisualizer3D()->getActorById(id);
+    ASSERT_NE(nullptr, actor);
+    EXPECT_NEAR(0.35, actor->GetProperty()->GetOpacity(), 1e-6) << "commit";
+    EXPECT_EQ(nullptr, primary->getVisualizer3D()->getActorById(id));
+    auto* slider = editor->findChild<QSlider*>();
+    ASSERT_NE(slider, nullptr);
+    slider->triggerAction(QAbstractSlider::SliderSingleStepAdd);
+    EXPECT_NEAR(0.36, mesh->getOpacity(), 1e-6);
+    spin->setValue(0.29);
+    EXPECT_EQ(29, slider->value());
+    ASSERT_TRUE(QMetaObject::invokeMethod(spin, "editingFinished",
+                                          Qt::DirectConnection));
+    EXPECT_NEAR(0.29, mesh->getOpacity(), 1e-6);
+    actor = secondary->getVisualizer3D()->getActorById(id);
+    ASSERT_NE(actor, nullptr);
+    EXPECT_NEAR(0.29, actor->GetProperty()->GetOpacity(), 1e-6);
+    editor.reset();
+    item->setData(ccPropertiesTreeDelegate::OBJECT_VIEW_LIGHT_KIT_INTENSITY);
+    auto* primaryVis = primary->getVisualizer3D();
+    auto* secondaryVis = secondary->getVisualizer3D();
+    const auto primaryLight = primaryVis->getLightIntensity();
+    const auto secondaryLight = secondaryVis->getLightIntensity();
+    secondaryVis->setObjectLightIntensity(id, 0.25, 0, false);
+    editor.reset(delegate.createEditor(&tree, QStyleOptionViewItem(),
+                                       item->index()));
+    ASSERT_NE(nullptr, editor);
+    delegate.setEditorData(editor.get(), item->index());
+    spin = editor->findChild<QDoubleSpinBox*>();
+    ASSERT_NE(nullptr, spin);
+    EXPECT_NEAR(0.25, spin->value(), 1e-6);
+    spin->setValue(0.7);
+    EXPECT_NEAR(0.7, secondaryVis->getObjectLightIntensity(id), 1e-6);
+    ASSERT_TRUE(QMetaObject::invokeMethod(spin, "editingFinished",
+                                          Qt::DirectConnection));
+    EXPECT_NEAR(0.7, secondaryVis->getObjectLightIntensity(id), 1e-6);
+    EXPECT_DOUBLE_EQ(primaryLight, primaryVis->getLightIntensity());
+    EXPECT_DOUBLE_EQ(secondaryLight, secondaryVis->getLightIntensity());
+    editor.reset();
+    delegate.clearModel();
+    window->removeFromDB(mesh);
 }
 
 int main(int argc, char** argv) {

@@ -8,10 +8,57 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <vector>
 
 #include "common/ggml_extend.hpp"
 #include "tasks/depth/backend.hpp"
+
+TEST(DepthGgmlExtend, QuantizedSourceMatMulBroadcastAndReduction) {
+    // Independent CPU ONNX Runtime 1.28 MatMul outputs: relative-position
+    // broadcasting, attention-value products, and multiple K blocks.
+    struct Case {
+        int k, n, m, b2, b3;
+        uint64_t hash;
+    };
+    const Case cases[] = {{64, 14, 7, 2, 3, 0xf859dbf4dd9f2cbfull},
+                          {196, 64, 3, 1, 2, 0x464f3f5a8fe8b47dull},
+                          {513, 129, 3, 1, 2, 0x0a103d40288d8954ull}};
+    for (const auto& item : cases) {
+        std::vector<float> a(item.k * item.n * item.b2);
+        std::vector<float> b(item.k * item.m * item.b2 * item.b3), output;
+        uint32_t state = 139;
+        for (auto* input : {&a, &b})
+            for (float& value : *input) {
+                state = 1664525u * state + 1013904223u;
+                const uint32_t bits = (state & 0x807fffffu) | 0x3f000000u;
+                std::memcpy(&value, &bits, sizeof(value));
+            }
+        aicore::depth::Backend backend("cpu", 3);
+        aicore::depth::GraphInputPool pool;
+        const int64_t left[] = {item.k, item.n, item.b2, 1};
+        const int64_t right[] = {item.k, item.m, item.b2, item.b3};
+        ASSERT_TRUE(backend.compute(
+                [&](ggml_context* ctx) {
+                    return ggml_common::source_mul_mat(
+                            ctx,
+                            backend.add_graph_input_nd(ctx, pool, a.data(),
+                                                       left, 4),
+                            backend.add_graph_input_nd(ctx, pool, b.data(),
+                                                       right, 4));
+                },
+                output));
+        ASSERT_EQ(output.size(), item.n * item.m * item.b2 * item.b3);
+        uint64_t hash = 14695981039346656037ull;
+        for (float value : output) {
+            uint32_t bits;
+            std::memcpy(&bits, &value, sizeof(bits));
+            hash = (hash ^ bits) * 1099511628211ull;
+        }
+        EXPECT_EQ(hash, item.hash) << item.k;
+    }
+}
 
 TEST(DepthGgmlExtend, LayerNormMatchesKnownMeanAndVariance) {
     aicore::depth::Backend be;

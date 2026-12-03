@@ -954,6 +954,40 @@ repo code that a VTK minor bump or a Retina screen exposed.
   CI shell contracts (18) and wheel bundler unit cases (22) pass. Native Qt6,
   macOS and Windows acceptance remains assigned to the new CI revision.
 
+## 2026-12-01 Facet performance instrument: render readiness and ownership
+
+- **Symptom** 1142 facets report `Render=0ms`; the test prints timings but
+  does not finish teardown. **Essence** the explicitly hidden QVTK child was
+  never displayed, so the generic render window remained not ready at 0x0.
+  Separately, the test declared the DB root after the view fixture, destroying
+  the root before the view destructor detached its entities. **Fix owner**
+  `tests/Visualization/test_facet_scene_perf.cpp`: show the central QVTK
+  widget, require ready/nonzero dimensions and framebuffer geometry changes;
+  make the scene outlive the fixture, and own QApplication on the main stack.
+  Do not add a shutdown skip to production to conceal the invalid fixture.
+- **Symptom** diagnostic bucket totals suggest expensive name work even when
+  no names are shown, and disabling logs leaves thousands of timing calls.
+  **Essence** probes span recursion and overlap; the gate only suppressed
+  printing. **Fix owner** existing `ccHObject` / `VtkDisplayTools` probes:
+  time only when diagnostics is enabled, end pre/name scopes before recursion,
+  and identify children as inclusive rather than adding it to the threshold.
+  Evaluate ancestor-name eligibility only when a name is actually requested;
+  preserve the existing cleanup, visibility and view checks.
+- **Verification boundary** Qt5/VTK9.3: nine related CTest registrations pass
+  three consecutive runs with real Xvfb/xcb contexts. The repaired instrument
+  renders geometry and exits for small and 1142-facet scenes; mapper experiments
+  additionally enforce an image-difference sentinel. Qt6/VTK9.4, hardware-GPU
+  performance and production batch integration remain unverified; see
+  `FACET_SCENE_PERF.md` section 7 for the current evidence and limitations.
+- **Symptom** a mapper-only facet batch is faster but changes the reference
+  image. **Essence** copying `vtkProperty` omits actor force-opaque/translucent
+  state; glyph fallback RGB is a weighted property color, then replaces both
+  ambient and diffuse in the shader. **Fix owner** the experimental performance
+  instrument copies mapper/actor state, uses explicit compatible glyph RGB,
+  and isolates an explicitly opaque comparison. Default overlapping opacity
+  still differs after these fixes and is not accepted for production batching;
+  its failing logs/images remain recorded, not hidden by a relaxed assertion.
+
 ## D-FINE graph lowering collides with Qt keyword macros
 
 - **Symptom** macOS and Windows Qt6 builds fail at the private
@@ -981,6 +1015,72 @@ repo code that a VTK minor bump or a Retina screen exposed.
 - **Verification boundary** Qt5 object compilation, shared-library relink,
   serialization CTest and dynamic constructor/vtable/typeinfo exports pass;
   Qt6 headers pass syntax compilation. Native Windows CI remains required.
+
+## Facet stippling, derived normal appearance and view ownership
+
+- **Symptom** facet stippling overwrites user opacity with 0.5; batching changes
+  the default appearance. Editing facet opacity/light leaves its normal arrow
+  opaque/bright, and explicit edits can reach another window's same source ID.
+- **Essence** polygon coverage was approximated by alpha blending. Normal
+  body/head actors are generated instances outside the DB child traversal;
+  shared templates overwrite caller opacity, and nested draws leak it back.
+  `setOpacity()` cancels an already pending geometry redraw. Global facade
+  lookup also loses the receiving window's ownership of mesh properties.
+- **Fix owner** actor shader discard restores independent screen-pixel coverage;
+  only compatible opaque facet polygons join existing composite style families.
+  Per-leaf style changes synchronously restore dedicated actors. The planar
+  owner updates both arrow instances, fixed-ID templates inherit caller opacity,
+  `ccHObject::draw` restores it on return, and the drawable setter preserves
+  pending work. `vtkGLView` routes mesh opacity/object light to its visualizer.
+  Group light coverage follows private facet containers without leaf eviction.
+- **Verification boundary** Qt5/VTK9.3 pixel, depth-hole, geometric/hardware pick,
+  batch-style and two-view arrow probes cover these paths; Qt6/VTK9.4 and native
+  Windows/macOS remain separate required acceptance evidence.
+
+## Point-cloud Qt6 container sizes and transactional GL preparation
+
+- **Symptom** the focused Qt6 camera-panel build rejects `std::min(3,
+  sources.size())`; a failed GL allocation during frame replacement can also
+  discard the previously editable document if it is committed before drawing.
+- **Essence** Qt6 container sizes use `qsizetype`, while this camera layout
+  counts a small integer number of columns. Rendering resources belong to the
+  viewport and must be validated before the workspace commits a new document.
+  Rendering a hidden `QOpenGLWidget` creates a throwaway context on Qt5.
+- **Fix owner** convert the bounded camera count to `int` at its owning
+  expression. Prepare visible viewport buffers/framebuffer first and restore
+  the previous frame/camera on failure; commit the document only after success.
+  Hidden widgets initialize through the normal show path. No version shim is
+  needed for these common Qt5/Qt6 APIs.
+- **Verification boundary** actual owner sources build on Qt5 5.15.2 and Qt6
+  6.5.3. Real xcb/GL tests force framebuffer allocation failure through the
+  device size limit and assert document, labels, dirty state and camera
+  retention. The Qt6 build is a focused source build; full application/VTK and
+  native macOS/Windows acceptance remain separate evidence.
+
+## Facet contour batches lose leaf picks or change appearance on style edits
+
+- **Symptom** a line-only composite click returns the container ID; orthographic
+  clicks miss contours. Switching one contour to its own actor can change its
+  color/visibility, and group lighting can enable contour shading.
+- **Essence** CPU broad-phase picking interpreted VTK's interleaved bounds as
+  two XYZ triples; its line tolerance assumed perspective and rigid transforms.
+  A software prop hint returned a group before the leaf fallback. Composite
+  eviction omitted per-block line state, and material initialization overrode
+  the contour's final-color, unlit contract.
+- **Fix owner** `VtkVis` separates bound endpoints, uses pixel-scale tolerance
+  in both projection modes and world-space segment distances, and honors block
+  visibility/pickability. Only dedicated software hints bypass leaf resolution.
+  Facet contour eviction preserves color, width, visibility, pickability and
+  material; its lighting owner retains the unlit contract after group edits.
+- **Style scope regression** extending `drawPolygon` synchronization to every
+  composite line let one ordinary polyline's context change its siblings'
+  shared line width. Restrict the new synchronization to `facet->getContour()`;
+  the negative control reproduces width 2 changing to 5 with the provisional
+  library and preserves width 2 with the final library.
+- **Verification boundary** focused Qt5/VTK9.3 tests cover the real selector,
+  background misses, projections, scaled groups, independent views, immediate
+  style fallback, unchanged geometry and final-group removal. Qt6/VTK9.4,
+  native platforms and hardware rendering remain separate required gates.
 
 ## MSVC template-base exports and Qt6 camera row counts
 
@@ -1016,6 +1116,76 @@ repo code that a VTK minor bump or a Retina screen exposed.
   accept Mach-O 12.1 under target 13.0, reject 14.0, verify idempotent rpath
   insertion and failure propagation, and source the real Darwin CI branch.
   Native macOS packaging/runtime acceptance remains a separate CI gate.
+
+## Point Cloud shortcut search lifetime
+
+- **Symptom** the complete Point Cloud workspace ASan run passes 156 cases,
+  then LeakSanitizer reports a direct allocation from `pointCloudShowShortcuts`.
+- **Essence** the dialog's text-change connection captured a raw heap pointer
+  to `ShortcutSearch`; neither QObject parenting nor a C++ owner reclaimed it.
+- **Fix owner** keep the search state by value in the existing mutable signal
+  lambda. Qt destroys the connection and its state with the dialog.
+- **Verification boundary** the pre-fix leak trace is retained in
+  `build_app/Testing/parity-continuation/asan-ui.log`. Post-fix dual-Qt and
+  sanitizer results are recorded in the qAnyLabeling parity audit.
+
+
+## Hidden parallel-coordinate receiver keeps stale linked rows
+
+- **Symptom** a spreadsheet selection updates the annotation link, but the
+  parallel-coordinate plot retains the preceding row list while its render
+  window cannot paint. A native facet acceptance recheck first exposed this.
+- **Essence** VTK 9.3 `vtkChartParallelCoordinates::Paint`, rather than `Update`,
+  transfers annotation-link rows into the plot. A receiver's selection state
+  therefore depended on window exposure and GL readiness.
+- **Fix owner** `vtkChartView::applySourceSelection` writes the parallel plot's
+  rows when it consumes source selection, as the XY and histogram branches
+  already do. Mark the link modified afterward so the next VTK paint still
+  resets its native axis ranges. No synthetic user event is emitted.
+- **Regression evidence** the existing real chart/spreadsheet round trip
+  temporarily disables `ReadyForRendering` for the hidden parallel receiver.
+  With the frozen baseline library it keeps two rows instead of one:
+  `build_app/Testing/facet_contour_ab/gpu-native-linux/linkage-negative-control.json`.
+  Linux dual-Qt follow-up results are recorded in `FACET_SCENE_PERF.md` section 10.
+- **Upstream** https://github.com/Kitware/VTK/blob/v9.3.1/Charts/Core/vtkChartParallelCoordinates.cxx#L176-L208
+
+
+## GUI Plugin API dependency exposed by a minimal Qt6 build
+
+- **Symptom** the Qt6 application cannot find `ecvMainAppInterface.h` and
+  `ecvOverlayDialog.h` with reconstruction and optional plugins disabled.
+- **Essence** the app directly uses Plugin API headers and symbols, but linked
+  only to `CVAppCommon`, whose Plugin API dependency is private. Other enabled
+  modules had masked the missing direct dependency in the full Qt5 build.
+- **Fix owner** add `CVPluginAPI` to the application's existing link list;
+  do not expose a private dependency from the shared common library.
+- **Verification boundary** the complete Qt5 application/view-linkage target
+  and the isolated Qt6 application/view-linkage target compile and link.
+  Rendering follow-up is recorded in `FACET_SCENE_PERF.md` section 10.
+
+## Facet acceptance fixture requires CGAL triangulation
+
+- **Symptom** an isolated Qt6 gate reports four misplaced facet arrows and
+  crashes when the property fixture accesses a facet polygon.
+- **Essence** `CVCORELIB_USE_CGAL` defaults to OFF. A valid contour-only facet
+  has no polygon and zero surface area; its arrow legitimately uses the
+  contour-length fallback, while these fixtures require triangulated facets.
+- **Fix owner** enable the same CGAL capability as the Qt5 acceptance build.
+  Assert the required polygon/surface in the existing fixtures before use.
+  Do not alter arrow scaling or weaken the geometry/material expectations.
+- **Verification evidence** `qt6-noble/pose-diagnostic.log` records zero area,
+  the correct normals and actual fallback poses; `facet-editor-gdb.log`
+  locates the null-polygon access. Both are under
+  `build_app/Testing/facet_contour_ab/gpu-native-linux/`; the corrected full
+  gate is recorded in `FACET_SCENE_PERF.md` section 10.
+
+
+## Optional video capture boundary in the shared SAM3 tracking page
+
+- **Symptom** a Qt6 qAnyLabeling build with `BUILD_OPENCV=OFF` fails on missing `VideoFrameReader` methods and `cvMatToQImage`.
+- **Essence** the shared `VideoTab` compiled capture-dependent calls even though the existing no-capture reader deliberately exposes only a QObject shell. This is a feature boundary, independent of the Qt major.
+- **Fix owner** guard decoding and its frame callback at `VideoTab` with the existing `HAS_OPENCV_FACE_CAPTURE` capability; keep Open video disabled when capture is unavailable. No fake reader methods or Qt-version branch is added.
+- **Verification boundary** the independent Qt6 CPU build compiles this no-OpenCV path; the normal Qt5 build retains its OpenCV capture path. Focused dual-Qt results are recorded in the qAnyLabeling parity audit.
 
 ## CI: VTK smart-pointer completeness, CUDA export boundary and image codecs
 
@@ -1068,6 +1238,200 @@ repo code that a VTK minor bump or a Retina screen exposed.
   conversion probe retains three coordinates and one triangle in PCL and VTK.
   Native macOS Qt6 runtime acceptance remains tied to the new CI SHA.
 
+## Model Run test event polling competes with CPU inference
+
+- **Symptom** Florence's real Run test exceeds its unchanged ten-minute wait
+  on Qt6, while the same public inference call completes from a worker thread.
+- **Essence** `test_run_path.cpp::waitFor()` repeatedly calls `processEvents()`
+  without blocking when the event queue is empty. The GUI thread consumes a CPU
+  core while the inference worker's OpenMP team waits at matrix barriers. Stack
+  captures show active matrix computation rather than a Qt event deadlock.
+- **Fix owner** the test wait uses a timer-driven `QEventLoop`, retaining event
+  delivery, the original deadline and every result assertion. This changes no
+  product scheduling, thread-count option or model arithmetic.
+- **Verification boundary** both Qt targets rebuild; the original Run test
+  passes three repetitions on each Qt major with the fixed Florence runtime. The dual-Qt logs
+  live under `model-port-inspection/florence/blocking-wait-qt*-run-repeat3.log`
+  in the qAnyLabeling continuation evidence directory.
+
+## Qt6 workspace tests lose their virtual display wrapper
+
+- **Symptom** the qAnyLabeling plugin and review-status tests use `xcb` but fail
+  to connect to a display when CTest runs without an outer X server.
+- **Essence** assigning a `COMMAND` test property does not replace the command
+  registered by `add_test()`. The ineffective override removed `offscreen`
+  without actually launching the virtual display.
+- **Fix owner** qAnyLabeling's test CMake passes the Qt6 `xvfb-run -a` prefix
+  directly to `cloudviewer_add_test()` for both workspace tests. The existing
+  Qt5 registration and per-test platform environments retain their semantics.
+- **Verification boundary** both Qt build trees must regenerate; repeat both
+  workspace tests three times without an outer display on Qt6, and run their
+  Qt5 counterparts before recording the final aggregate verdict.
+
+## Workspace recreation test compares freed allocation addresses
+
+- **Symptom** `DestroyedWindowReopensFresh` confirms the owner's reference is
+  cleared, then fails because the newly created window has the old address.
+- **Essence** a memory allocator can reuse a freed address. Pointer inequality
+  is not evidence that a QObject was destroyed or that the next one is fresh.
+- **Fix owner** the integration test keeps a `QPointer` to the original window,
+  verifies it becomes null after deferred deletion, checks the owner's cleared
+  reference, and then verifies the newly opened window is visible.
+- **Verification boundary** rebuild and repeat the integration suite on both
+  Qt majors. Run permission-dependent workspace suites as a non-root user so
+  their read-only-directory failures exercise the real save/rollback path.
+
+## Model workflow test hardcodes an unavailable accelerator
+
+- **Symptom** the registered WeVisOne workspace test requests CUDA even in a
+  CPU-only AICore build, whose device combo cannot enumerate CUDA.
+- **Essence** the workflow contract requires an available inference device;
+  compiled accelerator support and physical device discovery belong to the
+  runtime, not to a hardcoded test default.
+- **Fix owner** the Run probe defaults to the existing runtime `auto` device.
+  Its explicit device argument still supports forced-backend verification;
+  detection, OCR, matting and all result assertions are unchanged.
+- **Verification boundary** run the workflow on both Qt majors and record the
+  resolved backend. Host GPU tests remain serialized with model truth gates.
+
+
+### Explicit QSettings format in point-cloud UI fixtures
+
+- **Symptom:** the Qt6 point-cloud UI gate blocks in a modal class-save warning
+  when run as an ordinary container user; the same fixture could access the
+  developer's settings on a writable desktop profile.
+- **Essence:** `QSettings(organization, application)` selects `NativeFormat`.
+  Changing the default format and redirecting only `IniFormat` does not isolate
+  those explicit settings. A QtCore-only reproduction resolves the path to
+  `/.config/anylabeling/pointcloud.conf` and returns `AccessError`.
+- **Fix owner:** the existing point-cloud UI fixtures redirect both `IniFormat`
+  (default-constructed camera settings) and `NativeFormat` (explicit organization
+  settings) to their own temporary user paths. The test process also establishes
+  temporary paths before constructing a window. Redirecting only NativeFormat
+  lets camera preferences leak between process runs and breaks the default-value
+  assertion on Qt5. Product persistence and its error dialog are unchanged.
+- **Verification:** evidence is retained under
+  `build_app/Testing/parity-continuation/model-port-inspection/grounding/`;
+  complete UI CTest repetitions pass three times on each Qt major in
+  `qt{5,6}-settings-both-ui-repeat3-v25.log`. The separately enabled real KITTI
+  projection/screenshot case also passes three times on each major in
+  `native-kitti-qt{5,6}-repeat3-v25.log`. Both settings paths remain covered
+  without weakening default-value or persistence assertions.
+
+## Workspace test exits during legitimate vision-language inference
+
+- **Symptom:** the populated-cache Qt6 plugin workspace test segfaults at
+  approximately 30 seconds; the same test passes quickly without vision assets.
+- **Essence:** a process-wide 30-second timer calls `std::exit(1)` even when no
+  dialog is blocked. The existing AI Describe checks permit 240 seconds for
+  each real image/crop inference. GDB shows the timer exiting the main thread
+  while LocalChatEngine is computing; static teardown destroys ggml CPU state
+  before the engine's worker has joined.
+- **Fix owner:** delete the conflicting timer from `test_plugin.cpp`. Retain
+  the existing per-inference deadlines, CTest timeout, real model calls and
+  caption/persistence assertions. Normal QApplication teardown joins the worker
+  through its existing post routine.
+- **Verification boundary:** rebuild the workspace probe on both Qt majors;
+  repeat the populated-cache plugin/review tests three times and rerun both
+  configured qAnyLabeling aggregates before claiming final acceptance. The
+  original GDB receipt is `grounding/qt6-plugin-crash-gdb-v26.log` under the
+  model-port continuation evidence directory.
+
+## Region description leaves the completed crop in its queue
+
+- **Symptom:** the populated-cache workspace aggregate returns an image-level
+  AI Describe caption while the selected shape's description editor and saved
+  sidecar remain empty. The single-test repetitions can pass with a different
+  inherited object selection.
+- **Essence:** the completion callback removes the target index but retains
+  the corresponding crop at the queue head. The next submission repeats that
+  crop; after the last target is consumed, its reply enters the image-level
+  completion branch instead of finishing the object queue.
+- **Fix owner:** remove the completed crop in the same callback that consumes
+  its target. The existing queue then submits each crop once, refreshes object
+  descriptions, and reaches its original completed-object status. The existing
+  whole-image test explicitly clears object selection before its image request.
+- **Verification boundary:** rebuild both Qt plugin/probe targets; retain the
+  existing real image/crop persistence assertions, repeat each workspace test
+  three times, and rerun the configured aggregates. The retained failing
+  receipt is `grounding/final-aggregate-qt6-v26-ctest.log` under the model-port
+  continuation evidence directory.
+
+## Model workflow receives SIGTERM from host earlyoom
+
+- **Symptom:** the CPU WeVisOne real Run test terminates during matting after
+  roughly five minutes, before its CTest timeout, while container OOM counters
+  remain zero. Signal tracing reports an external root sender (`si_pid=0`
+  across the container PID namespace).
+- **Essence:** the host `earlyoom` service sends SIGTERM when available RAM
+  and free swap both fall below 5 percent. Its journal identifies the test
+  process and 32--33 GiB RSS. Concurrent source-truth matrices consume the
+  remaining headroom; absence of a kernel/container OOM event does not rule
+  out this userspace memory-pressure termination.
+- **Fix owner:** serialize the large-memory model acceptance commands after
+  the numerical matrices and run the configured plugin aggregate with one
+  CTest job. Preserve the real model calls, assertions and timeouts. Do not
+  disable the host service or terminate unrelated desktop processes.
+- **Verification boundary:** retain the failing v28/v31 runs and the host
+  service journal (`grounding/qt6-wevisone-earlyoom-v36.log` in the model-port
+  continuation evidence directory); require three completed real Run
+  repetitions and the complete aggregate under the serialized schedule.
+
+
+### Optional video signals unresolved after enabling OpenCV
+
+- Symptom: Qt6 C++ objects compiled with `HAS_OPENCV_FACE_CAPTURE` fail to
+  link `VideoFrameReader::frameReady` and `frameReadFailed` after reconfiguring
+  an existing OpenCV-disabled build.
+- Essence: the retained AUTOMOC output still has the old empty signal table;
+  the current autogen metadata already contains the correct OpenCV define.
+- Fix: regenerate through CMake's existing `cmake_autogen` driver and rebuild
+  the owning video library and consumers. Confirm both generated signals and
+  all three video CTest registrations before runtime acceptance.
+
+
+## A first model download bypasses composed-model preparation
+
+- **Symptom**: a newly published GroundingSAM or OpenVision detector can finish
+  downloading and enter inference before its missing SAM partner is prepared.
+- **Essence**: the download-finished callback branches on a second mutable
+  dependency flag and directly calls inference for primary model downloads.
+  Primary-file readiness does not establish composed-pipeline readiness.
+- **Fix owner**: `AnnotationWindow` resumes its existing `runDetection()` asset
+  preparation after every successful current-generation download. The direct
+  inference bypass, dependency flag and all flag assignments are deleted.
+  Dual-Qt build, existing cold/warm download repetitions and complete runtime
+  checks are required; unpublished Grounding assets still have no download
+  acceptance claim.
+
+## A focused filename edit prevents automated file selection
+
+- **Symptom**: the Qt6 point-cloud aggregate blocks in
+  `SaveLabelsExportsCurrentClassesAndKeepsSetup`; the non-native Save labels
+  dialog shows the correct directory but an empty filename and disabled Save.
+- **Essence**: `QFileDialog::selectFile()` deliberately preserves the filename
+  edit while that edit has focus. Waiting for a path selected only once cannot
+  correct a selection that was never applied. A standalone Qt6 reproducer
+  times out with only the directory selected; reconnecting directory-loaded
+  events without moving focus also fails. The Qt source condition is in
+  `qt/qtbase` v6.4.2 `src/widgets/dialogs/qfiledialog.cpp`, `selectFile()`.
+- **Fix owner**: feature 28 in `core/include/QtCompat.h` moves focus to the
+  dialog before its existing `selectFile()` call. No caller, timeout, assertion
+  or acceptance selection changes. The standalone save-new-file, open-existing-
+  file and directory probes pass on both Qt5 and Qt6, including their queued
+  completion callbacks. Evidence is under
+  `build_app/Testing/parity-continuation/model-port-inspection/grounding/`,
+  `file-dialog-{before-qt6,focus-qt6,after-qt5-*,after-qt6-*}-v51.log`.
+  The interrupted v49 aggregate remains a failure; current dual-Qt rebuilds,
+  three-repeat point-cloud UI checks and complete aggregates are required.
+
+- **Focused runtime evidence**: the current Qt6 v52 build passes
+  `test_qt_compat` and all seven focused registrations three times, including
+  the unchanged save-labels case in each 155-case point-cloud UI pass.
+  `grounding/qt6-opencv-video-plugin-repeat3-v52.log` records the 323.15-second
+  run. The current Qt5 rebuild also succeeds; final aggregate checks remain
+  pending in the v52/v53 queue summaries.
+
 
 ## Exported annotation owners instantiate invalid implicit copies on MSVC
 
@@ -1099,6 +1463,29 @@ repo code that a VTK minor bump or a Retina screen exposed.
   no skips). Other linked objects and dependencies come from the existing
   respective build trees. Native MSVC acceptance remains a remote CI gate.
   Evidence: `/tmp/acloudviewer-ci-annotation-20261202/`.
+
+## A still-image SAM-HQ model appears in the video model selector
+
+- **Symptom**: adding SAM-HQ to the shared SAM catalog also offers it in
+  qSAM3's video selector and generic video acceptance probe.
+- **Essence**: catalog membership describes a loadable model, not video-memory
+  capability. SAM-HQ's image decoder has no SAM2/SAM3 tracker state.
+- **Fix owner**: `VideoTab::populateModelCombo()` excludes the `sam-hq` family.
+  Still-image consumers retain the same catalog entry; the validation manifest
+  requires a dedicated source-reference mask consumer instead of the generic
+  tracker probe. No Qt-version condition is needed. Qt5/Qt6 plugin builds and
+  focused contracts pass; the final heavy model-path readback is recorded in
+  `build_app/Testing/parity-continuation/model-port-inspection/`
+  `reuse-compatibility-v68/v69/` and remains incomplete: CPU and CUDA source
+  matrices pass 23/23, while five of 23 individually reported Vulkan scenarios
+  pass. The resumed Vulkan queue was stopped during scenario six at user
+  direction. Qt5/Qt6 real image/PVS contracts and Qt6 distinct-frame video pass;
+  Qt5 distinct-frame video and math-test compile readbacks were not run. The first
+  interruption is retained under
+  `build_app/Testing/parity-continuation/model-port-inspection/`
+  `reuse-compatibility-v68/v69/interrupted-trip-mask-vulkan-20261202T0832Z/`;
+  the stopped scenario is retained under
+  `reuse-compatibility-v68/v69/stopped-vulkan-after-extended-run-20261202T0919Z/`.
 
 ## Windows SDK macro expands the selection subtraction enum
 
@@ -1164,6 +1551,7 @@ repo code that a VTK minor bump or a Retina screen exposed.
   LASzip headers. With the flag removed both byte types and the LASzip VLR
   interface compile. The complete plugin links and all four LAS VLR cases pass
   on Qt 5.15.2 and Qt 6.4.2, with three test repetitions on each.
+
 ## Conda LASzip 3.4.3 pollutes Windows RPC byte lookup
 
 - **Symptom** — At PR #160 head `2720e8276`, the [CPU Release App](https://github.com/Asher-1/ACloudViewer/actions/runs/46842541771/job/143327520450)
@@ -1182,3 +1570,108 @@ repo code that a VTK minor bump or a Retina screen exposed.
   The LAS test source now includes the SDK after `LasVlr.h` on Windows.
   The qLASIO target links and the LAS tests pass on Linux with Qt 5.15.2 and
   Qt 6.4.2. Native Release App acceptance still requires the Windows runner.
+
+### Fixed IDs, per-view opacity, and facet actor transitions
+
+- **Symptom** — Three-point labels rendered their translucent fill as opaque.
+  The isolated label probe also crashed at exit in
+  `ccHObject::notifyGeometryUpdate` while destroying the shared facet.
+- **Cause** — The draw path treated any fixed ID as a request to copy the
+  caller's opacity. The shared label geometry outlived Qt application
+  cleanup and retained a binding to the drawing view.
+- **Fix** — Normal arrows explicitly request caller-owned opacity. Labels
+  draw mutable geometry through their own fixed instance IDs and release the
+  shared facet during Qt application teardown.
+
+- **Symptom** — A mesh bound to a secondary view did not update in live
+  opacity preview when the primary view was active.
+- **Cause** — Preview targeted the active view before resolving the object's
+  display binding. VTK's mesh property update was local to the target view.
+- **Fix** — Preview and commit resolve the same eligible view per entity.
+  The preview timer updates each registered view that received an edit.
+
+- **Symptom** — Editing the opacity of a hidden batched facet made its new
+  dedicated actor visible. A facet that inherited group lighting could stay
+  dedicated after restoring opacity to one.
+- **Cause** — The transition discarded the block's visibility and pickability.
+  It wrote a copy of the group's lighting into the leaf override map.
+- **Fix** — Preserve effective visibility, pickability, and material during
+  eviction. Dedicated facet polygons without an explicit override read
+  lighting from the same group owner as their batch.
+
+### Appearance editing and hardware selection across views
+
+- **Symptom** — The light editor could preview or commit against the active
+  view while the selected object was displayed in a secondary view.
+- **Cause** — The editor resolved the active view separately for each phase.
+  A group can have descendants with different display bindings.
+- **Fix** — Resolve the preferred view once per edit and use the same
+  per-entity resolver for the editor value, preview, and commit. Apply shared
+  group material per owning view and retain explicit facet polygon overrides.
+
+- **Symptom** — Keyboard steps on a batched facet's light slider could update
+  the editor without applying the facet material.
+- **Cause** — Drags defer the leaf override to the release signal. A slider
+  action without a drag does not emit that signal.
+- **Fix** — Commit non-drag slider changes in the value-change handler and
+  keep drag changes deferred until release.
+
+- **Symptom** — A surface selection attempted while the Qt OpenGL window was
+  unready could produce an empty result indistinguishable from a pick miss.
+- **Cause** — The generic window skips rendering until it is ready. The
+  hardware selector can still return success or reuse the previous capture.
+- **Fix** — Check render readiness before using or creating a capture,
+  invalidate that capture on failure, and use the pipeline's failure reporting.
+  Regression coverage exercises successful capture, failed capture, and
+  successful recapture while preserving the single-publication assertion.
+
+- **Symptom** — A rectangle hit two VTK props but published nothing after
+  releasing Shift or unchecking the toolbar's subtract modifier.
+- **Cause** — The reaction wrote the gesture's keyboard modifier into the
+  persistent manager state. The controller ignored the last unchecked
+  action, leaving its previous modifier in that same state.
+- **Fix** — Resolve keyboard overrides in the reaction for each gesture.
+  Let the controller update the persistent toolbar modifier and return it to
+  Default when all modifier actions are unchecked.
+
+- **Symptom** — Running the facet timing cases displayed a window on the
+  desktop unless the runner opted into the quiet mode.
+- **Cause** — The benchmark needs a mapped Qt widget to initialize the native
+  OpenGL framebuffer. Its default top-level window was visible.
+- **Fix** — Keep the benchmark window mapped, transparent, and out of input
+  and activation by default. `ACV_PERF_SHOW_WINDOW` enables visual debugging.
+  The DB benchmark restores the shared test window before the next case.
+
+- **Symptom** — A keyboard step on the opacity slider changed the preview
+  without updating the object. Values such as 0.29 could also appear one step
+  lower on the slider.
+- **Cause** — Opacity committed only on a drag release or on spin-box editing
+  completion. Converting a floating-point value to a slider step truncated
+  rounding errors toward zero.
+- **Fix** — Commit slider changes made outside a drag immediately and round to
+  the nearest step when synchronizing the two controls. Resolve the same view
+  when reading and updating the object's representation.
+
+
+## Qt5 workspace assertions ran without a valid GL context
+
+- **Symptom:** the qAnyLabeling workspace test used the Qt offscreen platform
+  on Qt5 and emitted shader/context errors while still checking widget state.
+- **Essence:** the workspace contains QOpenGLWidget on both Qt majors; a
+  passing non-rendering assertion does not establish a working GL context.
+- **Fix owner:** qAnyLabeling tests/CMakeLists.txt applies its existing
+  xvfb-run prefix and xcb environment to both Qt majors when Xvfb is available.
+- **Verification:** exact-model/cache-picker workspace checks pass three times
+  each on Qt5 5.15.2 and Qt6 6.4.2 with isolated data roots. The receipt is
+  `build_app/Testing/parity-continuation/model-port-inspection/reuse-compatibility-v68/v80-cache-picker/receipt.json`.
+  The earlier populated-cache local-VLM timeout remains outside this result.
+
+### Populated-cache workspace follow-up — 2026-12-02
+
+After the xvfb/xcb registration fix, the unchanged workspace assertions also
+complete with downloaded catalog VLMs: three repetitions each on Qt5 5.15.2
+and Qt6 6.4.2, including stored whole-image and selected-region descriptions.
+The previous Qt5 1200-second timeout does not reproduce in these current
+runs; this readback does not establish that every earlier timeout shared the
+same cause. Receipt:
+`build_app/Testing/parity-continuation/model-port-inspection/grounding/common-v81-scoped-strict-f32/cached-workspace-receipt.json`.

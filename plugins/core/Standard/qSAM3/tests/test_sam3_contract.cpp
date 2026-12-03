@@ -63,17 +63,25 @@ TEST(SAM3Contract, ModelEntries) {
         const auto* e = aicore_sam3_model_at(i);
         ASSERT_NE(e, nullptr);
         ASSERT_NE(e->filename, nullptr);
-        ASSERT_NE(e->download_url, nullptr);
         ASSERT_NE(e->display_name, nullptr);
         ASSERT_NE(e->model_family, nullptr);
 
         EXPECT_GT(e->size_bytes, 0);
         EXPECT_TRUE(e->size_bytes < 10000000000LL) << e->filename;
 
-        // No f32 in catalog (too large)
-        EXPECT_EQ(nullptr, strstr(e->filename, "-f32")) << e->filename;
+        // The full SAM3 F32 model is too large for the default download path.
+        EXPECT_STRNE(e->filename, "sam3-f32.gguf");
+
+        if (strcmp(e->model_family, "sam-hq") == 0) {
+            EXPECT_EQ(e->download_url, nullptr);
+            EXPECT_STREQ(e->filename, "sam-hq-vit-l-source-q8-f32.gguf");
+            EXPECT_EQ(e->size_bytes, 1254754656LL);
+            urls.emplace_back();
+            continue;
+        }
 
         // Verify download URLs (Hugging Face mirror, same as qTrellis)
+        ASSERT_NE(e->download_url, nullptr);
         std::string url(e->download_url);
         EXPECT_EQ(url, base + e->filename);
         urls.push_back(url);
@@ -95,7 +103,8 @@ TEST(SAM3Contract, ModelEntries) {
     for (int i = 0; i < n; ++i) {
         const auto* e = aicore_sam3_model_at(i);
         ASSERT_NE(e, nullptr);
-        EXPECT_EQ(urls[static_cast<size_t>(i)], e->download_url);
+        EXPECT_EQ(urls[static_cast<size_t>(i)],
+                  e->download_url ? e->download_url : "");
     }
 }
 

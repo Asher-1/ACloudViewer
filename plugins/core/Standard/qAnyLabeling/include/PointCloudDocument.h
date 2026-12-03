@@ -110,6 +110,8 @@ public:
     }
     bool dirty() const { return m_dirty || cuboidsDirty(); }
     bool labelsDirty() const { return m_dirty; }
+    quint64 revision() const { return m_revision; }
+    const QVector<int>& lastChangedIndices() const { return m_lastChanged; }
     bool cuboidsDirty() const { return m_frame.cuboids != m_cuboidBaseline; }
     int nextCuboidId() const;
     bool setCuboid(const PointCloudCuboid& cuboid, QString* error = nullptr);
@@ -176,6 +178,8 @@ private:
     QVector<Edit> m_undo;
     QVector<Edit> m_redo;
     bool m_dirty = false;
+    quint64 m_revision = 0;
+    QVector<int> m_lastChanged;
     QSet<quint16> m_lockedClasses;
     QSet<quint32> m_lockedInstances;
 };

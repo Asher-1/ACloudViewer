@@ -6,6 +6,7 @@
 // ----------------------------------------------------------------------------
 
 #include <QCoreApplication>
+#include <QFile>
 #include <QImageReader>
 #include <QJsonDocument>
 #include <QSet>
@@ -19,11 +20,11 @@
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     qRegisterMetaType<AnnotationInference>("AnnotationInference");
-    if (argc < 3 || argc > 7) {
+    if (argc < 3 || argc > 8) {
         std::fprintf(stderr,
                      "usage: test_qanylabeling_inference MODEL IMAGE [DEVICE] "
                      "[TASK] [PROMPT_OR_TEXT_MODEL] "
-                     "[LANDMARK_OR_OBJECT_TAGGER_MODEL]\n");
+                     "[LANDMARK_OR_OBJECT_TAGGER_MODEL] [OUTPUT_JSON]\n");
         return 2;
     }
     const QString device =
@@ -33,7 +34,10 @@ int main(int argc, char** argv) {
     const QString promptMode = argc >= 6 ? QString::fromLocal8Bit(argv[5])
                                          : QStringLiteral("point");
     const QString landmarkModel =
-            argc == 7 ? QString::fromLocal8Bit(argv[6]) : QString();
+            argc >= 7 ? QString::fromLocal8Bit(argv[6]) : QString();
+    const QString outputPath =
+            argc == 8 ? QString::fromLocal8Bit(argv[7]) : QString();
+    QJsonArray outputs;
     const QByteArray deviceBytes = device.toUtf8();
     if (aicore_warmup_backend(deviceBytes.constData()) != 0) {
         std::fprintf(stderr, "%s backend unavailable: %s\n",
@@ -86,6 +90,16 @@ int main(int argc, char** argv) {
     int firstNmsCount = -1;
     if (nmsCheck) prompt.iouThreshold = 0.0;
     prompt.label = QStringLiteral("object");
+    if (task == QStringLiteral("groundingdino") ||
+        task == QStringLiteral("openvision")) {
+        prompt.text = promptMode;
+        if (task == QStringLiteral("openvision") &&
+            promptMode == QStringLiteral("point")) {
+            prompt.text.clear();
+            prompt.positive.append(
+                    QPointF(image.width() * .5, image.height() * .5));
+        }
+    }
     if (task == QStringLiteral("sam3-pvs")) {
         if (promptMode == QStringLiteral("boxes")) {
             prompt.rois = {QRectF(image.width() * 0.05, image.height() * 0.05,
@@ -157,6 +171,13 @@ int main(int argc, char** argv) {
         prompt.sliceOverlap = 0.2;
         prompt.sliceMergeThreshold = 0.45;
     }
+    const double confidence =
+            task == QStringLiteral("yoloe") ? 0.02
+            : task == QStringLiteral("gkd") ? 0.0
+            : task == QStringLiteral("groundingdino") ||
+                            task == QStringLiteral("openvision")
+                    ? 0.3
+                    : 0.25;
     QObject::connect(
             worker, &AnnotationWorker::finished, &app,
             [&](const AnnotationInference& result) {
@@ -166,8 +187,8 @@ int main(int argc, char** argv) {
                         result.depthPreview.size() == image.size();
                 if (!result.error.isEmpty() ||
                     (result.shapes.isEmpty() && !result.hasFlags &&
-                     !result.hasTags && result.relations.isEmpty() &&
-                     !validDepth) ||
+                     !result.hasTags && !result.hasDescription &&
+                     result.relations.isEmpty() && !validDepth) ||
                     result.imagePath != path || result.modelPath != model ||
                     result.task != task ||
                     result.generation != quint64(forwards + 1) ||
@@ -660,6 +681,25 @@ int main(int argc, char** argv) {
                         return;
                     }
                 }
+                if (!outputPath.isEmpty()) {
+                    QJsonArray shapes;
+                    for (const auto& shape : result.shapes)
+                        shapes.append(shape.toJson());
+                    outputs.append(QJsonObject{
+                            {"shapes", shapes},
+                            {"replace_shapes", result.replaceShapes},
+                            {"device", result.device}});
+                    QFile file(outputPath);
+                    const auto json = QJsonDocument(outputs).toJson();
+                    if (!file.open(QIODevice::WriteOnly) ||
+                        file.write(json) != json.size()) {
+                        std::fprintf(stderr,
+                                     "Cannot write typed inference results\n");
+                        exitCode = 1;
+                        app.quit();
+                        return;
+                    }
+                }
                 ++forwards;
                 std::fprintf(stdout,
                              "forward=%d task=%s annotations=%d flags=%d "
@@ -680,13 +720,9 @@ int main(int argc, char** argv) {
                                      task == QStringLiteral("yoloe")))
                                     secondPrompt.text =
                                             QStringLiteral("person, bus");
-                                worker->infer(
-                                        model, landmarkModel, device, task,
-                                        path, image, 2,
-                                        task == QStringLiteral("yoloe") ? 0.02
-                                        : task == QStringLiteral("gkd") ? 0.0
-                                                                        : 0.25,
-                                        1, secondPrompt);
+                                worker->infer(model, landmarkModel, device,
+                                              task, path, image, 2, confidence,
+                                              1, secondPrompt);
                             },
                             Qt::QueuedConnection);
             });
@@ -696,9 +732,6 @@ int main(int argc, char** argv) {
         app.quit();
     });
     thread.start();
-    const double confidence = task == QStringLiteral("yoloe") ? 0.02
-                              : task == QStringLiteral("gkd") ? 0.0
-                                                              : 0.25;
     QMetaObject::invokeMethod(
             worker,
             [=]() {

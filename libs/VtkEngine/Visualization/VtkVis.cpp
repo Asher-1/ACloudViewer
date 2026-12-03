@@ -22,6 +22,7 @@
 #include <Tools/SelectionTools/cvHardwareSelector.h>
 #include <Tools/SelectionTools/cvSelectionHighlighter.h>
 #include <Tools/SelectionTools/cvSelectionPipeline.h>
+#include <ecvFacet.h>
 #include <ecvMesh.h>
 #include <ecvNormalVectors.h>
 #include <ecvPointCloud.h>
@@ -1687,16 +1688,16 @@ namespace {
 // aggregation bookkeeping.
 constexpr size_t kMinLeavesForComposite = 8;
 
-size_t CountLeafMeshes(ccHObject* container) {
-    if (!container) return 0;
+size_t CountLeafMeshes(const ccHObject& container, size_t limit) {
     size_t count = 0;
-    for (unsigned int i = 0; i < container->getChildrenNumber(); ++i) {
-        ccHObject* child = container->getChild(i);
+    for (unsigned i = 0; i < container.getChildrenNumber() && count < limit;
+         ++i) {
+        const ccHObject* child = container.getChild(i);
         if (!child) continue;
         if (child->isA(CV_TYPES::MESH)) {
             ++count;
         } else {
-            count += CountLeafMeshes(child);
+            count += CountLeafMeshes(*child, limit - count);
         }
     }
     return count;
@@ -1738,13 +1739,13 @@ size_t CountLeafLines(ccHObject* container) {
     return count;
 }
 
-bool CompositeMeshEligible(ccGenericMesh* mesh, size_t containerLeafCount) {
+bool CompositeMeshEligible(ccGenericMesh* mesh) {
     // Material/texture/scalar-coloring driven rendering has no per-block
     // equivalent in VTK composite display attributes: keep those parts on
     // dedicated actors.
     if (mesh->hasMaterials() && mesh->materialsShown()) return false;
     if (mesh->hasDisplayedScalarField() && mesh->sfShown()) return false;
-    return containerLeafCount >= kMinLeavesForComposite;
+    return true;
 }
 
 // Camera-facing normal shading for meshes flagged with
@@ -1770,6 +1771,30 @@ bool CompositeMeshEligible(ccGenericMesh* mesh, size_t containerLeafCount) {
 // Re-verify with `grep "gl_FrontFacing == false" vtkOpenGLPolyDataMapper.cxx`
 // when adopting a new VTK release.
 #if VTK_VERSION_NUMBER >= VTK_VERSION_CHECK(9, 0, 0)
+// Match ccGenericMesh's 0x55/0xaa polygon mask in framebuffer pixels.
+// Coverage and opacity are independent; discarded fragments write no depth.
+void ApplyPolygonStippling(vtkActor* actor, bool enabled) {
+    auto* sp =
+            vtkOpenGLShaderProperty::SafeDownCast(actor->GetShaderProperty());
+    if (!sp) return;
+    static const std::string anchor = "//VTK::Depth::Impl";
+    vtkShader::ReplacementSpec spec;
+    spec.ShaderType = vtkShader::Fragment;
+    spec.OriginalValue = anchor;
+    spec.ReplaceFirst = true;
+    const bool present = sp->GetAllShaderReplacements().count(spec) != 0;
+    if (enabled == present) return;
+    if (enabled) {
+        sp->AddFragmentShaderReplacement(
+                anchor, true,
+                anchor + "\nif (mod(floor(gl_FragCoord.x) + "
+                         "floor(gl_FragCoord.y), 2.0) > 0.5) { discard; }\n",
+                false);
+    } else {
+        sp->ClearFragmentShaderReplacement(anchor, true);
+    }
+}
+
 void ApplyUnorientedNormalsShading(vtkActor* actor, bool enable) {
     if (!actor) return;
     auto* sp =
@@ -1794,6 +1819,7 @@ void ApplyUnorientedNormalsShading(vtkActor* actor, bool enable) {
     }
 }
 #else  // VTK < 9.0: no vtkShaderProperty on the actor; keep the stock flip.
+void ApplyPolygonStippling(vtkActor*, bool) {}
 void ApplyUnorientedNormalsShading(vtkActor*, bool) {}
 #endif
 
@@ -1839,17 +1865,12 @@ void VtkVis::drawMesh(const CC_DRAW_CONTEXT& context, ccGenericMesh* mesh) {
     // leaf count is cached: recomputing it per drawMesh call made first draws
     // O(N^2) over the whole import group.
     const ccHObject* container = mesh->getParent();
-    size_t containerLeafCount = 0;
-    if (container) {
-        auto cit = m_containerLeafCountCache.find(container);
-        if (cit != m_containerLeafCountCache.end()) {
-            containerLeafCount = cit->second;
-        } else {
-            containerLeafCount =
-                    CountLeafMeshes(const_cast<ccHObject*>(container));
-            m_containerLeafCountCache.emplace(container, containerLeafCount);
-        }
-    }
+    // Facet polygons live below their private contour-vertex cloud. Only
+    // the facet's own polygon may join the sibling-facet family; auxiliary
+    // meshes and shared normal-arrow templates keep their existing owner.
+    const auto* facet = ccFacet::FromComponent(mesh);
+    const bool facetPolygon = facet && facet->getPolygon() == mesh;
+    if (facetPolygon) container = facet->getParent();
     // NOTE: visFiltering must NOT gate aggregation here — VtkDisplayTools
     // sets it on every standard mesh draw, which silently disabled the whole
     // composite path and left 287 individual actors in the renderer.
@@ -1860,7 +1881,7 @@ void VtkVis::drawMesh(const CC_DRAW_CONTEXT& context, ccGenericMesh* mesh) {
     // Per-entity appearance states WITHOUT a per-block equivalent in VTK
     // composite attributes require a DEDICATED actor: representation
     // (wireframe/points), normals-driven interpolation (normals off = flat),
-    // the gaussian-splat mapper swap, stippling, and the camera-facing
+    // the gaussian-splat mapper swap and the camera-facing
     // shading for unoriented-normal meshes (a shader-property swap lives on
     // the actor — a composite group actor is shared by every block).
     // Evaluating them HERE in the gate — which re-runs on stable state every
@@ -1882,31 +1903,56 @@ void VtkVis::drawMesh(const CC_DRAW_CONTEXT& context, ccGenericMesh* mesh) {
     }
     const bool unorientedNormals =
             mesh->hasMetaData(kUnorientedNormalsMetaData);
+    const bool smoothFacet = mesh->hasNormals() && normalsShownForView;
     const bool needsDedicatedActor =
             context.meshRenderingMode !=
                     MESH_RENDERING_MODE::ECV_SURFACE_MODE ||
-            mesh->pointGaussianEnabled() || mesh->stipplingEnabled() ||
-            (mesh->hasNormals() && !normalsShownForView) || unorientedNormals ||
+            mesh->pointGaussianEnabled() ||
+            (mesh->stipplingEnabled() && !facetPolygon) ||
+            (facetPolygon &&
+             (context.opacity < 1.0 || context.hasGLTransAccum)) ||
+            (mesh->hasNormals() && !normalsShownForView && !facetPolygon) ||
+            unorientedNormals ||
             // GL-trans meshes have no per-block transform equivalent: the
             // actor's SetUserTransform (idempotent per-leaf) is the only
             // correct carrier — an aggregated block would need an
             // incremental bake that composes on every pass and flies away.
             mesh->isGLTransEnabled();
-    if (compositeOK && m_compositeRegistry.containsLeaf(viewID) &&
-        (needsDedicatedActor ||
-         !CompositeMeshEligible(mesh, containerLeafCount))) {
+    size_t containerLeafCount = 0;
+    if (compositeOK && container && !needsDedicatedActor &&
+        !m_objectLightIntensity.count(viewID) && CompositeMeshEligible(mesh)) {
+        if (context.drawingFlags & CC_DRAW_MESH_SYNC) {
+            auto [entry, inserted] =
+                    m_containerLeafCountCache.try_emplace(container, 0);
+            if (inserted)
+                entry->second =
+                        CountLeafMeshes(*container, kMinLeavesForComposite);
+            containerLeafCount = entry->second;
+        } else {
+            containerLeafCount =
+                    CountLeafMeshes(*container, kMinLeavesForComposite);
+        }
+    }
+
+    if (containerLeafCount < kMinLeavesForComposite &&
+        m_compositeRegistry.containsLeaf(viewID)) {
         removeFromComposite(viewID, viewport);
     }
-    if (compositeOK &&
-        (m_compositeRegistry.containsLeaf(viewID) ||
-         (CompositeMeshEligible(mesh, containerLeafCount) &&
-          !needsDedicatedActor &&
-          // Leaves with a per-entity light override render on dedicated
-          // actors: composite groups carry a single material.
-          !m_objectLightIntensity.count(viewID)))) {
-        const std::string groupId =
+    if (containerLeafCount >= kMinLeavesForComposite) {
+        std::string groupId =
                 container ? CVTools::FromQString(container->getViewId())
                           : viewID;
+        if (facetPolygon) {
+            // Block colors also tint specular in VTK. Keep the dedicated
+            // material exactly by grouping uniform-color facets by RGB and
+            // using the actor color, leaving its specular color independent.
+            const auto& c = context.defaultMeshColor;
+            groupId += mesh->stipplingEnabled() ? "#facet-stipple-"
+                                                : "#facet-solid-";
+            groupId += std::to_string((unsigned(c.r) << 16) |
+                                      (unsigned(c.g) << 8) | unsigned(c.b));
+            groupId += smoothFacet ? "-smooth" : "-flat";
+        }
         // Same-source skip FIRST: the polydata conversion below is the
         // expensive step (~5ms per leaf); re-registering unchanged blocks
         // would also trigger a full composite VBO rebuild. The signature key
@@ -1925,6 +1971,11 @@ void VtkVis::drawMesh(const CC_DRAW_CONTEXT& context, ccGenericMesh* mesh) {
 
         auto polydata = Converters::Cc2Vtk::MeshToPolyData(pc, mesh);
         if (!polydata) return;
+
+        if (m_compositeRegistry.containsLeaf(viewID) &&
+            m_compositeRegistry.groupOfLeaf(viewID) != groupId) {
+            removeFromComposite(viewID, viewport);
+        }
 
         // Normal-less block hygiene: the group actor carries ONE
         // interpolation mode shared by ALL blocks, so every block must
@@ -1950,7 +2001,7 @@ void VtkVis::drawMesh(const CC_DRAW_CONTEXT& context, ccGenericMesh* mesh) {
         // forced a rebuild". Pin the per-block color to the same default
         // mesh color the dedicated-actor sync would apply; colored blocks
         // follow their vertex colors instead.
-        if (!polydata->GetPointData()->GetScalars()) {
+        if (!facetPolygon && !polydata->GetPointData()->GetScalars()) {
             const ecvColor::Rgbf defaultColor =
                     ecvTools::TransFormRGB(context.defaultMeshColor);
             const double pinned[3] = {defaultColor.r, defaultColor.g,
@@ -2001,11 +2052,24 @@ void VtkVis::drawMesh(const CC_DRAW_CONTEXT& context, ccGenericMesh* mesh) {
             // smooth sibling — the recurring "Normals toggle shows no/stale
             // effect" symptom. ensureGroup defaults to Flat; the first
             // (re)block below upgrades the group to Gouraud.
-            groupActor->GetProperty()->SetInterpolationToGouraud();
+            groupActor->GetProperty()->SetInterpolation(
+                    facetPolygon && !smoothFacet ? VTK_FLAT : VTK_GOURAUD);
             // Group-level lighting is an actor property baked from the
             // resolved intensity at apply time: re-apply after every
             // (re)block so per-object overrides survive block replacement.
+            if (facetPolygon && groupNew && container) {
+                auto light = m_objectLightIntensity.find(
+                        container->getViewId().toStdString());
+                if (light != m_objectLightIntensity.end())
+                    m_objectLightIntensity[groupId] = light->second;
+            }
             applyLightPropertiesToActor(groupActor, groupId);
+            if (facetPolygon) {
+                const auto color =
+                        ecvTools::TransFormRGB(context.defaultMeshColor);
+                groupActor->GetProperty()->SetColor(color.r, color.g, color.b);
+                ApplyPolygonStippling(groupActor, mesh->stipplingEnabled());
+            }
         }
         if (groupNew && CVLog::diagnosticsEnabled()) {
             CVLog::Print(
@@ -2035,8 +2099,8 @@ void VtkVis::drawMesh(const CC_DRAW_CONTEXT& context, ccGenericMesh* mesh) {
     // all N actors — per-instance pose/color live on the actor, never in
     // the geometry. O(1) conversion for N facets instead of O(N).
     vtkSmartPointer<vtkPolyData> polydata;
-    const bool isTemplate = mesh->isFixedId() && !mesh->colorsShown() &&
-                            !mesh->sfShown() &&
+    const bool isTemplate = mesh->isFixedId() && !facetPolygon &&
+                            !mesh->colorsShown() && !mesh->sfShown() &&
                             !(mesh->hasMaterials() && mesh->materialsShown());
     if (isTemplate) {
         auto it = m_templatePolyDataCache.find(mesh);
@@ -2050,6 +2114,10 @@ void VtkVis::drawMesh(const CC_DRAW_CONTEXT& context, ccGenericMesh* mesh) {
         if (isTemplate) {
             m_templatePolyDataCache[mesh] = polydata;
         }
+    }
+
+    if (facetPolygon && !mesh->isFixedId()) {
+        setCurrentSourceObject(mesh, viewID);
     }
 
     // Per-entity leaves evicted by the aggregation gate (wireframe/points,
@@ -2164,6 +2232,7 @@ void VtkVis::drawPolyline(const CC_DRAW_CONTEXT& context,
 
     addPolyline(polydata, polygonColor.x(), polygonColor.y(), polygonColor.z(),
                 context.defaultLineWidth, viewID, viewport);
+    setShapeOpacity(context.opacity, viewID, viewport);
 }
 
 bool VtkVis::aggregateCameraSensor(const CC_DRAW_CONTEXT& context,
@@ -2346,6 +2415,24 @@ bool VtkVis::aggregateLineEntity(const CC_DRAW_CONTEXT& context,
     // aggregating through replays untouched (Hybrid rule: the dynamic
     // replay channel stays sensor-scoped).
     if (!compositeRenderingSupported()) return false;
+    const ccHObject* container = entity->getParent();
+    const auto* facet =
+            container && container->getParent() &&
+                            container->getParent()->isA(CV_TYPES::FACET)
+                    ? static_cast<const ccFacet*>(container->getParent())
+                    : nullptr;
+    const bool facetContour = facet && facet->getContour() == entity;
+    if (facetContour) {
+        // Only the facet's own contour joins its sibling-facet family.
+        // Keep blended and transformed contours on the dedicated path.
+        container = facet->getParent();
+        if (context.opacity < 1.0 || context.hasGLTransAccum ||
+            entity->isGLTransEnabled()) {
+            if (m_compositeRegistry.containsLeaf(viewID))
+                removeFromComposite(viewID, viewport);
+            return false;
+        }
+    }
     // Per-entity light overrides have no per-block equivalent (the group
     // carries ONE material): keep such lines on dedicated actors.
     if (m_objectLightIntensity.count(viewID)) {
@@ -2402,7 +2489,6 @@ bool VtkVis::aggregateLineEntity(const CC_DRAW_CONTEXT& context,
     // aggregation bookkeeping to pay off (same threshold and positive-count
     // caching rule as the sensor family — streaming containers grow past
     // the threshold, a cached negative count would pin them dedicated).
-    const ccHObject* container = entity->getParent();
     if (!container) return false;
     auto cit = m_containerLineCountCache.find(container);
     if (cit != m_containerLineCountCache.end()) {
@@ -2415,7 +2501,7 @@ bool VtkVis::aggregateLineEntity(const CC_DRAW_CONTEXT& context,
     }
 
     const std::string groupId = CVTools::FromQString(container->getViewId()) +
-                                "#plw" +
+                                (facetContour ? "#facet-contour-plw" : "#plw") +
                                 std::to_string(static_cast<int>(lineWidth));
 
     CompositeLeafKey key;
@@ -2452,6 +2538,10 @@ bool VtkVis::aggregateLineEntity(const CC_DRAW_CONTEXT& context,
     }
     if (!linesData) return false;
 
+    if (m_compositeRegistry.containsLeaf(viewID) &&
+        m_compositeRegistry.groupOfLeaf(viewID) != groupId) {
+        removeFromComposite(viewID, viewport);
+    }
     m_leafGeometryKey[viewID] = key;
     // Register the source object: property lookups and the light-intensity
     // eviction path (getSourceObject → rebuild) resolve entities through it.
@@ -2461,7 +2551,8 @@ bool VtkVis::aggregateLineEntity(const CC_DRAW_CONTEXT& context,
     // Entity opacity replay AFTER the block is in place (see the sensor
     // path: setLeafBlock may destroy the old block on a cross-group move).
     m_compositeRegistry.setLeafOpacity(
-            viewID, static_cast<double>(entity->getOpacity()));
+            viewID, facetContour ? context.opacity
+                                 : static_cast<double>(entity->getOpacity()));
     // Anchor the still-local block geometry: per-frame ancestor transforms
     // then apply as absolute, idempotent re-bakes (applyGLTransform) and
     // clears return the leaf to its local frame (clearGLTransform).
@@ -4308,6 +4399,16 @@ void VtkVis::resetScalarColor(const std::string& viewID,
 
 void VtkVis::setShapeUniqueColor(
         float r, float g, float b, const std::string& viewID, int viewport) {
+    if (m_compositeRegistry.containsLeaf(viewID)) {
+        const double color[3] = {r, g, b};
+        m_compositeRegistry.setLeafColor(viewID, color);
+        auto key = m_leafGeometryKey.find(viewID);
+        if (key != m_leafGeometryKey.end())
+            key->second.lineColor = (unsigned(std::lround(r * 255)) << 16) |
+                                    (unsigned(std::lround(g * 255)) << 8) |
+                                    unsigned(std::lround(b * 255));
+        return;
+    }
     if (contains(viewID)) {
         setShapeRenderingProperties(PCL_VISUALIZER_COLOR, r, g, b, viewID,
                                     viewport);
@@ -4564,7 +4665,19 @@ void VtkVis::setPointCloudOpacity(double opacity,
 void VtkVis::setShapeOpacity(double opacity,
                              const std::string& viewID,
                              int viewport) {
+    if (m_compositeRegistry.containsLeaf(viewID)) {
+        const auto group = m_compositeRegistry.groupOfLeaf(viewID);
+        if (opacity < 1.0 &&
+            group.find("#facet-contour-") != std::string::npos) {
+            evictCompositeLeaf(viewID, viewport);
+        } else {
+            m_compositeRegistry.setLeafOpacity(viewID, opacity);
+            return;
+        }
+    }
     if (contains(viewID)) {
+        auto* actor = getActorById(viewID);
+        if (actor && actor->GetProperty()->GetOpacity() == opacity) return;
         setShapeRenderingProperties(VtkVis::PCL_VISUALIZER_OPACITY, opacity,
                                     viewID, viewport);
     }
@@ -4575,8 +4688,15 @@ void VtkVis::setMeshOpacity(double opacity,
                             int viewport) {
     // Composite leaves: opacity is a per-block display attribute.
     if (m_compositeRegistry.containsLeaf(viewID)) {
-        m_compositeRegistry.setLeafOpacity(viewID, opacity);
-        return;
+        const auto group = m_compositeRegistry.groupOfLeaf(viewID);
+        if (opacity < 1.0 && group.find("#facet-") != std::string::npos) {
+            // Blended faces require the dedicated translucent ordering path.
+            // Rebuild synchronously for property edits followed by Render().
+            evictCompositeLeaf(viewID, viewport);
+        } else {
+            m_compositeRegistry.setLeafOpacity(viewID, opacity);
+            return;
+        }
     }
 
     vtkPVLODActor* lodActor = vtkPVLODActor::SafeDownCast(getActorById(viewID));
@@ -4816,23 +4936,20 @@ void VtkVis::setMeshRenderingMode(MESH_RENDERING_MODE mode,
 void VtkVis::setMeshStippling(bool enabled,
                               const std::string& viewID,
                               int viewport) {
+    if (m_compositeRegistry.containsLeaf(viewID)) {
+        const auto group = m_compositeRegistry.groupOfLeaf(viewID);
+        const bool groupStippled =
+                group.find("#facet-stipple-") != std::string::npos;
+        if (enabled == groupStippled) return;
+        // A per-leaf toggle must never alter the shared shader of siblings.
+        evictCompositeLeaf(viewID, viewport);
+    }
     vtkActor* actor = actorForRenderingProperties(viewID);
     if (!actor) return;
 
-    // Disabling is a no-op (stippling is simulated by directly setting a
-    // 50% opacity when enabled); skip the actor churn on plain redraws.
-    if (!enabled) return;
-
-    // CloudCompare stippling = 50%-density checkerboard via glPolygonStipple.
-    // VTK's OpenGL2 backend doesn't support glPolygonStipple, so we
-    // approximate with 50% opacity (matching the 50% pixel density of the
-    // checkerboard pattern).
-    vtkProperty* prop = actor->GetProperty();
-    if (enabled) {
-        prop->SetOpacity(0.5);
-        prop->SetBackfaceCulling(false);
-    }
-    actor->Modified();
+    ApplyPolygonStippling(
+            actor, enabled && actor->GetProperty()->GetRepresentation() ==
+                                      VTK_SURFACE);
 }
 
 namespace {
@@ -4993,8 +5110,16 @@ void VtkVis::setLineWidth(const unsigned char lineWidth,
                           int viewport) {
     unsigned char width =
             std::max<unsigned char>(1, std::min<unsigned char>(lineWidth, 16));
+    if (m_compositeRegistry.containsLeaf(viewID) &&
+        m_compositeRegistry.groupOfLeaf(viewID).find("#facet-contour-") !=
+                std::string::npos &&
+        actorForRenderingProperties(viewID)->GetProperty()->GetLineWidth() !=
+                float(width)) {
+        evictCompositeLeaf(viewID, viewport);
+    }
     vtkActor* actor = actorForRenderingProperties(viewID);
     if (actor) {
+        if (actor->GetProperty()->GetLineWidth() == float(width)) return;
         actor->GetProperty()->SetLineWidth(float(width));
         actor->Modified();
     }
@@ -6308,11 +6433,31 @@ vtkActor* VtkVis::evictCompositeLeaf(const std::string& viewID, int viewport) {
     // Snapshot the group-level state the leaf was rendering with BEFORE the
     // leaf leaves the group (the group actor dies with its last leaf).
     float evictedLineWidth = 1.0f;
+    vtkSmartPointer<vtkProperty> facetProperty;
+    bool facetStippled = false;
+    bool facetContour = false;
+    unsigned contourColor = 0;
+    bool leafVisible = true;
+    bool leafPickable = true;
     if (m_compositeRegistry.containsLeaf(viewID)) {
         const std::string groupId = m_compositeRegistry.groupOfLeaf(viewID);
+        facetContour = groupId.find("#facet-contour-") != std::string::npos;
+        if (facetContour) {
+            contourColor = m_leafGeometryKey.at(viewID).lineColor;
+        }
         if (vtkActor* groupActor = m_compositeRegistry.groupActor(groupId)) {
             evictedLineWidth = static_cast<float>(
                     groupActor->GetProperty()->GetLineWidth());
+            if (groupId.find("#facet-") != std::string::npos) {
+                facetProperty = vtkSmartPointer<vtkProperty>::New();
+                facetProperty->DeepCopy(groupActor->GetProperty());
+                facetStippled =
+                        groupId.find("#facet-stipple-") != std::string::npos;
+                leafVisible = groupActor->GetVisibility() &&
+                              m_compositeRegistry.leafVisible(viewID);
+                leafPickable = groupActor->GetPickable() &&
+                               m_compositeRegistry.leafPickable(viewID);
+            }
         }
     }
 
@@ -6351,7 +6496,30 @@ vtkActor* VtkVis::evictCompositeLeaf(const std::string& viewID, int viewport) {
                             mapper->ScalarVisibilityOff();
                         }
                     }
+                    if (rebuilt && facetProperty) {
+                        rebuilt->GetProperty()->DeepCopy(facetProperty);
+                        ApplyPolygonStippling(rebuilt, facetStippled);
+                        rebuilt->SetVisibility(leafVisible);
+                        rebuilt->SetPickable(leafPickable);
+                    }
                 }
+            }
+        } else if (facetContour && src->isA(CV_TYPES::POLY_LINE)) {
+            auto* line = static_cast<ccPolyline*>(src);
+            if (auto data = Converters::Cc2Vtk::PolylineToPolyData(line)) {
+                addPolyline(data, ((contourColor >> 16) & 255) / 255.0,
+                            ((contourColor >> 8) & 255) / 255.0,
+                            (contourColor & 255) / 255.0, evictedLineWidth,
+                            viewID, viewport);
+                auto* actor = getActorById(viewID);
+                if (!actor || !facetProperty) return actor;
+                actor->GetProperty()->DeepCopy(facetProperty);
+                actor->GetProperty()->SetColor(
+                        ((contourColor >> 16) & 255) / 255.0,
+                        ((contourColor >> 8) & 255) / 255.0,
+                        (contourColor & 255) / 255.0);
+                actor->SetVisibility(leafVisible);
+                actor->SetPickable(leafPickable);
             }
         } else if (ccSensor* sensor = ccHObjectCaster::ToSensor(src)) {
             // Camera-frustum leaves evicted by a per-entity light edit:
@@ -6574,11 +6742,46 @@ std::string VtkVis::cpuPickCompositeLeaf(double x, double y) {
                 auto* poly = vtkPolyData::SafeDownCast(
                         m_compositeRegistry.blockAtFlatIndex(gid, slot));
                 if (!poly) continue;
-                if (!m_compositeRegistry.blockVisible(gid, slot)) continue;
+                if (!m_compositeRegistry.blockVisible(gid, slot) ||
+                    !m_compositeRegistry.blockPickable(gid, slot))
+                    continue;
                 double bb[6];
                 poly->GetBounds(bb);
+                // VTK bounds are interleaved xmin/xmax/ymin/ymax/zmin/zmax.
+                double bmin[3] = {bb[0], bb[2], bb[4]};
+                double bmax[3] = {bb[1], bb[3], bb[5]};
+                double lineTolerance = 0;
+                if (poly->GetNumberOfLines() > 0) {
+                    double center[4] = {(bb[0] + bb[1]) / 2,
+                                        (bb[2] + bb[3]) / 2,
+                                        (bb[4] + bb[5]) / 2, 1};
+                    double worldCenter[4];
+                    groupActor->GetMatrix()->MultiplyPoint(center, worldCenter);
+                    auto* camera = ren->GetActiveCamera();
+                    const double distance =
+                            std::sqrt(vtkMath::Distance2BetweenPoints(
+                                    camera->GetPosition(), worldCenter));
+                    const double worldPerPixel =
+                            camera->GetParallelProjection()
+                                    ? 2 * camera->GetParallelScale() / winH
+                                    : 2 * distance * tanHalfFov / winH;
+                    lineTolerance =
+                            std::max(3.0, 0.5 * groupActor->GetProperty()
+                                                          ->GetLineWidth()) *
+                            worldPerPixel;
+                    // Expand the broad phase by the same pixel halo as the
+                    // segment test, including a scaled group transform.
+                    for (int axis = 0; axis < 3; ++axis) {
+                        double padding = 0;
+                        for (int col = 0; col < 3; ++col)
+                            padding += std::abs(inv->GetElement(axis, col)) *
+                                       lineTolerance;
+                        bmin[axis] -= padding;
+                        bmax[axis] += padding;
+                    }
+                }
                 double tEntry = 0.0;
-                if (!RayAABB(rr, rd, bb, bb + 3, tEntry)) continue;
+                if (!RayAABB(rr, rd, bmin, bmax, tEntry)) continue;
                 if (tEntry >= bestT) continue;  // cannot beat the best hit
 
                 const vtkIdType nTris = poly->GetNumberOfCells();
@@ -6590,22 +6793,16 @@ std::string VtkVis::cpuPickCompositeLeaf(double x, double y) {
                     // ray-cast skips every line block and the composite hit
                     // degrades to the group id (camera pick regression).
                     if (cell->GetNumberOfPoints() == 2) {
-                        double a[3], b2[3];
+                        double a[4] = {0, 0, 0, 1}, b2[4] = {0, 0, 0, 1};
                         cell->GetPoints()->GetPoint(0, a);
                         cell->GetPoints()->GetPoint(1, b2);
+                        double worldA[4], worldB[4];
+                        groupActor->GetMatrix()->MultiplyPoint(a, worldA);
+                        groupActor->GetMatrix()->MultiplyPoint(b2, worldB);
                         double tHit = 0.0, dist = 0.0;
-                        if (!RaySegment(rr, rd, a, b2, tHit, dist)) continue;
-                        // Tolerance ≈3 display pixels at the hit distance.
-                        // rr/rd are in the leaf LOCAL frame but the actor
-                        // transform is rigid, so lengths are preserved: the
-                        // world distance along the ray is tHit * |rd| (rd
-                        // spans near→far over t in [0,1]).
-                        const double rayLen = std::sqrt(
-                                rd[0] * rd[0] + rd[1] * rd[1] + rd[2] * rd[2]);
-                        const double camDist = tHit * rayLen;
-                        const double tol =
-                                6.0 * camDist * tanHalfFov / winH + 1e-9;
-                        if (dist < tol && tHit < bestT) {
+                        if (!RaySegment(o, d, worldA, worldB, tHit, dist))
+                            continue;
+                        if (dist < lineTolerance + 1e-9 && tHit < bestT) {
                             bestT = tHit;
                             bestLeaf = leafId;
                         }
@@ -6915,20 +7112,19 @@ std::string VtkVis::pickLeafViewId(double x, double y, vtkActor* hintActor) {
         }
     }
 
-    // Hardware selection came back EMPTY. Two proven causes: translucent
-    // actors (the 50%-alpha camera near-plane faces) are skipped by the
-    // selection pass, and line-only composite blocks emit no selection
-    // fragments. Resolve the cheapest evidence first: the face probe (a
-    // per-#plane-actor ray test), then the CPU ray-cast; the software
-    // propPicker walks every prop (expensive on dense scenes) and stays
-    // the LAST resort.
+    // Hardware-empty translucent actors retain their dedicated software-hint
+    // fallback. A line-only composite hint identifies a container, not a leaf:
+    // resolve its geometry before accepting a pick, including background.
     {
         const std::string camId = probeCameraFace();
         if (!camId.empty()) return camId;
 
         vtkActor* soft = hintActor;
         if (!soft) soft = pickActor(x, y);
-        const std::string hintId = soft ? getIdByActor(soft) : std::string();
+        const std::string hintId =
+                soft && m_compositeRegistry.groupIdOfActor(soft).empty()
+                        ? getIdByActor(soft)
+                        : std::string();
         if (!hintId.empty()) {
             if (CVLog::diagnosticsEnabled()) {
                 CVLog::Print("[pick] hw-empty -> software hint '%s'",
@@ -6938,11 +7134,8 @@ std::string VtkVis::pickLeafViewId(double x, double y, vtkActor* hintActor) {
         }
     }
 
-    // Pixel-accurate hardware miss: either true background or the composite
-    // actor again produced no selection fragments. CPU ray-cast against the
-    // composite blocks disambiguates the two; the former propPicker fallback
-    // cannot — its world-space tolerance hit the GROUP actor from background
-    // pixels and selected the whole folder.
+    // A prop pick's world-space tolerance can hit the group from background
+    // pixels. Only a block-geometry hit supplies the original leaf ID.
     {
         const std::string cpuLeaf = cpuPickCompositeLeaf(x, y);
         if (!cpuLeaf.empty()) {
@@ -6955,22 +7148,6 @@ std::string VtkVis::pickLeafViewId(double x, double y, vtkActor* hintActor) {
                                 .count());
             }
             return cpuLeaf;
-        }
-    }
-    // Same hw-empty case from the other exit: prefer the software-pick hint
-    // (translucent faces, line-only composite blocks) over a miss. The
-    // software pick is lazy here (only after face probe / hw / ray-cast
-    // all missed).
-    {
-        vtkActor* soft = hintActor;
-        if (!soft) soft = pickActor(x, y);
-        const std::string hintId = soft ? getIdByActor(soft) : std::string();
-        if (!hintId.empty()) {
-            if (CVLog::diagnosticsEnabled()) {
-                CVLog::Print("[pick] hw miss -> software hint '%s'",
-                             hintId.c_str());
-            }
-            return hintId;
         }
     }
     if (CVLog::diagnosticsEnabled()) {
@@ -7143,14 +7320,18 @@ void VtkVis::applyLightPropertiesToActor(vtkActor* actor,
     vtkProperty* prop = actor->GetProperty();
     if (!prop) return;
 
-    // Resolve the effective intensity: per-object if stored, else global
-    double intensity = m_lightIntensity;
-    if (!viewID.empty()) {
-        auto it = m_objectLightIntensity.find(viewID);
-        if (it != m_objectLightIntensity.end()) {
-            intensity = it->second;
-        }
+    // Facet contours use their final display color, like drawPolygon's
+    // dedicated polyline. Group/global light edits must preserve that
+    // contract on both representations.
+    const auto* source = getSourceObject(viewID);
+    const auto* facet = ccFacet::FromComponent(source);
+    if (viewID.find("#facet-contour-") != std::string::npos ||
+        (facet && facet->getContour() == source)) {
+        prop->LightingOff();
+        return;
     }
+
+    const double intensity = getObjectLightIntensity(viewID);
 
     // Enable lighting on the actor
     prop->SetLighting(true);
@@ -7194,23 +7375,24 @@ void VtkVis::setObjectLightIntensity(const std::string& viewID,
     Q_UNUSED(viewport);
     intensity = std::max(0.0, std::min(1.0, intensity));
 
-    // Group-level lighting: applying to the container that OWNS a composite
-    // group resolves on the group actor (one shared material), O(1) and with
-    // no eviction. The recursive group-apply in the property panel routes
-    // here for the container; leaves must NOT be evicted one by one — that
-    // storm destroyed the aggregation and emptied the whole group.
-    if (m_compositeRegistry.hasGroup(viewID)) {
-        m_objectLightIntensity[viewID] = intensity;
-        if (vtkActor* groupActor = m_compositeRegistry.groupActor(viewID)) {
-            applyLightPropertiesToActor(groupActor, viewID);
-        }
-        if (triggerRender) {
-            UpdateScreen();
-            if (auto rw = getRenderWindow()) {
-                rw->Render();
+    // Update each composite actor's shared material in place. Dedicated
+    // facet actors below this owner inherit the same value unless they have
+    // an explicit override.
+    const auto groups = m_compositeRegistry.groupIdsWithPrefix(viewID);
+    m_objectLightIntensity[viewID] = intensity;
+    for (const auto& group : groups) {
+        m_objectLightIntensity[group] = intensity;
+        applyLightPropertiesToActor(m_compositeRegistry.groupActor(group),
+                                    group);
+    }
+    if (!getActorById(viewID) && !m_compositeRegistry.containsLeaf(viewID)) {
+        for (const auto& [id, cloudActor] : *cloud_actor_map_) {
+            const auto* owner = ccFacet::PolygonGroup(getSourceObject(id));
+            if (owner && owner->getViewId().toStdString() == viewID &&
+                !m_objectLightIntensity.count(id)) {
+                applyLightPropertiesToActor(cloudActor.actor, id);
             }
         }
-        return;
     }
 
     // Per-entity lighting: the override belongs to the LEAF entity (the
@@ -7218,8 +7400,6 @@ void VtkVis::setObjectLightIntensity(const std::string& viewID,
     // leaves have no dedicated actor and VTK composite mappers expose one
     // material per group, so a leaf with its own intensity must leave the
     // group; the next draw builds it a dedicated actor carrying the override.
-    m_objectLightIntensity[viewID] = intensity;
-
     // Equal-to-group guard: requesting exactly the group's resolved intensity
     // must NOT evict the leaf. Eviction is one-way for the session (a stored
     // override blocks re-aggregation in drawMesh), so a redundant equal-value
@@ -7270,6 +7450,16 @@ double VtkVis::getObjectLightIntensity(const std::string& viewID) const {
     auto it = m_objectLightIntensity.find(viewID);
     if (it != m_objectLightIntensity.end()) {
         return it->second;
+    }
+    if (m_compositeRegistry.containsLeaf(viewID)) {
+        it = m_objectLightIntensity.find(
+                m_compositeRegistry.groupOfLeaf(viewID));
+        return it != m_objectLightIntensity.end() ? it->second
+                                                  : m_lightIntensity;
+    }
+    if (const auto* owner = ccFacet::PolygonGroup(getSourceObject(viewID))) {
+        it = m_objectLightIntensity.find(owner->getViewId().toStdString());
+        if (it != m_objectLightIntensity.end()) return it->second;
     }
     return m_lightIntensity;  // Fall back to global default
 }

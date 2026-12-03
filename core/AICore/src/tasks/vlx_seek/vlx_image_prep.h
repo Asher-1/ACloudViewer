@@ -29,6 +29,8 @@
 #include <string>
 #include <vector>
 
+#include "common/image_utils.hpp"
+
 namespace vlx {
 
 struct ImageU8 {
@@ -36,8 +38,8 @@ struct ImageU8 {
     std::vector<uint8_t> rgb;  // HWC, 3 channels
 };
 
-enum class ResampleFilter { Bilinear, Bicubic };
-enum class ResampleImpl { kPil, kTorch };
+using ResampleFilter = aicore::img::ResampleFilter;
+using ResampleImpl = aicore::img::ResampleImpl;
 
 bool decode_image(const std::string& path, ImageU8* out, std::string* err);
 

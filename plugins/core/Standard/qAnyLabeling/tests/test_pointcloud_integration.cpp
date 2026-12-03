@@ -38,6 +38,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPluginLoader>
+#include <QPointer>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScrollArea>
@@ -495,17 +496,18 @@ TEST_F(PointCloudIntegrationTest, ReusesAndRestoresMinimizedWindow) {
 // Upstream test_destroyed_workspace_clears_session_reference: the QPointer
 // auto-clears on destroy, so reopening after a close builds a fresh window.
 TEST_F(PointCloudIntegrationTest, DestroyedWindowReopensFresh) {
-    auto* first = openPointCloud();
+    QPointer<QWidget> first = openPointCloud();
     ASSERT_TRUE(first);
     first->close();  // clean frame: confirmSaved passes, WA_DeleteOnClose frees
     QCoreApplication::processEvents();
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     QCoreApplication::processEvents();
+    EXPECT_TRUE(first.isNull()) << "the original workspace must be destroyed";
     EXPECT_FALSE(pointCloudWindow(window))
             << "the destroyed workspace reference must be cleared";
     auto* second = openPointCloud();
     ASSERT_TRUE(second);
-    EXPECT_NE(first, second);
+    EXPECT_TRUE(second->isVisible());
 }
 
 // Upstream test_image_cancellation_preserves_pointcloud_and_settings_session:

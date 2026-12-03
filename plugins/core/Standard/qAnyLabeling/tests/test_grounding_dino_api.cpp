@@ -21,8 +21,10 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QList>
+#include <QSettings>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QTemporaryDir>
 #include <QTimer>
 
 #include "GroundingDinoApiClient.h"
@@ -370,8 +372,43 @@ TEST_F(GroundingDinoApiTest, EmptySuccessReturnsNoShapesWithoutError) {
     EXPECT_TRUE((requestLines.size() == 2)) << "one POST and one poll";
 }
 
+TEST(GroundingDinoCredentialsTest,
+     ExplicitSettingOverridesEnvironmentFallback) {
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    const QByteArray previous = qgetenv("GROUNDING_DINO_API_TOKEN");
+    const bool present = qEnvironmentVariableIsSet("GROUNDING_DINO_API_TOKEN");
+    struct Restore {
+        QByteArray previous;
+        bool present;
+        ~Restore() {
+            if (present)
+                qputenv("GROUNDING_DINO_API_TOKEN", previous);
+            else
+                qunsetenv("GROUNDING_DINO_API_TOKEN");
+        }
+    } restore{previous, present};
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                       directory.path());
+    QSettings settings;
+    const QString key = QStringLiteral("qAnyLabeling/groundingDinoToken");
+    qputenv("GROUNDING_DINO_API_TOKEN", "environment-test-token");
+    EXPECT_EQ(GroundingDinoApiClient::configuredToken(),
+              QStringLiteral("environment-test-token"));
+    settings.setValue(key, "settings-test-token");
+    EXPECT_EQ(GroundingDinoApiClient::configuredToken(),
+              QStringLiteral("settings-test-token"));
+    settings.setValue(key, "");
+    EXPECT_TRUE(GroundingDinoApiClient::configuredToken().isEmpty());
+    settings.remove(key);
+    qunsetenv("GROUNDING_DINO_API_TOKEN");
+    EXPECT_TRUE(GroundingDinoApiClient::configuredToken().isEmpty());
+}
+
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
+    QCoreApplication::setOrganizationName("qAnyLabelingTests");
     ::testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();
 }

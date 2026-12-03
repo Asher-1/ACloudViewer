@@ -152,6 +152,12 @@ public:
                             m_focusStart.scale +
                             (m_focusTarget.scale - m_focusStart.scale) *
                                     progress);
+                    m_camera.yaw =
+                            m_focusStart.yaw +
+                            (m_focusTarget.yaw - m_focusStart.yaw) * progress;
+                    m_camera.pitch = m_focusStart.pitch + (m_focusTarget.pitch -
+                                                           m_focusStart.pitch) *
+                                                                  progress;
                     update();
                 });
     }
@@ -196,6 +202,7 @@ public:
     void setFrame(const PointCloudFrame* frame) {
         m_focusAnimation.stop();
         m_frame = frame;
+        m_geometryDirty = true;
         rebuildVisibleIndices();
         rebuildIntensityRange();
         m_hasEditPreview = false;
@@ -204,6 +211,48 @@ public:
         m_camera.pitch = 35;
         fit();
         updateColors();
+    }
+    bool prepareFrame(const PointCloudFrame* frame, QString* error) {
+        const auto* previous = m_frame;
+        const auto camera = m_camera;
+        setFrame(frame);
+        // Hidden workspaces have no drawable yet. Validate the real buffers
+        // before the window replaces its document and undo history.
+        if (!isVisible()) return true;
+        if (isValid()) {
+            makeCurrent();
+            for (int i = 0; i < 8 && glGetError() != GL_NO_ERROR; ++i) {
+            }
+            doneCurrent();
+        }
+        const auto image = grabFramebuffer();
+        bool valid = false;
+        if (isValid()) {
+            makeCurrent();
+            m_vbo.bind();
+            const int positionBytes = m_vbo.size();
+            m_vbo.release();
+            m_colorsVbo.bind();
+            const int colorBytes = m_colorsVbo.size();
+            m_colorsVbo.release();
+            valid = m_shader.isLinked() && !image.isNull() &&
+                    defaultFramebufferObject() &&
+                    glCheckFramebufferStatus(GL_FRAMEBUFFER) ==
+                            GL_FRAMEBUFFER_COMPLETE &&
+                    (frame->points.isEmpty() ||
+                     (positionBytes ==
+                              frame->points.size() * 3 * int(sizeof(float)) &&
+                      colorBytes == positionBytes)) &&
+                    glGetError() == GL_NO_ERROR;
+            doneCurrent();
+        }
+        if (valid) return true;
+        setFrame(previous);
+        m_camera = camera;
+        if (error)
+            *error = QCoreApplication::translate(
+                    "PointCloudView", "Point-cloud rendering failed");
+        return false;
     }
     void setTool(Tool tool) {
         m_tool = tool;
@@ -216,19 +265,22 @@ public:
         update();
     }
     QColor pointColorAt(int index) const {
+        const auto color = pointColor(index);
+        return QColor::fromRgbF(color.x(), color.y(), color.z());
+    }
+    QVector3D pointColor(int index) const {
         if (!m_frame || index < 0 || index >= m_frame->points.size())
-            return QColor(QStringLiteral("#809bb0"));
+            return {128 / 255.f, 155 / 255.f, 176 / 255.f};
         const QVector4D& point = m_frame->points[index];
         const quint32 label =
                 index < m_frame->labels.size() ? m_frame->labels[index] : 0;
         const QColor* rgb =
                 index < m_frame->rgb.size() ? &m_frame->rgb[index] : nullptr;
-        const QVector3D color = selectedTint(
+        return selectedTint(
                 pointCloudDisplayColor(label, point.w(), rgb, m_colorMode,
                                        m_pointSemanticColors, m_intensityLow,
                                        m_intensityHigh),
                 label);
-        return QColor::fromRgbF(color.x(), color.y(), color.z());
     }
     // Upstream _refresh_display: the selected instance rows tint their points
     // toward the highlight color (40% display color, 60% [1, .85, .2]).
@@ -244,11 +296,12 @@ public:
     }
     void setBrushSize(int size) { m_brushSize = size; }
     void setColorMode(ColorMode mode) {
+        if (m_colorMode == mode) return;
         m_colorMode = mode;
         updateColors();
     }
     void setVisibility(const QSet<quint16>& hiddenSemantics,
-                       const QSet<quint16>& hiddenInstances) {
+                       const QSet<quint32>& hiddenInstances) {
         m_hiddenSemantics = hiddenSemantics;
         m_hiddenInstances = hiddenInstances;
         rebuildVisibleIndices();
@@ -264,11 +317,12 @@ public:
     // Test accessor: whether initializeGL has linked the point shader.
     bool rendererReady() const { return m_shader.isLinked(); }
     void setSemanticColors(const QHash<quint16, QColor>& colors) {
+        if (m_semanticColors == colors) return;
         m_semanticColors = colors;
-        m_upload = true;
         update();
     }
     void setPointSemanticColors(const QHash<quint16, QColor>& colors) {
+        if (m_pointSemanticColors == colors) return;
         m_pointSemanticColors = colors;
         updateColors();
     }
@@ -292,10 +346,28 @@ public:
     // Upstream move_camera: ignored while a selection is being drawn.
     void moveCamera(const QString& command) {
         if (!m_frame || m_frame->points.isEmpty() || selectionActive()) return;
-        m_focusAnimation.stop();
-        m_camera.moveCamera(command);
-        update();
+        const auto start = m_camera;
+        auto target = m_focusAnimation.state() == QAbstractAnimation::Running
+                              ? m_focusTarget
+                              : start;
+        // Translation follows the currently displayed basis, while repeated
+        // commands accumulate on the pending target (including full turns).
+        const auto axes = start.basis();
+        if (!target.moveCamera(command)) return;
+        if (command == "U" || command == "O" || command == "J" ||
+            command == "L") {
+            const int axis = command == "U" || command == "O" ? 1 : 0;
+            const double direction = command == "U" || command == "J" ? -2 : 2;
+            target.center =
+                    m_focusAnimation.state() == QAbstractAnimation::Running
+                            ? m_focusTarget.center
+                            : start.center;
+            for (int i = 0; i < 3; ++i)
+                target.center[i] += axes[axis][i] * direction;
+        }
+        animateCamera(start, target);
         if (onViewChanged) onViewChanged(QString());
+        setFocus();
     }
     // Upstream reset_view: the default orientation fitted to all points.
     void resetView() {
@@ -307,29 +379,47 @@ public:
     }
     void focusCuboid(const PointCloudCuboid& box) {
         m_focusAnimation.stop();
-        m_focusStart = m_camera;
-        m_camera.focus(box, size());
-        m_focusTarget = m_camera;
-        double delta =
-                std::max(std::abs(m_focusTarget.scale - m_focusStart.scale) /
-                                 m_camera.tangent(),
-                         1e-5);
-        for (int axis = 0; axis < 3; ++axis)
-            delta = std::max(delta, std::abs(m_focusTarget.center[axis] -
-                                             m_focusStart.center[axis]));
-        m_focusAnimation.setDuration(std::max(
-                1,
-                int(std::ceil(std::log(delta / 1e-5) / focusDecay() * 1000))));
-        m_camera = m_focusStart;
-        m_focusAnimation.start();
-        update();
+        const auto start = m_camera;
+        auto target = start;
+        target.focus(box, size());
+        animateCamera(start, target);
     }
     void fit() {
         m_focusAnimation.stop();
-        if (m_frame) m_camera.fit(m_frame->points, size());
+        m_axes.clear();
+        if (m_frame && !m_frame->points.isEmpty()) {
+            m_camera.fit(m_frame->points, size());
+            auto low = m_frame->points.first(), high = low;
+            for (const auto& point : m_frame->points)
+                for (int axis = 0; axis < 3; ++axis) {
+                    low[axis] = std::min(low[axis], point[axis]);
+                    high[axis] = std::max(high[axis], point[axis]);
+                }
+            const bool containsOrigin = low.x() <= 0 && low.y() <= 0 &&
+                                        low.z() <= 0 && high.x() >= 0 &&
+                                        high.y() >= 0 && high.z() >= 0;
+            for (int axis = 0; axis < 3; ++axis)
+                for (int end = 0; end < 2; ++end) {
+                    for (int coordinate = 0; coordinate < 3; ++coordinate)
+                        m_axes.append(float(
+                                (containsOrigin ? 0
+                                                : m_camera.center[coordinate]) +
+                                (end && coordinate == axis ? 5 : 0)));
+                    for (int color = 0; color < 3; ++color)
+                        m_axes.append(color == axis ? 1 : 0);
+                    m_axes.append(1);
+                }
+        }
+        m_axesDirty = true;
         update();
     }
-    void updateColors() {
+    void updateColors(const QVector<int>* indices = nullptr) {
+        if (!indices) {
+            m_colorsDirty = true;
+            m_changedColors.clear();
+        } else if (!m_colorsDirty) {
+            for (int index : *indices) m_changedColors.insert(index);
+        }
         m_upload = true;
         update();
     }
@@ -377,8 +467,6 @@ protected:
         m_maxPointSize = std::max(1.0f, range[1]);
         m_vao.create();
         m_vao.bind();
-        m_vbo.create();
-        m_vbo.bind();
         m_shader.create();
         m_shader.addShaderFromSourceCode(
                 QOpenGLShader::Vertex,
@@ -413,11 +501,16 @@ protected:
         m_shader.bind();
         m_shader.enableAttributeArray(0);
         m_shader.enableAttributeArray(1);
-        m_shader.setAttributeBuffer(0, GL_FLOAT, 0, 3, 6 * sizeof(float));
-        m_shader.setAttributeBuffer(1, GL_FLOAT, 3 * sizeof(float), 3,
-                                    6 * sizeof(float));
+        m_vbo.create();
+        m_vbo.bind();
+        m_shader.setAttributeBuffer(0, GL_FLOAT, 0, 3, 3 * sizeof(float));
+        m_colorsVbo.create();
+        m_colorsVbo.bind();
+        m_shader.setAttributeBuffer(1, GL_FLOAT, 0, 3, 3 * sizeof(float));
+        m_indicesVbo.create();
+        m_indicesVbo.bind();
         m_shader.release();
-        m_vbo.release();
+        m_colorsVbo.release();
         m_vao.release();
         m_meshVao.create();
         m_meshVao.bind();
@@ -455,7 +548,7 @@ protected:
         if (!m_frame || m_frame->points.isEmpty()) return;
         if (m_upload) upload();
         drawPoints(false);
-        if (detection) drawCuboids();
+        drawCuboids();
         if (property("captureGeometryOnly").toBool()) return;
         // QPainter overlays are in screen coordinates, independent of the
         // point-cloud depth buffer populated above.
@@ -742,6 +835,7 @@ private:
         }
     }
     void rebuildVisibleIndices() {
+        const auto before = m_visibleIndices;
         m_visibleIndices.clear();
         if (!m_frame) return;
         m_visibleIndices.reserve(m_frame->points.size());
@@ -749,23 +843,29 @@ private:
             const quint32 label =
                     i < m_frame->labels.size() ? m_frame->labels[i] : 0;
             if (m_hiddenSemantics.contains(quint16(label)) ||
-                (quint16(label >> 16) &&
-                 m_hiddenInstances.contains(quint16(label >> 16))))
+                m_hiddenInstances.contains(label))
                 continue;
             m_visibleIndices.append(i);
+        }
+        if (before != m_visibleIndices || m_geometryDirty) {
+            m_visibilityDirty = true;
+            m_upload = true;
         }
     }
     void drawCuboids() {
         QVector<PointCloudCuboid> visible;
-        for (const auto& member : m_frame->cuboids) {
-            const auto& box = m_hasEditPreview && member.id == m_editPreview.id
-                                      ? m_editPreview
-                                      : member;
-            if (!hiddenCuboids.contains(box.id) &&
-                !m_hiddenSemantics.contains(quint16(box.classId)))
-                visible.append(box);
-        }
-        if (visible != m_meshBoxes || m_meshSelected != selectedCuboid ||
+        if (detection)
+            for (const auto& member : m_frame->cuboids) {
+                const auto& box =
+                        m_hasEditPreview && member.id == m_editPreview.id
+                                ? m_editPreview
+                                : member;
+                if (!hiddenCuboids.contains(box.id) &&
+                    !m_hiddenSemantics.contains(quint16(box.classId)))
+                    visible.append(box);
+            }
+        if (m_axesDirty || visible != m_meshBoxes ||
+            m_meshSelected != selectedCuboid ||
             m_meshColors != m_semanticColors ||
             m_meshPreviewActive != m_hasCreationPreview ||
             (m_hasCreationPreview && m_meshPreview != m_creationPreview)) {
@@ -778,6 +878,8 @@ private:
                 if (onSelectionError) onSelectionError(error);
                 return;
             }
+            mesh.vertices += m_axes;
+            m_axesDirty = false;
             m_meshVbo.bind();
             m_meshVbo.allocate(mesh.vertices.constData(),
                                int(mesh.vertices.size() * sizeof(float)));
@@ -862,8 +964,7 @@ private:
         for (int i = 0; i < m_frame->points.size(); ++i) {
             const auto label = m_frame->labels[i];
             if (!m_hiddenSemantics.contains(quint16(label)) &&
-                (!quint16(label >> 16) ||
-                 !m_hiddenInstances.contains(quint16(label >> 16))))
+                !m_hiddenInstances.contains(label))
                 visible.append(i);
         }
         PointCloudCuboid box;
@@ -879,28 +980,55 @@ private:
     }
     QMatrix4x4 matrix() const { return m_camera.matrix(size()); }
     void upload() {
-        m_surfaceOwners = {};
-        m_projectionValid = false;
-        QVector<float> packed;
-        packed.reserve(m_frame->points.size() * 6);
-        for (const int i : m_visibleIndices) {
-            const QVector4D& point = m_frame->points[i];
-            const quint32 label =
-                    i < m_frame->labels.size() ? m_frame->labels[i] : 0;
-            const auto color = selectedTint(
-                    pointCloudDisplayColor(label, point.w(),
-                                           i < m_frame->rgb.size()
-                                                   ? &m_frame->rgb[i]
-                                                   : nullptr,
-                                           m_colorMode, m_pointSemanticColors,
-                                           m_intensityLow, m_intensityHigh),
-                    label);
-            packed << point.x() << point.y() << point.z() << color.x()
-                   << color.y() << color.z();
+        if (m_geometryDirty || m_visibilityDirty) {
+            m_surfaceOwners = {};
+            m_projectionValid = false;
         }
-        m_vbo.bind();
-        m_vbo.allocate(packed.constData(), int(packed.size() * sizeof(float)));
-        m_vbo.release();
+        const auto allocate = [this](QOpenGLBuffer& buffer,
+                                     const QVector<float>& values,
+                                     const char* counter) {
+            buffer.bind();
+            buffer.allocate(values.constData(),
+                            int(values.size() * sizeof(float)));
+            buffer.release();
+            setProperty(counter, property(counter).toInt() + 1);
+        };
+        if (m_geometryDirty) {
+            QVector<float> positions;
+            positions.reserve(m_frame->points.size() * 3);
+            for (const auto& point : m_frame->points)
+                positions << point.x() << point.y() << point.z();
+            allocate(m_vbo, positions, "positionUploads");
+        }
+        if (m_colorsDirty) {
+            QVector<float> colors;
+            colors.reserve(m_frame->points.size() * 3);
+            for (int i = 0; i < m_frame->points.size(); ++i) {
+                const auto color = pointColor(i);
+                colors << color.x() << color.y() << color.z();
+            }
+            allocate(m_colorsVbo, colors, "colorUploads");
+            setProperty("colorUploadPoints", m_frame->points.size());
+        } else if (!m_changedColors.isEmpty()) {
+            m_colorsVbo.bind();
+            for (int index : m_changedColors) {
+                const auto color = pointColor(index);
+                const float rgb[] = {color.x(), color.y(), color.z()};
+                m_colorsVbo.write(index * 3 * sizeof(float), rgb, sizeof(rgb));
+            }
+            m_colorsVbo.release();
+            setProperty("colorUploads", property("colorUploads").toInt() + 1);
+            setProperty("colorUploadPoints", m_changedColors.size());
+        }
+        if (m_visibilityDirty) {
+            m_vao.bind();
+            m_indicesVbo.bind();
+            m_indicesVbo.allocate(m_visibleIndices.constData(),
+                                  int(m_visibleIndices.size() * sizeof(int)));
+            m_vao.release();
+        }
+        m_geometryDirty = m_colorsDirty = m_visibilityDirty = false;
+        m_changedColors.clear();
         m_upload = false;
     }
     QSize physicalSize() const {
@@ -932,7 +1060,8 @@ private:
         m_shader.setUniformValue("maxPointSize", m_maxPointSize);
         m_shader.setUniformValue("picking", picking);
         m_vao.bind();
-        glDrawArrays(GL_POINTS, 0, m_visibleIndices.size());
+        glDrawElements(GL_POINTS, m_visibleIndices.size(), GL_UNSIGNED_INT,
+                       nullptr);
         m_vao.release();
         m_shader.release();
     }
@@ -943,6 +1072,8 @@ private:
             m_surfaceMatrix == matrix() && m_surfacePointSize == m_pointSize)
             return m_surfaceOwners;
         makeCurrent();
+        for (int i = 0; i < 8 && glGetError() != GL_NO_ERROR; ++i) {
+        }
         if (m_upload) upload();
         QImage owners;
         {
@@ -1116,15 +1247,23 @@ private:
                                               (quint32(rgba[1]) << 8) |
                                               (quint32(rgba[2]) << 16) |
                                               (quint32(rgba[3]) << 24);
-                        if (!owner || owner > quint32(m_projected.size()))
+                        if (!owner || owner > quint32(m_frame->points.size()))
                             continue;
-                        const auto& front = m_projected[int(owner) - 1];
                         // Equal-depth points sharing a footprint all remain
                         // selectable, including ties hidden by GL_LESS.
-                        if (owner != quint32(local + 1) &&
-                            (front.origin != p.origin ||
-                             front.depth != p.depth))
-                            continue;
+                        if (owner != quint32(m_visibleIndices[local] + 1)) {
+                            const auto found = std::lower_bound(
+                                    m_visibleIndices.cbegin(),
+                                    m_visibleIndices.cend(), int(owner) - 1);
+                            if (found == m_visibleIndices.cend() ||
+                                *found != int(owner) - 1)
+                                continue;
+                            const auto& front = m_projected[int(
+                                    found - m_visibleIndices.cbegin())];
+                            if (front.origin != p.origin ||
+                                front.depth != p.depth)
+                                continue;
+                        }
                     }
                     hit = true;
                     break;
@@ -1137,13 +1276,39 @@ private:
             onSelection(selected);
     }
 
+    void animateCamera(const PointCloudViewTransform& start,
+                       const PointCloudViewTransform& target) {
+        m_focusAnimation.stop();
+        m_focusStart = start;
+        m_focusTarget = target;
+        double delta = std::max(
+                {std::abs(target.scale - start.scale) /
+                         PointCloudViewTransform::tangent(),
+                 std::abs(target.yaw - start.yaw) * std::acos(-1.0) / 180,
+                 std::abs(target.pitch - start.pitch) * std::acos(-1.0) / 180,
+                 1e-5});
+        for (int axis = 0; axis < 3; ++axis)
+            delta = std::max(
+                    delta, std::abs(target.center[axis] - start.center[axis]));
+        m_focusAnimation.setDuration(std::max(
+                1,
+                int(std::ceil(std::log(delta / 1e-5) / focusDecay() * 1000))));
+        m_camera = start;
+        m_focusAnimation.start();
+        update();
+    }
+
     const PointCloudFrame* m_frame = nullptr;
     QOpenGLVertexArrayObject m_vao;
     QOpenGLBuffer m_vbo{QOpenGLBuffer::VertexBuffer};
+    QOpenGLBuffer m_colorsVbo{QOpenGLBuffer::VertexBuffer};
+    QOpenGLBuffer m_indicesVbo{QOpenGLBuffer::IndexBuffer};
     QOpenGLShaderProgram m_shader;
     QOpenGLVertexArrayObject m_meshVao;
     QOpenGLBuffer m_meshVbo{QOpenGLBuffer::VertexBuffer};
     QOpenGLShaderProgram m_meshShader;
+    QVector<float> m_axes;
+    bool m_axesDirty = true;
     QVector<PointCloudCuboid> m_meshBoxes;
     QHash<quint16, QColor> m_meshColors;
     PointCloudCuboid m_meshPreview;
@@ -1161,6 +1326,8 @@ private:
     // rows, tinted in the display colors.
     QSet<quint32> m_selectedLabels;
     bool m_upload = true;
+    bool m_geometryDirty = true, m_colorsDirty = true, m_visibilityDirty = true;
+    QSet<int> m_changedColors;
     bool m_through = false;
     bool m_brushing = false;
     bool m_hasBrushPosition = false;
@@ -1199,7 +1366,7 @@ private:
     QSet<quint16> m_hiddenSemantics;
     double m_intensityLow = 0;
     double m_intensityHigh = 1;
-    QSet<quint16> m_hiddenInstances;
+    QSet<quint32> m_hiddenInstances;
     QHash<quint16, QColor> m_semanticColors;
     QHash<quint16, QColor> m_pointSemanticColors;
 };

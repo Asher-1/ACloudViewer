@@ -46,13 +46,16 @@ class PointCloudWindow final : public QMainWindow {
 public:
     explicit PointCloudWindow(QWidget* parent = nullptr);
     ~PointCloudWindow() override;
-    // Upstream show: polish, activate the layout and render offscreen once
-    // so the GL viewport is initialized before the window becomes visible.
+    // Upstream show: polish and activate the layout so the window maps with
+    // its theme background and final geometry.
     void show();
     bool openFile(const QString& path);
     void setDetectionTask(bool detection);
     bool loadClassDefinitions(const QString& path, QString* error = nullptr);
     bool saveClassDefinitions(const QString& path, QString* error = nullptr);
+    void editClass(bool editing);
+    void removeClass();
+    bool configDirty() const { return classDefinitions() != m_savedClasses; }
     bool exportDataset(const QString& path,
                        const QString& format,
                        bool includePointCloud = true,
@@ -89,6 +92,8 @@ public:
     // Upstream _refresh: rebuilds the lists, the row decorations and the
     // action states from the document.
     void refresh();
+    // Upstream _restore_all: clear point filters without editing labels.
+    void restoreAll();
     // Upstream _change_output_directory: saves the frame into the chosen
     // directory and only then makes it the sequence's output directory.
     void changeOutputDirectory();
@@ -96,7 +101,7 @@ public:
     const PointCloudCuboid* selectedCuboid() const;
     // The session state the upstream autosave tests read back.
     const PointCloudFrame& frame() const { return m_document.frame(); }
-    bool dirty() const { return m_document.dirty(); }
+    bool dirty() const { return m_document.dirty() || configDirty(); }
     const QString& outputDirectory() const { return m_outputDirectory; }
     const QMap<QString, QString>& labelOverrides() const {
         return m_labelOverrides;
@@ -173,7 +178,9 @@ private:
     // enablement driven by the selected class and instance.
     void updateInstanceActions();
     void updateVisibility();
+    void updateSummary();
     bool writeClassDefinitions(const QString& path, QString* error) const;
+    QJsonObject classDefinitions() const;
     void setupCuboids(QSplitter* workspace);
     void updateCamera();
     void refreshCuboids(bool animate = false);
@@ -209,6 +216,7 @@ private:
     QVector<QFuture<QPair<PointCloudFrame, QString>>> m_prefetchJobs;
     std::atomic<bool> m_prefetchCancelled{false};
     PointCloudDocument m_document;
+    quint64 m_displayRevision = 0;
     QStringList m_files;
     QListWidget* m_fileList = nullptr;
     PointCloudListWidget* m_classList = nullptr;
@@ -242,17 +250,21 @@ private:
     QMap<QString, QString> m_labelOverrides;
     bool m_changingFile = false;
     bool m_loading = false;
+    int m_loadingFrame = -1;
+    int m_queuedFrame = -1;
     // Upstream _close_approved: set by closeAfterApproval so closeEvent skips
     // the leave decision the workspace close chain already ran.
     bool m_closeApproved = false;
     QProgressDialog* m_loadProgress = nullptr;
     QSet<quint16> m_hiddenSemantics;
-    QSet<quint16> m_hiddenInstances;
+    QSet<quint32> m_hiddenInstances;
+    QSet<quint32> m_focusedInstances;
     // The task classes: m_classNames/m_classColors belong to the active task
     // and m_other* to the other one (upstream class_definitions).
     QMap<quint16, QString> m_classNames{{0, QStringLiteral("Unlabeled")}};
     QMap<quint16, QColor> m_classColors{{0, QColor(QStringLiteral("#808080"))}};
     QString m_classConfigPath;
+    QJsonObject m_savedClasses;
     bool m_detectionClassesActive = false;
     QMap<quint16, QString> m_otherClassNames;
     QMap<quint16, QColor> m_otherClassColors;

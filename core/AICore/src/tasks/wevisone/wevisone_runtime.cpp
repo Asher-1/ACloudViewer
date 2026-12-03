@@ -1947,52 +1947,11 @@ bool WevisoneRuntime::run_decoder_graph(
         }
         ggml_backend_tensor_set(t, v.data(), 0, v.size() * sizeof(float));
     }
-    if (host_path) {
-        // selftest-style compute: the context owns host memory, the graph
-        // runs in place (no gallocr, no backend buffers). The plan/compute
-        // pair lives in the dlopen'd CPU backend module (GGML_BACKEND_DL
-        // builds have no import library), reachable only through the
-        // official registry extension point (the sam3/rmbg pattern) —
-        // calling them directly would leave undefined symbols in
-        // libAICore.so.
-        using PlanFn =
-                ggml_cplan (*)(const ggml_cgraph*, int, ggml_threadpool_t);
-        using ComputeFn = ggml_status (*)(ggml_cgraph*, ggml_cplan*);
-        ggml_backend_dev_t dev = ggml_backend_get_device(pixel_backend_);
-        ggml_backend_reg_t reg =
-                dev != nullptr ? ggml_backend_dev_backend_reg(dev) : nullptr;
-        auto plan_fn = reg != nullptr
-                               ? reinterpret_cast<PlanFn>(
-                                         ggml_backend_reg_get_proc_address(
-                                                 reg, "ggml_graph_plan"))
-                               : nullptr;
-        auto compute_fn = reg != nullptr
-                                  ? reinterpret_cast<ComputeFn>(
-                                            ggml_backend_reg_get_proc_address(
-                                                    reg, "ggml_graph_compute"))
-                                  : nullptr;
-        if (plan_fn == nullptr || compute_fn == nullptr) {
-            if (err != nullptr)
-                *err = "CPU backend module lacks ggml_graph_plan/compute";
-            ggml_free(dctx);
-            return false;
-        }
-        ggml_cplan cplan = plan_fn(dg, threads_, nullptr);
-        std::vector<uint8_t> work(cplan.work_size + 64, 0);
-        cplan.work_data = work.data();
-        if (compute_fn(dg, &cplan) != GGML_STATUS_SUCCESS) {
-            if (err != nullptr) *err = "decoder graph compute failed";
-            ggml_free(dctx);
-            return false;
-        }
-    } else {
-        if (ggml_backend_graph_compute(pixel_backend_, dg) !=
-            GGML_STATUS_SUCCESS) {
-            if (err != nullptr) *err = "decoder graph compute failed";
-            ggml_gallocr_free(dgalloc);
-            ggml_free(dctx);
-            return false;
-        }
+    if (ggml_backend_graph_compute(pixel_backend_, dg) != GGML_STATUS_SUCCESS) {
+        if (err != nullptr) *err = "decoder graph compute failed";
+        ggml_gallocr_free(dgalloc);
+        ggml_free(dctx);
+        return false;
     }
     // stage-boundary tap dumps for the torch-side bisect
     if (!opts_.dump_dir.empty()) {

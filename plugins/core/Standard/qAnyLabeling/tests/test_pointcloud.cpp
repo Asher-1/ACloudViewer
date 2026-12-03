@@ -1509,6 +1509,53 @@ TEST_F(PointCloudDocumentTest, SelectionDuplicatesAreIgnored) {
     EXPECT_TRUE(document.frame().labels == (QVector<quint32>{10, 10, 10}));
 }
 
+TEST_F(PointCloudDocumentTest,
+       EditRevisionsTrackActualChangesAndPreserveHistory) {
+    PointCloudDocument document;
+    document.setFrame(modelFrame({0, 10, 0}));
+    EXPECT_EQ(document.revision(), 0u);
+    EXPECT_TRUE(document.lastChangedIndices().isEmpty());
+    ASSERT_TRUE(document.operate({2, 0, 0, 1}, 10, 0,
+                                 PointCloudDocument::AssignSemantic));
+    EXPECT_EQ(document.revision(), 1u);
+    const auto changed = document.lastChangedIndices();
+    EXPECT_EQ(changed, (QVector<int>{0, 2}));
+    document.operate({1}, 10, 0, PointCloudDocument::AssignSemantic);
+    EXPECT_EQ(document.revision(), 1u);
+    document.markSaved();
+    EXPECT_EQ(document.revision(), 1u);
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(document.revision(), 2u);
+    EXPECT_EQ(document.lastChangedIndices(), changed);
+    document.operate({0, 2}, 0, 0, PointCloudDocument::AssignSemantic);
+    EXPECT_EQ(document.revision(), 2u);
+    EXPECT_TRUE(document.canRedo());
+    ASSERT_TRUE(document.redo());
+    EXPECT_EQ(document.revision(), 3u);
+    EXPECT_FALSE(document.redo());
+    EXPECT_EQ(document.revision(), 3u);
+    ASSERT_TRUE(
+            document.operate({1}, 0, 0, PointCloudDocument::AssignSemantic));
+    EXPECT_EQ(document.revision(), 4u);
+    EXPECT_EQ(document.lastChangedIndices(), (QVector<int>{1}));
+    EXPECT_EQ(changed, (QVector<int>{0, 2}));
+    PointCloudCuboid box;
+    box.id = 1;
+    box.classId = 10;
+    box.size = {{1, 2, 3}};
+    ASSERT_TRUE(document.setCuboid(box));
+    ASSERT_TRUE(document.undo());
+    EXPECT_EQ(document.revision(), 4u);
+    ASSERT_TRUE(document.assign({2, 0, 2}, 30, 0));
+    EXPECT_EQ(document.revision(), 5u);
+    EXPECT_EQ(document.lastChangedIndices(), (QVector<int>{0, 2}));
+    document.setFrame(modelFrame({0}));
+    EXPECT_EQ(document.revision(), 0u);
+    EXPECT_TRUE(document.lastChangedIndices().isEmpty());
+    EXPECT_FALSE(document.canUndo());
+    EXPECT_FALSE(document.canRedo());
+}
+
 // Upstream test_cuboid_paths_match_loader_and_export_handles_unknown_classes,
 // loader half: the cuboids are read from the label's folder first and from
 // the point cloud's folder only until that file exists.

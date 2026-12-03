@@ -46,6 +46,7 @@ class cvSelectionHighlighter;
 class cvSelectionHistory;
 class cvSelectionBookmarks;
 class ecvGenericVisualizer3D;
+class ecvGenericGLDisplay;
 
 /**
  * @class cvSelectionToolController
@@ -75,11 +76,7 @@ public:
      */
     void initialize(QWidget* parent);
 
-    /**
-     * @brief Set the visualizer for all selection operations
-     * @param viewer 3D visualizer instance
-     */
-    void setVisualizer(ecvGenericVisualizer3D* viewer);
+    void shutdown();
 
     /**
      * @brief Setup all selection actions from a UI struct
@@ -323,6 +320,9 @@ public slots:
 private:
     explicit cvSelectionToolController(QObject* parent = nullptr);
     ~cvSelectionToolController() override;
+
+    void bindActiveView(ecvGenericGLDisplay* view);
+    void setVisualizer(ecvGenericVisualizer3D* viewer);
 
     Q_DISABLE_COPY(cvSelectionToolController)
 

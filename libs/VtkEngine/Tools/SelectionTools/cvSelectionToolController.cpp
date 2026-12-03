@@ -61,20 +61,6 @@ cvSelectionToolController::cvSelectionToolController(QObject* parent)
             QOverload<>::of(&cvViewSelectionManager::selectionChanged), this,
             &cvSelectionToolController::selectionHistoryChanged);
 
-    // Safety net: rebind to new view's visualizer whenever the active
-    // view changes, in case any code path updates the active view without
-    // going through MainWindow::rebindToolsToActiveView().
-    connect(&ecvViewManager::instance(), &ecvViewManager::activeViewChanged,
-            this,
-            [this](ecvGenericGLDisplay* newActive,
-                   ecvGenericGLDisplay* /*oldActive*/) {
-                auto* glView = dynamic_cast<vtkGLView*>(newActive);
-                if (glView && glView->getVisualizer3D()) {
-                    setVisualizer(static_cast<ecvGenericVisualizer3D*>(
-                            glView->getVisualizer3D()));
-                }
-            });
-
     CVLog::PrintVerbose("[cvSelectionToolController] Initialized");
 }
 
@@ -95,12 +81,31 @@ cvSelectionToolController::~cvSelectionToolController() {
 //-----------------------------------------------------------------------------
 void cvSelectionToolController::initialize(QWidget* parent) {
     m_parentWidget = parent;
+    auto& views = ecvViewManager::instance();
+    connect(&views, &ecvViewManager::activeViewChanged, this,
+            &cvSelectionToolController::bindActiveView, Qt::UniqueConnection);
+    bindActiveView(views.getActiveView());
 
     CVLog::PrintVerbose(
             "[cvSelectionToolController] Initialized with parent widget");
 }
 
 //-----------------------------------------------------------------------------
+void cvSelectionToolController::shutdown() {
+    disconnect(&ecvViewManager::instance(), &ecvViewManager::activeViewChanged,
+               this, &cvSelectionToolController::bindActiveView);
+    if (auto* selectionHighlighter = highlighter()) {
+        selectionHighlighter->prepareForShutdown();
+    }
+    setVisualizer(nullptr);
+    m_parentWidget.clear();
+}
+
+void cvSelectionToolController::bindActiveView(ecvGenericGLDisplay* view) {
+    auto* glView = dynamic_cast<vtkGLView*>(view);
+    setVisualizer(glView ? glView->getVisualizer3D() : nullptr);
+}
+
 void cvSelectionToolController::setVisualizer(ecvGenericVisualizer3D* viewer) {
     if (m_manager) {
         m_manager->setVisualizer(viewer);
@@ -231,27 +236,9 @@ void cvSelectionToolController::registerModifierActions(QAction* addAction,
         m_modifierGroup->addAction(toggleAction);
     }
 
-    // Connect modifier changes using triggered signal
-    // Reference: pqStandardViewFrameActionsImplementation.cxx lines 284-285
-    connect(m_modifierGroup, &QActionGroup::triggered, this,
-            &cvSelectionToolController::onModifierChanged);
     for (QAction* modAction : m_modifierGroup->actions()) {
-        connect(modAction, &QAction::toggled, this, [this, modAction](bool on) {
-            if (on) {
-                onModifierChanged(modAction);
-            } else if (m_modifierGroup) {
-                bool anyChecked = false;
-                for (QAction* a : m_modifierGroup->actions()) {
-                    if (a->isChecked()) {
-                        anyChecked = true;
-                        break;
-                    }
-                }
-                if (!anyChecked) {
-                    onModifierChanged(modAction);
-                }
-            }
-        });
+        connect(modAction, &QAction::toggled, this,
+                [this, modAction] { onModifierChanged(modAction); });
     }
 
     CVLog::PrintVerbose(
@@ -433,49 +420,27 @@ void cvSelectionToolController::onSelectionFinished(
 
 //-----------------------------------------------------------------------------
 void cvSelectionToolController::onModifierChanged(QAction* action) {
-    // Reference:
-    // pqStandardViewFrameActionsImplementation::manageGroupExclusivity
-    if (!action || !action->isCheckable() || !action->isChecked()) {
-        return;
-    }
-
-    // Manually uncheck other actions in the group (ParaView
-    // manageGroupExclusivity). Do not blockSignals: per-view mirror actions
-    // must receive toggled updates.
-    if (m_modifierGroup) {
+    if (action->isChecked()) {
+        // Keep per-view mirror actions in sync through toggled().
         for (QAction* groupAction : m_modifierGroup->actions()) {
-            if (groupAction != action && groupAction->isChecked()) {
+            if (groupAction != action) {
                 groupAction->setChecked(false);
             }
         }
+        if (m_manager) {
+            m_manager->setSelectionModifier(
+                    static_cast<SelectionModifier>(action->data().toInt()));
+        }
+        return;
     }
 
-    // Set the modifier
+    // Selecting a new modifier also unchecks the previous one. In that case
+    // the checked action handles the update.
+    for (const auto* groupAction : m_modifierGroup->actions()) {
+        if (groupAction->isChecked()) return;
+    }
     if (m_manager) {
-        QVariant data = action->data();
-        if (data.isValid()) {
-            m_manager->setSelectionModifier(
-                    static_cast<SelectionModifier>(data.toInt()));
-
-            QString modeName;
-            switch (data.toInt()) {
-                case static_cast<int>(SelectionModifier::SELECTION_ADDITION):
-                    modeName = "ADD (Ctrl)";
-                    break;
-                case static_cast<int>(SelectionModifier::SELECTION_SUBTRACTION):
-                    modeName = "SUBTRACT (Shift)";
-                    break;
-                case static_cast<int>(SelectionModifier::SELECTION_TOGGLE):
-                    modeName = "TOGGLE (Ctrl+Shift)";
-                    break;
-                default:
-                    modeName = "DEFAULT";
-                    break;
-            }
-            CVLog::PrintVerbose(QString("[cvSelectionToolController] Selection "
-                                        "modifier: %1")
-                                        .arg(modeName));
-        }
+        m_manager->setSelectionModifier(SelectionModifier::SELECTION_DEFAULT);
     }
 }
 

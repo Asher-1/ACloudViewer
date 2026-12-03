@@ -1304,7 +1304,7 @@ void PointCloudCameraPanel::refreshFrame() {
 }
 
 void PointCloudCameraPanel::setVisibility(const QSet<quint16>& hiddenSemantics,
-                                          const QSet<quint16>& hiddenInstances,
+                                          const QSet<quint32>& hiddenInstances,
                                           const QSet<int>& hiddenCuboids) {
     if (m_hiddenSemantics == hiddenSemantics &&
         m_hiddenInstances == hiddenInstances &&
@@ -1381,8 +1381,7 @@ void PointCloudCameraPanel::refreshPointOverlay() {
             const quint32 label =
                     index < frame.labels.size() ? frame.labels[index] : 0;
             if (m_hiddenSemantics.contains(quint16(label)) ||
-                (quint16(label >> 16) &&
-                 m_hiddenInstances.contains(quint16(label >> 16))))
+                m_hiddenInstances.contains(label))
                 continue;
             const auto display = pointCloudDisplayColor(
                     label, frame.points[index].w(),

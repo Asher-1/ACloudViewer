@@ -66,6 +66,22 @@ ccFacet::ccFacet(const ccFacet& poly)
 
 ccFacet::~ccFacet() {}
 
+const ccFacet* ccFacet::FromComponent(const ccHObject* object) {
+    const auto* vertices = object ? object->getParent() : nullptr;
+    const auto* owner = vertices ? vertices->getParent() : nullptr;
+    if (!owner || !owner->isA(CV_TYPES::FACET)) return nullptr;
+    const auto* facet = static_cast<const ccFacet*>(owner);
+    return object == facet->getPolygon() || object == facet->getContour()
+                   ? facet
+                   : nullptr;
+}
+
+const ccHObject* ccFacet::PolygonGroup(const ccHObject* object) {
+    const auto* facet = FromComponent(object);
+    return facet && facet->getPolygon() == object ? facet->getParent()
+                                                  : nullptr;
+}
+
 ccFacet* ccFacet::clone() const {
     ccFacet* facet = new ccFacet(m_maxEdgeLength, m_name);
 

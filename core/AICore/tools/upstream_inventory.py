@@ -19,7 +19,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from digest_utils import sha256_file
 
-ANYLABELING_REVISION = "cd26942a007b6ce7bd521de801a6cfd455d7fd9b"
+ANYLABELING_REVISION = "52017c623014d5c8f23bce90761d9f1df9a8a9e1"
 LLAMA_REVISION = "707616feb5f379e99ff7442680a55b4a1704c7c9"
 LLAMA_ARCHIVE_SHA256 = "a532d0601f65cee41446cfbdc6872b98e689aa727eb366c6b6a61a70e9965759"
 

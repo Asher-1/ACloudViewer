@@ -45,6 +45,36 @@ TEST(MaskPolygon, RejectsInvalidMaskViews) {
     std::vector<uint8_t> mask(stride * height);
     EXPECT_TRUE(largestMaskPolygon(nullptr, width, height, stride).isEmpty());
     EXPECT_TRUE(largestMaskPolygon(mask.data(), width, height, 2).isEmpty());
+    EXPECT_TRUE(externalMaskContours(nullptr, width, height, stride).isEmpty());
+    EXPECT_TRUE(externalMaskContours(mask.data(), width, height, 2).isEmpty());
+}
+
+TEST(MaskPolygon, ExternalContoursKeepDiagonalConnectivityAndDiscoveryOrder) {
+    constexpr int width = 6, height = 5, stride = 8;
+    std::vector<uint8_t> mask(stride * height);
+    mask[0] = mask[stride + 1] = 255;
+    mask[3 * stride + 4] = 1;
+    const auto contours =
+            externalMaskContours(mask.data(), width, height, stride);
+    ASSERT_EQ(contours.size(), 2);
+    EXPECT_EQ(contours[0], (QVector<QPointF>{QPointF(4, 3)}));
+    EXPECT_EQ(contours[1], (QVector<QPointF>{QPointF(0, 0), QPointF(1, 1)}));
+}
+
+TEST(MaskPolygon, ExternalContoursExcludeAnIslandInsideAHole) {
+    constexpr int width = 9, height = 9;
+    std::vector<uint8_t> mask(width * height);
+    for (int y = 1; y <= 7; ++y)
+        for (int x = 1; x <= 7; ++x)
+            if (x == 1 || x == 7 || y == 1 || y == 7) mask[y * width + x] = 1;
+    mask[4 * width + 4] = 1;
+    const auto contours =
+            externalMaskContours(mask.data(), width, height, width);
+    ASSERT_EQ(contours.size(), 1);
+    EXPECT_EQ(contours[0].size(), 24);
+    EXPECT_EQ(approximateMaskContour(contours[0], .001),
+              (QVector<QPointF>{QPointF(1, 1), QPointF(1, 7), QPointF(7, 7),
+                                QPointF(7, 1)}));
 }
 
 TEST(MaskPolygon, SimplifiesWithinTheFinenessFractionOfThePerimeter) {

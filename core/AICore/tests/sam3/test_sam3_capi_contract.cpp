@@ -40,6 +40,7 @@ TEST(Sam3CApiContract, AbiAndNullReleaseQueries) {
     EXPECT_EQ(std::strcmp(aicore_sam3_context_backend_name(nullptr), "none"),
               0);
     EXPECT_EQ(aicore_sam3_context_threads(nullptr), 0);
+    EXPECT_EQ(aicore_sam3_context_sam2_profile(nullptr), -1);
     EXPECT_EQ(aicore_sam3_has_encoded_image(nullptr), 0);
     EXPECT_EQ(aicore_sam3_tracker_frame_index(nullptr), -1);
     EXPECT_NE(aicore_sam3_tracker_last_error(nullptr), nullptr);
@@ -53,6 +54,11 @@ TEST(Sam3CApiContract, OptionsLifecycleAndNullSetters) {
     aicore_sam3_options_set_device(opts, "cpu");
     aicore_sam3_options_set_threads(opts, 1);
     aicore_sam3_options_set_encode_img_size(opts, 1024);
+    EXPECT_EQ(aicore_sam3_options_set_sam2_profile(opts, 1), 0);
+    EXPECT_EQ(aicore_sam3_options_set_sam2_profile(opts, 0), 0);
+    EXPECT_EQ(aicore_sam3_options_set_sam2_profile(opts, -1), -1);
+    EXPECT_EQ(aicore_sam3_options_set_sam2_profile(opts, 2), -1);
+    EXPECT_EQ(aicore_sam3_options_set_sam2_profile(nullptr, 1), -1);
     aicore_sam3_options_set_score_threshold(opts, 0.5f);
     aicore_sam3_options_set_nms_threshold(opts, 0.1f);
     aicore_sam3_options_set_assoc_iou_threshold(opts, 0.1f);
@@ -190,18 +196,28 @@ TEST(Sam3CApiContract, CatalogUrlsRemainStableAcrossQueries) {
     catalogUrls.reserve(static_cast<size_t>(count));
     for (int i = 0; i < count; ++i) {
         const aicore_sam3_model_entry* entry = aicore_sam3_model_at(i);
-        EXPECT_TRUE(entry != nullptr && entry->download_url != nullptr);
+        ASSERT_NE(entry, nullptr);
         if (entry) {
-            const std::string expected =
-                    std::string(base) + std::string(entry->filename);
-            EXPECT_EQ(expected, entry->download_url);
-            catalogUrls.emplace_back(entry->download_url);
+            if (std::strcmp(entry->model_family, "sam-hq") == 0) {
+                EXPECT_EQ(entry->download_url, nullptr);
+                EXPECT_STREQ(entry->filename,
+                             "sam-hq-vit-l-source-q8-f32.gguf");
+                EXPECT_EQ(entry->size_bytes, 1254754656LL);
+                EXPECT_EQ(entry->visual_only, 1);
+                catalogUrls.emplace_back();
+            } else {
+                const std::string expected =
+                        std::string(base) + std::string(entry->filename);
+                EXPECT_EQ(expected, entry->download_url);
+                catalogUrls.emplace_back(entry->download_url);
+            }
         }
     }
     for (int i = 0; i < count; ++i) {
         const aicore_sam3_model_entry* entry = aicore_sam3_model_at(i);
-        EXPECT_TRUE(entry != nullptr &&
-                    catalogUrls[static_cast<size_t>(i)] == entry->download_url);
+        ASSERT_NE(entry, nullptr);
+        EXPECT_EQ(catalogUrls[static_cast<size_t>(i)],
+                  entry->download_url ? entry->download_url : "");
     }
 }
 

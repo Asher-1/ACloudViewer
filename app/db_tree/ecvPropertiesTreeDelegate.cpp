@@ -307,16 +307,6 @@ void refreshActiveDisplayLikeUpdateScreen() {
     }
 }
 
-void refreshOpacityPreview(ecvGenericGLDisplay* preferredView = nullptr) {
-    ecvGenericGLDisplay* view = preferredView;
-    if (!view) {
-        view = ecvViewManager::instance().getEffectiveView();
-    }
-    if (view) {
-        view->renderScene();
-    }
-}
-
 bool isOpacityFolder(const ccHObject* obj) { return obj && obj->isGroup(); }
 
 bool isLineEntity(const ccHObject* obj) {
@@ -375,87 +365,182 @@ ENTITY_TYPE opacityEntityType(const ccHObject* obj) {
     return ENTITY_TYPE::ECV_POINT_CLOUD;
 }
 
-ecvGenericGLDisplay* applyLightIntensityToObjects(ccHObject* obj,
-                                                  double intensity,
-                                                  ecvGenericGLDisplay* view,
-                                                  bool triggerRender) {
-    if (!obj || !view) {
-        return nullptr;
+ecvGenericGLDisplay* appearanceView(const ccHObject& object,
+                                    ecvGenericGLDisplay* preferredView,
+                                    const QList<ecvGenericGLDisplay*>& views) {
+    if (preferredView && object.isDisplayedIn(preferredView)) {
+        return preferredView;
     }
-
-    // Composite fast path: a container owning a composite group carries one
-    // shared material — apply the intensity at group level (O(1)) instead of
-    // recursing per leaf. The per-leaf recursion used to evict ALL leaves
-    // from the group (one [light] eviction each), destroying the aggregation
-    // and blanking every mesh until the next full draw-tree rebuild.
-    const QString containerId = obj->getViewId();
-    if (!containerId.isEmpty() && view->hasCompositeGroup(containerId)) {
-        view->setObjectLightIntensity(containerId, intensity, triggerRender);
-        ecvGenericGLDisplay* previewView = view;
-        for (unsigned i = 0; i < obj->getChildrenNumber(); ++i) {
-            ccHObject* child = obj->getChild(i);
-            const QString childId = child ? child->getViewId() : QString();
-            if (!childId.isEmpty() && view->isCompositeLeafEntity(childId)) {
-                continue;  // covered by the group material
-            }
-            if (auto* childView = applyLightIntensityToObjects(
-                        child, intensity, view, triggerRender)) {
-                previewView = childView;
-            }
-        }
-        return previewView;
+    ecvGenericGLDisplay* fallback = nullptr;
+    for (auto* view : views) {
+        if (!view) continue;
+        if (view == object.getDisplay()) return view;
+        if (!fallback && object.isDisplayedIn(view)) fallback = view;
     }
-
-    ecvGenericGLDisplay* previewView = nullptr;
-    if (isOpacityRenderable(obj)) {
-        const QString viewID = obj->getViewId();
-        if (!viewID.isEmpty()) {
-            view->setObjectLightIntensity(viewID, intensity, triggerRender);
-            previewView = view;
-        }
-    }
-
-    for (unsigned i = 0; i < obj->getChildrenNumber(); ++i) {
-        if (auto* childView = applyLightIntensityToObjects(
-                    obj->getChild(i), intensity, view, triggerRender)) {
-            previewView = childView;
-        }
-    }
-    return previewView;
+    return fallback;
 }
 
-ecvGenericGLDisplay* applyOpacityToVtkOnly(ccHObject* obj,
-                                           float opacity,
-                                           ecvGenericGLDisplay* defaultView) {
-    if (!obj) {
-        return nullptr;
+void collectLightIntensity(const ccHObject& object,
+                           ecvGenericGLDisplay* preferredView,
+                           const QList<ecvGenericGLDisplay*>& views,
+                           double& total,
+                           int& count) {
+    if (!object.isEnabled()) return;
+
+    // A facet's polygon represents its material. The unlit contour and the
+    // private vertex container do not contribute to the editor's value.
+    const auto* renderable = &object;
+    if (object.isA(CV_TYPES::FACET)) {
+        renderable = static_cast<const ccFacet&>(object).getPolygon();
     }
-
-    ecvGenericGLDisplay* previewView = nullptr;
-    if (ownsAppearanceActor(obj)) {
-        PROPERTY_PARAM param(obj, static_cast<double>(opacity));
-        param.entityType = opacityEntityType(obj);
-        param.viewId = obj->getViewId();
-        param.viewport = 0;
-
-        ecvGenericGLDisplay* targetView =
-                const_cast<ecvGenericGLDisplay*>(obj->getDisplay());
-        if (!targetView) {
-            targetView = defaultView;
-        }
-        if (targetView) {
-            targetView->changeEntityProperties(param);
-            previewView = targetView;
+    if (renderable && ownsAppearanceActor(renderable)) {
+        if (auto* view = appearanceView(*renderable, preferredView, views)) {
+            const QString id = renderable->getViewId();
+            total += id.isEmpty() ? view->getLightIntensity()
+                                  : view->getObjectLightIntensity(id);
+            ++count;
         }
     }
-
-    for (unsigned i = 0; i < obj->getChildrenNumber(); ++i) {
-        if (auto* childView = applyOpacityToVtkOnly(obj->getChild(i), opacity,
-                                                    defaultView)) {
-            previewView = childView;
+    if (object.isGroup()) {
+        for (unsigned i = 0; i < object.getChildrenNumber(); ++i) {
+            collectLightIntensity(*object.getChild(i), preferredView, views,
+                                  total, count);
         }
     }
-    return previewView;
+}
+
+struct LightTarget {
+    ccHObject* object;
+    ecvGenericGLDisplay* view;
+    const ccHObject* facetGroup;
+    bool batched;
+};
+
+// Resolve each renderable once. An explicitly bound descendant can belong to
+// a different view from its group, including when the group has no actor.
+void collectLightTargets(ccHObject& object,
+                         ecvGenericGLDisplay* preferredView,
+                         const QList<ecvGenericGLDisplay*>& views,
+                         std::vector<LightTarget>& targets,
+                         bool recurse) {
+    if (ownsAppearanceActor(&object) ||
+        dynamic_cast<ccPlanarEntityInterface*>(&object)) {
+        if (auto* view = appearanceView(object, preferredView, views)) {
+            targets.push_back(
+                    {&object, view, ccFacet::PolygonGroup(&object),
+                     view->isCompositeLeafEntity(object.getViewId())});
+        }
+    }
+    if (recurse) {
+        for (unsigned i = 0; i < object.getChildrenNumber(); ++i) {
+            collectLightTargets(*object.getChild(i), preferredView, views,
+                                targets, true);
+        }
+    }
+}
+
+void applyLightIntensityToObjects(ccHObject& object,
+                                  double intensity,
+                                  ecvGenericGLDisplay* preferredView,
+                                  const QList<ecvGenericGLDisplay*>& views,
+                                  QSet<int>& affectedViews,
+                                  bool commit) {
+    std::vector<LightTarget> targets;
+    const bool groupEdit = isOpacityFolder(&object);
+    collectLightTargets(object, preferredView, views, targets,
+                        isOpacityComposite(&object));
+
+    if (groupEdit) {
+        // A group edit updates the shared materials only in the views
+        // selected by its descendants. Apply those materials before leaves.
+        QHash<const ccHObject*, QSet<ecvGenericGLDisplay*>> groups;
+        for (const auto& target : targets) {
+            for (const auto* parent = target.object->getParent();
+                 parent && parent != object.getParent();
+                 parent = parent->getParent()) {
+                if (!parent->getViewId().isEmpty() &&
+                    (parent == target.facetGroup ||
+                     (target.batched &&
+                      target.view->hasCompositeGroup(parent->getViewId())))) {
+                    groups[parent].insert(target.view);
+                    break;
+                }
+            }
+        }
+        for (auto group = groups.cbegin(); group != groups.cend(); ++group) {
+            for (auto* view : group.value()) {
+                view->setObjectLightIntensity(group.key()->getViewId(),
+                                              intensity, false);
+                affectedViews.insert(view->getUniqueID());
+            }
+        }
+    }
+
+    for (const auto& target : targets) {
+        auto* view = target.view;
+        const auto id = target.object->getViewId();
+        // Unbatched polygons inherit from their facet group. A direct
+        // polygon override continues to take precedence over that group.
+        if (ownsAppearanceActor(target.object) &&
+            !(groupEdit && target.facetGroup) &&
+            (!target.batched ||
+             (commit && std::abs(view->getObjectLightIntensity(id) -
+                                 intensity) >= 1e-9))) {
+            view->setObjectLightIntensity(id, intensity, false);
+            affectedViews.insert(view->getUniqueID());
+        }
+        if (auto* planar =
+                    dynamic_cast<ccPlanarEntityInterface*>(target.object)) {
+            planar->setNormalVectorLightIntensity(view, intensity);
+            affectedViews.insert(view->getUniqueID());
+        }
+    }
+}
+
+void applyObjectOpacity(ccHObject* obj,
+                        float opacity,
+                        ecvGenericGLDisplay* preferredView,
+                        const QList<ecvGenericGLDisplay*>& views,
+                        QSet<int>& previewViews,
+                        bool commit,
+                        bool recurse) {
+    if (!obj || !obj->isEnabled()) return;
+
+    if (isOpacityRenderable(obj)) {
+        auto* target = appearanceView(*obj, preferredView, views);
+
+        if (commit) {
+            obj->setOpacity(opacity);
+            if (target) {
+                if (auto* rep = ecvRepresentationManager::instance()
+                                        .ensureRepresentation(obj, target)) {
+                    auto props = rep->properties();
+                    props.opacity = opacity;
+                    rep->setProperties(props);
+                }
+            }
+        }
+
+        if (target) {
+            if (auto* planar = dynamic_cast<ccPlanarEntityInterface*>(obj))
+                planar->setNormalVectorOpacity(target, opacity);
+            if (ownsAppearanceActor(obj)) {
+                PROPERTY_PARAM param(obj, static_cast<double>(opacity));
+                param.entityType = opacityEntityType(obj);
+                param.viewId = obj->getViewId();
+                param.viewport = 0;
+                target->changeEntityProperties(param);
+            }
+            previewViews.insert(target->getUniqueID());
+        }
+    }
+
+    if (recurse) {
+        for (unsigned i = 0; i < obj->getChildrenNumber(); ++i) {
+            applyObjectOpacity(obj->getChild(i), opacity, preferredView, views,
+                               previewViews, commit, true);
+        }
+    }
 }
 
 void fillDrawContextFromEffectiveView(CC_DRAW_CONTEXT& context) {
@@ -526,8 +611,7 @@ ccPropertiesTreeDelegate::ccPropertiesTreeDelegate(QStandardItemModel* model,
       m_viewer(nullptr),
       m_lastFocusItemRole(OBJECT_NO_PROPERTY),
       m_pendingOpacityValue(-1),
-      m_pendingLightIntensity(-1.0),
-      m_lastPreviewView(nullptr) {
+      m_pendingLightIntensity(-1.0) {
     // Note: Selection properties are now handled by cvFindDataDockWidget,
     // a standalone dock widget that is decoupled from the properties tree.
     assert(m_model && m_view);
@@ -536,8 +620,14 @@ ccPropertiesTreeDelegate::ccPropertiesTreeDelegate(QStandardItemModel* model,
     // timer.
     m_viewPropertyRenderTimer.setSingleShot(true);
     m_viewPropertyRenderTimer.setInterval(1);
-    connect(&m_viewPropertyRenderTimer, &QTimer::timeout, this,
-            [this]() { refreshOpacityPreview(m_lastPreviewView); });
+    connect(&m_viewPropertyRenderTimer, &QTimer::timeout, this, [this]() {
+        const auto pendingViews = std::move(m_previewViews);
+        m_previewViews.clear();
+        for (auto* view : ecvViewManager::instance().getAllViews()) {
+            if (view && pendingViews.contains(view->getUniqueID()))
+                view->renderScene();
+        }
+    });
 
     // Click-to-view for metadata image thumbnails (rows carrying
     // METADATA_IMAGE_ROLE are set up by fillWithMetaData).
@@ -621,6 +711,10 @@ ccHObject* ccPropertiesTreeDelegate::getCurrentObject() {
 }
 
 void ccPropertiesTreeDelegate::fillModel(ccHObject* hObject) {
+    if (hObject != m_currentObject) {
+        m_pendingOpacityValue = -1;
+        m_pendingLightIntensity = -1.0;
+    }
     if (!hObject) {
         CVLog::Print(
                 "[ccPropertiesTreeDelegate::fillModel] Called with nullptr, "
@@ -1015,6 +1109,8 @@ void ccPropertiesTreeDelegate::clearModel() {
     if (!m_model) return;
 
     unbind();
+    m_pendingOpacityValue = -1;
+    m_pendingLightIntensity = -1.0;
     m_model->removeRows(0, m_model->rowCount());
     m_currentObject = nullptr;
 }
@@ -2208,7 +2304,7 @@ QWidget* ccPropertiesTreeDelegate::createEditor(
                     QOverload<double>::of(&QDoubleSpinBox::valueChanged), this,
                     [slider](double value) {
                         slider->blockSignals(true);
-                        slider->setValue(static_cast<int>(value * 100.0));
+                        slider->setValue(qRound(value * 100.0));
                         slider->blockSignals(false);
                     });
 
@@ -2218,8 +2314,11 @@ QWidget* ccPropertiesTreeDelegate::createEditor(
             ccPropertiesTreeDelegate* self =
                     const_cast<ccPropertiesTreeDelegate*>(this);
             connect(slider, &QAbstractSlider::valueChanged, self,
-                    [self](int value) {
-                        self->lightIntensityChanged(value / 100.0);
+                    [self, slider](int value) {
+                        // Keyboard, wheel and groove actions have no drag to
+                        // release, so commit them as soon as the value changes.
+                        self->lightIntensityChanged(value / 100.0,
+                                                    !slider->isSliderDown());
                     });
             // SpinBox: direct connection (already in [0.0, 1.0] range)
             connect(spinBox,
@@ -2273,23 +2372,20 @@ QWidget* ccPropertiesTreeDelegate::createEditor(
                     QOverload<double>::of(&QDoubleSpinBox::valueChanged), this,
                     [slider](double value) {
                         slider->blockSignals(true);
-                        slider->setValue(static_cast<int>(value * 100));
+                        slider->setValue(qRound(value * 100.0));
                         slider->blockSignals(false);
                     });
 
-            // Connect BOTH slider and spinbox to opacity change handler
-            // Slider: direct connection
-            connect(slider, &QAbstractSlider::valueChanged, this,
-                    &ccPropertiesTreeDelegate::opacityChanged);
-            // SpinBox: convert double [0.0, 1.0] to int [0, 100] for handler
-            // Use const_cast because createEditor is const but opacityChanged
-            // is not
             ccPropertiesTreeDelegate* self =
                     const_cast<ccPropertiesTreeDelegate*>(this);
+            connect(slider, &QAbstractSlider::valueChanged, self,
+                    [self, slider](int value) {
+                        self->opacityChanged(value, !slider->isSliderDown());
+                    });
             connect(spinBox,
                     QOverload<double>::of(&QDoubleSpinBox::valueChanged), self,
                     [self](double value) {
-                        self->opacityChanged(static_cast<int>(value * 100));
+                        self->opacityChanged(qRound(value * 100.0));
                     });
             connect(slider, &QSlider::sliderReleased, self,
                     &ccPropertiesTreeDelegate::opacityCommit);
@@ -2949,49 +3045,19 @@ void ccPropertiesTreeDelegate::setEditorData(QWidget* editor,
             QSlider* slider = container->findChild<QSlider*>();
             QDoubleSpinBox* spinBox = container->findChild<QDoubleSpinBox*>();
 
-            // Get per-object light intensity (falls back to global default)
-            double intensity = 1.0;
-            if (auto* view = ecvViewManager::instance().getEffectiveView()) {
-                if (m_currentObject) {
-                    if (isOpacityComposite(m_currentObject)) {
-                        double totalIntensity = 0.0;
-                        int renderableCount = 0;
-
-                        std::function<void(ccHObject*)> collectIntensity =
-                                [&collectIntensity, &totalIntensity,
-                                 &renderableCount, view](ccHObject* obj) {
-                                    if (!obj || !obj->isEnabled()) return;
-
-                                    if (isOpacityRenderable(obj)) {
-                                        const QString viewID = obj->getViewId();
-                                        if (!viewID.isEmpty()) {
-                                            totalIntensity +=
-                                                    view->getObjectLightIntensity(
-                                                            viewID);
-                                            renderableCount++;
-                                        }
-                                    }
-
-                                    for (unsigned i = 0;
-                                         i < obj->getChildrenNumber(); ++i) {
-                                        collectIntensity(obj->getChild(i));
-                                    }
-                                };
-
-                        collectIntensity(m_currentObject);
-                        if (renderableCount > 0) {
-                            intensity = totalIntensity / renderableCount;
-                        }
-                    } else {
-                        QString viewID = m_currentObject->getViewId();
-                        if (!viewID.isEmpty()) {
-                            intensity = view->getObjectLightIntensity(viewID);
-                        } else {
-                            intensity = view->getLightIntensity();
-                        }
-                    }
-                }
+            const auto& manager = ecvViewManager::instance();
+            auto* activeView = manager.getActiveView();
+            double totalIntensity = 0.0;
+            int renderableCount = 0;
+            if (m_currentObject) {
+                collectLightIntensity(*m_currentObject, activeView,
+                                      manager.getAllViews(), totalIntensity,
+                                      renderableCount);
             }
+            const double intensity =
+                    renderableCount ? totalIntensity / renderableCount
+                    : activeView    ? activeView->getLightIntensity()
+                                    : 1.0;
 
             // Set both controls. Programmatic init must NOT emit
             // valueChanged: the slider/spinbox are wired to
@@ -3001,7 +3067,7 @@ void ccPropertiesTreeDelegate::setEditorData(QWidget* editor,
             // evicted every leaf — a 19.5s UI freeze per selection).
             if (slider) {
                 QSignalBlocker sliderBlocker(slider);
-                slider->setValue(static_cast<int>(intensity * 100.0));
+                slider->setValue(qRound(intensity * 100.0));
             }
             if (spinBox) {
                 QSignalBlocker spinBlocker(spinBox);
@@ -3016,14 +3082,14 @@ void ccPropertiesTreeDelegate::setEditorData(QWidget* editor,
             QSlider* slider = container->findChild<QSlider*>();
             QDoubleSpinBox* spinBox = container->findChild<QDoubleSpinBox*>();
 
-            // Per-view: use effective opacity from the active view's
-            // representation if one exists, otherwise fall back to global.
             float opacity = m_currentObject->getOpacity();
-            auto* activeView = ecvViewManager::instance().getEffectiveView();
-            if (activeView) {
+            const auto& views = ecvViewManager::instance();
+            if (auto* view = appearanceView(*m_currentObject,
+                                            views.getEffectiveView(),
+                                            views.getAllViews())) {
                 auto* rep =
                         ecvRepresentationManager::instance().getRepresentation(
-                                m_currentObject, activeView);
+                                m_currentObject, view);
                 if (rep) {
                     opacity = rep->effectiveOpacity();
                 }
@@ -3069,7 +3135,7 @@ void ccPropertiesTreeDelegate::setEditorData(QWidget* editor,
             // still emit normally).
             if (slider) {
                 QSignalBlocker sliderBlocker(slider);
-                slider->setValue(static_cast<int>(opacity * 100.0f));
+                slider->setValue(qRound(opacity * 100.0f));
             }
             if (spinBox) {
                 QSignalBlocker spinBlocker(spinBox);
@@ -4244,177 +4310,42 @@ void ccPropertiesTreeDelegate::imageAlphaChanged(int val) {
     }
 }
 
-ecvGenericGLDisplay* ccPropertiesTreeDelegate::applyOpacityPreview(int val) {
-    if (!m_currentObject) {
-        return nullptr;
-    }
-
-    const float opacity = val / 100.0f;
-    auto* defaultView = ecvViewManager::instance().getEffectiveView();
-
-    if (isOpacityComposite(m_currentObject)) {
-        return applyOpacityToVtkOnly(m_currentObject, opacity, defaultView);
-    }
-
-    if (!isOpacityRenderable(m_currentObject)) {
-        return nullptr;
-    }
-
-    PROPERTY_PARAM param(m_currentObject, static_cast<double>(opacity));
-    param.entityType = opacityEntityType(m_currentObject);
-    param.viewId = m_currentObject->getViewId();
-    param.viewport = 0;
-
-    ecvGenericGLDisplay* targetView =
-            const_cast<ecvGenericGLDisplay*>(m_currentObject->getDisplay());
-    if (!targetView) {
-        targetView = defaultView;
-    }
-    if (targetView) {
-        targetView->changeEntityProperties(param);
-    }
-    return targetView;
+void ccPropertiesTreeDelegate::applyOpacity(int val, bool commit) {
+    auto& viewManager = ecvViewManager::instance();
+    applyObjectOpacity(m_currentObject, val / 100.0f,
+                       viewManager.getEffectiveView(),
+                       viewManager.getAllViews(), m_previewViews, commit,
+                       isOpacityComposite(m_currentObject));
 }
 
-ecvGenericGLDisplay* ccPropertiesTreeDelegate::applyOpacityValue(int val) {
-    ecvGenericGLDisplay* previewView = nullptr;
-    if (!m_currentObject) {
-        return previewView;
-    }
-
-    // Convert slider value [0, 100] to opacity [0.0, 1.0]
-    float opacity = val / 100.0f;
-
-    if (isOpacityComposite(m_currentObject)) {
-        auto* folderView = ecvViewManager::instance().getEffectiveView();
-        std::function<void(ccHObject*, float)> applyOpacityRecursive =
-                [&applyOpacityRecursive, folderView, &previewView](
-                        ccHObject* obj, float op) {
-                    if (!obj || !obj->isEnabled()) return;
-
-                    if (ownsAppearanceActor(obj)) {
-                        if (std::abs(obj->getOpacity() - op) >= 0.001f) {
-                            if (folderView) {
-                                auto* rep = ecvRepresentationManager::instance()
-                                                    .ensureRepresentation(
-                                                            obj, folderView);
-                                if (rep) {
-                                    auto props = rep->properties();
-                                    props.opacity = op;
-                                    rep->setProperties(props);
-                                }
-                            }
-
-                            obj->setOpacity(op);
-
-                            PROPERTY_PARAM param(obj, static_cast<double>(op));
-                            param.entityType = opacityEntityType(obj);
-                            param.viewId = obj->getViewId();
-                            param.viewport = 0;
-
-                            ecvGenericGLDisplay* objView =
-                                    const_cast<ecvGenericGLDisplay*>(
-                                            obj->getDisplay());
-                            if (!objView) {
-                                objView = folderView;
-                            }
-                            if (objView) {
-                                objView->changeEntityProperties(param);
-                                previewView = objView;
-                            }
-                        }
-                    }
-
-                    for (unsigned i = 0; i < obj->getChildrenNumber(); ++i) {
-                        applyOpacityRecursive(obj->getChild(i), op);
-                    }
-                };
-
-        applyOpacityRecursive(m_currentObject, opacity);
-        // Persist the facet's own opacity too: the slider readback averages
-        // the container + descendants, and the facet itself owns no actor.
-        if (m_currentObject->isKindOf(CV_TYPES::FACET)) {
-            m_currentObject->setOpacity(opacity);
-        }
-        if (!previewView) {
-            previewView = folderView;
-        }
-
-        CVLog::PrintVerbose(
-                QString("[ccPropertiesTreeDelegate::applyOpacityValue] "
-                        "Set opacity to %1 for folder '%2' and all renderable "
-                        "children")
-                        .arg(opacity)
-                        .arg(m_currentObject->getName()));
-    } else {
-        if (std::abs(m_currentObject->getOpacity() - opacity) < 0.001f) {
-            return previewView;
-        }
-
-        auto* activeView = ecvViewManager::instance().getEffectiveView();
-        if (activeView) {
-            auto* rep =
-                    ecvRepresentationManager::instance().ensureRepresentation(
-                            m_currentObject, activeView);
-            if (rep) {
-                auto props = rep->properties();
-                props.opacity = opacity;
-                rep->setProperties(props);
-            }
-        }
-
-        m_currentObject->setOpacity(opacity);
-
-        PROPERTY_PARAM param(m_currentObject, static_cast<double>(opacity));
-        param.entityType = opacityEntityType(m_currentObject);
-        param.viewId = m_currentObject->getViewId();
-        param.viewport = 0;
-
-        ecvGenericGLDisplay* targetView =
-                const_cast<ecvGenericGLDisplay*>(m_currentObject->getDisplay());
-        if (!targetView) {
-            targetView = ecvViewManager::instance().getEffectiveView();
-        }
-        if (targetView) {
-            targetView->changeEntityProperties(param);
-            previewView = targetView;
-        }
-
-        CVLog::PrintVerbose(
-                QString("[ccPropertiesTreeDelegate::applyOpacityValue] "
-                        "Set opacity to %1 for object '%2'")
-                        .arg(opacity)
-                        .arg(m_currentObject->getName()));
-    }
-
-    return previewView;
-}
-
-void ccPropertiesTreeDelegate::opacityChanged(int val) {
+void ccPropertiesTreeDelegate::opacityChanged(int val, bool commit) {
     if (!m_currentObject) {
         return;
     }
 
-    // ParaView-style live preview: VTK actor only + coalesced render.
     m_pendingOpacityValue = val;
-    m_lastPreviewView = applyOpacityPreview(val);
-    m_viewPropertyRenderTimer.start();
+    if (commit) {
+        opacityCommit();
+    } else {
+        applyOpacity(val, false);
+        m_viewPropertyRenderTimer.start();
+    }
 }
 
 void ccPropertiesTreeDelegate::opacityCommit() {
     m_viewPropertyRenderTimer.stop();
     if (!m_currentObject) {
         m_pendingOpacityValue = -1;
-        m_lastPreviewView = nullptr;
+        m_previewViews.clear();
         return;
     }
 
     if (m_pendingOpacityValue >= 0) {
-        applyOpacityValue(m_pendingOpacityValue);
+        applyOpacity(m_pendingOpacityValue, true);
     }
     refreshActiveDisplayLikeUpdateScreen();
     m_pendingOpacityValue = -1;
-    m_lastPreviewView = nullptr;
+    m_previewViews.clear();
 }
 
 void ccPropertiesTreeDelegate::perViewOpacityChanged(int val) {
@@ -4770,77 +4701,54 @@ void ccPropertiesTreeDelegate::updateCurrentEntity(bool redraw /* = true*/) {
 
 // ParaView-style View Properties implementation
 
-void ccPropertiesTreeDelegate::applyLightIntensityPreview(double intensity) {
-    auto* view = ecvViewManager::instance().getEffectiveView();
-    if (!view || !m_currentObject) {
-        return;
-    }
-
-    if (isOpacityComposite(m_currentObject)) {
-        m_lastPreviewView = applyLightIntensityToObjects(
-                m_currentObject, intensity, view, false);
-        return;
-    }
-
-    if (isOpacityRenderable(m_currentObject)) {
-        const QString viewID = m_currentObject->getViewId();
-        if (!viewID.isEmpty()) {
-            view->setObjectLightIntensity(viewID, intensity, false);
-            m_lastPreviewView = view;
-            return;
+void ccPropertiesTreeDelegate::applyLightIntensity(double intensity,
+                                                   bool commit) {
+    const auto& manager = ecvViewManager::instance();
+    const auto& views = manager.getAllViews();
+    ecvGenericGLDisplay* preferredView = nullptr;
+    for (auto* view : views) {
+        if (view && view->getUniqueID() == m_lightEditViewId) {
+            preferredView = view;
+            break;
         }
     }
 
-    view->setLightIntensity(intensity);
-    m_lastPreviewView = view;
+    if (m_lightEditViewId >= 0 && !preferredView) return;
+
+    if (isOpacityComposite(m_currentObject) ||
+        (isOpacityRenderable(m_currentObject) &&
+         !m_currentObject->getViewId().isEmpty())) {
+        applyLightIntensityToObjects(*m_currentObject, intensity, preferredView,
+                                     views, m_previewViews, commit);
+    } else if (preferredView) {
+        preferredView->setLightIntensity(intensity);
+        m_previewViews.insert(preferredView->getUniqueID());
+    }
+
+    if (!m_previewViews.isEmpty()) m_viewPropertyRenderTimer.start();
 }
 
-void ccPropertiesTreeDelegate::applyLightIntensityValue(double intensity) {
-    auto* view = ecvViewManager::instance().getEffectiveView();
-    if (!view || !m_currentObject) {
-        return;
+void ccPropertiesTreeDelegate::lightIntensityChanged(double intensity,
+                                                     bool commit) {
+    if (!m_currentObject) return;
+
+    if (m_pendingLightIntensity < 0.0) {
+        const auto* view = ecvViewManager::instance().getActiveView();
+        m_lightEditViewId = view ? view->getUniqueID() : -1;
     }
-
-    if (isOpacityComposite(m_currentObject)) {
-        applyLightIntensityToObjects(m_currentObject, intensity, view, false);
-        return;
-    }
-
-    if (isOpacityRenderable(m_currentObject)) {
-        const QString viewID = m_currentObject->getViewId();
-        if (!viewID.isEmpty()) {
-            view->setObjectLightIntensity(viewID, intensity, false);
-            return;
-        }
-    }
-
-    view->setLightIntensity(intensity);
-}
-
-void ccPropertiesTreeDelegate::lightIntensityChanged(double intensity) {
-    if (!m_currentObject) {
-        return;
-    }
-
     m_pendingLightIntensity = intensity;
-    applyLightIntensityPreview(intensity);
-    m_viewPropertyRenderTimer.start();
+    if (commit) {
+        lightIntensityCommit();
+    } else {
+        applyLightIntensity(intensity, false);
+    }
 }
 
 void ccPropertiesTreeDelegate::lightIntensityCommit() {
-    m_viewPropertyRenderTimer.stop();
-    if (!m_currentObject) {
-        m_pendingLightIntensity = -1.0;
-        m_lastPreviewView = nullptr;
-        return;
+    if (m_currentObject && m_pendingLightIntensity >= 0.0) {
+        applyLightIntensity(m_pendingLightIntensity, true);
     }
-
-    if (m_pendingLightIntensity >= 0.0) {
-        applyLightIntensityValue(m_pendingLightIntensity);
-    }
-    refreshActiveDisplayLikeUpdateScreen();
     m_pendingLightIntensity = -1.0;
-    m_lastPreviewView = nullptr;
 }
 
 void ccPropertiesTreeDelegate::dataAxesGridEditRequested() {

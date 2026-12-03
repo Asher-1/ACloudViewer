@@ -13,6 +13,7 @@
 // Qt
 #include <QPair>
 #include <QPointer>
+#include <QSet>
 #include <QStyledItemDelegate>
 #include <QTimer>
 #include <QVector>
@@ -263,16 +264,14 @@ private:
     void polyineWidthChanged(int);
     void coordinateSystemAxisWidthChanged(int);
     void trihedronsScaleChanged(double);
-    void opacityChanged(int);  // Opacity slider value changed [0, 100]
-    void opacityCommit();      // Finalize opacity after slider/spinbox edit
-    ecvGenericGLDisplay* applyOpacityPreview(int val);
-    ecvGenericGLDisplay* applyOpacityValue(int val);
-    void perViewOpacityChanged(int);     // Per-view opacity [0, 100]
-    void perViewPointSizeChanged(int);   // Per-view point size
-    void lightIntensityChanged(double);  // Light intensity changed [0.0, 1.0]
+    void opacityChanged(int value, bool commit = false);
+    void opacityCommit();  // Finalize opacity after slider/spinbox edit
+    void applyOpacity(int val, bool commit);
+    void perViewOpacityChanged(int);    // Per-view opacity [0, 100]
+    void perViewPointSizeChanged(int);  // Per-view point size
+    void lightIntensityChanged(double intensity, bool commit = false);
     void lightIntensityCommit();
-    void applyLightIntensityPreview(double intensity);
-    void applyLightIntensityValue(double intensity);
+    void applyLightIntensity(double intensity, bool commit);
     // View property slots (ParaView-style)
     void dataAxesGridEditRequested();
     void cameraOrientationWidgetChanged(bool);
@@ -340,7 +339,8 @@ protected:
     CC_PROPERTY_ROLE m_lastFocusItemRole;
     //! Coalesce view-property renders during slider drag (ParaView-style)
     QTimer m_viewPropertyRenderTimer;
-    ecvGenericGLDisplay* m_lastPreviewView = nullptr;
+    QSet<int> m_previewViews;
     int m_pendingOpacityValue = -1;
     double m_pendingLightIntensity = -1.0;
+    int m_lightEditViewId = -1;
 };

@@ -11,6 +11,9 @@
 // skipped (exit 77) instead of downloading.
 
 #include <aicore/attribute_capi.h>
+#include <aicore/grounding_capi.h>
+#include <aicore/sam3_capi.h>
+#include <aicore/vision_language_capi.h>
 #include <aicore/wevisone_capi.h>
 #include <ecvStdPluginInterface.h>
 
@@ -23,6 +26,7 @@
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
@@ -35,6 +39,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMainWindow>
+#include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QPluginLoader>
 #include <QPointer>
@@ -96,7 +101,9 @@ bool waitFor(const std::function<bool()>& condition, int timeoutMs) {
     QElapsedTimer timer;
     timer.start();
     while (timer.elapsed() < timeoutMs) {
-        QApplication::processEvents(QEventLoop::AllEvents, 50);
+        QEventLoop events;
+        QTimer::singleShot(10, &events, &QEventLoop::quit);
+        events.exec();
         if (condition()) return true;
     }
     return condition();
@@ -769,6 +776,406 @@ int runClassifier(QMainWindow* window,
             "two-image batch preserves geometry; close rejects stale result\n");
     return 0;
 }
+int runGrounding(QMainWindow* window,
+                 const QTemporaryDir& work,
+                 const QStringList& inputs) {
+    QTemporaryDir localRoot;
+    if (!check(localRoot.isValid(), "Temporary grounding data root")) return 1;
+    qputenv("CLOUDVIEWER_DATA_ROOT", localRoot.path().toUtf8());
+    const QString image = work.filePath("grounding.jpg");
+    const QString sidecar = work.filePath("grounding.json");
+    if (!check(QFile::copy(inputs[3], image), "Copy the real grounding input"))
+        return 1;
+    QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
+    const QString detector = "groundingdino-swint-source-q8-f32.gguf";
+    for (auto* action : window->findChildren<QAction*>())
+        if (action->property("qAnyToolbarId").toString() == "auto_label")
+            action->setChecked(true);
+    if (!check(selectModel(window, "GroundingDINO (SwinT-QInt8)", detector),
+               "GroundingDINO catalog preset and CPU backend are selectable"))
+        return 1;
+    auto* text = window->findChild<QLineEdit*>("SamTextPrompt");
+    auto* keywords =
+            window->findChild<QLineEdit*>("AnnotationGroundingKeywords");
+    auto* output = window->findChild<QComboBox*>("AnnotationGroundingOutput");
+    auto* confidence =
+            window->findChild<QDoubleSpinBox*>("AnnotationConfidence");
+    auto* threshold = window->findChild<QDoubleSpinBox*>("AnnotationIou");
+    auto* objects = window->findChild<QListWidget*>("AnnotationObjects");
+    if (!check(text && keywords && output && confidence && threshold &&
+                       objects && confidence->value() == .3 &&
+                       threshold->value() == .25,
+               "GroundingDINO controls use upstream threshold defaults"))
+        return 1;
+    QString status;
+    text->clear();
+    if (!check(runAndWait(window, &status, nullptr) &&
+                       !status.contains("Downloading") && objects->count() == 0,
+               "Empty GroundingDINO text is rejected before model preparation"))
+        return 1;
+    const QString directory = localRoot.filePath("extract/grounding_models");
+    QDir().mkpath(directory);
+    QDir().mkpath(localRoot.filePath("extract/sam3_models"));
+    if (!check(QFile::link(inputs[0], directory + "/" + detector) &&
+                       QFile::link(
+                               inputs[1],
+                               directory + "/openvision-countgd-f32.gguf") &&
+                       QFile::link(inputs[2],
+                                   localRoot.filePath(
+                                           "extract/sam3_models/"
+                                           "sam2.1_hiera_large_f16.gguf")),
+               "Stage catalog weights in an isolated shared cache"))
+        return 1;
+    text->setText("person . bus . car");
+    if (!check(runAndWait(window, &status, nullptr) && objects->count() == 5,
+               "GroundingDINO Run saves the five upstream demo targets"))
+        return 1;
+    const QJsonArray detected = readJson(sidecar)["shapes"].toArray();
+    for (const auto& value : detected)
+        if (!check(value.toObject()["shape_type"] == "rectangle",
+                   "GroundingDINO saves typed rectangles"))
+            return 1;
+    objects->clearSelection();
+    if (!check(selectModel(window, "Open Vision",
+                           "openvision-countgd-f32.gguf") &&
+                       keywords->isVisible() && output->isVisible() &&
+                       output->currentData() == "rectangle",
+               "OpenVision exposes keyword controls and defaults to rectangle"))
+        return 1;
+    output->setCurrentIndex(output->findData("polygon"));
+    keywords->setText("bus");
+    if (!check(runAndWait(window, &status, nullptr) &&
+                       objects->count() == detected.size() + 1,
+               "OpenVision keyword filtering appends one SAM2 bus polygon"))
+        return 1;
+    const auto segmented = readJson(sidecar)["shapes"].toArray();
+    const auto polygon = segmented.last().toObject();
+    if (!check(polygon["shape_type"] == "polygon" &&
+                       polygon["label"] == "AUTOLABEL_OBJECT" &&
+                       polygon["points"].toArray().size() >= 4,
+               "OpenVision keeps upstream segmentation label and geometry"))
+        return 1;
+    for (int i = 0; i < detected.size(); ++i)
+        if (!check(segmented[i] == detected[i],
+                   "OpenVision preserves existing annotations"))
+            return 1;
+    objects->clearSelection();
+    auto* fineness = window->findChild<QSlider*>("AnnotationMaskFineness");
+    auto* crop = window->findChild<QPushButton*>("AnnotationGroundingCrop");
+    if (!check(selectModel(window, "GroundingSAM2", detector) &&
+                       output->isVisible() && !keywords->isVisible() &&
+                       output->currentData() == "polygon" &&
+                       confidence->value() == .3 && threshold->value() == .25 &&
+                       fineness && fineness->isVisible() &&
+                       fineness->value() == 10 && crop && crop->isVisible() &&
+                       !crop->isChecked(),
+               "GroundingSAM2 uses its catalog geometry and source defaults"))
+        return 1;
+    text->setText("bus");
+    if (!check(runAndWait(window, &status, nullptr) &&
+                       objects->count() == segmented.size() + 1,
+               "GroundingSAM2 reuses the detector weights and appends a mask"))
+        return 1;
+    const auto grounded = readJson(sidecar)["shapes"].toArray();
+    const auto bus = grounded.last().toObject();
+    if (!check(bus["shape_type"] == "polygon" && bus["label"] == "bus" &&
+                       bus["score"].toDouble() > .3 &&
+                       bus["points"].toArray().size() >= 4,
+               "GroundingSAM2 retains the detected label and score"))
+        return 1;
+    for (int i = 0; i < segmented.size(); ++i)
+        if (!check(grounded[i] == segmented[i],
+                   "GroundingSAM2 preserves existing annotations"))
+            return 1;
+    text->clear();
+    output->setCurrentIndex(output->findData("rectangle"));
+    auto* canvas = findCanvas(window);
+    if (!check(canvas, "GroundingSAM2 prompt canvas")) return 1;
+    bool boxTool = false;
+    for (auto* action : window->findChildren<QAction*>())
+        if (action->data() == "sam_box") {
+            action->trigger();
+            boxTool = action->isChecked();
+            break;
+        }
+    if (!check(boxTool, "GroundingSAM2 box prompt tool")) return 1;
+    const QPointF center = canvas->rect().center();
+    const QPointF start = center - QPointF(40, 40);
+    const QPointF end = center + QPointF(40, 40);
+    const auto mouse = [&](QEvent::Type type, const QPointF& point,
+                           Qt::MouseButton button, Qt::MouseButtons buttons) {
+        QMouseEvent event(type, point, canvas->mapToGlobal(point.toPoint()),
+                          button, buttons, Qt::NoModifier);
+        QApplication::sendEvent(canvas, &event);
+    };
+    mouse(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+    mouse(QEvent::MouseMove, end, Qt::NoButton, Qt::LeftButton);
+    mouse(QEvent::MouseButtonRelease, end, Qt::LeftButton, Qt::NoButton);
+    if (!check(runAndWait(window, &status, nullptr) &&
+                       objects->count() == grounded.size() + 1,
+               "An empty text with a drawn box prompts SAM2 directly"))
+        return 1;
+    const auto promptedShapes = readJson(sidecar)["shapes"].toArray();
+    const auto prompted = promptedShapes.last().toObject();
+    if (!check(prompted["shape_type"] == "rectangle" &&
+                       prompted["label"] == "AUTOLABEL_OBJECT" &&
+                       !prompted["score"].isDouble(),
+               "Direct SAM2 prompting keeps the upstream unlabeled geometry"))
+        return 1;
+    output->setCurrentIndex(output->findData("rotation"));
+    if (!check(output->currentData() == "rotation",
+               "GroundingSAM2 exposes the upstream rotation output"))
+        return 1;
+    crop->setChecked(true);
+    mouse(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+    mouse(QEvent::MouseMove, end, Qt::NoButton, Qt::LeftButton);
+    mouse(QEvent::MouseButtonRelease, end, Qt::LeftButton, Qt::NoButton);
+    if (!check(runAndWait(window, &status, nullptr) &&
+                       objects->count() == promptedShapes.size() + 1,
+               "Cropping the drawn box appends a restored SAM2 mask"))
+        return 1;
+    const auto cropped = readJson(sidecar)["shapes"].toArray();
+    const auto restored = cropped.last().toObject();
+    const auto corners = restored["points"].toArray();
+    if (!check(restored["shape_type"] == "rotation" &&
+                       restored["label"] == "AUTOLABEL_OBJECT" &&
+                       !restored["score"].isDouble() && corners.size() == 4 &&
+                       restored["direction"].isDouble() &&
+                       restored["direction"].toDouble(-1) >= 0 &&
+                       restored["direction"].toDouble(7) < 6.283185307179586,
+               "Cropped prompting saves four rotation corners and direction"))
+        return 1;
+    for (const auto& corner : corners)
+        for (const auto& coordinate : corner.toArray())
+            if (!check(coordinate.toDouble() == coordinate.toInt(),
+                       "Rotation corners retain source integer truncation"))
+                return 1;
+    for (int i = 0; i < promptedShapes.size(); ++i)
+        if (!check(cropped[i] == promptedShapes[i],
+                   "Cropped prompting preserves existing annotations"))
+            return 1;
+    std::fprintf(
+            stdout,
+            "Grounding real Run: five detections, OpenVision polygon, "
+            "GroundingSAM2 text, box and cropped rotation, existing objects "
+            "preserved\n");
+    return 0;
+}
+
+int runGroundingHQ(QMainWindow* window,
+                   const QTemporaryDir& work,
+                   const QStringList& inputs) {
+    QTemporaryDir localRoot;
+    if (!check(localRoot.isValid(), "Temporary GroundingSAM data root"))
+        return 1;
+    qputenv("CLOUDVIEWER_DATA_ROOT", localRoot.path().toUtf8());
+    const QString image = work.filePath("grounding-hq.jpg");
+    const QString sidecar = work.filePath("grounding-hq.json");
+    if (!check(QFile::copy(inputs[2], image), "Copy GroundingSAM input"))
+        return 1;
+    QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
+    for (auto* action : window->findChildren<QAction*>())
+        if (action->property("qAnyToolbarId").toString() == "auto_label")
+            action->setChecked(true);
+    const QString detector = "groundingdino-fused-f32.gguf";
+    if (!check(selectModel(window, "GroundingSAM", detector),
+               "Original GroundingSAM recipe is selectable"))
+        return 1;
+    auto* text = window->findChild<QLineEdit*>("SamTextPrompt");
+    auto* output = window->findChild<QComboBox*>("AnnotationGroundingOutput");
+    auto* objects = window->findChild<QListWidget*>("AnnotationObjects");
+    auto* crop = window->findChild<QPushButton*>("AnnotationGroundingCrop");
+    if (!check(text && output && objects && crop && crop->isVisible() &&
+                       output->currentData() == "polygon",
+               "GroundingSAM uses source polygon and cropping controls"))
+        return 1;
+    const QString directory = localRoot.filePath("extract/grounding_models");
+    const QString sam = localRoot.filePath(
+            "extract/sam3_models/sam-hq-vit-l-source-q8-f32.gguf");
+    QDir().mkpath(directory);
+    QDir().mkpath(QFileInfo(sam).absolutePath());
+    if (!check(QFile::link(inputs[0], directory + "/" + detector),
+               "Stage original floating detector"))
+        return 1;
+    text->setText("bus");
+    QString status;
+    if (!check(runAndWait(window, &status, nullptr) && objects->count() == 0 &&
+                       status.contains("Convert the local SAM model") &&
+                       !status.contains("Downloading"),
+               "Missing local SAM-HQ names the conversion destination"))
+        return 1;
+    if (!check(QFile::link(inputs[1], sam), "Stage local SAM-HQ conversion"))
+        return 1;
+    if (!check(runAndWait(window, &status, nullptr) && objects->count() == 1,
+               "Original GroundingSAM Run appends its bus mask"))
+        return 1;
+    const auto detected = readJson(sidecar)["shapes"].toArray();
+    const auto mask = detected.last().toObject();
+    if (!check(mask["shape_type"] == "polygon" && mask["label"] == "bus" &&
+                       !mask["score"].isDouble() &&
+                       mask["points"].toArray().size() >= 4,
+               "Original GroundingSAM retains source geometry without score"))
+        return 1;
+    text->clear();
+    output->setCurrentIndex(output->findData("rotation"));
+    crop->setChecked(true);
+    auto* canvas = findCanvas(window);
+    if (!check(canvas, "SAM-HQ prompt canvas")) return 1;
+    bool boxTool = false;
+    for (auto* action : window->findChildren<QAction*>())
+        if (action->data() == "sam_box") {
+            action->trigger();
+            boxTool = action->isChecked();
+            break;
+        }
+    if (!check(boxTool, "SAM-HQ box prompt tool")) return 1;
+    const QPointF center = canvas->rect().center();
+    const auto mouse = [&](QEvent::Type type, const QPointF& point,
+                           Qt::MouseButton button, Qt::MouseButtons buttons) {
+        QMouseEvent event(type, point, canvas->mapToGlobal(point.toPoint()),
+                          button, buttons, Qt::NoModifier);
+        QApplication::sendEvent(canvas, &event);
+    };
+    mouse(QEvent::MouseButtonPress, center - QPointF(40, 40), Qt::LeftButton,
+          Qt::LeftButton);
+    mouse(QEvent::MouseMove, center + QPointF(40, 40), Qt::NoButton,
+          Qt::LeftButton);
+    mouse(QEvent::MouseButtonRelease, center + QPointF(40, 40), Qt::LeftButton,
+          Qt::NoButton);
+    if (!check(runAndWait(window, &status, nullptr) && objects->count() == 2,
+               "Cropped box prompting runs SAM-HQ directly"))
+        return 1;
+    const auto prompted = readJson(sidecar)["shapes"].toArray();
+    if (!check(prompted[0] == detected[0] &&
+                       prompted.last().toObject()["shape_type"] == "rotation" &&
+                       prompted.last().toObject()["points"].toArray().size() ==
+                               4,
+               "SAM-HQ crop restoration preserves existing annotations"))
+        return 1;
+    return 0;
+}
+
+int runFlorence(QMainWindow* window,
+                const QTemporaryDir& work,
+                const QString& weights,
+                const QString& imageSource) {
+    QTemporaryDir localRoot;
+    if (!check(localRoot.isValid(), "Temporary Florence data root")) return 1;
+    qputenv("CLOUDVIEWER_DATA_ROOT", localRoot.path().toUtf8());
+    const QString image = work.filePath("bus.jpg");
+    const QString sidecar = work.filePath("bus.json");
+    if (!check(QFile::copy(imageSource, image), "Copy the real Florence input"))
+        return 1;
+    QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
+    const QString filename = "florence2-large-ft-f16.gguf";
+    if (!check(selectModel(window, "Florence-2-large-ft", filename),
+               "Florence local preset and CPU backend are selectable"))
+        return 1;
+    auto* tasks = window->findChild<QComboBox*>("Florence2Task");
+    auto* text = window->findChild<QLineEdit*>("SamTextPrompt");
+    auto* objects = window->findChild<QListWidget*>("AnnotationObjects");
+    auto* run = window->findChild<QPushButton*>("AnnotationRunModel");
+    auto* statusLabel = window->findChild<QLabel*>("AnnotationStatus");
+    if (!check(tasks && text && objects && run && statusLabel &&
+                       tasks->count() == aicore_vision_language_task_count(),
+               "The workspace consumes the public task catalog"))
+        return 1;
+    const auto selectTask = [&](const QString& id) {
+        const int index = tasks->findData(id);
+        if (index < 0) return false;
+        tasks->setCurrentIndex(index);
+        return true;
+    };
+    QString status;
+    const QString directory = localRoot.filePath("extract/florence2_models");
+    if (!check(runAndWait(window, &status, nullptr) &&
+                       status.contains(directory + "/" + filename) &&
+                       !status.contains("Downloading"),
+               "Missing local Florence weights report the exact cache path"))
+        return 1;
+    QDir().mkpath(directory);
+    if (!check(QFile::link(weights, directory + "/" + filename),
+               "Stage converted Florence weights without changing the cache"))
+        return 1;
+    if (!check(selectTask("od") && !text->isEnabled() &&
+                       runAndWait(window, &status, nullptr) &&
+                       status.contains("regions") && run->isEnabled(),
+               "Florence detection finishes through the real Run button"))
+        return 1;
+    const QJsonArray detected = readJson(sidecar)["shapes"].toArray();
+    if (!check(!detected.isEmpty() && objects->count() == detected.size(),
+               "Detected objects reach the canvas and the saved sidecar"))
+        return 1;
+    for (const auto& value : detected)
+        if (!check(value.toObject()["shape_type"] == "rectangle" &&
+                           value.toObject()["group_id"].isNull(),
+                   "Detection keeps upstream rectangle and null group "
+                   "semantics"))
+            return 1;
+    objects->setCurrentRow(0);
+    const QJsonValue originalPoints = detected[0].toObject()["points"];
+    if (!check(selectTask("region_to_cat") &&
+                       runAndWait(window, &status, nullptr) &&
+                       status.contains("regions"),
+               "A selected rectangle supplies region conditioning"))
+        return 1;
+    const auto classified = readJson(sidecar)["shapes"].toArray();
+    if (!check(classified.size() == 1 &&
+                       !classified[0].toObject()["label"].toString().isEmpty(),
+               "Region classification replaces the generated object set"))
+        return 1;
+    // Upstream converts region coordinates to integer pixels before saving.
+    const auto classifiedPoints = classified[0].toObject()["points"].toArray();
+    const auto detectedPoints = originalPoints.toArray();
+    if (!check(classifiedPoints.size() == detectedPoints.size(),
+               "Region classification retains the selected rectangle"))
+        return 1;
+    for (int i = 0; i < detectedPoints.size(); ++i)
+        for (int axis = 0; axis < 2; ++axis)
+            if (!check(classifiedPoints[i].toArray()[axis].toDouble() ==
+                               int(detectedPoints[i]
+                                           .toArray()[axis]
+                                           .toDouble()),
+                       "Region classification preserves integer input pixels"))
+                return 1;
+    if (!check(selectTask("caption") && runAndWait(window, &status, nullptr),
+               "Caption inference completes without object outputs"))
+        return 1;
+    const auto captioned = readJson(sidecar);
+    if (!check(!captioned["description"].toString().isEmpty() &&
+                       captioned["shapes"].toArray().isEmpty() &&
+                       objects->count() == 0,
+               "Caption replaces objects and saves the image description"))
+        return 1;
+    if (!check(selectTask("ovd") && text->isEnabled(),
+               "Only text-conditioned tasks enable the prompt editor"))
+        return 1;
+    text->clear();
+    if (!check(runAndWait(window, &status, nullptr) &&
+                       !status.contains("regions") &&
+                       readJson(sidecar) == captioned,
+               "An empty required prompt cannot change annotations"))
+        return 1;
+    text->setText("bus");
+    run->click();
+    if (!check(statusLabel->text().startsWith("Running"),
+               "Inference is submitted before changing the task"))
+        return 1;
+    selectTask("caption");
+    if (!check(waitFor(
+                       [&]() {
+                           return statusLabel->text().contains("changed");
+                       },
+                       600000) &&
+                       readJson(sidecar) == captioned,
+               "Changing the task discards the pending result before saving"))
+        return 1;
+    std::fprintf(stderr,
+                 "Florence Run: catalog/local-error/detection/region/caption/"
+                 "replace/save/required-prompt/stale-result PASS\n");
+    return 0;
+}
+
 int runAttribute(QMainWindow* window,
                  const QTemporaryDir& work,
                  const QString& device,
@@ -1320,8 +1727,14 @@ int main(int argc, char** argv) {
     const bool attributeOnly =
             argc >= 3 && QByteArray(argv[2]) == "--attribute";
     const bool wevisoneOnly = argc >= 3 && QByteArray(argv[2]) == "--wevisone";
+    const bool florenceOnly = argc == 3 && QByteArray(argv[2]) == "--florence";
+    const bool groundingOnly =
+            argc == 3 && QByteArray(argv[2]) == "--grounding";
+    const bool groundingHQOnly =
+            argc == 3 && QByteArray(argv[2]) == "--grounding-hq";
     const bool explicitMode = taggedOnly || classifierOnly || ocrOnly ||
-                              attributeOnly || wevisoneOnly;
+                              attributeOnly || wevisoneOnly || florenceOnly ||
+                              groundingOnly || groundingHQOnly;
     if (argc >= 3 && !explicitMode) return 2;
     QCoreApplication::setOrganizationName(QStringLiteral("ACloudViewerTests"));
     QCoreApplication::setApplicationName(QStringLiteral("qAnyLabelingRunPath"));
@@ -1337,7 +1750,46 @@ int main(int argc, char** argv) {
     const QString horse =
             root + QStringLiteral("relate_datasets/demo_images/horse.jpg");
     const QStringList required =
-            wevisoneOnly
+            groundingHQOnly
+                    ? QStringList{catalogWeight(
+                                          "groundingdino-fused-f32.gguf",
+                                          aicore_grounding_model_cache_dir,
+                                          aicore_grounding_free_buffer),
+                                  catalogWeight(
+                                          "sam-hq-vit-l-source-q8-f32.gguf",
+                                          aicore_sam3_model_cache_dir,
+                                          aicore_sam3_free_buffer),
+                                  ecvTestDataRepository::findDatasetFile(
+                                          ecvTestDataRepository::Dataset::
+                                                  ObjectsDetection,
+                                          QStringLiteral("bus.jpg"))}
+            : groundingOnly
+                    ? QStringList{catalogWeight(
+                                          "groundingdino-swint-source-q8-f32."
+                                          "gguf",
+                                          aicore_grounding_model_cache_dir,
+                                          aicore_grounding_free_buffer),
+                                  catalogWeight(
+                                          "openvision-countgd-f32.gguf",
+                                          aicore_grounding_model_cache_dir,
+                                          aicore_grounding_free_buffer),
+                                  catalogWeight("sam2.1_hiera_large_f16.gguf",
+                                                aicore_sam3_model_cache_dir,
+                                                aicore_sam3_free_buffer),
+                                  ecvTestDataRepository::findDatasetFile(
+                                          ecvTestDataRepository::Dataset::
+                                                  ObjectsDetection,
+                                          QStringLiteral("bus.jpg"))}
+            : florenceOnly
+                    ? QStringList{catalogWeight(
+                                          "florence2-large-ft-f16.gguf",
+                                          aicore_vision_language_model_cache_dir,
+                                          aicore_vision_language_free_buffer),
+                                  ecvTestDataRepository::findDatasetFile(
+                                          ecvTestDataRepository::Dataset::
+                                                  ObjectsDetection,
+                                          QStringLiteral("bus.jpg"))}
+            : wevisoneOnly
                     ? QStringList{wevisoneCatalogWeight(
                                           "wevisone-vlm-2b-q8_0.gguf"),
                                   wevisoneCatalogWeight(
@@ -1408,6 +1860,10 @@ int main(int argc, char** argv) {
         return runTagged(window, workDir, root,
                          argc == 4 ? QString::fromLocal8Bit(argv[3])
                                    : QStringLiteral("cpu"));
+    if (florenceOnly)
+        return runFlorence(window, workDir, required[0], required[1]);
+    if (groundingOnly) return runGrounding(window, workDir, required);
+    if (groundingHQOnly) return runGroundingHQ(window, workDir, required);
     if (attributeOnly) {
         // Resolve every input while the shared data root is still active
         // (AICore catalog cache for the converted PULC weights, the shared
@@ -1447,7 +1903,7 @@ int main(int argc, char** argv) {
     if (wevisoneOnly)
         return runWeVisOne(window, workDir, root, required.first(),
                            argc == 4 ? QString::fromLocal8Bit(argv[3])
-                                     : QStringLiteral("cuda"));
+                                     : QStringLiteral("auto"));
     if (ocrOnly)
         return runOcr(window, workDir, root,
                       argc == 4 ? QString::fromLocal8Bit(argv[3])
@@ -1728,24 +2184,23 @@ int main(int argc, char** argv) {
                    "the detector stage must save its rectangles in the "
                    "sidecar"))
             return 1;
-        // Restore the two-shape sample for the remaining checks.
-        {
-            QFile out(relSidecar);
-            if (!check(out.open(QIODevice::WriteOnly),
-                       "restore the relate sidecar"))
-                return 1;
-            out.write(QJsonDocument(horseDoc).toJson());
-        }
-        QMetaObject::invokeMethod(window, "openImage",
-                                  Q_ARG(QString, ramImage));
-        QApplication::processEvents();
-        QMetaObject::invokeMethod(window, "openImage",
-                                  Q_ARG(QString, relImage));
-        QApplication::processEvents();
-        if (!check(objects->count() == 2,
-                   "the restored sample must have two objects again"))
-            return 1;
     }
+    // A cold successful dependency download also adds detector objects.
+    // Restore the reviewed sample after either path before selecting its boxes.
+    {
+        QFile out(relSidecar);
+        if (!check(out.open(QIODevice::WriteOnly),
+                   "restore the relate sidecar"))
+            return 1;
+        out.write(QJsonDocument(horseDoc).toJson());
+    }
+    QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, ramImage));
+    QApplication::processEvents();
+    QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, relImage));
+    QApplication::processEvents();
+    if (!check(objects->count() == 2,
+               "the restored sample must have two objects again"))
+        return 1;
 
     // 1c) the detector is a choice (as in the standalone plugin): pick an
     //     RF-DETR model in the Options popup and the stage runs with it.

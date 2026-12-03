@@ -577,8 +577,8 @@ void vtkGLView::redraw(bool only2D, bool forceRedraw) {
     // lighting in its own pipeline. Without this flag, normals display
     // is blocked by the MACRO_LightIsEnabled check in drawMeOnly.
     if (!only2D && m_globalDBRoot) {
-        context.drawingFlags =
-                CC_DRAW_3D | CC_DRAW_FOREGROUND | CC_LIGHT_ENABLED;
+        context.drawingFlags = CC_DRAW_3D | CC_DRAW_FOREGROUND |
+                               CC_LIGHT_ENABLED | CC_DRAW_MESH_SYNC;
         context.visible = true;
         QElapsedTimer globalTreeTimer;
         globalTreeTimer.start();
@@ -590,8 +590,8 @@ void vtkGLView::redraw(bool only2D, bool forceRedraw) {
         }
     }
     if (!only2D && m_winDBRoot) {
-        context.drawingFlags =
-                CC_DRAW_3D | CC_DRAW_FOREGROUND | CC_LIGHT_ENABLED;
+        context.drawingFlags = CC_DRAW_3D | CC_DRAW_FOREGROUND |
+                               CC_LIGHT_ENABLED | CC_DRAW_MESH_SYNC;
         context.visible = true;
         context.skipDisplayCheck = true;
         m_winDBRoot->draw(context);
@@ -607,6 +607,8 @@ void vtkGLView::redraw(bool only2D, bool forceRedraw) {
 
         context.skipDisplayCheck = false;
     }
+
+    if (!only2D && m_visualizer3D) m_visualizer3D->endMeshSync();
 
     // --- 2D foreground pass ---
     // Reset context.visible: the 3D pass may leave it false (e.g. when the
@@ -2319,6 +2321,25 @@ void vtkGLView::removeApplyViewportPreviewOverlay(unsigned sensorId) {
 }
 
 void vtkGLView::changeEntityProperties(PROPERTY_PARAM& param) {
+    if (m_visualizer3D &&
+        param.property == PROPERTY_MODE::ECV_OPACITY_PROPERTY) {
+        if (param.entityType == ENTITY_TYPE::ECV_POINT_CLOUD) {
+            m_visualizer3D->setPointCloudOpacity(
+                    param.opacity, param.viewId.toStdString(), param.viewport);
+            return;
+        }
+        if (param.entityType == ENTITY_TYPE::ECV_MESH) {
+            m_visualizer3D->setMeshOpacity(
+                    param.opacity, param.viewId.toStdString(), param.viewport);
+            return;
+        }
+        if (param.entityType == ENTITY_TYPE::ECV_SHAPE ||
+            param.entityType == ENTITY_TYPE::ECV_LINES_3D) {
+            m_visualizer3D->setShapeOpacity(
+                    param.opacity, param.viewId.toStdString(), param.viewport);
+            return;
+        }
+    }
     if (m_displayTools) m_displayTools->changeEntityProperties(param);
 }
 
@@ -2806,25 +2827,28 @@ void vtkGLView::setExclusiveFullScreenFlag(bool state) {
 }
 
 double vtkGLView::getObjectLightIntensity(const QString& viewID) const {
-    return m_displayTools ? m_displayTools->getObjectLightIntensity(viewID)
+    return m_visualizer3D ? m_visualizer3D->getObjectLightIntensity(
+                                    viewID.toStdString())
                           : 1.0;
 }
 
 void vtkGLView::setObjectLightIntensity(const QString& viewID,
                                         double intensity,
                                         bool triggerRender) {
-    if (m_displayTools) {
-        m_displayTools->setObjectLightIntensity(viewID, intensity,
-                                                triggerRender);
+    if (m_visualizer3D) {
+        m_visualizer3D->setObjectLightIntensity(viewID.toStdString(), intensity,
+                                                0, triggerRender);
     }
 }
 
 bool vtkGLView::hasCompositeGroup(const QString& viewID) {
-    return m_displayTools && m_displayTools->hasCompositeGroup(viewID);
+    return m_visualizer3D &&
+           m_visualizer3D->hasCompositeGroup(viewID.toStdString());
 }
 
 bool vtkGLView::isCompositeLeafEntity(const QString& viewID) {
-    return m_displayTools && m_displayTools->isCompositeLeafEntity(viewID);
+    return m_visualizer3D &&
+           m_visualizer3D->isCompositeLeaf(viewID.toStdString());
 }
 
 double vtkGLView::getLightIntensity() const {

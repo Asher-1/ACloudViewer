@@ -24,6 +24,17 @@ QVector<QVector<QPointF>> maskPolygons(const uint8_t* data,
                                        int height,
                                        size_t rowStride);
 
+// OpenCV RETR_EXTERNAL / CHAIN_APPROX_NONE order and 8-connected pixel
+// coordinates, including degenerate contours. OpenVision consumes the first
+// contour, so this must not use maskPolygons' area ordering.
+QVector<QVector<QPointF>> externalMaskContours(const uint8_t* data,
+                                               int width,
+                                               int height,
+                                               size_t rowStride);
+// OpenCV approxPolyDP(closed=true), with epsilon times arcLength.
+QVector<QPointF> approximateMaskContour(const QVector<QPointF>& contour,
+                                        double epsilonFactor);
+
 // Douglas-Peucker simplification with a tolerance in pixels.
 QVector<QPointF> simplifyPolygon(const QVector<QPointF>& points,
                                  double epsilon);

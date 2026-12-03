@@ -53,6 +53,78 @@
     <context>
         <name>AnnotationWindow</name>
         <message>
+            <source>Browse models...</source>
+            <translation>モデルを参照…</translation>
+        </message>
+        <message>
+            <source>Search supported AICore tasks and GGUF model files</source>
+            <translation>AICore がサポートするタスクと GGUF モデルファイルを検索</translation>
+        </message>
+        <message>
+            <source>Select an AICore model or service</source>
+            <translation>AICore モデルまたはサービスを選択</translation>
+        </message>
+        <message>
+            <source>Search task, model family, or GGUF filename</source>
+            <translation>タスク、モデルファミリー、または GGUF ファイル名を検索</translation>
+        </message>
+        <message>
+            <source>Favorites only</source>
+            <translation>お気に入りのみ</translation>
+        </message>
+        <message>
+            <source>AICore task, model, or service</source>
+            <translation>AICore タスク、モデル、またはサービス</translation>
+        </message>
+        <message>
+            <source>Local cache</source>
+            <translation>ローカルキャッシュ</translation>
+        </message>
+        <message>
+            <source>Service</source>
+            <translation>サービス</translation>
+        </message>
+        <message>
+            <source>Unavailable</source>
+            <translation>利用不可</translation>
+        </message>
+        <message>
+            <source>Convert locally</source>
+            <translation>ローカルで変換</translation>
+        </message>
+        <message>
+            <source>Not cached</source>
+            <translation>未キャッシュ</translation>
+        </message>
+        <message>
+            <source>Cached</source>
+            <translation>キャッシュ済み</translation>
+        </message>
+        <message>
+            <source>Invalid cache</source>
+            <translation>無効なキャッシュ</translation>
+        </message>
+        <message>
+            <source>Favorite</source>
+            <translation>お気に入り</translation>
+        </message>
+        <message>
+            <source>The picker lists AICore task models and supported services. Local GGUF files are downloaded and verified through their task catalog when you run inference.</source>
+            <translation>AICore のタスクモデルと対応サービスを一覧表示します。ローカル GGUF ファイルは推論の実行時に、対応するタスクカタログからダウンロードされ検証されます。</translation>
+        </message>
+        <message>
+            <source>Select model</source>
+            <translation>モデルを選択</translation>
+        </message>
+        <message>
+            <source>Task: %1</source>
+            <translation>タスク: %1</translation>
+        </message>
+        <message>
+            <source>File is present in the AICore cache and passes the local cache checks. This view does not hash model files; the shared catalog download path checks the pinned digest when fetching.</source>
+            <translation>ファイルは AICore キャッシュにあり、ローカルキャッシュ検査に合格しています。この画面ではモデルファイルのハッシュ計算を行いません。共有カタログからダウンロードする際に固定ダイジェストを検証します。</translation>
+        </message>
+        <message>
             <source>Place the converted OCR model in %1</source>
             <translation>変換済み OCR モデルを %1 に配置してください</translation>
         </message>
@@ -4280,6 +4352,74 @@ Failed: %3</source>
             <source>Annotation changed during processing</source>
             <translation>処理中にアノテーションが変更されました</translation>
         </message>
+        <message>
+                <location filename="../src/AnnotationWindow.cpp" line="2069"/>
+                <source>GroundingDINO API model</source>
+                <translation>GroundingDINO API モデル</translation>
+            </message>
+        <message>
+                <location filename="../src/AnnotationWindow.cpp" line="2101"/>
+                <source>GroundingDINO API token</source>
+                <translation>GroundingDINO API トークン</translation>
+            </message>
+        <message>
+                <location filename="../src/AnnotationWindow.cpp" line="2101"/>
+                <source>API token:</source>
+                <translation>API トークン:</translation>
+            </message>
+        <message>
+                <location filename="../src/AnnotationWindow.cpp" line="8174"/>
+                <source>Set API token...</source>
+                <translation>API トークンを設定...</translation>
+            </message>
+        <message>
+            <source>API token (set)</source>
+            <translation>API トークン（設定済み）</translation>
+        </message>
+            <message>
+            <source>Florence-2 task</source>
+            <translation>Florence-2 タスク</translation>
+        </message>
+        <message>
+            <source>Keywords (optional)</source>
+            <translation>キーワード（任意）</translation>
+        </message>
+        <message>
+            <source>Comma-separated keywords from the input text</source>
+            <translation>入力テキスト内のキーワードをカンマで区切ります</translation>
+        </message>
+        <message>
+            <source>Text token threshold</source>
+            <translation>テキストトークンのしきい値</translation>
+        </message>
+        <message>
+            <source>Enter objects separated by '.'</source>
+            <translation>対象を「.」で区切って入力してください</translation>
+        </message>
+        <message>
+            <source>Draw or select a region box before running this task</source>
+            <translation>このタスクの実行前に領域の枠を描画または選択してください</translation>
+        </message>
+        <message>
+            <source>SAM2.1 model catalog is unavailable</source>
+            <translation>SAM2.1 モデルカタログを利用できません</translation>
+        </message>
+        <message>
+            <source>SAM2.1 model cache is unavailable</source>
+            <translation>SAM2.1 モデルキャッシュを利用できません</translation>
+        </message>
+        <message>
+            <source>Place the converted Florence-2 model in %1</source>
+            <translation>変換済みの Florence-2 モデルを %1 に配置してください</translation>
+        </message>
+        <message>
+            <source>Cropping</source>
+            <translation>切り抜き</translation>
+        </message>
+        <message>
+            <source>Segment the prompt box with 20% padding and restore image coordinates</source>
+            <translation>プロンプト枠に 20% の余白を追加して分割し、元画像の座標に戻します</translation>
+        </message>
     </context>
     <context>
         <name>AnnotationWorker</name>
@@ -4715,6 +4855,46 @@ Failed: %3</source>
             <location filename="../src/AnnotationWindow.cpp" line="8121" />
             <source>Existing shapes will be overwritten by new shapes during updates. Click to switch to preserving.</source>
             <translation>更新時に既存のシェイプが新しいシェイプで上書きされます。クリックすると保持に切り替わります。</translation>
+        </message>
+            <message>
+            <source>The selected grounding model has a different family</source>
+            <translation>選択した検出モデルの系列が異なります</translation>
+        </message>
+        <message>
+            <source>Unsupported OpenVision output mode</source>
+            <translation>未対応の OpenVision 出力モードです</translation>
+        </message>
+        <message>
+            <source>Cannot allocate SAM options</source>
+            <translation>SAM オプションを確保できません</translation>
+        </message>
+        <message>
+            <source>OpenVision requires SAM2 on the selected backend</source>
+            <translation>OpenVision には選択したバックエンド上の SAM2 が必要です</translation>
+        </message>
+        <message>
+            <source>Enter text, a visual box, or a point prompt</source>
+            <translation>テキスト、視覚プロンプトの枠、または点を指定してください</translation>
+        </message>
+        <message>
+            <source>%1 annotations</source>
+            <translation>%1 件のアノテーション</translation>
+        </message>
+        <message>
+            <source>Unknown Florence-2 task</source>
+            <translation>不明な Florence-2 タスクです</translation>
+        </message>
+        <message>
+            <source>Draw a region box before running this task</source>
+            <translation>このタスクの実行前に領域の枠を描画してください</translation>
+        </message>
+        <message>
+            <source>%1: %2 regions</source>
+            <translation>%1: %2 個の領域</translation>
+        </message>
+        <message>
+            <source>Unsupported grounding output mode</source>
+            <translation>未対応のグラウンディング出力モード</translation>
         </message>
     </context>
     <context>
@@ -5206,6 +5386,28 @@ Failed: %3</source>
             <source>Choose a writable save directory.</source>
             <translation>書き込み可能な保存先ディレクトリを選択してください。</translation>
         </message>
+        <message>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="88"/>
+                <source>Class ID</source>
+                <translation>クラス ID</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="90"/>
+                <source>Class name</source>
+                <translation>クラス名</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="93"/>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="124"/>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="132"/>
+                <source>Choose color</source>
+                <translation>色を選択</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="100"/>
+                <source>Delete class</source>
+                <translation>クラスを削除</translation>
+            </message>
     </context>
     <context>
         <name>PointCloudWindow</name>
@@ -6025,6 +6227,107 @@ Failed: %3</source>
             <source>Point-cloud dataset exported</source>
             <translation>点群データセットをエクスポートしました</translation>
         </message>
+        <message>
+                <location filename="../include/PointCloudView.h" line="44"/>
+                <source>A polygon needs at least three vertices.</source>
+                <translation>多角形には少なくとも 3 つの頂点が必要です。</translation>
+            </message>
+        <message>
+                <location filename="../include/PointCloudView.h" line="47"/>
+                <source>Polygon vertices must be finite.</source>
+                <translation>多角形の頂点座標は有限値である必要があります。</translation>
+            </message>
+        <message>
+                <location filename="../include/PointCloudView.h" line="51"/>
+                <source>Polygon vertices must be distinct.</source>
+                <translation>多角形の頂点は重複できません。</translation>
+            </message>
+        <message>
+                <location filename="../include/PointCloudView.h" line="60"/>
+                <source>The polygon must have a nonzero area.</source>
+                <translation>多角形の面積はゼロ以外である必要があります。</translation>
+            </message>
+        <message>
+                <location filename="../include/PointCloudView.h" line="83"/>
+                <source>Self-intersecting polygons are not supported.</source>
+                <translation>自己交差する多角形には対応していません。</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="1645"/>
+                <source>Unlock the selected instances before merging.</source>
+                <translation>選択したインスタンスのロックを解除してから結合してください。</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2142"/>
+                <source>Could not save class definitions to %1: %2</source>
+                <translation>クラス定義を %1 に保存できませんでした: %2</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2197"/>
+                <source>Change output directory</source>
+                <translation>出力先ディレクトリを変更</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2339"/>
+                <source>Select an instance first.</source>
+                <translation>先にインスタンスを選択してください。</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2369"/>
+                <source>Transfer %1 points from their existing instances? Other semantic classes are excluded.</source>
+                <translation>既存のインスタンスから %1 点を移動しますか？他のセマンティッククラスは除外されます。</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2405"/>
+                <source>Excluded %1 points belonging to other semantic classes.</source>
+                <translation>他のセマンティッククラスに属する %1 点を除外しました。</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2469"/>
+                <location filename="../src/PointCloudWindow.cpp" line="2524"/>
+                <source>Unknown</source>
+                <translation>不明</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2834"/>
+                <source>ID 0 is reserved for unlabeled points and cannot be removed.</source>
+                <translation>ID 0 は未ラベルの点用に予約されているため削除できません。</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2844"/>
+                <source>Delete this class and clear semantic and instance labels from %1 points in the current frame? Other frames are unchanged. Point label changes can be undone.</source>
+                <translation>このクラスを削除し、現在のフレームの %1 点からセマンティックラベルとインスタンスラベルを消去しますか？他のフレームは変更されません。点ラベルの変更は元に戻せます。</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2983"/>
+                <source>Could not create the class configuration directory</source>
+                <translation>クラス設定ディレクトリを作成できませんでした</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="3164"/>
+                <source>Create box from current instance</source>
+                <translation>現在のインスタンスからボックスを作成</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="3447"/>
+                <source>Replace the existing label file at %1?</source>
+                <translation>%1 の既存のラベルファイルを置き換えますか？</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="3463"/>
+                <source>Could not save labels to %1: %2</source>
+                <translation>ラベルを %1 に保存できませんでした: %2</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="3475"/>
+                <source>Could not save cuboids to %1: %2</source>
+                <translation>直方体を %1 に保存できませんでした: %2</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="3778"/>
+                <source>Choose a ZIP file in an existing directory.</source>
+                <translation>既存のディレクトリ内の ZIP ファイルを選択してください。</translation>
+            </message>
     </context>
     <context>
         <name>QObject</name>
@@ -7828,4 +8131,77 @@ Failed: %3</source>
             <translation>タスク</translation>
         </message>
     </context>
+    <context>
+        <name>PointCloudClassDialog</name>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="680"/>
+                <source>Class definition</source>
+                <translation>クラス定義</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="711"/>
+                <source>Class name</source>
+                <translation>クラス名</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="723"/>
+                <location filename="../src/PointCloudControls.cpp" line="724"/>
+                <location filename="../src/PointCloudControls.cpp" line="804"/>
+                <source>Choose color</source>
+                <translation>色を選択</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="734"/>
+                <source>Class ID</source>
+                <translation>クラス ID</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="734"/>
+                <source>Semantic ID</source>
+                <translation>セマンティック ID</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="735"/>
+                <source>Name</source>
+                <translation>名前</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="736"/>
+                <source>Color</source>
+                <translation>色</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="755"/>
+                <source>Save</source>
+                <translation>保存</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="757"/>
+                <source>Cancel</source>
+                <translation>キャンセル</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="824"/>
+                <source>Enter a class name.</source>
+                <translation>クラス名を入力してください。</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="830"/>
+                <source>Enter a color in #RRGGBB format.</source>
+                <translation>#RRGGBB 形式で色を入力してください。</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="835"/>
+                <source>This semantic ID already has a definition.</source>
+                <translation>このセマンティック ID は既に定義されています。</translation>
+            </message>
+        </context>
+    <context>
+        <name>PointCloudView</name>
+            <message>
+                <location filename="../include/PointCloudView.h" line="252"/>
+                <source>Point-cloud rendering failed</source>
+                <translation>点群の描画に失敗しました</translation>
+            </message>
+        </context>
 </TS>

@@ -154,9 +154,8 @@
 //    - Function: qtCompatMarkdownBoldWeight()
 //
 // 28. File Dialog Select-and-Accept Timing:
-//    - QFileDialog::selectFile() is synchronous on Qt5 but only takes effect
-//      once the directory model loaded on Qt6; until then selectedFiles()
-//      reports the stale directory and accept() validates the selection
+//    - selectFile() preserves a focused filename edit on both Qt majors;
+//      directory selections can also await the asynchronous directory model
 //    - Function: qtCompatFileDialogSelectAndAccept()
 //
 // 29. Touch Event Device:
@@ -1817,18 +1816,14 @@ constexpr int qtCompatMarkdownBoldWeight() noexcept {
 // ----------------------------------------------------------------------------
 // QFileDialog Select-and-Accept Timing Compatibility
 // ----------------------------------------------------------------------------
-// Both majors: selectFile() only takes effect once the directory model has
-// loaded. Until then selectedFiles() reports the previous directory (Qt6) or
-// nothing at all (Qt5 getExistingDirectory, whose root index is still invalid),
-// and accept() validates selectedFiles() and refuses to close on an empty or
-// stale selection. Measured on Qt 5.15: the first tick after selectFile() in
-// DirectoryOnly mode reports selectedFiles().size() == 0 and accept() returns
-// without closing; the next tick reports the requested directory.
-// qtCompatFileDialogSelectAndAccept() selects the path and accepts as soon as
-// the selection matches the requested path, on every Qt version. The optional
-// afterAccept callback runs queued right after the accept (application-scoped,
-// so it survives the file dialog's destruction) to drive follow-up modal
-// dialogs.
+// Both majors: selectFile() preserves the filename edit while it has focus.
+// Move focus to the dialog before replacing the selection programmatically.
+// Directory selections can also await the asynchronous directory model.
+// Until then selectedFiles() may report the previous directory or nothing,
+// and accept() validates that selection. Wait for the requested path before
+// accepting. The optional afterAccept callback runs queued with application
+// scope, so it survives the dialog's destruction and can drive follow-up
+// modal dialogs.
 // ----------------------------------------------------------------------------
 
 #include <QCoreApplication>
@@ -1842,6 +1837,7 @@ inline void qtCompatFileDialogSelectAndAccept(
         const QString& path,
         const std::function<void()>& afterAccept = std::function<void()>()) {
     if (!dialog) return;
+    dialog->setFocus();
     dialog->selectFile(path);
     const QString wanted = QDir::cleanPath(path);
     auto* timer = new QTimer(dialog);

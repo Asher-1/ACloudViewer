@@ -7,6 +7,7 @@
 
 #include "AnnotationWorker.h"
 
+#include <PointProjectionTools.h>
 #include <QtCompat.h>
 
 #include <QFileInfo>
@@ -32,6 +33,7 @@
 #include "aicore/dfine_capi.h"
 #include "aicore/facedetect_capi.h"
 #include "aicore/gkd_capi.h"
+#include "aicore/grounding_capi.h"
 #include "aicore/image_view.h"
 #include "aicore/ocr_capi.h"
 #include "aicore/relation_capi.h"
@@ -39,6 +41,7 @@
 #include "aicore/rmbg_capi.h"
 #include "aicore/sam3_capi.h"
 #include "aicore/tagging_capi.h"
+#include "aicore/vision_language_capi.h"
 #include "aicore/wevisone_capi.h"
 #include "aicore/yolo_capi.h"
 
@@ -101,6 +104,7 @@ void AnnotationWorker::releaseObjectTagger() {
 }
 
 AnnotationWorker::~AnnotationWorker() {
+    aicore_sam3_free(static_cast<aicore_sam3_ctx*>(m_groundingSegmenter));
     releaseObjectTagger();
     releaseRelateDetector();
     if (m_landmarkContext)
@@ -132,6 +136,11 @@ AnnotationWorker::~AnnotationWorker() {
         aicore_tagging_free(static_cast<aicore_tagging_ctx*>(m_context));
     else if (m_kind == ModelKind::RelateAnything)
         aicore_relation_free(static_cast<aicore_relation_ctx*>(m_context));
+    else if (m_kind == ModelKind::VisionLanguage)
+        aicore_vision_language_free(
+                static_cast<aicore_vision_language_ctx*>(m_context));
+    else if (m_kind == ModelKind::Grounding)
+        aicore_grounding_free(static_cast<aicore_grounding_ctx*>(m_context));
     else if (m_kind == ModelKind::WeVisOne)
         aicore_wevisone_free(static_cast<aicore_wevisone_ctx*>(m_context));
     else
@@ -187,9 +196,16 @@ void AnnotationWorker::infer(const QString& modelPath,
             : task == QStringLiteral("gkd")            ? ModelKind::GKD
             : task.startsWith(QStringLiteral("facedetect"))
                     ? ModelKind::FaceDetect
-            : task == QStringLiteral("ocr")               ? ModelKind::Ocr
-            : task == QStringLiteral("attribute")         ? ModelKind::Attribute
-            : task == QStringLiteral("deeplsd")           ? ModelKind::DeepLSD
+            : task == QStringLiteral("ocr")       ? ModelKind::Ocr
+            : task == QStringLiteral("attribute") ? ModelKind::Attribute
+            : task == QStringLiteral("deeplsd")   ? ModelKind::DeepLSD
+            : task.startsWith(QStringLiteral("florence2-"))
+                    ? ModelKind::VisionLanguage
+            : task == QStringLiteral("groundingdino") ||
+                            (task == QStringLiteral("grounding-sam2") ||
+                             task == QStringLiteral("grounding-sam")) ||
+                            task == QStringLiteral("openvision")
+                    ? ModelKind::Grounding
             : task.startsWith(WeVisOneLabeling::prefix()) ? ModelKind::WeVisOne
             : task == QStringLiteral("aliked")            ? ModelKind::ALIKED
             : (task == QStringLiteral("ram") ||
@@ -219,6 +235,8 @@ void AnnotationWorker::infer(const QString& modelPath,
              m_promptCount != vocabulary.size() || m_vocabText != prompt.text ||
              (yoloe && m_visualPrompts != prompt.visualPrompts));
     if (m_context && (modelChanged || vocabularyChanged)) {
+        aicore_sam3_free(static_cast<aicore_sam3_ctx*>(m_groundingSegmenter));
+        m_groundingSegmenter = nullptr;
         if (m_landmarkContext) {
             aicore_facedetect_free(
                     static_cast<aicore_facedetect_ctx*>(m_landmarkContext));
@@ -252,6 +270,12 @@ void AnnotationWorker::infer(const QString& modelPath,
             aicore_tagging_free(static_cast<aicore_tagging_ctx*>(m_context));
         else if (m_kind == ModelKind::RelateAnything)
             aicore_relation_free(static_cast<aicore_relation_ctx*>(m_context));
+        else if (m_kind == ModelKind::VisionLanguage)
+            aicore_vision_language_free(
+                    static_cast<aicore_vision_language_ctx*>(m_context));
+        else if (m_kind == ModelKind::Grounding)
+            aicore_grounding_free(
+                    static_cast<aicore_grounding_ctx*>(m_context));
         else if (m_kind == ModelKind::WeVisOne)
             aicore_wevisone_free(static_cast<aicore_wevisone_ctx*>(m_context));
         else
@@ -371,6 +395,49 @@ void AnnotationWorker::infer(const QString& modelPath,
                 emit finished(result);
                 return;
             }
+            m_modelPath = modelPath;
+            m_device = device;
+            m_kind = kind;
+        } else if (kind == ModelKind::Grounding) {
+            auto options = aicore_grounding_default_options();
+            options.model_path = pathBytes.constData();
+            options.device = deviceBytes.constData();
+            auto* context = aicore_grounding_create(&options);
+            if (!aicore_grounding_ready(context)) {
+                result.error =
+                        QString::fromUtf8(aicore_grounding_last_error(context));
+                aicore_grounding_free(context);
+                emit finished(result);
+                return;
+            }
+            const bool openvision = task == QStringLiteral("openvision");
+            if (openvision !=
+                (QString::fromLatin1(aicore_grounding_context_family(
+                         context)) == QStringLiteral("openvision"))) {
+                result.error = tr(
+                        "The selected grounding model has a different family");
+                aicore_grounding_free(context);
+                emit finished(result);
+                return;
+            }
+            m_context = context;
+            m_modelPath = modelPath;
+            m_metricModelPath = metricModelPath;
+            m_device = device;
+            m_kind = kind;
+        } else if (kind == ModelKind::VisionLanguage) {
+            auto options = aicore_vision_language_default_options();
+            options.model_path = pathBytes.constData();
+            options.device = deviceBytes.constData();
+            auto* context = aicore_vision_language_create(&options);
+            if (!aicore_vision_language_ready(context)) {
+                result.error = QString::fromUtf8(
+                        aicore_vision_language_last_error(context));
+                aicore_vision_language_free(context);
+                emit finished(result);
+                return;
+            }
+            m_context = context;
             m_modelPath = modelPath;
             m_device = device;
             m_kind = kind;
@@ -1800,6 +1867,344 @@ void AnnotationWorker::infer(const QString& modelPath,
         }
         aicore_rmbg_free_buffer(alpha);
         result.device = device;
+        emit finished(result);
+        return;
+    }
+    if (kind == ModelKind::Grounding) {
+        auto* context = static_cast<aicore_grounding_ctx*>(m_context);
+        const bool openvision = task == QStringLiteral("openvision");
+        const bool groundingSam = (task == QStringLiteral("grounding-sam2") ||
+                                   task == QStringLiteral("grounding-sam"));
+        const bool segment = openvision || groundingSam;
+        if (segment && prompt.groundingOutput != QLatin1String("polygon") &&
+            prompt.groundingOutput != QLatin1String("rectangle") &&
+            prompt.groundingOutput != QLatin1String("rotation")) {
+            result.error = tr("Unsupported grounding output mode");
+            emit finished(result);
+            return;
+        }
+        QVector<QRectF> visualPrompts = prompt.visualPrompts;
+        if (openvision && visualPrompts.isEmpty() && prompt.useBox)
+            visualPrompts.append(prompt.box.normalized());
+        const bool detect = !segment || !prompt.text.isEmpty() ||
+                            (openvision && !visualPrompts.isEmpty());
+        auto detectionRequest = aicore_grounding_default_request();
+        const QByteArray text = prompt.text.toUtf8();
+        const QByteArray keywords = prompt.groundingKeywords.toUtf8();
+        detectionRequest.text = text.constData();
+        detectionRequest.keywords = keywords.constData();
+        detectionRequest.box_threshold = float(confidence);
+        detectionRequest.text_threshold = float(prompt.groundingTextThreshold);
+        std::vector<aicore_grounding_rect> exemplars;
+        for (const auto& source : visualPrompts) {
+            const QRectF box = source.normalized();
+            exemplars.push_back({float(box.left()), float(box.top()),
+                                 float(box.right()), float(box.bottom())});
+        }
+        detectionRequest.exemplars = openvision ? exemplars.data() : nullptr;
+        detectionRequest.exemplar_count = openvision ? exemplars.size() : 0;
+        std::unique_ptr<aicore_grounding_result,
+                        decltype(&aicore_grounding_result_free)>
+                output(nullptr, aicore_grounding_result_free);
+        if (!segment) {
+            aicore_grounding_result* raw = nullptr;
+            const int status = aicore_grounding_infer_image(
+                    context, &view, &detectionRequest, &raw);
+            output.reset(raw);
+            if (status != 0 || !output) {
+                result.error =
+                        QString::fromUtf8(aicore_grounding_last_error(context));
+                emit finished(result);
+                return;
+            }
+        }
+        if (!segment) {
+            for (size_t i = 0; i < output->detection_count; ++i) {
+                const auto& detection = output->detections[i];
+                AnnotationShape shape;
+                shape.type = QStringLiteral("rectangle");
+                shape.label = QString::fromUtf8(detection.label);
+                shape.points = {{detection.box.x1, detection.box.y1},
+                                {detection.box.x2, detection.box.y1},
+                                {detection.box.x2, detection.box.y2},
+                                {detection.box.x1, detection.box.y2}};
+                shape.extra.insert(QStringLiteral("score"), detection.score);
+                result.shapes.append(shape);
+            }
+        } else {
+            if (!m_groundingSegmenter) {
+                auto* options = aicore_sam3_options_new();
+                if (!options) {
+                    result.error = tr("Cannot allocate SAM options");
+                    emit finished(result);
+                    return;
+                }
+                const QByteArray model = metricModelPath.toUtf8();
+                const QByteArray selectedDevice = device.toUtf8();
+                aicore_sam3_options_set_device(options,
+                                               selectedDevice.constData());
+                aicore_sam3_options_set_sam2_profile(
+                        options, AICORE_SAM2_PROFILE_XANYLABELING);
+                m_groundingSegmenter =
+                        aicore_sam3_load_opts(model.constData(), options);
+                aicore_sam3_options_free(options);
+                if (!m_groundingSegmenter) {
+                    result.error =
+                            QString::fromUtf8(aicore_sam3_last_load_error());
+                    emit finished(result);
+                    return;
+                }
+            }
+            auto* segmenter =
+                    static_cast<aicore_sam3_ctx*>(m_groundingSegmenter);
+            std::vector<aicore_sam3_point> positive, negative;
+            for (const QPointF& point : prompt.positive)
+                positive.push_back({float(point.x()), float(point.y())});
+            for (const QPointF& point : prompt.negative)
+                negative.push_back({float(point.x()), float(point.y())});
+            if (!detect && positive.empty() && negative.empty() &&
+                !(groundingSam && prompt.useBox)) {
+                result.error =
+                        tr("Enter text, a visual box, or a point prompt");
+                emit finished(result);
+                return;
+            }
+            aicore_grounding_segment_request request{};
+            request.struct_size = sizeof(request);
+            request.abi_version = AICORE_GROUNDING_ABI_VERSION;
+            request.detection = detectionRequest;
+            request.crop_to_box = groundingSam && prompt.groundingCrop;
+            request.crop_padding_ratio = .2;
+            request.point_prompt.pos_points = positive.data();
+            request.point_prompt.n_pos_points = int(positive.size());
+            request.point_prompt.neg_points = negative.data();
+            request.point_prompt.n_neg_points = int(negative.size());
+            if (groundingSam && prompt.useBox) {
+                const QRectF box = prompt.box.normalized();
+                request.point_prompt.use_box = 1;
+                request.point_prompt.box = {float(box.left()), float(box.top()),
+                                            float(box.right()),
+                                            float(box.bottom())};
+            }
+            aicore_grounding_segment_result* raw = nullptr;
+            const int status = aicore_grounding_segment_image(
+                    context, segmenter, &view, &request, &raw);
+            std::unique_ptr<aicore_grounding_segment_result,
+                            decltype(&aicore_grounding_segment_result_free)>
+                    segments(raw, aicore_grounding_segment_result_free);
+            if (status != 0 || !segments) {
+                result.error =
+                        QString::fromUtf8(aicore_grounding_last_error(context));
+                emit finished(result);
+                return;
+            }
+            for (size_t i = 0; i < segments->segment_count; ++i) {
+                const auto mask = segments->segments[i].mask;
+                auto polygons = externalMaskContours(
+                        static_cast<const uint8_t*>(mask.data), mask.width,
+                        mask.height, mask.row_stride_bytes);
+                QVector<double> areas;
+                double totalArea = 0;
+                for (auto& polygon : polygons) {
+                    polygon = approximateMaskContour(
+                            polygon, groundingSam ? prompt.maskEpsilon : .001);
+                    double twiceArea = 0;
+                    for (int j = 0; j < polygon.size(); ++j) {
+                        const auto& a = polygon[j];
+                        const auto& b = polygon[(j + 1) % polygon.size()];
+                        twiceArea += a.x() * b.y() - b.x() * a.y();
+                    }
+                    areas.append(std::abs(twiceArea) * .5);
+                    totalArea += areas.last();
+                }
+                if (groundingSam && polygons.size() > 1) {
+                    for (int j = polygons.size() - 1; j >= 0; --j)
+                        if (areas[j] >= double(mask.width) * mask.height * .9) {
+                            totalArea -= areas[j];
+                            areas.removeAt(j);
+                            polygons.removeAt(j);
+                        }
+                }
+                for (int j = polygons.size() - 1; j >= 0; --j)
+                    if (areas.size() > 1 &&
+                        areas[j] <= totalArea / areas.size() * .2)
+                        polygons.removeAt(j);
+                for (auto polygon : polygons) {
+                    if (prompt.groundingOutput == QLatin1String("polygon") &&
+                        polygon.size() < 3)
+                        continue;
+                    AnnotationShape shape;
+                    shape.label = QString::fromUtf8(
+                            segments->segments[i].detection.label);
+                    if (task == QStringLiteral("grounding-sam2") && detect)
+                        shape.extra.insert(
+                                QStringLiteral("score"),
+                                segments->segments[i].detection.score);
+                    shape.type = prompt.groundingOutput;
+                    if (shape.type == QStringLiteral("rectangle")) {
+                        const QRectF bounds = QPolygonF(polygon).boundingRect();
+                        shape.points = {bounds.topLeft(),
+                                        bounds.topRight() + QPointF(1, 0),
+                                        bounds.bottomRight() + QPointF(1, 1),
+                                        bounds.bottomLeft() + QPointF(0, 1)};
+                    } else if (shape.type == QStringLiteral("rotation")) {
+                        auto contour =
+                                std::make_unique<int[][2]>(polygon.size());
+                        for (int j = 0; j < polygon.size(); ++j) {
+                            contour[j][0] = int(polygon[j].x());
+                            contour[j][1] = int(polygon[j].y());
+                        }
+                        float corners[4][2];
+                        cloudViewer::PointProjectionTools::minimumAreaRectangle(
+                                contour.get(), polygon.size(), corners);
+                        float cx = 0, cy = 0;
+                        for (const auto& corner : corners) {
+                            cx += corner[0];
+                            cy += corner[1];
+                        }
+                        cx *= .25f;
+                        cy *= .25f;
+                        int order[] = {0, 1, 2, 3};
+                        std::stable_sort(order, order + 4, [&](int a, int b) {
+                            return std::atan2(corners[a][1] - cy,
+                                              corners[a][0] - cx) <
+                                   std::atan2(corners[b][1] - cy,
+                                              corners[b][0] - cx);
+                        });
+                        for (int j : order)
+                            shape.points.append(QPointF(qint64(corners[j][0]),
+                                                        qint64(corners[j][1])));
+                    } else {
+                        shape.type = QStringLiteral("polygon");
+                        polygon.append(polygon.first());
+                        shape.points = polygon;
+                    }
+                    result.shapes.append(shape);
+                    // The source's detector path consumes the first shape
+                    // returned by post_process for each detection.
+                    if (detect || shape.type != QStringLiteral("polygon"))
+                        break;
+                }
+            }
+            result.replaceShapes = false;
+        }
+        result.summary = tr("%1 annotations").arg(result.shapes.size());
+        result.device =
+                QString::fromUtf8(aicore_grounding_context_device(context));
+        emit finished(result);
+        return;
+    }
+    if (kind == ModelKind::VisionLanguage) {
+        auto* context = static_cast<aicore_vision_language_ctx*>(m_context);
+        const QByteArray id =
+                task.mid(QStringLiteral("florence2-").size()).toUtf8();
+        const auto* entry = aicore_vision_language_task_by_id(id.constData());
+        if (!entry) {
+            result.error = tr("Unknown Florence-2 task");
+            emit finished(result);
+            return;
+        }
+        auto request = aicore_vision_language_default_request();
+        request.task = entry->token;
+        const QByteArray text = prompt.text.toUtf8();
+        if (entry->input_kind == AICORE_VISION_LANGUAGE_TEXT)
+            request.text_input = text.constData();
+        if (entry->input_kind == AICORE_VISION_LANGUAGE_REGION) {
+            if (!prompt.useBox) {
+                result.error = tr("Draw a region box before running this task");
+                emit finished(result);
+                return;
+            }
+            request.has_region = 1;
+            const QRectF box = prompt.box.normalized();
+            request.region[0] = float(box.left());
+            request.region[1] = float(box.top());
+            request.region[2] = float(box.right());
+            request.region[3] = float(box.bottom());
+        }
+        aicore_vision_language_result* raw = nullptr;
+        const int status = aicore_vision_language_infer_image(context, &view,
+                                                              &request, &raw);
+        std::unique_ptr<aicore_vision_language_result,
+                        decltype(&aicore_vision_language_result_free)>
+                output(raw, aicore_vision_language_result_free);
+        if (status != 0 || !output) {
+            result.error = QString::fromUtf8(
+                    aicore_vision_language_last_error(context));
+        } else {
+            // Florence's adapter always replaces, including a successful
+            // caption with no shapes. It declares no preserve toggle.
+            result.replaceShapes = true;
+            const QString token = QString::fromLatin1(entry->token);
+            const bool regionLabel =
+                    entry->output_kind == AICORE_VISION_LANGUAGE_REGION_LABEL;
+            const bool regionDescription =
+                    entry->output_kind ==
+                    AICORE_VISION_LANGUAGE_REGION_DESCRIPTION;
+            if (regionLabel || regionDescription) {
+                AnnotationShape shape;
+                shape.type = QStringLiteral("rectangle");
+                const QString value = QString::fromUtf8(output->text)
+                                              .section(QLatin1Char('<'), 0, 0);
+                shape.label = regionLabel ? value : QStringLiteral("N/A");
+                if (regionDescription)
+                    shape.extra.insert(QStringLiteral("description"), value);
+                const QRectF box(
+                        int(request.region[0]), int(request.region[1]),
+                        int(request.region[2]) - int(request.region[0]),
+                        int(request.region[3]) - int(request.region[1]));
+                shape.points = {box.topLeft(), box.topRight(),
+                                box.bottomRight(), box.bottomLeft()};
+                result.shapes.append(shape);
+            } else if (entry->output_kind ==
+                       AICORE_VISION_LANGUAGE_DESCRIPTION) {
+                result.description = QString::fromUtf8(output->text);
+                result.hasDescription = true;
+            }
+            for (size_t index = 0; index < output->region_count; ++index) {
+                const auto& region = output->regions[index];
+                AnnotationShape shape;
+                shape.type = region.geometry == AICORE_VISION_LANGUAGE_BOX
+                                     ? QStringLiteral("rectangle")
+                                     : QStringLiteral("polygon");
+                const QString label = QString::fromUtf8(region.label);
+                shape.label = label.isEmpty() ? QStringLiteral("N/A") : label;
+                if (token ==
+                    QStringLiteral("<REFERRING_EXPRESSION_SEGMENTATION>"))
+                    shape.label = prompt.text;
+                if (token == QStringLiteral("<REGION_TO_SEGMENTATION>"))
+                    shape.label = prompt.label.isEmpty()
+                                          ? QStringLiteral("object")
+                                          : prompt.label;
+                if (token == QStringLiteral("<OPEN_VOCABULARY_DETECTION>") &&
+                    label.isEmpty())
+                    shape.label = prompt.text;
+                if (region.geometry == AICORE_VISION_LANGUAGE_QUAD) {
+                    shape.label = QStringLiteral("text");
+                    shape.extra.insert(QStringLiteral("description"), label);
+                }
+                for (size_t point = 0; point < region.point_count; ++point)
+                    shape.points.append(QPointF(region.points[point].x,
+                                                region.points[point].y));
+                if (region.geometry == AICORE_VISION_LANGUAGE_BOX &&
+                    shape.points.size() == 2) {
+                    const QRectF box(shape.points[0], shape.points[1]);
+                    shape.points = {box.topLeft(), box.topRight(),
+                                    box.bottomRight(), box.bottomLeft()};
+                }
+                // Keep every polygon component under the processor instance.
+                if (region.geometry == AICORE_VISION_LANGUAGE_POLYGON)
+                    shape.extra.insert(QStringLiteral("group_id"),
+                                       int(region.group_index));
+                result.shapes.append(shape);
+            }
+            result.summary =
+                    tr("%1: %2 regions")
+                            .arg(QString::fromUtf8(entry->display_name))
+                            .arg(output->region_count);
+        }
+        result.device = QString::fromUtf8(
+                aicore_vision_language_context_device(context));
         emit finished(result);
         return;
     }

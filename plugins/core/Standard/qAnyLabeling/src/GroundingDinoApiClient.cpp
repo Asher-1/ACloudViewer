@@ -15,6 +15,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRegularExpression>
+#include <QSettings>
 #include <QTimer>
 #include <QUrl>
 
@@ -53,6 +54,13 @@ void GroundingDinoApiClient::setBaseUrl(const QString& baseUrl) {
 }
 
 void GroundingDinoApiClient::setToken(const QString& token) { m_token = token; }
+
+QString GroundingDinoApiClient::configuredToken() {
+    return QSettings()
+            .value(QStringLiteral("qAnyLabeling/groundingDinoToken"),
+                   qEnvironmentVariable("GROUNDING_DINO_API_TOKEN"))
+            .toString();
+}
 
 QStringList GroundingDinoApiClient::modes() {
     return {QStringLiteral("GroundingDino_1_6_Pro"),

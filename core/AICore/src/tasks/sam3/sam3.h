@@ -75,6 +75,7 @@ using sam3_tracker_ptr = std::unique_ptr<sam3_tracker, sam3_tracker_deleter>;
 enum sam3_model_type {
     SAM3_MODEL_SAM3 = 0,         // Full SAM3 (ViT + detector + tracker)
     SAM3_MODEL_SAM3_VISUAL = 1,  // SAM3 visual-only (ViT + tracker, no text)
+    SAM3_MODEL_SAM_HQ = 3,       // SAM-HQ ViT-L, no text/tracking
     SAM3_MODEL_SAM2 = 2,         // SAM2 (Hiera + tracker, no text/detector)
 };
 
@@ -151,6 +152,7 @@ struct sam3_params {
                                             // the platform auto order
     int seed = 42;
     int encode_img_size = 0;  // 0 = model default; override input resolution
+    bool sam2_source_compatibility = false;
 };
 
 struct sam3_tensor_info {

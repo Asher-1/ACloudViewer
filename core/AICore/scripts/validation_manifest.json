@@ -2908,7 +2908,9 @@
   "querysplat",
   "vlx_seek",
   "wevisone",
-  "attribute"
+  "attribute",
+  "florence2",
+  "grounding"
  ],
  "input_assets": [
   {
@@ -3023,7 +3025,10 @@
    "id": "objects-detection-samples",
    "tasks": [
     "yolo",
-    "attribute"
+    "attribute",
+    "florence2",
+    "grounding",
+    "sam3"
    ],
    "relative_path": "objects_detection_data.zip",
    "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/objects_detection_data/objects_detection_data.zip",
@@ -9759,7 +9764,27 @@
       "size_bytes": 1387289
      }
     ]
-   }
+   },
+  {
+   "id": "florence2-upstream-car",
+   "tasks": [
+    "florence2"
+   ],
+   "relative_path": "anylabeling_reference/demo_florence2.jpg",
+   "url": "https://raw.githubusercontent.com/Asher-1/X-AnyLabeling-GGML/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/demo/demo_florence2.jpg",
+   "sha256": "4f9bbcd75efafa99b0d00d97243e75d4fee941ecedd0ebb0e032b5a7aff25fbe",
+   "size_bytes": 37527
+  },
+  {
+   "id": "grounding-upstream-street",
+   "tasks": [
+    "grounding"
+   ],
+   "relative_path": "anylabeling_reference/grounding-street.jpg",
+   "url": "https://raw.githubusercontent.com/Asher-1/X-AnyLabeling-GGML/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/demo.jpg",
+   "sha256": "22845b1cdeb18f67d6e362c0fe707a3dc8c55915275218edc5ddc3417d9be8f2",
+   "size_bytes": 518632
+  }
  ],
  "scenarios": [
   {
@@ -10280,7 +10305,101 @@
    },
    "fingerprint_policy": "stability_only",
    "metric_parser": "sam3",
-   "vram_overhead_mib": 2560
+   "vram_overhead_mib": 2560,
+   "model_glob_exclude": [
+    "sam3_models/sam-hq-*.gguf"
+   ],
+   "input_ids": [
+    "sam3-samples"
+   ]
+  },
+  {
+   "id": "sam3-samhq-source-bus-box",
+   "task": "sam3",
+   "local_only": true,
+   "covered_globs": [
+    "sam3_models/sam-hq-vit-l-source-q8-f32.gguf"
+   ],
+   "executable": "binary:test_grounding_probe",
+   "args": [
+    "--model",
+    "{assets}/grounding_models/groundingdino-fused-f32.gguf",
+    "--model-sha256",
+    "7b822ab8e922fbd2eb9e319f7a2ecf47d075badb4e625f62c8a09c4c544d9cf1",
+    "--segmenter",
+    "{assets}/sam3_models/sam-hq-vit-l-source-q8-f32.gguf",
+    "--segmenter-sha256",
+    "6c8d4dd52ded5098b4fa2821088dde7dc4bf377722667b4322a1a84e4eec93f3",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--text",
+    "",
+    "--box-threshold",
+    "0.3",
+    "--text-threshold",
+    "0.25",
+    "--reference",
+    "{reference:grounding_goldens}/samhq-bus-box.json",
+    "--reference-sha256",
+    "6590bac81ed35971c73ebfeab473d7e83cb5bed9bb4997e2e74456299073fdde",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--box",
+    "0.0,220.0,810.0,800.0"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Pinned original SAM-HQ ONNX CPU masks and confidence, including positive, negative, box and mixed prompts; original GroundingSAM composes the distinct floating fused detector with five independently captured source masks. Preserve mask IoU >= 0.98 and score error <= 0.005. Local conversion acceptance; publication and release performance remain separate.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "6590bac81ed35971c73ebfeab473d7e83cb5bed9bb4997e2e74456299073fdde:samhq-bus-box",
+    "checks": [
+     {
+      "metric": "count_delta",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "ordered_labels_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "min_mask_iou",
+      "op": ">=",
+      "value": 0.98
+     },
+     {
+      "metric": "max_mask_score_error",
+      "op": "<=",
+      "value": 0.005
+     }
+    ],
+    "require_metrics": [
+     "count_delta",
+     "ordered_labels_equal",
+     "min_mask_iou",
+     "max_mask_score_error",
+     "max_box_error_px",
+     "max_score_error",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic",
+   "vram_estimate_mib": 8192,
+   "required_globs": [
+    "grounding_models/groundingdino-fused-f32.gguf"
+   ]
   },
   {
    "id": "trellis-coarse-f16",
@@ -46031,6 +46150,6455 @@
     "querysplat-fixture-courtyard",
     "querysplat-lpips-vgg-f32"
    ]
+  },
+  {
+   "id": "florence2-f32-bus-caption",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<CAPTION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-caption",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-caption",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-bus-detailed_cap",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<DETAILED_CAPTION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-detailed_cap",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-detailed_cap",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-bus-more_detailed_cap",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<MORE_DETAILED_CAPTION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-more_detailed_cap",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-more_detailed_cap",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-bus-od",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<OD>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-od",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-od",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-bus-region_proposal",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<REGION_PROPOSAL>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-region_proposal",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-region_proposal",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-bus-dense_region_cap",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<DENSE_REGION_CAPTION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-dense_region_cap",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-dense_region_cap",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-bus-cap_to_pg",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<CAPTION_TO_PHRASE_GROUNDING>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-cap_to_pg",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--text",
+    "bus"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-cap_to_pg",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-bus-refer_exp_seg",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<REFERRING_EXPRESSION_SEGMENTATION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-refer_exp_seg",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--text",
+    "bus"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-refer_exp_seg",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-bus-region_to_seg",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<REGION_TO_SEGMENTATION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-region_to_seg",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--region",
+    "13",
+    "238",
+    "783",
+    "714"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-region_to_seg",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-bus-ovd",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<OPEN_VOCABULARY_DETECTION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-ovd",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--text",
+    "bus"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-ovd",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-bus-region_to_cat",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<REGION_TO_CATEGORY>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-region_to_cat",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--region",
+    "13",
+    "238",
+    "783",
+    "714"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-region_to_cat",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-bus-region_to_desc",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<REGION_TO_DESCRIPTION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-region_to_desc",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--region",
+    "13",
+    "238",
+    "783",
+    "714"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-region_to_desc",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-bus-ocr",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<OCR>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-ocr",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-ocr",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-bus-ocr_with_region",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<OCR_WITH_REGION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-ocr_with_region",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-ocr_with_region",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-car-caption",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<CAPTION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-caption",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-caption",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-car-detailed_cap",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<DETAILED_CAPTION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-detailed_cap",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-detailed_cap",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-car-more_detailed_cap",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<MORE_DETAILED_CAPTION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-more_detailed_cap",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-more_detailed_cap",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-car-od",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<OD>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-od",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-od",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-car-region_proposal",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<REGION_PROPOSAL>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-region_proposal",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-region_proposal",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-car-dense_region_cap",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<DENSE_REGION_CAPTION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-dense_region_cap",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-dense_region_cap",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-car-cap_to_pg",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<CAPTION_TO_PHRASE_GROUNDING>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-cap_to_pg",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--text",
+    "car"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-cap_to_pg",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-car-refer_exp_seg",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<REFERRING_EXPRESSION_SEGMENTATION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-refer_exp_seg",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--text",
+    "car"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-refer_exp_seg",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-car-region_to_seg",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<REGION_TO_SEGMENTATION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-region_to_seg",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--region",
+    "30",
+    "150",
+    "600",
+    "400"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-region_to_seg",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-car-ovd",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<OPEN_VOCABULARY_DETECTION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-ovd",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--text",
+    "car"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-ovd",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-car-region_to_cat",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<REGION_TO_CATEGORY>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-region_to_cat",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--region",
+    "30",
+    "150",
+    "600",
+    "400"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-region_to_cat",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-car-region_to_desc",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<REGION_TO_DESCRIPTION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-region_to_desc",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--region",
+    "30",
+    "150",
+    "600",
+    "400"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-region_to_desc",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-car-ocr",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<OCR>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-ocr",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-ocr",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f32-car-ocr_with_region",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f32.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f32.gguf",
+    "--model-sha256",
+    "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<OCR_WITH_REGION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-ocr_with_region",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-ocr_with_region",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-bus-caption",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<CAPTION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-caption",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-caption",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-bus-detailed_cap",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<DETAILED_CAPTION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-detailed_cap",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-detailed_cap",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-bus-more_detailed_cap",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<MORE_DETAILED_CAPTION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-more_detailed_cap",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-more_detailed_cap",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-bus-od",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<OD>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-od",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-od",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-bus-region_proposal",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<REGION_PROPOSAL>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-region_proposal",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-region_proposal",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-bus-dense_region_cap",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<DENSE_REGION_CAPTION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-dense_region_cap",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-dense_region_cap",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-bus-cap_to_pg",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<CAPTION_TO_PHRASE_GROUNDING>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-cap_to_pg",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--text",
+    "bus"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-cap_to_pg",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-bus-refer_exp_seg",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<REFERRING_EXPRESSION_SEGMENTATION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-refer_exp_seg",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--text",
+    "bus"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-refer_exp_seg",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-bus-region_to_seg",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<REGION_TO_SEGMENTATION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-region_to_seg",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--region",
+    "13",
+    "238",
+    "783",
+    "714"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-region_to_seg",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-bus-ovd",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<OPEN_VOCABULARY_DETECTION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-ovd",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--text",
+    "bus"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-ovd",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-bus-region_to_cat",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<REGION_TO_CATEGORY>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-region_to_cat",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--region",
+    "13",
+    "238",
+    "783",
+    "714"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-region_to_cat",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-bus-region_to_desc",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<REGION_TO_DESCRIPTION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-region_to_desc",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--region",
+    "13",
+    "238",
+    "783",
+    "714"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-region_to_desc",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-bus-ocr",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<OCR>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-ocr",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-ocr",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-bus-ocr_with_region",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<OCR_WITH_REGION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "bus-ocr_with_region",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:bus-ocr_with_region",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-car-caption",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<CAPTION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-caption",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-caption",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-car-detailed_cap",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<DETAILED_CAPTION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-detailed_cap",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-detailed_cap",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-car-more_detailed_cap",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<MORE_DETAILED_CAPTION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-more_detailed_cap",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-more_detailed_cap",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-car-od",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<OD>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-od",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-od",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-car-region_proposal",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<REGION_PROPOSAL>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-region_proposal",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-region_proposal",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-car-dense_region_cap",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<DENSE_REGION_CAPTION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-dense_region_cap",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-dense_region_cap",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-car-cap_to_pg",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<CAPTION_TO_PHRASE_GROUNDING>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-cap_to_pg",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--text",
+    "car"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-cap_to_pg",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-car-refer_exp_seg",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<REFERRING_EXPRESSION_SEGMENTATION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-refer_exp_seg",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--text",
+    "car"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-refer_exp_seg",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-car-region_to_seg",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<REGION_TO_SEGMENTATION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-region_to_seg",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--region",
+    "30",
+    "150",
+    "600",
+    "400"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-region_to_seg",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-car-ovd",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<OPEN_VOCABULARY_DETECTION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-ovd",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--text",
+    "car"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-ovd",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-car-region_to_cat",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<REGION_TO_CATEGORY>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-region_to_cat",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--region",
+    "30",
+    "150",
+    "600",
+    "400"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-region_to_cat",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-car-region_to_desc",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<REGION_TO_DESCRIPTION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-region_to_desc",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--region",
+    "30",
+    "150",
+    "600",
+    "400"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-region_to_desc",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-car-ocr",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<OCR>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-ocr",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-ocr",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "florence2-f16-car-ocr_with_region",
+   "task": "florence2",
+   "local_only": true,
+   "covered_globs": [
+    "florence2_models/florence2-large-ft-f16.gguf"
+   ],
+   "executable": "binary:test_vision_language_probe",
+   "args": [
+    "--model",
+    "{assets}/florence2_models/florence2-large-ft-f16.gguf",
+    "--model-sha256",
+    "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
+    "--image",
+    "{assets}/anylabeling_reference/demo_florence2.jpg",
+    "--device",
+    "{backend}",
+    "--task",
+    "<OCR_WITH_REGION>",
+    "--max-new-tokens",
+    "1024",
+    "--beams",
+    "3",
+    "--reference",
+    "{reference:florence2_golden}",
+    "--reference-sha256",
+    "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e",
+    "--reference-case",
+    "car-ocr_with_region",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "florence2-upstream-car"
+   ],
+   "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e:car-ocr_with_region",
+    "checks": [
+     {
+      "metric": "tokens_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "raw_text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "text_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "regions_equal",
+      "op": "==",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "tokens_equal",
+     "raw_text_equal",
+     "text_equal",
+     "regions_equal",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic"
+  },
+  {
+   "id": "grounding-swint-street",
+   "task": "grounding",
+   "local_only": true,
+   "covered_globs": [
+    "grounding_models/groundingdino-swint-source-q8-f32.gguf"
+   ],
+   "executable": "binary:test_grounding_probe",
+   "args": [
+    "--model",
+    "{assets}/grounding_models/groundingdino-swint-source-q8-f32.gguf",
+    "--model-sha256",
+    "e288212da8bdb8e1a83dd96b9e8741b386a6814964994c211c3df270d725405b",
+    "--image",
+    "{assets}/anylabeling_reference/grounding-street.jpg",
+    "--device",
+    "{backend}",
+    "--text",
+    "person . bus . car .",
+    "--box-threshold",
+    "0.3",
+    "--text-threshold",
+    "0.25",
+    "--reference",
+    "{reference:grounding_goldens}/swint-street.json",
+    "--reference-sha256",
+    "33f7e231689992108cb37335b051ecfa195713300bbe99a971d364bcefbf54ab",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "grounding-upstream-street"
+   ],
+   "accuracy_gate": "Pinned independent CPU source; exact ordered membership and labels. Source-QInt8 variants require bit-exact raw boxes/active logits and exact integer boxes; fused floating boxes are exact with score error <= 0.005; CountGD integer boxes differ by at most one pixel. Floating all-query errors remain visible without an exactness claim. Local conversion, two-image task acceptance only; publication and release performance are separate.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "33f7e231689992108cb37335b051ecfa195713300bbe99a971d364bcefbf54ab:swint-street",
+    "checks": [
+     {
+      "metric": "count_delta",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "ordered_labels_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "max_box_error_px",
+      "op": "<=",
+      "value": 0
+     },
+     {
+      "metric": "max_score_error",
+      "op": "<=",
+      "value": 1e-07
+     },
+     {
+      "metric": "raw_box_max_abs",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "raw_logit_max_abs",
+      "op": "==",
+      "value": 0
+     }
+    ],
+    "require_metrics": [
+     "count_delta",
+     "ordered_labels_equal",
+     "max_box_error_px",
+     "max_score_error",
+     "raw_box_max_abs",
+     "raw_logit_max_abs",
+     "raw_box_max_abs",
+     "raw_logit_max_abs",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic",
+   "vram_estimate_mib": 6144
+  },
+  {
+   "id": "grounding-swint-bus",
+   "task": "grounding",
+   "local_only": true,
+   "covered_globs": [
+    "grounding_models/groundingdino-swint-source-q8-f32.gguf"
+   ],
+   "executable": "binary:test_grounding_probe",
+   "args": [
+    "--model",
+    "{assets}/grounding_models/groundingdino-swint-source-q8-f32.gguf",
+    "--model-sha256",
+    "e288212da8bdb8e1a83dd96b9e8741b386a6814964994c211c3df270d725405b",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--text",
+    "person . bus . car.",
+    "--box-threshold",
+    "0.3",
+    "--text-threshold",
+    "0.25",
+    "--reference",
+    "{reference:grounding_goldens}/swint-bus.json",
+    "--reference-sha256",
+    "d378b09148af85c95069fa6a0a305d3e7f2fd28bf325f95b28e35fa36e6f5185",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Pinned independent CPU source; exact ordered membership and labels. Source-QInt8 variants require bit-exact raw boxes/active logits and exact integer boxes; fused floating boxes are exact with score error <= 0.005; CountGD integer boxes differ by at most one pixel. Floating all-query errors remain visible without an exactness claim. Local conversion, two-image task acceptance only; publication and release performance are separate.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "d378b09148af85c95069fa6a0a305d3e7f2fd28bf325f95b28e35fa36e6f5185:swint-bus",
+    "checks": [
+     {
+      "metric": "count_delta",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "ordered_labels_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "max_box_error_px",
+      "op": "<=",
+      "value": 0
+     },
+     {
+      "metric": "max_score_error",
+      "op": "<=",
+      "value": 1e-07
+     },
+     {
+      "metric": "raw_box_max_abs",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "raw_logit_max_abs",
+      "op": "==",
+      "value": 0
+     }
+    ],
+    "require_metrics": [
+     "count_delta",
+     "ordered_labels_equal",
+     "max_box_error_px",
+     "max_score_error",
+     "raw_box_max_abs",
+     "raw_logit_max_abs",
+     "raw_box_max_abs",
+     "raw_logit_max_abs",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic",
+   "vram_estimate_mib": 6144
+  },
+  {
+   "id": "grounding-swinb-street",
+   "task": "grounding",
+   "local_only": true,
+   "covered_globs": [
+    "grounding_models/groundingdino-swinb-source-q8-f32.gguf"
+   ],
+   "executable": "binary:test_grounding_probe",
+   "args": [
+    "--model",
+    "{assets}/grounding_models/groundingdino-swinb-source-q8-f32.gguf",
+    "--model-sha256",
+    "386f6faada47e797a601928de70b6cd3da0ca245b4e3c3815cfc8b39f17e1f72",
+    "--image",
+    "{assets}/anylabeling_reference/grounding-street.jpg",
+    "--device",
+    "{backend}",
+    "--text",
+    "person . bus . car.",
+    "--box-threshold",
+    "0.3",
+    "--text-threshold",
+    "0.25",
+    "--reference",
+    "{reference:grounding_goldens}/swinb-street.json",
+    "--reference-sha256",
+    "21b85bbfc87c0ea35eec7c0a743fb4b32bbc4ae37222520653c2bf9295fc38bb",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "grounding-upstream-street"
+   ],
+   "accuracy_gate": "Pinned independent CPU source; exact ordered membership and labels. Source-QInt8 variants require bit-exact raw boxes/active logits and exact integer boxes; fused floating boxes are exact with score error <= 0.005; CountGD integer boxes differ by at most one pixel. Floating all-query errors remain visible without an exactness claim. Local conversion, two-image task acceptance only; publication and release performance are separate.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "21b85bbfc87c0ea35eec7c0a743fb4b32bbc4ae37222520653c2bf9295fc38bb:swinb-street",
+    "checks": [
+     {
+      "metric": "count_delta",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "ordered_labels_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "max_box_error_px",
+      "op": "<=",
+      "value": 0
+     },
+     {
+      "metric": "max_score_error",
+      "op": "<=",
+      "value": 1e-07
+     },
+     {
+      "metric": "raw_box_max_abs",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "raw_logit_max_abs",
+      "op": "==",
+      "value": 0
+     }
+    ],
+    "require_metrics": [
+     "count_delta",
+     "ordered_labels_equal",
+     "max_box_error_px",
+     "max_score_error",
+     "raw_box_max_abs",
+     "raw_logit_max_abs",
+     "raw_box_max_abs",
+     "raw_logit_max_abs",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic",
+   "vram_estimate_mib": 6144
+  },
+  {
+   "id": "grounding-swinb-bus",
+   "task": "grounding",
+   "local_only": true,
+   "covered_globs": [
+    "grounding_models/groundingdino-swinb-source-q8-f32.gguf"
+   ],
+   "executable": "binary:test_grounding_probe",
+   "args": [
+    "--model",
+    "{assets}/grounding_models/groundingdino-swinb-source-q8-f32.gguf",
+    "--model-sha256",
+    "386f6faada47e797a601928de70b6cd3da0ca245b4e3c3815cfc8b39f17e1f72",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--text",
+    "person . bus . car .",
+    "--box-threshold",
+    "0.35",
+    "--text-threshold",
+    "0.25",
+    "--reference",
+    "{reference:grounding_goldens}/swinb-bus.json",
+    "--reference-sha256",
+    "1afc830c6fd548ce771a2d898aa4bbb9772b3a633a230c560ba8e45d50c45ece",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Pinned independent CPU source; exact ordered membership and labels. Source-QInt8 variants require bit-exact raw boxes/active logits and exact integer boxes; fused floating boxes are exact with score error <= 0.005; CountGD integer boxes differ by at most one pixel. Floating all-query errors remain visible without an exactness claim. Local conversion, two-image task acceptance only; publication and release performance are separate.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "1afc830c6fd548ce771a2d898aa4bbb9772b3a633a230c560ba8e45d50c45ece:swinb-bus",
+    "checks": [
+     {
+      "metric": "count_delta",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "ordered_labels_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "max_box_error_px",
+      "op": "<=",
+      "value": 0
+     },
+     {
+      "metric": "max_score_error",
+      "op": "<=",
+      "value": 1e-07
+     },
+     {
+      "metric": "raw_box_max_abs",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "raw_logit_max_abs",
+      "op": "==",
+      "value": 0
+     }
+    ],
+    "require_metrics": [
+     "count_delta",
+     "ordered_labels_equal",
+     "max_box_error_px",
+     "max_score_error",
+     "raw_box_max_abs",
+     "raw_logit_max_abs",
+     "raw_box_max_abs",
+     "raw_logit_max_abs",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic",
+   "vram_estimate_mib": 6144
+  },
+  {
+   "id": "grounding-fused-street",
+   "task": "grounding",
+   "local_only": true,
+   "covered_globs": [
+    "grounding_models/groundingdino-fused-f32.gguf"
+   ],
+   "executable": "binary:test_grounding_probe",
+   "args": [
+    "--model",
+    "{assets}/grounding_models/groundingdino-fused-f32.gguf",
+    "--model-sha256",
+    "7b822ab8e922fbd2eb9e319f7a2ecf47d075badb4e625f62c8a09c4c544d9cf1",
+    "--image",
+    "{assets}/anylabeling_reference/grounding-street.jpg",
+    "--device",
+    "{backend}",
+    "--text",
+    "person . bus . car .",
+    "--box-threshold",
+    "0.3",
+    "--text-threshold",
+    "0.25",
+    "--reference",
+    "{reference:grounding_goldens}/fused-street.json",
+    "--reference-sha256",
+    "a29eda7a63342840bee7084a05fa98d08ef92d36aa7fb8ad5f7a995871dde03e",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "grounding-upstream-street"
+   ],
+   "accuracy_gate": "Pinned independent CPU source; exact ordered membership and labels. Source-QInt8 variants require bit-exact raw boxes/active logits and exact integer boxes; fused floating boxes are exact with score error <= 0.005; CountGD integer boxes differ by at most one pixel. Floating all-query errors remain visible without an exactness claim. Local conversion, two-image task acceptance only; publication and release performance are separate.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "a29eda7a63342840bee7084a05fa98d08ef92d36aa7fb8ad5f7a995871dde03e:fused-street",
+    "checks": [
+     {
+      "metric": "count_delta",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "ordered_labels_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "max_box_error_px",
+      "op": "<=",
+      "value": 0
+     },
+     {
+      "metric": "max_score_error",
+      "op": "<=",
+      "value": 0.005
+     }
+    ],
+    "require_metrics": [
+     "count_delta",
+     "ordered_labels_equal",
+     "max_box_error_px",
+     "max_score_error",
+     "raw_box_max_abs",
+     "raw_logit_max_abs",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic",
+   "vram_estimate_mib": 6144
+  },
+  {
+   "id": "grounding-fused-bus",
+   "task": "grounding",
+   "local_only": true,
+   "covered_globs": [
+    "grounding_models/groundingdino-fused-f32.gguf"
+   ],
+   "executable": "binary:test_grounding_probe",
+   "args": [
+    "--model",
+    "{assets}/grounding_models/groundingdino-fused-f32.gguf",
+    "--model-sha256",
+    "7b822ab8e922fbd2eb9e319f7a2ecf47d075badb4e625f62c8a09c4c544d9cf1",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--text",
+    "person . bus . car .",
+    "--box-threshold",
+    "0.3",
+    "--text-threshold",
+    "0.25",
+    "--reference",
+    "{reference:grounding_goldens}/fused-bus.json",
+    "--reference-sha256",
+    "7df5f4a70e1a1cae478eca73054d116618f074437baf7f1090a94b8e689dbc0c",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Pinned independent CPU source; exact ordered membership and labels. Source-QInt8 variants require bit-exact raw boxes/active logits and exact integer boxes; fused floating boxes are exact with score error <= 0.005; CountGD integer boxes differ by at most one pixel. Floating all-query errors remain visible without an exactness claim. Local conversion, two-image task acceptance only; publication and release performance are separate.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "7df5f4a70e1a1cae478eca73054d116618f074437baf7f1090a94b8e689dbc0c:fused-bus",
+    "checks": [
+     {
+      "metric": "count_delta",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "ordered_labels_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "max_box_error_px",
+      "op": "<=",
+      "value": 0
+     },
+     {
+      "metric": "max_score_error",
+      "op": "<=",
+      "value": 0.005
+     }
+    ],
+    "require_metrics": [
+     "count_delta",
+     "ordered_labels_equal",
+     "max_box_error_px",
+     "max_score_error",
+     "raw_box_max_abs",
+     "raw_logit_max_abs",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic",
+   "vram_estimate_mib": 6144
+  },
+  {
+   "id": "grounding-countgd-street",
+   "task": "grounding",
+   "local_only": true,
+   "covered_globs": [
+    "grounding_models/openvision-countgd-f32.gguf"
+   ],
+   "executable": "binary:test_grounding_probe",
+   "args": [
+    "--model",
+    "{assets}/grounding_models/openvision-countgd-f32.gguf",
+    "--model-sha256",
+    "889189e105c3beed1aa7a5f174a1d5fb12d83e300e0d97b9addb196a6a6b8def",
+    "--image",
+    "{assets}/anylabeling_reference/grounding-street.jpg",
+    "--device",
+    "{backend}",
+    "--text",
+    "person . bus . car",
+    "--box-threshold",
+    "0.3",
+    "--text-threshold",
+    "0.25",
+    "--reference",
+    "{reference:grounding_goldens}/countgd-street.json",
+    "--reference-sha256",
+    "5d8ae6f057c548e30a387389da67a9e2b76782c72f6a78d8218333488c6e6a05",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "grounding-upstream-street"
+   ],
+   "accuracy_gate": "Pinned independent CPU source; exact ordered membership and labels. Source-QInt8 variants require bit-exact raw boxes/active logits and exact integer boxes; fused floating boxes are exact with score error <= 0.005; CountGD integer boxes differ by at most one pixel. Floating all-query errors remain visible without an exactness claim. Local conversion, two-image task acceptance only; publication and release performance are separate.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "5d8ae6f057c548e30a387389da67a9e2b76782c72f6a78d8218333488c6e6a05:countgd-street",
+    "checks": [
+     {
+      "metric": "count_delta",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "ordered_labels_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "max_box_error_px",
+      "op": "<=",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "count_delta",
+     "ordered_labels_equal",
+     "max_box_error_px",
+     "raw_box_max_abs",
+     "raw_logit_max_abs",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic",
+   "vram_estimate_mib": 6144
+  },
+  {
+   "id": "grounding-countgd-bus",
+   "task": "grounding",
+   "local_only": true,
+   "covered_globs": [
+    "grounding_models/openvision-countgd-f32.gguf"
+   ],
+   "executable": "binary:test_grounding_probe",
+   "args": [
+    "--model",
+    "{assets}/grounding_models/openvision-countgd-f32.gguf",
+    "--model-sha256",
+    "889189e105c3beed1aa7a5f174a1d5fb12d83e300e0d97b9addb196a6a6b8def",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--text",
+    "person . bus . car",
+    "--box-threshold",
+    "0.3",
+    "--text-threshold",
+    "0.25",
+    "--reference",
+    "{reference:grounding_goldens}/countgd-bus.json",
+    "--reference-sha256",
+    "c56ebff55f78847a1aaf017e4c264301d2e626bd563805034d89616e4b135c0e",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--exemplar",
+    "50.0,400.0,240.0,900.0"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Pinned independent CPU source; exact ordered membership and labels. Source-QInt8 variants require bit-exact raw boxes/active logits and exact integer boxes; fused floating boxes are exact with score error <= 0.005; CountGD integer boxes differ by at most one pixel. Floating all-query errors remain visible without an exactness claim. Local conversion, two-image task acceptance only; publication and release performance are separate.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "c56ebff55f78847a1aaf017e4c264301d2e626bd563805034d89616e4b135c0e:countgd-bus",
+    "checks": [
+     {
+      "metric": "count_delta",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "ordered_labels_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "max_box_error_px",
+      "op": "<=",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "count_delta",
+     "ordered_labels_equal",
+     "max_box_error_px",
+     "raw_box_max_abs",
+     "raw_logit_max_abs",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic",
+   "vram_estimate_mib": 6144
+  },
+  {
+   "id": "grounding-samhq-street-point",
+   "task": "grounding",
+   "local_only": true,
+   "covered_globs": [
+    "grounding_models/groundingdino-fused-f32.gguf",
+    "sam3_models/sam-hq-vit-l-source-q8-f32.gguf"
+   ],
+   "executable": "binary:test_grounding_probe",
+   "args": [
+    "--model",
+    "{assets}/grounding_models/groundingdino-fused-f32.gguf",
+    "--model-sha256",
+    "7b822ab8e922fbd2eb9e319f7a2ecf47d075badb4e625f62c8a09c4c544d9cf1",
+    "--segmenter",
+    "{assets}/sam3_models/sam-hq-vit-l-source-q8-f32.gguf",
+    "--segmenter-sha256",
+    "6c8d4dd52ded5098b4fa2821088dde7dc4bf377722667b4322a1a84e4eec93f3",
+    "--image",
+    "{assets}/anylabeling_reference/grounding-street.jpg",
+    "--device",
+    "{backend}",
+    "--text",
+    "",
+    "--box-threshold",
+    "0.3",
+    "--text-threshold",
+    "0.25",
+    "--reference",
+    "{reference:grounding_goldens}/samhq-street-point.json",
+    "--reference-sha256",
+    "226006a147a29ae2e1dc23a719a7ad050f1786921f33efe44c76b56a073c51ba",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--point",
+    "1400.0,1000.0"
+   ],
+   "input_ids": [
+    "grounding-upstream-street"
+   ],
+   "accuracy_gate": "Pinned original SAM-HQ ONNX CPU masks and confidence, including positive, negative, box and mixed prompts; original GroundingSAM composes the distinct floating fused detector with five independently captured source masks. Preserve mask IoU >= 0.98 and score error <= 0.005. Local conversion acceptance; publication and release performance remain separate.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "226006a147a29ae2e1dc23a719a7ad050f1786921f33efe44c76b56a073c51ba:samhq-street-point",
+    "checks": [
+     {
+      "metric": "count_delta",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "ordered_labels_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "min_mask_iou",
+      "op": ">=",
+      "value": 0.98
+     },
+     {
+      "metric": "max_mask_score_error",
+      "op": "<=",
+      "value": 0.005
+     }
+    ],
+    "require_metrics": [
+     "count_delta",
+     "ordered_labels_equal",
+     "min_mask_iou",
+     "max_mask_score_error",
+     "max_box_error_px",
+     "max_score_error",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic",
+   "vram_estimate_mib": 8192
+  },
+  {
+   "id": "grounding-samhq-street-center",
+   "task": "grounding",
+   "local_only": true,
+   "covered_globs": [
+    "grounding_models/groundingdino-fused-f32.gguf",
+    "sam3_models/sam-hq-vit-l-source-q8-f32.gguf"
+   ],
+   "executable": "binary:test_grounding_probe",
+   "args": [
+    "--model",
+    "{assets}/grounding_models/groundingdino-fused-f32.gguf",
+    "--model-sha256",
+    "7b822ab8e922fbd2eb9e319f7a2ecf47d075badb4e625f62c8a09c4c544d9cf1",
+    "--segmenter",
+    "{assets}/sam3_models/sam-hq-vit-l-source-q8-f32.gguf",
+    "--segmenter-sha256",
+    "6c8d4dd52ded5098b4fa2821088dde7dc4bf377722667b4322a1a84e4eec93f3",
+    "--image",
+    "{assets}/anylabeling_reference/grounding-street.jpg",
+    "--device",
+    "{backend}",
+    "--text",
+    "",
+    "--box-threshold",
+    "0.3",
+    "--text-threshold",
+    "0.25",
+    "--reference",
+    "{reference:grounding_goldens}/samhq-street-center.json",
+    "--reference-sha256",
+    "7c02e538558a1a19d3d139dc78fb83ba3c88f0752806a7a5f5562484219635b7",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--point",
+    "1296.0,972.0"
+   ],
+   "input_ids": [
+    "grounding-upstream-street"
+   ],
+   "accuracy_gate": "Pinned original SAM-HQ ONNX CPU masks and confidence, including positive, negative, box and mixed prompts; original GroundingSAM composes the distinct floating fused detector with five independently captured source masks. Preserve mask IoU >= 0.98 and score error <= 0.005. Local conversion acceptance; publication and release performance remain separate.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "7c02e538558a1a19d3d139dc78fb83ba3c88f0752806a7a5f5562484219635b7:samhq-street-center",
+    "checks": [
+     {
+      "metric": "count_delta",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "ordered_labels_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "min_mask_iou",
+      "op": ">=",
+      "value": 0.98
+     },
+     {
+      "metric": "max_mask_score_error",
+      "op": "<=",
+      "value": 0.005
+     }
+    ],
+    "require_metrics": [
+     "count_delta",
+     "ordered_labels_equal",
+     "min_mask_iou",
+     "max_mask_score_error",
+     "max_box_error_px",
+     "max_score_error",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic",
+   "vram_estimate_mib": 8192
+  },
+  {
+   "id": "grounding-samhq-street-box",
+   "task": "grounding",
+   "local_only": true,
+   "covered_globs": [
+    "grounding_models/groundingdino-fused-f32.gguf",
+    "sam3_models/sam-hq-vit-l-source-q8-f32.gguf"
+   ],
+   "executable": "binary:test_grounding_probe",
+   "args": [
+    "--model",
+    "{assets}/grounding_models/groundingdino-fused-f32.gguf",
+    "--model-sha256",
+    "7b822ab8e922fbd2eb9e319f7a2ecf47d075badb4e625f62c8a09c4c544d9cf1",
+    "--segmenter",
+    "{assets}/sam3_models/sam-hq-vit-l-source-q8-f32.gguf",
+    "--segmenter-sha256",
+    "6c8d4dd52ded5098b4fa2821088dde7dc4bf377722667b4322a1a84e4eec93f3",
+    "--image",
+    "{assets}/anylabeling_reference/grounding-street.jpg",
+    "--device",
+    "{backend}",
+    "--text",
+    "",
+    "--box-threshold",
+    "0.3",
+    "--text-threshold",
+    "0.25",
+    "--reference",
+    "{reference:grounding_goldens}/samhq-street-box.json",
+    "--reference-sha256",
+    "db6740ab48100ce37d60d032f53ff0e9703731f4894a0e01d782148b8020079a",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--box",
+    "1000.0,650.0,1900.0,1400.0"
+   ],
+   "input_ids": [
+    "grounding-upstream-street"
+   ],
+   "accuracy_gate": "Pinned original SAM-HQ ONNX CPU masks and confidence, including positive, negative, box and mixed prompts; original GroundingSAM composes the distinct floating fused detector with five independently captured source masks. Preserve mask IoU >= 0.98 and score error <= 0.005. Local conversion acceptance; publication and release performance remain separate.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "db6740ab48100ce37d60d032f53ff0e9703731f4894a0e01d782148b8020079a:samhq-street-box",
+    "checks": [
+     {
+      "metric": "count_delta",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "ordered_labels_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "min_mask_iou",
+      "op": ">=",
+      "value": 0.98
+     },
+     {
+      "metric": "max_mask_score_error",
+      "op": "<=",
+      "value": 0.005
+     }
+    ],
+    "require_metrics": [
+     "count_delta",
+     "ordered_labels_equal",
+     "min_mask_iou",
+     "max_mask_score_error",
+     "max_box_error_px",
+     "max_score_error",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic",
+   "vram_estimate_mib": 8192
+  },
+  {
+   "id": "grounding-samhq-bus-point",
+   "task": "grounding",
+   "local_only": true,
+   "covered_globs": [
+    "grounding_models/groundingdino-fused-f32.gguf",
+    "sam3_models/sam-hq-vit-l-source-q8-f32.gguf"
+   ],
+   "executable": "binary:test_grounding_probe",
+   "args": [
+    "--model",
+    "{assets}/grounding_models/groundingdino-fused-f32.gguf",
+    "--model-sha256",
+    "7b822ab8e922fbd2eb9e319f7a2ecf47d075badb4e625f62c8a09c4c544d9cf1",
+    "--segmenter",
+    "{assets}/sam3_models/sam-hq-vit-l-source-q8-f32.gguf",
+    "--segmenter-sha256",
+    "6c8d4dd52ded5098b4fa2821088dde7dc4bf377722667b4322a1a84e4eec93f3",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--text",
+    "",
+    "--box-threshold",
+    "0.3",
+    "--text-threshold",
+    "0.25",
+    "--reference",
+    "{reference:grounding_goldens}/samhq-bus-point.json",
+    "--reference-sha256",
+    "42a138de0676a1517ded3824deb87b155c1770f0b2489263a6bc3989aa9b428d",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--point",
+    "400.0,500.0"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Pinned original SAM-HQ ONNX CPU masks and confidence, including positive, negative, box and mixed prompts; original GroundingSAM composes the distinct floating fused detector with five independently captured source masks. Preserve mask IoU >= 0.98 and score error <= 0.005. Local conversion acceptance; publication and release performance remain separate.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "42a138de0676a1517ded3824deb87b155c1770f0b2489263a6bc3989aa9b428d:samhq-bus-point",
+    "checks": [
+     {
+      "metric": "count_delta",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "ordered_labels_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "min_mask_iou",
+      "op": ">=",
+      "value": 0.98
+     },
+     {
+      "metric": "max_mask_score_error",
+      "op": "<=",
+      "value": 0.005
+     }
+    ],
+    "require_metrics": [
+     "count_delta",
+     "ordered_labels_equal",
+     "min_mask_iou",
+     "max_mask_score_error",
+     "max_box_error_px",
+     "max_score_error",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic",
+   "vram_estimate_mib": 8192
+  },
+  {
+   "id": "grounding-samhq-bus-box",
+   "task": "grounding",
+   "local_only": true,
+   "covered_globs": [
+    "grounding_models/groundingdino-fused-f32.gguf",
+    "sam3_models/sam-hq-vit-l-source-q8-f32.gguf"
+   ],
+   "executable": "binary:test_grounding_probe",
+   "args": [
+    "--model",
+    "{assets}/grounding_models/groundingdino-fused-f32.gguf",
+    "--model-sha256",
+    "7b822ab8e922fbd2eb9e319f7a2ecf47d075badb4e625f62c8a09c4c544d9cf1",
+    "--segmenter",
+    "{assets}/sam3_models/sam-hq-vit-l-source-q8-f32.gguf",
+    "--segmenter-sha256",
+    "6c8d4dd52ded5098b4fa2821088dde7dc4bf377722667b4322a1a84e4eec93f3",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--text",
+    "",
+    "--box-threshold",
+    "0.3",
+    "--text-threshold",
+    "0.25",
+    "--reference",
+    "{reference:grounding_goldens}/samhq-bus-box.json",
+    "--reference-sha256",
+    "6590bac81ed35971c73ebfeab473d7e83cb5bed9bb4997e2e74456299073fdde",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--box",
+    "0.0,220.0,810.0,800.0"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Pinned original SAM-HQ ONNX CPU masks and confidence, including positive, negative, box and mixed prompts; original GroundingSAM composes the distinct floating fused detector with five independently captured source masks. Preserve mask IoU >= 0.98 and score error <= 0.005. Local conversion acceptance; publication and release performance remain separate.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "6590bac81ed35971c73ebfeab473d7e83cb5bed9bb4997e2e74456299073fdde:samhq-bus-box",
+    "checks": [
+     {
+      "metric": "count_delta",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "ordered_labels_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "min_mask_iou",
+      "op": ">=",
+      "value": 0.98
+     },
+     {
+      "metric": "max_mask_score_error",
+      "op": "<=",
+      "value": 0.005
+     }
+    ],
+    "require_metrics": [
+     "count_delta",
+     "ordered_labels_equal",
+     "min_mask_iou",
+     "max_mask_score_error",
+     "max_box_error_px",
+     "max_score_error",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic",
+   "vram_estimate_mib": 8192
+  },
+  {
+   "id": "grounding-samhq-bus-mixed",
+   "task": "grounding",
+   "local_only": true,
+   "covered_globs": [
+    "grounding_models/groundingdino-fused-f32.gguf",
+    "sam3_models/sam-hq-vit-l-source-q8-f32.gguf"
+   ],
+   "executable": "binary:test_grounding_probe",
+   "args": [
+    "--model",
+    "{assets}/grounding_models/groundingdino-fused-f32.gguf",
+    "--model-sha256",
+    "7b822ab8e922fbd2eb9e319f7a2ecf47d075badb4e625f62c8a09c4c544d9cf1",
+    "--segmenter",
+    "{assets}/sam3_models/sam-hq-vit-l-source-q8-f32.gguf",
+    "--segmenter-sha256",
+    "6c8d4dd52ded5098b4fa2821088dde7dc4bf377722667b4322a1a84e4eec93f3",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--text",
+    "",
+    "--box-threshold",
+    "0.3",
+    "--text-threshold",
+    "0.25",
+    "--reference",
+    "{reference:grounding_goldens}/samhq-bus-mixed.json",
+    "--reference-sha256",
+    "1052e6583b9a395b1a74da77ef9da39364f03e527bb56c63cbe90b90b3fc8d29",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--point",
+    "400.0,500.0",
+    "--negative-point",
+    "30.0,800.0",
+    "--box",
+    "0.0,220.0,810.0,800.0"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Pinned original SAM-HQ ONNX CPU masks and confidence, including positive, negative, box and mixed prompts; original GroundingSAM composes the distinct floating fused detector with five independently captured source masks. Preserve mask IoU >= 0.98 and score error <= 0.005. Local conversion acceptance; publication and release performance remain separate.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "1052e6583b9a395b1a74da77ef9da39364f03e527bb56c63cbe90b90b3fc8d29:samhq-bus-mixed",
+    "checks": [
+     {
+      "metric": "count_delta",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "ordered_labels_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "min_mask_iou",
+      "op": ">=",
+      "value": 0.98
+     },
+     {
+      "metric": "max_mask_score_error",
+      "op": "<=",
+      "value": 0.005
+     }
+    ],
+    "require_metrics": [
+     "count_delta",
+     "ordered_labels_equal",
+     "min_mask_iou",
+     "max_mask_score_error",
+     "max_box_error_px",
+     "max_score_error",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic",
+   "vram_estimate_mib": 8192
+  },
+  {
+   "id": "grounding-samhq-bus-negative",
+   "task": "grounding",
+   "local_only": true,
+   "covered_globs": [
+    "grounding_models/groundingdino-fused-f32.gguf",
+    "sam3_models/sam-hq-vit-l-source-q8-f32.gguf"
+   ],
+   "executable": "binary:test_grounding_probe",
+   "args": [
+    "--model",
+    "{assets}/grounding_models/groundingdino-fused-f32.gguf",
+    "--model-sha256",
+    "7b822ab8e922fbd2eb9e319f7a2ecf47d075badb4e625f62c8a09c4c544d9cf1",
+    "--segmenter",
+    "{assets}/sam3_models/sam-hq-vit-l-source-q8-f32.gguf",
+    "--segmenter-sha256",
+    "6c8d4dd52ded5098b4fa2821088dde7dc4bf377722667b4322a1a84e4eec93f3",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--text",
+    "",
+    "--box-threshold",
+    "0.3",
+    "--text-threshold",
+    "0.25",
+    "--reference",
+    "{reference:grounding_goldens}/samhq-bus-negative.json",
+    "--reference-sha256",
+    "7d07fc1ffdfdcf5e310e67cde0571a2834ee6126d586888462ce5d77408a0b55",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--negative-point",
+    "30.0,800.0"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Pinned original SAM-HQ ONNX CPU masks and confidence, including positive, negative, box and mixed prompts; original GroundingSAM composes the distinct floating fused detector with five independently captured source masks. Preserve mask IoU >= 0.98 and score error <= 0.005. Local conversion acceptance; publication and release performance remain separate.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "7d07fc1ffdfdcf5e310e67cde0571a2834ee6126d586888462ce5d77408a0b55:samhq-bus-negative",
+    "checks": [
+     {
+      "metric": "count_delta",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "ordered_labels_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "min_mask_iou",
+      "op": ">=",
+      "value": 0.98
+     },
+     {
+      "metric": "max_mask_score_error",
+      "op": "<=",
+      "value": 0.005
+     }
+    ],
+    "require_metrics": [
+     "count_delta",
+     "ordered_labels_equal",
+     "min_mask_iou",
+     "max_mask_score_error",
+     "max_box_error_px",
+     "max_score_error",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic",
+   "vram_estimate_mib": 8192
+  },
+  {
+   "id": "grounding-groundingsam-hq-bus",
+   "task": "grounding",
+   "local_only": true,
+   "covered_globs": [
+    "grounding_models/groundingdino-fused-f32.gguf",
+    "sam3_models/sam-hq-vit-l-source-q8-f32.gguf"
+   ],
+   "executable": "binary:test_grounding_probe",
+   "args": [
+    "--model",
+    "{assets}/grounding_models/groundingdino-fused-f32.gguf",
+    "--model-sha256",
+    "7b822ab8e922fbd2eb9e319f7a2ecf47d075badb4e625f62c8a09c4c544d9cf1",
+    "--segmenter",
+    "{assets}/sam3_models/sam-hq-vit-l-source-q8-f32.gguf",
+    "--segmenter-sha256",
+    "6c8d4dd52ded5098b4fa2821088dde7dc4bf377722667b4322a1a84e4eec93f3",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--text",
+    "person . bus . car .",
+    "--box-threshold",
+    "0.3",
+    "--text-threshold",
+    "0.25",
+    "--reference",
+    "{reference:grounding_goldens}/groundingsam-hq-bus.json",
+    "--reference-sha256",
+    "2154de8911d5943fe5387d99d9eadd83b5bbdc0e8c1d0fe0ffbb78d48f1297d3",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Pinned original SAM-HQ ONNX CPU masks and confidence, including positive, negative, box and mixed prompts; original GroundingSAM composes the distinct floating fused detector with five independently captured source masks. Preserve mask IoU >= 0.98 and score error <= 0.005. Local conversion acceptance; publication and release performance remain separate.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "2154de8911d5943fe5387d99d9eadd83b5bbdc0e8c1d0fe0ffbb78d48f1297d3:groundingsam-hq-bus",
+    "checks": [
+     {
+      "metric": "count_delta",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "ordered_labels_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "min_mask_iou",
+      "op": ">=",
+      "value": 0.98
+     },
+     {
+      "metric": "max_mask_score_error",
+      "op": "<=",
+      "value": 0.005
+     },
+     {
+      "metric": "max_box_error_px",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "max_score_error",
+      "op": "<=",
+      "value": 0.005
+     }
+    ],
+    "require_metrics": [
+     "count_delta",
+     "ordered_labels_equal",
+     "min_mask_iou",
+     "max_mask_score_error",
+     "max_box_error_px",
+     "max_score_error",
+     "max_box_error_px",
+     "max_score_error",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic",
+   "vram_estimate_mib": 8192
+  },
+  {
+   "id": "grounding-sam2-street-point",
+   "task": "grounding",
+   "local_only": true,
+   "covered_globs": [
+    "grounding_models/groundingdino-swint-source-q8-f32.gguf",
+    "sam3_models/sam2.1_hiera_large_f16.gguf"
+   ],
+   "executable": "binary:test_grounding_probe",
+   "args": [
+    "--model",
+    "{assets}/grounding_models/groundingdino-swint-source-q8-f32.gguf",
+    "--model-sha256",
+    "e288212da8bdb8e1a83dd96b9e8741b386a6814964994c211c3df270d725405b",
+    "--segmenter",
+    "{assets}/sam3_models/sam2.1_hiera_large_f16.gguf",
+    "--segmenter-sha256",
+    "f9afa078bfa809955ae2f827041e02311bb356fe6af7870ff9465cd03a745a86",
+    "--image",
+    "{assets}/anylabeling_reference/grounding-street.jpg",
+    "--device",
+    "{backend}",
+    "--text",
+    "",
+    "--box-threshold",
+    "0.3",
+    "--text-threshold",
+    "0.25",
+    "--reference",
+    "{reference:grounding_goldens}/sam2-street-point.json",
+    "--reference-sha256",
+    "97ed3768946c2731af97d27253e303183e617da8f10c12b00895424ac5a383d8",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--point",
+    "405.0,540.0"
+   ],
+   "input_ids": [
+    "grounding-upstream-street"
+   ],
+   "accuracy_gate": "Pinned SAM2.1 ONNX CPU masks and confidence for original-image prompts, padded/clamped crop restoration, GroundingSAM2 and OpenVision exemplar compositions. Preserve mask IoU >= 0.98 and score error <= 0.005. CountGD publishes no detection confidence; its box tolerance remains one pixel.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "97ed3768946c2731af97d27253e303183e617da8f10c12b00895424ac5a383d8:sam2-street-point",
+    "checks": [
+     {
+      "metric": "count_delta",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "ordered_labels_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "min_mask_iou",
+      "op": ">=",
+      "value": 0.98
+     },
+     {
+      "metric": "max_mask_score_error",
+      "op": "<=",
+      "value": 0.005
+     }
+    ],
+    "require_metrics": [
+     "count_delta",
+     "ordered_labels_equal",
+     "min_mask_iou",
+     "max_mask_score_error",
+     "max_box_error_px",
+     "max_score_error",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic",
+   "vram_estimate_mib": 8192
+  },
+  {
+   "id": "grounding-sam2-street-center",
+   "task": "grounding",
+   "local_only": true,
+   "covered_globs": [
+    "grounding_models/groundingdino-swint-source-q8-f32.gguf",
+    "sam3_models/sam2.1_hiera_large_f16.gguf"
+   ],
+   "executable": "binary:test_grounding_probe",
+   "args": [
+    "--model",
+    "{assets}/grounding_models/groundingdino-swint-source-q8-f32.gguf",
+    "--model-sha256",
+    "e288212da8bdb8e1a83dd96b9e8741b386a6814964994c211c3df270d725405b",
+    "--segmenter",
+    "{assets}/sam3_models/sam2.1_hiera_large_f16.gguf",
+    "--segmenter-sha256",
+    "f9afa078bfa809955ae2f827041e02311bb356fe6af7870ff9465cd03a745a86",
+    "--image",
+    "{assets}/anylabeling_reference/grounding-street.jpg",
+    "--device",
+    "{backend}",
+    "--text",
+    "",
+    "--box-threshold",
+    "0.3",
+    "--text-threshold",
+    "0.25",
+    "--reference",
+    "{reference:grounding_goldens}/sam2-street-center.json",
+    "--reference-sha256",
+    "50e5fe37ff2486fcaa16ceaa1b13307f1784064f9c6d94fbe1ad7b992ff1b80f",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--point",
+    "1296.0,972.0"
+   ],
+   "input_ids": [
+    "grounding-upstream-street"
+   ],
+   "accuracy_gate": "Pinned SAM2.1 ONNX CPU masks and confidence for original-image prompts, padded/clamped crop restoration, GroundingSAM2 and OpenVision exemplar compositions. Preserve mask IoU >= 0.98 and score error <= 0.005. CountGD publishes no detection confidence; its box tolerance remains one pixel.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "50e5fe37ff2486fcaa16ceaa1b13307f1784064f9c6d94fbe1ad7b992ff1b80f:sam2-street-center",
+    "checks": [
+     {
+      "metric": "count_delta",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "ordered_labels_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "min_mask_iou",
+      "op": ">=",
+      "value": 0.98
+     },
+     {
+      "metric": "max_mask_score_error",
+      "op": "<=",
+      "value": 0.005
+     }
+    ],
+    "require_metrics": [
+     "count_delta",
+     "ordered_labels_equal",
+     "min_mask_iou",
+     "max_mask_score_error",
+     "max_box_error_px",
+     "max_score_error",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic",
+   "vram_estimate_mib": 8192
+  },
+  {
+   "id": "grounding-sam2-street-box",
+   "task": "grounding",
+   "local_only": true,
+   "covered_globs": [
+    "grounding_models/groundingdino-swint-source-q8-f32.gguf",
+    "sam3_models/sam2.1_hiera_large_f16.gguf"
+   ],
+   "executable": "binary:test_grounding_probe",
+   "args": [
+    "--model",
+    "{assets}/grounding_models/groundingdino-swint-source-q8-f32.gguf",
+    "--model-sha256",
+    "e288212da8bdb8e1a83dd96b9e8741b386a6814964994c211c3df270d725405b",
+    "--segmenter",
+    "{assets}/sam3_models/sam2.1_hiera_large_f16.gguf",
+    "--segmenter-sha256",
+    "f9afa078bfa809955ae2f827041e02311bb356fe6af7870ff9465cd03a745a86",
+    "--image",
+    "{assets}/anylabeling_reference/grounding-street.jpg",
+    "--device",
+    "{backend}",
+    "--text",
+    "",
+    "--box-threshold",
+    "0.3",
+    "--text-threshold",
+    "0.25",
+    "--reference",
+    "{reference:grounding_goldens}/sam2-street-box.json",
+    "--reference-sha256",
+    "2c748cd449684963613195c9e70b09c796afadc6e2b302969b8e929c8da2ecbd",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--box",
+    "13.0,238.0,783.0,714.0"
+   ],
+   "input_ids": [
+    "grounding-upstream-street"
+   ],
+   "accuracy_gate": "Pinned SAM2.1 ONNX CPU masks and confidence for original-image prompts, padded/clamped crop restoration, GroundingSAM2 and OpenVision exemplar compositions. Preserve mask IoU >= 0.98 and score error <= 0.005. CountGD publishes no detection confidence; its box tolerance remains one pixel.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "2c748cd449684963613195c9e70b09c796afadc6e2b302969b8e929c8da2ecbd:sam2-street-box",
+    "checks": [
+     {
+      "metric": "count_delta",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "ordered_labels_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "min_mask_iou",
+      "op": ">=",
+      "value": 0.98
+     },
+     {
+      "metric": "max_mask_score_error",
+      "op": "<=",
+      "value": 0.005
+     }
+    ],
+    "require_metrics": [
+     "count_delta",
+     "ordered_labels_equal",
+     "min_mask_iou",
+     "max_mask_score_error",
+     "max_box_error_px",
+     "max_score_error",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic",
+   "vram_estimate_mib": 8192
+  },
+  {
+   "id": "grounding-sam2-bus-crop-inner",
+   "task": "grounding",
+   "local_only": true,
+   "covered_globs": [
+    "grounding_models/groundingdino-swint-source-q8-f32.gguf",
+    "sam3_models/sam2.1_hiera_large_f16.gguf"
+   ],
+   "executable": "binary:test_grounding_probe",
+   "args": [
+    "--model",
+    "{assets}/grounding_models/groundingdino-swint-source-q8-f32.gguf",
+    "--model-sha256",
+    "e288212da8bdb8e1a83dd96b9e8741b386a6814964994c211c3df270d725405b",
+    "--segmenter",
+    "{assets}/sam3_models/sam2.1_hiera_large_f16.gguf",
+    "--segmenter-sha256",
+    "f9afa078bfa809955ae2f827041e02311bb356fe6af7870ff9465cd03a745a86",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--text",
+    "",
+    "--box-threshold",
+    "0.3",
+    "--text-threshold",
+    "0.25",
+    "--reference",
+    "{reference:grounding_goldens}/sam2-bus-crop-inner.json",
+    "--reference-sha256",
+    "96bbc2202c765242b1aac3cdfee3028756bac9d521020bb4f05a2ecb832cad32",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--point",
+    "150.0,600.0",
+    "--negative-point",
+    "230.0,450.0",
+    "--box",
+    "50.5,400.5,240.75,900.25",
+    "--crop",
+    "--crop-padding",
+    "0.2"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Pinned SAM2.1 ONNX CPU masks and confidence for original-image prompts, padded/clamped crop restoration, GroundingSAM2 and OpenVision exemplar compositions. Preserve mask IoU >= 0.98 and score error <= 0.005. CountGD publishes no detection confidence; its box tolerance remains one pixel.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "96bbc2202c765242b1aac3cdfee3028756bac9d521020bb4f05a2ecb832cad32:sam2-bus-crop-inner",
+    "checks": [
+     {
+      "metric": "count_delta",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "ordered_labels_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "min_mask_iou",
+      "op": ">=",
+      "value": 0.98
+     },
+     {
+      "metric": "max_mask_score_error",
+      "op": "<=",
+      "value": 0.005
+     }
+    ],
+    "require_metrics": [
+     "count_delta",
+     "ordered_labels_equal",
+     "min_mask_iou",
+     "max_mask_score_error",
+     "max_box_error_px",
+     "max_score_error",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic",
+   "vram_estimate_mib": 8192
+  },
+  {
+   "id": "grounding-sam2-bus-crop-edge",
+   "task": "grounding",
+   "local_only": true,
+   "covered_globs": [
+    "grounding_models/groundingdino-swint-source-q8-f32.gguf",
+    "sam3_models/sam2.1_hiera_large_f16.gguf"
+   ],
+   "executable": "binary:test_grounding_probe",
+   "args": [
+    "--model",
+    "{assets}/grounding_models/groundingdino-swint-source-q8-f32.gguf",
+    "--model-sha256",
+    "e288212da8bdb8e1a83dd96b9e8741b386a6814964994c211c3df270d725405b",
+    "--segmenter",
+    "{assets}/sam3_models/sam2.1_hiera_large_f16.gguf",
+    "--segmenter-sha256",
+    "f9afa078bfa809955ae2f827041e02311bb356fe6af7870ff9465cd03a745a86",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--text",
+    "",
+    "--box-threshold",
+    "0.3",
+    "--text-threshold",
+    "0.25",
+    "--reference",
+    "{reference:grounding_goldens}/sam2-bus-crop-edge.json",
+    "--reference-sha256",
+    "85862697b876a2dbc59d1d70ff70dbcd80da1aaeaaea564763b999da2e42d929",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--box",
+    "-15.0,562.0,43.0,849.0",
+    "--crop",
+    "--crop-padding",
+    "0.2"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Pinned SAM2.1 ONNX CPU masks and confidence for original-image prompts, padded/clamped crop restoration, GroundingSAM2 and OpenVision exemplar compositions. Preserve mask IoU >= 0.98 and score error <= 0.005. CountGD publishes no detection confidence; its box tolerance remains one pixel.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "85862697b876a2dbc59d1d70ff70dbcd80da1aaeaaea564763b999da2e42d929:sam2-bus-crop-edge",
+    "checks": [
+     {
+      "metric": "count_delta",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "ordered_labels_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "min_mask_iou",
+      "op": ">=",
+      "value": 0.98
+     },
+     {
+      "metric": "max_mask_score_error",
+      "op": "<=",
+      "value": 0.005
+     }
+    ],
+    "require_metrics": [
+     "count_delta",
+     "ordered_labels_equal",
+     "min_mask_iou",
+     "max_mask_score_error",
+     "max_box_error_px",
+     "max_score_error",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic",
+   "vram_estimate_mib": 8192
+  },
+  {
+   "id": "grounding-groundingsam2-bus",
+   "task": "grounding",
+   "local_only": true,
+   "covered_globs": [
+    "grounding_models/groundingdino-swint-source-q8-f32.gguf",
+    "sam3_models/sam2.1_hiera_large_f16.gguf"
+   ],
+   "executable": "binary:test_grounding_probe",
+   "args": [
+    "--model",
+    "{assets}/grounding_models/groundingdino-swint-source-q8-f32.gguf",
+    "--model-sha256",
+    "e288212da8bdb8e1a83dd96b9e8741b386a6814964994c211c3df270d725405b",
+    "--segmenter",
+    "{assets}/sam3_models/sam2.1_hiera_large_f16.gguf",
+    "--segmenter-sha256",
+    "f9afa078bfa809955ae2f827041e02311bb356fe6af7870ff9465cd03a745a86",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--text",
+    "person . bus . car.",
+    "--box-threshold",
+    "0.3",
+    "--text-threshold",
+    "0.25",
+    "--reference",
+    "{reference:grounding_goldens}/groundingsam2-bus.json",
+    "--reference-sha256",
+    "490e319411370d3f48f6ad3df7f8d22d21aba8ba651dd3a8853bc51b977c7577",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Pinned SAM2.1 ONNX CPU masks and confidence for original-image prompts, padded/clamped crop restoration, GroundingSAM2 and OpenVision exemplar compositions. Preserve mask IoU >= 0.98 and score error <= 0.005. CountGD publishes no detection confidence; its box tolerance remains one pixel.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "490e319411370d3f48f6ad3df7f8d22d21aba8ba651dd3a8853bc51b977c7577:groundingsam2-bus",
+    "checks": [
+     {
+      "metric": "count_delta",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "ordered_labels_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "min_mask_iou",
+      "op": ">=",
+      "value": 0.98
+     },
+     {
+      "metric": "max_mask_score_error",
+      "op": "<=",
+      "value": 0.005
+     },
+     {
+      "metric": "max_box_error_px",
+      "op": "<=",
+      "value": 0
+     },
+     {
+      "metric": "max_score_error",
+      "op": "<=",
+      "value": 0.005
+     }
+    ],
+    "require_metrics": [
+     "count_delta",
+     "ordered_labels_equal",
+     "min_mask_iou",
+     "max_mask_score_error",
+     "max_box_error_px",
+     "max_score_error",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic",
+   "vram_estimate_mib": 8192
+  },
+  {
+   "id": "grounding-openvision-sam2-exemplar-bus",
+   "task": "grounding",
+   "local_only": true,
+   "covered_globs": [
+    "grounding_models/openvision-countgd-f32.gguf",
+    "sam3_models/sam2.1_hiera_large_f16.gguf"
+   ],
+   "executable": "binary:test_grounding_probe",
+   "args": [
+    "--model",
+    "{assets}/grounding_models/openvision-countgd-f32.gguf",
+    "--model-sha256",
+    "889189e105c3beed1aa7a5f174a1d5fb12d83e300e0d97b9addb196a6a6b8def",
+    "--segmenter",
+    "{assets}/sam3_models/sam2.1_hiera_large_f16.gguf",
+    "--segmenter-sha256",
+    "f9afa078bfa809955ae2f827041e02311bb356fe6af7870ff9465cd03a745a86",
+    "--image",
+    "{assets}/objects_detection_data/images/bus.jpg",
+    "--device",
+    "{backend}",
+    "--text",
+    "person . bus . car",
+    "--box-threshold",
+    "0.3",
+    "--text-threshold",
+    "0.25",
+    "--reference",
+    "{reference:grounding_goldens}/openvision-sam2-exemplar-bus.json",
+    "--reference-sha256",
+    "731b12246b180679c2d8311d529cb0cb507c28bbc715206a032d2c086ed22a8b",
+    "--warmups",
+    "{warmup_runs}",
+    "--repeat",
+    "{inference_runs}",
+    "--threads",
+    "{threads}",
+    "--output",
+    "{scenario_report}",
+    "--exemplar",
+    "50.0,400.0,240.0,900.0"
+   ],
+   "input_ids": [
+    "objects-detection-samples"
+   ],
+   "accuracy_gate": "Pinned SAM2.1 ONNX CPU masks and confidence for original-image prompts, padded/clamped crop restoration, GroundingSAM2 and OpenVision exemplar compositions. Preserve mask IoU >= 0.98 and score error <= 0.005. CountGD publishes no detection confidence; its box tolerance remains one pixel.",
+   "accuracy": {
+    "reference": "golden",
+    "reference_id": "731b12246b180679c2d8311d529cb0cb507c28bbc715206a032d2c086ed22a8b:openvision-sam2-exemplar-bus",
+    "checks": [
+     {
+      "metric": "count_delta",
+      "op": "==",
+      "value": 0
+     },
+     {
+      "metric": "ordered_labels_equal",
+      "op": "==",
+      "value": 1
+     },
+     {
+      "metric": "min_mask_iou",
+      "op": ">=",
+      "value": 0.98
+     },
+     {
+      "metric": "max_mask_score_error",
+      "op": "<=",
+      "value": 0.005
+     },
+     {
+      "metric": "max_box_error_px",
+      "op": "<=",
+      "value": 1
+     }
+    ],
+    "require_metrics": [
+     "count_delta",
+     "ordered_labels_equal",
+     "min_mask_iou",
+     "max_mask_score_error",
+     "max_box_error_px",
+     "max_score_error",
+     "e2e_p50_ms",
+     "e2e_p95_ms"
+    ]
+   },
+   "metric_parser": "generic",
+   "vram_estimate_mib": 8192
   }
  ]
 }

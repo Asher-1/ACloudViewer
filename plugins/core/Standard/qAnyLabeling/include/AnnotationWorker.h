@@ -27,6 +27,7 @@ inline bool annotationHasReplaceToggle(const QString& task) {
            task == QStringLiteral("pose") || task == QStringLiteral("obb") ||
            task == QStringLiteral("remote-server") ||
            task == QStringLiteral("grounding_dino_api") ||
+           task == QStringLiteral("groundingdino") ||
            task.startsWith(QStringLiteral("rfdetr-")) ||
            task.startsWith(QStringLiteral("sam3-")) ||
            task.startsWith(QStringLiteral("facedetect")) ||
@@ -36,6 +37,7 @@ inline bool annotationHasReplaceToggle(const QString& task) {
 inline bool annotationHasMaskFineness(const QString& task) {
     return task == QStringLiteral("remote-server") ||
            task == QStringLiteral("rfdetr-segment") ||
+           task == QStringLiteral("grounding-sam2") ||
            task.startsWith(QStringLiteral("sam3-")) ||
            task.startsWith(WeVisOneLabeling::prefix());
 }
@@ -122,10 +124,13 @@ private:
         Ram,             // Recognize Anything Model (image-level tagging)
         RelateAnything,  // Scene relation inference (object + relation edges)
         Attribute,
+        VisionLanguage,
+        Grounding,
         WeVisOne  // WeVisOne-VL unified perception (one task per run)
     };
     void* m_context = nullptr;
     void* m_landmarkContext = nullptr;
+    void* m_groundingSegmenter = nullptr;
     QString m_modelPath;
     QString m_metricModelPath;
     QString m_ocrLayoutModelPath;

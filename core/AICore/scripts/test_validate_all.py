@@ -26,6 +26,53 @@ sys.modules[SPEC.name] = VALIDATE_ALL
 SPEC.loader.exec_module(VALIDATE_ALL)
 
 
+class SamFamilyCapabilityTests(unittest.TestCase):
+    def test_hq_uses_source_masks_instead_of_video_tracking(self):
+        manifest = VALIDATE_ALL.load_manifest(MODULE_PATH.with_name("validation_manifest.json"))
+        rows = manifest["scenarios"]
+        native = next(row for row in rows if row["id"] == "sam3")
+        hq = next(row for row in rows if row["id"] == "sam3-samhq-source-bus-box")
+        self.assertIn("sam3_models/sam-hq-*.gguf", native["model_glob_exclude"])
+        self.assertEqual(hq["task"], "sam3")
+        self.assertEqual(hq["covered_globs"], ["sam3_models/sam-hq-vit-l-source-q8-f32.gguf"])
+        self.assertEqual(hq["executable"], "binary:test_grounding_probe")
+        self.assertEqual(hq["accuracy"]["reference"], "golden")
+        self.assertIn("min_mask_iou", hq["accuracy"]["require_metrics"])
+        self.assertIn("max_mask_score_error", hq["accuracy"]["require_metrics"])
+        # Exercise expansion: an HQ file must have an inference consumer without
+        # ever reaching the probe that unconditionally creates a video tracker.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            assets = root / "assets"
+            for name in ("sam3_models/sam-hq-vit-l-source-q8-f32.gguf",
+                         "sam3_models/sam2.1_hiera_tiny_q8_0.gguf",
+                         "grounding_models/groundingdino-fused-f32.gguf"):
+                path = assets / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"fixture")
+            args = SimpleNamespace(
+                tasks="sam3", assets=assets, repo=root, build=root / "build",
+                backend="cuda", image="image", image2="image2",
+                face_image="face", sam_image="sam", yolo_image="yolo",
+                threads=1, warmup_runs=1, inference_runs=1, trellis_steps=1,
+                gpu_idle_timeout=60.0, full=True, models="",
+                references={"grounding_goldens": str(root / "reference")})
+            specs, diagnostics = VALIDATE_ALL.expand_specs(
+                manifest, args, root / "reports")
+            args.full = False
+            light_specs, light_diagnostics = VALIDATE_ALL.expand_specs(
+                manifest, args, root / "light-reports")
+        self.assertEqual(diagnostics["missing_assets"], [])
+        self.assertEqual(diagnostics["uncovered_assets"], [])
+        self.assertEqual({spec.scenario_id for spec in specs},
+                         {"sam3", "sam3-samhq-source-bus-box"})
+        tracker = next(spec for spec in specs if spec.scenario_id == "sam3")
+        self.assertNotIn("sam-hq", " ".join(tracker.command))
+        self.assertEqual({spec.scenario_id for spec in light_specs}, {"sam3"})
+        self.assertEqual(light_diagnostics["missing_assets"], [])
+        self.assertEqual(light_diagnostics["uncovered_assets"], [])
+
+
 class CandidateAssetsTests(unittest.TestCase):
     def setUp(self):
         self.assertTrue(callable(getattr(VALIDATE_ALL, "apply_candidate_assets", None)),
@@ -3241,6 +3288,112 @@ class WeVisOneManifestRowTests(unittest.TestCase):
         self.assertEqual(gt, 2)
 
 
+class NativeModelPortManifestTests(unittest.TestCase):
+    """Native model variants keep complete consumers and external source truth."""
+
+    def setUp(self):
+        self.rows = VALIDATE_ALL.load_manifest(
+            VALIDATE_ALL.DEFAULT_MANIFEST)["scenarios"]
+
+    def test_florence_storage_image_task_matrix_and_external_reference(self):
+        rows = [row for row in self.rows if row["task"] == "florence2"]
+        self.assertEqual(len(rows), 56)
+        cases = {}
+        for row in rows:
+            args = row["args"]
+            self.assertEqual(row["executable"],
+                             "binary:test_vision_language_probe")
+            self.assertTrue(row["local_only"])
+            self.assertEqual(args[args.index("--reference") + 1],
+                             "{reference:florence2_golden}")
+            self.assertEqual(len(args[args.index("--reference-sha256") + 1]),
+                             64)
+            self.assertEqual(len(args[args.index("--model-sha256") + 1]), 64)
+            case = args[args.index("--reference-case") + 1]
+            cases.setdefault(case, set()).add(args[args.index("--model") + 1])
+            self.assertEqual(
+                {check["metric"] for check in row["accuracy"]["checks"]}, {
+                    "tokens_equal", "raw_text_equal", "text_equal",
+                    "regions_equal"
+                })
+        self.assertEqual(len(cases), 28)
+        self.assertTrue(all(len(models) == 2 for models in cases.values()))
+
+    def test_grounding_variants_enforce_every_declared_numeric_metric(self):
+        rows = [
+            row for row in self.rows
+            if row["task"] == "grounding" and "--segmenter" not in row["args"]
+        ]
+        self.assertEqual(len(rows), 8)
+        self.assertEqual(len({row["covered_globs"][0] for row in rows}), 4)
+        for row in rows:
+            with self.subTest(scenario=row["id"]):
+                self.assertTrue(row["local_only"])
+                self.assertEqual(row["executable"],
+                                 "binary:test_grounding_probe")
+                gate = VALIDATE_ALL.normalize_accuracy_gate(row)
+                good = {key: 0.0 for key in row["accuracy"]["require_metrics"]}
+                good.update(ordered_labels_equal=1,
+                            e2e_p50_ms=10,
+                            e2e_p95_ms=12)
+                self.assertEqual(
+                    VALIDATE_ALL.evaluate_accuracy_gate(gate, good), [])
+                for check in row["accuracy"]["checks"]:
+                    bad = dict(good)
+                    bad[check["metric"]] = (0 if check["metric"]
+                                            == "ordered_labels_equal" else
+                                            check["value"] + 1)
+                    self.assertTrue(
+                        VALIDATE_ALL.evaluate_accuracy_gate(gate, bad))
+
+    def test_original_segmenter_prompt_and_pipeline_consumers_keep_source_gates(
+            self):
+        rows = [
+            row for row in self.rows
+            if row["task"] == "grounding" and "--segmenter" in row["args"]
+        ]
+        self.assertEqual(len(rows), 15)
+        self.assertEqual(sum("groundingsam-hq" in row["id"] for row in rows), 1)
+        sam2_rows = [
+            row for row in rows
+            if "samhq" not in row["id"] and "groundingsam-hq" not in row["id"]
+        ]
+        self.assertEqual({row["id"] for row in sam2_rows}, {
+            "grounding-sam2-street-point", "grounding-sam2-street-center",
+            "grounding-sam2-street-box", "grounding-sam2-bus-crop-inner",
+            "grounding-sam2-bus-crop-edge", "grounding-groundingsam2-bus",
+            "grounding-openvision-sam2-exemplar-bus"
+        })
+        detector_models = {
+            row["args"][row["args"].index("--model") + 1]
+            for row in self.rows
+            if row["task"] == "grounding" and "--segmenter" not in row["args"]
+        }
+        for row in rows:
+            args = row["args"]
+            self.assertIn(args[args.index("--model") + 1], detector_models)
+            self.assertTrue(row["local_only"])
+            self.assertEqual(len(args[args.index("--segmenter-sha256") + 1]),
+                             64)
+            segmenter = ("sam2.1_hiera_large_f16.gguf" if row in sam2_rows else
+                         "sam-hq-vit-l-source-q8-f32.gguf")
+            self.assertIn(segmenter, args[args.index("--segmenter") + 1])
+            gate = VALIDATE_ALL.normalize_accuracy_gate(row)
+            good = {key: 0. for key in gate["require_metrics"]}
+            good.update(ordered_labels_equal=1,
+                        min_mask_iou=1,
+                        e2e_p50_ms=10,
+                        e2e_p95_ms=12)
+            self.assertEqual(VALIDATE_ALL.evaluate_accuracy_gate(gate, good),
+                             [])
+            for bad in (dict(good, min_mask_iou=.979),
+                        dict(good, max_mask_score_error=.00501),
+                        dict(good,
+                             count_delta=1), dict(good,
+                                                  ordered_labels_equal=0)):
+                self.assertTrue(VALIDATE_ALL.evaluate_accuracy_gate(gate, bad))
+
+
 class AttributeManifestRowTests(unittest.TestCase):
     """The local PULC attribute rows own pinned onnx sources, the shared
     pinned input, and a structured gate that actually reads probe metrics."""
@@ -3248,8 +3401,11 @@ class AttributeManifestRowTests(unittest.TestCase):
     def setUp(self):
         self.manifest = VALIDATE_ALL.load_manifest(
             VALIDATE_ALL.DEFAULT_MANIFEST)
-        self.rows = {s["id"]: s for s in self.manifest["scenarios"]
-                     if s["task"] == "attribute"}
+        self.rows = {
+            s["id"]: s
+            for s in self.manifest["scenarios"]
+            if s["task"] == "attribute"
+        }
         self.sources = {a["id"]: a for a in self.manifest["input_assets"]}
 
     def test_rows_are_local_only_with_pinned_sources_and_shared_input(self):

@@ -1423,53 +1423,34 @@ void cvRenderViewSelectionReaction::updateTooltip() {
 
 //-----------------------------------------------------------------------------
 int cvRenderViewSelectionReaction::getSelectionModifier() {
-    // Reference: pqSelectionReaction::getSelectionModifier() and
-    // pqRenderViewSelectionReaction::getSelectionModifier()
+    // Keyboard modifiers apply only to the current selection gesture.
+    if (m_interactor) {
+        const bool ctrl = m_interactor->GetControlKey() == 1;
+        const bool shift = m_interactor->GetShiftKey() == 1;
+        if (ctrl && shift) {
+            return static_cast<int>(SelectionModifier::SELECTION_TOGGLE);
+        }
+        if (ctrl) {
+            return static_cast<int>(SelectionModifier::SELECTION_ADDITION);
+        }
+        if (shift) {
+            return static_cast<int>(SelectionModifier::SELECTION_SUBTRACTION);
+        }
+    }
 
-    cvViewSelectionManager* manager = cvViewSelectionManager::instance();
-    int selectionModifier =
-            manager ? static_cast<int>(manager->getCurrentModifier())
-                    : static_cast<int>(SelectionModifier::SELECTION_DEFAULT);
+    const auto* manager = cvViewSelectionManager::instance();
+    const auto modifier = manager ? manager->getCurrentModifier()
+                                  : SelectionModifier::SELECTION_DEFAULT;
 
-    // Fallback: toolbar group (in case manager was not updated yet).
-    if (selectionModifier ==
-                static_cast<int>(SelectionModifier::SELECTION_DEFAULT) &&
-        m_modifierGroup) {
-        for (QAction* maction : m_modifierGroup->actions()) {
-            if (maction && maction->isChecked() && maction->data().isValid()) {
-                selectionModifier = maction->data().toInt();
-                if (manager) {
-                    manager->setSelectionModifier(
-                            static_cast<SelectionModifier>(selectionModifier));
-                }
-                break;
+    // A standalone reaction can receive an action group without a controller.
+    if (modifier == SelectionModifier::SELECTION_DEFAULT && m_modifierGroup) {
+        for (const auto* action : m_modifierGroup->actions()) {
+            if (action->isChecked() && action->data().isValid()) {
+                return action->data().toInt();
             }
         }
     }
-
-    // Keyboard overrides toolbar (ParaView pqRenderViewSelectionReaction).
-    if (m_interactor) {
-        bool ctrl = m_interactor->GetControlKey() == 1;
-        bool shift = m_interactor->GetShiftKey() == 1;
-
-        if (ctrl && shift) {
-            selectionModifier =
-                    static_cast<int>(SelectionModifier::SELECTION_TOGGLE);
-        } else if (ctrl) {
-            selectionModifier =
-                    static_cast<int>(SelectionModifier::SELECTION_ADDITION);
-        } else if (shift) {
-            selectionModifier =
-                    static_cast<int>(SelectionModifier::SELECTION_SUBTRACTION);
-        }
-    }
-
-    if (manager) {
-        manager->setSelectionModifier(
-                static_cast<SelectionModifier>(selectionModifier));
-    }
-
-    return selectionModifier;
+    return static_cast<int>(modifier);
 }
 
 //-----------------------------------------------------------------------------
@@ -1537,9 +1518,8 @@ void cvRenderViewSelectionReaction::cleanupObservers() {
 //-----------------------------------------------------------------------------
 void cvRenderViewSelectionReaction::uncheckSelectionModifiers() {
     if (m_modifierGroup) {
-        QAction* checkedAction = m_modifierGroup->checkedAction();
-        if (checkedAction) {
-            checkedAction->setChecked(false);
+        for (auto* action : m_modifierGroup->actions()) {
+            action->setChecked(false);
         }
     }
 }

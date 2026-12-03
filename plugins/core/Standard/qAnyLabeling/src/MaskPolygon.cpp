@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <vector>
 
 namespace {
 quint64 vertex(int x, int y) {
@@ -78,6 +79,191 @@ void simplifyRdp(const QVector<QPointF>& points,
     simplifyRdp(points, split, last, epsilonSquared, keep);
 }
 }  // namespace
+
+QVector<QVector<QPointF>> externalMaskContours(const uint8_t* data,
+                                               int width,
+                                               int height,
+                                               size_t rowStride) {
+    if (!data || width <= 0 || height <= 0 || rowStride < size_t(width))
+        return {};
+    const size_t step = size_t(width) + 2, rows = size_t(height) + 2;
+    if (step > std::numeric_limits<size_t>::max() / rows) return {};
+    std::vector<uint8_t> pixels(step * rows), visited(step * rows);
+    for (int y = 0; y < height; ++y)
+        for (int x = 0; x < width; ++x)
+            pixels[(size_t(y) + 1) * step + x + 1] =
+                    data[size_t(y) * rowStride + x] != 0;
+    const int dx[] = {1, 1, 0, -1, -1, -1, 0, 1};
+    const int dy[] = {0, -1, -1, -1, 0, 1, 1, 1};
+    const auto neighbor = [=](size_t index, int direction) {
+        return size_t(ptrdiff_t(index) + dx[direction & 7] +
+                      ptrdiff_t(dy[direction & 7]) * ptrdiff_t(step));
+    };
+    // The exterior background is 4-connected, complementary to 8-connected
+    // foreground. This excludes both holes and islands nested inside holes.
+    std::vector<size_t> queue{0};
+    visited[0] = 1;
+    for (size_t i = 0; i < queue.size(); ++i) {
+        const size_t index = queue[i], x = index % step, y = index / step;
+        for (int direction : {0, 2, 4, 6}) {
+            if ((direction == 0 && x + 1 == step) ||
+                (direction == 2 && y == 0) || (direction == 4 && x == 0) ||
+                (direction == 6 && y + 1 == rows))
+                continue;
+            const size_t next = neighbor(index, direction);
+            if (!pixels[next] && !visited[next]) {
+                visited[next] = 1;
+                queue.push_back(next);
+            }
+        }
+    }
+    QVector<QVector<QPointF>> contours;
+    for (int y = 1; y <= height; ++y)
+        for (int x = 1; x <= width; ++x) {
+            const size_t origin = size_t(y) * step + x;
+            if (!pixels[origin] || visited[origin]) continue;
+            const bool external = visited[origin - 1] == 1;
+            queue.assign(1, origin);
+            visited[origin] = 2;
+            for (size_t i = 0; i < queue.size(); ++i)
+                for (int direction = 0; direction < 8; ++direction) {
+                    const size_t next = neighbor(queue[i], direction);
+                    if (pixels[next] && !visited[next]) {
+                        visited[next] = 2;
+                        queue.push_back(next);
+                    }
+                }
+            if (!external) continue;
+            QVector<QPointF> contour;
+            int direction = 4;
+            size_t first;
+            do {
+                direction = (direction - 1) & 7;
+                first = neighbor(origin, direction);
+            } while (!pixels[first] && direction != 4);
+            if (direction == 4) {
+                contour.append(QPointF(x - 1, y - 1));
+            } else {
+                size_t current = origin;
+                for (;;) {
+                    size_t next;
+                    do {
+                        ++direction;
+                        next = neighbor(current, direction);
+                    } while (!pixels[next]);
+                    direction &= 7;
+                    contour.append(
+                            QPointF(current % step - 1, current / step - 1));
+                    if (next == origin && current == first) break;
+                    current = next;
+                    direction = (direction + 4) & 7;
+                }
+            }
+            contours.append(contour);
+        }
+    std::reverse(contours.begin(), contours.end());
+    return contours;
+}
+
+QVector<QPointF> approximateMaskContour(const QVector<QPointF>& contour,
+                                        double epsilonFactor) {
+    const int count = contour.size();
+    if (count == 0) return {};
+    double perimeter = 0;
+    for (int i = 0; i < count; ++i) {
+        const QPointF edge = contour[i] - contour[(i + count - 1) % count];
+        const float dx = float(edge.x()), dy = float(edge.y());
+        perimeter += std::sqrt(dx * dx + dy * dy);
+    }
+    const double epsilon = std::pow(epsilonFactor * perimeter, 2);
+    struct Slice {
+        int first, last;
+    } slice{}, right{};
+    QVector<Slice> stack;
+    QVector<QPointF> output;
+    QPointF start, point;
+    int position = 0;
+    bool small = false;
+    auto read = [&](const QVector<QPointF>& source, int size) {
+        const QPointF result = source[position];
+        position = (position + 1) % size;
+        return result;
+    };
+    // OpenCV's three farthest-point iterations determine the cyclic start.
+    for (int iteration = 0; iteration < 3; ++iteration) {
+        position = (position + right.first) % count;
+        start = read(contour, count);
+        double maximum = 0;
+        for (int j = 1; j < count; ++j) {
+            const QPointF edge = read(contour, count) - start;
+            const double distance = dot(edge, edge);
+            if (distance > maximum) {
+                maximum = distance;
+                right.first = j;
+            }
+        }
+        small = maximum <= epsilon;
+    }
+    if (small) {
+        output.append(start);
+    } else {
+        right.last = slice.first = position % count;
+        slice.last = right.first = (right.first + slice.first) % count;
+        stack.append(right);
+        stack.append(slice);
+    }
+    while (!stack.isEmpty()) {
+        slice = stack.takeLast();
+        const QPointF end = contour[slice.last];
+        position = slice.first;
+        start = read(contour, count);
+        double maximum = 0;
+        const QPointF edge = end - start;
+        while (position != slice.last) {
+            point = read(contour, count);
+            const QPointF delta = point - start;
+            const double distance =
+                    std::abs(delta.y() * edge.x() - delta.x() * edge.y());
+            if (distance > maximum) {
+                maximum = distance;
+                right.first = (position + count - 1) % count;
+            }
+        }
+        if (maximum * maximum <= epsilon * dot(edge, edge)) {
+            output.append(start);
+        } else {
+            right.last = slice.last;
+            slice.last = right.first;
+            stack.append(right);
+            stack.append(slice);
+        }
+    }
+    const int original = output.size();
+    int remaining = original;
+    position = original - 1;
+    start = read(output, original);
+    int write = position;
+    point = read(output, original);
+    for (int i = 0; i < original && remaining > 2; ++i) {
+        const QPointF end = read(output, original);
+        const QPointF edge = end - start, a = point - start, b = end - point;
+        const double distance = std::abs(a.x() * edge.y() - a.y() * edge.x());
+        if (distance * distance <= 0.5 * epsilon * dot(edge, edge) &&
+            edge.x() != 0 && edge.y() != 0 && dot(a, b) >= 0) {
+            --remaining;
+            output[write] = start = end;
+            write = (write + 1) % original;
+            point = read(output, original);
+            ++i;
+            continue;
+        }
+        output[write] = start = point;
+        write = (write + 1) % original;
+        point = end;
+    }
+    output.resize(remaining);
+    return output;
+}
 
 QVector<QPointF> simplifyPolygon(const QVector<QPointF>& points,
                                  double epsilon) {

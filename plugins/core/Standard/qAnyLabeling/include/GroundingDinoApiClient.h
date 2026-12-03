@@ -47,6 +47,7 @@ public:
     void setBaseUrl(const QString& baseUrl);
     void setToken(const QString& token);
     QString token() const { return m_token; }
+    static QString configuredToken();
 
     /** Upstream set_groundingdino_mode: the gd_select_combobox keys, in the
      *  widget order, mapped to the service model names (an unknown key is

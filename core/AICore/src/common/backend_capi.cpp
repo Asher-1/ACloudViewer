@@ -297,6 +297,12 @@ bool FillModelDeviceInfo(enum aicore_model_kind model,
             minimum = 512ull * 1024 * 1024;
             recommended = 2ull * 1024 * 1024 * 1024;
             break;
+        case AICORE_MODEL_VISION_LANGUAGE:
+        case AICORE_MODEL_GROUNDING:
+            // Large vision/language weights and multi-scale attention scratch.
+            minimum = 2ull * 1024 * 1024 * 1024;
+            recommended = 6ull * 1024 * 1024 * 1024;
+            break;
         default:
             return false;
     }

@@ -105,16 +105,20 @@ private:
         QString family;
         QString quant;
         QString task;
+        QByteArray digestHex;
         bool supportsText = false;
         // Interaction defaults from the owning public task catalog.
         float confDefault = 0.25f;
         float iouDefault = -1.0f;
+        QString segmenterFilename;
+        QString groundingOutputDefault;
     };
 
     void createUi();
     void createActions();
     void populateModels();
     void refreshQuantizations();
+    QString modelCacheDirectory(const QString& task) const;
     // Prompt field state of the selected WeVisOne-VL task.
     void updateWeVisOnePrompt();
     // Upstream toggle_preserve_existing_annotations: checked = preserve.
@@ -415,6 +419,10 @@ private:
     QSpinBox* m_zoomWidget = nullptr;
     QLineEdit* m_samText = nullptr;
     QComboBox* m_wevisoneTask = nullptr;
+    QComboBox* m_florenceTask = nullptr;
+    QComboBox* m_groundingOutput = nullptr;
+    QLineEdit* m_groundingKeywords = nullptr;
+    QPushButton* m_groundingCrop = nullptr;
     QSlider* m_maskFineness = nullptr;
     QLabel* m_maskFinenessLabel = nullptr;
     QPushButton* m_replaceToggle = nullptr;
@@ -566,7 +574,6 @@ private:
     bool m_batchRunning = false;
     bool m_batchCancelRequested = false;
     bool m_runAfterDownload = false;
-    bool m_downloadDependencyModel = false;
     bool m_ignoreNextChange = false;
     bool m_sidecarBlocked = false;
     int m_pasteCount = 0;

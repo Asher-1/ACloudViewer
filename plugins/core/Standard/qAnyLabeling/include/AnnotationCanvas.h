@@ -56,6 +56,10 @@ struct AnnotationPrompt {
     bool useBox = false;
     QString label;
     QString text;
+    QString groundingKeywords;
+    double groundingTextThreshold = 0.25;
+    QString groundingOutput = QStringLiteral("rectangle");
+    bool groundingCrop = false;
     QString textModelPath;
     double iouThreshold = 0.7;
     // YOLO-World -> RAM: tag each detected crop into its object description.

@@ -22,6 +22,7 @@
 #include <vtkActor.h>
 #include <vtkActorCollection.h>
 #include <vtkDataObject.h>
+#include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkMapper.h>
 #include <vtkObjectFactory.h>
 #include <vtkProp.h>
@@ -42,6 +43,13 @@ vtkMTimeType displayedDataMTime(vtkProp* prop) {
     auto* mapper = actor ? actor->GetMapper() : nullptr;
     vtkDataObject* data = mapper ? mapper->GetInputDataObject(0, 0) : nullptr;
     return data ? data->GetMTime() : 0;
+}
+
+bool readyForSelection(vtkRenderer* renderer) {
+    auto* window = renderer ? renderer->GetRenderWindow() : nullptr;
+    if (!window) return false;
+    auto* generic = vtkGenericOpenGLRenderWindow::SafeDownCast(window);
+    return !generic || generic->GetReadyForRendering();
 }
 
 }  // namespace
@@ -137,7 +145,10 @@ bool cvHardwareSelector::sceneMatchesCapture() const {
 
 //----------------------------------------------------------------------------
 bool cvHardwareSelector::CaptureBuffers() {
-    if (!this->Renderer) return false;
+    if (!readyForSelection(this->Renderer)) {
+        this->CapturedValid = false;
+        return false;
+    }
 
     // PickableOff alone still lets point helpers occlude the depth pass.
     // Hide non-data props ONLY during capture and restore even on failure;
@@ -173,16 +184,14 @@ bool cvHardwareSelector::PassRequired(int pass) {
 
 //----------------------------------------------------------------------------
 bool cvHardwareSelector::PrepareSelect() {
-    // Reference: vtkPVHardwareSelector::PrepareSelect() lines 87-102
-    bool needRender = this->NeedToRenderForSelection();
+    // A generic window can skip Render() while VTK still returns a
+    // successful buffer capture. Invalidate even a previously valid capture.
+    if (!readyForSelection(this->Renderer)) {
+        this->CapturedValid = false;
+        return false;
+    }
 
-    if (needRender) {
-        if (!this->Renderer) {
-            CVLog::Error(
-                    "[cvHardwareSelector::PrepareSelect] No renderer set!");
-            return false;
-        }
-
+    if (this->NeedToRenderForSelection()) {
         int* size = this->Renderer->GetSize();
         int* origin = this->Renderer->GetOrigin();
 

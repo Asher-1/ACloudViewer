@@ -39,6 +39,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
+#include <QOpenGLFunctions>
 #include <QOpenGLWidget>
 #include <QPaintEngine>
 #include <QPainter>
@@ -723,9 +724,12 @@ static int runPointCloudProbe(int argc, char** argv) {
                 panel.setEditPreview(&preview);
                 if (item["clear_edit"].toBool()) panel.setEditPreview(nullptr);
             }
-            QSet<quint16> hidden;
+            QSet<quint32> hidden;
             for (const auto& instance : item["hidden_instances"].toArray())
-                hidden.insert(instance.toInt());
+                for (quint32 label : frame.labels)
+                    if ((label >> 16) != 0 &&
+                        (label >> 16) == quint32(instance.toInt()))
+                        hidden.insert(label);
             panel.setVisibility({}, hidden, {});
             panel.findChild<QButtonGroup*>("PointCloudCameraColor")
                     ->button(item["depth"].toBool() ? 0 : 1)
@@ -812,6 +816,8 @@ protected:
         QCoreApplication::setApplicationName("PointCloudCamera");
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                           temporary.path());
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope,
                            temporary.path());
         for (int i = 0; i < 100; ++i) {
             for (float value :
@@ -1066,7 +1072,8 @@ TEST_F(PointCloudWorkspaceTest,
                         QEasingCurve::Linear);
     QKeyEvent cameraMove(QEvent::KeyPress, Qt::Key_I, Qt::AltModifier);
     QApplication::sendEvent(view, &cameraMove);
-    ASSERT_TRUE(perspectiveAnimation->state() == QAbstractAnimation::Stopped);
+    // A camera command replaces the focus target with its own animated target.
+    ASSERT_TRUE(perspectiveAnimation->state() == QAbstractAnimation::Running);
     auto* focusAnimation = top->findChild<QVariantAnimation*>(
             "CuboidOrthographicFocusAnimation");
     ASSERT_TRUE(focusAnimation && focusAnimation->duration() == 250 &&
@@ -1610,6 +1617,46 @@ TEST_F(PointCloudWorkspaceTest,
             QStringLiteral("exported")));
 }
 
+TEST_F(PointCloudWorkspaceTest, CancelledImportFinishesValidationBeforeReturn) {
+    const QString archive = temporary.filePath("annotations.zip");
+    QString error;
+    ASSERT_TRUE(workspace->exportDataset(archive, "sly_pointcloud", false, {},
+                                         &error));
+    const auto before = workspace->frame().cuboids;
+    const QString config = temporary.filePath("import-classes.json");
+    ModalDriver driver(workspace.get(), 0);
+    bool cancelled = false;
+    QPointer<QProgressDialog> progress;
+    driver.onTick = [&] {
+        progress = workspace->findChild<QProgressDialog*>();
+        if (progress && progress->isVisible()) {
+            cancelled = true;
+            progress->cancel();
+            return;
+        }
+        auto* dialog =
+                workspace->findChild<QDialog*>("PointCloudDatasetDialog");
+        if (!dialog || !dialog->isVisible()) return;
+        dialog->findChild<QLineEdit*>("PointCloudDatasetPath")
+                ->setText(archive);
+        dialog->findChild<QLineEdit*>("PointCloudDatasetClasses")
+                ->setText(config);
+        dialog->findChild<QComboBox*>("PointCloudDatasetFormat")
+                ->setCurrentIndex(2);
+        dialog->accept();
+    };
+    driver.start();
+    ASSERT_TRUE(triggerAction(workspace.get(), "PointCloudDatasetImport"));
+    EXPECT_TRUE(cancelled);
+    EXPECT_TRUE(progress.isNull());
+    EXPECT_TRUE(workspace->findChildren<QProgressDialog*>().isEmpty());
+    EXPECT_TRUE(driver.warnings.isEmpty());
+    EXPECT_TRUE(driver.confirmations.isEmpty());
+    EXPECT_EQ(workspace->frame().cuboids, before);
+    EXPECT_FALSE(QFile::exists(config));
+    EXPECT_FALSE(workspace->statusBar()->currentMessage().contains("imported"));
+}
+
 TEST_F(PointCloudWorkspaceTest,
        CameraProjectionSourcesConfigurationAndViewportState) {
     auto& window = *workspace;
@@ -1896,7 +1943,7 @@ TEST_F(PointCloudWorkspaceTest,
                                (instanceCode * 109ull + 19) % 191 + 64);
     ASSERT_TRUE(projectedPixel(32, 32) == instanceColor &&
                 projectedPixel(38, 32) == QColor(0, 102, 0));
-    cameraPanel->setVisibility({}, {9}, {});
+    cameraPanel->setVisibility({}, {instanceCode}, {});
     ASSERT_TRUE(projectedPixel(32, 32) == QColor(Qt::black) &&
                 projectedPixel(38, 32) == QColor(0, 102, 0));
     cameraPanel->setVisibility({}, {}, {});
@@ -3906,6 +3953,8 @@ struct AutosaveSession {
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
                            temporary.path());
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope,
+                           temporary.path());
         QDir().mkpath(dataset);
         QDir().mkpath(alternate);
         this->first = dataset + QStringLiteral("/1.bin");
@@ -4496,6 +4545,7 @@ TEST(PointCloudDialogTest, DiscardCloseKeepsPendingWork) {
     driver.start();
     waitMillis(600);
     ASSERT_TRUE(driver.warnings.size() == 1);
+    EXPECT_TRUE(window.confirmSaved());
     EXPECT_TRUE(window.close());
     EXPECT_TRUE(samePath(window.frame().path, session.first));
     EXPECT_TRUE(window.frame().labels == edited);
@@ -4547,6 +4597,8 @@ TEST(PointCloudDialogTest, DatasetConfigLoadsAndUnknownIdsSurvive) {
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
                        temporary.path());
+    QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope,
+                       temporary.path());
     const QString dataset = temporary.filePath("dataset");
     ASSERT_TRUE(QDir().mkpath(dataset));
     const QString cloud = dataset + QStringLiteral("/1.bin");
@@ -4590,7 +4642,7 @@ TEST(PointCloudDialogTest, DatasetConfigLoadsAndUnknownIdsSurvive) {
     EXPECT_TRUE(window.frame().labels == labels);
     const int fallback = classListRow(classes, 60000);
     ASSERT_TRUE(fallback >= 0);
-    EXPECT_TRUE(classes->item(fallback)->text().contains("Class 60000"))
+    EXPECT_TRUE(classes->item(fallback)->text().contains("Unknown (60000)"))
             << classes->item(fallback)->text().toStdString();
 }
 
@@ -4602,6 +4654,8 @@ TEST(PointCloudDialogTest, LeavingCleanFrameDoesNotWriteLabels) {
     ASSERT_TRUE(temporary.isValid());
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                       temporary.path());
+    QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope,
                        temporary.path());
     const QString dataset = temporary.filePath("dataset");
     ASSERT_TRUE(QDir().mkpath(dataset));
@@ -5090,6 +5144,8 @@ TEST(PointCloudTaskDialogTest, CreateLoadsTaskWithoutSavingClasses) {
             QSettings::setDefaultFormat(QSettings::IniFormat);
             QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
                                temporary.path());
+            QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope,
+                               temporary.path());
             const QString dataset = temporary.filePath("dataset");
             ASSERT_TRUE(QDir().mkpath(dataset));
             const QString first = dataset + QStringLiteral("/0000.bin");
@@ -5289,6 +5345,8 @@ TEST(PointCloudTaskDialogTest, CreatedTaskClassesAreImmutable) {
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
                        temporary.path());
+    QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope,
+                       temporary.path());
     const QString dataset = temporary.filePath("dataset");
     ASSERT_TRUE(QDir().mkpath(dataset));
     ASSERT_TRUE(writeFile(dataset + QStringLiteral("/0000.bin"), cloudBytes()));
@@ -5391,6 +5449,8 @@ TEST(PointCloudTaskDialogTest, CreateCalibratedTaskInitializesDisplay) {
     ASSERT_TRUE(temporary.isValid());
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                       temporary.path());
+    QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope,
                        temporary.path());
     const QString dataset = temporary.filePath("dataset");
     ASSERT_TRUE(QDir().mkpath(dataset));
@@ -5845,6 +5905,8 @@ protected:
         QCoreApplication::setApplicationName("PointCloudCamera");
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                           temporary.path());
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope,
                            temporary.path());
         ASSERT_TRUE(writeControlsCloud(cloud(0)));
         ASSERT_TRUE(writeLabelsFile(
@@ -6582,6 +6644,8 @@ protected:
     void placeWorld(const QVector<QVector4D>& points) {
         frame.points = points;
         frame.labels.fill(0, points.size());
+        view.setFrame(&frame);
+        const_cast<PointCloudViewTransform&>(view.camera()) = camera;
         view.setVisibility({}, {});
         QApplication::processEvents();
     }
@@ -6746,6 +6810,132 @@ TEST_F(PointCloudSelectionTest, SurfaceOwnerQueryExpandsExactDepthTies) {
     EXPECT_EQ(sorted(selected), QVector<int>({0, 2}));
     brush(QPointF(11.5, 10.5), QPointF(11.5, 10.5), 0);
     EXPECT_EQ(sorted(selected), QVector<int>({3}));
+}
+
+TEST_F(PointCloudSelectionTest, StaleGlErrorDoesNotPoisonSurfaceCapture) {
+    place({{10, 10}, {10, 10}, {11, 10}}, {0, -1, -1});
+    view.grabFramebuffer();
+    view.makeCurrent();
+    view.context()->functions()->glEnable(0xffffffffu);
+    view.doneCurrent();
+    brush({10.5, 10.5}, {10.5, 10.5}, 3);
+    EXPECT_EQ(sorted(selected), QVector<int>({0, 2}));
+    EXPECT_TRUE(errors.isEmpty());
+    view.makeCurrent();
+    EXPECT_EQ(view.context()->functions()->glGetError(), GLenum(GL_NO_ERROR));
+    view.doneCurrent();
+}
+
+TEST_F(PointCloudSelectionTest, BrushWheelBoundsKeepFiniteQueries) {
+    place({{100, 50}, {101, 50}, {105, 50}, {199, 50}, {205, 50}},
+          {0, 0, 0, 0, 0});
+    view.setThrough(true);
+    view.setTool(PointCloudView::Brush);
+    const QPointF at(100.5, 50.5);
+    auto resizeAndSelect = [&](int delta) {
+        reset();
+        QWheelEvent event = wheelEvent(at, at, delta, Qt::ControlModifier);
+        QApplication::sendEvent(&view, &event);
+        sendMouse(&view, QEvent::MouseButtonPress, at, Qt::LeftButton,
+                  Qt::LeftButton);
+        sendMouse(&view, QEvent::MouseButtonRelease, at, Qt::LeftButton,
+                  Qt::NoButton);
+        QApplication::processEvents();
+    };
+    // The native UI accepts an integer radius. Exercise its actual bounds
+    // instead of adding Python's unreachable NaN/infinity query interface.
+    resizeAndSelect(-12000);
+    EXPECT_EQ(sorted(selected), QVector<int>({0, 1}));
+    EXPECT_TRUE(errors.isEmpty());
+    resizeAndSelect(12000);
+    EXPECT_EQ(sorted(selected), QVector<int>({0, 1, 2, 3}));
+    EXPECT_TRUE(errors.isEmpty());
+}
+
+TEST_F(PointCloudSelectionTest, DerivedIndexesPreserveFrameAndQueries) {
+    QVector<QVector4D> points(5000, worldAt(10.5, 10.5, 0));
+    placeWorld(points);
+    const auto labels = frame.labels;
+    QVector<int> expected;
+    for (int i = 0; i < 5000; ++i) expected.append(i);
+    for (bool through : {true, false}) {
+        view.setThrough(through);
+        brush({10.5, 10.5}, {10.5, 10.5}, 0);
+        EXPECT_EQ(sorted(selected), expected);
+        const int builds = view.property("selectionProjectionBuilds").toInt();
+        const int uploads = view.property("positionUploads").toInt();
+        brush({10.5, 10.5}, {10.5, 10.5}, 0);
+        EXPECT_EQ(sorted(selected), expected);
+        EXPECT_EQ(view.property("selectionProjectionBuilds").toInt(), builds);
+        EXPECT_EQ(view.property("positionUploads").toInt(), uploads);
+        EXPECT_EQ(frame.points, points);
+        EXPECT_EQ(frame.labels, labels);
+    }
+}
+
+TEST_F(PointCloudSelectionTest, DepthBinDoesNotAdmitTwoBinsBehindSurface) {
+    camera.perspective = false;
+    camera.extent = 1;
+    camera.scale = 10;
+    const double maximum = (1u << 24) - 1;
+    const double depths[] = {.25, .25 + .1 / maximum, .25 + 2 / maximum};
+    QVector<QVector4D> points;
+    for (double depth : depths)
+        points.append({float((20.5 / viewport.width() * 2 - 1) * camera.scale *
+                             viewport.width() / viewport.height()),
+                       float((1 - 20.5 / viewport.height() * 2) * camera.scale),
+                       float(1 - depth * 2), 0});
+    placeWorld(points);
+    brush({20.5, 20.5}, {20.5, 20.5}, 3);
+    EXPECT_EQ(sorted(selected), QVector<int>({0, 1}));
+}
+
+TEST(PointCloudPerspectiveTest, CuboidsCrossNearPlaneAndHitNearestSurface) {
+    PointCloudViewTransform camera;
+    camera.perspective = true;
+    camera.yaw = camera.pitch = 0;
+    camera.scale = 5 * PointCloudViewTransform::tangent();
+    PointCloudCuboid crossing;
+    crossing.id = 1;
+    crossing.classId = 10;
+    crossing.center = {{0, -5, 0}};
+    crossing.size = {{2, 2, 2}};
+    EXPECT_EQ(camera.hit({200, 150}, {400, 300}, {crossing}), 1);
+    auto near = crossing, far = crossing;
+    near.center = {{0, -2, 0}};
+    near.size = {{4, 1, 4}};
+    far.id = 2;
+    far.center = {{0, 2, 0}};
+    far.size = {{1, 1, 1}};
+    EXPECT_EQ(camera.hit({200, 150}, {400, 300}, {far, near}), 1);
+    EXPECT_EQ(camera.hit({200, 150}, {400, 300}, {near, far}), 1);
+}
+
+TEST_F(PointCloudSelectionTest, DollyAndVariableFootprintsPreserveTarget) {
+    pointSize = 10;
+    camera.scale = 5 * PointCloudViewTransform::tangent();
+    view.setPointSize(pointSize);
+    const_cast<PointCloudViewTransform&>(view.camera()) = camera;
+    const auto center = camera.center;
+    const int beforeNear = footprintPixels(2), beforeFar = footprintPixels(-2);
+    EXPECT_GT(beforeNear, beforeFar);
+    camera.scale /= 2;
+    EXPECT_GT(footprintPixels(2), beforeNear);
+    EXPECT_GT(footprintPixels(-2), beforeFar);
+    EXPECT_EQ(camera.center, center);
+    camera.scale = 5 * PointCloudViewTransform::tangent();
+    pointSize = 18;
+    view.setPointSize(pointSize);
+    place({{20, 20}, {40, 20}}, {2, -2});
+    const int nearPixels = footprintPixels(2), farPixels = footprintPixels(-2);
+    ASSERT_GT(nearPixels, farPixels);
+    for (bool through : {true, false}) {
+        view.setThrough(through);
+        brush({20.5 - nearPixels / 2, 20.5}, {20.5 - nearPixels / 2, 20.5}, 0);
+        EXPECT_EQ(selected, QVector<int>({0}));
+        brush({40.5 - nearPixels / 2, 20.5}, {40.5 - nearPixels / 2, 20.5}, 0);
+        EXPECT_TRUE(selected.isEmpty());
+    }
 }
 
 TEST_F(PointCloudSelectionTest, MixedDepthsAtOneOriginKeepOnlyTheFrontTies) {
@@ -7509,7 +7699,7 @@ TEST(PointCloudUiDetails, SubviewsOnlyDrawViewTitles) {
     PointCloudView main;
     main.detection = true;
     main.classNames.insert(1, QStringLiteral("Car"));
-    main.setSemanticColors({{1, QColor("#d92d20")}});
+    main.setSemanticColors({{1, QColor("#d92dbb")}});
     main.resize(640, 480);
     main.setFrame(&frame);
     main.show();
@@ -7528,7 +7718,7 @@ TEST(PointCloudUiDetails, SubviewsOnlyDrawViewTitles) {
             for (int x = 0; x < image.width(); ++x) {
                 const QColor c = image.pixelColor(x, y);
                 count += c.red() > 100 && c.red() > c.green() + 40 &&
-                         c.red() > c.blue() + 40;
+                         c.blue() > c.green() + 40;
             }
         return count;
     };
@@ -7596,7 +7786,1291 @@ TEST_F(PointCloudWorkspaceTest,
     }
 }
 
+namespace {
+// Upstream test_detection_panel.py panel fixture: two detection classes and
+// three cuboids, two of class 10 and one of class 30, on a 100-point frame.
+class PointCloudDetectionPanelTest : public ::testing::Test {
+protected:
+    QTemporaryDir temporary;
+    std::unique_ptr<PointCloudWindow> workspace;
+    QString path, error;
+    QTabWidget* tabs = nullptr;
+    PointCloudListWidget* labels = nullptr;
+    PointCloudListWidget* objects = nullptr;
+    PointCloudView* view = nullptr;
+    void SetUp() override {
+        ASSERT_TRUE(temporary.isValid());
+        QCoreApplication::setOrganizationName("qAnyLabelingTests");
+        QCoreApplication::setApplicationName("PointCloudDetectionPanel");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                           temporary.path());
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope,
+                           temporary.path());
+        QByteArray data;
+        for (int i = 0; i < 100; ++i) {
+            for (float value :
+                 {float(i % 10) - 5, float(i / 10) - 5, 0.0f, 0.5f}) {
+                quint32 bits;
+                std::memcpy(&bits, &value, 4);
+                char raw[4];
+                qToLittleEndian<quint32>(bits, reinterpret_cast<uchar*>(raw));
+                data.append(raw, 4);
+            }
+        }
+        path = temporary.filePath("panel.bin");
+        QFile file(path);
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        ASSERT_TRUE(file.write(data) == data.size());
+        file.close();
+        QVector<PointCloudCuboid> boxes(3);
+        boxes[0].id = 1;
+        boxes[0].classId = 10;
+        boxes[0].size = {{4, 2, 1}};
+        boxes[1].id = 2;
+        boxes[1].classId = 10;
+        boxes[1].center = {{5, 0, 0}};
+        boxes[1].size = {{4, 2, 1}};
+        boxes[2].id = 3;
+        boxes[2].classId = 30;
+        boxes[2].center = {{0, 5, 0}};
+        boxes[2].size = {{1, 1, 2}};
+        ASSERT_TRUE(savePointCloudCuboids(
+                temporary.filePath("panel.cuboids.json"), path, boxes, &error))
+                << error.toStdString();
+        const auto entry = [](int id, const char* name, const char* color) {
+            return QJsonObject{{QStringLiteral("id"), id},
+                               {QStringLiteral("name"), QLatin1String(name)},
+                               {QStringLiteral("color"), QLatin1String(color)}};
+        };
+        const QJsonArray detection{entry(10, "Car", "#1E90FF"),
+                                   entry(30, "Person", "#FF1E1E")};
+        const QJsonArray segmentation{entry(0, "Unlabeled", "#808080"),
+                                      entry(10, "Car", "#1E90FF"),
+                                      entry(30, "Person", "#FF1E1E")};
+        const QString classesPath = temporary.filePath("panel-classes.json");
+        QFile classesFile(classesPath);
+        ASSERT_TRUE(classesFile.open(QIODevice::WriteOnly));
+        const QJsonObject root{
+                {QStringLiteral("version"), 1},
+                {QStringLiteral("detection"),
+                 QJsonObject{{QStringLiteral("classes"), detection}}},
+                {QStringLiteral("segmentation"),
+                 QJsonObject{{QStringLiteral("classes"), segmentation}}}};
+        ASSERT_TRUE(classesFile.write(QJsonDocument(root).toJson()) > 0);
+        classesFile.close();
+        workspace = std::make_unique<PointCloudWindow>();
+        workspace->show();
+        ASSERT_TRUE(workspace->openFile(path));
+        ASSERT_TRUE(workspace->loadClassDefinitions(classesPath, &error))
+                << error.toStdString();
+        workspace->resize(1280, 800);
+        QApplication::processEvents();
+        tabs = workspace->findChild<QTabWidget*>("pointcloudTabs");
+        labels = workspace->findChild<PointCloudListWidget*>("pointcloudList");
+        objects = workspace->findChild<PointCloudListWidget*>(
+                "PointCloudCuboids");
+        view = workspace->findChild<PointCloudView*>();
+        ASSERT_TRUE(tabs && labels && objects && view);
+        ASSERT_EQ(objects->count(), 3);
+        ASSERT_EQ(labels->count(), 2);
+    }
+    int objectRow(int id) const { return classListRow(objects, id); }
+    int labelRow(int id) const { return classListRow(labels, id); }
+    QVector<bool> lockedFlags() const {
+        QVector<bool> flags;
+        for (const auto& box : workspace->frame().cuboids)
+            flags.append(box.locked);
+        return flags;
+    }
+    QAction* actionByText(const QString& text) const {
+        for (auto* action : workspace->findChildren<QAction*>())
+            if (action->text() == text) return action;
+        return nullptr;
+    }
+    bool undoEnabled() const {
+        auto* undo = actionByText(QStringLiteral("Undo"));
+        return undo && undo->isEnabled();
+    }
+    void undo() {
+        ASSERT_TRUE(triggerText(workspace.get(), QStringLiteral("Undo")));
+        QApplication::processEvents();
+    }
+    // The three-view toggle is the panel-header button of the center toolbar.
+    QToolButton* viewsButton() const {
+        for (auto* button : workspace->findChildren<QToolButton*>())
+            if (button->toolTip().contains(QStringLiteral("three views")))
+                return button;
+        return nullptr;
+    }
+    QVector<QColor> pointColors() const {
+        QVector<QColor> colors;
+        for (int i = 0; i < workspace->frame().points.size(); ++i)
+            colors.append(view->pointColorAt(i));
+        return colors;
+    }
+};
+}  // namespace
+
+// Upstream test_task_panel_layout_and_counts: the detection page shows the
+// counted headings, four header tool buttons in the upstream order, the draw
+// action and the point-color mode, with the segmentation tools disabled.
+TEST_F(PointCloudDetectionPanelTest, TaskPanelLayoutAndCounts) {
+    auto& window = *workspace;
+    ASSERT_EQ(tabs->count(), 2);
+    EXPECT_EQ(tabs->tabText(0), QStringLiteral("Det"));
+    EXPECT_EQ(tabs->tabText(1), QStringLiteral("Seg"));
+    EXPECT_EQ(tabs->currentIndex(), 0);
+    EXPECT_EQ(tabs->tabToolTip(0), QStringLiteral("Detection"));
+    EXPECT_EQ(tabs->tabToolTip(1), QStringLiteral("Segmentation"));
+    QStringList headings;
+    for (auto* heading : window.findChildren<QLabel*>("pointcloudSectionTitle"))
+        headings.append(heading->text());
+    EXPECT_TRUE(headings.contains(QStringLiteral("Labels (2)")))
+            << headings.join(", ").toStdString();
+    EXPECT_TRUE(headings.contains(QStringLiteral("Objects (3)")))
+            << headings.join(", ").toStdString();
+    QWidget* page = tabs->widget(0);
+    ASSERT_TRUE(page);
+    EXPECT_TRUE(page->findChildren<QPushButton*>().isEmpty());
+    QStringList titles;
+    for (auto* button : page->findChildren<QToolButton*>())
+        if (button->defaultAction())
+            titles.append(button->defaultAction()->text());
+    EXPECT_EQ(titles, QStringList({QStringLiteral("Lock all classes"),
+                                   QStringLiteral("Toggle all classes"),
+                                   QStringLiteral("Lock all objects"),
+                                   QStringLiteral("Toggle all objects")}))
+            << titles.join(", ").toStdString();
+    auto* draw = window.findChild<QAction*>("CuboidDraw");
+    ASSERT_TRUE(draw);
+    EXPECT_TRUE(draw->isVisible());
+    auto* colorMode = window.findChild<QComboBox*>("PointCloudColorMode");
+    ASSERT_TRUE(colorMode);
+    EXPECT_EQ(colorMode->currentIndex(), 2);
+    auto* brush = window.findChild<QAction*>("PointCloudToolBrush");
+    ASSERT_TRUE(brush);
+    EXPECT_FALSE(brush->isEnabled());
+    auto* toolbar = window.findChild<QFrame*>("pointcloudViewTools");
+    ASSERT_TRUE(toolbar);
+    for (auto* button : toolbar->findChildren<QToolButton*>())
+        if (button->defaultAction())
+            EXPECT_EQ(button->isVisible(), button->defaultAction()->isVisible())
+                    << button->defaultAction()->text().toStdString();
+}
+
+// Upstream test_switching_tasks_restores_segmentation_filters_and_tools: the
+// segmentation filters, tool and color mode come back on the next visit, the
+// detection visit restores every point and the box selection, and neither
+// visit edits the document.
+TEST_F(PointCloudDetectionPanelTest,
+       SwitchingTasksRestoresSegmentationFiltersAndTools) {
+    auto& window = *workspace;
+    objects->setCurrentRow(objectRow(1));
+    QApplication::processEvents();
+    const auto originalBoxes = window.frame().cuboids;
+    tabs->setCurrentIndex(1);
+    QApplication::processEvents();
+    labels->setCurrentRow(labelRow(10));
+    QApplication::processEvents();
+    window.applySelection({0, 1});
+    QApplication::processEvents();
+    ASSERT_EQ(window.frame().labels[0], 10u);
+    auto* draw = window.findChild<QAction*>("CuboidDraw");
+    auto* orthographic =
+            window.findChild<QSplitter*>("PointCloudOrthographicViews");
+    ASSERT_TRUE(draw && orthographic);
+    EXPECT_FALSE(draw->isVisible());
+    EXPECT_TRUE(orthographic->isHidden());
+    // Upstream: the segmentation visit draws no cuboid in the main view.
+    EXPECT_FALSE(view->detection);
+    auto* views = viewsButton();
+    ASSERT_TRUE(views);
+    EXPECT_FALSE(views->isVisible());
+    labels->item(labelRow(10))->setCheckState(Qt::Unchecked);
+    QApplication::processEvents();
+    ASSERT_TRUE(triggerAction(&window, "PointCloudToolBrush"));
+    auto* colorMode = window.findChild<QComboBox*>("PointCloudColorMode");
+    ASSERT_TRUE(colorMode);
+    colorMode->setCurrentIndex(3);
+    QApplication::processEvents();
+    const QVector<int> visible = view->visibleIndices();
+    const QVector<QColor> colors = pointColors();
+    const QVector<quint32> labelsBefore = window.frame().labels;
+    const bool undoBefore = undoEnabled();
+    ASSERT_LT(visible.size(), 100);
+    tabs->setCurrentIndex(0);
+    QApplication::processEvents();
+    EXPECT_EQ(view->visibleIndices().size(), 100);
+    EXPECT_EQ(view->tool(), PointCloudView::Browse);
+    EXPECT_EQ(colorMode->currentIndex(), 2);
+    EXPECT_TRUE(view->detection);
+    // Upstream: the detection visit leaves every point at its original color.
+    for (const QColor& color : pointColors())
+        EXPECT_EQ(color, QColor(Qt::white));
+    EXPECT_EQ(objects->count(), 3);
+    ASSERT_TRUE(window.selectedCuboid());
+    EXPECT_EQ(window.selectedCuboid()->id, 1);
+    for (auto* action : window.findChildren<QAction*>())
+        if (action->objectName().startsWith("PointCloudOperation"))
+            EXPECT_FALSE(action->isEnabled()) << action->text().toStdString();
+    // Upstream: a detection selection never paints points.
+    window.applySelection({2});
+    QApplication::processEvents();
+    EXPECT_EQ(window.frame().labels, labelsBefore);
+    tabs->setCurrentIndex(1);
+    QApplication::processEvents();
+    EXPECT_EQ(view->visibleIndices(), visible);
+    EXPECT_EQ(pointColors(), colors);
+    EXPECT_EQ(view->tool(), PointCloudView::Brush);
+    EXPECT_EQ(colorMode->currentIndex(), 3);
+    EXPECT_EQ(window.frame().cuboids, originalBoxes);
+    EXPECT_EQ(undoEnabled(), undoBefore);
+}
+
+// Upstream
+// test_task_switch_preserves_three_view_visibility_and_exits_fullscreen: the
+// hidden three-view pane stays hidden across a task switch, and an expanded
+// view leaves the fullscreen layout while the pane keeps its state.
+TEST_F(PointCloudDetectionPanelTest,
+       TaskSwitchPreservesThreeViewVisibilityAndExitsFullscreen) {
+    auto* orthographic =
+            workspace->findChild<QSplitter*>("PointCloudOrthographicViews");
+    auto* views = viewsButton();
+    ASSERT_TRUE(orthographic && views);
+    const auto sides = sideViews(workspace.get());
+    ASSERT_EQ(sides.size(), 3);
+    views->click();
+    QApplication::processEvents();
+    ASSERT_TRUE(orthographic->isHidden());
+    tabs->setCurrentIndex(1);
+    tabs->setCurrentIndex(0);
+    QApplication::processEvents();
+    EXPECT_TRUE(orthographic->isHidden());
+    views->click();
+    QApplication::processEvents();
+    ASSERT_FALSE(orthographic->isHidden());
+    ASSERT_TRUE(sides[1]->onExpandRequested);
+    sides[1]->onExpandRequested();
+    QApplication::processEvents();
+    tabs->setCurrentIndex(1);
+    QApplication::processEvents();
+    EXPECT_FALSE(sides[0]->isHidden());
+    EXPECT_TRUE(orthographic->isHidden());
+    tabs->setCurrentIndex(0);
+    QApplication::processEvents();
+    EXPECT_FALSE(orthographic->isHidden());
+    for (auto* side : sides) EXPECT_FALSE(side->isHidden());
+}
+
+// Upstream test_hover_lock_changes_only_target_and_preserves_selection: the
+// row lock touches its own box only, keeps the selection, is one undo step,
+// and blocks the remove/delete/fit edits until it is released.
+TEST_F(PointCloudDetectionPanelTest,
+       HoverLockChangesOnlyTargetAndPreservesSelection) {
+    auto& window = *workspace;
+    objects->setCurrentRow(objectRow(3));
+    QApplication::processEvents();
+    ASSERT_FALSE(undoEnabled());
+    clickControl(objects, rowControls(objects, objectRow(1), true).lock);
+    EXPECT_EQ(lockedFlags(), QVector<bool>({true, false, false}));
+    ASSERT_TRUE(window.selectedCuboid());
+    EXPECT_EQ(window.selectedCuboid()->id, 3);
+    EXPECT_TRUE(undoEnabled());
+    EXPECT_FALSE(objects->item(objectRow(1))
+                         ->data(PointCloudListWidget::RemovableRole)
+                         .toBool());
+    clickControl(objects, rowControls(objects, objectRow(1), true).remove);
+    EXPECT_EQ(objects->count(), 3);
+    objects->setCurrentRow(objectRow(1));
+    QApplication::processEvents();
+    ASSERT_TRUE(window.selectedCuboid());
+    const PointCloudCuboid before = *window.selectedCuboid();
+    EXPECT_TRUE(triggerAction(&window, "CuboidDelete"));
+    EXPECT_TRUE(triggerAction(&window, "CuboidFit"));
+    ASSERT_TRUE(window.selectedCuboid());
+    EXPECT_EQ(*window.selectedCuboid(), before);
+    // Upstream model.set_cuboid refuses an edit of a locked box.
+    PointCloudDocument document;
+    PointCloudFrame frame;
+    frame.cuboids = {before};
+    document.setFrame(frame);
+    PointCloudCuboid moved = before;
+    moved.center = {{9, 9, 9}};
+    QString refusal;
+    EXPECT_FALSE(document.setCuboid(moved, &refusal));
+    EXPECT_TRUE(refusal.contains(QStringLiteral("Unlock")))
+            << refusal.toStdString();
+    clickControl(objects, rowControls(objects, objectRow(1), true).lock);
+    ASSERT_TRUE(window.selectedCuboid());
+    EXPECT_FALSE(window.selectedCuboid()->locked);
+}
+
+// Upstream test_label_lock_and_global_lock_are_single_undo_steps: a class lock
+// and the global lock each collapse into one undo step, and the global action
+// flips its own text.
+TEST_F(PointCloudDetectionPanelTest, LabelLockAndGlobalLockAreSingleUndoSteps) {
+    ASSERT_FALSE(undoEnabled());
+    clickControl(labels, rowControls(labels, labelRow(10), false).lock);
+    EXPECT_EQ(lockedFlags(), QVector<bool>({true, true, false}));
+    EXPECT_TRUE(undoEnabled());
+    EXPECT_TRUE(labels->item(labelRow(10))
+                        ->data(PointCloudListWidget::LockedRole)
+                        .toBool());
+    undo();
+    EXPECT_EQ(lockedFlags(), QVector<bool>({false, false, false}));
+    EXPECT_FALSE(undoEnabled());
+    auto* lockAll = actionByText(QStringLiteral("Lock all objects"));
+    ASSERT_TRUE(lockAll);
+    lockAll->trigger();
+    QApplication::processEvents();
+    EXPECT_EQ(lockedFlags(), QVector<bool>({true, true, true}));
+    EXPECT_EQ(lockAll->text(), QStringLiteral("Unlock all objects"));
+    EXPECT_TRUE(undoEnabled());
+    lockAll->trigger();
+    QApplication::processEvents();
+    EXPECT_EQ(lockedFlags(), QVector<bool>({false, false, false}));
+    undo();
+    EXPECT_EQ(lockedFlags(), QVector<bool>({true, true, true}));
+}
+
+// Upstream test_row_controls_cancel_when_released_elsewhere: a row control
+// acts only when the release lands on the same control of the same row.
+TEST_F(PointCloudDetectionPanelTest, RowControlsCancelWhenReleasedElsewhere) {
+    const QRect lock = rowControls(objects, objectRow(1), true).lock;
+    QMouseEvent press(QEvent::MouseButtonPress, lock.center(), Qt::LeftButton,
+                      Qt::LeftButton, Qt::NoModifier);
+    QMouseEvent release(QEvent::MouseButtonRelease, QPoint(12, 100),
+                        Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(objects->viewport(), &press);
+    QApplication::sendEvent(objects->viewport(), &release);
+    QApplication::processEvents();
+    EXPECT_EQ(lockedFlags(), QVector<bool>({false, false, false}));
+}
+
+namespace {
+class PointCloudCameraControlsTest : public PointCloudDetectionPanelTest {
+protected:
+    QVariantAnimation* animation() const {
+        return view->findChild<QVariantAnimation*>(
+                "CuboidPerspectiveFocusAnimation");
+    }
+    void finish() { animation()->setCurrentTime(animation()->duration()); }
+    QToolButton* cameraButton(const QString& key) const {
+        const QKeySequence shortcut((key.size() == 1 ? "Alt+" : "Shift+") +
+                                    key);
+        for (auto* button :
+             view->findChildren<QToolButton*>("pointcloudCameraButton"))
+            if (button->defaultAction()->shortcut() == shortcut) return button;
+        return nullptr;
+    }
+    QToolButton* controlsToggle() const {
+        for (auto* button : workspace->findChildren<QToolButton*>())
+            if (button->property("cameraControls").toBool() &&
+                button->defaultAction()->isCheckable() &&
+                button->toolTip().contains("camera controls"))
+                return button;
+        return nullptr;
+    }
+};
+}  // namespace
+
+// Upstream test_camera_controls.py: buttons and real shortcuts from every
+// viewport animate the main camera without editing annotations or side views.
+TEST_F(PointCloudCameraControlsTest, ButtonsAndShortcutsAnimateOnlyMainCamera) {
+    ASSERT_TRUE(animation() && controlsToggle());
+    controlsToggle()->click();
+    const auto boxes = workspace->frame().cuboids;
+    const auto annotations = workspace->frame().labels;
+    const bool undoBefore = undoEnabled();
+    const auto sides = sideViews(workspace.get());
+    ASSERT_EQ(sides.size(), 3);
+    QVector<QWidget*> sources{view};
+    for (auto* side : sides) sources.append(side);
+    const QStringList keys{"U", "I",  "O",    "J",    "K",
+                           "L", "Up", "Left", "Down", "Right"};
+    for (auto* source : sources)
+        for (const auto& key : keys)
+            for (bool button : {true, false}) {
+                SCOPED_TRACE(key.toStdString() +
+                             (button ? " button" : " shortcut"));
+                workspace->activateWindow();
+                source->setFocus();
+                QApplication::processEvents();
+                view->resetView();
+                const auto start = view->camera();
+                const auto matrix = start.matrix(view->size());
+                QVector<QPointF> sideScreens;
+                for (auto* side : sides)
+                    sideScreens.append(side->project({{1, 2, 3}}));
+                auto expectedCenter = start.center;
+                double expectedScale = start.scale, expectedYaw = start.yaw,
+                       expectedPitch = start.pitch;
+                if (key == "I" || key == "K")
+                    expectedScale = std::clamp(
+                            start.scale +
+                                    (key == "I" ? -5 : 5) *
+                                            PointCloudViewTransform::tangent(),
+                            start.minimumScale, start.maximumScale);
+                else if (key == "Left" || key == "Right")
+                    expectedYaw += key == "Left" ? -20 : 20;
+                else if (key == "Up" || key == "Down")
+                    expectedPitch += key == "Up" ? 10 : -10;
+                else {
+                    const int axis = key == "U" || key == "O" ? 1 : 0;
+                    const double step = key == "U" || key == "J" ? -2 : 2;
+                    for (int i = 0; i < 3; ++i)
+                        expectedCenter[i] += start.basis()[axis][i] * step;
+                }
+                if (button) {
+                    ASSERT_TRUE(cameraButton(key));
+                    cameraButton(key)->click();
+                } else {
+                    QTest::keySequence(
+                            source,
+                            cameraButton(key)->defaultAction()->shortcut());
+                }
+                ASSERT_EQ(animation()->state(), QAbstractAnimation::Running);
+                EXPECT_EQ(view->camera().matrix(view->size()), matrix);
+                animation()->setCurrentTime(150);
+                EXPECT_NE(view->camera().matrix(view->size()), matrix);
+                finish();
+                for (int i = 0; i < 3; ++i)
+                    EXPECT_NEAR(view->camera().center[i], expectedCenter[i],
+                                1e-8);
+                EXPECT_NEAR(view->camera().scale, expectedScale, 1e-8);
+                EXPECT_DOUBLE_EQ(view->camera().yaw, expectedYaw);
+                EXPECT_DOUBLE_EQ(view->camera().pitch, expectedPitch);
+                EXPECT_EQ(workspace->frame().cuboids, boxes);
+                EXPECT_EQ(workspace->frame().labels, annotations);
+                EXPECT_EQ(undoEnabled(), undoBefore);
+                for (int i = 0; i < sides.size(); ++i)
+                    EXPECT_EQ(sides[i]->project({{1, 2, 3}}), sideScreens[i]);
+            }
+}
+
+TEST_F(PointCloudCameraControlsTest, RepeatedCommandsAccumulateAndClamp) {
+    const double yaw = view->camera().yaw;
+    for (int i = 0; i < 12; ++i) view->moveCamera("Right");
+    animation()->setCurrentTime(200);
+    EXPECT_GT(view->camera().yaw, yaw);
+    finish();
+    EXPECT_DOUBLE_EQ(view->camera().yaw, yaw + 240);
+    for (const char* key : {"I", "K"}) {
+        for (int i = 0; i < 30; ++i) view->moveCamera(key);
+        finish();
+        EXPECT_DOUBLE_EQ(view->camera().scale,
+                         key[0] == 'I' ? view->camera().minimumScale
+                                       : view->camera().maximumScale);
+    }
+    for (const char* key : {"Up", "Down"}) {
+        for (int i = 0; i < 30; ++i) view->moveCamera(key);
+        finish();
+        EXPECT_GT(std::abs(view->camera().pitch), 89);
+        EXPECT_LT(std::abs(view->camera().pitch), 90);
+        EXPECT_EQ(view->camera().pitch > 0, key[0] == 'U');
+    }
+}
+
+TEST_F(PointCloudCameraControlsTest, ShortcutsPreserveTextEditing) {
+    QLineEdit field(workspace.get());
+    field.setText("12345");
+    field.show();
+    workspace->activateWindow();
+    field.setFocus();
+    field.setCursorPosition(5);
+    QApplication::processEvents();
+    const auto matrix = view->camera().matrix(view->size());
+    QTest::keyClick(&field, Qt::Key_Left, Qt::ShiftModifier);
+    EXPECT_TRUE(field.hasSelectedText());
+    EXPECT_EQ(view->camera().matrix(view->size()), matrix);
+    EXPECT_EQ(animation()->state(), QAbstractAnimation::Stopped);
+}
+
+TEST_F(PointCloudCameraControlsTest, PanelsStayAtCanvasCorners) {
+    ASSERT_TRUE(controlsToggle());
+    controlsToggle()->click();
+    const auto panels =
+            view->findChildren<QWidget*>("pointcloudCameraControls");
+    ASSERT_EQ(panels.size(), 2);
+    for (const QSize size : {QSize(960, 700), QSize(1400, 900)})
+        for (bool expanded : {false, true}) {
+            workspace->resize(size);
+            if (viewsButton()->isChecked() != expanded) viewsButton()->click();
+            QApplication::processEvents();
+            EXPECT_EQ(panels[0]->x(), 12);
+            EXPECT_EQ(panels[1]->x() + panels[1]->width(), view->width() - 12);
+            for (auto* panel : panels) {
+                EXPECT_EQ(panel->y() + panel->height(), view->height() - 12);
+                EXPECT_TRUE(panel->isVisible());
+            }
+        }
+    for (auto* side : sideViews(workspace.get()))
+        EXPECT_TRUE(side->findChildren<QToolButton*>("pointcloudCameraButton")
+                            .isEmpty());
+}
+
+TEST_F(PointCloudCameraControlsTest, HiddenControlsKeepShortcutsActive) {
+    auto* toggle = controlsToggle();
+    ASSERT_TRUE(toggle);
+    const auto panels =
+            view->findChildren<QWidget*>("pointcloudCameraControls");
+    EXPECT_FALSE(toggle->isChecked());
+    EXPECT_FALSE(toggle->icon().isNull());
+    EXPECT_EQ(toggle->toolTip(), "Show camera controls");
+    const auto matrix = view->camera().matrix(view->size());
+    for (auto* panel : panels) EXPECT_TRUE(panel->isHidden());
+    toggle->click();
+    for (auto* panel : panels) EXPECT_TRUE(panel->isVisible());
+    EXPECT_EQ(toggle->toolTip(), "Hide camera controls");
+    EXPECT_EQ(view->camera().matrix(view->size()), matrix);
+    toggle->click();
+    for (int i = 0; i < 2; ++i) {
+        viewsButton()->click();
+        QApplication::processEvents();
+        for (auto* panel : panels) EXPECT_TRUE(panel->isHidden());
+    }
+    workspace->activateWindow();
+    view->setFocus();
+    QApplication::processEvents();
+    QTest::keyClick(view, Qt::Key_J, Qt::AltModifier);
+    ASSERT_EQ(animation()->state(), QAbstractAnimation::Running);
+    finish();
+    EXPECT_NE(view->camera().matrix(view->size()), matrix);
+    for (auto* panel : panels) EXPECT_TRUE(panel->isHidden());
+}
+
+TEST_F(PointCloudCameraControlsTest, ShortcutDialogListsEveryCameraBinding) {
+    QStringList rendered;
+    QTimer::singleShot(0, [&] {
+        auto* dialog =
+                qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        for (auto* label : dialog->findChildren<QLabel*>())
+            rendered.append(label->text());
+        dialog->accept();
+    });
+    ASSERT_TRUE(triggerText(workspace.get(), "Keyboard shortcuts"));
+    EXPECT_TRUE(rendered.contains("3D camera"));
+    for (auto* button :
+         view->findChildren<QToolButton*>("pointcloudCameraButton"))
+        EXPECT_TRUE(
+                rendered.contains(button->defaultAction()->shortcut().toString(
+                        QKeySequence::NativeText)));
+    EXPECT_FALSE(rendered.contains("Shift+Arrow keys"));
+}
+
+TEST(PointCloudCameraAxesTest, BoundsAnchorStaysFixedDuringNavigationAndFocus) {
+    for (bool containsOrigin : {true, false}) {
+        SCOPED_TRACE(containsOrigin);
+        PointCloudFrame frame;
+        frame.points =
+                containsOrigin
+                        ? QVector<QVector4D>{{-2, -3, -4, 0}, {6, 7, 8, 0}}
+                        : QVector<QVector4D>{{10, 20, 30, 0}, {20, 40, 60, 0}};
+        frame.labels.fill(0, 2);
+        PointCloudView view;
+        view.resize(800, 600);
+        view.show();
+        view.setFrame(&frame);
+        view.setView(0);
+        const CuboidVector origin = containsOrigin ? CuboidVector{{0, 0, 0}}
+                                                   : CuboidVector{{15, 30, 45}};
+        auto midpoint = origin;
+        midpoint[0] += 2.5;
+        const auto assertRedAxis = [&] {
+            const auto at =
+                    perspectiveProject(view.camera(), view.size(), midpoint);
+            const QImage image = view.grabFramebuffer();
+            const QPoint physical = (at * view.devicePixelRatioF()).toPoint();
+            bool red = false;
+            for (int dy = -2; dy <= 2; ++dy)
+                for (int dx = -2; dx <= 2; ++dx) {
+                    const QPoint pixel = physical + QPoint(dx, dy);
+                    if (!image.rect().contains(pixel)) continue;
+                    const QColor color = image.pixelColor(pixel);
+                    red |= color.red() > 60 && color.green() < 10 &&
+                           color.blue() < 10;
+                }
+            EXPECT_TRUE(red);
+        };
+        QApplication::processEvents();
+        assertRedAxis();
+        view.moveCamera("J");
+        auto* animation = view.findChild<QVariantAnimation*>(
+                "CuboidPerspectiveFocusAnimation");
+        ASSERT_TRUE(animation);
+        animation->setCurrentTime(animation->duration());
+        assertRedAxis();
+        PointCloudCuboid box;
+        box.center = midpoint;
+        box.size = {{10, 10, 10}};
+        view.focusCuboid(box);
+        animation->setCurrentTime(animation->duration());
+        assertRedAxis();
+    }
+}
+
+// Axes participate in scene depth but never in the owner-ID picking pass.
+TEST(PointCloudCameraAxesTest, DepthOcclusionAndPickingUseRealGL) {
+    PointCloudFrame frame;
+    frame.points = {{-3, -3, -3, 0}, {3, 3, 3, 0}, {2, -2, 0, 0}};
+    frame.labels = {0, 0, 1};
+    PointCloudView view;
+    view.resize(640, 480);
+    view.show();
+    view.setFrame(&frame);
+    view.setColorMode(PointCloudColorMode::Rgb);
+    view.setPointSize(10);
+    view.setView(1);
+    QApplication::processEvents();
+    ASSERT_TRUE(view.rendererReady());
+    const QPoint at =
+            perspectiveProject(view.camera(), view.size(), {{2, -2, 0}})
+                    .toPoint();
+    QImage image = view.grabFramebuffer();
+    const QPoint physical = (QPointF(at) * view.devicePixelRatioF()).toPoint();
+    const QColor white = image.pixelColor(physical);
+    EXPECT_GT(white.red(), 240);
+    EXPECT_GT(white.green(), 240);
+    EXPECT_GT(white.blue(), 240);
+    QVector<int> selected;
+    view.onSelection = [&](const QVector<int>& ids) { selected = ids; };
+    view.setTool(PointCloudView::Brush);
+    view.setBrushSize(2);
+    testMouseClick(&view, Qt::LeftButton, Qt::NoModifier, at);
+    EXPECT_EQ(selected, QVector<int>({2}));
+    view.setVisibility({1}, {});
+    image = view.grabFramebuffer();
+    bool red = false;
+    for (int dy = -2; dy <= 2; ++dy)
+        for (int dx = -2; dx <= 2; ++dx) {
+            const QColor color = image.pixelColor(physical + QPoint(dx, dy));
+            red |= color.red() > 60 && color.green() < 10 && color.blue() < 10;
+        }
+    EXPECT_TRUE(red);
+    selected.clear();
+    testMouseClick(&view, Qt::LeftButton, Qt::NoModifier, at);
+    EXPECT_TRUE(selected.isEmpty());
+    frame.points.clear();
+    frame.labels.clear();
+    view.setFrame(&frame);
+    EXPECT_EQ(view.grabFramebuffer().pixelColor(physical), QColor(Qt::black));
+}
+
+namespace {
+class PointCloudDisplayUpdatesTest : public PointCloudWorkspaceControlsTest {
+protected:
+    void SetUp() override {
+        PointCloudWorkspaceControlsTest::SetUp();
+        if (HasFatalFailure()) return;
+        original = {0,           10,         pack(10, 1), pack(10, 1),
+                    pack(30, 1), pack(0, 7), 0xffffffffu, 30,
+                    pack(70, 2), 0,          pack(10, 2), 70};
+        QFile raw(cloud(0));
+        ASSERT_TRUE(raw.open(QIODevice::WriteOnly));
+        const float intensities[] = {NAN, INFINITY, -INFINITY, 0, 4, 10,
+                                     5,   6,        8,         2, 1, 3};
+        for (int i = 0; i < original.size(); ++i) {
+            const float point[] = {float(i * 4), float(i * 4 + 1),
+                                   float(i * 4 + 2), intensities[i]};
+            ASSERT_EQ(raw.write(reinterpret_cast<const char*>(point),
+                                sizeof(point)),
+                      sizeof(point));
+        }
+        raw.close();
+        ASSERT_TRUE(writeLabelsFile(labelPath(0), original));
+        {
+            ModalDriver warnings(workspace.get());
+            warnings.start();
+            ASSERT_TRUE(workspace->openFile(cloud(0)));
+            ASSERT_EQ(warnings.warnings.size(), 1);
+            EXPECT_TRUE(warnings.warnings.first().contains(
+                    "3 points have nonfinite intensity"));
+        }
+        view = workspace->findChild<PointCloudView*>();
+        ASSERT_TRUE(view && view->isValid());
+        ASSERT_TRUE(workspace->findChild<QComboBox*>("PointCloudColorMode"));
+        view->grabFramebuffer();
+    }
+    QListWidgetItem* instance(int semantic, int id) const {
+        for (int row = 0; row < instances->count(); ++row) {
+            auto* item = instances->item(row);
+            if (item->data(Qt::UserRole).toInt() == id &&
+                item->data(Qt::UserRole + 1).toInt() == semantic)
+                return item;
+        }
+        return nullptr;
+    }
+    void expectVisible(const std::function<bool(quint32)>& predicate) {
+        QVector<int> expected;
+        for (int i = 0; i < labels().size(); ++i)
+            if (predicate(labels()[i])) expected.append(i);
+        EXPECT_EQ(view->visibleIndices(), expected);
+    }
+    void expectFullRefresh() {
+        const auto visible = view->visibleIndices();
+        const QImage incremental = view->grabFramebuffer();
+        view->updateColors();
+        EXPECT_EQ(view->grabFramebuffer(), incremental);
+        workspace->refresh();
+        EXPECT_EQ(view->visibleIndices(), visible);
+        EXPECT_EQ(view->grabFramebuffer(), incremental);
+    }
+    PointCloudView* view = nullptr;
+    QVector<quint32> original;
+};
+}  // namespace
+
+TEST_F(PointCloudDisplayUpdatesTest, BulkVisibilitySurvivesRefresh) {
+    ASSERT_TRUE(triggerText(workspace.get(), "Toggle all classes"));
+    EXPECT_TRUE(view->visibleIndices().isEmpty());
+    ASSERT_TRUE(triggerText(workspace.get(), "Toggle all classes"));
+    expectVisible([](quint32) { return true; });
+    ASSERT_TRUE(triggerText(workspace.get(), "Toggle all instances"));
+    expectVisible([](quint32 label) { return !(label >> 16); });
+    workspace->refresh();
+    expectVisible([](quint32 label) { return !(label >> 16); });
+    ASSERT_TRUE(triggerText(workspace.get(), "Toggle all instances"));
+    expectVisible([](quint32 label) { return bool(label >> 16); });
+    workspace->restoreAll();
+    expectVisible([](quint32) { return true; });
+    EXPECT_EQ(labels(), original);
+}
+
+TEST_F(PointCloudDisplayUpdatesTest, PairKeysPreserveSelectionAndFocus) {
+    QVector<QColor> colors;
+    for (int i = 0; i < labels().size(); ++i)
+        colors.append(view->pointColorAt(i));
+    ASSERT_TRUE(instance(10, 1) && instance(30, 1) && instance(10, 2));
+    instance(10, 1)->setSelected(true);
+    instance(30, 1)->setSelected(true);
+    for (int i = 0; i < labels().size(); ++i) {
+        const bool selected =
+                labels()[i] == pack(10, 1) || labels()[i] == pack(30, 1);
+        if (selected) {
+            const auto tint = view->pointColorAt(i);
+            EXPECT_NEAR(tint.redF(), colors[i].redF() * .4 + .6, 2e-5);
+            EXPECT_NEAR(tint.greenF(), colors[i].greenF() * .4 + .51, 2e-5);
+            EXPECT_NEAR(tint.blueF(), colors[i].blueF() * .4 + .12, 2e-5);
+        } else
+            EXPECT_EQ(view->pointColorAt(i), colors[i]);
+    }
+    instance(10, 1)->setCheckState(Qt::Checked);
+    instance(30, 1)->setCheckState(Qt::Checked);
+    expectVisible([&](quint32 label) {
+        return label == pack(10, 1) || label == pack(30, 1);
+    });
+    workspace->refresh();
+    EXPECT_EQ(instances->selectedItems().size(), 2);
+    EXPECT_FALSE(instance(10, 2)->isSelected());
+    classes->item(classListRow(classes, 30))->setCheckState(Qt::Unchecked);
+    expectVisible([&](quint32 label) { return label == pack(10, 1); });
+    expectFullRefresh();
+    EXPECT_EQ(labels(), original);
+}
+
+TEST_F(PointCloudDisplayUpdatesTest, NoopsAndSaveDoNotUploadPointAttributes) {
+    const int positions = view->property("positionUploads").toInt();
+    const int colors = view->property("colorUploads").toInt();
+    selectClass(30);
+    workspace->refresh();
+    selectClass(10);
+    setOperation("Assign");
+    workspace->applySelection({1});  // Already class 10, without an instance.
+    view->grabFramebuffer();
+    EXPECT_EQ(view->property("colorUploads").toInt(), colors);
+    EXPECT_EQ(view->property("positionUploads").toInt(), positions);
+    workspace->applySelection({0});
+    view->grabFramebuffer();
+    EXPECT_EQ(view->property("colorUploadPoints").toInt(), 1);
+    const int editedColors = view->property("colorUploads").toInt();
+    ASSERT_TRUE(workspace->saveWork());
+    workspace->refresh();
+    view->grabFramebuffer();
+    EXPECT_EQ(view->property("colorUploads").toInt(), editedColors);
+    EXPECT_EQ(view->property("positionUploads").toInt(), positions);
+    expectFullRefresh();
+}
+
+TEST_F(PointCloudDisplayUpdatesTest, ModesFiltersAndHistoryMatchFullUpload) {
+    auto* mode = workspace->findChild<QComboBox*>("PointCloudColorMode");
+    for (int color : {0, 1, 3})
+        for (int filter = 0; filter < 3; ++filter) {
+            SCOPED_TRACE(std::to_string(color) + "/" + std::to_string(filter));
+            workspace->restoreAll();
+            mode->setCurrentIndex(color);
+            instances->clearSelection();
+            if (filter == 1)
+                classes->item(classListRow(classes, 10))
+                        ->setCheckState(Qt::Unchecked);
+            if (filter == 2) instance(10, 1)->setCheckState(Qt::Checked);
+            selectClass(30);
+            setOperation("Assign");
+            view->grabFramebuffer();
+            const int positions = view->property("positionUploads").toInt();
+            workspace->applySelection({0, 1, 7, 9});
+            expectFullRefresh();
+            undo();
+            expectFullRefresh();
+            ASSERT_TRUE(triggerText(workspace.get(), "Redo"));
+            expectFullRefresh();
+            undo();
+            EXPECT_EQ(labels(), original);
+            EXPECT_EQ(view->property("positionUploads").toInt(), positions);
+        }
+}
+
+TEST_F(PointCloudDisplayUpdatesTest, ToolsPreserveEveryColorMode) {
+    auto* mode = workspace->findChild<QComboBox*>("PointCloudColorMode");
+    for (int color = 0; color < mode->count(); ++color) {
+        mode->setCurrentIndex(color);
+        for (const auto* tool : {"Brush", "Polygon", "Browse"}) {
+            auto* action = workspace->findChild<QAction*>(
+                    "PointCloudTool" + QString::fromLatin1(tool));
+            ASSERT_TRUE(action);
+            action->trigger();
+            EXPECT_EQ(mode->currentIndex(), color);
+        }
+    }
+    EXPECT_EQ(labels(), original);
+}
+
+TEST_F(PointCloudDisplayUpdatesTest, ReplacementResetsIntensityAtSameRevision) {
+    auto* mode = workspace->findChild<QComboBox*>("PointCloudColorMode");
+    mode->setCurrentIndex(mode->findText("Intensity"));
+    ASSERT_TRUE(writeControlsCloud(cloud(1)));
+    QFile raw(cloud(1));
+    ASSERT_TRUE(raw.open(QIODevice::WriteOnly));
+    for (int i = 0; i < 12; ++i) {
+        const float point[] = {float(i * 4), float(i * 4 + 1), float(i * 4 + 2),
+                               float(100 + i * 100 / 11.)};
+        raw.write(reinterpret_cast<const char*>(point), sizeof(point));
+    }
+    raw.close();
+    ASSERT_TRUE(workspace->openFile(cloud(1)));
+    const auto first = view->pointColor(0), last = view->pointColor(11);
+    EXPECT_NEAR(first.x(), 0, 1e-6);
+    EXPECT_NEAR(first.y(), .25, 1e-6);
+    EXPECT_NEAR(first.z(), 1, 1e-6);
+    EXPECT_NEAR(last.x(), 1, 1e-6);
+    EXPECT_NEAR(last.y(), .9, 1e-6);
+    EXPECT_NEAR(last.z(), .2, 1e-6);
+    expectFullRefresh();
+}
+
+TEST_F(PointCloudDisplayUpdatesTest, FailedRenderingRetainsDocumentAndDisplay) {
+    ASSERT_TRUE(writeControlsCloud(cloud(1)));
+    for (int color : {0, 1, 3}) {
+        SCOPED_TRACE(color);
+        workspace->restoreAll();
+        workspace->findChild<QComboBox*>("PointCloudColorMode")
+                ->setCurrentIndex(color);
+        selectClass(10);
+        setOperation("Assign");
+        workspace->applySelection({0});
+        selectInstance(30, 1);
+        classes->item(classListRow(classes, 10))->setCheckState(Qt::Unchecked);
+        const auto before = labels();
+        const auto visible = view->visibleIndices();
+        QVector<QVector3D> colors;
+        for (int i = 0; i < labels().size(); ++i)
+            colors.append(view->pointColor(i));
+        const QSize previous = view->size();
+        view->makeCurrent();
+        GLint maximum = 0;
+        view->context()->functions()->glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE,
+                                                    &maximum);
+        view->doneCurrent();
+        ASSERT_GT(maximum, 0);
+        // Exceed the driver's dimension limit without allocating a huge image.
+        view->setFixedSize(maximum + 1, 64);
+        {
+            PermissionRestore guard(temporary.path(), kReadOnlyFolder);
+            ModalDriver driver(workspace.get());
+            driver.answer = QMessageBox::Discard;
+            driver.start();
+            EXPECT_FALSE(workspace->openFile(cloud(1)));
+            ASSERT_FALSE(driver.warnings.isEmpty());
+            EXPECT_TRUE(driver.warnings.last().contains("rendering failed"));
+        }
+        view->setMinimumSize(0, 0);
+        view->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+        view->resize(previous);
+        QApplication::processEvents();
+        EXPECT_EQ(workspace->frame().path, cloud(0));
+        EXPECT_EQ(labels(), before);
+        EXPECT_TRUE(workspace->dirty());
+        EXPECT_EQ(view->visibleIndices(), visible);
+        for (int i = 0; i < labels().size(); ++i)
+            EXPECT_EQ(view->pointColor(i), colors[i]);
+        expectFullRefresh();
+        undo();
+        EXPECT_EQ(labels(), original);
+    }
+}
+
+TEST_F(PointCloudWorkspaceControlsTest,
+       NavigationKeepsRowsPendingTargetAndFocus) {
+    for (int i = 1; i < 5; ++i) ASSERT_TRUE(writeControlsCloud(cloud(i)));
+    ASSERT_TRUE(workspace->openFile(temporary.path()));
+    ASSERT_EQ(files->count(), 5);
+    auto* first = files->item(0);
+    QFile changed(cloud(1));
+    ASSERT_TRUE(changed.open(QIODevice::Append));
+    const float extra[] = {1, 2, 3, 4};
+    changed.write(reinterpret_cast<const char*>(extra), sizeof(extra));
+    changed.close();
+    workspace->activateWindow();
+    files->setFocus();
+    QApplication::processEvents();
+    ASSERT_TRUE(files->hasFocus());
+    QPointer<QProgressDialog> progress;
+    bool observed = false;
+    QTimer loading;
+    QObject::connect(&loading, &QTimer::timeout, workspace.get(), [&] {
+        progress = workspace->findChild<QProgressDialog*>(
+                "PointCloudLoadProgress");
+        if (!progress) return;
+        loading.stop();
+        observed = true;
+        EXPECT_EQ(progress->minimumDuration(), 500);
+        EXPECT_FALSE(progress->isVisible());
+        EXPECT_FALSE(workspace->centralWidget()->isEnabled());
+        QTest::keyClick(workspace.get(), Qt::Key_D);
+        QTest::keyClick(workspace.get(), Qt::Key_D);
+        QTest::keyClick(workspace.get(), Qt::Key_A);
+    });
+    loading.start(0);
+    QTest::keyClick(files, Qt::Key_D);
+    QApplication::processEvents();
+    EXPECT_TRUE(observed);
+    EXPECT_EQ(workspace->frame().path, cloud(2));
+    EXPECT_EQ(files->currentRow(), 2);
+    EXPECT_EQ(files->item(0), first);
+    EXPECT_TRUE(files->hasFocus());
+    EXPECT_TRUE(progress.isNull());
+    EXPECT_TRUE(workspace->centralWidget()->isEnabled());
+    EXPECT_TRUE(workspace->findChildren<QProgressDialog*>().isEmpty());
+    loading.stop();
+}
+
+TEST_F(PointCloudWorkspaceControlsTest, FirstSaveProtectsNewlyAppearedTarget) {
+    ASSERT_TRUE(QFile::remove(labelPath(0)));
+    ASSERT_TRUE(workspace->openFile(cloud(0)));
+    selectClass(10);
+    workspace->applySelection({0});
+    QVector<quint32> external(8, 30);
+    ASSERT_TRUE(writeLabelsFile(labelPath(0), external));
+    ModalDriver driver(workspace.get());
+    driver.answer = QMessageBox::Cancel;
+    driver.start();
+    EXPECT_FALSE(workspace->saveWork());
+    EXPECT_EQ(uint32Values(labelPath(0)), external);
+    EXPECT_TRUE(workspace->dirty());
+    EXPECT_EQ(driver.confirmations.size(), 1);
+}
+
+TEST_F(PointCloudWorkspaceControlsTest, ZeroSemanticMergeReportsError) {
+    ASSERT_TRUE(writeLabelsFile(labelPath(0),
+                                {pack(0, 1), pack(0, 2), 0, 0, 0, 0, 0, 0}));
+    ModalDriver driver(workspace.get());
+    driver.answer = QMessageBox::Yes;
+    driver.start();
+    ASSERT_TRUE(workspace->openFile(cloud(0)));
+    driver.warnings.clear();
+    const auto before = labels();
+    ASSERT_EQ(instances->count(), 2);
+    instances->setCurrentRow(0);
+    for (int row = 0; row < instances->count(); ++row)
+        instances->item(row)->setSelected(true);
+    ASSERT_TRUE(triggerText(workspace.get(), "Merge into current instance"));
+    EXPECT_EQ(driver.warnings.size(), 1);
+    EXPECT_EQ(labels(), before);
+    EXPECT_FALSE(workspace->dirty());
+}
+
+TEST_F(PointCloudDisplayUpdatesTest, CoalescedEditsAndNoopPreserveRedo) {
+    selectClass(10);
+    setOperation("Assign");
+    const int positionUploads = view->property("positionUploads").toInt();
+    workspace->applySelection({0});
+    selectClass(30);
+    workspace->applySelection({9});
+    expectFullRefresh();
+    undo();
+    selectClass(10);
+    workspace->applySelection({0});  // No-op must leave redo available.
+    ASSERT_TRUE(triggerText(workspace.get(), "Redo"));
+    EXPECT_EQ(labels()[0], 10u);
+    EXPECT_EQ(labels()[9], 30u);
+    EXPECT_EQ(view->property("positionUploads").toInt(), positionUploads);
+    expectFullRefresh();
+}
+
+namespace {
+QString editWorkspaceClass(PointCloudWindow& workspace,
+                           bool editing,
+                           const QString& name = QString(),
+                           int id = -1) {
+    QString initial;
+    bool visited = false;
+    QTimer timer;
+    QObject::connect(&timer, &QTimer::timeout, [&] {
+        auto* dialog = qobject_cast<PointCloudClassDialog*>(
+                QApplication::activeModalWidget());
+        if (!dialog) return;
+        timer.stop();
+        visited = true;
+        auto* input = dialog->findChild<QLineEdit*>("classDefinitionName");
+        initial = input->text();
+        if (name.isNull()) {
+            dialog->reject();
+        } else {
+            input->setText(name);
+            if (id >= 0)
+                dialog->findChild<QSpinBox*>("classDefinitionId")->setValue(id);
+            dialog->accept();
+        }
+    });
+    timer.start(5);
+    workspace.editClass(editing);
+    EXPECT_TRUE(visited);
+    return initial;
+}
+}  // namespace
+
+TEST(PointCloudConfigPersistenceTest, ClassOnlyAutosaveUsesSettingsDirectory) {
+    QTemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                       directory.path());
+    QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope,
+                       directory.path());
+    PointCloudWindow workspace;
+    workspace.findChild<QTabWidget*>("pointcloudTabs")->setCurrentIndex(1);
+    editWorkspaceClass(workspace, false, "Vehicle", 10);
+    ASSERT_TRUE(workspace.frame().path.isEmpty());
+    ASSERT_TRUE(workspace.configDirty());
+    const QString target =
+            QDir(QFileInfo(QSettings("anylabeling", "pointcloud").fileName())
+                         .absolutePath())
+                    .filePath("pointcloud_classes.json");
+    waitMillis(450);
+    EXPECT_FALSE(workspace.configDirty());
+    const auto root = QJsonDocument::fromJson(fileBytes(target)).object();
+    const auto classes =
+            root.value("segmentation").toObject().value("classes").toArray();
+    ASSERT_EQ(classes.size(), 2);
+    EXPECT_EQ(classes[1].toObject().value("name").toString(), "Vehicle");
+    EXPECT_FALSE(workspace.findChild<QFileDialog*>());
+}
+
+TEST_F(PointCloudWorkspaceControlsTest, PartialSaveKeepsOnlyConfigDirty) {
+    selectClass(10);
+    editWorkspaceClass(*workspace, true, "Custom");
+    ASSERT_TRUE(workspace->configDirty());
+    selectClass(10);
+    workspace->applySelection({6});
+    ASSERT_TRUE(workspace->dirty());
+    const QString config = temporary.filePath("controls-classes.json");
+    ASSERT_TRUE(QFile::remove(config));
+    ASSERT_TRUE(QDir().mkdir(config));
+    ModalDriver driver(workspace.get());
+    driver.start();
+    EXPECT_FALSE(workspace->autosave());
+    const auto saved = workspace->frame().labels;
+    EXPECT_EQ(uint32Values(labelPath(0)), saved);
+    EXPECT_TRUE(workspace->configDirty());
+    EXPECT_TRUE(workspace->dirty());
+    waitMillis(450);
+    ASSERT_EQ(driver.warnings.size(), 1);
+    EXPECT_TRUE(driver.warnings[0].contains("class definitions"));
+    // A second save with the destination repaired writes only the config.
+    const auto modified = QFileInfo(labelPath(0)).lastModified();
+    ASSERT_TRUE(QDir().rmdir(config));
+    EXPECT_TRUE(workspace->saveWork(true));
+    EXPECT_FALSE(workspace->configDirty());
+    EXPECT_FALSE(workspace->dirty());
+    EXPECT_EQ(QFileInfo(labelPath(0)).lastModified(), modified);
+}
+
+TEST_F(PointCloudWorkspaceControlsTest,
+       DiscardRestoresConfigOnlyAfterReplacementSucceeds) {
+    ASSERT_TRUE(writeControlsCloud(cloud(1)));
+    selectClass(10);
+    const QString original = definedClassNames(classes).value(10);
+    editWorkspaceClass(*workspace, true, "Unsaved");
+    selectClass(10);
+    workspace->applySelection({6});
+    ASSERT_TRUE(triggerAction(workspace.get(), "PointCloudToolPolygon"));
+    auto* view = workspace->findChild<PointCloudView*>();
+    ASSERT_TRUE(view);
+    sendMouse(view, QEvent::MouseButtonPress, {100, 100}, Qt::LeftButton,
+              Qt::LeftButton);
+    ASSERT_TRUE(view->selectionActive());
+    const auto before = labels();
+    const QString broken = temporary.filePath("broken.bin");
+    ASSERT_TRUE(writeFile(broken, QByteArray("broken")));
+    ModalDriver driver(workspace.get());
+    driver.answer = QMessageBox::Discard;
+    driver.start();
+    EXPECT_FALSE(workspace->openFile(broken));
+    EXPECT_TRUE(workspace->configDirty());
+    EXPECT_EQ(labels(), before);
+    selectClass(10);
+    EXPECT_TRUE(classes->currentItem()->text().contains("Unsaved"));
+    EXPECT_TRUE(canUndo(*workspace));
+    sendMouse(view, QEvent::MouseButtonPress, {100, 100}, Qt::LeftButton,
+              Qt::LeftButton);
+    ASSERT_TRUE(view->selectionActive());
+    ASSERT_TRUE(workspace->openFile(cloud(1)));
+    EXPECT_FALSE(workspace->dirty());
+    EXPECT_FALSE(workspace->configDirty());
+    selectClass(10);
+    EXPECT_EQ(definedClassNames(classes).value(10), original);
+    EXPECT_FALSE(canUndo(*workspace));
+}
+
+TEST_F(PointCloudWorkspaceControlsTest,
+       UnknownNamesAndMissingDefinitionDeletion) {
+    ASSERT_TRUE(
+            writeLabelsFile(labelPath(0), {60000, 60000, 0, 0, 0, 0, 0, 0}));
+    ASSERT_TRUE(workspace->openFile(cloud(0)));
+    selectClass(60000);
+    EXPECT_EQ(editWorkspaceClass(*workspace, true), "Unknown");
+    editWorkspaceClass(*workspace, false, "Unknown", 60001);
+    EXPECT_EQ(editWorkspaceClass(*workspace, false), "Unknown(1)");
+    editWorkspaceClass(*workspace, false, "Unknown(1)", 60002);
+    EXPECT_EQ(editWorkspaceClass(*workspace, false), "Unknown(2)");
+    selectClass(60000);
+    ModalDriver driver(workspace.get());
+    driver.answer = QMessageBox::Yes;
+    driver.start();
+    workspace->removeClass();
+    EXPECT_EQ(labels().count(60000), 0);
+    EXPECT_EQ(classListRow(classes, 60000), -1);
+    undo();
+    EXPECT_EQ(labels().count(60000), 2);
+}
+
+TEST_F(PointCloudWorkspaceControlsTest, CloseHidesAndReopenPreservesSession) {
+    selectClass(10);
+    workspace->applySelection({6});
+    auto* polygon = workspace->findChild<QAction*>("PointCloudToolPolygon");
+    ASSERT_TRUE(polygon);
+    polygon->trigger();
+    auto* view = workspace->findChild<PointCloudView*>();
+    ASSERT_TRUE(view);
+    auto& camera = const_cast<PointCloudViewTransform&>(view->camera());
+    camera.center = {{1, 2, 3}};
+    camera.scale = 42;
+    const auto before = labels();
+    const auto center = camera.center;
+    bool destroyed = false;
+    QObject::connect(workspace.get(), &QObject::destroyed,
+                     [&] { destroyed = true; });
+    ASSERT_TRUE(workspace->close());
+    EXPECT_FALSE(destroyed);
+    EXPECT_FALSE(workspace->isVisible());
+    workspace->show();
+    QApplication::processEvents();
+    EXPECT_TRUE(workspace->isVisible());
+    EXPECT_EQ(camera.center, center);
+    EXPECT_EQ(camera.scale, 42);
+    EXPECT_EQ(labels(), before);
+    EXPECT_TRUE(polygon->isChecked());
+    undo();
+    EXPECT_EQ(labels()[6], 0u);
+    // The stack capture must not outlive this test.
+    QObject::disconnect(workspace.get(), &QObject::destroyed, nullptr, nullptr);
+}
+
+TEST(PointCloudDialogTest, ApprovedCloseDeletesHiddenWorkspace) {
+    QPointer<PointCloudWindow> workspace = new PointCloudWindow;
+    workspace->hide();
+    workspace->closeAfterApproval();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    EXPECT_TRUE(workspace.isNull());
+}
+
+TEST(PointCloudCameraTest, RejectedAndBlankConfigurationKeepPanelHidden) {
+    PointCloudWindow window;
+    auto* panel = window.findChild<PointCloudCameraPanel*>();
+    ASSERT_TRUE(panel);
+    PointCloudCameraConfigurationDialog cancelled(&window, {});
+    QTimer::singleShot(0, &cancelled, &QDialog::reject);
+    EXPECT_EQ(cancelled.exec(), QDialog::Rejected);
+    EXPECT_TRUE(panel->isHidden());
+    PointCloudCameraConfigurationDialog blank(&window, {});
+    QTimer::singleShot(0, &blank, [&] {
+        auto* directory =
+                blank.findChild<QLineEdit*>("PointCloudCameraDirectory");
+        auto* calibration =
+                blank.findChild<QLineEdit*>("PointCloudCameraCalibration");
+        ASSERT_TRUE(directory && calibration);
+        directory->setText("   ");
+        calibration->setText("/missing/invalid.json");
+        blank.findChild<QPushButton*>("PointCloudCameraOk")->click();
+    });
+    EXPECT_EQ(blank.exec(), QDialog::Accepted);
+    EXPECT_TRUE(blank.configuration().isEmpty());
+    EXPECT_TRUE(panel->isHidden());
+    EXPECT_TRUE(blank.findChild<QLabel*>("PointCloudCameraConfigurationError")
+                        ->isHidden());
+}
+
+TEST(PointCloudCameraTest, EmptyProjectionResetsDepthLegendAndOverlay) {
+    QTemporaryDir directory;
+    QImage black(64, 64, QImage::Format_RGB32);
+    black.fill(Qt::black);
+    const QString image = directory.filePath("frame.png");
+    ASSERT_TRUE(black.save(image));
+    PointCloudCameraSource source;
+    source.directory = directory.path();
+    source.imagePaths.insert("frame", image);
+    source.hasCalibration = true;
+    source.calibration.imageSize = {64, 64};
+    source.calibration.cameraMatrix = {{32, 0, 32, 0, 32, 32, 0, 0, 1}};
+    source.calibration.pointCloudToCamera = {
+            {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}};
+    PointCloudCameraPanel panel;
+    panel.setSource(source);
+    PointCloudFrame frame;
+    frame.path = directory.filePath("frame.bin");
+    frame.points = {{0, 0, 5, 0}};
+    frame.labels = {0};
+    panel.setFrame(&frame);
+    auto* legend = panel.findChild<QLabel*>("PointCloudCameraDepthLegend");
+    ASSERT_TRUE(legend);
+    EXPECT_NE(legend->text(), "Near → Far");
+    frame.points = {{0, 0, -1, 0}};
+    panel.setFrame(&frame);
+    EXPECT_EQ(legend->text(), "Near → Far");
+    auto* size = panel.findChild<QSlider*>("PointCloudCameraPointSize");
+    ASSERT_TRUE(size);
+    size->setValue(7);
+    auto* view = panel.findChild<QGraphicsView*>("PointCloudCameraView");
+    ASSERT_TRUE(view);
+    QImage rendered(64, 64, QImage::Format_RGB32);
+    rendered.fill(Qt::magenta);
+    QPainter painter(&rendered);
+    view->scene()->render(&painter, QRectF(0, 0, 64, 64), QRectF(0, 0, 64, 64));
+    painter.end();
+    EXPECT_EQ(rendered.pixelColor(32, 32), QColor(Qt::black));
+}
+
 int main(int argc, char** argv) {
+    QTemporaryDir settings;
+    if (!settings.isValid()) return 2;
+    // Explicit organization/application settings use NativeFormat.
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                       settings.path());
+    QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope,
+                       settings.path());
+    QSettings::setPath(QSettings::NativeFormat, QSettings::SystemScope,
+                       settings.path());
     QApplication app(argc, argv);
     if (argc == 3) {
         const QString mode = QString::fromLocal8Bit(argv[1]);

@@ -201,10 +201,7 @@ public:  // Temporary color
     inline virtual float getOpacity() const { return m_opacity; }
 
     //! Set opacity activation state
-    inline virtual void setOpacity(float opacity) {
-        m_opacity = opacity;
-        setRedraw(false);
-    }
+    inline virtual void setOpacity(float opacity) { m_opacity = opacity; }
 
     //! Point Gaussian shader presets (matching ParaView)
     enum PointGaussianShaderPreset {

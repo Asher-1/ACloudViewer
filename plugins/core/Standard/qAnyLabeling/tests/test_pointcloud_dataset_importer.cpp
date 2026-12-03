@@ -6,8 +6,10 @@
 // ----------------------------------------------------------------------------
 
 #include <gtest/gtest.h>
+#include <zlib.h>
 
 #include <QCoreApplication>
+#include <QDataStream>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -30,6 +32,31 @@ QByteArray read(const QString& path) {
 bool write(const QString& path, const QByteArray& bytes) {
     QFile file(path);
     return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+}
+
+// A stored single-member ZIP makes malformed names and XML payloads explicit.
+QByteArray storedZip(const QByteArray& name, const QByteArray& payload) {
+    QByteArray bytes;
+    QDataStream out(&bytes, QIODevice::WriteOnly);
+    out.setByteOrder(QDataStream::LittleEndian);
+    const quint32 crc = crc32(0, reinterpret_cast<const Bytef*>(payload.data()),
+                              uInt(payload.size()));
+    out << quint32(0x04034b50) << quint16(20) << quint16(0) << quint16(0)
+        << quint16(0) << quint16(0) << crc << quint32(payload.size())
+        << quint32(payload.size()) << quint16(name.size()) << quint16(0);
+    out.writeRawData(name.data(), name.size());
+    out.writeRawData(payload.data(), payload.size());
+    const quint32 central = bytes.size();
+    out << quint32(0x02014b50) << quint16(20) << quint16(20) << quint16(0)
+        << quint16(0) << quint16(0) << quint16(0) << crc
+        << quint32(payload.size()) << quint32(payload.size())
+        << quint16(name.size()) << quint16(0) << quint16(0) << quint16(0)
+        << quint16(0) << quint32(0) << quint32(0);
+    out.writeRawData(name.data(), name.size());
+    const quint32 centralSize = bytes.size() - central;
+    out << quint32(0x06054b50) << quint16(0) << quint16(0) << quint16(1)
+        << quint16(1) << centralSize << central << quint16(0);
+    return bytes;
 }
 }  // namespace
 
@@ -422,6 +449,99 @@ TEST(PointCloudDatasetImporter, RoundTripFormatsAndAtomicApplyRollback) {
                 error.contains(QStringLiteral("checksum")))
             << (QStringLiteral("corrupted ZIP checksum must be rejected"))
                        .toStdString();
+}
+
+TEST(PointCloudDatasetImporter, EmptySubsetPreservesUnmatchedTargets) {
+    QTemporaryDir directory;
+    PointCloudDatasetExportOptions options;
+    options.outputPath = directory.filePath("subset.zip");
+    options.format = "sly_pointcloud";
+    options.includePointCloud = false;
+    PointCloudFrame frame;
+    frame.path = directory.filePath("000000.bin");
+    frame.points = {{1, 2, 3, 0}};
+    options.frames = {frame};
+    options.classNames.insert(10, "Car");
+    options.classColors.insert(10, QColor("#123456"));
+    QString error;
+    ASSERT_TRUE(exportPointCloudDataset(options, {}, &error))
+            << error.toStdString();
+    QVector<PointCloudDatasetImportTarget> targets;
+    PointCloudCuboid box;
+    box.id = 1;
+    box.classId = 10;
+    box.size = {{2, 3, 4}};
+    for (int i = 0; i < 3; ++i) {
+        PointCloudDatasetImportTarget target;
+        target.path =
+                directory.filePath(QString("%1.bin").arg(i, 6, 10, QChar('0')));
+        target.labelPath = target.path + ".label";
+        target.cuboidPath = target.path + ".cuboids.json";
+        ASSERT_TRUE(write(target.path, "cloud"));
+        if (i < 2)
+            ASSERT_TRUE(savePointCloudCuboids(target.cuboidPath, target.path,
+                                              {box}, &error));
+        targets.append(target);
+    }
+    const auto untouched = read(targets[1].cuboidPath);
+    PointCloudDatasetImportPlan plan;
+    ASSERT_TRUE(preparePointCloudDatasetImport(
+            options.outputPath, options.format, targets,
+            {{10, "Car", QColor("#123456")}},
+            directory.filePath("classes.json"), &plan, {}, &error))
+            << error.toStdString();
+    ASSERT_EQ(plan.targets.size(), 1);
+    EXPECT_TRUE(plan.targets.first().cuboids.isEmpty());
+    ASSERT_TRUE(applyPointCloudDatasetImport(plan, {}, &error));
+    QVector<PointCloudCuboid> loaded;
+    ASSERT_TRUE(loadPointCloudCuboids(targets[0].cuboidPath, targets[0].path,
+                                      &loaded, &error));
+    EXPECT_TRUE(loaded.isEmpty());
+    EXPECT_EQ(read(targets[1].cuboidPath), untouched);
+    EXPECT_FALSE(QFile::exists(targets[2].cuboidPath));
+}
+
+TEST(PointCloudDatasetImporter, KittiTruncationKeepsOriginalFrameIndices) {
+    QTemporaryDir directory;
+    QByteArray xml =
+            "<boost_serialization><tracklets><count>1</count><item>"
+            "<objectType>Car</objectType><h>2</h><w>3</w><l>4</l>"
+            "<first_frame>0</first_frame><poses><count>3</count>";
+    for (int i = 0; i < 3; ++i)
+        xml += QByteArray("<item><tx>") + (i == 2 ? "123" : "1") +
+               "</tx><ty>2</ty><tz>3</tz><truncation>" + (i == 1 ? "2" : "0") +
+               "</truncation></item>";
+    xml += "</poses></item></tracklets></boost_serialization>";
+    const QString archive = directory.filePath("tracks.zip");
+    ASSERT_TRUE(write(archive, storedZip("tracklet_labels.xml", xml)));
+    PointCloudDatasetImportResult result;
+    QString error;
+    ASSERT_TRUE(
+            importPointCloudDataset(archive, "kitti_raw", &result, {}, &error))
+            << error.toStdString();
+    ASSERT_EQ(result.frames.size(), 3);
+    for (int i = 0; i < 3; ++i) EXPECT_EQ(result.frames[i].index, i);
+    EXPECT_EQ(result.frames[0].cuboids.size(), 1);
+    EXPECT_TRUE(result.frames[1].cuboids.isEmpty());
+    ASSERT_EQ(result.frames[2].cuboids.size(), 1);
+    EXPECT_EQ(result.frames[2].cuboids[0].center[0], 123);
+}
+
+TEST(PointCloudDatasetImporter, UnsafeArchiveAndXmlEntitiesAreRejected) {
+    QTemporaryDir directory;
+    const QString archive = directory.filePath("bad.zip");
+    ASSERT_TRUE(write(archive, storedZip("../meta.json", "{}")));
+    PointCloudDatasetImportResult result;
+    QString error;
+    EXPECT_FALSE(importPointCloudDataset(archive, "sly_pointcloud", &result, {},
+                                         &error));
+    EXPECT_TRUE(error.contains("Unsafe"));
+    ASSERT_TRUE(write(archive,
+                      storedZip("tracklet_labels.xml",
+                                "<!DOCTYPE x [<!ENTITY a 'bad'>]><x>&a;</x>")));
+    EXPECT_FALSE(
+            importPointCloudDataset(archive, "kitti_raw", &result, {}, &error));
+    EXPECT_TRUE(error.contains("entities"));
 }
 
 int main(int argc, char** argv) {

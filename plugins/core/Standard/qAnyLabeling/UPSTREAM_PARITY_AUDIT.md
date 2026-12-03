@@ -3603,17 +3603,93 @@ Validation:
 - `ctest -R qanylabeling` (`CLOUDVIEWER_TEST_RUN_HEAVY=1`, `xvfb-run -a`):
   52/52 passed.
 - ASan+UBSan+LeakSanitizer (`build_asan`, leak detection on, `xvfb-run -a`,
-  `QT_QPA_PLATFORM=xcb`): 116 tests, 115 PASS, 1 skipped, 0 failed; zero UBSan
-  runtime errors and zero AddressSanitizer reports. LeakSanitizer lists
-  environment-level stacks only (glib `g_malloc`/`g_malloc0`/`g_realloc`,
-  fontconfig `FcLangSetCreate`/`FcValueSave`) with no qAnyLabeling/PointCloud
-  frame, matching the prior cluster baseline.
+  `QT_QPA_PLATFORM=xcb`), re-run after clang-format: 116 tests, 115 PASS,
+  1 skipped, 0 failed; zero UBSan runtime errors and zero AddressSanitizer
+  reports. LeakSanitizer lists environment-level stacks only (glib
+  `g_malloc`/`g_malloc0`/`g_realloc`, fontconfig
+  `FcLangSetCreate`/`FcValueSave`) with no qAnyLabeling/PointCloud frame,
+  matching the prior cluster baseline.
+- `ctest -R qanylabeling` re-run after the same rebuild: 52/52 passed.
 - `tests/upstream_pointcloud_test_map.json`: 368 rows, 196 covered, 106
   adapted, 58 gap, 8 excluded (was 190 / 104 / 66 / 8). For
   `test_ui_details.py`: 12 rows, 9 covered, 3 adapted, 0 gap. The two adapted
   rows are the GL show sequence (readiness asserted after show, not at the Show
   event) and the choosers (the plugin workspace has no `open_file` /
   `open_directory` dialog; its own choosers are driven). The validator exits 0.
+
+
+## 2026-12-01: Point Cloud stage two, detection_panel cluster
+
+Upstream `tests/test_pointcloud/test_detection_panel.py` (6 gap rows) pins the
+detection page layout, the per-task state restore on a task switch, and the
+lock/visibility row controls. Five rows were already correct in the plugin and
+only lacked a ported test; the layout row exposed a latent widget defect.
+
+Product changes:
+
+- `headerAction` (`src/PointCloudWindow.cpp`) builds the `QAction` only, as
+  upstream `_header_action` / `_visibility_action` do. It previously routed
+  through `toolButton(parent, nullptr, ...)`, which creates a `QToolButton`
+  parented to the scroll page with no layout and then keeps just the action.
+  `buildListPanel` creates the real button next to the heading, so each of the
+  four detection header actions left a second, unmanaged button at (0,0): the
+  page reported six tool buttons where upstream has four, and the two extra
+  ones were invisible only because they sat under the managed panels. The
+  wrong creation path was deleted rather than filtered out of the assertion.
+- `toolButton` lost its `if (layout)` guard: with `headerAction` no longer
+  passing a null layout, all six remaining callers pass a real one, so the
+  branch was dead code.
+
+Test changes:
+
+- New `PointCloudDetectionPanelTest` fixture mirrors the upstream `panel`
+  fixture: a 100-point bin, three cuboids (1 and 2 of class 10, 3 of class 30),
+  detection classes {10, 30} and segmentation classes {0, 10, 30}, shown at
+  1280x800. Six cases cover the counted headings and header-button order, the
+  segmentation/detection state restore, three-view visibility across a switch,
+  the row lock scope, class/global lock undo granularity and the
+  press/release control contract.
+- Undo granularity is observed through the Undo action (disabled before, one
+  edit enables it, one trigger restores every flag and disables it again).
+  `PointCloudDocument` publishes `canUndo()` but no depth counter, and no
+  test-only accessor was added for it; the two rows that depend on a step count
+  are recorded as adapted.
+- The center view toolbar is a `QFrame` named `pointcloudViewTools` (upstream
+  `view_tool_scroll`), not a `QToolBar`.
+
+Validation:
+
+- Mutation A/B, five product mutations applied together: per-task color mode
+  not restored, `setVisible(detection)` ignoring the remembered three-view
+  state, `setCuboidsLocked` locking every box instead of its ids, the class
+  lock applied per id, and the release hit taken from the press record. All 6
+  cases fail, each at its own row's assertion (the color-mode mutation also
+  kills the layout row's color-mode expectation). Restoring the hunks returns
+  6/6, and the full binary reports 122 tests, 121 PASS, 1 skipped (the optional
+  native screenshot evidence), 0 failed.
+- A sixth mutation isolated undo granularity: the class lock applied three
+  times, so the final flags stay correct while the history holds three steps.
+  The case then fails at the post-undo `undoEnabled()` expectation, which is
+  the assertion that carries the single-step claim. Reverted.
+- `ctest -R qanylabeling` (`CLOUDVIEWER_TEST_RUN_HEAVY=1`, `xvfb-run -a`):
+  52/52 passed. The first attempt failed only on
+  `test_qanylabeling_wevisone_run_path`, whose real-model run hit the headroom
+  guard (need ~3397 MiB, free 3095 MiB) while another process held the GPU;
+  that row passes on its own once the external load drops, and the whole
+  selection is green.
+- ASan+UBSan+LeakSanitizer (`build_asan`, leak detection on, `xvfb-run -a`,
+  `QT_QPA_PLATFORM=xcb`), rebuilt after clang-format: 122 tests, 121 PASS,
+  1 skipped, 0 failed; zero UBSan runtime errors and zero AddressSanitizer
+  reports. LeakSanitizer lists environment-level stacks only (glib
+  `g_malloc`/`g_malloc0`/`g_realloc`, fontconfig `FcValueSave`), 46165 bytes in
+  1565 allocations, with no qAnyLabeling/PointCloud frame — the same shape as
+  the prior cluster baseline.
+- `tests/upstream_pointcloud_test_map.json`: 368 rows, 199 covered, 109
+  adapted, 52 gap, 8 excluded (was 196 / 106 / 58 / 8). For
+  `test_detection_panel.py`: 11 rows, 4 covered, 7 adapted, 0 gap. The new
+  adapted rows are the layout (the plugin detection page has no properties
+  panel) and the two undo-depth rows; the other four adapted rows keep their
+  earlier owners. The validator exits 0.
 
 
 ## Historical evidence locators
@@ -3630,3 +3706,1063 @@ historical local evidence and do not imply current release qualification.
 - `core/AICore/tools/ocr_cdla_validation.json`
 - `pointcloud/camera.py`
 - `xanylabeling_data/vqa/components.json`
+
+
+## 2026-12-01: Joint TODO continuation at upstream 52017c62
+
+This continuation covers both root TODO exports. The comparison checkout is
+`X-AnyLabeling-GGML` at `52017c623014d5c8f23bce90761d9f1df9a8a9e1`
+(v4.3.4). Earlier tables retain their historical counts and decisions; the
+results below supersede their current-state descriptions.
+
+### First-principles ownership and changes
+
+The smallest Point Cloud transaction is a frame plus its labels, class
+definitions and undo baseline. A replacement must become readable and
+renderable before any of those facts are discarded. Display colors derive
+from geometry, labels, filters, palette and selection; changing labels must
+not upload positions. Authentication for an external service belongs to its
+Qt network transport and does not configure a local AICore task.
+
+| Fact | Existing owner changed | Result |
+|------|------------------------|--------|
+| Camera and point rendering | `PointCloudView` | Accumulated animated camera commands, fixed world axes, full semantic/instance visibility keys, separate position/color/index buffers, exact floating-point colors and indexed label-color updates. No-op edits and saving keep position uploads unchanged. |
+| Label edit generation | `PointCloudDocument` | Revision and changed indices advance for label edits, undo and redo; replacement resets them. Cuboid-only work does not invalidate point positions. |
+| Workspace commit | `PointCloudWindow` | The visible renderer prepares the candidate before document/history replacement. Failure retains the original frame, labels, class draft and history. Hidden windows wait for their real drawable, avoiding the known Qt5 throwaway-context crash. |
+| Class configuration | `PointCloudWindow` | Existing class maps supply dirty comparison, add/edit/remove, class-only autosave, atomic persistence, partial-save retry and discard restoration only after a successful replacement. Unknown class IDs remain identifiable. |
+| Navigation and filters | `PointCloudWindow` | Pending navigation accumulates during progress-event processing; file selection and keyboard focus survive. Multi-instance focus is independent of eye state; keys include both semantic and instance IDs. |
+| Image cuboid controls | `AnnotationCanvas` | Control nodes render for selected shapes; hovering an unselected cuboid no longer paints selected controls. |
+| External authentication | `GroundingDinoApiClient` | Explicit settings, including an explicit empty token, override `GROUNDING_DINO_API_TOKEN`. All three annotation-window consumers use this owner. The strict boundary exception is limited to this credential in this transport file; task environment variables remain rejected. |
+| Translation | Existing Japanese, Korean and Simplified Chinese catalogs | New Point Cloud and GroundingDINO UI messages are finished, placeholders match, and unrelated catalog contents are preserved. The renderer error uses an explicit context because `PointCloudView` has no `Q_OBJECT`. |
+
+These changes extend existing owners. No inference task, shared library,
+model catalog, downloader, renderer service or public AICore ABI was added.
+The resource title and object separator use `QStringLiteral` Unicode escapes
+so the middle dot does not turn into a Latin-1/UTF-8 mojibake sequence.
+
+### Point Cloud mapping and executed evidence
+
+The map validator, including `--fail-on-gap` against the pinned checkout,
+passes: **368 rows = 247 covered + 114 adapted + 0 gap + 7 excluded**.
+Every adapted row retains its precise difference. Examples include the
+integer native brush radius, float32 world positions, standalone camera
+configuration, direct owner-framebuffer rendering rather than the upstream
+cached-scene blit, and undo depth observed through actions. A disposition
+count is not proof of identical Python interfaces or performance.
+
+The former exclusion for upstream
+`test_edit_revisions_track_actual_changes_and_preserve_history` is now
+covered. Executing that sequence exposed a real ordering difference: input
+`[2, 0, 0, 1]` produced changed indices `[2, 0]` instead of `[0, 2]`.
+`PointCloudDocument::apply` now publishes a sorted, unique index set while
+retaining the edit's before/after pairing. The native test also exercises
+duplicate direct assignment, immutable copied snapshots, cuboid-only history
+and frame reset. The other seven exclusions keep their original rationale.
+
+Evidence is under `build_app/Testing/parity-continuation/`:
+
+| Gate | Result | Evidence |
+|------|--------|----------|
+| Full Point Cloud UI, real GL, three repetitions per Qt major | Qt5 5.15.2 and Qt6 6.5.3 each run 156 cases: 155 pass and one optional native-fixture skip per repetition | `qt5-ui-final-repeat.log`, `qt6-ui-final-repeat.log` |
+| Native KITTI fixture and rendering-failure rollback after the final text/context changes | Both cases pass three times on both Qt majors; the fixture skip above is separately exercised with the actual upstream assets | `qt5-render-final.log`, `qt6-render-final.log`, `qt5-native-pointcloud.png`, `qt6-native-pointcloud.png` |
+| Cuboid control/geometry tests | 9/9 on both majors, three repetitions | `qt5-cuboid.log`, `qt6-cuboid.log` |
+| Executed upstream cuboid geometry comparison | 120 cases / 4440 sequential steps pass | `cuboid-upstream.log`, `cuboid-upstream.json` |
+| Executed upstream camera projection/depth colors and camera pixels | Numeric coordinates agree within 1.14e-13 (gate 1e-9); depth colors match exactly. All camera-render cases match every pixel channel on both Qt majors. | `camera-upstream.json`, `qt5-camera-render-upstream.json`, `qt6-camera-render-upstream.json` |
+| Dataset import tests, including malformed archives and cancellation | 4/4 on both majors; workspace cancellation additionally runs in the UI suite | `qt5-import-tests.log`, `qt6-import-tests.log` |
+| Frame/model/I/O and label revision tests | 34/34 on both majors; the affected display-update subset passes 8/8 three times on both majors after the ordering fix | `qt5-document-tests.log`, `qt6-document-tests.log`, `qt5-revision-display.log`, `qt6-revision-display.log` |
+| GroundingDINO protocol and credential resolution | 9/9 on both majors | `qt5-grounding-tests.log`, `qt6-grounding-tests.log` |
+| Strict AICore plugin boundary | PASS; checker unit suite 6/6 | `aicore-boundaries.log` |
+| Qt6 focused CTest, including the final revision-order fix | 5/5 | `qt6-ctest-final.log` |
+| Qt5 aggregate plugin CTest | Pending until the OCR GPU matrix releases the device | Final result will replace this entry. |
+| Final UI repetitions with the upstream KITTI fixture, after the shortcut-search lifetime fix | 156/156 cases pass three times on each Qt major | `qt5-shortcuts-ui-final.log`, `qt6-shortcuts-ui-final.log`, `qt5-shortcuts-final.png`, `qt6-shortcuts-final.png` |
+| ASan/UBSan/LSan document and importer tests | 34/34 document and 4/4 importer cases pass, with leak detection enabled | `asan-document.log`, `asan-importer.log` |
+| ASan/UBSan workspace UI | All 156 cases pass without invalid-access or UB reports. Overall process still exits 1: LSan reports 62,533 bytes / 1,566 allocations in glib/fontconfig. This is not a clean LSan pass. | `asan-ui-fixed.log`; pre-fix `asan-ui.log` additionally identifies the product-owned `ShortcutSearch` leak, removed by capturing its state by value in the existing Qt signal connection. |
+
+The Qt6 gate compiles the actual owning Point Cloud, camera, canvas, importer
+and network sources in a focused build, using no Qt5 application libraries.
+It does **not** certify the full Qt6 application/VTK dependency closure,
+Qt 5.12 or every Qt6 minor, or native Windows/macOS. The GL runs use a fresh
+`xvfb-run -a` display and `QT_QPA_PLATFORM=xcb`.
+
+### OCR and remaining acceptance boundaries
+
+The Vulkan full gate runs serially against `build_ocr_vulkan_frozen`, a copy
+of the complete runtime closure. A loader trace verifies that ACloudViewer,
+AICore and ggml libraries resolve inside that directory. Its runtime files,
+CMake cache and runner/probe sources remain frozen during the run. The
+catalog preflight covers 45 model files and the plan contains 161 scenarios,
+with the existing Paddle/ONNX and pinned X-AnyLabeling references. Log:
+`build_app/Testing/parity-continuation/ocr-vulkan-full.log`; report:
+`build_ocr_vulkan_frozen/Testing/aicore_validation-ocr-paddle-vulkan-full.json`.
+The final verdict, row statuses, accuracy failures and execution-artifact
+identity must all be inspected before assigning a pass.
+
+CUDA retains the previously recorded operator forensic acceptance of 161/161
+effective clean rows. Its serial26 report literally says FAIL for the
+CMakeCache metadata change and is not relabeled PASS. CPU retains the
+explicit operator cancellation decision; no complete CPU OCR pass is claimed.
+No speedup is claimed from this continuation.
+
+The earlier D-FINE reports were found under `/tmp/fp20_dfine/`, rather than
+the `build_app/Testing/` paths in the TODO export. All three were inspected:
+CPU, CUDA and Vulkan each have verdict PASS, one passing scenario, no
+`failures` and no `accuracy_failures`. Byte-identical copies are retained at
+`build_app/Testing/parity-continuation/aicore_validation-dfine-{cpu,cuda,vulkan}.json`.
+This preserves the earlier evidence; it is not a new execution or a speedup
+measurement.
+
+The live GroundingDINO vendor gate still needs a securely configured token;
+the operator explicitly deferred this acceptance on 2026-12-01. The local
+protocol fixture is not a vendor-service pass. Florence-2-large-ft,
+OpenVision and local GroundingDINO were added to the current implementation
+scope by operator instruction on 2026-12-01, superseding the historical
+backlog decision. Source and asset inspection is in progress; inference,
+conversion, catalog/cache ownership, plugin consumption and CPU/CUDA/Vulkan
+numeric acceptance remain required. The Point Cloud map and API tests do not certify
+those ports. Existing staged work and concurrent unrelated VTK edits are
+preserved.
+
+
+### Native model-port bring-up — 2026-12-01
+
+The three ports are active implementation scope. The Florence native session
+owns DaViT, the BART encoder, per-request self/cross KV caches, deterministic
+beam search, task prompts and structured decoding. Its new public
+`vision_language_capi.h` borrows decoded images and returns independently
+owned text, token IDs and typed boxes/quads/polygon components. Plugins do
+not quantize region prompts or parse generated coordinate tokens.
+
+The pinned official Florence source is `microsoft/Florence-2-large-ft` at
+`4a12a2b54b7016a48a22037fbd62da90cd566f2a`. Source safetensors SHA-256:
+`8b4e610c952eef90a836c56cda0f398a672a3a6ca7b4d96b0e09a86dee42e2c3`.
+The streaming converter verifies processor/config/tokenizer/checkpoint
+identities before conversion and retains all 918 tensors and 51,289 tokens.
+Local F32 GGUF: 3,085,492,960 bytes,
+`ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7`.
+Local F16 GGUF: 1,544,632,864 bytes,
+`58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63`.
+These are local converted artifacts, not claims of published release assets.
+
+Initial F32 CPU evidence uses the actual upstream Florence demo image and
+the unmodified pinned official PyTorch model/processor (transformers 4.41.2,
+torch 2.6.0). Evidence root:
+`build_app/Testing/parity-continuation/model-port-inspection/florence/`.
+
+| Isolation / gate | Observed result | Evidence |
+|------------------|-----------------|----------|
+| Native image features vs official DaViT | Final maximum absolute error 9.04e-5; intermediate observations finite | `vision-cpu-comparison.json` |
+| Native BART encoder with official image features | Final maximum absolute error 1.14e-4 | `encoder-cpu-comparison.json` |
+| Native full-prefix decoder with official encoder output | Logit maximum absolute error 4.89e-6; top ten token IDs exact | `decoder-cpu-comparison.json` |
+| Cached three-beam decoding with official encoder output | All 17 steps' raw argmax values and final token sequence exact; maximum absolute raw-logit error 1.72e-5 | `generation-cpu-comparison.json` |
+| Native vision -> encoder -> cached decoding | Same exact official caption token sequence | `native-chain/report.json`, `reference-generation/report.json` |
+| Image preprocessing | 1,769,472 float32 values exact | `processor-cpu-comparison.json` |
+| Structured decoding | 360/360 cases exact across all 15 processor task types, including Unicode, malformed tokens, empty instances and multipart polygons | `processor-cpu-comparison.json`, `postprocess-reference.json`, `native-postprocess/report.json` |
+
+The preprocessing comparison exposed an omitted-default bug: the pinned
+processor JSON does not contain `rescale_factor`; CLIPImageProcessor supplies
+1/255. The native owner now applies that same default. The existing VLX
+fixed-point PIL/Torch resampler was moved into the common image owner for
+these two actual consumers, with its separate floating-point-rounding
+compile contract preserved. VLX regression evidence is still required.
+
+OpenVision's first truncated download remains rejected. The recovered
+`open_vision_fsc147.pth` is 1,250,122,522 bytes with SHA-256
+`c1bab864b17db345b4c6e3aaabb5765bc2c0a90d0bc8defb5e664a74a50aa126`.
+Restricted `torch.load(weights_only=True)` succeeds on CPU with only the
+standard `argparse.Namespace` checkpoint-argument class allowlisted; the
+model state has 1,146 entries. Local GroundingDINO SwinT quantized ONNX is
+179,597,886 bytes, SHA-256
+`e31ff941eab79c26b038d35e6cf3fb948242bfeabec8533f421c3edfa58c3430`.
+Its activation quantization remains part of the source semantics.
+
+Remaining acceptance includes public-ABI lifecycle and image-format tests,
+real task/quantization coverage, catalog/cache and published asset closure,
+plugin/batch consumption, and CPU/CUDA/Vulkan numerical gates for all three
+ports. The initial Florence caption and processor results do not close these
+requirements. The isolated OCR Vulkan full matrix continues without loading
+its GPU backend in the standalone Florence CPU probe.
+
+### Native model-port CPU continuation — 2026-12-01
+
+- Florence-2: `task-matrix-cpu/comparison.json` records PASS for all 14 upstream task ids, with official / native F32 / native F16 outputs (42 rows). Tokens, raw text, text and typed regions are exact on the pinned upstream demo. Every native row repeats twice. This single-image matrix is bring-up evidence, not the multi-image release gate.
+- Public ABI: `capi-cpu-f16-all-image-formats.json` passes padded RGB/BGR/RGBA/BGRA, GRAY versus RGB expansion, nine malformed requests, pre-cancellation, peer-context shutdown and result lifetime checks. `qt5-florence-run-path-repeat3.log` passes all three real GUI workflows, including stale task-result rejection. All paths are under `build_app/Testing/parity-continuation/model-port-inspection/florence/`.
+- GroundingDINO: the unchanged upstream computational class plus pinned ONNX Runtime CPU produces the reference in `model-port-inspection/groundingdino-reference-cpu.{json,npz}`. The converter retains centered integer kernels and their scales because activation quantization belongs to this pinned model. This is an oracle/conversion milestone; no native detection or backend parity is claimed yet.
+
+- Native Qt6 continuation: C API contracts and `test_qanylabeling_florence_run_path` pass three repetitions each, 2183.94 seconds total (`qt6-native-florence-repeat3-ready.log`). The native build uses Qt6 / VTK 9.4 with OpenCV disabled; Qt5 with OpenCV enabled passes its repeated real Run path after the shared VideoTab capture-boundary correction (`qt5-video-boundary-repeat3.log`).
+- Grounded-detection bring-up: both full native CPU graphs execute. `grounding/native-countgd/` versus `grounding/reference-countgd/` records OpenVision encoder mean error below 1.3e-6 and subpixel selected-box differences on one no-exemplar image. GroundingDINO preserves the five upstream labels/targets but still has a material bus-box coordinate difference; the source mixes 330 integer kernels with five shared floating decoder kernels, now separately retained by the converter. Exemplar, full numeric, ABI/plugin and release gates remain open.
+
+- Comparison correction: re-reading the original oracle JSON/NPZ resolves the alleged large GroundingDINO bus error as a reference-coordinate transcription error. `grounding/native-reftrace/selected-detection-comparison.json` records five matched targets, max coordinate error 1.356 px, min IoU 0.99519 and max score error 0.01473 on the initial image. This supersedes the material bus-box statement above. OpenVision exemplar token mean absolute error is 3.58e-7, but its selected-box comparison reaches 9.22 px / min IoU 0.9589 and remains under investigation.
+
+
+### Native model continuation: detection and SAM2 evidence (2026-12-01)
+
+The current implementation and open acceptance items are recorded in the incremental
+[TODOS2 native detection update](../../../../TODOS2.md#native-detection-and-sam2-verification-update--2026-12-01).
+The CountGD query-rank defect is fixed with the existing sorted ggml operator.
+The five bus-image exemplar boxes now agree exactly at the public integer output;
+the raw selected-box maximum error is 0.071905 pixels. SAM2.1 F16 point, box and
+center prompts meet the existing independent ONNX mask/score thresholds. Contour
+conversion matches 37,104 upstream OpenCV contours, and the real OpenVision
+point worker matches postprocessing of its native mask exactly. The SwinB
+street-image threshold-membership discrepancy remains visible in the report;
+backend, multi-image, published-asset and common-runner acceptance are incomplete.
+The earlier initial decoder/query-order uncertainty is superseded by this evidence.
+
+### Preprocessing and workflow continuation — 2026-12-01
+
+- The second Florence-2 image exposed a preprocessing defect rather than a decoder defect: JPEG-decoded RGB bytes are identical, while the previous horizontal-first RGB resize differs from Pillow 13.0.0 on 329,567 normalized values. Native beam decoding from the same reference pixels matches all 96 reference beam prefixes and the final sequence. The shared resize owner now has an explicit Pillow 13 profile with dimension-dependent axis order; Florence-2 and CountGD select it. The existing VLX-Seek profiles retain their arithmetic. An independent Pillow check passes 314 bilinear/bicubic cases / 9,904,824 bytes exactly (`florence/pillow13-resize-comparison.json`); the existing VLX profile comparison remains 320 cases / 2,682,504 bytes exact. The superseded second-image matrix is retained; a fresh 14-task F32/F16 matrix is running in `florence/task-matrix-bus-pillow13-cpu`.
+- On the independent street image, OpenVision now matches all 26 ordered upstream labels and detections; 25 integer boxes are exact and one x-coordinate differs by one pixel (`grounding/openvision-street-comparison.json`). This supplements the bus exemplar evidence; it does not close the three-backend gate or SwinB threshold discrepancy.
+- The actual Grounding/OpenVision GUI Run workflow passes three repetitions on each Qt major, including the upstream rectangle default and explicit polygon selection (`grounding/qt{5,6}-grounding-defaults-run-path.log`). The installed CLI harness also completes GroundingDINO default detection (five rectangles) and OpenVision point prompting (one rectangle) through the native batch command (`grounding/batch-gd-default.json`, `grounding/batch-openvision-point-default.json`). These logs precede the composed-pipeline change and must be revalidated after it.
+- A public typed detector-to-SAM pipeline now borrows the existing detector and SAM contexts, owns its masks independently, and centralizes composed timing/cancellation. Its first real repeated-call probe located stale SAM encoding time after an image-cache hit. The fix clears timing at the SAM cache owner; final real-asset, image-format, lifecycle and dual-Qt pipeline verification is in progress. No composed-pipeline pass is claimed yet.
+
+### Composed pipeline verification and remaining numeric discrepancies — 2026-12-01
+
+- The public detector-to-SAM2 pipeline now passes real CPU point and five-box exemplar inference. Repeated calls preserve labels, mask bytes and truthful stage timings. Padded RGB/BGR/RGBA/BGRA inputs, thirteen malformed-request paths, cancellation, context destruction and independent result lifetime pass. The SAM image-cache owner clears its previous timing before checking for a hit; cached decoding no longer counts the previous encoder call. Evidence: `grounding/capi-pipeline-point-cpu.json` and `grounding/capi-pipeline-exemplar-trailing-period-cpu.json` under `build_app/Testing/parity-continuation/model-port-inspection`.
+- Against the unchanged upstream CountGD plus SAM2 ONNX path with exactly the same text (`person . bus . car`, without a trailing period) and visual exemplar, all five detector integer boxes are exact. The five F16 mask IoUs are 0.999846 / 0.999728 / 0.999906 / 0.999950 / 1.000000; maximum predicted-score error is 0.000341. Every mask meets the existing SAM F16 gates (IoU >=0.98 and score error <=0.005). Evidence: `grounding/pipeline-exemplar-comparison.json`. The earlier trailing-period run is retained as separate contract evidence, not compared against different conditioning text.
+- The composed Grounding/OpenVision real GUI Run path passes three consecutive repetitions on Qt5 and Qt6 (`grounding/qt5-composed-run-path-repeat3.log`, `grounding/qt6-composed-capi-run-path-repeat3.log`). Qt6 also repeats the Florence/Grounding/SAM public contracts three times. Qt5 passes all four focused contract/common-image tests, including the Pillow 13 axis-order regression. The repository-wide strict plugin boundary check passes; public C API coverage is 1198/1221 (98%).
+- The installed CLI harness verifies per-image prompt-file override of the global rectangle output to a point-prompted OpenVision polygon (one successful item), and rejects an unsupported rotation value before inference (one failed item, process exit 1). Evidence: `grounding/batch-composed-prompt-overrides.json` and `grounding/batch-composed-prompt-invalid.json`. Rotation is still an implementation gap; rejection is not rotation support.
+- GroundingDINO street-image differences remain failures: SwinT has 66 native versus 64 reference detections (63 same-label matches), and SwinB has 54 on both sides with one unmatched target on each side. Equal counts do not establish acceptance. An activation-replay experiment isolates the first SwinT block: replaying all four unchanged source projection inputs makes dynamic quantization, integer products and complete biased linear outputs bit-exact. Without replay, a one-ULP activation-range difference already changes nine first-projection quantized values and propagates. This localizes the next investigation to the preceding floating-point path; no production replay, threshold adjustment or acceptance relaxation was added. Evidence: `grounding/swint-stage0-sourceinput-comparison.json`, `grounding/swint-stage0-native-quant-comparison.json`, and `grounding/{swint,swinb}-street-matched-detail.json`.
+- Florence-2's corrected bus matrix has exact F32 region proposals and exact F32/F16 caption, detailed caption, object detection, dense-region caption and caption-to-phrase outputs so far. F16 region proposals still differ from the official F32 sequence and remain unaccepted. The full second-image matrix and frozen OCR Vulkan matrix are still running; neither has a final pass claim. Public model publication, common release-gate integration and GPU numerical acceptance remain open.
+
+### GroundingSAM2 composition and crop continuation — 2026-12-01
+
+- The public AICore composition catalog now owns OpenVision and GroundingSAM2 detector/segmenter identities and output defaults. GroundingSAM2 reuses the SwinT weights, defaults to polygon output, preserves detection labels/scores and appends annotations. Empty-text point/box prompts go directly to SAM2. The real Run path passes three repetitions on Qt5 and Qt6 before the crop addition (`grounding/gdsam2-qt5-cpu-only-run-path-repeat3.log`, `grounding/gdsam2-qt6-run-path-repeat3.log`).
+- Against the unchanged upstream GroundingDINO-to-SAM2 pipeline on the bus image, all five labels agree, detector integer coordinates differ by at most one pixel, mask IoUs are at least 0.999812, and mask-score error is at most 0.000065. All five masks meet the existing SAM F16 gates (`grounding/pipeline-grounding-sam2-comparison.json`). This does not close the separate street-image detector membership failures.
+- Box cropping now belongs to the public composed inference owner: truncate source box coordinates, apply 20% padding, clip to the image, translate positive/negative points and the box, and restore the owned mask to the original image dimensions. Text detection keeps the full image. The independent oracle executes the unchanged pinned upstream `GroundingSAM2.predict_shapes` method, including its actual crop and restoration code. An internal fractional box with positive/negative points has mask IoU 0.999892 / score error 0.000083; a boundary-crossing box has IoU 0.991525 / error 0.002033. Both meet the unchanged F16 gates and have zero foreground outside the crop (`grounding/pipeline-crop-{inner,edge}-comparison.json`).
+- The cropped public ABI passes two identical forwards, padded RGB/BGR/RGBA/BGRA inputs, seventeen malformed-request paths, cancellation and independent result lifetime. The crop-enabled Run test passes three repetitions on both Qt majors; four additional focused contract/geometry tests and the strict plugin boundary check pass (`grounding/crop-qt5-run-path-repeat3.log`, `grounding/crop-qt5-contracts.log`, `grounding/crop-boundaries.log`, `grounding/crop-qt6-run-path-repeat3.log`). Qt6 runs without OpenCV or GPU backends and also repeats all four contract/geometry tests three times.
+- The installed CLI harness accepts `TASK=grounding-sam2`, exposes `GROUNDING_CROP` in the native schema, and honors per-image `grounding_crop: true` over global false. It exports one restored rectangle and rejects a string-valued crop option before inference (`grounding/batch-crop-schema-ready.json`, `grounding/batch-crop.json`, `grounding/batch-crop-invalid.json`).
+- The second Florence-2 CPU image matrix is complete: all fourteen F32 task outputs exactly match the official framework; F16 exactly matches ten tasks but fails region proposals, referring-expression segmentation, region-to-segmentation and open-vocabulary detection. These remain failures under the existing strict sequence/region comparison. The report's preprocessing description was corrected from bilinear to bicubic after completion; executed code and output artifacts were unchanged (`florence/task-matrix-bus-pillow13-cpu/comparison.json`).
+- SwinT root-cause isolation now proves the first quantized convolution is bit-exact (5,760,000 values) on the independent street image. The immediately following floating-point normalization is the first observed divergence. Source reduction-order experiments reproduce this initial normalization exactly, but the complete block has additional fused-normalization differences; no experimental arithmetic is shipped (`grounding/swint-patch-conv-comparison.json`, `grounding/swint-patch-norm-reduction-comparison.json`).
+- OCR Vulkan integrity note: an initial Qt5 GUI run enumerated GPU backends and created a 106 MiB CUDA compute context (PID 3202522) while scenario 115, `ppocrv3-japan-sroie-receipts-f32`, was running. That test was stopped; its log is retained (`grounding/gdsam2-qt5-run-path-repeat3.log`). Subsequent Qt5 verification loads an isolated CPU-only backend directory, confirmed in process maps; Qt6 disables GPU backends at build time. Scenario 115 and the final overlap audit require review and a clean rerun before any complete clean GPU claim. The frozen OCR runtime, models and runner sources remain untouched.
+
+### Florence precision and detector arithmetic continuation — 2026-12-01
+
+- Florence's source checkpoint stores every one of its 918 tensors in F16. Expanding the converted F16 file to F32 reproduces all 770,430,041 values of the F32 GGUF exactly; the previous four bus-task failures came from F16 matrix multiplication rounding activations, rather than weight conversion. The task loader now expands F16 storage to F32 once on the selected device, preserving the source framework's F32 activation path. This retains the smaller download/storage file but does not claim F16 resident memory (`florence/f16-storage-weight-equality.json`).
+- The corrected CPU F16-storage/F32-compute matrix passes all 28 rows: two independent images, all fourteen upstream tasks, two forwards per row, three beams and a 1024-token limit. Token ids, raw text, parsed text and regions exactly match the official framework, including all four formerly failing bus tasks. Inputs, reference files and runtime have recorded digests (`florence/task-matrix-f16-source-f32-cpu/comparison.json`). Both Qt builds compile; the corrected Qt5 real Run workflow passes three repetitions (`florence/source-f32-qt5-run-repeat3.log`). The Qt6 public OD probe matches the same outputs, but its real Run workflow has a retained 600-second failure and an interrupted 642.79-second retry; Qt6 real Run acceptance remains open while the wait/inference discrepancy is investigated.
+- GroundingDINO arithmetic isolation now reproduces all twelve SwinT blocks exactly: 27,379,200 observed values. The experiment preserves the fully optimized source graph before adding observations, because exposing intermediates before optimization changes fusion and arithmetic. Source-guided normalization, FMA dot products, softmax and erf-GELU each have independent replay evidence (`grounding/swint-blocks-source-gelu-comparison.json`, `swint-first-softmax-source-comparison.json`, `swint-stage1-gelu-source-comparison.json`). These are disposable CPU experiments, not a shipped cross-backend fix. The resulting street detector still has one unmatched target on each side despite equal counts of 64 (`grounding/swint-street-source-gelu-comparison.json`).
+- The next detector isolation closes the text tower locally: embeddings, all twelve BERT blocks and projected text features are bit-exact after reproducing the source's fused residual normalization and attention arithmetic (`grounding/swint-text-source-text-comparison.json`). Independent source-input replay of all four projection group normalizations is also exact (`grounding/swint-projection-skipnorm-source-replay.json`). Full detector integration, SwinB verification, native GPU arithmetic and the shared validation-gate/catalog publication remain open. No thresholds or accuracy assertions were relaxed.
+
+### Florence dual-Qt Run wait correction — 2026-12-01
+
+- The retained Qt6 timeout came from the Run test busy-polling an empty event queue, consuming a CPU core while the worker's OpenMP team computed. A timer-driven event loop fixes the test owner without changing product scheduling, inference thread counts, assertions or the ten-minute deadline. The original complete Run workflow now passes three repetitions on Qt5 and Qt6 with the corrected F16-storage/F32-compute runtime (`florence/blocking-wait-qt{5,6}-run-repeat3.log`). Both targets rebuild. The earlier failed and interrupted runs remain retained as superseded evidence.
+- GroundingDINO's integrated SwinT experiment now matches all four projection levels and the first vision-fusion output exactly. The first deformable encoder layer is the next observed divergence; complete detector membership still fails (`grounding/swint-source-fusion-stages-comparison.json`, `grounding/swint-street-source-fusion-comparison.json`). These arithmetic experiments remain outside production.
+
+### GroundingDINO source arithmetic isolation — 2026-12-02
+
+- The disposable SwinT CPU experiment now reproduces all six image/text encoder layers and all six decoder hidden states and reference points exactly. Source position-frequency constants, normalization reduction profiles, post-dot attention scaling, FMA accumulation blocks, logistic arithmetic and the later floating decoder projections account for the formerly observed amplification. The model converter preserves the three source frequency tensors; production arithmetic integration remains open (`grounding/swint-source-later-text-norm-stages-comparison.json`, `swint-source-packed-decoder-comparison.json`).
+- The final classifier also consumes a dynamically quantized then dequantized text feature in the source graph. Reproducing that data path closes the street case completely: all 900 raw boxes and 7,200 active-token logits are bit-exact, and all 64 detections have identical classes, integer coordinates and scores, with no unmatched targets (`grounding/swint-street-source-classifier-raw-comparison.json`). This supersedes the earlier street failures for this disposable CPU experiment only; it does not establish production, SwinB, other-image or GPU acceptance.
+- The portable rational logarithm matches the source single-thread kernel on all 79,788 proposal values. The four-thread source differs at three scalar packet boundaries by at most 5.96e-8; standalone one-/four-thread source replay reproduces this distinction (`grounding/swint-log-partition-replay.json`). These three unused proposal differences do not alter the street selection or final outputs. No output values, thresholds or assertions are replaced or relaxed.
+- SwinB independently matches all four projection levels, the text tower and first fusion outputs. Its first manual bilinear sampler differs by at most 9.54e-7 per observed sample, with downstream dynamic quantization amplifying one token. Its complete detector gate remains open while that source sampling path is isolated (`grounding/swinb-optimized-detector-source-decoder-scale-comparison.json`, `swinb-deform-trace-reference.npz`). Remote GroundingDINO service acceptance remains operator-deferred.
+
+### GroundingDINO production CPU closure — 2026-12-02
+
+- Production `grounding/session.cpp` now preserves the source quantized graph's arithmetic and source position-frequency tensors. SwinB's manual bilinear interpolation accumulates TL + BL + TR + BR, while SwinT's GridSample accumulates TL + TR + BL + BR. The all-level deformable reduction, fused/unfused normalization profiles, post-dot attention scaling, floating decoder projections and classifier text-feature quantization retain their source semantics. Shared floating CountGD operations keep their existing branches.
+- All four production public-ABI CPU cases pass two repeated forwards: SwinT street/bus has 64/5 detections and SwinB street/bus has 54/5. Each case matches 3,600 raw box values and 7,200 active-token logits bit-for-bit; ordered labels and integer boxes are exact, and maximum exported score error is 5.96e-8. Evidence: `build_app/Testing/parity-continuation/model-port-inspection/grounding/production-grounding-cpu-matrix.json`. This supersedes the historical CPU membership failures and disposable-only caveats above for these four cases. It does not certify GPU or release acceptance.
+- The last SwinB bus failure was a source Log partition effect: the source's cost-based four-thread partitioning leaves three scalar packet boundaries in the complete 79,788-value proposal array. Two feed a selected bus proposal and amplify through dynamic quantization. Production now computes the complete array with source packet/head/tail semantics before masking invalid anchors. No recorded output, mismatch index or reference value is injected. Independent replay passes 45 length/thread cases, including one/two/four/eight/sixteen threads (`grounding/partitioned-log-general-replay.json`).
+- Four durable source-math regression cases pass on Qt5 and Qt6, including whole-array Log hashes and in-place aliasing at multiple lengths/thread counts. Qt5 passes all five focused source-math/public-contract/common-image CTests; Qt6 repeats its four registered source-math/public-contract CTests three times. The real Grounding/OpenVision/GroundingSAM2/crop Run workflow passes three repetitions on both majors: Qt5 113.64/143.53/111.91 seconds, Qt6 120.22/137.92/106.13 seconds (`grounding/partitioned-log-qt5-run-repeat3.log`, `grounding/partitioned-log-qt6-gates.log`). These are acceptance timings under CPU contention, not performance comparisons.
+- Real SwinT bus public-ABI checks pass padded image formats, GRAY equivalence, malformed requests, cancellation, peer contexts, shutdown and result lifetime (`grounding/partitioned-log-swint-bus-contracts.json`). The repository-wide strict plugin boundary check passes. All inference here uses an isolated CPU runtime closure; no additional GPU backend is loaded during the frozen OCR Vulkan run.
+- SAM-HQ bring-up has verified the exact v2.0.0 encoder (322,919,695 bytes, SHA-256 `ffcdd1134e4078b30649a976a4ded694ffb13600bd390b8ac84f363e8d4591d8`) and decoder (21,744,220 bytes, SHA-256 `77a3697b68d5ce4ae9a76218cff7cbc73aab5f8b01ea570ef8eb6b4380f3e1ac`). The encoder contains 99 dynamic-quantization operations. The existing SAM reference runner now executes the pinned `SegmentAnythingONNX` class unchanged with CPU-only bounded sessions and retains encoder inputs, intermediate features, decoder outputs and affine-restored masks. Its first point reference completes; native SAM-HQ implementation and numerical acceptance remain open. The default SAM2 path reproduces all twelve prior saved arrays exactly (`grounding/sam2-reference-family-regression-comparison.json`).
+- Still open: CountGD's complete source numerical audit, SAM-HQ native conversion/inference and composition, rotation output, published GGUF catalog/digests/common manifest consumers, all affected GPU numeric gates and final aggregate CTest. OCR Vulkan remains in progress at scenario 126/161; the scenario-115 overlap incident still requires a clean rerun and final audit. Remote vendor-service acceptance remains operator-deferred.
+
+### SAM-HQ native bring-up and shared arithmetic — 2026-12-02
+
+- SAM-HQ ViT-L is implemented as a variant of the existing SAM task, with a pinned offline ONNX-to-GGUF converter, source dynamic activation quantization, the shared prompt/two-way decoder, HQ feature branches, typed masks and context-owned encoder scheduling. It does not add an inference library or a production ONNX dependency. The encoder and decoder source SHA-256 values are `ffcdd1134e4078b30649a976a4ded694ffb13600bd390b8ac84f363e8d4591d8` and `77a3697b68d5ce4ae9a76218cff7cbc73aab5f8b01ea570ef8eb6b4380f3e1ac`. Encoder allocation failure now releases the incomplete graph before a retry; unsupported tracking and encode-size overrides are rejected.
+- Native SAM-HQ inference is not yet numerically accepted. Boundary substitution isolated the first large score discrepancy to a transposed Fourier-position matrix in the converter: the source decoder on native features scored 0.601696, while the original native decoder scored 0.234531. Preserving the original flattened matrix fixes the native score to 0.601699, but mask IoU against the unchanged source is only 0.791176 and score error is 0.005104 (`grounding/samhq-native-v3-comparison.json`). These failing outputs remain retained. A separate first-block comparison proves exact preprocessing and patch embedding; Welford source normalization then makes the first normalization, window partition and QKV projection exact (`grounding/samhq-encoder-first-block-v3-comparison.json`). Attention/nonlinear arithmetic and final mask acceptance remain under investigation.
+- Dynamic-quantization callbacks and Welford normalization have two real consumers and are shared at the AICore common owner. After this extraction, the production GroundingDINO CPU regression again passes all four SwinT/SwinB street/bus cases, both repeats, exact raw boxes/logits, exact ordered labels/integer boxes, and exported score error at most 5.960465e-8 (`grounding/production-grounding-common-math-cpu-matrix.json`). Further shared nonlinear changes require another regression.
+- CountGD's scoped post-arithmetic report is retained at `grounding/countgd-post-arithmetic-comparison.json`: bus exemplar results keep all five ordered integer boxes; the street case keeps all 26 ordered detections with at most one pixel of integer-coordinate error. The final proposal-Log fix leaves CountGD raw outputs identical to the immediately preceding runtime. Older raw floating outputs have small differences, so full raw upstream and three-backend acceptance remain open.
+
+### Shared source arithmetic regression and SAM-HQ oracle correction — 2026-12-02
+
+- Source softmax/GELU and FMA/K-block matrix arithmetic now have two real consumers at the AICore common owner. GroundingDINO again passes all four production CPU SwinT/SwinB street/bus cases, two forwards each, with bit-exact raw boxes and active-token logits, exact ordered labels/integer boxes and maximum exported score error 5.960465e-8 (`grounding/production-grounding-shared-source-math-cpu-matrix.json`, `grounding/production-grounding-shared-matmul-cpu-matrix.json`). These reports supersede the extraction-only report for the selected CPU cases.
+- Independent ONNX Runtime 1.28 goldens cover source LayerNorm reduction at four widths and MatMul broadcasting/K-block reduction at three shapes. All four ggml whitebox cases pass in the isolated Qt5 CPU closure; Qt6 passes its whitebox, source-math and three public-contract CTests (`grounding/shared-source-matmul-cpu-closure-ctest-qt5.log`, `grounding/shared-source-arithmetic-qt6-ctest.log`). This is numeric/contract evidence, not a performance comparison.
+- CountGD's shared-arithmetic regression passes both CPU images with two forwards: bus has five exact ordered integer boxes; street has 26 ordered detections with at most one pixel of integer-coordinate error. Raw and typed outputs are bit-identical to the preceding CountGD runtime (`grounding/countgd-shared-matmul-comparison.json`). Unmatched raw-query errors against upstream remain separately visible in `grounding/countgd-post-arithmetic-source-raw-errors.json`; complete source numerical and backend acceptance remain open.
+- The earlier SAM-HQ first-block exactness applies to a pruned ONNX diagnostic, not the original complete model. Adding intermediate graph outputs changes the first normalization optimization: the original complete graph performs a sequential channel mean followed by centered RMSNorm; the altered graph fuses LayerNorm. A frozen original optimized graph, observed with further optimization disabled, reproduces the original final image embedding exactly and exposes the first divergence (`grounding/samhq-encoder-optimization-comparison.json`, `grounding/samhq-frozen-pruned-stage-comparison.json`). Standalone replay of the original first normalization is bit-exact on all 4,194,304 values (`grounding/samhq-source-frozen-norm0-replay.json`). Production final masks still require validation; historical failing masks/scores remain retained.
+
+### SAM-HQ complete encoder and CPU prompt matrix — 2026-12-02
+
+- The source arithmetic fix preserves the complete original graph's first sequential channel mean followed by centered RMSNorm. All 24 native encoder blocks now match the unchanged full-model source exactly, covering 4,194,304 values per block (`grounding/samhq-encoder-v9-block-comparison.json`). The final neck embedding has a maximum absolute error of 0.001199; intermediate exactness alone is not mask acceptance.
+- Independent conversion auditing checks all 602 GGUF tensors and 313,676,395 elements against the pinned source encoder/decoder, including anonymous folded constants and Fourier layout; every tensor shape and value agrees exactly (`grounding/samhq-conversion-audit.json`). The converted file is 1,254,754,656 bytes, SHA-256 `6c8d4dd52ded5098b4fa2821088dde7dc4bf377722667b4322a1a84e4eec93f3`.
+- The production public C ABI passes five CPU prompt cases against the unchanged upstream `SegmentAnythingONNX`: street point, center and box, and bus point and box. All five restored masks agree pixel-for-pixel (IoU 1.0), the largest score error is 0.000005961, both forwards agree exactly, and borrowed RGB inputs include 17 padding bytes per row (`grounding/samhq-source-native-cpu-matrix-comparison.json`). This closes these CPU cases under the existing mask IoU >= 0.98 / score error <= 0.005 gate; it does not certify CUDA, Vulkan, mixed prompts, or GroundingSAM detector-to-mask composition.
+- The final Qt5 grounding/SAM/VL/source-math contract selection and real Grounding/OpenVision Run each pass three repetitions (`grounding/shared-source-final-qt5-gates.log`). The first final Qt6 Run attempt skipped because its isolated data root was not exported; that skipped log is retained and a corrected run is in progress.
+- GroundingSAM's original `groundingdino_fuse_attention.onnx` is a distinct floating-point detector. Its native variant, composed masks, published assets/common manifest consumers, rotation output, affected GPU gates and final aggregate CTest remain open. The older SAM-HQ failure reports above remain historical evidence.
+
+- Additional SAM-HQ CPU prompt/lifecycle acceptance: a bus-image positive point, negative point and box supplied together produce a pixel-exact source mask (IoU 1.0), score error 0.000000298, stable repeated forwards and a valid owned result after context destruction (`grounding/samhq-mixed-prompt-lifecycle-comparison.json`).
+- The corrected Qt6 real Run passes all three repetitions (56.36 / 56.58 / 56.15 seconds) with the isolated data root exported (`grounding/shared-source-final-qt6-run-data-ready.log`). The final public C API coverage/scanner CTests pass 2/2 and the strict qAnyLabeling public-boundary scan passes (`grounding/latest-public-boundary-ctest.log`, `grounding/latest-plugin-boundary-strict.log`).
+- GroundingSAM's distinct floating detector now has a pinned native conversion and loader variant. Independent value/shape provenance auditing passes all 3,581 tensors / 240,437,065 elements (`grounding/fused-conversion-audit.json`); native final detection acceptance is still running. Anonymous exporter masks and broadcast scaffolding above rank four are excluded from runtime parameters; the model retains its learned weights and the first decoder's folded value projection.
+
+### Frozen OCR Vulkan closure and rotation/SAM-HQ evidence — 2026-12-02
+
+- Frozen OCR Vulkan full validation finishes with `verdict=PASS`, 161/161 passing scenarios, empty `failures` / `incomplete_reasons`, clean coverage and `execution_artifacts.unchanged=true` (`build_ocr_vulkan_frozen/Testing/aicore_validation-ocr-paddle-vulkan-full.json`). The earlier scenario-115 compute overlap is qualified by an independent serial rerun: `aicore_validation-ocr-paddle-vulkan-row115-clean.json` also passes both candidates with unchanged artifacts. Its 395 two-second telemetry samples contain only the two serialized ONNX reference children and no foreign compute contexts (`build_app/Testing/parity-continuation/ocr-vulkan-row115-compute-audit-summary.json`). These are full developer-profile numeric/stability results, not a controlled performance or release-profile A/B claim. CUDA retains the prior explicit operator acceptance; CPU remains operator-cancelled.
+- SAM-HQ negative-only CPU prompting now accepts the source's valid label-zero prompt. Its restored mask is pixel-exact, score error is 0.000000417, both forwards are identical, and the result remains readable after context destruction (`grounding/samhq-negative-only-source-native-comparison.json`). Positive-only, mixed and box prompt evidence remains recorded above.
+- The floating GroundingDINO source variant preserves all five ordered bus detections and all 52 ordered street detections with exact exported integer boxes; maximum score errors are 0.000825465 and 0.001792073. All-query floating errors remain reported separately; exact raw-query agreement is not claimed. The four quantized SwinT/SwinB CPU regressions still pass with bit-exact raw boxes/logits after adding this variant (`grounding/production-grounding-fused-variant-regression-cpu-matrix.json`).
+- The original floating detector plus SAM-HQ composition passes all five bus boxes under the existing SAM mask IoU >= 0.98 / score error <= 0.005 gate. Every restored mask is pixel-exact (IoU 1.0), mask-score error is at most 0.000000775, ordered detector labels/boxes agree exactly, and both composed forwards are identical (`grounding/groundingsam-hq-source-native-cpu-comparison.json`). This closes these CPU mask cases; plugin catalog publication and affected GPU acceptance remain separate.
+- Rotation output is implemented in the existing worker/UI/native batch options. The OCR owner's existing hull/calipers implementation moves to `CVCoreLib::PointProjectionTools::minimumAreaRectangle`; OCR and annotation now share one implementation. Independent OpenCV checks pass all 1,085 raw floating-corner cases exactly (`grounding/rectangle-geometry-opencv-comparison.json`). Existing OCR crop/DB goldens pass on Qt5 and Qt6. CLI 3.1.0 saves the cropped mixed-prompt rotation with all four integer corners and its direction exactly equal to the unchanged upstream source (`grounding/batch-rotation-source-comparison.json`). The first CLI invocation used the invalid registry identity `anylabeling`; it failed before inference and is retained separately. The corrected native registry identity is `anylabel`.
+- Florence-2 CUDA and Vulkan caption smoke tests both match upstream tokens, raw text, processed text and regions exactly (`florence/gpu-smoke-v12/comparison.json`). The full 112-case GPU task matrix is running serially with immutable runtime identity and sampled compute-process checks; no final full-backend verdict is claimed yet (`florence/task-matrix-gpu-v12/comparison.json`). Published model assets, common manifest consumers and final aggregate acceptance remain open; vendor-service acceptance remains operator-deferred.
+
+### Unified model gates and original GroundingSAM catalog — 2026-12-02
+
+- The frozen Florence GPU v12 matrix completed 112 cases: CUDA passes all 56, while Vulkan fails eight bus cases (region proposals, referring-expression segmentation, region-to-segmentation and open-vocabulary detection, each in F32/F16 storage). The failures remain recorded in `florence/task-matrix-gpu-v12/comparison.json`. F32 accumulation alone allowed Vulkan to convert F32 operands to F16. The existing `GGML_HINT_STRICT_F32` at Florence's matrix-operation owner preserves the source operands. All eight failing cases now pass exact tokens, raw/decoded text and ordered regions with two repeated forwards and unchanged runtime files (`florence/vulkan-strict-f32-v13/comparison.json`). This replay is not substituted for the complete new-build matrix.
+- Florence's existing native probe now validates pinned model/reference/image/request identities, compares the original framework's tokens/text/regions, and emits typed-output fingerprints plus real warmup-separated p50/p95 timings. The common manifest owns 56 local scenarios (two converted storage formats, two images, fourteen source tasks). The two-row common CPU smoke passes with unchanged execution artifacts (`florence/common-golden-cpu-v14.json`). Full common CPU and serialized CUDA/Vulkan matrices are running in independent frozen build closures; no final full verdict is claimed yet.
+- Generated Florence truth remains an external build artifact, not a checked-in model-output fixture. `run_florence2_reference.py --pack-captures BUS_DIR CAR_DIR --upstream CHECKOUT --output BUNDLE` verifies the pinned source task map and capture identities. Repacking the 28 independent captures reproduces SHA-256 `d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e` exactly. Supply the bundle through the common runner's existing `--reference florence2_golden=PATH` option. Six invalid digest/case/request combinations fail before inference; an independently altered token truth fails after real inference while preserving its mismatch metrics (`florence/reference-rejections-v14/comparison.json`, seven cases).
+- The SAM owner catalog now includes the exact local SAM-HQ conversion with a null download URL; all 39 published SAM entries retain their URLs. The grounding owner adds the distinct floating detector and the original `grounding-sam` composition. The plugin reads these owners, defaults to source polygon output, omits source-absent detector scores, supports point/box/cropped rotation paths, and reports the local conversion destination when SAM-HQ is missing. Both Qt majors build the affected targets. Qt5's rebuilt SAM catalog contract passes; the earlier failure used the pre-rebuild test executable and is retained. Qt6 passes the four SAM/grounding/Florence public/catalog CTests; its unavailable optional SAM3 real-asset cases are not counted as inference evidence.
+- The prior rotation-bearing Grounding/OpenVision/SAM2 real Run passes three repetitions on each Qt major (`grounding/rotation-qt5-run-repeat3.log`, `grounding/rotation-qt6-run-repeat3.log`). The new original GroundingSAM/SAM-HQ real Run is being repeated independently on both majors (`grounding/hq-real-run-qt{5,6}-repeat3.log`). Final repeat counts are not claimed while those runs remain active.
+- The existing grounding native probe now accepts pinned source captures, reports ordered membership/labels, integer-box and exported-score errors, retains raw box/active-logit errors, and supports the common sampling protocol. Eight local common-manifest rows cover SwinT, SwinB, the distinct floating detector and CountGD on street/bus inputs. Source-QInt8 rows keep exact raw equality; floating all-query differences remain explicit. The full CPU common matrix is running (`grounding/common-full-cpu-v16.json`). GPU and release-profile acceptance, public asset publication and final aggregate CTest remain open. The vendor-service check remains operator-deferred.
+
+### SAM-HQ common mask gate and dual-Qt Run closure — 2026-12-02
+
+- Original GroundingSAM real Run passes all three repetitions on Qt5 (366.67 / 437.38 / 459.51 seconds) and Qt6 (366.31 / 377.53 / 345.34 seconds). The workflow first exercises a missing local HQ conversion, then floating-detector/HQ polygon inference, and finally cropped box-to-rotation inference while preserving the preceding object. Evidence: `grounding/hq-real-run-qt5-repeat3.log` and `grounding/hq-real-run-qt6-repeat3.log`. These timings include host contention and are not performance evidence.
+- The existing grounding probe now authenticates the segmenter and external source masks, checks the complete prompt request before model loading, and reports ordered membership, box/score errors, minimum restored-mask IoU and maximum mask-score error. Eight new structured local manifest consumers cover seven SAM-HQ prompt cases and the original five-mask GroundingSAM composition. The existing IoU >= 0.98 / score error <= 0.005 gate is preserved. The reference runner can package pinned independent captures through `--pack-captures`; outputs remain external build artifacts. Common backend verdicts will be recorded after execution.
+- The final Point Cloud inventory validator passes all 368 entries (247 covered / 114 adapted / 7 explicitly excluded); the repository-wide strict AICore plugin boundary check passes (`build_app/Testing/parity-continuation/pointcloud-map-final.log`, `grounding/common-model-boundary-strict.log`).
+
+### Original GroundingSAM CLI and aggregate gate corrections — 2026-12-02
+
+- The installed CLI-Anything `anylabel` task completes native `ANYLABEL_INFER`
+  with `TASK=grounding-sam`, the distinct fused floating detector and the
+  catalog-resolved SAM-HQ dependency. The CPU bus result is one 96-point bus
+  polygon, with the upstream-absent detection score omitted. The manifest has
+  `ok=1`, `failed=0`, `total=1` and `exit_code=0`. Evidence:
+  `model-port-inspection/grounding/hq-native-cli-v18-comparison.json` and
+  `hq-native-cli-out/bus.json` under the continuation directory.
+- The external SAM-HQ reference rejects all seven corrupted-reference cases
+  before inference: reference hash, segmenter hash, image hash, upstream pin,
+  request, mask hash and mask shape. Evidence:
+  `grounding/samhq-reference-rejections-v17/comparison.json` (7/7 PASS).
+- Common-runner tests pass 176/176; public-C-header syntax checks pass; C API
+  coverage is 1201/1224 (98%). The new common matrix contains 56 Florence rows
+  and 16 detector/SAM-HQ rows. These are manifest consumers, not a completed
+  three-backend verdict while the actual full runs remain active.
+- Aggregate verification found two test-owner errors. CTest ignores a later
+  `COMMAND` property, so the Qt6 virtual display prefix now belongs in the
+  original test registration. The window recreation case now uses a cleared
+  `QPointer` to prove destruction instead of comparing freed allocation
+  addresses. Permission-dependent Qt6 tests run as an ordinary user. WeVisOne's
+  Run probe uses the public runtime's existing `auto` selection by default;
+  its explicit backend argument and all workflow assertions remain intact.
+- The first common Florence CUDA run was interrupted after 35 complete rows
+  and the first candidate of row 36. The host Qt5 CPU workflow's device
+  enumeration opened a 106-MiB CUDA context, which the compute audit correctly
+  rejected. No full PASS is claimed for that run. The new `v19` sequence runs
+  both complete Florence GPU matrices and both complete grounding GPU matrices
+  before starting the host Qt5 aggregate. The independent CPU matrices and the
+  CPU-only Qt6 build do not share that GPU lease.
+- The local publication review now includes the seven model artifacts and a
+  portable independent-source reference archive (28 Florence cases, 16
+  detector/SAM-HQ references, all consumed raw arrays/masks). Its SHA-256 is
+  `909ead85e19cbf7f7593349d610a841f0bc387a2f94df1dd805cddc8eedede97`;
+  all 47 archive members have been read back and checked. Artifacts and member
+  hashes remain outside source code in `model-port-inspection/publication-review`.
+  No remote publication, stable URL, release-profile or speed claim is implied.
+
+
+### Complete SAM2 consumers and isolated aggregate repairs — 2026-12-02
+
+- The common manifest now includes 79 native model-port scenarios: 56 Florence
+  cases and 23 detector/segmenter cases. The seven additional SAM2 consumers
+  cover street point/center/box, inner/edge crop, GroundingSAM2 detector-to-mask
+  composition and OpenVision exemplar-to-mask composition. They reuse the
+  existing public grounding probe, exact catalog filenames and independently
+  captured upstream masks. The unchanged IoU >= 0.98 and score error <= 0.005
+  gates pass for all seven CPU rows with both process candidates. Evidence:
+  `model-port-inspection/grounding/common-sam2-full-cpu-v21.json` (PASS).
+- The existing SAM reference packer now authenticates detector-reference bytes,
+  source family, crop parameters and exemplar conditioning before packaging.
+  All nine SAM2 corrupted-reference cases are rejected, and the common runner
+  suite passes 176/176. Source-framework captures and masks remain external
+  build assets, not native-output-derived fixtures.
+- The previous v19 GPU and v14 Florence CPU runs were interrupted after finding
+  that different report filenames under one parent share the runner's `probes/`
+  directory. Their partial reports remain historical evidence. All full v22
+  task/backend runs use distinct parent directories, frozen execution closures
+  and unchanged numerical assertions. The complete grounding GPU stages now
+  contain all 23 consumers. A combined 23-row CPU run follows the scoped CPU
+  reports. Full backend verdicts remain pending until those runs finish.
+- The ordinary-user Qt6 aggregate completed with 11 failures and one missing-
+  asset skip out of 52 tests. It is retained as a failing aggregate, not a pass.
+  The cold workspace timeout is the existing missing-WebP-plugin environment
+  problem: the repository Docker recipes already declare the package, and
+  installing it in this older validation container makes the original cold
+  download/workspace case pass three times (8.85/10.74/6.91 seconds).
+- The point-cloud UI timeout is a separate fixture-isolation error. Explicit
+  organization/application QSettings use NativeFormat, while the fixture only
+  redirected IniFormat; an ordinary user hits an unwritable profile and the
+  real class-save warning. The existing fixtures now redirect NativeFormat and
+  the process initializes temporary native paths before constructing windows.
+  Product persistence and error handling are unchanged. Dual-Qt rebuilds and
+  complete UI repetitions are being checked. Required real model/input assets
+  are copied with byte-hash verification into the independent writable Qt6
+  cache; its CMake asset root now resolves there. No host model cache is renamed
+  or mutated by permission/negative tests.
+- The portable source-truth archive v2 contains 28 Florence cases, 23 grounding
+  references and all consumed arrays/masks: 69 members, 488597 compressed bytes,
+  SHA-256 `73e3ba7359e93ebae8cd05ea036055c27fcf037c291776d8684357aabdfb4b53`.
+  Readback verifies all 68 payload hashes and sizes against its bundle manifest.
+  The seven GGUF publication artifacts remain separately prepared for review.
+  This is local developer-profile evidence; remote publication, stable URLs,
+  complete backend acceptance and release-profile evidence remain open. The
+  remote GroundingDINO service regression stays operator-deferred.
+
+
+### Aggregate repair follow-up and completed CPU segmenter gates — 2026-12-02
+
+- The SAM-HQ CPU common-runner report is complete: 8/8 scenarios pass, with
+  empty `failures`, empty per-attempt accuracy failures and unchanged execution
+  artifacts (`grounding/common-samhq-full-cpu-v18.json`). It includes direct
+  point/box/negative prompting and original floating GroundingSAM composition.
+  Together with the separately completed SAM2 CPU 7/7 report, these close the
+  two scoped segmenter gates; the full 23-row detector/segmenter report and
+  complete three-backend matrix remain pending.
+- Real upstream KITTI camera/projection and composited screenshot checks pass
+  three repetitions on both Qt majors (`native-kitti-qt{5,6}-repeat3-v24.log`).
+  The unmodified seven consumed upstream fixture files are SHA-256 recorded
+  in `native-pointcloud-fixture-v24.json`.
+- Qt5 repeat testing exposed the complementary settings isolation requirement:
+  the camera panel uses default `IniFormat`, while explicit organization settings
+  use `NativeFormat`. Existing UI fixtures now redirect both formats to their
+  temporary directories. The default-value assertions are unchanged; complete
+  UI repeat verification follows the final dual-format fix.
+- The real generic Run test now restores the reviewed two-object sample after
+  either warm-cache inference or a successful cold detector download. Its old
+  conditional restoration let new rectangles leak into the relation-only
+  sidecar assertion. The first corrected cold run progressed past that assertion
+  and exposed missing private-cache relation text-student/tokenizer assets;
+  both pinned local assets have now been copied and hash checked.
+- CPU-only Qt6 WeVisOne reached a genuine runtime defect: the decoder queried
+  `ggml_graph_plan/compute`, which the CPU registry does not export. The runtime
+  now uses its existing `ggml_backend_graph_compute` path for both CPU host-pool
+  and device graphs. This deletes the duplicate plan/workspace branch without
+  changing graph math. Dual-Qt builds and the strict public boundary check pass;
+  real detection/OCR/matting repetitions and the default CPU AICore gate are
+  queued. This is not a new numerical or performance claim.
+
+Evidence root for these follow-ups:
+`build_app/Testing/parity-continuation/model-port-inspection/grounding/`.
+The initial aggregate failures and superseded attempts remain retained.
+
+### Completed settings and cold-cache Run repetitions — 2026-12-02
+
+- With both QSettings formats isolated, the complete point-cloud UI CTest
+  passes three repetitions on Qt5 (63.59/69.93/72.97 seconds) and Qt6
+  (134.68/134.14/133.40 seconds). The optional real-data case is separately
+  enabled and also passes three repetitions on both majors using unchanged
+  upstream KITTI bytes. The final evidence is
+  `grounding/qt{5,6}-settings-both-ui-repeat3-v25.log` and
+  `grounding/native-kitti-qt{5,6}-repeat3-v25.log`.
+- The corrected generic Qt6 Run path passes all three repetitions
+  (44.43/35.24/35.57 seconds), including a real first detector download followed
+  by cache reuse. The downloaded bytes match the original pinned asset hash;
+  the private cache is restored afterward. Evidence:
+  `grounding/qt6-generic-cold-repeat3-v25.log` and
+  `grounding/qt6-final-v25-summary.json`.
+- WeVisOne CPU detection/OCR/matting repetitions, full dual-Qt aggregates and
+  complete CPU/CUDA/Vulkan native model matrices are still in progress.
+  The remote vendor-service regression remains operator-deferred.
+
+
+### Populated-cache workspace watchdog root cause — 2026-12-02
+
+- The Qt6 aggregate `grounding/final-aggregate-qt6-v25-ctest.log` exposed a
+  plugin-workspace crash at 30.60 seconds after the shared vision-model cache
+  was populated. This is a failed attempt, not an aggregate pass.
+- `grounding/qt6-plugin-crash-gdb-v26.log` locates the main thread inside the
+  unconditional 30-second test timer's `std::exit(1)`, while LocalChatEngine
+  is still executing the real image description through llama/ggml. Static
+  teardown destroys CPU backend state before the active worker has joined.
+- The existing workspace test already permits 240 seconds per image/crop
+  description and has a CTest outer timeout. The conflicting process-exit
+  timer is deleted at its test owner (11 lines removed); every real model,
+  caption, persistence and workflow assertion is retained. Normal application
+  teardown uses the existing engine post routine. No runtime arithmetic or
+  validation threshold changes.
+- The Qt5 probe rebuild and the changed source's clang-format check pass.
+  Both Qt-major plugin/review three-repeat gates and the corrected aggregate
+  remain queued; their reports will determine acceptance. Host runtime tests
+  continue to wait for the exclusive GPU matrices.
+
+
+### Region-description completion queue repair — 2026-12-02
+
+- Removing the conflicting 30-second timer allowed the full Qt6 workspace
+  path to expose a second defect: the region completion returned an image
+  caption with empty editor/sidecar descriptions. The failed v26 aggregate
+  remains at `grounding/final-aggregate-qt6-v26-ctest.log`; its earlier three
+  single-test passes do not establish acceptance for this final change.
+- The reply callback consumed `m_vlmDescribeTargets` but left the completed
+  crop in `m_vlmDescribeQueue`. The next call resubmitted the same crop; after
+  targets ran out, the extra reply took the image-level completion branch.
+  The object-list/editor refresh was never reached. The owner now removes
+  the corresponding crop when consuming its target (one production line).
+- The whole-image portion of the existing workspace test now explicitly
+  clears the preceding batch operation's object selection. Its image request
+  therefore exercises the documented whole-image path, followed by the
+  existing selected-crop, editor and sidecar assertions.
+- Both Qt builds and real-image/crop repetitions plus configured aggregates
+  remain required. The v28 Qt6 queue also builds the existing catalog/probe
+  targets before the unchanged WeVisOne LIGHT CPU gate. The v25 CPU attempt
+  stopped before inference because those binaries were missing; v27 was
+  superseded before it started. No model math or numeric thresholds changed.
+
+
+### Final crop-queue repetitions and explicit CPU gate scope — 2026-12-02
+
+- The corrected Qt6 plugin/review probes pass three repetitions each in
+  `grounding/qt6-plugin-review-repeat3-v28.log`; all original real image/crop
+  persistence assertions remain active. The complete 52-row Qt6 aggregate
+  is running from this corrected build. The superseded v26 aggregate was
+  stopped after its located region-description failure; its partial log is
+  retained, not treated as a full verdict.
+- The current runner's actual default is a 500 MiB minimal per-task budget.
+  WeVisOne exceeds that budget: the v28 unscoped report literally says PASS
+  but contains zero inference rows and a `minimal_skipped_tasks` explanation.
+  `grounding/wevisone-cpu-v28-empty-selection-receipt.json` explicitly marks
+  that report as non-acceptance. The v29 gate selects the existing detection
+  and matting Q8 scenario ids with `--full --scenarios` and requires exactly
+  two passing results. No runner or production validation manifest was changed.
+
+
+### Qt6 source-copy audit after PPOCR favorite failure — 2026-12-02
+
+- The v28 aggregate passes the corrected plugin workspace path in 337.79
+  seconds, including real crop description persistence. The prior v28
+  three-repeat CTest transcript is preserved separately as
+  `grounding/qt6-plugin-review-repeat3-v28-LastTest.log`; all three repetitions
+  include nonempty generated crop captions.
+- PPOCR document testing fails at the unchanged saved-favorite assertion.
+  Three standalone runs of the same old Qt6 executable produce FAIL/PASS/PASS
+  (`grounding/qt6-ppocr-unmodified-repeat*-v30.log`). The Qt6 copy lacks the
+  existing main-worktree `PpocrDialog::refresh/selectRecord` selection-owner
+  repair: obsolete deferred-delete widgets retain the selected favorite entry
+  point. No new product workaround or relaxed assertion is needed.
+- A scoped source hash audit finds 14 different/missing native-source, script
+  and converter files (`grounding/qt6-source-closure-differences-v30.json`).
+  Besides that PPOCR behavior, the compiled C++ differences are the WeVisOne
+  formatting, a SAM catalog comment, the platform export header and an explicit
+  assert include. The queued v31 verification waits for v28/v29 to finish,
+  synchronizes these exact current files, rebuilds, repeats PPOCR/plugin/review
+  three times, reruns all 52 configured Qt6 tests, and executes exactly the two
+  existing WeVisOne Q8 CPU consumers. The frozen host numerical closures remain
+  unchanged. A final aggregate pass is still pending.
+
+
+### Florence GPU closure and Qt6 aggregate follow-up — 2026-12-02
+
+- Both complete Florence GPU reports are **PASS, 56/56**: CUDA and Vulkan
+  each execute both storage formats, both images and all fourteen upstream
+  tasks. Every attempt has exact generated tokens, raw text, decoded text
+  and ordered typed regions; failures and incomplete reasons are empty,
+  execution artifacts are unchanged, and the serial queue records no foreign
+  compute contexts. These remain developer-profile numerical/stability
+  results, without controlled performance or publication acceptance.
+- The Qt6 v28 aggregate is retained as **50/52 PASS**. The corrected full
+  plugin workflow passes in 337.79 seconds. The two failures are distinct:
+  the Qt6 source copy lacks the current PPOCR favorite-row owner fix, while
+  WeVisOne receives SIGTERM during CPU matting at 350.04 seconds. The signal
+  sender is not yet identified; container and cgroup OOM counters are zero.
+  The earlier three CPU real-Run passes do not erase this aggregate failure.
+- The owned Qt6 source copy is synchronized using the 14-path hash audit.
+  The next gate repeats PPOCR/plugin/review and traces WeVisOne signal
+  delivery before the complete aggregate. A following gate enables the
+  repository's OpenCV/FFmpeg recipe and checks all 55 tests, including the
+  three video consumers absent from the OpenCV-disabled configuration.
+- WeVisOne's two Q8 CPU scenarios now explicitly select
+  `wevisone-vlm-2b-q8_0.gguf` with its projector and F32 decoder. The offline
+  list verifies exactly three models plus the pinned input archive and
+  expands exactly the detection and matting commands. The earlier v29
+  whole-task preflight was intentionally interrupted and remains recorded;
+  it is not a failed inference or a passing numerical gate.
+
+Evidence: `florence/common-v22/{cuda,vulkan}/common-full-*-v22.json`,
+`remaining-gates-v22-summary.json`, `grounding/final-aggregate-qt6-v28-ctest.log`,
+`grounding/qt6-source-closure-differences-v30.json`, and
+`grounding/wevisone-cpu-preflight-v33.log`, relative to the model-port evidence
+root stated in the latest-status table.
+
+### Grounding division and host memory-pressure follow-up — 2026-12-02
+
+The v22 Grounding CUDA queue was stopped after its first two completed
+attempts failed source truth despite successful process exits. The street
+case changes the object count; both cases change raw decoder output. The
+retained failure evidence is `grounding/common-v22/cuda/probes/` and
+`grounding/gpu-v22-interrupted-v34.json`. Florence's two completed GPU reports
+remain intact.
+
+The minimal private-session trace compares identical model/image/prompt inputs.
+BERT, every Swin block, all input projections, and the first fusion outputs
+are byte-identical; image position encoding is the first observed difference
+(maximum 4.76837158203125e-7). CUDA's ordinary DIV kernel is compiled with
+fast math. Assigning only ONNX graph DIV nodes to the existing source CPU
+arithmetic backend restores **all 87 captured observations byte-for-byte**,
+including raw final boxes and logits. The fix belongs to the Grounding graph
+scheduler; other operators retain their existing backend choices. Evidence:
+`grounding/cpu-cuda-stage-comparison-v34.json`,
+`grounding/cpu-cuda-encoder-decoder-comparison-v34.json`,
+`grounding/cpu-cuda-all-observations-v35.json` and
+`grounding/grounding-div-contract-v35.log`. The two production contracts pass.
+Fresh full backend reports belong to `grounding/common-v35/{cuda,vulkan}/`;
+trace equality alone does not close those gates.
+
+The Qt6 v31 PPOCR/plugin/review repetition stage passes. Its WeVisOne Run
+receives SIGTERM again; signal tracing locates an external root sender. The
+host `earlyoom` journal identifies the exact host test PIDs in both v28/v31
+failures and 32--33 GiB RSS, with available RAM and free swap below 5 percent.
+This userspace termination does not increment container/kernel OOM counters.
+The journal is retained as `grounding/qt6-wevisone-earlyoom-v36.log`.
+The existing host service and desktop processes remain untouched. The v36
+queue prepares the existing OpenCV/FFmpeg build, then waits for the numerical
+matrices before the large-memory repetitions and the full 55-row single-job
+Qt6 aggregate. Final acceptance still requires completed reports.
+
+
+### Complete Qt6 video build and serialized final queues — 2026-12-02
+
+The OpenCV-enabled Qt6 v36 link failure is traced to a stale AUTOMOC output:
+C++ compilation defines `HAS_OPENCV_FACE_CAPTURE`, but the existing
+`moc_VideoFrameReader.cpp` still contains the no-OpenCV empty signal table.
+Running the existing CMake `cmake_autogen` driver regenerates both signals;
+no source workaround or replacement dependency is added. The v38 build passes
+all 71 remaining actions and the configured inventory contains all 55
+qAnyLabeling rows, including video UI, SAM3 frames and video dataset.
+
+Evidence below is relative to
+`build_app/Testing/parity-continuation/model-port-inspection/grounding/`:
+
+- `qt6-opencv-build-v36.log` retains the original unresolved-signal failure;
+  `qt6-video-automoc-refresh-v38.log` records regeneration;
+  `qt6-opencv-build-v38.log` and `qt6-opencv-test-inventory-v38.log`
+  establish the complete built closure and 55-row inventory.
+- `qt6-opencv-acceptance-v38-summary.json` waits for the three numerical
+  reports before the high-memory WeVisOne repetitions, video/plugin repeats,
+  complete serial aggregate and explicit two-scenario CPU common gate.
+- `qt5-watchdog-acceptance-v37-summary.json` retains the rejected
+  Ninja-style subdirectory target on the host Make build. The corrected v39
+  queue derives actual executable targets from the configured CTest inventory
+  and requires Qt6 v38 PASS before starting host build/runtime acceptance.
+
+The linked build and inventory are complete. The newly enabled video UI,
+SAM3 frames and video dataset tests also pass 3/3 in the v40 smoke run
+(`qt6-opencv-video-smoke-v40.log`). The pending complete runtime queues do
+not yet establish a dual-Qt aggregate PASS.
+
+
+### Complete Grounding CPU matrix closure — 2026-12-02
+
+The combined full CPU report passes all 23 consumers with two successful
+process attempts per row, empty per-row accuracy failures, empty global
+failures/incomplete reasons and unchanged execution artifacts. Evidence is
+`grounding/common-v22/cpu/common-full-cpu-v22.json` under the established
+`model-port-inspection` root. The interrupted outer waiting wrapper is not
+reported as a successful process: `report-reconciliation-v40.json` verifies
+the independent child's complete report and retained final PASS log.
+
+This covers four detector variants, direct SAM-HQ and SAM2 prompting/cropping,
+and original GroundingSAM, GroundingSAM2 and OpenVision compositions. Raw
+SwinT/SwinB boxes and active-token logits are exact; the floating detector and
+CountGD retain their declared typed-output gates rather than claiming raw
+query-order identity. CUDA/Vulkan grounding and the complete Florence CPU
+report remain in progress.
+
+The host Qt5 plugin plus all 43 configured native test executables also build
+successfully (`grounding/qt5-all-targets-build-v40-summary.json`). Qt6's
+OpenCV-enabled plugin and video executables resolve all libraries and load
+only Qt6 (`grounding/qt6-opencv-linkage-v40.json`). These are build/linkage
+results; the complete serialized runtime aggregates are still pending.
+
+
+### Florence complete three-backend source-truth closure — 2026-12-02
+
+Florence's full CPU report now passes 56/56 consumers. Combined with the
+retained CUDA and Vulkan reports, each backend has 56 passing rows, two
+successful process attempts per row, empty accuracy/global failures and
+incomplete reasons, and unchanged execution artifacts. All source text,
+generated tokens and structured regions match the independent reference.
+Both F32 and F16-storage/F32-compute variants cover fourteen tasks on two
+images. Evidence is `florence/common-v22/{cpu,cuda,vulkan}/common-full-*-v22.json`
+and `florence/three-backend-closure-v40.json` under the established evidence root.
+
+This closes the Florence developer-profile numerical and stability matrix.
+It does not establish a performance improvement or a release-profile A/B.
+Grounding CUDA/Vulkan, final complete dual-Qt runtime aggregates and public
+model/catalog download closure remain open. The remote vendor service remains
+operator-deferred.
+
+
+### Task-owned publication consumers and refreshed final queues — 2026-12-02
+
+Florence and Grounding public preset entries now expose a borrowed nullable
+`download_url`. Their owning catalogs leave all six new preset URLs null
+until the exact reviewed artifacts are published. The existing catalog dump
+and qAnyLabeling model projection consume those fields directly; the existing
+shared downloader, digest verification and task cache paths remain the owners
+of preparation. SAM-HQ already has the corresponding nullable catalog field.
+No placeholder publication URL or second plugin model table is introduced.
+
+The affected Qt5 and Qt6 plugin/catalog/contract targets build successfully.
+Qt6 public task contracts pass 2/2; the headers also compile as C11. Strict
+plugin boundary and changed-code formatting checks pass. The Qt6 catalog
+exports the existing 691 published rows with valid HTTPS URLs and digests,
+and advertises zero unpublished model URLs. Evidence is retained under
+`model-port-inspection/grounding/`: `catalog-url-build-qt5-v41.log`,
+`catalog-url-build-qt6-v42.log`, `catalog-url-contracts-qt6-v43.log`,
+`catalog-url-public-c11-v43.log`, `catalog-url-boundary-v43.log`,
+`catalog-url-export-qt6-v43-summary.json` and
+`qt6-catalog-url-source-copy-v43.json`. Final formatting-only catalog rebuilds
+also pass on both Qt majors.
+
+The idle v38/v39 acceptance waiters were superseded before inference began.
+The current Qt6 v43 queue covers the current source/build closure and waits
+for the numerical matrices, then runs the high-memory repetitions, full
+55-row aggregate and explicit WeVisOne CPU scenarios. Host Qt5 v44 follows
+Qt6 PASS. The frozen Grounding GPU v35 matrix remains independent of these
+builds. Actual publication, immutable download URLs, common fixture/catalog
+registration and real cold-download/warm-cache checks remain required.
+
+
+### Download preparation owner and backend composition — 2026-12-02
+
+The successful-download callback now resumes the existing `runDetection()`
+preparation path for primary and dependency models alike. The direct-inference
+bypass, dependency flag and all assignments to that flag are removed. This
+ensures that primary-file readiness cannot bypass a missing SAM partner.
+Both Qt plugin builds pass. The current Qt6 real cold-download/warm-cache Run
+path passes three repetitions (95.21 seconds), with downloaded bytes matching
+the original pinned SHA-256 and unchanged execution artifacts:
+`grounding/qt6-download-resume-cold-v46-summary.json`. The separate final Qt5
+queue includes an isolated cold-cache repetition without modifying the user's
+shared model cache. Unpublished Grounding assets still require publication
+before their own cold-download acceptance can execute.
+
+The complete frozen v35 CUDA report retains eight passing detector consumers
+and fifteen segmentation failures before inference. Their cause is a comparison
+between canonical `cuda` and the SAM display name `CUDA0`. Composition exchanges
+host images, typed boxes and host masks between independent task contexts;
+there is no shared accelerator tensor requiring device identity. The unnecessary
+same-backend restriction is deleted, and the probe records the actual segmenter
+backend. The v46 CPU two-scenario SAM-HQ/SAM2 smoke passes; GPU smoke and complete
+GPU matrix acceptance remain in progress, with unchanged accuracy thresholds.
+
+All 77 changed AICore and qAnyLabeling code files match the independent Qt6
+source copy (`grounding/qt6-final-source-audit-v46.json`). The current Qt6 v47
+closure builds and registers all 55 tests, then waits for numerical PASS before
+high-memory WeVisOne repetitions, repeated video/plugin tests, the full runtime
+aggregate and the explicit CPU common gate. Host Qt5 v48 follows Qt6 PASS.
+Both final queues snapshot runtime artifacts before execution and require
+unchanged content afterward. Superseded idle waiters and failed reports remain
+recorded separately; queued work is not reported as completed acceptance.
+
+
+The v46 segmenter smoke now passes all two-scenario rows on CPU, CUDA and
+Vulkan, with two successful process attempts per row. Actual recorded SAM
+backends are CPU, CUDA0 and Vulkan0; 380 compute audit samples contain no
+foreign compute context (`grounding/segmenter-three-backend-closure-v46.json`).
+The complete 23-row GPU reruns are `grounding/common-v47/{cuda,vulkan}/`.
+
+The final Qt6 v49 queue overlaps only ordinary CPU tests with the exclusive
+GPU matrix. Its CMake cache has CUDA/Vulkan disabled and its container has no
+GPU device mappings. It runs 54 regular registrations first, then waits for
+numerical PASS before the deferred WeVisOne registration, repetitions and
+explicit common CPU scenarios. Their checked disjoint union covers the exact
+55-row inventory. Host Qt5 v50 follows Qt6 PASS and includes a real isolated
+cold-download/warm-cache check. Idle v47/v48 waiters were superseded before
+runtime testing; their interruption receipts remain retained.
+
+### Filename-focus compatibility correction — 2026-12-02
+
+The Qt6 v49 regular aggregate blocked in the existing point-cloud task-dialog
+save-labels case. The visible chooser had the correct directory but no filename.
+The independent v51 reproducer confirms that Qt preserves a focused filename
+edit in `QFileDialog::selectFile()`; directory-loaded retries alone also fail.
+Feature 28 now moves focus to the dialog before selecting the requested path.
+Save, open and directory probes pass on both Qt majors, with one completion
+callback each. The failed aggregate and screenshot remain retained; no timeout
+or assertion is relaxed. Rebuild/three-repeat UI and complete runtime acceptance
+now use the Qt6 v52 and host Qt5 v53 queues. The v47 frozen GPU numerical queue
+is independent of these Qt artifacts and remains active.
+
+Evidence under `build_app/Testing/parity-continuation/model-port-inspection/grounding/`:
+`file-dialog-before-qt6-v51.log`, `file-dialog-focus-qt6-v51.log`,
+`file-dialog-after-qt{5,6}-v51-summary.json`,
+`qt6-pointcloud-modal-v49.png`, `qt6-pointcloud-blocked-v49-interruption.json`,
+and the v52/v53 queue summaries. Final runtime PASS is still required.
+
+
+The current v52 OpenCV-enabled Qt6 closure now passes `test_qt_compat` and
+all seven focused registrations three consecutive times (323.15 seconds):
+point-cloud UI, plugin, review status, PPOCR document, video UI, SAM3 frames,
+and video dataset. Each point-cloud repetition passes 155 cases; its separate
+KITTI capability case remains covered by the explicit v25 native-fixture
+repetitions. The Qt5 plugin, all 43 test executables and QtCompat test rebuild
+also complete successfully (`grounding/qt5-focus-build-v51-summary.json`).
+The v52 regular 54-row aggregate is running; the deferred WeVisOne row,
+explicit CPU model scenarios and final Qt5 aggregate remain pending.
+
+
+The Qt6 v52 regular aggregate now passes all 54 selected registrations in
+712.27 seconds, including the real GroundingSAM-HQ Run (286.22 seconds).
+`grounding/qt6-regular-closure-v55.json` confirms that all 65 snapshotted runtime
+artifacts remain unchanged. The complete 55-registration claim still waits for
+the serialized WeVisOne registration, repetitions and explicit common CPU
+scenarios after the GPU numerical queue; host Qt5 v53 remains queued.
+
+### Complete CUDA numerical readback — 2026-12-02
+
+The frozen v47 Grounding CUDA full matrix finishes all 23 rows, with two
+successful process attempts per row and stable repeated inference. Its verdict
+is FAIL: 21 rows pass, while `grounding-samhq-bus-negative` has mask IoU
+0.9588487380189534 against the unchanged 0.98 floor, and
+`grounding-sam2-street-point` has mask score error 0.00577583909034729 against
+the unchanged 0.005 ceiling. Their CPU controls pass (negative-only IoU 1.0;
+SAM2 score error 0.0034718215465545654). The report is
+`grounding/common-v47/cuda/common-full-cuda-v47.json`; the queue receipt records
+7509.077 seconds, unchanged runtime artifacts and no foreign compute contexts.
+Vulkan continues independently. The private v58 boundary diagnostic captures
+encoder features and replays them through the decoder to separate encoder
+arithmetic from decoder precision before choosing a production fix. No
+threshold or source reference is changed. Qt6 v52 and Qt5 v53 final acceptance
+queues remain pending until the corrected numerical gate passes; the completed
+Qt6 54-row regular aggregate remains focused evidence for its recorded build.
+
+### Vulkan interruption correction — 2026-12-02
+
+The v47 Vulkan run was interrupted after three complete detector rows and one
+attempt of the fourth. An owned host CPU boundary diagnostic initialized a
+102 MiB CUDA context while loading the CUDA-linked AICore, so the exclusive
+GPU audit correctly terminated the matrix. This is an execution overlap, not
+a Vulkan numerical verdict; no full Vulkan pass is claimed. The frozen files
+remain unchanged. `grounding/vulkan-v47-interruption-v58.json` records the
+cause and affected PID. Host CPU diagnostics now run before GPU diagnostics,
+and a complete Vulkan rerun is required after the numerical correction.
+
+### Attention precision diagnosis — 2026-12-02
+
+Private v58 encoder-feature replay separates the two CUDA failures: replaying
+CPU features makes SAM2 score error pass at 0.001348644, while SAM-HQ remains
+below its mask IoU floor. F32 accumulation alone does not repair either path.
+The isolated v59 manual F32 attention experiment passes the unchanged gates:
+SAM-HQ negative-only mask IoU 0.999526995 / score error 0.000062078 and SAM2
+street-point IoU 0.998051062 / score error 0.002891928. The subsequent optional
+SAM-HQ accumulation experiment was interrupted by an unrelated Qt5 annotation
+process initializing a CUDA context; only the owned diagnostic process group
+was stopped. These are completed individual experiments, not a complete matrix
+PASS. See `grounding/sam-boundary-v59-partial-readback.json` and its retained
+compute audit. A scoped encoder/decoder experiment precedes any production
+change and complete three-backend revalidation.
+
+### Authorized model publication — 2026-12-02
+
+The operator supplied the Asher-1 Hugging Face account and authorized creating
+a model repository. `Asher-1/AnyLabeling-GGUF` has been created and the seven
+exact-byte GGUF files, converter snapshots, source notices and portable truth
+bundle are uploading. Publication remains unverified until the receipt records
+the immutable commit and anonymously verified remote sizes and SHA-256 values.
+Receipt: `publication-review/publication-v60-receipt.json`.
+
+### SAM2 reuse audit and continuation hold — 2026-12-02
+
+The user requested a full reuse audit before implementation/publication
+continues. The baseline already implements SAM2/SAM2.1 in the shared SAM task.
+All 31 corresponding catalog rows, download URLs and SHA-256 entries are
+unchanged; the consumed large F16 model hashes to the original Hugging Face
+asset. Grounding composition accepts an existing `aicore_sam3_ctx*` and calls
+`aicore_sam3_segment_pvs_rgb()`. There is no new SAM2 engine, converter or task
+library. SAM2 composition and source-reference validation are existing-task
+consumption, not a model port. The new SAM-HQ weights require a distinct ViT-L
+and HQ feature branch, implemented as a variant in that existing owner.
+
+Acceptance is blocked by three current findings: the unconditional manual F32
+attention call in the existing Hiera encoder; `-ffp-contract=off` applied to
+the entire shared SAM translation unit; and the full SAM glob sending HQ to a
+generic probe that requires a tracker, which HQ correctly does not provide.
+The first two changes affect old callers beyond the explicit float-resize
+adapter and lack complete regression/performance A/B. The latest frozen v63
+smoke passes both CUDA rows, but the Vulkan SAM2 source case fails twice at
+score error 0.007557004690170288 > 0.005. This is not proof that the original
+SAM2 implementation was defective or that the attention change caused the
+Vulkan failure; that causal comparison has not been performed.
+
+The reviewed inference code remains intact. Upload is paused; the new model
+repository has only `.gitattributes` visible and no committed model files.
+The seven prepared assets contain no SAM2 model. The detailed
+[reuse audit](../../../../build_app/Testing/parity-continuation/model-port-inspection/reuse-audit-v67/REUSE_AUDIT.md)
+records the source/model comparison, numerical evidence, bounded adapter/HQ
+justifications and required corrections. TODOS2.md tracks the open findings.
+
+### Scoped SAM reuse compatibility implementation — 2026-12-02
+
+Primary-source research and local isolation experiments selected an explicit,
+immutable SAM2 execution profile in the existing AICore SAM owner. Native is
+the default; qAnyLabeling selects X-AnyLabeling's floating Pillow preprocessing
+and source-sensitive F32 matrix operands/accumulation. The existing strict-F32
+backend route is reused. No second SAM2 engine, converter, task library or
+weight repository was introduced; the original 31 SAM2 URLs/digests remain.
+
+R1's unconditional Hiera precision change is removed from the native path.
+R2's shared `sam3.cpp` floating-point compilation override is removed; source
+normalization lives in the existing `source_math.cpp` owner with retained ONNX
+golden tests. R3's generic tracker probe excludes HQ and a mandatory dedicated
+source-mask consumer covers its model. The video model list also excludes HQ,
+whose tracker creation continues to reject the unsupported capability.
+
+Qt5/Qt6 affected targets build; C11 public headers, strict plugin boundaries,
+177 runner tests, both majors' four focused contracts and a two-forward Qt6
+OpenVision worker pass. Frozen v69 Vulkan smoke passes both original gates in
+two independent attempts: SAM2 street-point IoU 0.9983237827934355 / score error
+0.0032931864261627197; HQ negative IoU 0.9992432739213275 / score error
+0.000048220157623291016. Thresholds and independent goldens are unchanged.
+
+Complete 23-scenario CPU/CUDA/Vulkan acceptance, native original/candidate LIGHT
+comparison and final Qt5 model paths are still running; this entry is not a
+complete acceptance claim. Publication remains paused pending final readback.
+Research and reproducible evidence:
+`build_app/Testing/parity-continuation/model-port-inspection/reuse-compatibility-v68/RESEARCH.md`
+and its `v69/` receipts; full matrix outputs are under
+`grounding/common-v69/` (CPU-only Qt6 container outputs under
+`build_app/Testing/facet_contour_ab/gpu-native-linux/qt6-noble/sam-reuse-v69-results/`).
+
+
+### SAM reuse final-source CPU and Qt readback — 2026-12-02
+
+The frozen v69 source-profile CPU matrix passes all 23 scenarios, with two
+independent process attempts, one warmup and two measured inferences per
+attempt; its failure list is empty. SAM2's minimum mask IoU is
+0.9913456405068982 and maximum mask score error is 0.002624034881591797;
+SAM-HQ's minimum mask IoU is 1.0. The CPU execution closure's 24 file hashes
+remain unchanged. Final Qt6 Grounding/HQ real Run registrations both pass
+(347.19 seconds), with the target HQ model and two actual forwards confirmed
+in the retained detail log and no missing-resource skips.
+
+The native original/candidate comparison separately passes both declared LIGHT
+SAM2 Q8 models on CPU/CUDA/Vulkan: all six mask hashes and numeric metrics are
+identical. This is focused regression evidence, not a full 31-model runtime
+or controlled performance claim. The final complete GPU matrices use the
+captured four-thread source conditions; an independent eight-thread source
+capture explains the retained interrupted thread-mismatch experiment without
+changing production code, reference captures or thresholds. CUDA/Vulkan full
+acceptance and the queued final Qt5 distinct-frame video still remain pending.
+
+The official HQ-SAM 2 and alternative portable C++ runtimes were also checked.
+HQ-SAM 2's distinct Hiera HQ checkpoint cannot substitute for the pinned ViT-L
+HQ preset. The existing AICore owner and published SAM2 bytes remain the
+selected integration boundary. Reviewable evidence and explicit limits:
+`build_app/Testing/parity-continuation/model-port-inspection/reuse-compatibility-v68/v69/FINAL_ACCEPTANCE.md`
+and `acceptance-summary.json`. Publication remains paused.
+
+
+### Official model inventory and UI continuation — 2026-12-02
+
+The active local upstream pin is X-AnyLabeling-GGML
+`52017c623014d5c8f23bce90761d9f1df9a8a9e1`. Resolving its model registry
+through every referenced auto-label config yields 204 model configurations
+and 91 adapter types: 193 configs reference ONNX weights, one references a
+TensorRT engine, seven use `.pt`/`.pth` files only, and three have no direct
+weight-file path. Florence-2 is one of those three, but its
+`microsoft/Florence-2-large-ft` Hugging Face ID is a local inference checkpoint
+and remains a GGUF migration target; GroundingDINO API and Remote Server are the
+two service-only entries. This count is distinct from the current 691 GGUF asset
+rows across 29 AICore owners, because catalog rows include quantizations and
+dependent files. `MODEL_MATRIX.md` now lists the exact per-type denominator
+and counts; its older `served-by-equivalent` dispositions are explicitly
+historical and do not close any current exact-checkpoint row.
+
+No ONNX Runtime or TensorRT shared library is present in the frozen v69
+`libAICore.so`; inference uses GGML. The OCR source converter and face model
+path nevertheless preserve ONNX-derived graph programs and interpret them by
+building GGML operations. This is not ONNX Runtime inference, but it leaves
+model topology dispatch in production. Under the user's native migration
+requirement, those interpreter paths remain open: converters may read ONNX,
+while production sessions should construct fixed GGML graphs from the selected
+model architecture and weights. Do not call the OCR or face rows fixed-graph
+native migrations until the runtime interpreters are removed and parity gates
+remain green.
+
+The previous “equivalent catalog family” rows in `MODEL_MATRIX.md` are now
+workflow compatibility notes only. They do not close exact upstream model
+coverage. Every local upstream checkpoint must map to its architecture-specific
+GGUF, catalog digest/cache row, public AICore consumer, source-truth tests on
+CPU/CUDA/Vulkan, and a selectable UI entry. The two service-only entries are
+tracked separately; Florence-2 remains in local migration scope. The baseline
+model matrix and exact scope are recorded
+in `MODEL_MATRIX.md`.
+
+The panel's workbench position above the canvas matches upstream. Upstream
+model selection adds provider groups, search, favorites, custom config loading,
+and downloaded-file actions. The current C++ selector is a flat task-family
+combo paired with quantization/backend controls. The UI continuation is to add
+catalog-derived search/grouping and exact GGUF model selection without creating
+a parallel model table or accepting ONNX/TensorRT model files. Florence,
+GroundingDINO, OCR, SAM and WeVisOne task controls remain conditionally visible
+for their owning model.
+
+Remote GroundingDINO real-service verification remains deferred by the user's
+explicit prior choice. The current process has no configured
+`GROUNDING_DINO_API_TOKEN`; local protocol fixtures do not substitute for a
+vendor-service pass.
+
+### 2026-12-02: Catalog-derived model picker continuation
+
+The upstream `main` ref currently resolves to the same `52017c623014d5c8f23bce90761d9f1df9a8a9e1` commit as the local GGML baseline; its resolved `models.yaml` still has 204 entries and 91 adapter types. No new source adapter denominator was found in this live recheck. qAnyLabeling now adds a searchable task/family/exact-GGUF dialog, persistent per-file favorites, and exact quantization selection, all projected from its existing AICore catalog-backed model records. The test exercises the Florence exact-file selection. Qt5 window execution and actual Qt6 compilation are pending; download-state controls and a GGUF-only custom-model workflow are still open. This changes model navigation only and does not claim new checkpoint ports.
+
+Follow-up audit: the browser also projects the existing GroundingDINO API and
+Remote Server pseudo-model records, so both official service entries remain
+selectable through their current owners. The plugin-window test now checks both
+service selections and task-specific GroundingDINO API controls. The existing
+`ChatModelPopup` was reviewed for reuse: it owns provider-specific string IDs,
+vision metadata and a provider/favorites two-section list, while annotation
+selection requires task → family → exact filename and task-specific routing.
+That row/popup contract cannot express the model hierarchy without replacing
+the chat selection behavior, so the annotation browser keeps its Qt tree owner.
+The Qt gates remain pending until the updated plugin test executes.
+
+### Picker validation correction — 2026-12-02
+
+The catalog picker now builds on Qt5 and Qt6. The updated Qt6 plugin-window
+test passes its exact-file, service-route, task-control and catalog-shape
+assertions. It verifies that local picker leaves are `.gguf`, the two service
+rows remain pseudo-models, and a family/filename pair cannot resolve to two
+different tasks. The Qt5 build passes; its heavyweight plugin-window test is
+still running the cached-model integration path. The original chained
+`QStringBuilder` form failed Qt5 compilation and crashed during Qt6 model-tree
+construction; explicit string appends fix both. The task picker does not add
+ONNX or TensorRT model loading, and downloaded-state/file-management controls
+remain open under the shared AICore catalog/cache ownership.
+
+
+### Final picker-test outcome — 2026-12-02
+
+The Qt5 cached-VLM window test reached its 1200-second timeout during AI
+Describe and returned no assertion verdict. With CLOUDVIEWER_DATA_ROOT set to
+a fresh isolated empty directory, the Qt5 plugin-window test passed the
+picker and catalog assertions in 1.78 seconds. The corresponding Qt6.4.2 test
+passes in 1.47 seconds. Exact GGUF selection, task/family hierarchy, service
+routes and task-specific controls are verified on both Qt majors; the
+cached-model Qt5 inference path remains unverified by this window test.
+
+
+### Final scoped Vulkan fix and dual-Qt workspace readback — 2026-12-02
+
+OpenVision F32 now uses the existing strict-F32 matrix operand hint at its
+GGML graph owner. This resolves both stable Vulkan 2 px bus failures to 0 px
+without changing the original <=1 px gate. Every manifest consumer of this
+checkpoint passes on CPU, CUDA and Vulkan (three scenarios each, two independent
+process attempts each, unchanged execution artifacts). Shared SAM2 inference
+and published SAM2 weights are reused. The scoped result does not replace the
+frozen v69 23-row matrix with a fresh full-final-binary qualification.
+
+The model-picker cache path now reuses task directories rather than the first
+model's complete filename, and its existing test distinguishes valid-looking
+and malformed cache-display fixtures for two same-task files. Qt5 5.15.2 and
+Qt6 6.4.2 build and pass real-GL workspace checks. Three populated-cache
+repetitions per major also pass stored image/region VLM description assertions;
+the old Qt5 cached-window timeout does not reproduce under xvfb/xcb. These
+workflow fixtures do not measure caption quality. Evidence and source hashes:
+`build_app/Testing/parity-continuation/model-port-inspection/grounding/common-v81-scoped-strict-f32/`
+(`receipt.json`, `cached-workspace-receipt.json`, `runtime-contract-readback.json`).
+
+The inventory extractor now pins the requested source commit 52017c623014d5c8f23bce90761d9f1df9a8a9e1
+and its 31 existing tests pass. The new structural receipt enumerates all
+204 configs / 91 adapters; manifest dependency declarations are not promoted
+to proven executable consumers. The checkpoint bindings, custom GGUF import,
+cache-file management, fresh full release acceptance and publication remain
+open as recorded at the top of `TODOS2.md`. Runtime linkage contains GGML and
+no ONNX Runtime or TensorRT inference dependency. ONNX-derived GGML operations
+remain GGML inference; the source serialization format alone does not justify
+rewriting that existing owner. Vendor-service acceptance remains explicitly
+operator-deferred with no process token and no live-service PASS claim.

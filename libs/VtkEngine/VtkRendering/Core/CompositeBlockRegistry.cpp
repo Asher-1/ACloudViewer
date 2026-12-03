@@ -335,6 +335,18 @@ vtkDataObject* CompositeBlockRegistry::blockAtFlatIndex(
     return group ? blockObject(*group, flatIndex) : nullptr;
 }
 
+bool CompositeBlockRegistry::leafVisible(const std::string& leafId) const {
+    const auto it = m_leafIndex.find(leafId);
+    return it != m_leafIndex.end() &&
+           blockVisible(it->second.groupId, it->second.flatIndex);
+}
+
+bool CompositeBlockRegistry::leafPickable(const std::string& leafId) const {
+    const auto it = m_leafIndex.find(leafId);
+    return it != m_leafIndex.end() &&
+           blockPickable(it->second.groupId, it->second.flatIndex);
+}
+
 bool CompositeBlockRegistry::blockVisible(const std::string& groupId,
                                           vtkIdType flatIndex) const {
     const Group* group = groupOf(groupId);

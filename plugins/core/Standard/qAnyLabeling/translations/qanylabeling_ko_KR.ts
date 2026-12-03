@@ -53,6 +53,78 @@
     <context>
         <name>AnnotationWindow</name>
         <message>
+            <source>Browse models...</source>
+            <translation>모델 찾아보기...</translation>
+        </message>
+        <message>
+            <source>Search supported AICore tasks and GGUF model files</source>
+            <translation>AICore 지원 작업 및 GGUF 모델 파일 검색</translation>
+        </message>
+        <message>
+            <source>Select an AICore model or service</source>
+            <translation>AICore 모델 또는 서비스 선택</translation>
+        </message>
+        <message>
+            <source>Search task, model family, or GGUF filename</source>
+            <translation>작업, 모델 계열 또는 GGUF 파일 이름 검색</translation>
+        </message>
+        <message>
+            <source>Favorites only</source>
+            <translation>즐겨찾기만</translation>
+        </message>
+        <message>
+            <source>AICore task, model, or service</source>
+            <translation>AICore 작업, 모델 또는 서비스</translation>
+        </message>
+        <message>
+            <source>Local cache</source>
+            <translation>로컬 캐시</translation>
+        </message>
+        <message>
+            <source>Service</source>
+            <translation>서비스</translation>
+        </message>
+        <message>
+            <source>Unavailable</source>
+            <translation>사용할 수 없음</translation>
+        </message>
+        <message>
+            <source>Convert locally</source>
+            <translation>로컬에서 변환</translation>
+        </message>
+        <message>
+            <source>Not cached</source>
+            <translation>캐시되지 않음</translation>
+        </message>
+        <message>
+            <source>Cached</source>
+            <translation>캐시됨</translation>
+        </message>
+        <message>
+            <source>Invalid cache</source>
+            <translation>잘못된 캐시</translation>
+        </message>
+        <message>
+            <source>Favorite</source>
+            <translation>즐겨찾기</translation>
+        </message>
+        <message>
+            <source>The picker lists AICore task models and supported services. Local GGUF files are downloaded and verified through their task catalog when you run inference.</source>
+            <translation>AICore 작업 모델과 지원 서비스를 표시합니다. 로컬 GGUF 파일은 추론 실행 시 해당 작업 카탈로그를 통해 다운로드되고 검증됩니다.</translation>
+        </message>
+        <message>
+            <source>Select model</source>
+            <translation>모델 선택</translation>
+        </message>
+        <message>
+            <source>Task: %1</source>
+            <translation>작업: %1</translation>
+        </message>
+        <message>
+            <source>File is present in the AICore cache and passes the local cache checks. This view does not hash model files; the shared catalog download path checks the pinned digest when fetching.</source>
+            <translation>파일이 AICore 캐시에 있으며 로컬 캐시 검사를 통과했습니다. 이 화면에서는 모델 파일의 해시를 계산하지 않습니다. 공유 카탈로그 다운로드 경로에서 파일을 받을 때 고정 다이제스트를 확인합니다.</translation>
+        </message>
+        <message>
             <source>Place the converted OCR model in %1</source>
             <translation>변환된 OCR 모델을 %1에 배치하세요</translation>
         </message>
@@ -4280,6 +4352,74 @@ Failed: %3</source>
             <source>Annotation changed during processing</source>
             <translation>처리 중 어노테이션이 변경됨</translation>
         </message>
+        <message>
+                <location filename="../src/AnnotationWindow.cpp" line="2069"/>
+                <source>GroundingDINO API model</source>
+                <translation>GroundingDINO API 모델</translation>
+            </message>
+        <message>
+                <location filename="../src/AnnotationWindow.cpp" line="2101"/>
+                <source>GroundingDINO API token</source>
+                <translation>GroundingDINO API 토큰</translation>
+            </message>
+        <message>
+                <location filename="../src/AnnotationWindow.cpp" line="2101"/>
+                <source>API token:</source>
+                <translation>API 토큰:</translation>
+            </message>
+        <message>
+                <location filename="../src/AnnotationWindow.cpp" line="8174"/>
+                <source>Set API token...</source>
+                <translation>API 토큰 설정...</translation>
+            </message>
+        <message>
+            <source>API token (set)</source>
+            <translation>API 토큰(설정됨)</translation>
+        </message>
+            <message>
+            <source>Florence-2 task</source>
+            <translation>Florence-2 작업</translation>
+        </message>
+        <message>
+            <source>Keywords (optional)</source>
+            <translation>키워드 (선택 사항)</translation>
+        </message>
+        <message>
+            <source>Comma-separated keywords from the input text</source>
+            <translation>입력 텍스트의 키워드를 쉼표로 구분합니다</translation>
+        </message>
+        <message>
+            <source>Text token threshold</source>
+            <translation>텍스트 토큰 임계값</translation>
+        </message>
+        <message>
+            <source>Enter objects separated by '.'</source>
+            <translation>객체를 '.'로 구분하여 입력하세요</translation>
+        </message>
+        <message>
+            <source>Draw or select a region box before running this task</source>
+            <translation>이 작업을 실행하기 전에 영역 상자를 그리거나 선택하세요</translation>
+        </message>
+        <message>
+            <source>SAM2.1 model catalog is unavailable</source>
+            <translation>SAM2.1 모델 카탈로그를 사용할 수 없습니다</translation>
+        </message>
+        <message>
+            <source>SAM2.1 model cache is unavailable</source>
+            <translation>SAM2.1 모델 캐시를 사용할 수 없습니다</translation>
+        </message>
+        <message>
+            <source>Place the converted Florence-2 model in %1</source>
+            <translation>변환된 Florence-2 모델을 %1에 배치하세요</translation>
+        </message>
+        <message>
+            <source>Cropping</source>
+            <translation>자르기</translation>
+        </message>
+        <message>
+            <source>Segment the prompt box with 20% padding and restore image coordinates</source>
+            <translation>프롬프트 상자에 20% 여백을 추가하여 분할한 후 원본 이미지 좌표로 복원합니다</translation>
+        </message>
     </context>
     <context>
         <name>AnnotationWorker</name>
@@ -4715,6 +4855,46 @@ Failed: %3</source>
             <location filename="../src/AnnotationWindow.cpp" line="8121" />
             <source>Existing shapes will be overwritten by new shapes during updates. Click to switch to preserving.</source>
             <translation>업데이트 중 기존 도형이 새 도형으로 덮어쓰기됩니다. 클릭하면 유지로 전환됩니다.</translation>
+        </message>
+            <message>
+            <source>The selected grounding model has a different family</source>
+            <translation>선택한 검출 모델의 계열이 다릅니다</translation>
+        </message>
+        <message>
+            <source>Unsupported OpenVision output mode</source>
+            <translation>지원하지 않는 OpenVision 출력 모드입니다</translation>
+        </message>
+        <message>
+            <source>Cannot allocate SAM options</source>
+            <translation>SAM 옵션을 할당할 수 없습니다</translation>
+        </message>
+        <message>
+            <source>OpenVision requires SAM2 on the selected backend</source>
+            <translation>OpenVision에는 선택한 백엔드의 SAM2가 필요합니다</translation>
+        </message>
+        <message>
+            <source>Enter text, a visual box, or a point prompt</source>
+            <translation>텍스트, 시각 프롬프트 상자 또는 점 프롬프트를 입력하세요</translation>
+        </message>
+        <message>
+            <source>%1 annotations</source>
+            <translation>주석 %1개</translation>
+        </message>
+        <message>
+            <source>Unknown Florence-2 task</source>
+            <translation>알 수 없는 Florence-2 작업입니다</translation>
+        </message>
+        <message>
+            <source>Draw a region box before running this task</source>
+            <translation>이 작업을 실행하기 전에 영역 상자를 그리세요</translation>
+        </message>
+        <message>
+            <source>%1: %2 regions</source>
+            <translation>%1: 영역 %2개</translation>
+        </message>
+        <message>
+            <source>Unsupported grounding output mode</source>
+            <translation>지원하지 않는 그라운딩 출력 모드</translation>
         </message>
     </context>
     <context>
@@ -5206,6 +5386,28 @@ Failed: %3</source>
             <source>Choose a writable save directory.</source>
             <translation>쓰기 가능한 저장 폴더를 선택하세요.</translation>
         </message>
+        <message>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="88"/>
+                <source>Class ID</source>
+                <translation>클래스 ID</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="90"/>
+                <source>Class name</source>
+                <translation>클래스 이름</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="93"/>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="124"/>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="132"/>
+                <source>Choose color</source>
+                <translation>색상 선택</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="100"/>
+                <source>Delete class</source>
+                <translation>클래스 삭제</translation>
+            </message>
     </context>
     <context>
         <name>PointCloudWindow</name>
@@ -6025,6 +6227,107 @@ Failed: %3</source>
             <source>Point-cloud dataset exported</source>
             <translation>포인트 클라우드 데이터셋을 내보냈습니다</translation>
         </message>
+        <message>
+                <location filename="../include/PointCloudView.h" line="44"/>
+                <source>A polygon needs at least three vertices.</source>
+                <translation>다각형에는 꼭짓점이 3개 이상 필요합니다.</translation>
+            </message>
+        <message>
+                <location filename="../include/PointCloudView.h" line="47"/>
+                <source>Polygon vertices must be finite.</source>
+                <translation>다각형 꼭짓점 좌표는 유한한 값이어야 합니다.</translation>
+            </message>
+        <message>
+                <location filename="../include/PointCloudView.h" line="51"/>
+                <source>Polygon vertices must be distinct.</source>
+                <translation>다각형 꼭짓점은 서로 달라야 합니다.</translation>
+            </message>
+        <message>
+                <location filename="../include/PointCloudView.h" line="60"/>
+                <source>The polygon must have a nonzero area.</source>
+                <translation>다각형의 면적은 0이 아니어야 합니다.</translation>
+            </message>
+        <message>
+                <location filename="../include/PointCloudView.h" line="83"/>
+                <source>Self-intersecting polygons are not supported.</source>
+                <translation>자체 교차 다각형은 지원하지 않습니다.</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="1645"/>
+                <source>Unlock the selected instances before merging.</source>
+                <translation>병합하기 전에 선택한 인스턴스의 잠금을 해제하세요.</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2142"/>
+                <source>Could not save class definitions to %1: %2</source>
+                <translation>%1에 클래스 정의를 저장할 수 없습니다: %2</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2197"/>
+                <source>Change output directory</source>
+                <translation>출력 디렉터리 변경</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2339"/>
+                <source>Select an instance first.</source>
+                <translation>먼저 인스턴스를 선택하세요.</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2369"/>
+                <source>Transfer %1 points from their existing instances? Other semantic classes are excluded.</source>
+                <translation>기존 인스턴스에서 %1개 포인트를 이동할까요? 다른 의미 클래스는 제외됩니다.</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2405"/>
+                <source>Excluded %1 points belonging to other semantic classes.</source>
+                <translation>다른 의미 클래스에 속하는 포인트 %1개를 제외했습니다.</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2469"/>
+                <location filename="../src/PointCloudWindow.cpp" line="2524"/>
+                <source>Unknown</source>
+                <translation>알 수 없음</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2834"/>
+                <source>ID 0 is reserved for unlabeled points and cannot be removed.</source>
+                <translation>ID 0은 레이블이 없는 포인트용으로 예약되어 삭제할 수 없습니다.</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2844"/>
+                <source>Delete this class and clear semantic and instance labels from %1 points in the current frame? Other frames are unchanged. Point label changes can be undone.</source>
+                <translation>이 클래스를 삭제하고 현재 프레임의 포인트 %1개에서 의미 및 인스턴스 레이블을 지울까요? 다른 프레임은 변경되지 않습니다. 포인트 레이블 변경은 실행 취소할 수 있습니다.</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2983"/>
+                <source>Could not create the class configuration directory</source>
+                <translation>클래스 설정 디렉터리를 만들 수 없습니다</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="3164"/>
+                <source>Create box from current instance</source>
+                <translation>현재 인스턴스에서 상자 생성</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="3447"/>
+                <source>Replace the existing label file at %1?</source>
+                <translation>%1의 기존 레이블 파일을 바꿀까요?</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="3463"/>
+                <source>Could not save labels to %1: %2</source>
+                <translation>%1에 레이블을 저장할 수 없습니다: %2</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="3475"/>
+                <source>Could not save cuboids to %1: %2</source>
+                <translation>%1에 직육면체를 저장할 수 없습니다: %2</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="3778"/>
+                <source>Choose a ZIP file in an existing directory.</source>
+                <translation>기존 디렉터리의 ZIP 파일을 선택하세요.</translation>
+            </message>
     </context>
     <context>
         <name>QObject</name>
@@ -7828,4 +8131,77 @@ Failed: %3</source>
             <translation>작업</translation>
         </message>
     </context>
+    <context>
+        <name>PointCloudClassDialog</name>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="680"/>
+                <source>Class definition</source>
+                <translation>클래스 정의</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="711"/>
+                <source>Class name</source>
+                <translation>클래스 이름</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="723"/>
+                <location filename="../src/PointCloudControls.cpp" line="724"/>
+                <location filename="../src/PointCloudControls.cpp" line="804"/>
+                <source>Choose color</source>
+                <translation>색상 선택</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="734"/>
+                <source>Class ID</source>
+                <translation>클래스 ID</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="734"/>
+                <source>Semantic ID</source>
+                <translation>의미 ID</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="735"/>
+                <source>Name</source>
+                <translation>이름</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="736"/>
+                <source>Color</source>
+                <translation>색상</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="755"/>
+                <source>Save</source>
+                <translation>저장</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="757"/>
+                <source>Cancel</source>
+                <translation>취소</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="824"/>
+                <source>Enter a class name.</source>
+                <translation>클래스 이름을 입력하세요.</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="830"/>
+                <source>Enter a color in #RRGGBB format.</source>
+                <translation>#RRGGBB 형식으로 색상을 입력하세요.</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="835"/>
+                <source>This semantic ID already has a definition.</source>
+                <translation>이 의미 ID는 이미 정의되어 있습니다.</translation>
+            </message>
+        </context>
+    <context>
+        <name>PointCloudView</name>
+            <message>
+                <location filename="../include/PointCloudView.h" line="252"/>
+                <source>Point-cloud rendering failed</source>
+                <translation>포인트 클라우드 렌더링 실패</translation>
+            </message>
+        </context>
 </TS>

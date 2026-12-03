@@ -293,19 +293,22 @@ HeaderButton toolButton(QWidget* parent,
                      [callback]() { callback(); });
     auto* button = pointCloudToolButton(action, parent, size, property);
     button->setIconSize(QSize(iconSize, iconSize));
-    if (layout) layout->addWidget(button);
+    layout->addWidget(button);
     return {action, button};
 }
 
-// Upstream _header_action / _visibility_action: a header action whose button
-// is created by buildListPanel next to the heading.
+// Upstream _header_action / _visibility_action: the action only. Its button is
+// created by buildListPanel next to the heading, so building one here would
+// leave a second, unmanaged button on the page.
 QAction* headerAction(QWidget* parent,
                       const QString& title,
                       std::function<void()> callback,
                       const char* icon) {
-    return toolButton(parent, nullptr, title, std::move(callback), 24,
-                      "panelHeader", 16, icon)
-            .action;
+    auto* action = new QAction(title, parent);
+    if (icon) action->setIcon(themedIcon(parent, QString::fromLatin1(icon)));
+    QObject::connect(action, &QAction::triggered, parent,
+                     [callback]() { callback(); });
+    return action;
 }
 
 // Upstream _scroll_page: the tab page behind the list panels.
@@ -354,6 +357,7 @@ QAction* cameraButton(QWidget* panel,
 }  // namespace
 
 PointCloudWindow::PointCloudWindow(QWidget* parent) : QMainWindow(parent) {
+    m_savedClasses = classDefinitions();
     setObjectName(QStringLiteral("pointcloudWorkspace"));
     setWindowTitle(tr("Point Cloud"));
     setMinimumSize(960, 480);
@@ -510,7 +514,8 @@ QWidget* PointCloudWindow::buildFramesPanel() {
     // in the workspace, the frame list or the task panel, so they never reach
     // a text field.
     const auto navigate = [this](int delta) {
-        QWidget* focus = QApplication::focusWidget();
+        QWidget* focus = m_loading ? m_navigationFocus.data()
+                                   : QApplication::focusWidget();
         if (!focus) return;
         for (QWidget* owner :
              std::initializer_list<QWidget*>{m_workspace, m_fileList, m_tabs})
@@ -983,7 +988,11 @@ QWidget* PointCloudWindow::buildTaskPanel() {
     instanceHost->addWidget(m_instanceList, 1);
     bindListHeader(m_instanceList, instanceHost);
     connect(m_instanceList, &QListWidget::itemChanged, this,
-            [this](QListWidgetItem*) { updateVisibility(); });
+            [this](QListWidgetItem*) {
+                m_instanceVisibility->setChecked(true);
+                updateVisibility();
+                syncListActions();
+            });
     connect(m_instanceList, &PointCloudListWidget::lockRequested, this,
             [this](QListWidgetItem* item) {
                 toggleSegLock(quint16(item->data(Qt::UserRole + 1).toInt()),
@@ -1106,6 +1115,8 @@ void PointCloudWindow::createTask() {
     m_classConfigPath.clear();
     m_hiddenSemantics.clear();
     m_otherHiddenSemantics.clear();
+    m_focusedInstances.clear();
+    m_instanceVisibility->setChecked(true);
     // The directory is remembered for the dataset of the loaded frame.
     QSettings settings(QStringLiteral("anylabeling"),
                        QStringLiteral("pointcloud"));
@@ -1256,7 +1267,9 @@ void PointCloudWindow::setColorMode(int index) {
 }
 
 void PointCloudWindow::navigateFrame(int delta) {
-    const int current = m_files.indexOf(m_document.frame().path);
+    const int current =
+            m_loading ? (m_queuedFrame >= 0 ? m_queuedFrame : m_loadingFrame)
+                      : m_files.indexOf(m_document.frame().path);
     const int index = current + delta;
     if (current >= 0 && index >= 0 && index < m_files.size())
         selectFrame(index);
@@ -1383,8 +1396,7 @@ void PointCloudWindow::syncListActions() {
                 themedIcon(this, classesVisible ? "eye" : "eye-off"));
     }
     const bool instances = m_instanceList->count() > 0;
-    const bool instancesVisible = anyVisible(m_instanceList);
-    m_instanceVisibility->setChecked(instancesVisible);
+    const bool instancesVisible = m_instanceVisibility->isChecked();
     m_instanceVisibility->setEnabled(instances);
     m_instanceVisibility->setIcon(
             themedIcon(this, instancesVisible ? "eye" : "eye-off"));
@@ -1554,10 +1566,11 @@ void PointCloudWindow::deleteInstance(quint16 semantic, quint16 instance) {
 }
 
 void PointCloudWindow::focusInstance() {
-    const quint16 semantic = currentSemantic();
-    const quint16 instance = currentInstance();
+    const auto key = currentInstanceKey();
+    const quint16 semantic = key.first;
+    const quint16 instance = key.second;
     if (!instance) return;
-    if (m_hiddenInstances.contains(instance) ||
+    if (m_hiddenInstances.contains((quint32(instance) << 16) | semantic) ||
         m_hiddenSemantics.contains(semantic)) {
         if (QMessageBox::question(
                     this, windowTitle(),
@@ -1566,8 +1579,7 @@ void PointCloudWindow::focusInstance() {
                     QMessageBox::Yes | QMessageBox::No,
                     QMessageBox::Yes) != QMessageBox::Yes)
             return;
-        m_hiddenInstances.remove(instance);
-        m_hiddenSemantics.remove(semantic);
+        restoreAll();
     }
     QVector3D low;
     QVector3D high;
@@ -1649,7 +1661,10 @@ void PointCloudWindow::mergeInstances() {
     for (auto it = counts.cbegin(); it != counts.cend(); ++it) {
         if (it.key() == targetId) continue;
         points += it.value();
-        if (m_hiddenInstances.contains(it.key())) hidden += it.value();
+        if (m_hiddenSemantics.contains(targetSemantic) ||
+            m_hiddenInstances.contains((quint32(it.key()) << 16) |
+                                       targetSemantic))
+            hidden += it.value();
     }
     if (QMessageBox::question(
                 this, windowTitle(),
@@ -1693,11 +1708,10 @@ quint16 PointCloudWindow::currentInstance() const {
 
 void PointCloudWindow::updateWindowTitle() {
     QString title = tr("Point Cloud");
-    const QString suffix =
-            m_document.dirty() ? QStringLiteral(" *") : QString();
+    const QString suffix = dirty() ? QStringLiteral(" *") : QString();
     const QString path = m_document.frame().path;
     if (!path.isEmpty()) {
-        title += QStringLiteral(" \302\267 ");
+        title += QStringLiteral(" \u00b7 ");
         QString directory = QFileInfo(path).path();
         const QFontMetrics metrics(QApplication::font("QTitleBar"));
         const int width = int(this->width() * 0.9);
@@ -1862,6 +1876,10 @@ bool PointCloudWindow::openFile(const QString& path) {
 
 void PointCloudWindow::selectFrame(int index) {
     if (m_changingFile || index < 0 || index >= m_files.size()) return;
+    if (m_loading) {
+        if (m_loadingFrame >= 0) m_queuedFrame = index;
+        return;
+    }
     if (!loadFrame(m_files, index)) {
         const QScopedValueRollback<bool> changing(m_changingFile, true);
         m_fileList->setCurrentRow(m_files.indexOf(m_document.frame().path));
@@ -1893,16 +1911,26 @@ bool PointCloudWindow::loadFrame(const QStringList& files, int index) {
     if (m_loading || index < 0 || index >= files.size() || !confirmSaved())
         return false;
     const QScopedValueRollback<bool> loading(m_loading, true);
+    m_loadingFrame = files == m_files ? index : -1;
+    bool loaded = false;
     // Upstream _set_loading brackets the whole load; the guard restores the
     // actions, toolbars and the navigation focus on every return path, and
     // re-derives the action states the bracket has overridden.
     struct LoadingGuard {
         PointCloudWindow* window;
+        bool& loaded;
         ~LoadingGuard() {
+            const int queued = window->m_queuedFrame;
+            window->m_queuedFrame = -1;
+            window->m_loadingFrame = -1;
             window->setLoading(false);
             window->refresh();
+            if (loaded && queued >= 0)
+                QTimer::singleShot(0, window, [window = window, queued] {
+                    window->selectFrame(queued);
+                });
         }
-    } loadingGuard{this};
+    } loadingGuard{this, loaded};
     setLoading(true);
     const QString path = files[index];
     const QByteArray snapshot = datasetSnapshot();
@@ -1975,7 +2003,33 @@ bool PointCloudWindow::loadFrame(const QStringList& files, int index) {
             return false;
         }
     }
+    if (!m_view->prepareFrame(&frame, &error)) {
+        QMessageBox::warning(this, windowTitle(), error);
+        return false;
+    }
+    // A successful save already reset the baseline. Remaining config edits
+    // were discarded; restore them only after the replacement can render.
+    if (configDirty()) {
+        for (bool detection : {false, true}) {
+            auto& names = detection == m_detectionClassesActive
+                                  ? m_classNames
+                                  : m_otherClassNames;
+            auto& colors = detection == m_detectionClassesActive
+                                   ? m_classColors
+                                   : m_otherClassColors;
+            names.clear();
+            colors.clear();
+            loadPointCloudClassSection(
+                    m_savedClasses
+                            .value(detection ? QStringLiteral("detection")
+                                             : QStringLiteral("segmentation"))
+                            .toObject()
+                            .value(QStringLiteral("classes")),
+                    detection, &names, &colors, nullptr);
+        }
+    }
     m_document.setFrame(std::move(frame));
+    m_view->setFrame(&m_document.frame());
     // Upstream _load_finished: the loaded frame is bound to its label path.
     m_labelOverrides.insert(m_document.frame().path,
                             m_document.frame().labelPath);
@@ -1984,7 +2038,7 @@ bool PointCloudWindow::loadFrame(const QStringList& files, int index) {
         m_files = files;
         updateFrameItems();
     }
-    m_view->setFrame(&m_document.frame());
+    m_displayRevision = m_document.revision();
     refresh();
     updateCamera();
     // Upstream: a loaded frame reports its warnings through the dialog.
@@ -1993,6 +2047,7 @@ bool PointCloudWindow::loadFrame(const QStringList& files, int index) {
                 this, tr("Point Cloud"),
                 m_document.frame().warnings.join(QLatin1Char('\n')));
     schedulePrefetch(index);
+    loaded = true;
     return true;
 }
 
@@ -2062,9 +2117,35 @@ bool PointCloudWindow::saveWork(bool onlyChanged) {
     // Upstream save_work: the timer stays off until the next edit.
     m_autosave.stop();
     cancelCreation();
-    if (onlyChanged && !m_document.dirty()) return true;
-    if (m_document.frame().path.isEmpty()) return true;
-    return saveAnnotations(m_document.frame().labelPath, onlyChanged);
+    if (!m_document.frame().path.isEmpty() &&
+        (!onlyChanged || m_document.dirty()) &&
+        !saveAnnotations(m_document.frame().labelPath, onlyChanged)) {
+        m_autosave.stop();
+        return false;
+    }
+    if (configDirty()) {
+        const QString path =
+                m_classConfigPath.isEmpty()
+                        ? QDir(QFileInfo(
+                                       QSettings(QStringLiteral("anylabeling"),
+                                                 QStringLiteral("pointcloud"))
+                                               .fileName())
+                                       .absolutePath())
+                                  .filePath(QStringLiteral(
+                                          "pointcloud_classes.json"))
+                        : m_classConfigPath;
+        QString error;
+        if (!saveClassDefinitions(path, &error)) {
+            m_autosave.stop();
+            QMessageBox::warning(
+                    this, windowTitle(),
+                    tr("Could not save class definitions to %1: %2")
+                            .arg(path, error));
+            return false;
+        }
+    }
+    m_autosave.stop();
+    return true;
 }
 
 void PointCloudWindow::saveAs() {
@@ -2152,7 +2233,7 @@ bool PointCloudWindow::confirmSaved() {
     m_view->setCreating(false);
     for (auto* view : m_orthographic) view->setCreating(false);
     if (m_drawAction) m_drawAction->setChecked(false);
-    if (!m_document.dirty()) return true;
+    if (!dirty()) return true;
     if (autosave()) return true;
     const auto choice = QMessageBox::warning(
             this, tr("Unsaved point cloud work"),
@@ -2213,7 +2294,7 @@ void PointCloudWindow::setLoading(bool loading) {
 }
 
 void PointCloudWindow::scheduleAutosave() {
-    if (m_document.dirty()) m_autosave.start();
+    if (dirty()) m_autosave.start();
 }
 
 bool PointCloudWindow::autosave() {
@@ -2337,13 +2418,21 @@ void PointCloudWindow::refresh() {
             m_classList->currentItem()
                     ? m_classList->currentItem()->data(Qt::UserRole).toInt()
                     : -1;
-    QSet<int> selectedInstances;
+    QSet<quint32> selectedInstances;
     for (auto* item : m_instanceList->selectedItems())
-        selectedInstances.insert(item->data(Qt::UserRole).toInt());
-    const int currentInstanceId =
+        selectedInstances.insert(
+                (quint32(item->data(Qt::UserRole).toInt()) << 16) |
+                quint16(item->data(Qt::UserRole + 1).toInt()));
+    const quint32 currentInstanceId =
             m_instanceList->currentItem()
-                    ? m_instanceList->currentItem()->data(Qt::UserRole).toInt()
-                    : -1;
+                    ? (quint32(m_instanceList->currentItem()
+                                       ->data(Qt::UserRole)
+                                       .toInt())
+                       << 16) |
+                              quint16(m_instanceList->currentItem()
+                                              ->data(Qt::UserRole + 1)
+                                              .toInt())
+                    : 0;
     QHash<quint16, int> counts;
     QMap<QPair<quint16, quint16>, int> instanceCounts;
     for (quint32 label : frame.labels) {
@@ -2377,7 +2466,7 @@ void PointCloudWindow::refresh() {
         const QSignalBlocker blocker(m_classList);
         m_classList->clear();
         for (quint16 id : ids) {
-            const QString name = m_classNames.value(id, tr("Class %1").arg(id));
+            const QString name = m_classNames.value(id, tr("Unknown"));
             QColor color = m_classColors.value(id);
             if (!m_classColors.contains(id))
                 color = detection ? QColor(0x60, 0xa5, 0xfa) : derivedColor(id);
@@ -2431,8 +2520,8 @@ void PointCloudWindow::refresh() {
         m_instanceList->clear();
         for (auto it = instanceCounts.cbegin(); it != instanceCounts.cend();
              ++it) {
-            const QString name = m_classNames.value(
-                    it.key().first, tr("Class %1").arg(it.key().first));
+            const QString name =
+                    m_classNames.value(it.key().first, tr("Unknown"));
             auto* item =
                     new QListWidgetItem(tr("%1 \302\267 #%2 \302\267 %3")
                                                 .arg(name)
@@ -2442,20 +2531,21 @@ void PointCloudWindow::refresh() {
             item->setData(Qt::UserRole, int(it.key().second));
             item->setData(Qt::UserRole + 1, int(it.key().first));
             item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
-            item->setCheckState(m_hiddenInstances.contains(it.key().second)
-                                        ? Qt::Unchecked
-                                        : Qt::Checked);
+            const quint32 code =
+                    (quint32(it.key().second) << 16) | it.key().first;
+            item->setCheckState(m_focusedInstances.contains(code)
+                                        ? Qt::Checked
+                                        : Qt::Unchecked);
             const bool locked = m_document.instanceLocked(
                     (quint32(it.key().second) << 16) | it.key().first);
             item->setData(PointCloudListWidget::LockedRole, locked);
             item->setData(PointCloudListWidget::RemovableRole, !locked);
             item->setBackground(derivedColor((quint32(it.key().second) << 16) |
                                              it.key().first));
-            if (int(it.key().second) == currentInstanceId)
+            if (code == currentInstanceId)
                 m_instanceList->setCurrentItem(item,
                                                QItemSelectionModel::NoUpdate);
-            if (selectedInstances.contains(int(it.key().second)))
-                item->setSelected(true);
+            if (selectedInstances.contains(code)) item->setSelected(true);
         }
     }
     if (!detection) {
@@ -2500,7 +2590,12 @@ void PointCloudWindow::refresh() {
     }
     syncRenderActions();
     m_view->classNames = m_classNames;
-    m_view->updateColors();
+    if (m_document.revision() != m_displayRevision) {
+        m_view->updateColors(m_document.revision() == m_displayRevision + 1
+                                     ? &m_document.lastChangedIndices()
+                                     : nullptr);
+        m_displayRevision = m_document.revision();
+    }
     refreshCuboids();
     if (detection) {
         m_labelHeading->setText(tr("Labels (%1)").arg(m_classList->count()));
@@ -2521,14 +2616,23 @@ void PointCloudWindow::refresh() {
         updateFileItem(m_fileList, row, frame.path, frame.labelPath, true,
                        m_document.dirty());
     scheduleAutosave();
-    if (!loaded) {
+    updateSummary();
+    updateInstanceActions();
+    updateSelectionActions();
+}
+
+void PointCloudWindow::updateSummary() {
+    const auto& frame = m_document.frame();
+    const bool detection = m_tabs->currentIndex() == 0;
+    if (frame.path.isEmpty()) {
         m_summary->clear();
         return;
     }
     int unlabeled = 0;
     for (quint32 label : frame.labels) unlabeled += !(label & 0xffffu);
     const QString state = m_document.dirty() ? tr("Modified")
-                          : (frame.labelExists || frame.cuboidExists)
+                          : (QFileInfo::exists(frame.labelPath) ||
+                             QFileInfo::exists(frame.cuboidPath))
                                   ? tr("Saved")
                                   : tr("No result file");
     QString summary = tr("%1 points \302\267 %2 visible \302\267 %3 unlabeled "
@@ -2545,8 +2649,6 @@ void PointCloudWindow::refresh() {
                 tr("No points match the display filters. Check the class and "
                    "instance eye icons."),
                 12000);
-    updateInstanceActions();
-    updateSelectionActions();
 }
 
 // Upstream _update_selection_actions: finish closes a valid polygon, cancel
@@ -2604,7 +2706,7 @@ void PointCloudWindow::updateInstanceActions() {
 
 void PointCloudWindow::updateVisibility() {
     QSet<quint16> hiddenSemantics;
-    QSet<quint16> hiddenInstances;
+    QSet<quint32> hiddenInstances;
     if (m_tabs->currentIndex() == 0) {
         // Upstream _visibility_changed: an object follows its own row, and a
         // label is visible when it has no object or one is visible.
@@ -2642,18 +2744,119 @@ void PointCloudWindow::updateVisibility() {
                 hiddenSemantics.insert(
                         quint16(item->data(Qt::UserRole).toInt()));
         }
+        m_focusedInstances.clear();
         for (int row = 0; row < m_instanceList->count(); ++row) {
             auto* item = m_instanceList->item(row);
-            if (item->checkState() == Qt::Unchecked)
-                hiddenInstances.insert(
-                        quint16(item->data(Qt::UserRole).toInt()));
+            if (item->checkState() == Qt::Checked)
+                m_focusedInstances.insert(
+                        (quint32(item->data(Qt::UserRole).toInt()) << 16) |
+                        quint16(item->data(Qt::UserRole + 1).toInt()));
         }
+        for (quint32 label : m_document.frame().labels)
+            if (!m_instanceVisibility->isChecked()
+                        ? bool(label >> 16)
+                        : (!m_focusedInstances.isEmpty() &&
+                           !m_focusedInstances.contains(label)))
+                hiddenInstances.insert(label);
     }
     m_hiddenSemantics = hiddenSemantics;
     m_hiddenInstances = hiddenInstances;
     m_view->setVisibility(m_hiddenSemantics, m_hiddenInstances);
     for (auto* view : m_orthographic) view->update();
     updateCamera();
+    updateSummary();
+}
+
+void PointCloudWindow::restoreAll() {
+    m_view->cancelPolygon();
+    if (m_detectionClassesActive) {
+        m_view->hiddenCuboids.clear();
+        refreshCuboids();
+    } else {
+        m_instanceVisibility->setChecked(true);
+        for (auto* list : {m_classList, m_instanceList}) {
+            const QSignalBlocker blocker(list);
+            for (int row = 0; row < list->count(); ++row)
+                list->item(row)->setCheckState(
+                        list == m_classList ? Qt::Checked : Qt::Unchecked);
+        }
+    }
+    updateVisibility();
+    syncListActions();
+}
+
+void PointCloudWindow::editClass(bool editing) {
+    if (m_loading || m_taskLocked) return;
+    const auto* current = m_classList->currentItem();
+    if (editing && !current) return;
+    QSet<int> used;
+    for (int row = 0; row < m_classList->count(); ++row)
+        used.insert(m_classList->item(row)->data(Qt::UserRole).toInt());
+    int suggested = 1;
+    while (suggested < 65535 && used.contains(suggested)) ++suggested;
+    PointCloudTaskClass original;
+    if (editing) {
+        original.id = current->data(Qt::UserRole).toInt();
+        original.name = m_classNames.value(quint16(original.id),
+                                           QStringLiteral("Unknown"));
+        original.color =
+                m_classColors.value(quint16(original.id), QColor("#60A5FA"));
+    }
+    PointCloudClassDialog dialog(editing ? &original : nullptr, used, suggested,
+                                 m_detectionClassesActive, this);
+    if (!editing) {
+        QString name = QStringLiteral("Unknown");
+        int suffix = 0;
+        while (m_classNames.values().contains(name))
+            name = QStringLiteral("Unknown(%1)").arg(++suffix);
+        dialog.findChild<QLineEdit*>(QStringLiteral("classDefinitionName"))
+                ->setText(name);
+    }
+    if (dialog.exec() != QDialog::Accepted) return;
+    m_view->cancelPolygon();
+    const auto definition = dialog.definition();
+    m_classNames.insert(quint16(definition.id), definition.name);
+    m_classColors.insert(quint16(definition.id), definition.color);
+    refresh();
+    for (int row = 0; row < m_classList->count(); ++row)
+        if (m_classList->item(row)->data(Qt::UserRole).toInt() == definition.id)
+            m_classList->setCurrentRow(row);
+}
+
+void PointCloudWindow::removeClass() {
+    if (m_loading || m_taskLocked || !m_classList->currentItem()) return;
+    const quint16 semantic = currentSemantic();
+    if (m_document.lockedClasses().contains(semantic)) return;
+    for (quint32 label : m_document.lockedInstances())
+        if (quint16(label) == semantic) return;
+    if (!semantic) {
+        QMessageBox::warning(this, windowTitle(),
+                             tr("ID 0 is reserved for unlabeled points and "
+                                "cannot be removed."));
+        return;
+    }
+    QVector<int> indices;
+    const auto& labels = m_document.frame().labels;
+    for (int index = 0; index < labels.size(); ++index)
+        if (quint16(labels[index]) == semantic) indices.append(index);
+    if (QMessageBox::question(
+                this, windowTitle(),
+                tr("Delete this class and clear semantic and instance labels "
+                   "from %1 points in the current frame? Other frames are "
+                   "unchanged. Point label changes can be undone.")
+                        .arg(indices.size()),
+                QMessageBox::Yes | QMessageBox::No,
+                QMessageBox::No) != QMessageBox::Yes)
+        return;
+    m_view->cancelPolygon();
+    m_document.assign(indices, 0, 0);
+    auto& names = m_detectionClassesActive ? m_otherClassNames : m_classNames;
+    auto& colors =
+            m_detectionClassesActive ? m_otherClassColors : m_classColors;
+    names.remove(semantic);
+    colors.remove(semantic);
+    refresh();
+    m_classList->setCurrentRow(-1);
 }
 
 bool PointCloudWindow::loadClassDefinitions(const QString& path,
@@ -2721,8 +2924,25 @@ bool PointCloudWindow::loadClassDefinitions(const QString& path,
     m_otherClassColors =
             m_detectionClassesActive ? segmentationColors : detectionColors;
     m_classConfigPath = QFileInfo(path).absoluteFilePath();
+    m_savedClasses = classDefinitions();
     refresh();
     return true;
+}
+
+QJsonObject PointCloudWindow::classDefinitions() const {
+    const QJsonObject detection =
+            m_detectionClassesActive
+                    ? pointCloudClassSection(m_classNames, m_classColors)
+                    : pointCloudClassSection(m_otherClassNames,
+                                             m_otherClassColors);
+    const QJsonObject segmentation =
+            m_detectionClassesActive
+                    ? pointCloudClassSection(m_otherClassNames,
+                                             m_otherClassColors)
+                    : pointCloudClassSection(m_classNames, m_classColors);
+    return {{QStringLiteral("version"), 1},
+            {QStringLiteral("detection"), detection},
+            {QStringLiteral("segmentation"), segmentation}};
 }
 
 bool PointCloudWindow::writeClassDefinitions(const QString& path,
@@ -2757,23 +2977,13 @@ bool PointCloudWindow::writeClassDefinitions(const QString& path,
             *error = tr("Class definitions must use a separate JSON file.");
         return false;
     }
-    const QJsonObject detection =
-            m_detectionClassesActive
-                    ? pointCloudClassSection(m_classNames, m_classColors)
-                    : pointCloudClassSection(m_otherClassNames,
-                                             m_otherClassColors);
-    const QJsonObject segmentation =
-            m_detectionClassesActive
-                    ? pointCloudClassSection(m_otherClassNames,
-                                             m_otherClassColors)
-                    : pointCloudClassSection(m_classNames, m_classColors);
+    if (!QDir().mkpath(destination.absolutePath()))
+        return windowFailure(
+                error,
+                tr("Could not create the class configuration directory"));
     QSaveFile output(path);
     const QByteArray data =
-            QJsonDocument(
-                    QJsonObject{{QStringLiteral("version"), 1},
-                                {QStringLiteral("detection"), detection},
-                                {QStringLiteral("segmentation"), segmentation}})
-                    .toJson(QJsonDocument::Indented);
+            QJsonDocument(classDefinitions()).toJson(QJsonDocument::Indented);
     if (!output.open(QIODevice::WriteOnly) ||
         output.write(data) != data.size() || !output.commit()) {
         if (error) *error = output.errorString();
@@ -2786,6 +2996,7 @@ bool PointCloudWindow::saveClassDefinitions(const QString& path,
                                             QString* error) {
     if (!writeClassDefinitions(path, error)) return false;
     m_classConfigPath = QFileInfo(path).absoluteFilePath();
+    m_savedClasses = classDefinitions();
     refresh();
     return true;
 }
@@ -2807,10 +3018,9 @@ void PointCloudWindow::closeEvent(QCloseEvent* event) {
         event->ignore();
         return;
     }
-    if (m_closeApproved || confirmSaved())
-        event->accept();
-    else
-        event->ignore();
+    // Closing the workspace hides its session. Application shutdown uses the
+    // explicit confirmSaved / closeAfterApproval chain.
+    event->accept();
 }
 
 const PointCloudCuboid* PointCloudWindow::selectedCuboid() const {
@@ -3012,7 +3222,7 @@ void PointCloudWindow::refreshCuboids(bool animate) {
         const QString name = names.value(quint16(box.classId),
                                          tr("Class %1").arg(box.classId));
         auto* item = new QListWidgetItem(
-                QStringLiteral("#%1 \302\267 %2").arg(box.id).arg(name),
+                QStringLiteral("#%1 \u00b7 %2").arg(box.id).arg(name),
                 m_cuboidList);
         item->setData(Qt::UserRole, box.id);
         item->setData(Qt::UserRole + 1, int(box.classId));
@@ -3468,6 +3678,7 @@ bool PointCloudWindow::applyDatasetImport(
             object.contains(QStringLiteral("segmentation")))
             m_classConfigPath = change.path;
     }
+    m_savedClasses = classDefinitions();
     refresh();
     updateCamera();
     return true;

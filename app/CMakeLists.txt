@@ -153,6 +153,7 @@ endif ()
 # Qt5/Qt6 compatibility - use unified Qt:: prefix
 target_link_libraries(${PROJECT_NAME}
         CVAppCommon
+        CVPluginAPI
         QCustomPlot
         Qt::Network
         Qt::PrintSupport

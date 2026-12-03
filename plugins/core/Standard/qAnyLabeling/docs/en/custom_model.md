@@ -1,5 +1,14 @@
 # Model Loading
 
+> **ACloudViewer runtime scope:** This imported guide describes the upstream
+> Python application's model/configuration workflows. In ACloudViewer, select
+> **Browse models...** to choose a task-owned GGUF model from the AICore
+> catalogs. ONNX and TensorRT files are conversion/reference inputs; this
+> plugin does not execute them. The custom YAML/ONNX/TensorRT loading steps
+> below are upstream reference material and are not implemented native plugin
+> actions. Current checkpoint coverage and remaining GGUF import work are
+> tracked in the [AICore model matrix](../../MODEL_MATRIX.md).
+
 X-AnyLabeling includes a variety of built-in models. See the [Model Zoo](./model_zoo.md) for the complete list.
 
 > [!TIP]

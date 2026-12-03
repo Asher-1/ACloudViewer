@@ -79,6 +79,7 @@ void ccPlanarEntityInterface::glDrawNormal(CC_DRAW_CONTEXT& context,
     // we must remove the 'push name flag' so that the primitives don't push
     // their own!
     normalContext.drawingFlags &= (~CC_ENTITY_PICKING);
+    normalContext.drawingFlags |= CC_DRAW_INSTANCE_OPACITY;
 
     // Color travels through the per-frame actor-property sync instead of
     // a temp color on the shared template mesh. ccMesh::draw re-derives
@@ -114,6 +115,31 @@ void ccPlanarEntityInterface::glDrawNormal(CC_DRAW_CONTEXT& context,
     normalContext.transformInfo.setTranslationEnd(0.9f * direction);
     normalContext.viewID = m_headId;
     c_unitNormalHeadSymbol->draw(normalContext);
+
+    // Light overrides belong to instances, never to the shared geometry.
+    if (context.display) {
+        setNormalVectorLightIntensity(context.display,
+                                      context.display->getObjectLightIntensity(
+                                              QString::number(m_uniqueId)));
+    }
+}
+
+void ccPlanarEntityInterface::setNormalVectorOpacity(
+        ecvGenericGLDisplay* display, double opacity) {
+    if (!display || !normalVectorIsShown() || m_bodyId.isEmpty()) return;
+    PROPERTY_PARAM param(nullptr, opacity);
+    param.entityType = ENTITY_TYPE::ECV_MESH;
+    for (const auto& id : {m_bodyId, m_headId}) {
+        param.viewId = id;
+        display->changeEntityProperties(param);
+    }
+}
+
+void ccPlanarEntityInterface::setNormalVectorLightIntensity(
+        ecvGenericGLDisplay* display, double intensity) {
+    if (!display || !normalVectorIsShown() || m_bodyId.isEmpty()) return;
+    for (const auto& id : {m_bodyId, m_headId})
+        display->setObjectLightIntensity(id, intensity, false);
 }
 
 void ccPlanarEntityInterface::clearNormalVector(CC_DRAW_CONTEXT& context) {

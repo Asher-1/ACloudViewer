@@ -126,6 +126,8 @@ file(GLOB AICORE_ANYCALIB_SOURCES CONFIGURE_DEPENDS ${AICORE_ANYCALIB_SRC_DIR}/*
 file(GLOB AICORE_SAM3_SOURCES CONFIGURE_DEPENDS ${AICORE_SAM3_SRC_DIR}/*.cpp)
 file(GLOB AICORE_RELATION_SOURCES CONFIGURE_DEPENDS ${AICORE_TASKS_SRC_DIR}/relation/*.cpp)
 file(GLOB AICORE_TAGGING_SOURCES CONFIGURE_DEPENDS ${AICORE_TASKS_SRC_DIR}/tagging/*.cpp)
+file(GLOB AICORE_FLORENCE2_SOURCES CONFIGURE_DEPENDS ${AICORE_TASKS_SRC_DIR}/florence2/*.cpp)
+file(GLOB AICORE_GROUNDING_SOURCES CONFIGURE_DEPENDS ${AICORE_TASKS_SRC_DIR}/grounding/*.cpp)
 file(GLOB AICORE_LLM_SOURCES CONFIGURE_DEPENDS ${AICORE_TASKS_SRC_DIR}/llm/*.cpp)
 set(AICORE_VLX_SEEK_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/vlx_seek)
 file(GLOB AICORE_VLX_SEEK_SOURCES CONFIGURE_DEPENDS
@@ -235,6 +237,8 @@ add_library(${PROJECT_NAME} SHARED
     ${AICORE_INSTANTMESH_SOURCES}
     ${AICORE_RELATION_SOURCES}
     ${AICORE_TAGGING_SOURCES}
+    ${AICORE_FLORENCE2_SOURCES}
+    ${AICORE_GROUNDING_SOURCES}
     ${AICORE_LLM_SOURCES}
     ${AICORE_VLX_SEEK_SOURCES}
     ${AICORE_WEVISONE_SOURCES}
@@ -323,6 +327,7 @@ endif()
 # contract without /fp:contract.
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     set_source_files_properties(
+        ${AICORE_COMMON_SRC_DIR}/image_resample.cpp
         ${AICORE_VLX_SEEK_SRC_DIR}/vlx_image_prep.cpp
         ${AICORE_VLX_SEEK_SRC_DIR}/vlx_pipeline_common.cpp
         ${AICORE_VLX_SEEK_SRC_DIR}/vlx_radio_graph.cpp
@@ -347,6 +352,15 @@ endif()
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     set_source_files_properties(
         ${AICORE_WEVISONE_SOURCES}
+        PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+endif()
+
+# Dynamic activation quantization in GroundingDINO and SAM-HQ amplifies ULP drift.
+# Preserve source packet arithmetic; required fused operations use std::fma.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    set_source_files_properties(
+        ${AICORE_TASKS_SRC_DIR}/grounding/session.cpp
+        ${AICORE_COMMON_SRC_DIR}/source_math.cpp
         PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 
@@ -809,7 +823,7 @@ endif()
 set(_aicore_enabled_task_names
     aliked deeplsd depth dfine facedetect gaussian gkd lightglue lingbot loma
     ocr openpcdet querysplat reid rfdetr rmbg sam3 sam3d tagging relation
-    table trellis instantmesh yolo llm vlx_seek wevisone)
+    table trellis instantmesh yolo llm vision_language grounding vlx_seek wevisone)
 list(JOIN _aicore_enabled_task_names "," _aicore_enabled_tasks_csv)
 
 if(AICore_BUILD_TESTS)

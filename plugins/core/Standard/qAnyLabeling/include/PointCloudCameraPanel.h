@@ -109,7 +109,7 @@ public:
     void clearSource();
     void setFrame(const PointCloudFrame* frame);
     void setVisibility(const QSet<quint16>& hiddenSemantics,
-                       const QSet<quint16>& hiddenInstances,
+                       const QSet<quint32>& hiddenInstances,
                        const QSet<int>& hiddenCuboids);
     void setCuboidStyle(const QHash<int, QColor>& colors,
                         int selectedId,
@@ -186,7 +186,8 @@ private:
     bool m_hasCreationPreview = false;
     PointCloudCuboid m_editPreview;
     bool m_hasEditPreview = false;
-    QSet<quint16> m_hiddenSemantics, m_hiddenInstances;
+    QSet<quint16> m_hiddenSemantics;
+    QSet<quint32> m_hiddenInstances;
     QSet<int> m_hiddenCuboids;
     QHash<int, QColor> m_classColors;
     int m_selectedCuboid = 0;

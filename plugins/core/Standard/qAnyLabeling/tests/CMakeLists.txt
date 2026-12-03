@@ -127,8 +127,14 @@ cloudviewer_add_plugin_test(test_qanylabeling_plugin
          # lane (glibc 2.31) needs the explicit dependency on the link line
          # (undefined reference to pthread_create, DSO missing).
          Threads::Threads)
+find_program(QANYLABELING_XVFB_RUN xvfb-run)
+set(_qal_workspace_test_prefix)
+if(QANYLABELING_XVFB_RUN)
+    set(_qal_workspace_test_prefix ${QANYLABELING_XVFB_RUN} -a)
+endif()
 cloudviewer_add_test(NAME test_qanylabeling_plugin
-    COMMAND test_qanylabeling_plugin $<TARGET_FILE:QANYLABELING_PLUGIN>)
+    COMMAND ${_qal_workspace_test_prefix}
+        $<TARGET_FILE:test_qanylabeling_plugin> $<TARGET_FILE:QANYLABELING_PLUGIN>)
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_plugin)
 
 cloudviewer_add_plugin_test(test_qanylabeling_workspace_inputs
@@ -144,21 +150,14 @@ cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_workspace_inputs)
 set_tests_properties(test_qanylabeling_workspace_inputs PROPERTIES TIMEOUT 180)
 
 cloudviewer_add_test(NAME test_qanylabeling_review_status
-    COMMAND test_qanylabeling_plugin $<TARGET_FILE:QANYLABELING_PLUGIN> --review-only)
+    COMMAND ${_qal_workspace_test_prefix}
+        $<TARGET_FILE:test_qanylabeling_plugin> $<TARGET_FILE:QANYLABELING_PLUGIN> --review-only)
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_review_status)
 set_tests_properties(test_qanylabeling_review_status PROPERTIES
     TIMEOUT 60 LABELS "ui;regression")
-# Qt6's offscreen platform has no QOpenGLWidget support (Qt5's does); the
-# plugin workspace embeds GL widgets, so on Qt6 run under a virtual X server
-# exactly like test_qanylabeling_pointcloud_ui.
-find_program(QANYLABELING_XVFB_RUN xvfb-run)
-if(QT_VERSION_MAJOR GREATER_EQUAL 6 AND QANYLABELING_XVFB_RUN)
-    set_property(TEST test_qanylabeling_plugin PROPERTY
-        COMMAND ${QANYLABELING_XVFB_RUN} -a
-            $<TARGET_FILE:test_qanylabeling_plugin> $<TARGET_FILE:QANYLABELING_PLUGIN>)
-    set_property(TEST test_qanylabeling_review_status PROPERTY
-        COMMAND ${QANYLABELING_XVFB_RUN} -a
-            $<TARGET_FILE:test_qanylabeling_plugin> $<TARGET_FILE:QANYLABELING_PLUGIN> --review-only)
+# The workspace embeds QOpenGLWidget on both Qt majors. Use a real GL context
+# under a virtual X server, as in test_qanylabeling_pointcloud_ui.
+if(QANYLABELING_XVFB_RUN)
     foreach(_qal_xcb_test test_qanylabeling_plugin test_qanylabeling_review_status)
         cloudviewer_set_plugin_test_env(${_qal_xcb_test})
         get_test_property(${_qal_xcb_test} ENVIRONMENT _qal_env)
@@ -668,9 +667,27 @@ cloudviewer_add_test(NAME test_qanylabeling_attribute_run_path
 set_property(TEST test_qanylabeling_attribute_run_path APPEND PROPERTY LABELS "model;e2e")
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_attribute_run_path)
 set_tests_properties(test_qanylabeling_attribute_run_path PROPERTIES TIMEOUT 600)
+cloudviewer_add_test(NAME test_qanylabeling_florence_run_path
+    COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN> --florence)
+set_property(TEST test_qanylabeling_florence_run_path APPEND PROPERTY LABELS "model;e2e")
+cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_florence_run_path)
+set_tests_properties(test_qanylabeling_florence_run_path PROPERTIES
+    SKIP_RETURN_CODE 77 TIMEOUT 1200)
+cloudviewer_add_test(NAME test_qanylabeling_grounding_run_path
+    COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN> --grounding)
+set_property(TEST test_qanylabeling_grounding_run_path APPEND PROPERTY LABELS "model;e2e")
+cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_grounding_run_path)
+set_tests_properties(test_qanylabeling_grounding_run_path PROPERTIES
+    SKIP_RETURN_CODE 77 TIMEOUT 1200)
+cloudviewer_add_test(NAME test_qanylabeling_grounding_hq_run_path
+    COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN> --grounding-hq)
+set_property(TEST test_qanylabeling_grounding_hq_run_path APPEND PROPERTY LABELS "model;e2e")
+cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_grounding_hq_run_path)
+set_tests_properties(test_qanylabeling_grounding_hq_run_path PROPERTIES
+    SKIP_RETURN_CODE 77 TIMEOUT 1200)
 # WeVisOne-VL through the real workspace with the published catalog set and
 # the pinned wevisone_vl_test_data images; missing weights fail rather than
-# download. Device defaults to cuda (argv[3] overrides).
+# download. Runtime auto selection supports CPU-only builds (argv[3] overrides).
 cloudviewer_add_test(NAME test_qanylabeling_wevisone_run_path
     COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN> --wevisone)
 set_property(TEST test_qanylabeling_wevisone_run_path APPEND PROPERTY LABELS "model;e2e")

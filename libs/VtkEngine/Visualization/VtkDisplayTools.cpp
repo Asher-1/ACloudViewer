@@ -26,6 +26,7 @@
 // CV_DB_LIB
 #include <ecvBBox.h>
 #include <ecvCameraSensor.h>
+#include <ecvFacet.h>
 #include <ecvGenericMesh.h>
 #include <ecvHObject.h>
 #include <ecvHObjectCaster.h>
@@ -82,10 +83,14 @@ struct DrawProbeScope {
     double& ms;
     int& n;
     QElapsedTimer t;
-    DrawProbeScope(double& msRef, int& nRef) : ms(msRef), n(nRef) { t.start(); }
+    DrawProbeScope(double& msRef, int& nRef) : ms(msRef), n(nRef) {
+        if (CVLog::diagnosticsEnabled()) t.start();
+    }
     ~DrawProbeScope() {
-        ms += double(t.nsecsElapsed()) / 1e6;
-        ++n;
+        if (t.isValid()) {
+            ms += double(t.nsecsElapsed()) / 1e6;
+            ++n;
+        }
     }
 };
 
@@ -798,7 +803,12 @@ void VtkDisplayTools::drawPolygon(const CC_DRAW_CONTEXT& context,
         vis->drawPolyline(context, polyline, polyline->isClosed());
     }
 
-    if (vis->contains(viewID)) {
+    const auto* parent = polyline->getParent();
+    const auto* facet =
+            parent ? ccHObjectCaster::ToFacet(parent->getParent()) : nullptr;
+    const bool facetContour = facet && facet->getContour() == polyline;
+    if (vis->contains(viewID) ||
+        (facetContour && vis->isCompositeLeaf(viewID))) {
         // Same color contract as drawLines and the legacy GL path
         // (ccPolyline::drawMeOnly): the temp color wins, else the entity
         // color when displayed, else the context default. DB polylines
@@ -814,7 +824,8 @@ void VtkDisplayTools::drawPolygon(const CC_DRAW_CONTEXT& context,
         vis->setShapeUniqueColor(polygonColor.r, polygonColor.g, polygonColor.b,
                                  viewID, viewport);
         vis->setLineWidth(context.currentLineWidth, viewID, viewport);
-        vis->setLightMode(viewID, viewport);
+        if (vis->contains(viewID)) vis->setLightMode(viewID, viewport);
+        vis->setShapeOpacity(context.opacity, viewID, viewport);
     }
 }
 

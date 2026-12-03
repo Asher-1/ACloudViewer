@@ -57,3 +57,33 @@ TEST(ImageViewContract, RejectsShortRowsAndUnknownFormats) {
     view.format = static_cast<aicore_image_format>(99);
     EXPECT_FALSE(aicore::img::image_from_view(view, out));
 }
+
+TEST(ImageViewContract, Pillow13SelectsThePortraitResizePassOrder) {
+    aicore::img::Image image;
+    image.width = 4;
+    image.height = 11;
+    image.rgb.resize(4 * 11 * 3);
+    for (size_t i = 0; i < image.rgb.size(); ++i)
+        image.rgb[i] = uint8_t((i * 73 + 19) % 256);
+    // Pillow 13.0.0 Image.resize RGB output. Integer rounding makes the
+    // vertical-first portrait path observably different from older Pillow.
+    const std::vector<uint8_t> bilinear{128, 114, 130, 124, 120, 123,
+                                        125, 128, 112, 114, 120, 116,
+                                        115, 108, 126, 111, 116, 111};
+    const std::vector<uint8_t> bicubic{128, 114, 131, 124, 121, 124,
+                                       125, 128, 113, 114, 120, 115,
+                                       115, 107, 125, 111, 117, 109};
+    using namespace aicore::img;
+    EXPECT_EQ(resize_u8_antialias(image, 3, 2, ResampleFilter::Bilinear,
+                                  ResampleImpl::kPil13)
+                      .rgb,
+              bilinear);
+    EXPECT_EQ(resize_u8_antialias(image, 3, 2, ResampleFilter::Bicubic,
+                                  ResampleImpl::kPil13)
+                      .rgb,
+              bicubic);
+    EXPECT_NE(resize_u8_antialias(image, 3, 2, ResampleFilter::Bilinear,
+                                  ResampleImpl::kPil)
+                      .rgb,
+              bilinear);
+}

@@ -703,11 +703,8 @@ MainWindow::~MainWindow() {
     }
 
 #ifdef USE_VTK_BACKEND
-    if (auto* selCtrl = cvSelectionToolController::instance()) {
-        if (auto* hl = selCtrl->highlighter()) {
-            hl->prepareForShutdown();
-        }
-        selCtrl->setVisualizer(nullptr);
+    if (m_selectionController) {
+        m_selectionController->shutdown();
     }
     for (auto* compView : findChildren<vtkComparativeViewWidget*>()) {
         if (compView) compView->shutdown();
@@ -3195,23 +3192,10 @@ void MainWindow::rebindToolsToActiveView(ecvGenericGLDisplay* display) {
             }
         });
 
-#if defined(USE_VTK_BACKEND)
-        if (m_selectionController) {
-            m_selectionController->setVisualizer(glView->getVisualizer3D());
-        }
-#endif
     } else {
         // No valid vtkGLView — all views might be closed.
         // Don't restore a "primary" pipeline; there's no primary anymore.
         CVLog::Warning("[rebindToolsToActiveView] No active vtkGLView");
-#if defined(USE_VTK_BACKEND)
-        if (m_selectionController) {
-            ecvGenericVisualizer3D* viewer = getActiveVisualizer3D();
-            if (viewer) {
-                m_selectionController->setVisualizer(viewer);
-            }
-        }
-#endif
     }
 
     // Re-link all active overlay tools to the new active screen.
@@ -7446,12 +7430,6 @@ void MainWindow::initSelectionController() {
     // Get the singleton controller
     m_selectionController = cvSelectionToolController::instance();
     m_selectionController->initialize(this);
-
-    // Set visualizer
-    ecvGenericVisualizer3D* viewer = getActiveVisualizer3D();
-    if (viewer) {
-        m_selectionController->setVisualizer(viewer);
-    }
 
     auto actions = cvSelectionToolController::createActions(this);
     // Replace the dynamically created zoom action with the UI toolbar action.

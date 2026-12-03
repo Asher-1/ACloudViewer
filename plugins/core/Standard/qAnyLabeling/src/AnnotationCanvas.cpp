@@ -2523,7 +2523,7 @@ void AnnotationCanvas::paintEvent(QPaintEvent*) {
                     drawAnnotationVertex(painter, shape, shape.points[i],
                                          m_shapePointSize / (2.0 * m_scale));
             }
-            if (selected || (isCuboid(shape) && index == m_hoverShape)) {
+            if (selected) {
                 if (shape.mask.isNull()) {
                     QVector<int> controls;
                     if (isCuboid(shape))

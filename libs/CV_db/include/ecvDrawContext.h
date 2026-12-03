@@ -545,8 +545,10 @@ enum CC_DRAWING_FLAGS {
     CC_FAST_ENTITY_PICKING = 0x0200,  ///< Fast entity picking mode
     // UNUSED (formerly CC_DRAW_ANY_NAMES = CC_DRAW_ENTITY_NAMES |
     // CC_DRAW_POINT_NAMES | CC_DRAW_TRI_NAMES) CC_FREE_FLAG	  = 0x03C0,
-    CC_LOD_ACTIVATED = 0x0400,         ///< Level of detail (LOD) activated
-    CC_VIRTUAL_TRANS_ENABLED = 0x0800  ///< Virtual transformation enabled
+    CC_LOD_ACTIVATED = 0x0400,          ///< Level of detail (LOD) activated
+    CC_VIRTUAL_TRANS_ENABLED = 0x0800,  ///< Virtual transformation enabled
+    CC_DRAW_INSTANCE_OPACITY = 0x1000,  ///< Use caller-supplied opacity
+    CC_DRAW_MESH_SYNC = 0x2000  ///< Cache mesh eligibility for this draw pass
 };
 
 // Drawing flags testing macros (see ccDrawableObject)

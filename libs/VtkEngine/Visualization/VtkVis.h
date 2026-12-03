@@ -1170,7 +1170,7 @@ public:
      *  container whose viewID names the group actor); group-level properties
      *  (e.g. light intensity) resolve on the group actor without eviction. */
     bool hasCompositeGroup(const std::string& viewID) const {
-        return m_compositeRegistry.hasGroup(viewID);
+        return m_compositeRegistry.hasCompositeGroupWithPrefix(viewID);
     }
     /** Container-scoped group-family lookup: camera frustum groups are
      *  split per line width ("viewId#lwN"), so folder-level operations
@@ -1187,6 +1187,8 @@ public:
      *  to the whole group, matching ParaView's representation-level
      *  attributes); every other entity resolves through its own actor. */
     vtkActor* actorForRenderingProperties(const std::string& viewID);
+    void endMeshSync() { m_containerLeafCountCache.clear(); }
+
     /** Un-aggregates a composite leaf into a dedicated actor and returns it.
      *  The composite group carries ONE material/representation for all
      *  blocks, so per-entity property edits (representation, shading,
@@ -1617,8 +1619,7 @@ protected:
     /// groups (one actor per group, leaves as blocks); per-view state.
     VtkRendering::CompositeBlockRegistry m_compositeRegistry;
 
-    /// Container leaf-count cache for the aggregation eligibility test
-    /// (avoids recomputing an O(leaves) walk on every drawMesh call).
+    /// Mesh threshold results shared only by a single 3D traversal.
     std::unordered_map<const ccHObject*, size_t> m_containerLeafCountCache;
     /// Same cache for camera-sensor containers (kept separate: a container
     /// may hold both meshes and sensors, and the two gates must not read

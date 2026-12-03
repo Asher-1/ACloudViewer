@@ -110,6 +110,8 @@ public:
     /// group default); CPU picking must skip invisible blocks.
     bool blockVisible(const std::string& groupId, vtkIdType flatIndex) const;
     bool blockPickable(const std::string& groupId, vtkIdType flatIndex) const;
+    bool leafVisible(const std::string& leafId) const;
+    bool leafPickable(const std::string& leafId) const;
 
     /// Reverse lookup for picking: composite group actor -> group id (empty
     /// when the actor is not a group of this registry).

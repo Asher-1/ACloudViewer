@@ -77,6 +77,12 @@ endif ()
 add_subdirectory(include)
 add_subdirectory(src)
 
+# Integer minimum-area rectangles retain the source's float rounding.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    set_source_files_properties(src/PointProjectionTools.cpp
+        PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+endif()
+
 # note: adding at least one real source file to any target that references
 # reference: https://cmake.org/cmake/help/v3.12/command/add_library.html#object-libraries
 target_sources( ${PROJECT_NAME}

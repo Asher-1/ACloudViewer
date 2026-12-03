@@ -1084,36 +1084,19 @@ void cc2DLabel::drawMeOnly3D(CC_DRAW_CONTEXT& context) {
             // display point marker as spheres
             {
                 if (!c_unitTriMarker) {
-                    cloudViewer::GenericIndexedCloudPersist* cloud = nullptr;
-                    {
-                        ccPointCloud* m_polyVertices =
-                                new ccPointCloud("vertices");
-                        m_polyVertices->resize(3);
-                        CCVector3* A = const_cast<CCVector3*>(
-                                m_polyVertices->getPointPersistentPtr(0));
-                        CCVector3* B = const_cast<CCVector3*>(
-                                m_polyVertices->getPointPersistentPtr(1));
-                        CCVector3* C = const_cast<CCVector3*>(
-                                m_polyVertices->getPointPersistentPtr(2));
-
-                        *A = pickedPointWorldPos(m_pickedPoints[0]);
-                        *B = pickedPointWorldPos(m_pickedPoints[1]);
-                        *C = pickedPointWorldPos(m_pickedPoints[2]);
-
-                        ccGenericPointCloud* gencloud =
-                                ccHObjectCaster::ToGenericPointCloud(
-                                        m_polyVertices);
-                        if (gencloud) {
-                            cloud = static_cast<
-                                    cloudViewer::GenericIndexedCloudPersist*>(
-                                    gencloud);
-                        }
+                    ccPointCloud vertices("vertices");
+                    if (!vertices.reserve(3)) break;
+                    for (unsigned i = 0; i < 3; ++i) {
+                        vertices.addPoint(
+                                pickedPointWorldPos(m_pickedPoints[i]));
                     }
-
                     c_unitTriMarker =
-                            QSharedPointer<ccFacet>(ccFacet::Create(cloud));
+                            QSharedPointer<ccFacet>(ccFacet::Create(&vertices));
 
                     if (c_unitTriMarker) {
+                        // Qt releases this template before the view-manager
+                        // singleton is destroyed at process exit.
+                        qAddPostRoutine([] { c_unitTriMarker.clear(); });
                         if (c_unitTriMarker->getPolygon()) {
                             c_unitTriMarker->getPolygon()->setOpacity(0.5);
                             c_unitTriMarker->getPolygon()->setTempColor(
@@ -1183,20 +1166,16 @@ void cc2DLabel::drawMeOnly3D(CC_DRAW_CONTEXT& context) {
                 // we must remove the 'push name flag' so that the sphere
                 // doesn't push its own!
                 markerContext.drawingFlags &= (~CC_ENTITY_PICKING);
+                markerContext.skipDisplayCheck = true;
 
                 // draw triangle contour
                 if (c_unitTriMarker->getContour()) {
-                    if (context.display)
-                        c_unitTriMarker->getContour()->setDisplay(
-                                context.display);
                     markerContext.viewID = m_contourIdfix;
                     c_unitTriMarker->getContour()->draw(markerContext);
                 }
                 // draw triangle mesh surface
                 if (c_unitTriMarker->getPolygon()) {
-                    if (context.display)
-                        c_unitTriMarker->getPolygon()->setDisplay(
-                                context.display);
+                    c_unitTriMarker->getPolygon()->setRedraw(true);
                     markerContext.viewID = m_surfaceIdfix;
                     c_unitTriMarker->getPolygon()->draw(markerContext);
                 }

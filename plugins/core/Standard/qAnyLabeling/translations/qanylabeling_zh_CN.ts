@@ -53,6 +53,78 @@
     <context>
         <name>AnnotationWindow</name>
         <message>
+            <source>Browse models...</source>
+            <translation>浏览模型…</translation>
+        </message>
+        <message>
+            <source>Search supported AICore tasks and GGUF model files</source>
+            <translation>搜索 AICore 支持的任务和 GGUF 模型文件</translation>
+        </message>
+        <message>
+            <source>Select an AICore model or service</source>
+            <translation>选择 AICore 模型或服务</translation>
+        </message>
+        <message>
+            <source>Search task, model family, or GGUF filename</source>
+            <translation>搜索任务、模型系列或 GGUF 文件名</translation>
+        </message>
+        <message>
+            <source>Favorites only</source>
+            <translation>仅显示收藏</translation>
+        </message>
+        <message>
+            <source>AICore task, model, or service</source>
+            <translation>AICore 任务、模型或服务</translation>
+        </message>
+        <message>
+            <source>Local cache</source>
+            <translation>本地缓存</translation>
+        </message>
+        <message>
+            <source>Service</source>
+            <translation>服务</translation>
+        </message>
+        <message>
+            <source>Unavailable</source>
+            <translation>不可用</translation>
+        </message>
+        <message>
+            <source>Convert locally</source>
+            <translation>本地转换</translation>
+        </message>
+        <message>
+            <source>Not cached</source>
+            <translation>未缓存</translation>
+        </message>
+        <message>
+            <source>Cached</source>
+            <translation>已缓存</translation>
+        </message>
+        <message>
+            <source>Invalid cache</source>
+            <translation>缓存无效</translation>
+        </message>
+        <message>
+            <source>Favorite</source>
+            <translation>收藏</translation>
+        </message>
+        <message>
+            <source>The picker lists AICore task models and supported services. Local GGUF files are downloaded and verified through their task catalog when you run inference.</source>
+            <translation>列表包含 AICore 任务模型和支持的服务。运行推理时，本地 GGUF 文件会通过对应任务目录下载并校验。</translation>
+        </message>
+        <message>
+            <source>Select model</source>
+            <translation>选择模型</translation>
+        </message>
+        <message>
+            <source>Task: %1</source>
+            <translation>任务：%1</translation>
+        </message>
+        <message>
+            <source>File is present in the AICore cache and passes the local cache checks. This view does not hash model files; the shared catalog download path checks the pinned digest when fetching.</source>
+            <translation>文件位于 AICore 缓存中并通过本地缓存检查。此视图不会计算模型文件哈希；通过共享目录下载模型时会校验固定摘要。</translation>
+        </message>
+        <message>
             <source>Place the converted OCR model in %1</source>
             <translation>请将转换后的 OCR 模型放到 %1</translation>
         </message>
@@ -4280,6 +4352,74 @@ Failed: %3</source>
             <source>Annotation changed during processing</source>
             <translation>标注在处理期间已更改</translation>
         </message>
+        <message>
+                <location filename="../src/AnnotationWindow.cpp" line="2069"/>
+                <source>GroundingDINO API model</source>
+                <translation>GroundingDINO API 模型</translation>
+            </message>
+        <message>
+                <location filename="../src/AnnotationWindow.cpp" line="2101"/>
+                <source>GroundingDINO API token</source>
+                <translation>GroundingDINO API 令牌</translation>
+            </message>
+        <message>
+                <location filename="../src/AnnotationWindow.cpp" line="2101"/>
+                <source>API token:</source>
+                <translation>API 令牌：</translation>
+            </message>
+        <message>
+                <location filename="../src/AnnotationWindow.cpp" line="8174"/>
+                <source>Set API token...</source>
+                <translation>设置 API 令牌…</translation>
+            </message>
+        <message>
+            <source>API token (set)</source>
+            <translation>API 令牌（已设置）</translation>
+        </message>
+            <message>
+            <source>Florence-2 task</source>
+            <translation>Florence-2 任务</translation>
+        </message>
+        <message>
+            <source>Keywords (optional)</source>
+            <translation>关键词（可选）</translation>
+        </message>
+        <message>
+            <source>Comma-separated keywords from the input text</source>
+            <translation>输入文本中的关键词，以逗号分隔</translation>
+        </message>
+        <message>
+            <source>Text token threshold</source>
+            <translation>文本词元阈值</translation>
+        </message>
+        <message>
+            <source>Enter objects separated by '.'</source>
+            <translation>请输入以“.”分隔的对象</translation>
+        </message>
+        <message>
+            <source>Draw or select a region box before running this task</source>
+            <translation>运行此任务前请绘制或选择区域框</translation>
+        </message>
+        <message>
+            <source>SAM2.1 model catalog is unavailable</source>
+            <translation>SAM2.1 模型目录不可用</translation>
+        </message>
+        <message>
+            <source>SAM2.1 model cache is unavailable</source>
+            <translation>SAM2.1 模型缓存不可用</translation>
+        </message>
+        <message>
+            <source>Place the converted Florence-2 model in %1</source>
+            <translation>请将转换后的 Florence-2 模型放入 %1</translation>
+        </message>
+        <message>
+            <source>Cropping</source>
+            <translation>裁剪</translation>
+        </message>
+        <message>
+            <source>Segment the prompt box with 20% padding and restore image coordinates</source>
+            <translation>在提示框周围增加 20% 边距进行分割，并还原原图坐标</translation>
+        </message>
     </context>
     <context>
         <name>AnnotationWorker</name>
@@ -4715,6 +4855,46 @@ Failed: %3</source>
             <location filename="../src/AnnotationWindow.cpp" line="8121" />
             <source>Existing shapes will be overwritten by new shapes during updates. Click to switch to preserving.</source>
             <translation>更新时新形状将覆盖现有形状。点击切换为保留。</translation>
+        </message>
+            <message>
+            <source>The selected grounding model has a different family</source>
+            <translation>所选定位模型属于不同的模型系列</translation>
+        </message>
+        <message>
+            <source>Unsupported OpenVision output mode</source>
+            <translation>不支持此 OpenVision 输出模式</translation>
+        </message>
+        <message>
+            <source>Cannot allocate SAM options</source>
+            <translation>无法分配 SAM 选项</translation>
+        </message>
+        <message>
+            <source>OpenVision requires SAM2 on the selected backend</source>
+            <translation>OpenVision 需要在所选后端上运行 SAM2</translation>
+        </message>
+        <message>
+            <source>Enter text, a visual box, or a point prompt</source>
+            <translation>请输入文本、视觉提示框或点提示</translation>
+        </message>
+        <message>
+            <source>%1 annotations</source>
+            <translation>%1 个标注</translation>
+        </message>
+        <message>
+            <source>Unknown Florence-2 task</source>
+            <translation>未知的 Florence-2 任务</translation>
+        </message>
+        <message>
+            <source>Draw a region box before running this task</source>
+            <translation>运行此任务前请绘制区域框</translation>
+        </message>
+        <message>
+            <source>%1: %2 regions</source>
+            <translation>%1：%2 个区域</translation>
+        </message>
+        <message>
+            <source>Unsupported grounding output mode</source>
+            <translation>不支持的定位分割输出模式</translation>
         </message>
     </context>
     <context>
@@ -5206,6 +5386,28 @@ Failed: %3</source>
             <source>Choose a writable save directory.</source>
             <translation>请选择可写的保存目录。</translation>
         </message>
+        <message>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="88"/>
+                <source>Class ID</source>
+                <translation>类别 ID</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="90"/>
+                <source>Class name</source>
+                <translation>类别名称</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="93"/>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="124"/>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="132"/>
+                <source>Choose color</source>
+                <translation>选择颜色</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="100"/>
+                <source>Delete class</source>
+                <translation>删除类别</translation>
+            </message>
     </context>
     <context>
         <name>PointCloudWindow</name>
@@ -6025,6 +6227,107 @@ Failed: %3</source>
             <source>Point-cloud dataset exported</source>
             <translation>点云数据集已导出</translation>
         </message>
+        <message>
+                <location filename="../include/PointCloudView.h" line="44"/>
+                <source>A polygon needs at least three vertices.</source>
+                <translation>多边形至少需要三个顶点。</translation>
+            </message>
+        <message>
+                <location filename="../include/PointCloudView.h" line="47"/>
+                <source>Polygon vertices must be finite.</source>
+                <translation>多边形顶点坐标必须为有限值。</translation>
+            </message>
+        <message>
+                <location filename="../include/PointCloudView.h" line="51"/>
+                <source>Polygon vertices must be distinct.</source>
+                <translation>多边形顶点不能重复。</translation>
+            </message>
+        <message>
+                <location filename="../include/PointCloudView.h" line="60"/>
+                <source>The polygon must have a nonzero area.</source>
+                <translation>多边形面积不能为零。</translation>
+            </message>
+        <message>
+                <location filename="../include/PointCloudView.h" line="83"/>
+                <source>Self-intersecting polygons are not supported.</source>
+                <translation>不支持自相交多边形。</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="1645"/>
+                <source>Unlock the selected instances before merging.</source>
+                <translation>请先解锁选中的实例再合并。</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2142"/>
+                <source>Could not save class definitions to %1: %2</source>
+                <translation>无法将类别定义保存到 %1：%2</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2197"/>
+                <source>Change output directory</source>
+                <translation>更改输出目录</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2339"/>
+                <source>Select an instance first.</source>
+                <translation>请先选择一个实例。</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2369"/>
+                <source>Transfer %1 points from their existing instances? Other semantic classes are excluded.</source>
+                <translation>是否从现有实例中转移 %1 个点？其他语义类别的点将被排除。</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2405"/>
+                <source>Excluded %1 points belonging to other semantic classes.</source>
+                <translation>已排除属于其他语义类别的 %1 个点。</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2469"/>
+                <location filename="../src/PointCloudWindow.cpp" line="2524"/>
+                <source>Unknown</source>
+                <translation>未知</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2834"/>
+                <source>ID 0 is reserved for unlabeled points and cannot be removed.</source>
+                <translation>ID 0 保留给未标注的点，无法删除。</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2844"/>
+                <source>Delete this class and clear semantic and instance labels from %1 points in the current frame? Other frames are unchanged. Point label changes can be undone.</source>
+                <translation>是否删除此类别，并清除当前帧中 %1 个点的语义和实例标签？其他帧不受影响。点标签修改可以撤销。</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="2983"/>
+                <source>Could not create the class configuration directory</source>
+                <translation>无法创建类别配置目录</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="3164"/>
+                <source>Create box from current instance</source>
+                <translation>从当前实例创建框</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="3447"/>
+                <source>Replace the existing label file at %1?</source>
+                <translation>是否替换 %1 处已有的标签文件？</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="3463"/>
+                <source>Could not save labels to %1: %2</source>
+                <translation>无法将标签保存到 %1：%2</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="3475"/>
+                <source>Could not save cuboids to %1: %2</source>
+                <translation>无法将长方体保存到 %1：%2</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudWindow.cpp" line="3778"/>
+                <source>Choose a ZIP file in an existing directory.</source>
+                <translation>请选择已有目录中的 ZIP 文件。</translation>
+            </message>
     </context>
     <context>
         <name>QObject</name>
@@ -7828,4 +8131,77 @@ Failed: %3</source>
             <translation>任务</translation>
         </message>
     </context>
+    <context>
+        <name>PointCloudClassDialog</name>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="680"/>
+                <source>Class definition</source>
+                <translation>类别定义</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="711"/>
+                <source>Class name</source>
+                <translation>类别名称</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="723"/>
+                <location filename="../src/PointCloudControls.cpp" line="724"/>
+                <location filename="../src/PointCloudControls.cpp" line="804"/>
+                <source>Choose color</source>
+                <translation>选择颜色</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="734"/>
+                <source>Class ID</source>
+                <translation>类别 ID</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="734"/>
+                <source>Semantic ID</source>
+                <translation>语义 ID</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="735"/>
+                <source>Name</source>
+                <translation>名称</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="736"/>
+                <source>Color</source>
+                <translation>颜色</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="755"/>
+                <source>Save</source>
+                <translation>保存</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="757"/>
+                <source>Cancel</source>
+                <translation>取消</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="824"/>
+                <source>Enter a class name.</source>
+                <translation>请输入类别名称。</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="830"/>
+                <source>Enter a color in #RRGGBB format.</source>
+                <translation>请输入 #RRGGBB 格式的颜色。</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="835"/>
+                <source>This semantic ID already has a definition.</source>
+                <translation>此语义 ID 已有定义。</translation>
+            </message>
+        </context>
+    <context>
+        <name>PointCloudView</name>
+            <message>
+                <location filename="../include/PointCloudView.h" line="252"/>
+                <source>Point-cloud rendering failed</source>
+                <translation>点云渲染失败</translation>
+            </message>
+        </context>
 </TS>

@@ -266,10 +266,11 @@ TEST(SelectionReaction, ModifierResolutionPrefersTheKeyboardOverTheToolbar) {
     manager->setSelectionModifier(SelectionModifier::SELECTION_DEFAULT);
     EXPECT_EQ(static_cast<int>(SelectionModifier::SELECTION_ADDITION),
               reaction.getSelectionModifier());
-    EXPECT_EQ(SelectionModifier::SELECTION_ADDITION,
+    EXPECT_EQ(SelectionModifier::SELECTION_DEFAULT,
               manager->getCurrentModifier());
 
-    // Ctrl/Shift override the toolbar and are published back to the manager.
+    // Keyboard modifiers apply to the current gesture only.
+    manager->setSelectionModifier(SelectionModifier::SELECTION_ADDITION);
     struct Key {
         int control;
         int shift;
@@ -286,17 +287,13 @@ TEST(SelectionReaction, ModifierResolutionPrefersTheKeyboardOverTheToolbar) {
         scene.interactor->SetShiftKey(key.shift);
         EXPECT_EQ(static_cast<int>(key.expected),
                   reaction.getSelectionModifier());
-        EXPECT_EQ(key.expected, manager->getCurrentModifier());
+        EXPECT_EQ(SelectionModifier::SELECTION_ADDITION,
+                  manager->getCurrentModifier());
     }
-    // Releasing both keys hands the decision back to the toolbar; the manager
-    // is reset to DEFAULT here because a resolved modifier is published to it.
     scene.interactor->SetControlKey(0);
     scene.interactor->SetShiftKey(0);
-    manager->setSelectionModifier(SelectionModifier::SELECTION_DEFAULT);
     EXPECT_EQ(static_cast<int>(SelectionModifier::SELECTION_ADDITION),
               reaction.getSelectionModifier());
-    EXPECT_EQ(SelectionModifier::SELECTION_ADDITION,
-              manager->getCurrentModifier());
 }
 
 TEST(SelectionReaction, CompatibilityIsPerFieldAssociationFamily) {

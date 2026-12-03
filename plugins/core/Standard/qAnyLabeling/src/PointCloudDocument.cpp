@@ -1306,6 +1306,8 @@ void PointCloudDocument::setFrame(PointCloudFrame frame) {
     m_undo.clear();
     m_redo.clear();
     m_dirty = false;
+    m_revision = 0;
+    m_lastChanged.clear();
 }
 
 void PointCloudDocument::markSaved() {
@@ -1539,6 +1541,12 @@ void PointCloudDocument::apply(const Edit& edit, bool forward) {
     for (int i = 0; i < edit.indices.size(); ++i)
         m_frame.labels[edit.indices[i]] =
                 forward ? edit.after[i] : edit.before[i];
+    ++m_revision;
+    m_lastChanged = edit.indices;
+    // O(k log k): upstream revisions expose a sorted, unique index set.
+    std::sort(m_lastChanged.begin(), m_lastChanged.end());
+    m_lastChanged.erase(std::unique(m_lastChanged.begin(), m_lastChanged.end()),
+                        m_lastChanged.end());
     m_dirty = m_frame.labels != m_baseline;
     // Upstream _apply_edit: an instance lock ends when the instance is gone.
     if (!m_lockedInstances.isEmpty()) {

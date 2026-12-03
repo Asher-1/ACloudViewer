@@ -21,7 +21,9 @@
 #include <QVTKOpenGLNativeWidget.h>
 #include <ecvFacet.h>
 #include <ecvHObject.h>
+#include <ecvPlane.h>
 #include <ecvPointCloud.h>
+#include <ecvRepresentationManager.h>
 #include <ecvViewManager.h>
 #include <gtest/gtest.h>
 #include <vtkActor.h>
@@ -58,16 +60,6 @@ struct ViewFixture {
         ecvViewManager::instance().setGlobalDBRoot(previousRoot);
     }
 };
-
-void EnsureGui() {
-    static int argc = 1;
-    static char name[] = "planar-normal-arrow";
-    static char* argv[] = {name, nullptr};
-    if (QCoreApplication::instance()) return;
-    QSurfaceFormat::setDefaultFormat(QVTKOpenGLNativeWidget::defaultFormat());
-    static QApplication* app = new QApplication(argc, argv);
-    Q_UNUSED(app);
-}
 
 // Builds a square facet centered at `center` with the given unit normal.
 ccFacet* MakeFacet(const CCVector3& center,
@@ -118,7 +110,6 @@ TEST(PlanarNormalArrow, PoseFollowsFacetAndSurvivesRedraw) {
 #if defined(__linux__)
     if (!std::getenv("DISPLAY")) GTEST_SKIP() << "Use xvfb-run";
 #endif
-    EnsureGui();
     if (ecvViewManager::instance().displayTools())
         GTEST_SKIP() << "Requires isolated display tools";
 
@@ -137,6 +128,9 @@ TEST(PlanarNormalArrow, PoseFollowsFacetAndSurvivesRedraw) {
     ccFacet* facet2 = MakeFacet(center2, normal, cloud2);
     ASSERT_NE(nullptr, facet1);
     ASSERT_NE(nullptr, facet2);
+    ASSERT_GT(facet1->getSurface(), 0)
+            << "The area-based arrow fixture requires CGAL triangulation";
+    ASSERT_GT(facet2->getSurface(), 0);
     // Distinct contour colors: each arrow must carry its OWN facet's color,
     // not the shared template's last-writer color.
     facet1->setColor(ecvColor::Rgb(255, 0, 0));
@@ -153,6 +147,10 @@ TEST(PlanarNormalArrow, PoseFollowsFacetAndSurvivesRedraw) {
     ASSERT_NE(nullptr, vis);
     vtkRenderer* ren = vis->getCurrentRenderer();
     ASSERT_NE(nullptr, ren);
+
+    facet1->setOpacity(0.12f);
+    view->setObjectLightIntensity(facet1->getViewId(), 0.4, false);
+    view->setObjectLightIntensity(facet2->getViewId(), 0.8, false);
 
     // Expected arrow centers: the unit cylinder spans local z [-0.45, 0.45]
     // and is shifted by 0.45*scale along the normal; the cone by 0.9*scale.
@@ -174,6 +172,12 @@ TEST(PlanarNormalArrow, PoseFollowsFacetAndSurvivesRedraw) {
                 Near(entry.second, body2) || Near(entry.second, head2);
         if (!first && !second) continue;
         ++matched;
+        EXPECT_NEAR(first ? 0.12 : 1.0,
+                    entry.first->GetProperty()->GetOpacity(), 1e-6);
+        EXPECT_NEAR(0.1 + (first ? 0.4 : 0.8) * 0.2,
+                    entry.first->GetProperty()->GetAmbient(), 1e-6);
+        EXPECT_NEAR((first ? 0.4 : 0.8) * 0.7,
+                    entry.first->GetProperty()->GetDiffuse(), 1e-6);
         // GetColor() recomputes the ambient+diffuse+specular composite; the
         // per-entity tint lives in the diffuse color SetColor writes.
         double rgb[3] = {0, 0, 0};
@@ -197,6 +201,58 @@ TEST(PlanarNormalArrow, PoseFollowsFacetAndSurvivesRedraw) {
         EXPECT_TRUE(Near(posed[i].second, posedAgain[i].second));
     }
 
+    // Slider previews update the retained instances without a draw-tree pass.
+    facet1->setNormalVectorOpacity(view, 0.37);
+    facet1->setNormalVectorLightIntensity(view, 0.2);
+    for (const auto& entry : posedAgain) {
+        const bool first =
+                Near(entry.second, body1) || Near(entry.second, head1);
+        EXPECT_NEAR(first ? 0.37 : 1.0,
+                    entry.first->GetProperty()->GetOpacity(), 1e-6);
+        EXPECT_NEAR(0.1 + (first ? 0.2 : 0.8) * 0.2,
+                    entry.first->GetProperty()->GetAmbient(), 1e-6);
+    }
+
+    // Both views display the same entities. Keep the first view active to
+    // prove explicit calls to the second cannot fall back to the active one.
+    {
+        std::unique_ptr<vtkGLView> other(
+                vtkGLView::Create(&fixture.window, false, false));
+        other->setSceneDB(&root);
+        root.addToDisplay_recursive(view);
+        root.addToDisplay_recursive(other.get());
+        auto* rep = ecvRepresentationManager::instance().ensureRepresentation(
+                facet1, other.get());
+        auto properties = rep->properties();
+        properties.opacity = 0.73f;
+        rep->setProperties(properties);
+        other->setObjectLightIntensity(facet1->getViewId(), 0.9, false);
+        facet1->setRedraw(true);
+        facet2->setRedraw(true);
+        other->redraw(false, true);
+        auto secondView =
+                PosedActors(other->getVisualizer3D()->getCurrentRenderer());
+        ASSERT_EQ(4u, secondView.size());
+        for (const auto& entry : secondView) {
+            const bool first =
+                    Near(entry.second, body1) || Near(entry.second, head1);
+            EXPECT_NEAR(first ? 0.73 : 1.0,
+                        entry.first->GetProperty()->GetOpacity(), 1e-6);
+            EXPECT_NEAR(0.1 + (first ? 0.9 : 1.0) * 0.2,
+                        entry.first->GetProperty()->GetAmbient(), 1e-6);
+        }
+        facet1->setNormalVectorOpacity(other.get(), 0.66);
+        facet1->setNormalVectorLightIntensity(other.get(), 0.1);
+        for (const auto& entry : posedAgain) {
+            const bool first =
+                    Near(entry.second, body1) || Near(entry.second, head1);
+            EXPECT_NEAR(first ? 0.37 : 1.0,
+                        entry.first->GetProperty()->GetOpacity(), 1e-6);
+            EXPECT_NEAR(0.1 + (first ? 0.2 : 0.8) * 0.2,
+                        entry.first->GetProperty()->GetAmbient(), 1e-6);
+        }
+    }
+
     // Hiding the normal removes exactly that facet's arrow actors.
     facet1->showNormalVector(false);
     facet1->setRedraw(true);
@@ -210,7 +266,41 @@ TEST(PlanarNormalArrow, PoseFollowsFacetAndSurvivesRedraw) {
     root.removeAllChildren();
 }
 
+TEST(PlanarNormalArrow, PlaneUsesTheSameInstanceAppearanceContract) {
+#if defined(__linux__)
+    if (!std::getenv("DISPLAY")) GTEST_SKIP() << "Use xvfb-run";
+#endif
+    ccHObject root("plane-arrow-root");
+    ViewFixture fixture;
+    auto* view = fixture.view.get();
+    auto* plane = new ccPlane(2, 3);
+    root.addChild(plane);
+    plane->setVisible(true);
+    plane->setEnabled(true);
+    plane->showNormalVector(true);
+    plane->setOpacity(0.26f);
+    view->setSceneDB(&root);
+    ecvViewManager::instance().setActiveView(view);
+    view->setObjectLightIntensity(plane->getViewId(), 0.6, false);
+    view->redraw(false, true);
+    auto arrows = PosedActors(view->getVisualizer3D()->getCurrentRenderer());
+    ASSERT_EQ(2u, arrows.size());
+    for (const auto& entry : arrows) {
+        EXPECT_NEAR(0.26, entry.first->GetProperty()->GetOpacity(), 1e-6);
+        EXPECT_NEAR(0.22, entry.first->GetProperty()->GetAmbient(), 1e-6);
+    }
+    plane->setNormalVectorOpacity(view, 0.48);
+    for (const auto& entry : arrows)
+        EXPECT_NEAR(0.48, entry.first->GetProperty()->GetOpacity(), 1e-6);
+    root.removeAllChildren();
+}
+
 int main(int argc, char** argv) {
     ::testing::InitGoogleTest(&argc, argv);
+#if defined(__linux__)
+    if (!std::getenv("DISPLAY")) return RUN_ALL_TESTS();
+#endif
+    QSurfaceFormat::setDefaultFormat(QVTKOpenGLNativeWidget::defaultFormat());
+    QApplication app(argc, argv);
     return RUN_ALL_TESTS();
 }

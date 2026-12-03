@@ -2307,8 +2307,11 @@ void vtkChartView::applySourceSelection(const cvSelectionData& selection) {
     vtkNew<vtkSelection> chartSelection;
     chartSelection->AddNode(node);
     // Update the native selection in place, without emitting a user gesture
-    // back into the source selection manager. vtkChart::Update reads this link.
+    // back into the source selection manager. Parallel coordinates consumes
+    // the link only in Paint(), so hidden views also need their plot updated.
     link->GetCurrentSelection()->ShallowCopy(chartSelection);
+    if (m_chartType == PARALLEL_COORDINATES && m_chart->GetNumberOfPlots())
+        m_chart->GetPlot(0)->SetSelection(rows);
     link->Modified();
     if (m_vtkWidget && m_vtkWidget->renderWindow())
         m_vtkWidget->renderWindow()->Render();

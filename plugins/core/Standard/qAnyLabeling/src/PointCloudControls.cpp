@@ -654,16 +654,16 @@ void pointCloudShowShortcuts(const QVector<PointCloudShortcutGroup>& groups,
     empty->hide();
     rows->addWidget(empty);
     rows->addStretch();
-    auto* finder = new ShortcutSearch;
-    finder->groups = index;
-    finder->empty = empty;
+    ShortcutSearch finder;
+    finder.groups = index;
+    finder.empty = empty;
     QObject::connect(
             search, &QLineEdit::textChanged, &dialog,
-            [finder](const QString& text) {
-                finder->terms.clear();
+            [finder](const QString& text) mutable {
+                finder.terms.clear();
                 for (const QString& word : text.split(QLatin1Char(' ')))
-                    if (!word.isEmpty()) finder->terms.append(word);
-                finder->filter();
+                    if (!word.isEmpty()) finder.terms.append(word);
+                finder.filter();
             });
     search->setFocus();
     dialog.exec();

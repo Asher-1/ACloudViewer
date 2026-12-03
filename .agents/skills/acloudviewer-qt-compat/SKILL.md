@@ -73,8 +73,9 @@ Official version evidence + environment recipes: [`references/qt-version-matrix.
 
 ## ctest / build pitfalls (verified)
 
-- `ctest -N -V` prints the **original** `add_test` command, not the `COMMAND` property
-  override (e.g. `xvfb-run` wrapper). Read `CTestTestfile.cmake` for the real command.
+- CTest fixes the command at `add_test()` registration. A later `COMMAND` test
+  property does not replace it; pass wrappers such as `xvfb-run` in the original
+  registration, and verify the effective command with `ctest -N -V`.
 - `ENVIRONMENT` list entries apply in order; a later duplicate wins. Remove stale
   `QT_QPA_PLATFORM=offscreen` before appending `xcb`.
 - Ninja **target** name ≠ ctest **test** name (e.g. target `test_qanylabeling_run_path`,

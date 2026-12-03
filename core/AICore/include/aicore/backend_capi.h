@@ -58,6 +58,8 @@ enum aicore_model_kind {
     AICORE_MODEL_TAGGING = 16,
     AICORE_MODEL_RELATION = 17,
     AICORE_MODEL_DFINE = 18,
+    AICORE_MODEL_VISION_LANGUAGE = 19,
+    AICORE_MODEL_GROUNDING = 20,
 };
 
 enum aicore_model_capability {

@@ -27,6 +27,7 @@
 #include "aicore/dfine_capi.h"
 #include "aicore/facedetect_capi.h"
 #include "aicore/gkd_capi.h"
+#include "aicore/grounding_capi.h"
 #include "aicore/instantmesh_capi.h"
 #include "aicore/lingbot_capi.h"
 #include "aicore/llm_capi.h"
@@ -42,6 +43,7 @@
 #include "aicore/sam3d_capi.h"
 #include "aicore/table_capi.h"
 #include "aicore/trellis_capi.h"
+#include "aicore/vision_language_capi.h"
 #include "aicore/vlx_seek_capi.h"
 #include "aicore/wevisone_capi.h"
 #include "aicore/yolo_capi.h"
@@ -127,6 +129,16 @@ void emitFixedCatalogs() {
 }
 
 void emitRuntimeCatalogs() {
+    for (int i = 0; i < aicore_vision_language_preset_count(); ++i) {
+        const auto* e = aicore_vision_language_preset_at(i);
+        emitAsset("florence2", "florence2_models", e->filename, e->download_url,
+                  e->size_bytes, e->sha256);
+    }
+    for (int i = 0; i < aicore_grounding_preset_count(); ++i) {
+        const auto* e = aicore_grounding_preset_at(i);
+        emitAsset("grounding", "grounding_models", e->filename, e->download_url,
+                  e->size_bytes, e->sha256);
+    }
     for (int i = 0; i < aicore_relation_model_count(); ++i) {
         const auto* e = aicore_relation_model_at(i);
         if (e->role != AICORE_RELATION_MODEL_TOKENIZER)
