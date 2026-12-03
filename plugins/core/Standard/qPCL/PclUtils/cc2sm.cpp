@@ -21,9 +21,17 @@
 // PCL
 #include <pcl/common/io.h>
 #include <pcl/io/vtk_io.h>
+
+// macOS conda PCL distributions may ship without the VTK-interop headers
+// (no VTK-enabled PCL build). The only consumers of those headers are the
+// two cc2smReader helpers below, which have no callers in the repository;
+// guard them so qPCL still compiles there. Linux keeps the exact previous
+// behavior because the header is present in every VTK-enabled PCL.
+#if __has_include(<pcl/io/vtk_lib_io.h>)
 #include <pcl/io/vtk_lib_io.h>
 
 #include <pcl/io/impl/vtk_lib_io.hpp>
+#endif
 
 // VTK
 #include <vtkCellArray.h>
@@ -854,6 +862,7 @@ pcl::PointCloud<pcl::PointXYZ>::Ptr cc2smReader::getRawXYZ() const {
     return xyzCloud;
 }
 
+#if __has_include(<pcl/io/vtk_lib_io.h>)
 PCLCloud::Ptr cc2smReader::getVtkPolyDataAsSM(
         vtkPolyData* const polydata) const {
     // Set the colors of the pcl::PointCloud (if the pcl::PointCloud supports
@@ -898,6 +907,7 @@ PCLMesh::Ptr cc2smReader::getVtkPolyDataAsPclMesh(
     pcl::io::vtk2mesh(polydata, *plcMesh);
     return plcMesh;
 }
+#endif  // __has_include(<pcl/io/vtk_lib_io.h>)
 
 PCLMesh::Ptr cc2smReader::getPclMesh(ccGenericMesh* mesh) {
     if (!mesh) return nullptr;
