@@ -605,7 +605,9 @@ struct PythonPluginCommand final : public ccCommandLineInterface::Command
         }
 
         PySys_SetArgvEx(static_cast<int>(args.pythonArgv.size()), args.pythonArgv.data(), 1);
-        const bool success = interpreter->executeFile(qPrintable(args.filepath));
+        // pybind11 expects a UTF-8 filename. qPrintable uses the local code
+        // page and can corrupt non-ASCII Windows paths.
+        const bool success = interpreter->executeFile(args.filepath.toStdString());
 
         cmd.print(QString("[PythonRuntime] Script %1 executed")
                       .arg(success ? "successfully" : "unsuccessfully"));

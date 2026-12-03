@@ -292,6 +292,25 @@ function Install-PythonReleaseDeps {
     if ($LASTEXITCODE -ne 0) {
         throw "pip install requirements-release.txt failed with exit code $LASTEXITCODE"
     }
+
+    # The Conda BLAS DLLs use generic names that conflict with SuiteSparse.
+    # Install the matching PyPI wheel, whose numpy.libs DLL names are unique.
+    $numpyVersion = python -c "import numpy; print(numpy.__version__)"
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($numpyVersion)) {
+        throw "Failed to determine NumPy version from the Conda environment"
+    }
+    python -m pip install --force-reinstall --no-deps --only-binary=:all: `
+        --timeout 60 --retries 3 "numpy==$numpyVersion"
+    if ($LASTEXITCODE -ne 0) {
+        throw "Installing the NumPy wheel for qPythonRuntime failed with exit code $LASTEXITCODE"
+    }
+
+    python -c `
+        "import numpy; from pathlib import Path; libs = Path(numpy.__file__).parent.parent / 'numpy.libs'; " `
+        "dlls = list(libs.glob('*.dll')); print('NumPy wheel DLLs:', dlls); raise SystemExit(not dlls)"
+    if ($LASTEXITCODE -ne 0) {
+        throw "NumPy wheel does not provide numpy.libs DLLs required by the Windows app bundle"
+    }
 }
 
 function Test-PythonReleaseDepsRequired {
