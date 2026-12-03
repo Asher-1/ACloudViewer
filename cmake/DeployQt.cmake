@@ -27,6 +27,32 @@ elseif( WIN32 )
 	if( NOT EXISTS "${win_deploy_qt}" )
 		message( FATAL_ERROR "windeployqt not found in ${qt_bin_dir}" )
 	endif()
+	set( _win_deploy_qt_options
+		--no-opengl-sw
+		--no-quick-import
+		--no-system-d3d-compiler
+		--verbose=1 )
+	if( USE_QT6 )
+		if( Qt6Core_VERSION VERSION_LESS "6.9" )
+			list( APPEND _win_deploy_qt_options --qmake "${qmake_location}" )
+		else()
+			# Qt 6.9 switched windeployqt from --qmake to --qtpaths.
+			find_program( win_deploy_qtpaths
+				NAMES qtpaths6 qtpaths
+				HINTS
+					"${qt_bin_dir}"
+					"$ENV{CONDA_PREFIX}/Library/bin"
+				NO_DEFAULT_PATH )
+			if( NOT win_deploy_qtpaths )
+				message( FATAL_ERROR
+					"Qt 6.9+ deployment requires qtpaths in ${qt_bin_dir} or "
+					"$ENV{CONDA_PREFIX}/Library/bin" )
+			endif()
+			list( APPEND _win_deploy_qt_options --qtpaths "${win_deploy_qtpaths}" )
+		endif()
+	else()
+		list( APPEND _win_deploy_qt_options --no-angle --qmake "${qmake_location}" )
+	endif()
 endif()
 
 function( DeployQt )
@@ -172,13 +198,9 @@ function( DeployQt )
 		foreach( _plugin_target ${_deploy_qt_plugins} )
 			list( APPEND _deploy_qt_plugin_commands
 					COMMAND "${win_deploy_qt}"
-						$<TARGET_FILE:${_plugin_target}>
+						${_win_deploy_qt_options}
 						--dir ${temp_app_path}
-						--no-angle
-						--no-opengl-sw
-						--no-quick-import
-						--no-system-d3d-compiler
-						--verbose=1 )
+						$<TARGET_FILE:${_plugin_target}> )
 		endforeach()
 		if( CMAKE_CONFIGURATION_TYPES )
 			set( app_path "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/${app_name}" )
@@ -197,13 +219,8 @@ function( DeployQt )
 			COMMAND ${CMAKE_COMMAND} -E make_directory "${temp_dir}"
 			COMMAND ${CMAKE_COMMAND} -E copy ${app_path} ${temp_app_path}
 			COMMAND "${win_deploy_qt}"
+				${_win_deploy_qt_options}
 				${temp_app_path}
-				--no-angle
-				--no-opengl-sw
-				--no-quick-import
-				--no-system-d3d-compiler
-				--concurrent
-				--verbose=1
 			# windeployqt only scans the main executable, so Qt modules linked
 			# exclusively by plugins (e.g. WebSockets for qJSONRPC) would be
 			# missing from the deploy tree. Scan every plugin dll into the same
