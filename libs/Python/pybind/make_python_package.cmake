@@ -178,8 +178,11 @@ if(AICore_ENABLED AND GGML_DYNAMIC_BACKENDS)
     get_filename_component(_ggml_wheel_lib_dir "${PYTHON_INSTALL_LIB_DESTINATION}" ABSOLUTE)
     # execute_process passes each COMMAND argument literally; do not wrap -D values
     # in quotes or nested cmake -P sees quote characters inside GGML_BACKEND_DIR.
+    # Wheel packaging dereferences symlinks, so stage each ELF library once
+    # under the name used by the dynamic loader.
     execute_process(COMMAND ${CMAKE_COMMAND}
         -DCOPY_CORE_SHARED=ON
+        -DCOPY_ELF_SONAME_ONLY=ON
         -DGGML_BACKEND_DIR=${_ggml_runtime_lib_dir}
         -DDEST_DIR=${_ggml_wheel_lib_dir}
         -DLIB_PREFIX=${CMAKE_SHARED_LIBRARY_PREFIX}
