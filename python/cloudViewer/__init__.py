@@ -511,6 +511,8 @@ def _setup_linux_libraries():
 
 if _build_config["BUILD_GUI"] and not (find_library('c++abi') or
                                        find_library('c++')):
+    _cpp_lib_path = MAIN_LIB_PATH if sys.platform == 'linux' else Path(
+        __file__).parent
     try:  # Preload libc++.so and libc++abi.so (required by filament)
         try:  # LLVM >= 12 libc++abi NEEDs libunwind.so.1; preload the bundled
             # copy first (absent for LLVM 11 wheels). Both loads must be
@@ -525,12 +527,11 @@ if _build_config["BUILD_GUI"] and not (find_library('c++abi') or
                 CDLL('libgcc_s.so.1', mode=RTLD_GLOBAL)
             except OSError:
                 pass
-            CDLL(str(next((Path(__file__).parent).glob('libunwind.*'))),
-                 mode=RTLD_GLOBAL)
+            CDLL(str(next(_cpp_lib_path.glob('libunwind.*'))), mode=RTLD_GLOBAL)
         except StopIteration:
             pass
-        load_cdll(str(next((Path(__file__).parent).glob('*c++abi.*'))))
-        load_cdll(str(next((Path(__file__).parent).glob('*c++.*'))))
+        load_cdll(str(next(_cpp_lib_path.glob('*c++abi.*'))))
+        load_cdll(str(next(_cpp_lib_path.glob('*c++.*'))))
     except StopIteration:  # Not found: check system paths while loading
         pass
 

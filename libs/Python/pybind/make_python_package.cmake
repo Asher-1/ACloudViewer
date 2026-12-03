@@ -110,7 +110,13 @@ foreach (PYTHON_EXTRA_LIB ${PYTHON_EXTRA_LIBRARIES})
     elseif (UNIX)
         string(REGEX REPLACE "\\.so\\.([0-9]+)\\..*" ".so.\\1" SO_1_NAME ${SO_VER_NAME})
     endif()
-    configure_file(${PYTHON_EXTRA_LIB_REAL} ${PYTHON_PACKAGE_DST_DIR}/cloudViewer/${SO_1_NAME} COPYONLY)
+    if(UNIX AND NOT APPLE)
+        configure_file("${PYTHON_EXTRA_LIB_REAL}"
+                       "${PYTHON_INSTALL_LIB_DESTINATION}/${SO_1_NAME}" COPYONLY)
+    else()
+        configure_file("${PYTHON_EXTRA_LIB_REAL}"
+                       "${PYTHON_PACKAGE_DST_DIR}/cloudViewer/${SO_1_NAME}" COPYONLY)
+    endif()
 endforeach ()
 
 # 3) Configured files and supporting files
@@ -282,6 +288,29 @@ elseif (UNIX)
                     ${PYTHON_INSTALL_LIB_DESTINATION} ${PYTHON_INSTALL_LIB_DESTINATION}
                     "${CLOUDVIEWER_EXTERNAL_INSTALL_DIR}/lib"
                     WORKING_DIRECTORY ${PYTHON_PACKAGE_DST_DIR})
+
+    # The staged extensions and libraries keep their build-time RUNPATH when
+    # copied. Resolve each ELF's direct dependencies relative to the wheel,
+    # including Qt plugins nested below lib/ and ggml backends loaded via dlopen.
+    find_program(PATCHELF_EXECUTABLE patchelf REQUIRED)
+    file(GLOB_RECURSE _wheel_shared_objects
+        "${PYTHON_PACKAGE_DST_DIR}/cloudViewer/*.so"
+        "${PYTHON_PACKAGE_DST_DIR}/cloudViewer/*.so.*")
+    foreach(_wheel_object IN LISTS _wheel_shared_objects)
+        if(IS_SYMLINK "${_wheel_object}")
+            continue()
+        endif()
+        get_filename_component(_wheel_object_dir "${_wheel_object}" DIRECTORY)
+        file(RELATIVE_PATH _wheel_lib_path "${_wheel_object_dir}"
+             "${PYTHON_INSTALL_LIB_DESTINATION}")
+        set(_wheel_runpath "$ORIGIN")
+        if(_wheel_lib_path)
+            string(APPEND _wheel_runpath "/${_wheel_lib_path}")
+        endif()
+        execute_process(COMMAND "${PATCHELF_EXECUTABLE}" --set-rpath
+                        "${_wheel_runpath}" "${_wheel_object}"
+                        COMMAND_ERROR_IS_FATAL ANY)
+    endforeach()
 elseif (WIN32) # for windows
     set(CPU_FOLDER_PATH "${PYTHON_PACKAGE_DST_DIR}/cloudViewer/cpu")
     set(CUDA_FOLDER_PATH "${PYTHON_PACKAGE_DST_DIR}/cloudViewer/cuda")

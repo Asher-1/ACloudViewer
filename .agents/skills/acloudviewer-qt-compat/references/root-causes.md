@@ -1712,3 +1712,19 @@ same cause. Receipt:
 - **Verification** — The generated commands passed with Qt 5.15, 6.8, and
   6.12 layouts and both Ninja generators. The conda-forge Qt 6.12 deployment
   executable under Wine copied a Qt DLL needed only by the input plugin.
+
+## Linux wheels cannot find bundled libraries on a clean runtime
+
+- **Symptom** — Import reports missing `libQt6Gui.so.6` or
+  `libCV_IO_LIB.so` even though the wheel contains them.
+- **Essence** — Linux wheel staging copied ELF objects with build-host
+  search paths. Updating `LD_LIBRARY_PATH` during Python import does not
+  change the dynamic loader's search path for that process. Preloads also
+  cannot guarantee resolution for each library's indirect dependencies.
+- **Fix** — Give each staged wheel library and plugin a loader-relative
+  RUNPATH to the wheel's `lib/` directory. Stage TBB and the LLVM C++
+  runtime once in that directory, including the explicit unwinder preload.
+- **Verification** — Replayed relocation on the CI artifacts in clean
+  Ubuntu 22.04 (Qt5), 24.04 (Qt6), and 26.04 (Qt6) containers. The CPU
+  and CUDA-fallback cases reach OpenGL on Xvfb and load the wheel's Qt
+  libraries without an externally configured library path.

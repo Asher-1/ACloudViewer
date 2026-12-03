@@ -14,6 +14,7 @@ deps=(
     git
     # For package
     zip
+    patchelf
     # CloudViewer
     xorg-dev
     libxcb-shm0
