@@ -210,8 +210,18 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # Dependencies: cmake
 ENV PATH=/opt/${CMAKE_VERSION}/bin:${PATH}
 RUN CMAKE_VERSION_NUMBERS=$(echo "${CMAKE_VERSION}" | cut -d"-" -f2) \
- && wget -q https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION_NUMBERS}/${CMAKE_VERSION}.tar.gz \
- && tar -C /opt -xf ${CMAKE_VERSION}.tar.gz \
+ && CMAKE_ARCHIVE="${CMAKE_VERSION}.tar.gz" \
+ && CMAKE_SHA256=630615d8e98ac33eba7fbe472626dff5c899c85af3c024585ae109166a6909d0 \
+ && if ! wget -nv --tries=3 --timeout=30 --waitretry=2 --retry-connrefused \
+      -O "${CMAKE_ARCHIVE}" \
+      "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION_NUMBERS}/${CMAKE_ARCHIVE}"; then \
+      echo "GitHub CMake download failed; retrying the official cmake.org mirror." >&2; \
+      wget -nv --tries=3 --timeout=30 --waitretry=2 --retry-connrefused \
+        -O "${CMAKE_ARCHIVE}" \
+        "https://cmake.org/files/v${CMAKE_VERSION_NUMBERS}/${CMAKE_ARCHIVE}"; \
+    fi \
+ && printf '%s  %s\n' "${CMAKE_SHA256}" "${CMAKE_ARCHIVE}" | sha256sum --check \
+ && tar -C /opt -xf "${CMAKE_ARCHIVE}" \
  && cmake --version
 
 # Checkout CloudViewer-ML main branch
