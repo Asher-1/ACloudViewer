@@ -1749,21 +1749,6 @@ void ecvMultiViewWidget::onCloseView(QWidget* frame) {
         if (!compView && frame)
             compView = qobject_cast<vtkComparativeViewWidget*>(frame);
         if (compView) {
-#ifdef USE_VTK_BACKEND
-            if (auto* selCtrl = cvSelectionToolController::instance()) {
-                compView->disconnectExternalHighlighter();
-                if (auto* hl = selCtrl->highlighter()) {
-                    auto* activeVis = dynamic_cast<Visualization::VtkVis*>(
-                            hl->getVisualizer());
-                    for (auto* sv : compView->subViews()) {
-                        if (sv && sv->getVisualizer3D() == activeVis) {
-                            selCtrl->setVisualizer(nullptr);
-                            break;
-                        }
-                    }
-                }
-            }
-#endif
             compView->shutdown();
             compView->disconnect();
         }
