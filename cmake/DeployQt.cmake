@@ -194,13 +194,9 @@ function( DeployQt )
 		endif()
 	elseif( WIN32 )
 		set( app_name "${name}.exe" )
-		set( _deploy_qt_plugin_commands "" )
+		set( _deploy_qt_plugin_files "" )
 		foreach( _plugin_target ${_deploy_qt_plugins} )
-			list( APPEND _deploy_qt_plugin_commands
-					COMMAND "${win_deploy_qt}"
-						${_win_deploy_qt_options}
-						--dir ${temp_app_path}
-						$<TARGET_FILE:${_plugin_target}> )
+			list( APPEND _deploy_qt_plugin_files "$<TARGET_FILE:${_plugin_target}>" )
 		endforeach()
 		if( CMAKE_CONFIGURATION_TYPES )
 			set( app_path "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/${app_name}" )
@@ -218,14 +214,10 @@ function( DeployQt )
 			COMMAND ${CMAKE_COMMAND} -E remove_directory "${temp_dir}"
 			COMMAND ${CMAKE_COMMAND} -E make_directory "${temp_dir}"
 			COMMAND ${CMAKE_COMMAND} -E copy ${app_path} ${temp_app_path}
-			COMMAND "${win_deploy_qt}"
-				${_win_deploy_qt_options}
-				${temp_app_path}
-			# windeployqt only scans the main executable, so Qt modules linked
-			# exclusively by plugins (e.g. WebSockets for qJSONRPC) would be
-			# missing from the deploy tree. Scan every plugin dll into the same
-			# directory so the tree stays self-contained without IFW packaging.
-			${_deploy_qt_plugin_commands}
+			# Include DLLs so windeployqt finds Qt modules linked only by
+			# plugins, such as WebSockets for qJSONRPC.
+			COMMAND "${win_deploy_qt}" ${_win_deploy_qt_options}
+				--dir "${temp_dir}" "${temp_app_path}" ${_deploy_qt_plugin_files}
 			VERBATIM
 		)
 	

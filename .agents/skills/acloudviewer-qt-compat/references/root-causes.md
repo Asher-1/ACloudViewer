@@ -1690,3 +1690,18 @@ same cause. Receipt:
 - **Verification** — Both displayless cases pass on Qt 5.15.2 / VTK 9.3.1
   and Qt 6.4.2 / VTK 9.4.2. All nine cases pass three times on each build
   under Xvfb with the xcb platform.
+
+## Windows Qt deployment fails after linking the app
+
+- **Symptom** — The Release post-build step rejects the deployment options
+  `--no-angle` and `--concurrent`, or the plugin deployment command consumes
+  a DLL path as its `--dir` argument.
+- **Essence** — The Qt deployment CLI varies with the Qt version. Conda also
+  installs the Qt query tools separately from the deployment executable.
+  The plugin commands used the staged executable variable before it was set.
+- **Fix** — Use the Qt installation's `qmake` or `qtpaths` as appropriate. Pass
+  the staging directory and scan the executable and plugin DLLs in one
+  `windeployqt` invocation.
+- **Verification** — The generated commands passed with Qt 5.15, 6.8, and
+  6.12 layouts and both Ninja generators. The conda-forge Qt 6.12 deployment
+  executable under Wine copied a Qt DLL needed only by the input plugin.
