@@ -751,6 +751,11 @@ endif()
 # linker never pulls in the member defining the undecorated ?sam3_* symbol).
 add_library(AICore_sam3_diagnostics STATIC
     ${AICORE_SAM3_SRC_DIR}/sam3.cpp
+    # sam3.cpp calls into common implementations hidden by libAICore's C++
+    # visibility. Compile those implementations into the diagnostic archive
+    # so its executables do not depend on private shared-library symbols.
+    ${AICORE_COMMON_SRC_DIR}/source_math.cpp
+    ${AICORE_COMMON_SRC_DIR}/image_resample.cpp
     # sam3.cpp discovers backends via ggml_common::load_backends_once() (same
     # mechanism as every other task), whose implementation calls into the
     # env-bridge TU — it must be part of this archive's closure.
