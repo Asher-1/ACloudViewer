@@ -100,10 +100,13 @@ if [[ "$OSTYPE" == "darwin"* ]]; then
     CONDA_LIB_DIR="$CONDA_PREFIX/lib"
     CLOUDVIEWER_INSTALL_DIR=~/cloudViewer_install
 
-    # use lower target(11.0) version for compacibility
     PROCESSOR_ARCH=$(uname -m)
     if [[ "$PROCESSOR_ARCH" == "arm64" ]]; then
-        export MACOSX_DEPLOYMENT_TARGET=11.0
+        # The conda-based bundle sets the real macOS floor: bundled conda
+        # dylibs (e.g. glib 2.x) require macOS >= 12.1, and bdist_wheel
+        # raises the platform tag to the highest Mach-O minos it finds, so
+        # the wheel bundler gate fails for any declaration below 12.1.
+        export MACOSX_DEPLOYMENT_TARGET=12.1
     else
         export MACOSX_DEPLOYMENT_TARGET=10.15
     fi
