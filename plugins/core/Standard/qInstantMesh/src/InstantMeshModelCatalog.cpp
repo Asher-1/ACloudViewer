@@ -111,9 +111,7 @@ bool isValidModelFile(const QString& path, const QString& filename) {
         // absent from the InstantMesh catalog (single owner per process).
         // The content anchor is the global pinned digest table — the same
         // source the worker's resolveRmbgModel() and the download path use.
-        // The RMBG catalog publishes no size field, so no-ledger acceptance
-        // is presence + GGUF magic; the worker still DeepVerifies the pinned
-        // digest before inference.
+        // A matching verification record is required for the cached model.
         const QByteArray digest = ecvAssetIntegrity::PinnedDigest(filename);
         if (digest.isEmpty()) return false;
         return ecvAssetIntegrity::isVerified(
