@@ -5,6 +5,7 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 
+#include <QByteArray>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -52,6 +53,13 @@
 #include "sample_catalog_json.hpp"
 
 namespace {
+
+QByteArray sampleCatalogJson() {
+    static_assert(sizeof(kAICoreSampleCatalogBytes) <= INT_MAX);
+    return QByteArray::fromRawData(
+            reinterpret_cast<const char*>(kAICoreSampleCatalogBytes),
+            static_cast<int>(sizeof(kAICoreSampleCatalogBytes)));
+}
 
 struct OwnedCatalogEntry {
     std::string task;
@@ -345,7 +353,7 @@ struct OwnedSample {
 
 const std::vector<OwnedSample>& samples() {
     static const auto result = [] {
-        const auto document = QJsonDocument::fromJson(kAICoreSampleCatalogJson);
+        const auto document = QJsonDocument::fromJson(sampleCatalogJson());
         if (!document.isObject() ||
             document.object().value("schema").toInt() != 1)
             throw std::runtime_error("invalid compiled AICore sample catalog");
@@ -474,7 +482,7 @@ extern "C" AICORE_CAPI const char* aicore_example_catalog_json(void) {
     try {
         static const QByteArray json = [] {
             const auto document =
-                    QJsonDocument::fromJson(kAICoreSampleCatalogJson).object();
+                    QJsonDocument::fromJson(sampleCatalogJson()).object();
             QJsonArray recipes;
             QSet<QString> model_ids, recipe_ids;
             QMap<QString, QSet<QString>> sample_paths;

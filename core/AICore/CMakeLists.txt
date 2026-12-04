@@ -94,8 +94,14 @@ if(NOT EXISTS ${AICORE_LIGHTGLUE_SRC_DIR}/matcher.cpp)
     return()
 endif()
 
-# Embed asset metadata so installed runtimes never require the source tree.
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/data/sample_assets.json" AICORE_SAMPLE_CATALOG_JSON)
+# Embed the catalog bytes in the library. The full JSON exceeds MSVC's
+# string literal limits, and a byte array preserves its exact UTF-8 encoding.
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/data/sample_assets.json" AICORE_SAMPLE_CATALOG_HEX HEX)
+string(REPEAT ".." 16 _aicore_catalog_line)
+string(REGEX REPLACE "(${_aicore_catalog_line})" "\\1\n" AICORE_SAMPLE_CATALOG_HEX
+       "${AICORE_SAMPLE_CATALOG_HEX}")
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," AICORE_SAMPLE_CATALOG_BYTES
+       "${AICORE_SAMPLE_CATALOG_HEX}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
              "${CMAKE_CURRENT_SOURCE_DIR}/data/sample_assets.json")
 configure_file("${AICORE_COMMON_SRC_DIR}/sample_catalog_json.hpp.in"
