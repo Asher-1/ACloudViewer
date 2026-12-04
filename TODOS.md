@@ -3390,3 +3390,34 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   reproduce the issue before any production change or acceptance claim.
   Heavy commands remain serial with workers/compute threads <= 6, using
   command-local controls only. Both TODO documents remain required.
+
+
+### Continuation v808: retain the current matrix failure and reference profile
+
+- The frozen v804 runtime completes all 23 retained Vulkan scenarios with
+  two independent processes per scenario: 22 pass and Swin-B bus fails the
+  unchanged exact-source gates. Integer boxes, ordered labels and counts
+  match, but score error is 0.0012439489364624023, raw box error is
+  0.010475873947143555 and active-logit error is 0.11336421966552734.
+  CUDA records the same raw differences; its complete matrix and CPU remain
+  running or pending. A finished process is not a passing numeric gate.
+- The historical source reference used four threads; this matrix uses six.
+  The existing proposal Log deliberately emulates source thread partitions,
+  whose logical block changes from 4987 to 3325 for 79788 elements. This is
+  a plausible source-profile mismatch, not a confirmed attribution. Prepared
+  four-thread common-runner retries and independent original-framework
+  four/six-thread counterfactuals remain unexecuted behind the serial queue.
+  No threshold, historical reference or production arithmetic is changed.
+- The existing GroundingDINO offline reference producer now records its
+  intra-op threads, inter-op threads and sequential execution mode in new
+  reports, so future exact-output comparisons retain this source condition.
+  Syntax and static output-field checks pass; new original-model execution
+  remains pending. Offline source execution does not add ONNX product
+  inference. Evidence: grounding-v806-current-23/{receipt.json,
+  vulkan/report.json,cuda/probes/grounding/grounding-swinb-bus/} and
+  grounding-v808-reference-thread-profile/static-attribution.json.
+- Owned SAM2 files still match both Qt source trees. Existing repeated real-GL
+  checks, four-variant original video truth and slot-lifetime reproduction
+  remain queued. Both TODOs remain required; 156/204 is declaration coverage
+  only. All owned changes stay committed on users/dahailu/v3.9.5, preserving
+  other staged work. Heavy commands remain serial with threads/workers <= 6.

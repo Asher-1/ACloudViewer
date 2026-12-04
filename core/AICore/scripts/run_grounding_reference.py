@@ -167,6 +167,12 @@ def main():
             sha256(args.image),
         "provider":
             session.get_providers(),
+        "intra_op_num_threads":
+            options.intra_op_num_threads,
+        "inter_op_num_threads":
+            options.inter_op_num_threads,
+        "execution_mode":
+            "ORT_SEQUENTIAL",
         "onnxruntime_version":
             ort.__version__,
         "opencv_version":
