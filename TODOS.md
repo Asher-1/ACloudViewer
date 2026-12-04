@@ -3474,3 +3474,27 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   Keep both TODOs. Owned work is committed on users/dahailu/v3.9.5; other
   staged work is preserved. Heavy commands remain serial and at most six
   compute threads, with build jobs 2 and CTest jobs 1.
+
+### Continuation v812: preserve original five-point source output in the probe
+
+- Extend the existing YOLO offline reference probe to execute the pinned
+  YOLOv6Face postprocess and predict_shapes methods. Only Qt point/shape value
+  containers are replaced; source preprocessing, NMS, continuous-padding
+  unscale, integer rounding, reverse output order, labels and group IDs remain
+  original. Small uses its original 192x320 canvas. Five-point comparison adds
+  exact ordered integer geometry; the default COCO-17 validation is unchanged.
+- Standard-library comparison checks reproduce seven prior COCO-17 outcomes
+  and cover five malformed/valid five-point cases. A separate two-prediction
+  analytical adapter check verifies rectangular input, source rounding/order,
+  all five literal labels, group IDs and empty/filter paths. Its inference
+  function is explicitly stubbed; these checks are not model accuracy evidence.
+  Evidence: yolov6-face-v809-source/{reference-comparison-contracts.json,
+  source-adapter-contracts.json}.
+- Prepare original-model truth capture for three pinned source exports, two
+  pinned face images and a zero-image negative. Actual framework execution
+  remains pending after the existing serial acceptance queue. Native face
+  heads, rectangular pose preprocessing, catalog/manifest and UI consumers,
+  and three-backend original-model numeric acceptance remain incomplete.
+  Both TODOs stay required; owned changes stay on users/dahailu/v3.9.5, other
+  staged work stays intact, and heavy commands remain serial with at most six
+  compute threads, build jobs 2 and CTest jobs 1.
