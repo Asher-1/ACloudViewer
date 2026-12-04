@@ -3296,3 +3296,33 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   sam2-v790-decoder-selection/receipt.json and
   sam2-v798-empty-prompt-owner/attribution.json. Preserve both TODOs until
   complete video, static, UI, backend and 204-config acceptance is met.
+
+### Continuation v798-v800: verify empty prompts and isolate camera history
+
+- The committed empty-point correction builds on Qt5 and Qt6. Each major
+  passes 11 C API, 14 plugin and four archive GTests without skips; strict
+  plugin boundaries pass. Frozen native libAICore SHA-256 is
+  65e4f5aae5245bce32d2f1627dafa5297427d150fb2a5be5c0ff75b614cd1975.
+- Twenty source-camera frames run in two independent processes per native
+  backend. Repeat masks are exact and borrowed inputs remain unchanged.
+  First-nine minimum IoUs are CPU 0.9984285994892949, CUDA
+  0.9982325216025137 and Vulkan 0.9986277873070326. Later frames still reach
+  minima 0.9601091748897753 / 0.9603191266008818 / 0.9601091748897753,
+  respectively. This is repeat-stable partial evidence, not video acceptance.
+- The pinned camera retains seven non-conditioning frame outputs, while the
+  existing pointer bank retains up to sixteen total pointers. A metadata-only
+  counterfactual leaves the first nine masks byte-exact and brings 19/20
+  frames above IoU 0.9975. One frame remains at 0.964719952162647. The
+  unmodified source selects between two masks whose predicted IoUs differ
+  by only 0.000008881092071533203 on that frame. BF16 memory storage alone
+  does not close the remaining gap. Keep the production pointer change
+  pending attribution; do not weaken the mask threshold or alter defaults
+  based on diagnostic interventions.
+- Evidence: sam2-v798-empty-prompt-owner/{build-contracts.json,
+  qt5-complete-gtests.log,qt6-complete-gtests.log,source-identity.json,
+  runtime-qt5/identity.json,three-backends.json,checkpoint.json},
+  sam2-v799-camera-pointer-window/receipt.json and
+  sam2-v800-camera-memory-storage/{receipt.json,cpu.json,source/events.json}.
+  Both TODOs remain required. All production work stays committed on
+  users/dahailu/v3.9.5; local heavy commands remain serial with workers and
+  compute threads <= 6, without system-wide or other-session changes.
