@@ -2261,3 +2261,12 @@ same cause. Receipt:
   locale. The assertion expected the Linux spelling `C.UTF-8`.
 - **Fix** — Assert the platform's neutral locale name and keep the C locale
   input, UTF-8 filesystem encoding, and real Unicode path checks.
+
+## Building the AICore asset ledger with Qt 5.12 fails on QDateTime
+
+- **Symptom** — The focal App and wheel builds fail when the ledger reads
+  `QFileInfo::lastModified().toMSecsSinceEpoch()`.
+  [Runner log](https://github.com/Asher-1/ACloudViewer/actions/runs/47390319577/job/145241665394)
+- **Essence** — Qt 5.12's headers forward-declare the `QDateTime` return
+  type. Calling its members requires the full definition.
+- **Fix** — Include `QDateTime` in the asset ledger implementation.
