@@ -3275,3 +3275,24 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   Keep both TODOs. Production changes belong on users/dahailu/v3.9.5; heavy
   commands stay sequential with command-local workers/threads <= 6 and no
   system-wide controls or changes to other sessions.
+
+### Continuation v798: preserve SAM2 empty-point padding
+
+- The original SAM2 head supplies one empty point when tracking without
+  prompts; PromptEncoder adds another padding point. The existing GGML
+  propagation graph supplied only one embedding. The task owner now keeps
+  both SAM2 embeddings and uploads the existing learned value to each.
+- A nine-frame single-factor counterfactual raises minimum mask IoU from
+  0.9651253918495298 to 0.9984285994892949. This is diagnostic evidence;
+  production builds, full twenty-frame and repeated backend validation
+  follow separately. No arithmetic defaults or accuracy thresholds change.
+- The prior twenty-frame CPU/CUDA/Vulkan run is repeat-stable but reaches
+  only about 0.958 minimum IoU. GELU, BF16 storage, hole filling, exact
+  preprocessing and F32 attention do not independently close that gap.
+  F32 convolution unfolding makes the first-frame encoder nearly exact,
+  but does not resolve the missing empty-point semantics.
+- Evidence: sam2-v787-saturated-memory/three-backends.json,
+  sam2-v788-source-arithmetic/receipt.json,
+  sam2-v790-decoder-selection/receipt.json and
+  sam2-v798-empty-prompt-owner/attribution.json. Preserve both TODOs until
+  complete video, static, UI, backend and 204-config acceptance is met.

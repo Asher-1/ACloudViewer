@@ -11965,7 +11965,9 @@ static sam3_prop_output sam3_propagate_single(
                 rope_k_t, pd.num_obj_ptr_tokens);
         auto* cond_spatial = ggml_reshape_4d(ctx0, conditioned, D, H, H, 1);
 
-        sparse_in = ggml_new_tensor_3d(ctx0, GGML_TYPE_F32, D, 1, 1);
+        // SAM2's head creates an empty point, then PromptEncoder pads another.
+        sparse_in = ggml_new_tensor_3d(ctx0, GGML_TYPE_F32, D,
+                                       hp.is_sam2() ? 2 : 1, 1);
         ggml_set_name(sparse_in, "prop_sparse");
         ggml_set_input(sparse_in);
 
@@ -12074,8 +12076,10 @@ static sam3_prop_output sam3_propagate_single(
 
         // Upload not_a_point_embed, image_pe, dense_emb from state PE cache
         sam3_populate_pe_cache(state, model);
-        ggml_backend_tensor_set(sparse_in, state.not_a_point_cache, 0,
-                                D * sizeof(float));
+        for (int point = 0; point < sparse_in->ne[1]; ++point)
+            ggml_backend_tensor_set(sparse_in, state.not_a_point_cache,
+                                    point * D * sizeof(float),
+                                    D * sizeof(float));
         ggml_backend_tensor_set(image_pe, state.dense_pe_cache.data(), 0,
                                 state.dense_pe_cache.size() * sizeof(float));
         ggml_backend_tensor_set(
