@@ -2306,3 +2306,15 @@ same cause. Receipt:
   being deleted. A debugger reproduces the crash in `QLabel::setText`.
 - **Fix** — Cancel and join the worker with signals blocked during
   destruction. An explicit user cancellation still emits `finished`.
+
+## Paused libmpv seeks can return before the target frame is rendered
+
+- **Symptom** — The preview keeps the old pixels after a paused seek.
+  [Runner log](https://github.com/Asher-1/ACloudViewer/actions/runs/47417722017/job/145337827694)
+- **Essence** — libmpv acknowledges the seek before rebuilding playback.
+  During that interval `time-pos` can already name the target while
+  software rendering still shows the previous frame. A paused preview
+  issues one read and cannot rely on the playback clock for another one.
+- **Fix** — Publish seek frames after libmpv reports playback restart.
+  A paused seek on the reader thread waits for that rendered frame before
+  the one-shot read.

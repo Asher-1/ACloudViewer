@@ -14,10 +14,6 @@
 #include <opencv2/imgproc.hpp>
 
 namespace {
-// libmpv client API (client.h) is ABI-stable since 0.33; the software
-// renderer (render.h) was added in 0.35.  Guard against older headers so a
-// distro without the feature still builds (available() then reports false
-// and VideoFrameReader uses the OpenCV backend).
 constexpr bool kHasSwRender = true;
 }  // namespace
 
@@ -118,16 +114,34 @@ bool MpvFrameSource::seekToFrame(int frameIndex) {
     char buf[64];
     std::snprintf(buf, sizeof(buf), "%.6f",
                   static_cast<double>(frameIndex) / fps);
-    const char* cmd[] = {"seek", buf, "absolute", nullptr};
-    if (mpv_command(m_mpv, cmd) < 0) return false;
-    // A seek clears the EOF state; force the next rendered frame to be
-    // handed out even if the slider landed on the same position.
-    m_eof.store(false, std::memory_order_release);
-    {
+    int paused = 0;
+    mpv_get_property(m_mpv, "pause", MPV_FORMAT_FLAG, &paused);
+    if (paused) {
         std::lock_guard<std::mutex> lock(m_frameMutex);
+        m_seekState = SeekState::Requested;
         m_latestFrameIndex = -1;
         m_consumedIndex = -1;
     }
+    const char* cmd[] = {"seek", buf, "absolute", nullptr};
+    if (mpv_command(m_mpv, cmd) < 0) {
+        std::lock_guard<std::mutex> lock(m_frameMutex);
+        m_seekState = SeekState::Idle;
+        return false;
+    }
+    m_eof.store(false, std::memory_order_release);
+    if (paused) {
+        // A paused seek is followed by one read on the background reader.
+        // Wait for mpv to render its result while the media clock is stopped.
+        std::unique_lock<std::mutex> lock(m_frameMutex);
+        const bool ready =
+                m_frameCv.wait_for(lock, std::chrono::seconds(2),
+                                   [this] { return m_latestFrameIndex >= 0; });
+        if (!ready) m_seekState = SeekState::Idle;
+        return ready;
+    }
+    std::lock_guard<std::mutex> lock(m_frameMutex);
+    m_latestFrameIndex = -1;
+    m_consumedIndex = -1;
     return true;
 }
 
@@ -156,6 +170,7 @@ void MpvFrameSource::release() {
         m_latestFrame.release();
         m_latestFrameIndex = -1;
         m_consumedIndex = -1;
+        m_seekState = SeekState::Idle;
     }
 }
 
@@ -221,6 +236,21 @@ void MpvFrameSource::onMpvEvent(mpv_event* ev) {
             m_stateCv.notify_all();
             break;
         }
+        case MPV_EVENT_SEEK: {
+            std::lock_guard<std::mutex> lock(m_frameMutex);
+            if (m_seekState == SeekState::Requested)
+                m_seekState = SeekState::Decoding;
+            break;
+        }
+        case MPV_EVENT_PLAYBACK_RESTART: {
+            std::lock_guard<std::mutex> lock(m_frameMutex);
+            if (m_seekState == SeekState::Decoding) {
+                m_seekState = SeekState::Idle;
+                m_lastPts = -1.0;
+                m_renderPending.store(true, std::memory_order_release);
+            }
+            break;
+        }
         case MPV_EVENT_END_FILE: {
             const auto* end = static_cast<mpv_event_end_file*>(ev->data);
             if (end->reason == MPV_END_FILE_REASON_EOF) {
@@ -270,17 +300,20 @@ void MpvFrameSource::renderFrame() {
     double pts = -1.0;
     mpv_get_property(m_mpv, "time-pos", MPV_FORMAT_DOUBLE, &pts);
     if (pts < 0.0 || pts == m_lastPts) return;
-    m_lastPts = pts;
-
     cv::Mat bgra(static_cast<int>(h), static_cast<int>(w), CV_8UC4,
                  m_swBuffer.data());
     {
         std::lock_guard<std::mutex> lock(m_frameMutex);
+        // time-pos may report the requested seek time while the software
+        // renderer still contains the previous frame.
+        if (m_seekState != SeekState::Idle) return;
+        m_lastPts = pts;
         m_latestFrame = bgra.clone();
         const double fps = m_fps.load(std::memory_order_acquire);
         m_latestFrameIndex = fps > 0.0 ? static_cast<int64_t>(pts * fps + 0.5)
                                        : m_latestFrameIndex + 1;
     }
+    m_frameCv.notify_one();
     m_width.store(static_cast<int>(w), std::memory_order_release);
     m_height.store(static_cast<int>(h), std::memory_order_release);
 }

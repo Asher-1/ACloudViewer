@@ -16,12 +16,12 @@
 //  - built-in demuxer read-ahead cache
 //
 // Frames are delivered to the CPU through mpv's software rendering API
-// (MPV_RENDER_API_TYPE_SW, mpv >= 0.35), so the inference pipeline keeps
+// (MPV_RENDER_API_TYPE_SW), so the inference pipeline keeps
 // receiving plain BGR cv::Mat without any OpenGL context.  An internal
-// thread runs the mpv event loop + SW renderer; read() is a non-blocking
-// "latest frame" pull guarded by a mutex.
+// thread runs the mpv event loop and software renderer. read() pulls the
+// latest frame without waiting. A paused seek waits on the reader thread.
 //
-// When the libmpv headers are older than 0.35 (no MPV_RENDER_API_TYPE_SW)
+// When the libmpv headers lack MPV_RENDER_API_TYPE_SW,
 // the class compiles to an always-unavailable stub and VideoFrameReader
 // silently falls back to OpenCVFrameSource — builds never fail.
 // ----------------------------------------------------------------------------
@@ -41,10 +41,7 @@
 #include <thread>
 #include <vector>
 
-// The software-rendering API (MPV_RENDER_API_TYPE_SW) landed in libmpv
-// 0.35; older headers lack both the macro and the implementation.  The
-// class then compiles to an always-unavailable stub so VideoFrameReader
-// silently falls back to OpenCVFrameSource — builds never fail.
+// VideoFrameReader uses OpenCV when libmpv lacks software rendering.
 #ifdef MPV_RENDER_API_TYPE_SW
 
 class MpvFrameSource : public IFrameSource {
@@ -52,8 +49,7 @@ public:
     MpvFrameSource();
     ~MpvFrameSource() override;
 
-    // True when this build can actually render frames (libmpv >= 0.35 with
-    // the software-rendering API).
+    // True when libmpv provides the software-rendering API.
     static bool available();
 
     bool openVideo(const std::string& path, int backendHint = 0) override;
@@ -109,9 +105,12 @@ private:
     // Latest rendered frame (BGRA, bgr0) + its frame number.  Guarded by
     // m_frameMutex; written by the mpv thread, read by the reader thread.
     std::mutex m_frameMutex;
+    std::condition_variable m_frameCv;
     cv::Mat m_latestFrame;
     int64_t m_latestFrameIndex = -1;
     int64_t m_consumedIndex = -1;  // last frame handed out by read()
+    enum class SeekState { Idle, Requested, Decoding };
+    SeekState m_seekState = SeekState::Idle;
 
     // mpv-thread-only state.
     std::vector<uint8_t> m_swBuffer;
