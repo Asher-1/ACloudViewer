@@ -2532,7 +2532,7 @@ int runRmbg(QMainWindow* window,
             QTemporaryDir& work,
             const QStringList& inputs) {
     qputenv("CLOUDVIEWER_DATA_ROOT", work.path().toUtf8());
-    const QString filename = "bria-rmbg-1.4-source-f32.gguf";
+    const QString filename = QFileInfo(inputs[0]).fileName();
     const QString weights =
             catalogWeight(filename.toUtf8().constData(),
                           aicore_rmbg_model_cache_dir, aicore_rmbg_free_buffer);
@@ -2569,7 +2569,10 @@ int runRmbg(QMainWindow* window,
     for (auto* action : window->findChildren<QAction*>())
         if (action->property("qAnyToolbarId").toString() == "auto_label")
             action->setChecked(true);
-    if (!check(selectModel(window, "bria-rmbg-1.4-source", filename),
+    const QString family = filename.startsWith("bria-rmbg-1.4-")
+                                   ? QStringLiteral("bria-rmbg-1.4-source")
+                                   : QStringLiteral("bria-rmbg-2.0-source");
+    if (!check(selectModel(window, family, filename),
                "Select the existing RMBG executor's original-source variant"))
         return 1;
     auto* confidence =
@@ -2744,7 +2747,11 @@ int main(int argc, char** argv) {
             rtdetrOnly ? QString::fromLocal8Bit(argv[4]) : QString();
     const bool dfineSegOnly = argc == 3 && QByteArray(argv[2]) == "--dfine-seg";
     const bool scrfdOnly = argc == 3 && QByteArray(argv[2]) == "--scrfd";
-    const bool rmbgOnly = argc == 3 && QByteArray(argv[2]) == "--rmbg";
+    const bool rmbgOnly =
+            (argc == 3 || argc == 4) && QByteArray(argv[2]) == "--rmbg";
+    const QByteArray rmbgFilename =
+            rmbgOnly && argc == 4 ? QByteArray(argv[3])
+                                  : QByteArray("bria-rmbg-1.4-source-f32.gguf");
     const bool explicitMode = taggedOnly || classifierOnly || ocrOnly ||
                               attributeOnly || wevisoneOnly || florenceOnly ||
                               groundingOnly || groundingHQOnly ||
@@ -2766,12 +2773,11 @@ int main(int argc, char** argv) {
     const QString horse =
             root + QStringLiteral("relate_datasets/demo_images/horse.jpg");
     const QStringList required =
-            rmbgOnly
-                    ? QStringList{catalogWeight("bria-rmbg-1.4-source-f32.gguf",
-                                                aicore_rmbg_model_cache_dir,
-                                                aicore_rmbg_free_buffer),
-                                  root + "objects_detection_data/images/"
-                                         "bus.jpg"}
+            rmbgOnly    ? QStringList{catalogWeight(rmbgFilename.constData(),
+                                                    aicore_rmbg_model_cache_dir,
+                                                    aicore_rmbg_free_buffer),
+                                   root + "objects_detection_data/images/"
+                                             "bus.jpg"}
             : scrfdOnly ? QStringList{catalogWeight(
                                               "scrfd_10g_bnkps-f32.gguf",
                                               aicore_facedetect_model_cache_dir,

@@ -445,9 +445,10 @@ QString quantization(const QString& filename) {
         return QStringLiteral("f32");
     const QString stem = QFileInfo(filename).completeBaseName();
     for (const QString& suffix :
-         {QStringLiteral("q8_0"), QStringLiteral("q4_0"),
-          QStringLiteral("q4_1"), QStringLiteral("q4_K"), QStringLiteral("f16"),
-          QStringLiteral("f32"), QStringLiteral("q8")}) {
+         {QStringLiteral("dynamic-u8"), QStringLiteral("q8_0"),
+          QStringLiteral("q4_0"), QStringLiteral("q4_1"),
+          QStringLiteral("q4_K"), QStringLiteral("f16"), QStringLiteral("f32"),
+          QStringLiteral("q8")}) {
         if (stem.endsWith(QLatin1Char('-') + suffix, Qt::CaseInsensitive) ||
             stem.endsWith(QLatin1Char('_') + suffix, Qt::CaseInsensitive))
             return suffix;

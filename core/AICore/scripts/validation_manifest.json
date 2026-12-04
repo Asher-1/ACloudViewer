@@ -103716,6 +103716,512 @@
       "fingerprint_policy": "exact",
       "metric_parser": "generic",
       "local_only": true
+    },
+    {
+      "id": "rmbg-v20-source-xanylabeling-bus-f32",
+      "task": "rmbg",
+      "model_glob": "rmbg_models/bria-rmbg-2.0-source-f32.gguf",
+      "for_each_model": true,
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/rmbg/probe_rmbg_source.py",
+        "--model",
+        "{model}",
+        "--lib-file",
+        "{build}/bin/libAICore.so",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--image",
+        "{assets}/objects_detection_data/images/bus.jpg",
+        "--onnx",
+        "{assets}/framework_references/bria-rmbg-2.0-xanylabeling.onnx",
+        "--source-root",
+        "{reference:xanylabeling}",
+        "--report",
+        "{scenario_report}",
+        "--runs",
+        "{inference_runs}",
+        "--warmup",
+        "{warmup_runs}",
+        "--math-profile",
+        "strict"
+      ],
+      "input_ids": [
+        "rmbg-v20-xanylabeling-checkpoint",
+        "objects-detection-samples"
+      ],
+      "accuracy_gate": "Pinned original BRIA preprocessing and matting: maximum RGBA error <= 8/255, mean alpha/RGBA error <= 0.25/255, mask IoU >= 0.995; unchanged borrowed padded BGRA and exact repeated output.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:rmbg_v20:56d8cb598c3013596abd973f88470f562d60fb98bc885f10c648a4da123218ee",
+        "checks": [
+          {
+            "metric": "max_rgba_delta",
+            "op": "<=",
+            "value": 8
+          },
+          {
+            "metric": "mean_alpha_delta",
+            "op": "<=",
+            "value": 0.25
+          },
+          {
+            "metric": "mean_rgba_delta",
+            "op": "<=",
+            "value": 0.25
+          },
+          {
+            "metric": "mask_iou",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "steady",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "input_unchanged",
+            "op": "==",
+            "value": 1
+          }
+        ],
+        "require_metrics": [
+          "max_rgba_delta",
+          "mean_alpha_delta",
+          "mean_rgba_delta",
+          "mask_iou",
+          "steady",
+          "input_unchanged"
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": true
+    },
+    {
+      "id": "rmbg-v20-source-xanylabeling-zidane-f32",
+      "task": "rmbg",
+      "model_glob": "rmbg_models/bria-rmbg-2.0-source-f32.gguf",
+      "for_each_model": true,
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/rmbg/probe_rmbg_source.py",
+        "--model",
+        "{model}",
+        "--lib-file",
+        "{build}/bin/libAICore.so",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--image",
+        "{assets}/framework_references/ultralytics/zidane.jpg",
+        "--onnx",
+        "{assets}/framework_references/bria-rmbg-2.0-xanylabeling.onnx",
+        "--source-root",
+        "{reference:xanylabeling}",
+        "--report",
+        "{scenario_report}",
+        "--runs",
+        "{inference_runs}",
+        "--warmup",
+        "{warmup_runs}",
+        "--math-profile",
+        "strict"
+      ],
+      "input_ids": [
+        "rmbg-v20-xanylabeling-checkpoint",
+        "ultralytics-zidane-image"
+      ],
+      "accuracy_gate": "Pinned original BRIA preprocessing and matting: maximum RGBA error <= 8/255, mean alpha/RGBA error <= 0.25/255, mask IoU >= 0.995; unchanged borrowed padded BGRA and exact repeated output.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:rmbg_v20:56d8cb598c3013596abd973f88470f562d60fb98bc885f10c648a4da123218ee",
+        "checks": [
+          {
+            "metric": "max_rgba_delta",
+            "op": "<=",
+            "value": 8
+          },
+          {
+            "metric": "mean_alpha_delta",
+            "op": "<=",
+            "value": 0.25
+          },
+          {
+            "metric": "mean_rgba_delta",
+            "op": "<=",
+            "value": 0.25
+          },
+          {
+            "metric": "mask_iou",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "steady",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "input_unchanged",
+            "op": "==",
+            "value": 1
+          }
+        ],
+        "require_metrics": [
+          "max_rgba_delta",
+          "mean_alpha_delta",
+          "mean_rgba_delta",
+          "mask_iou",
+          "steady",
+          "input_unchanged"
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": true
+    },
+    {
+      "id": "rmbg-v20-source-xanylabeling-black-f32",
+      "task": "rmbg",
+      "model_glob": "rmbg_models/bria-rmbg-2.0-source-f32.gguf",
+      "for_each_model": true,
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/rmbg/probe_rmbg_source.py",
+        "--model",
+        "{model}",
+        "--lib-file",
+        "{build}/bin/libAICore.so",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--image",
+        "{assets}/framework_references/ultralytics/zidane.jpg",
+        "--onnx",
+        "{assets}/framework_references/bria-rmbg-2.0-xanylabeling.onnx",
+        "--source-root",
+        "{reference:xanylabeling}",
+        "--report",
+        "{scenario_report}",
+        "--runs",
+        "{inference_runs}",
+        "--warmup",
+        "{warmup_runs}",
+        "--black",
+        "--math-profile",
+        "strict"
+      ],
+      "input_ids": [
+        "rmbg-v20-xanylabeling-checkpoint",
+        "ultralytics-zidane-image"
+      ],
+      "accuracy_gate": "Pinned original BRIA preprocessing and matting: maximum RGBA error <= 8/255, mean alpha/RGBA error <= 0.25/255, mask IoU >= 0.995; unchanged borrowed padded BGRA and exact repeated output.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:rmbg_v20:56d8cb598c3013596abd973f88470f562d60fb98bc885f10c648a4da123218ee",
+        "checks": [
+          {
+            "metric": "max_rgba_delta",
+            "op": "<=",
+            "value": 8
+          },
+          {
+            "metric": "mean_alpha_delta",
+            "op": "<=",
+            "value": 0.25
+          },
+          {
+            "metric": "mean_rgba_delta",
+            "op": "<=",
+            "value": 0.25
+          },
+          {
+            "metric": "mask_iou",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "steady",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "input_unchanged",
+            "op": "==",
+            "value": 1
+          }
+        ],
+        "require_metrics": [
+          "max_rgba_delta",
+          "mean_alpha_delta",
+          "mean_rgba_delta",
+          "mask_iou",
+          "steady",
+          "input_unchanged"
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": true
+    },
+    {
+      "id": "rmbg-v20-source-xanylabeling-bus-dynamic-u8",
+      "task": "rmbg",
+      "model_glob": "rmbg_models/bria-rmbg-2.0-source-dynamic-u8.gguf",
+      "for_each_model": true,
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/rmbg/probe_rmbg_source.py",
+        "--model",
+        "{model}",
+        "--lib-file",
+        "{build}/bin/libAICore.so",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--image",
+        "{assets}/objects_detection_data/images/bus.jpg",
+        "--onnx",
+        "{assets}/framework_references/bria-rmbg-2.0-quant-xanylabeling.onnx",
+        "--source-root",
+        "{reference:xanylabeling}",
+        "--report",
+        "{scenario_report}",
+        "--runs",
+        "{inference_runs}",
+        "--warmup",
+        "{warmup_runs}",
+        "--math-profile",
+        "strict"
+      ],
+      "input_ids": [
+        "rmbg-v20-quant-xanylabeling-checkpoint",
+        "objects-detection-samples"
+      ],
+      "accuracy_gate": "Pinned original BRIA preprocessing and matting: maximum RGBA error <= 8/255, mean alpha/RGBA error <= 0.25/255, mask IoU >= 0.995; unchanged borrowed padded BGRA and exact repeated output.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:rmbg_v20:7465fa76db43bfa9bda7c8a971b29f75848310e7ecc9f7ccc62266eef418e54a",
+        "checks": [
+          {
+            "metric": "max_rgba_delta",
+            "op": "<=",
+            "value": 8
+          },
+          {
+            "metric": "mean_alpha_delta",
+            "op": "<=",
+            "value": 0.25
+          },
+          {
+            "metric": "mean_rgba_delta",
+            "op": "<=",
+            "value": 0.25
+          },
+          {
+            "metric": "mask_iou",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "steady",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "input_unchanged",
+            "op": "==",
+            "value": 1
+          }
+        ],
+        "require_metrics": [
+          "max_rgba_delta",
+          "mean_alpha_delta",
+          "mean_rgba_delta",
+          "mask_iou",
+          "steady",
+          "input_unchanged"
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": true
+    },
+    {
+      "id": "rmbg-v20-source-xanylabeling-zidane-dynamic-u8",
+      "task": "rmbg",
+      "model_glob": "rmbg_models/bria-rmbg-2.0-source-dynamic-u8.gguf",
+      "for_each_model": true,
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/rmbg/probe_rmbg_source.py",
+        "--model",
+        "{model}",
+        "--lib-file",
+        "{build}/bin/libAICore.so",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--image",
+        "{assets}/framework_references/ultralytics/zidane.jpg",
+        "--onnx",
+        "{assets}/framework_references/bria-rmbg-2.0-quant-xanylabeling.onnx",
+        "--source-root",
+        "{reference:xanylabeling}",
+        "--report",
+        "{scenario_report}",
+        "--runs",
+        "{inference_runs}",
+        "--warmup",
+        "{warmup_runs}",
+        "--math-profile",
+        "strict"
+      ],
+      "input_ids": [
+        "rmbg-v20-quant-xanylabeling-checkpoint",
+        "ultralytics-zidane-image"
+      ],
+      "accuracy_gate": "Pinned original BRIA preprocessing and matting: maximum RGBA error <= 8/255, mean alpha/RGBA error <= 0.25/255, mask IoU >= 0.995; unchanged borrowed padded BGRA and exact repeated output.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:rmbg_v20:7465fa76db43bfa9bda7c8a971b29f75848310e7ecc9f7ccc62266eef418e54a",
+        "checks": [
+          {
+            "metric": "max_rgba_delta",
+            "op": "<=",
+            "value": 8
+          },
+          {
+            "metric": "mean_alpha_delta",
+            "op": "<=",
+            "value": 0.25
+          },
+          {
+            "metric": "mean_rgba_delta",
+            "op": "<=",
+            "value": 0.25
+          },
+          {
+            "metric": "mask_iou",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "steady",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "input_unchanged",
+            "op": "==",
+            "value": 1
+          }
+        ],
+        "require_metrics": [
+          "max_rgba_delta",
+          "mean_alpha_delta",
+          "mean_rgba_delta",
+          "mask_iou",
+          "steady",
+          "input_unchanged"
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": true
+    },
+    {
+      "id": "rmbg-v20-source-xanylabeling-black-dynamic-u8",
+      "task": "rmbg",
+      "model_glob": "rmbg_models/bria-rmbg-2.0-source-dynamic-u8.gguf",
+      "for_each_model": true,
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/rmbg/probe_rmbg_source.py",
+        "--model",
+        "{model}",
+        "--lib-file",
+        "{build}/bin/libAICore.so",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--image",
+        "{assets}/framework_references/ultralytics/zidane.jpg",
+        "--onnx",
+        "{assets}/framework_references/bria-rmbg-2.0-quant-xanylabeling.onnx",
+        "--source-root",
+        "{reference:xanylabeling}",
+        "--report",
+        "{scenario_report}",
+        "--runs",
+        "{inference_runs}",
+        "--warmup",
+        "{warmup_runs}",
+        "--black",
+        "--math-profile",
+        "strict"
+      ],
+      "input_ids": [
+        "rmbg-v20-quant-xanylabeling-checkpoint",
+        "ultralytics-zidane-image"
+      ],
+      "accuracy_gate": "Pinned original BRIA preprocessing and matting: maximum RGBA error <= 8/255, mean alpha/RGBA error <= 0.25/255, mask IoU >= 0.995; unchanged borrowed padded BGRA and exact repeated output.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:rmbg_v20:7465fa76db43bfa9bda7c8a971b29f75848310e7ecc9f7ccc62266eef418e54a",
+        "checks": [
+          {
+            "metric": "max_rgba_delta",
+            "op": "<=",
+            "value": 8
+          },
+          {
+            "metric": "mean_alpha_delta",
+            "op": "<=",
+            "value": 0.25
+          },
+          {
+            "metric": "mean_rgba_delta",
+            "op": "<=",
+            "value": 0.25
+          },
+          {
+            "metric": "mask_iou",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "steady",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "input_unchanged",
+            "op": "==",
+            "value": 1
+          }
+        ],
+        "require_metrics": [
+          "max_rgba_delta",
+          "mean_alpha_delta",
+          "mean_rgba_delta",
+          "mask_iou",
+          "steady",
+          "input_unchanged"
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": true
     }
   ],
   "input_assets_catalog": "aicore_samples_v1"

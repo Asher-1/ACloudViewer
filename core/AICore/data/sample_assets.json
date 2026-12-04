@@ -8725,6 +8725,28 @@
       "sha256": "8cafcf770b06757c4eaced21b1a88e57fd2b66de01b8045f35f01535ba742e0f",
       "size_bytes": 176153355,
       "description": "Pinned original BRIA RMBG-1.4 export for offline conversion and source truth; product inference uses the existing RMBG GGUF/ggml task."
+    },
+    {
+      "id": "rmbg-v20-xanylabeling-checkpoint",
+      "tasks": [
+        "rmbg"
+      ],
+      "relative_path": "framework_references/bria-rmbg-2.0-xanylabeling.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/bria-rmbg-2.0.onnx",
+      "sha256": "56d8cb598c3013596abd973f88470f562d60fb98bc885f10c648a4da123218ee",
+      "size_bytes": 1024331469,
+      "description": "Pinned original BRIA RMBG-2.0 export for offline conversion and source truth; application inference consumes GGUF through the existing RMBG task."
+    },
+    {
+      "id": "rmbg-v20-quant-xanylabeling-checkpoint",
+      "tasks": [
+        "rmbg"
+      ],
+      "relative_path": "framework_references/bria-rmbg-2.0-quant-xanylabeling.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/bria-rmbg-2.0-quant.onnx",
+      "sha256": "7465fa76db43bfa9bda7c8a971b29f75848310e7ecc9f7ccc62266eef418e54a",
+      "size_bytes": 366087549,
+      "description": "Pinned original BRIA RMBG-2.0 export for offline conversion and source truth; application inference consumes GGUF through the existing RMBG task."
     }
   ],
   "examples": [

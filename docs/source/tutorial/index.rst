@@ -21,6 +21,8 @@ Tutorial Structure
      - Interactive 3D visualization
    * - :doc:`pipelines/index`
      - Processing pipelines (registration, integration)
+   * - :doc:`aicore`
+     - AI model preparation, task inference, batch execution and visualization
    * - :doc:`reconstruction_system/index`
      - Complete pipeline to reconstruct a 3D scene from RGBD sequence
    * - :doc:`t_reconstruction_system/index`
@@ -29,6 +31,11 @@ Tutorial Structure
      - Sensor integration and data capture (Azure Kinect, RealSense)
    * - :doc:`advanced/index`
      - Advanced topics
+
+.. toctree::
+   :hidden:
+
+   aicore
 
 Getting Started
 ---------------

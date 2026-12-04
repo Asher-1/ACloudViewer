@@ -62,6 +62,13 @@ static std::vector<ModelRow> buildModels() {
     rows.push_back({"bria-rmbg-1.4-source-f32.gguf", nullptr,
                     "RMBG-1.4 original-source F32", "F32 source conversion",
                     "BRIA RMBG-1.4 license; see the original model card"});
+    rows.push_back({"bria-rmbg-2.0-source-f32.gguf", nullptr,
+                    "RMBG-2.0 original-source F32", "F32 source conversion",
+                    kLicenseNote});
+    rows.push_back({"bria-rmbg-2.0-source-dynamic-u8.gguf", nullptr,
+                    "RMBG-2.0 original-source dynamic U8",
+                    "Original dynamic U8 activation quantization",
+                    kLicenseNote});
     return rows;
 }
 

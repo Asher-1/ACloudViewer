@@ -1088,9 +1088,8 @@ def release_accuracy_contract_failures(specs: list[RunSpec]) -> list[str]:
 
     Legacy probes may still enforce useful assertions internally, so they
     remain available to the developer profile.  A release row, however, must
-    expose a structured reference identity and either a machine-evaluated
-    metric contract or an explicit probe-owned invariant; otherwise the
-    runner cannot prove what was gated. Probe invariants establish structural
+    expose a structured reference identity and a machine-evaluated numeric
+    threshold for its selected backend. Probe invariants establish structural
     correctness only, not upstream semantic accuracy.
     """
     failures: list[str] = []
@@ -1103,7 +1102,10 @@ def release_accuracy_contract_failures(specs: list[RunSpec]) -> list[str]:
                 "and numeric checks")
             continue
         checks = accuracy.get("checks", [])
-        if not any(check.get("op") != "finite" for check in checks):
+        if accuracy.get("reference") == "probe_invariant" or not any(
+                check.get("op") != "finite" and
+                (not spec.backend or spec.backend in
+                 check.get("backends", [spec.backend])) for check in checks):
             failures.append(
                 f"{spec.key}: strict validation requires at least one numeric "
                 "threshold; probe_invariant and finite-only checks are not "
@@ -1192,8 +1194,12 @@ def release_manifest_accuracy_contract_failures(
         gate = normalize_accuracy_gate(scenario)
         checks = gate.get("checks", [])
         has_numeric_threshold = any(
-            check.get("op") != "finite" for check in checks)
-        if not gate.get("structured", False) or not has_numeric_threshold:
+            check.get("op") != "finite" and
+            (not getattr(args, "backend", "") or args.backend in
+             check.get("backends", [args.backend])) for check in checks)
+        if (not gate.get("structured", False) or
+                gate.get("reference") == "probe_invariant" or
+                not has_numeric_threshold):
             failures.append(
                 f"{task}/{scenario['id']}: release profile requires "
                 "structured accuracy with at least one numeric threshold; "
@@ -2480,8 +2486,17 @@ def render_markdown(report: dict[str, Any]) -> str:
              f"- revision: `{report['revision'] or 'unknown'}`", "",
              *render_summary_section(rows),
              *render_per_task_section(rows)]
-    lines.extend(["| Task | Scenario/model | Accuracy gate | Accuracy contract | Stability | Metrics |",
-                  "|---|---|---|---|---|---|"])
+    if report.get("execution_started") is False:
+        lines.extend([
+            f"- failed preflight: `{report['phase']}`",
+            "- inference execution: **not started**",
+            "- requested selection: `" +
+            json.dumps(report["selection"], sort_keys=True) + "`", ""
+        ])
+    lines.extend([
+        "| Task | Scenario/model | Accuracy gate | Accuracy contract | Stability | Metrics |",
+        "|---|---|---|---|---|---|"
+    ])
     for row in rows:
         metric_text = ", ".join(f"{key}={value:.3f}"
                                 for key, value in row["metrics"].items())
@@ -2711,6 +2726,46 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
+    manifest_identity: dict[str, Any] = {}
+
+    def preflight_failed(phase: str, failures: list[str]) -> int:
+        # Replace any previous successful receipt even when no probe ran.
+        report = {
+            "schema": 1,
+            "verdict": "FAIL",
+            "phase": phase,
+            "execution_started": False,
+            "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "revision": git_output(args.repo, "rev-parse", "HEAD"),
+            "build": str(args.build),
+            "assets": str(args.assets),
+            "backend": args.backend,
+            "profile": args.profile,
+            "tier": "full" if args.full else "minimal",
+            "selection": {
+                "tasks": args.tasks,
+                "models": args.models,
+                "scenarios": args.scenarios
+            },
+            "repeats": args.repeats,
+            "threads": args.threads,
+            "manifest": manifest_identity,
+            "references": dict(args.references),
+            "coverage": {
+                "models_by_task": {}
+            },
+            "results": [],
+            "failures": failures,
+        }
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(report, indent=2, sort_keys=True) +
+                               "\n",
+                               encoding="utf-8")
+        args.output.with_suffix(".md").write_text(render_markdown(report),
+                                                  encoding="utf-8")
+        print(f"failed preflight report: {args.output}", file=sys.stderr)
+        return 1
+
     cpu_backend_profiles = {"candidate": cpu_backend_profile(args.build)}
     if args.baseline_build:
         cpu_backend_profiles["baseline"] = cpu_backend_profile(args.baseline_build)
@@ -2722,24 +2777,29 @@ def main() -> int:
                 print(f"- {failure}", file=sys.stderr)
             print("Rebuild the candidate until its CPU fallback dispatch "
                   "capability matches the baseline.", file=sys.stderr)
-            return 1
-    manifest_identity: dict[str, Any] = {}
+            return preflight_failed("cpu_backend_profile", profile_failures)
     candidate_assets_identity: dict[str, Any] = {}
-    manifest = select_scenarios(load_manifest(args.manifest, identity=manifest_identity), args.scenarios)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    selected = selected_tasks(manifest, args.tasks)
+    try:
+        manifest = select_scenarios(
+            load_manifest(args.manifest, identity=manifest_identity),
+            args.scenarios)
+        selected = selected_tasks(manifest, args.tasks)
+    except (OSError, RuntimeError, ValueError) as error:
+        print(f"validation selection preflight failed: {error}", file=sys.stderr)
+        return preflight_failed("selection", [str(error)])
     minimal_skipped: list[str] = []
     catalog_stdout: str | None = None
-    if not args.full and not args.models and not args.scenarios:
-        # Default tier: one cheapest runnable scenario per task under the
-        # per-task model budget. --full and explicit --models/--scenarios
-        # selections bypass the narrowing entirely.
-        catalog_stdout = read_catalog_stdout(args)
-        manifest, minimal_skipped = minimal_tier_narrow(
-            manifest, catalog_stdout, selected,
-            max(0, args.model_budget_mib) << 20)
-        selected = {s["task"] for s in manifest["scenarios"]}
     try:
+        if not args.full and not args.models and not args.scenarios:
+            # Default tier: one cheapest runnable scenario per task under the
+            # per-task model budget. --full and explicit --models/--scenarios
+            # selections bypass the narrowing entirely.
+            catalog_stdout = read_catalog_stdout(args)
+            manifest, minimal_skipped = minimal_tier_narrow(
+                manifest, catalog_stdout, selected,
+                max(0, args.model_budget_mib) << 20)
+            selected = {s["task"] for s in manifest["scenarios"]}
         catalog = load_model_catalog(args, manifest, selected, catalog_stdout)
         if args.candidate_assets:
             candidate_bytes = args.candidate_assets.read_bytes()
@@ -2756,7 +2816,7 @@ def main() -> int:
                 print("strict accuracy contract failed:", file=sys.stderr)
                 for failure in contract_failures:
                     print(f"- {failure}", file=sys.stderr)
-                return 1
+                return preflight_failed("accuracy_contract", contract_failures)
         global _ASSET_SERVICE
         _ASSET_SERVICE = NativeAssets(args.build)
         cache_summary, cache_failures = ensure_model_assets(
@@ -2773,14 +2833,14 @@ def main() -> int:
         input_failures.extend(ocr_probe_input_failures(specs))
     except (OSError, RuntimeError, ValueError) as error:
         print(f"validation cache preflight failed: {error}", file=sys.stderr)
-        return 1
+        return preflight_failed("asset_preflight", [str(error)])
     if cache_failures:
         for failure in cache_failures:
             prefix = ("model cache incomplete" if args.allow_incomplete else
                       "model cache preflight failed")
             print(f"{prefix}: {failure}", file=sys.stderr)
         if not args.allow_incomplete:
-            return 1
+            return preflight_failed("model_cache", cache_failures)
     cache_state = ("incomplete" if cache_summary["unavailable"] else "ready")
     print(f"model cache {cache_state}: "
           f"{cache_summary['expected']} expected, "
@@ -2790,7 +2850,7 @@ def main() -> int:
     if input_failures:
         for failure in input_failures:
             print(f"input cache preflight failed: {failure}", file=sys.stderr)
-        return 1
+        return preflight_failed("input_cache", input_failures)
     input_cache_state = "incomplete" if input_summary["unavailable"] else "ready"
     print(f"input cache {input_cache_state}: "
           f"{input_summary['expected']} expected, "
@@ -2810,7 +2870,7 @@ def main() -> int:
         print("strict accuracy contract failed:", file=sys.stderr)
         for failure in release_contract_failures:
             print(f"- {failure}", file=sys.stderr)
-        return 1
+        return preflight_failed("accuracy_contract", release_contract_failures)
     baseline_args = None
     baseline_specs: dict[str, RunSpec] = {}
     if args.baseline_build:
@@ -2841,7 +2901,7 @@ def main() -> int:
                 list(baseline_specs.values()), baseline_args.build)
     except OSError as error:
         print(f"execution artifact preflight failed: {error}", file=sys.stderr)
-        return 1
+        return preflight_failed("execution_artifacts", [str(error)])
     results: list[dict[str, Any]] = []
     baseline_results: list[dict[str, Any]] = []
     failures: list[str] = []

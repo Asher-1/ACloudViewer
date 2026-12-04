@@ -336,11 +336,14 @@ def _save_result(result, directory):
             return {str(key): encode(item) for key, item in value.items()}
         if isinstance(value, (list, tuple)):
             return [encode(item) for item in value]
-        properties = {
-            name: getattr(value, name)
-            for name in dir(value)
-            if not name.startswith("_") and not callable(getattr(value, name))
-        }
+        properties = {}
+        for name in dir(value):
+            if name.startswith("_"):
+                continue
+            # Native array properties return owned copies; read each once.
+            item = getattr(value, name)
+            if not callable(item):
+                properties[name] = item
         if not properties:
             raise TypeError("Cannot export AICore result: " +
                             type(value).__name__)
@@ -461,6 +464,30 @@ def _install(ai):
         Each successful row contains verified model_paths and input_paths;
         no session, image decoder or backend is initialized by this function.
         The batch writes report.json under a fresh run directory in output_dir.
+
+        Args:
+            tasks (str or sequence[str]): Native task name, names, or "all".
+            models (str or sequence[str]): "default", "all", or glob patterns
+                matching recipe IDs, model IDs or model filenames. Shared
+                dependencies are prepared once; tasks and models are not
+                expanded into a Cartesian product.
+            data_root (str or pathlib.Path, optional): Native verified cache
+                root. None uses the package's existing data-root policy.
+            output_dir (str or pathlib.Path, optional): Parent for a fresh
+                run directory; None creates a temporary parent directory.
+            on_error (str): "raise" stops at the first failed item;
+                "continue" retains failed items and prepares the rest.
+
+        Returns:
+            list[dict]: One receipt per recipe, with task, model, recipe,
+            status ("ok" or "error"), model_paths, input_paths, outputs and
+            timings in milliseconds. Failed items include an error string
+            and may omit fields whose stage did not complete.
+
+        Raises:
+            ValueError: Invalid task/model selection or error policy.
+            ExampleRunError: Preparation failed with on_error="raise";
+                its results attribute retains receipts completed so far.
         """
         return batch(tasks, models, None, data_root, output_dir, on_error,
                      False)
@@ -480,6 +507,35 @@ def _install(ai):
         Outputs are JSON metadata and lossless NumPy arrays. Successful examples
         demonstrate execution; release accuracy is assessed by validate_all.py.
         Use prepare_examples() to cache the same selection before an offline run.
+
+        Args:
+            tasks (str or sequence[str]): Native task name, names, or "all".
+            models (str or sequence[str]): "default", "all", or model/recipe
+                glob patterns. "all" means the registered recipe matrix,
+                including composed models, rather than arbitrary model pairs.
+            device (str): "auto" chooses an available native backend. An
+                unavailable explicitly selected backend is an error.
+            data_root (str or pathlib.Path, optional): Verified native cache.
+            output_dir (str or pathlib.Path, optional): Parent for a fresh
+                run directory; defaults to a temporary parent directory.
+            on_error (str): "raise" stops and raises ExampleRunError;
+                "continue" returns both successful and failed receipts.
+
+        Returns:
+            list[dict]: Per-recipe receipts as in prepare_examples(), with
+            absolute JSON/NPZ output paths and prepare_ms, load_ms,
+            inference_ms and total_ms timings for completed stages. Recipes
+            execute sequentially; sessions close after each recipe.
+
+        Raises:
+            ValueError: Invalid selection, device or error policy.
+            ExampleRunError: An item failed with on_error="raise". Inspect
+                exception.results and the saved report for partial progress.
+
+        Example:
+            >>> rows = cloudViewer.aicore.run_examples(
+            ...     tasks="rmbg", models="default", device="cpu",
+            ...     output_dir="results")
         """
         return batch(tasks, models, device, data_root, output_dir, on_error,
                      True)
@@ -499,6 +555,32 @@ def _install(ai):
         public constructor/method keywords, without changing catalog defaults.
         Outputs and timing follow run_examples(). This is functional execution,
         not a substitute for the fixed numerical acceptance matrix.
+
+        Args:
+            recipe_id (str): One exact ID from example_catalog().
+            input_paths (str, pathlib.Path or sequence, optional): Existing
+                local files replacing the complete ordered fixture group.
+                None selects registered, verified test inputs. File formats
+                follow the recipe method (images, point binaries, scene
+                metadata or an NPZ fixture); inputs are not interchangeable.
+            device (str): Explicit native backend or "auto".
+            data_root (str or pathlib.Path, optional): Verified native cache.
+            output_dir (str or pathlib.Path, optional): Parent for a fresh
+                run directory; defaults to a temporary parent directory.
+            session_options (dict, optional): Public constructor overrides,
+                for example {"threads": 4}. Model paths and device are
+                resolved separately; inspect the session's help for keywords.
+            call_options (dict, optional): Public method keyword overrides,
+                for example confidence thresholds or segmentation prompts.
+
+        Returns:
+            dict: The single recipe's receipt; outputs reference lossless
+            arrays saved separately from JSON. Load NPZ with allow_pickle=False.
+
+        Raises:
+            ValueError: Invalid selection or missing local files.
+            ExampleRunError: Asset preparation, construction, inference or
+                export failed. results retains the failed item's receipt.
         """
         if isinstance(input_paths, (str, Path)):
             input_paths = [input_paths]
@@ -515,4 +597,13 @@ def _install(ai):
     ai.run_examples = run_examples
     ai.run_recipe = run_recipe
     ai.ExampleRunError = ExampleRunError
-    ai.tasks = lambda: sorted({item["task"] for item in ai.model_catalog()})
+
+    def tasks():
+        """Return sorted native task names without downloading or loading models.
+
+        Returns:
+            list[str]: Tasks owned by the installed AICore model catalog.
+        """
+        return sorted({item["task"] for item in ai.model_catalog()})
+
+    ai.tasks = tasks

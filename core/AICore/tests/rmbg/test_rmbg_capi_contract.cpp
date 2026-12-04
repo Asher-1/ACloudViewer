@@ -173,7 +173,7 @@ TEST_F(RmbgCApiContract, PublishedCatalogHasThreeQuantizations) {
     // Model catalog contract.
     // 3 quantized variants: f32, f16, q8 (must match the trellis2-ggml
     // release assets; rmbg_q8_0.gguf / rmbg_q4_K.gguf do not exist).
-    EXPECT_EQ(aicore_rmbg_model_count(), 4);
+    EXPECT_EQ(aicore_rmbg_model_count(), 6);
     static const char* kExpectedFilenames[] = {"rmbg_f32.gguf", "rmbg_f16.gguf",
                                                "rmbg_q8.gguf"};
     for (int i = 0; i < 3; ++i) {
@@ -184,11 +184,17 @@ TEST_F(RmbgCApiContract, PublishedCatalogHasThreeQuantizations) {
                     e->quant_note != nullptr && e->license_note != nullptr);
     }
     EXPECT_EQ(aicore_rmbg_model_at(-1), nullptr);
-    const auto* local = aicore_rmbg_model_at(3);
-    ASSERT_NE(local, nullptr);
-    EXPECT_STREQ(local->filename, "bria-rmbg-1.4-source-f32.gguf");
-    EXPECT_EQ(local->download_url, nullptr);
-    EXPECT_EQ(aicore_rmbg_model_at(4), nullptr);
+    static const char* kLocalFilenames[] = {
+            "bria-rmbg-1.4-source-f32.gguf", "bria-rmbg-2.0-source-f32.gguf",
+            "bria-rmbg-2.0-source-dynamic-u8.gguf"};
+    for (int i = 0; i < 3; ++i) {
+        const auto* local = aicore_rmbg_model_at(3 + i);
+        ASSERT_NE(local, nullptr);
+        EXPECT_STREQ(local->filename, kLocalFilenames[i]);
+        EXPECT_EQ(local->download_url, nullptr);
+        EXPECT_NE(aicore_rmbg_model_by_filename(kLocalFilenames[i]), nullptr);
+    }
+    EXPECT_EQ(aicore_rmbg_model_at(6), nullptr);
     EXPECT_NE(aicore_rmbg_model_by_filename("rmbg_f16.gguf"), nullptr);
     EXPECT_NE(aicore_rmbg_model_by_filename("rmbg_f32.gguf"), nullptr);
     EXPECT_NE(aicore_rmbg_model_by_filename("rmbg_q8.gguf"), nullptr);

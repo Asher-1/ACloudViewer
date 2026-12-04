@@ -277,10 +277,11 @@ def run_probe(args):
     else:
         candidate += ["--dump-gaussians", str(ours_g),
                       "--dump-renders", str(ours_r)]
-    completed = subprocess.run(candidate, text=True, stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, check=False)
-    (work / "candidate.log").write_text(completed.stdout, encoding="utf-8")
-    print(completed.stdout, end="", flush=True)
+    candidate_log = work / "candidate.log"
+    with candidate_log.open("w", encoding="utf-8") as log:
+        completed = subprocess.run(candidate, text=True, stdout=log,
+                                   stderr=subprocess.STDOUT, check=False)
+    print(candidate_log.read_text(encoding="utf-8"), end="", flush=True)
     if completed.returncode:
         raise RuntimeError("QuerySplat native probe failed: " + str(completed.returncode))
     prefix = work / "reference"
@@ -301,13 +302,15 @@ def run_probe(args):
         command += ["--use_tto", "--tto_n_steps", str(args.tto_steps),
                     "--tto_lr", "0.005",
                     "--tto_lpips_weight", "0.05"]
-    completed = subprocess.run(command, text=True, stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, check=False,
-                               cwd=work,
-                               env=reference_runtime_environment(os.environ))
-    (work / "reference.log").write_text(completed.stdout, encoding="utf-8")
+    reference_log = work / "reference.log"
+    with reference_log.open("w", encoding="utf-8") as log:
+        completed = subprocess.run(command, text=True, stdout=log,
+                                   stderr=subprocess.STDOUT, check=False,
+                                   cwd=work,
+                                   env=reference_runtime_environment(os.environ))
     if completed.returncode:
-        print(completed.stdout[-8000:], file=sys.stderr)
+        print(reference_log.read_text(encoding="utf-8")[-8000:],
+              file=sys.stderr)
         raise RuntimeError("QuerySplat independent reference failed: " + str(completed.returncode))
     report = compare(ours_g, str(prefix) + "_gaussians.bin",
                      ours_r, str(prefix) + "_render_images.bin")
@@ -362,20 +365,35 @@ def main() -> int:
         if args.probe:
             report = run_probe(args)
             if report is None:
-                return 77
+                report = {
+                    "schema": "querysplat.parity/1",
+                    "verdict": "INCOMPLETE",
+                    "failures": ["independent_reference_unavailable"],
+                }
         else:
             paths = (args.ours_gaussians, args.ref_gaussians,
                      args.ours_renders, args.ref_renders)
             if not all(paths):
-                parser.error("all four parity buffers are required")
+                raise ValueError("all four parity buffers are required")
             report = compare(*paths)
-        Path(args.json).write_text(json.dumps(report, indent=1, allow_nan=False) + "\n",
-                                   encoding="utf-8")
-        print(json.dumps({key: report[key] for key in ("gaussians", "verdict")}))
-        return 0 if report["verdict"] == "PASS" else 1
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         print("FAIL: QuerySplat upstream comparison: " + str(error), file=sys.stderr)
-        return 1
+        report = {
+            "schema": "querysplat.parity/1",
+            "verdict": "FAIL",
+            "failures": [str(error)],
+        }
+    report.update(backend=args.backend, views=args.views,
+                  tto_steps=args.tto_steps, threads=args.threads)
+    output = Path(args.json)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(report, indent=1, allow_nan=False) + "\n",
+                      encoding="utf-8")
+    print(json.dumps({key: report[key] for key in ("gaussians", "verdict")
+                      if key in report}))
+    if report["verdict"] == "INCOMPLETE":
+        return 77
+    return 0 if report["verdict"] == "PASS" else 1
 
 
 if __name__ == "__main__":

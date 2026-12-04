@@ -41,6 +41,26 @@ float source_sigmoid(float x) {
     return x < -9.f ? aicore::source_math::exp(x) : p / q + 0.5f;
 }
 
+void source_global_average(ggml_tensor *dst, int ith, int nth, void *) {
+    const ggml_tensor *source = dst->src[0];
+    const int64_t size = source->ne[0] * source->ne[1];
+    const int64_t channels = source->ne[2] * source->ne[3];
+    const float *input = static_cast<const float *>(source->data);
+    float *output = static_cast<float *>(dst->data);
+    for (int64_t c = ith; c < channels; c += nth) {
+        // Preserve the source's four-lane reduction: even a one-ULP change
+        // in the maximum pooled value changes the next quantization scale.
+        float lanes[4] = {};
+        int64_t i = 0;
+        for (; i + 4 <= size; i += 4)
+            for (int lane = 0; lane < 4; ++lane)
+                lanes[lane] += input[c * size + i + lane];
+        float sum = (lanes[0] + lanes[2]) + (lanes[1] + lanes[3]);
+        for (; i < size; ++i) sum += input[c * size + i];
+        output[c] = sum / float(size);
+    }
+}
+
 void source_resize(ggml_tensor *dst, int ith, int nth, void *) {
     // The source multiplies coordinates before division and accumulates four
     // weighted corners sequentially. Coincident border neighbors split weight.
@@ -973,8 +993,15 @@ struct GraphBuilder {
         ggml_tensor *b4 = aspp_branch(input, prefix + "aspp_deforms_2_");
         if (!b1 || !b2 || !b3 || !b4) return nullptr;
         const int H = (int)input->ne[1], W = (int)input->ne[0];
-        ggml_tensor *gap =
-                ggml_pool_2d(ctx, input, GGML_OP_POOL_AVG, W, H, W, H, 0, 0);
+        ggml_tensor *gap;
+        if (source_quantized) {
+            ggml_tensor *args[] = {ggml_cont(ctx, input)};
+            gap = ggml_custom_4d(ctx, GGML_TYPE_F32, 1, 1, input->ne[2],
+                                 input->ne[3], args, 1, source_global_average,
+                                 GGML_N_TASKS_MAX, nullptr);
+        } else {
+            gap = ggml_pool_2d(ctx, input, GGML_OP_POOL_AVG, W, H, W, H, 0, 0);
+        }
         gap = conv2d(gap, prefix + "global_avg_pool_1_", 1, 0);
         gap = gap ? batch_norm_relu(gap, prefix + "global_avg_pool_2_")
                   : nullptr;

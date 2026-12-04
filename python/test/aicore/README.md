@@ -33,7 +33,7 @@ python -m pytest python/test/aicore/test_assets.py \
 # Selected native numeric gate through pytest, using the exact wheel runtime.
 python -m pytest python/test/aicore/test_native_acceptance.py \
   --aicore-native-build=build_aicore_wheel_cpu --aicore-device=vulkan \
-  --aicore-tasks=aliked --aicore-models=aliked-n16rot-f16.gguf
+  --aicore-tasks=aliked --aicore-models=aliked-n16rot-f16.gguf --aicore-threads=4
 
 # Complete release/full acceptance: real Python models + existing numeric/A-B gate.
 python -m pytest python/test/aicore --aicore-acceptance \
@@ -63,10 +63,19 @@ requires both build paths, enables every selected asset/inference case and
 turns all skips into failures. It invokes the existing `validate_all.py`
 release/full gate without `--allow-incomplete`; missing assets, references,
 scenarios, numeric metrics or baselines fail. The installed AICore runtime
-and ggml libraries must match the native candidate build by SHA-256. No golden
+and ggml libraries must match the native candidate build by SHA-256. On Linux,
+when necessary, identity checking replays the existing packager's `$ORIGIN`
+RPATH transformation on a temporary build copy before comparing whole files;
+put the packager's `patchelf` on `PATH`. Originals remain unchanged, and changed
+backend code still fails identity checks. The native bridge uses one probe and
+one download worker and forwards `--aicore-threads` (default 4). No golden
 values, thresholds or scenario matrices are duplicated here. Preserve pytest's
 temporary native reports/logs with `--basetemp=<new-directory>` when collecting
 evidence.
+
+Native preflight failures also write a `FAIL` JSON/Markdown receipt with the
+requested selection, failure phase and `execution_started=false`. No inference
+ran in that case; a previous successful report at that output path is replaced.
 
 The coverage layers have different meanings:
 

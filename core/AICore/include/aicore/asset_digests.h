@@ -232,6 +232,8 @@ inline constexpr AssetDigestEntry kAssetDigests[] = {
         {"rmbg_f32.gguf", "73fa93582743128e392b6e5b6be821e5b67361dcd5a5c0deca0ae4077e4c0ddd" },
         {"rmbg_q8.gguf", "a2f432614d91057614c59745d40a1770b1a84455f5f853174629b05fc7c8e079" },
         {"bria-rmbg-1.4-source-f32.gguf", "b036b03fc9ed9e255a9bc4a86e72a3e98804344386b69e8a8496b0ab7b541c2d"},
+        {"bria-rmbg-2.0-source-f32.gguf", "9e1b7426c2ba88cd5a5366164f55a4efe6192edb51cfa84256dd0f2d5962f06b"},
+        {"bria-rmbg-2.0-source-dynamic-u8.gguf", "d0b966c2c46b42cb027ab714c91105963af490b9e8042b349ee1912f05fc0d99"},
 
         // InstantMesh (Asher-1/InstantMesh-GUFF Hugging Face LFS oids)
         {"instantmesh_models/dino_f16.gguf", "ab09647993c954e9281a595a410839e60012f75cc44b5272a6a399d5610dd88f" },
