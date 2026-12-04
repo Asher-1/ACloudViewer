@@ -71,6 +71,8 @@ jobs:
           echo "INSTALL_DIR=${HOME}/cloudViewer_install" >> $GITHUB_ENV
       - name: Checkout source code
         uses: actions/checkout@v4
+      - name: Test macOS Qt platform plugin bundling
+        run: python3 scripts/platforms/mac/bundle/test_deploy_qt_app.py
       - name: Restore compiler cache (stash)
         # AppleClang 15 -> 17 invalidated the old seed. The full 1.5 GB pool also
         # churned: run 40901140533 added 12,732 calls, 526 hits and 526 cleanups.

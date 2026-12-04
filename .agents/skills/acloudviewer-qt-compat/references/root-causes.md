@@ -1728,3 +1728,19 @@ same cause. Receipt:
   Ubuntu 22.04 (Qt5), 24.04 (Qt6), and 26.04 (Qt6) containers. The CPU
   and CUDA-fallback cases reach OpenGL on Xvfb and load the wheel's Qt
   libraries without an externally configured library path.
+
+## macOS headless CLI starts with the GUI platform plugin
+
+- **Symptom** — The installed binding-contract tests time out before writing
+  their result markers, and each timed-out CLI leaves its app process running.
+- **Essence** — When `QT_QPA_PLATFORM` is unset, macOS `-SILENT` startup
+  queried `applicationDirPath()` before constructing `QApplication`. Qt
+  returned an empty path. The deployer also omitted the offscreen plugin,
+  leaving Cocoa as the default in the installed app.
+- **Fix** — Bundle the offscreen plugin alongside Cocoa and let Qt try the
+  platform list during startup. Terminate the CLI process tree when a
+  contract test times out.
+- **Verification** — The deployer regression test confirms both required
+  plugins are staged. Qt 5.15.2 and 6.4.2 probes reproduce the empty early
+  path and verify platform priority, fallback, and explicit overrides.
+  The macOS installed binding-contract job covers native startup.

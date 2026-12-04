@@ -3,6 +3,7 @@ import json
 import locale
 import os
 from pathlib import Path
+import signal
 import shutil
 import subprocess
 
@@ -267,6 +268,45 @@ assert not isinstance(indices, list)
 }
 
 
+def _run_cli_with_process_tree(command, env, timeout):
+    options = {
+        "env": env,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
+        "text": True,
+        "errors": "replace",
+    }
+    if os.name != "nt":
+        options["start_new_session"] = True
+
+    process = subprocess.Popen(command, **options)
+    try:
+        stdout, stderr = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired as error:
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+        else:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        if process.poll() is None:
+            process.kill()
+        stdout, stderr = process.communicate()
+        raise subprocess.TimeoutExpired(
+            error.cmd, error.timeout, output=stdout, stderr=stderr
+        ) from error
+
+    return subprocess.CompletedProcess(
+        process.args, process.returncode, stdout=stdout, stderr=stderr
+    )
+
+
 @pytest.mark.parametrize("case", list(CASES))
 @pytest.mark.parametrize("unicode_paths", [False, True])
 def test_production_binding_contract(case, unicode_paths, acloudviewer_exe, tmp_path):
@@ -301,10 +341,10 @@ def test_production_binding_contract(case, unicode_paths, acloudviewer_exe, tmp_
     if unicode_paths:
         # Exercise a real C-locale child while retaining Unicode filesystem arguments.
         env.update(LC_ALL="C", LANG="C", PYTHONUTF8="1", PYTHONCOERCECLOCALE="0")
-    completed = subprocess.run(
+    completed = _run_cli_with_process_tree(
         [cli, "--json", "--mode", "headless", "plugin", "run", "PYTHON_SCRIPT",
          "--arg=" + str(script)],
-        env=env, capture_output=True, text=True, timeout=60,
+        env, timeout=60,
     )
     assert completed.returncode == 0, completed.stdout + completed.stderr
     report = json.loads(completed.stdout)

@@ -165,9 +165,10 @@ class Deployer:
             dst_dir = self.plugins / category
             dst_dir.mkdir(parents=True, exist_ok=True)
             for f in sorted(src_dir.iterdir()):
-                # macdeployqt ships only the Cocoa platform plugin on macOS.
+                # Cocoa serves the GUI and offscreen serves -SILENT CLI runs.
                 if f.is_file() and f.suffix == ".dylib" and (
-                        category != "platforms" or "cocoa" in f.name):
+                        category != "platforms" or any(
+                            name in f.name for name in ("cocoa", "offscreen"))):
                     copy_into(f, dst_dir / f.name)
                     self.add_binary(dst_dir / f.name)
 
