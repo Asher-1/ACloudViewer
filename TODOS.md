@@ -3326,3 +3326,38 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   Both TODOs remain required. All production work stays committed on
   users/dahailu/v3.9.5; local heavy commands remain serial with workers and
   compute threads <= 6, without system-wide or other-session changes.
+
+### Continuation v804: reuse the existing SAM2 camera engine and verify arithmetic
+
+- Production fixes are committed on users/dahailu/v3.9.5 as a717f7ff6 and
+  8e8cfebf6. The existing SAM task, Tiny GGUF and public tracker are reused;
+  no second SAM2 engine, model conversion or plugin inference path is added.
+  The explicit CAMERA profile preserves the original byte resize, exact GELU,
+  F32 convolution/attention and BF16 memory rounding. Native and static
+  X-AnyLabeling profiles retain their separate contracts. The existing shared
+  VideoWorker selects CAMERA for both qSAM3 and qAnyLabeling video consumers.
+- The original camera retains seven non-conditioning pointer outputs separately
+  from prompt pointers. The existing tracker now bounds unknown-length SAM2
+  camera history accordingly; known-length video keeps its longer window.
+  F32 convolution alone leaves IoU 0.96529 on the ambiguous decoder frame;
+  matching the original GELU closes that selection difference. Diagnostic
+  interposers are not part of the production runtime.
+- Qt5 and Qt6 build AICore, qSAM3 and the existing contracts. Each major passes
+  11 C API, 14 plugin and four archive GTests with no skips; strict plugin
+  boundaries pass. Frozen native libAICore SHA-256 is
+  c4712053bd6dd70e872ae3781cf427ede8c0d5f008a425ff2d60b3bcd6cf5915.
+- Twenty pinned original-camera frames complete twice in independent processes
+  on CPU, CUDA and Vulkan, including the worker's conditioning-frame replay.
+  Repeated mask arrays match exactly per backend and borrowed inputs remain
+  unchanged. Minimum source-mask IoUs are 0.9975384615384615,
+  0.9973333333333333 and 0.9973338802296965, respectively. This qualifies only
+  the recorded Tiny camera comparison, not all four source video checkpoints,
+  complete video workflows, performance or the 204-configuration migration.
+- Evidence under build_app/Testing/parity-continuation/model-port-inspection:
+  sam2-v801-camera-source-precision/, sam2-v803-camera-f32-convolution/,
+  sam2-v805-camera-exact-gelu/ and sam2-v804-camera-pointer-owner/
+  {source-pins.json,build-contracts.json,qt5-complete-gtests.log,
+  qt6-complete-gtests.log,runtime-qt5/identity.json,three-backends.json}.
+  The current 23-scenario common-runner matrix and repeated real-GL checks
+  remain pending. Keep both TODOs. Heavy commands stay sequential, with
+  workers/compute threads <= 6, without system or other-session changes.
