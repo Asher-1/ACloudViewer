@@ -481,6 +481,7 @@ from the `SuperSplat Spirula Studio Gallery
    :maxdepth: 2
    :caption: Python Examples
 
+   python_example/aicore/index
    python_example/benchmark/index
    python_example/camera/index
    python_example/core/index
