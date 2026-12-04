@@ -199,12 +199,17 @@ TEST(Sam3CApiContract, CatalogUrlsRemainStableAcrossQueries) {
         ASSERT_NE(entry, nullptr);
         if (entry) {
             if (std::strcmp(entry->model_family, "sam-hq") == 0) {
-                EXPECT_EQ(entry->download_url, nullptr);
+                EXPECT_STREQ(entry->download_url,
+                             "https://huggingface.co/Asher-1/AnyLabeling-GGUF/"
+                             "resolve/"
+                             "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                             "sam3_models/sam-hq-vit-l-source-q8-f32.gguf");
                 EXPECT_STREQ(entry->filename,
                              "sam-hq-vit-l-source-q8-f32.gguf");
                 EXPECT_EQ(entry->size_bytes, 1254754656LL);
                 EXPECT_EQ(entry->visual_only, 1);
-                catalogUrls.emplace_back();
+                catalogUrls.emplace_back(
+                        entry->download_url ? entry->download_url : "");
             } else {
                 const std::string expected =
                         std::string(base) + std::string(entry->filename);

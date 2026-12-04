@@ -3765,3 +3765,29 @@ continuation evidence root. These checks do not qualify inference accuracy.
   existing SAM2 runtime and weights for the next diagnostic. Production work
   stays on users/dahailu/v3.9.5; this agent's heavy work stays sequential with
   command-local compute/worker concurrency <= 6 and no system/session changes.
+
+
+### Continuation v779: preserve existing SAM decoder logits for seed memory
+
+- Native tracker tracing confirms that converting the selected continuous
+  mask to binary and rebuilding +/-6 logits changes the memory-mask input
+  by up to 19.95053768157959. The existing PVS result now retains the selected
+  low-resolution logits and raw presence logit in private task structures;
+  instance seeding consumes them directly. The synthetic reconstruction is
+  deleted. Public C ABI and image-result scores are unchanged.
+- One complete existing-worker CPU diagnostic retains seed IoU
+  0.9990051401094346 and changes the next two IoUs from
+  0.7315630505914926 / 0.7694547379565908 to
+  0.7372448979591837 / 0.7885659967409017. Accuracy remains open.
+- The existing SAM C API contract passes all 11 checks after replacing its
+  stale null-URL expectation for the already-published SAM-HQ model with the
+  exact current immutable URL. Retain the initial failing test receipt.
+- Trace evidence also proves duplicate conditioning-frame memory: the next
+  two candidate frames use 8200/12300 tokens versus upstream 4100/8200.
+  Correct frame-owned prediction reuse next; preserve the existing public
+  frame-index/worker protocol and reuse the existing runtime and weights.
+- Evidence: sam2-v778-memory-trace/{receipt.json,attribution.json},
+  sam2-v779-raw-logits/{source-pins.json,runtime-qt5/identity.json,cpu.json,
+  checkpoint.json,contracts.xml,contracts-published-url.xml}. This is partial
+  diagnosis, not SAM2 video or complete 204-task acceptance. Keep both TODOs
+  and command-local concurrency <= 6; heavy work remains sequential.

@@ -120,6 +120,8 @@ struct sam3_detection {
     int instance_id = -1;
     sam3_mask mask;
     std::vector<float> sam_token;  // raw SAM decoder output token (for obj_ptr)
+    std::vector<float> mask_logits;  // selected low-resolution decoder mask
+    float obj_score_logit = 0.0f;
 };
 
 struct sam3_result {

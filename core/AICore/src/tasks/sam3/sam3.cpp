@@ -11454,6 +11454,8 @@ sam3_result sam3_segment_pvs(sam3_state& state,
 
         // Resize mask from 288×288 to original image size
         const float* mask_ptr = masks_data.data() + m * mask_hw * mask_hw;
+        det.mask_logits.assign(mask_ptr, mask_ptr + mask_hw * mask_hw);
+        det.obj_score_logit = obj_logit;
         auto mask_resized = hq ? samhq_restore_mask(mask_ptr, state.orig_width,
                                                     state.orig_height)
                                : sam3_bilinear_interpolate(
@@ -12869,7 +12871,7 @@ bool sam3_refine_instance(sam3_tracker& tracker,
     std::vector<float> op(D);
     if (!rdet.sam_token.empty()) {
         sam3_extract_obj_ptr_cpu(model, rdet.sam_token.data(),
-                                 rdet.mask.obj_score, op.data());
+                                 rdet.obj_score_logit, op.data());
     } else {
         std::fill(op.begin(), op.end(), 0.0f);
     }
@@ -12914,26 +12916,11 @@ int sam3_tracker_add_instance(sam3_tracker& tracker,
     int fi =
             (frame_idx >= 0) ? frame_idx : std::max(0, tracker.frame_index - 1);
 
-    // Create synthetic 288x288 logits from the binary mask.
-    // sam3_encode_memory applies sigmoid then scale/bias, so +6/-6 gives
-    // sigmoid values ~0.9975/~0.0025 — practically identical to real logits.
-    std::vector<float> synth_logits(mask_hw * mask_hw);
-    {
-        int mw = det.mask.width, mh = det.mask.height;
-        for (int y = 0; y < mask_hw; ++y) {
-            int sy = y * mh / mask_hw;
-            for (int x = 0; x < mask_hw; ++x) {
-                int sx = x * mw / mask_hw;
-                synth_logits[y * mask_hw + x] =
-                        (det.mask.data[sy * mw + sx] > 127) ? 6.0f : -6.0f;
-            }
-        }
-    }
-
     // Encode into memory bank
-    float obj_score = det.mask.obj_score;
-    if (!sam3_encode_memory(tracker, state, model, inst_id, synth_logits.data(),
-                            mask_hw, mask_hw, fi, true, obj_score)) {
+    float obj_score = det.obj_score_logit;
+    if (!sam3_encode_memory(tracker, state, model, inst_id,
+                            det.mask_logits.data(), mask_hw, mask_hw, fi, true,
+                            obj_score)) {
         AICORE_LOG_ERROR("[sam3] ",
                          "%s: failed to encode memory for instance %d\n",
                          __func__, inst_id);
