@@ -76,7 +76,8 @@ class IndependentAccuracyTests(unittest.TestCase):
             source.write_text("modified preprocessing")
             with patch.object(demo_reference_probe.subprocess, "check_output",
                               side_effect=[demo_reference_probe.ANNOTATION_REVISION + "\n",
-                                           b"committed preprocessing"]):
+                                           b"committed preprocessing"]), \
+                    patch.dict(sys.modules, {"cv2": None}):
                 with self.assertRaisesRegex(RuntimeError, "modified AnyLabeling RAM reference"):
                     demo_reference_probe.annotation_preprocess(Path("unused.png"), str(root))
 

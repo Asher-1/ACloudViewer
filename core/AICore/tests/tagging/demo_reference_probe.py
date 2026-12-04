@@ -83,9 +83,6 @@ def annotation_preprocess(image: Path, upstream: str) -> tuple[object, str]:
     if not upstream:
         raise RuntimeError(
             "--annotation-upstream is required for OpenCV RAM preprocessing")
-    import cv2
-    import numpy as np
-    from PIL import Image
     root = Path(upstream).resolve()
     revision = subprocess.check_output(
         ["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
@@ -100,6 +97,11 @@ def annotation_preprocess(image: Path, upstream: str) -> tuple[object, str]:
     ])
     if committed != source.read_bytes():
         raise RuntimeError("modified AnyLabeling RAM reference")
+
+    import cv2
+    import numpy as np
+    from PIL import Image
+
     tree = ast.parse(source.read_text())
     cls = next(
         node for node in tree.body
