@@ -3361,3 +3361,32 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   The current 23-scenario common-runner matrix and repeated real-GL checks
   remain pending. Keep both TODOs. Heavy commands stay sequential, with
   workers/compute threads <= 6, without system or other-session changes.
+
+
+### Continuation v807: protect branch work and acquire original video weights
+
+- RMBG and SAM2 production changes remain reachable on
+  users/dahailu/v3.9.5: 97faf3c8, ddb6ab729, a717f7ff6 and 8e8cfebf6.
+  The v804 evidence ledger is committed as 4ebea3001. Other sessions' staged
+  and unstaged work is preserved; no reset, restore or history rewrite is used.
+- A fresh pinned-source inventory still finds 156/204 declared checkpoint
+  matches. This is declaration coverage, not complete inference or workflow
+  acceptance. Evidence: sam2-v807-slot-storage/current-source-declarations.json.
+- Original upstream SAM2 Small, Base+ and Large video checkpoints are acquired
+  from their exact configured URLs and hashed in
+  sam2-v807-original-video-checkpoints/acquisition.json. Tiny's original
+  checkpoint is retained from v735. Existing published Tiny/Base+/Large GGUFs
+  are reused; the original Small variant is absent from the current public
+  inventory. Weight identity, Small conversion and four-variant source-video
+  comparisons remain pending. Publication stays paused.
+- The current frozen production runtime is running the retained 23 original
+  scenarios serially on Vulkan, CUDA and CPU with unchanged thresholds,
+  two process repeats, one warmup, two measured forwards and six threads.
+  grounding-v806-current-23/receipt.json is RUNNING, not a complete PASS.
+  Repeated dual-Qt real-GL checks are queued after that matrix.
+- Static review identifies tracker tensor buffers retained after memory-slot
+  eviction. The slot-ownership candidate under sam2-v807-slot-storage is
+  unapplied and unverified; its prepared public-ABI lifetime probe must
+  reproduce the issue before any production change or acceptance claim.
+  Heavy commands remain serial with workers/compute threads <= 6, using
+  command-local controls only. Both TODO documents remain required.
