@@ -2295,3 +2295,14 @@ same cause. Receipt:
 - **Essence** — The iterator-range constructor was introduced in Qt 5.15.
 - **Fix** — Use the common Qt compatibility layer to select the native
   range constructor or the older `fromStdVector` conversion.
+
+## Destroying a busy model downloader can call into a deleted dialog
+
+- **Symptom** — qSAM3D and qTrellis crash during dialog destruction with
+  a transfer still in progress.
+  [Runner log](https://github.com/Asher-1/ACloudViewer/actions/runs/47417722017/job/145337827694)
+- **Essence** — The child downloader's destructor emits `finished` during
+  cancellation. The dialog's slot still receives it while its widgets are
+  being deleted. A debugger reproduces the crash in `QLabel::setText`.
+- **Fix** — Cancel and join the worker with signals blocked during
+  destruction. An explicit user cancellation still emits `finished`.

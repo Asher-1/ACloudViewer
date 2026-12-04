@@ -153,10 +153,11 @@ public:
         if (worker_.joinable()) worker_.join();
     }
 
-    QByteArray url() const {
-        return QByteArray("http://127.0.0.1:") + QByteArray::number(port_) +
-               "/asset";
+    QByteArray baseUrl() const {
+        return QByteArray("http://127.0.0.1:") + QByteArray::number(port_);
     }
+
+    QByteArray url() const { return baseUrl() + "/asset"; }
 
     int rangeRequests() const {
         return range_requests_.load(std::memory_order_relaxed);
@@ -334,6 +335,34 @@ TEST(AICoreAssetsCAPI, CancellationAndDestinationLockAreReported) {
                                         nullptr, error, sizeof(error)),
               AICORE_ASSET_CANCELLED);
     EXPECT_FALSE(QFileInfo::exists(cancelled_destination));
+}
+
+TEST(AICoreAssetsCAPI, ExplicitProxyCarriesPinnedTransfer) {
+    QTemporaryDir temp;
+    ASSERT_TRUE(temp.isValid());
+    const QByteArray payload("payload delivered through the proxy");
+    OneShotHttpServer origin("unexpected direct response");
+    OneShotHttpServer proxy(payload);
+    const QByteArray origin_url = origin.url();
+    const QByteArray proxy_url = proxy.baseUrl();
+    const QByteArray path = temp.filePath(QStringLiteral("asset.bin")).toUtf8();
+    const QByteArray digest = sha256(payload);
+    const char* urls[] = {origin_url.constData()};
+    aicore_asset_request request = AICORE_ASSET_REQUEST_INIT;
+    request.urls = urls;
+    request.url_count = 1;
+    request.destination_path = path.constData();
+    request.sha256 = digest.constData();
+    request.proxy_url = proxy_url.constData();
+    request.maximum_attempts = 1;
+    request.timeout_seconds = 5;
+    char error[512] = {};
+    ASSERT_EQ(aicore_asset_prepare_file(&request, nullptr, nullptr, nullptr,
+                                        error, sizeof(error)),
+              AICORE_ASSET_OK) << error;
+    QFile downloaded(QString::fromUtf8(path));
+    ASSERT_TRUE(downloaded.open(QIODevice::ReadOnly));
+    EXPECT_EQ(downloaded.readAll(), payload);
 }
 
 TEST(AICoreAssetsCAPI, ExtractsVerifiedZipAndRejectsUnsafeMembers) {

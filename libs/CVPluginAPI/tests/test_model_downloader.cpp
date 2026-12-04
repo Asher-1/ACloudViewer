@@ -627,4 +627,17 @@ TEST(ModelDownloaderIntegration, LoopbackCacheResumeRetryAndCancellation) {
     EXPECT_TRUE(QFileInfo::exists(request.destPath));
     QObject::disconnect(firstConnection);
     QObject::disconnect(contenderConnection);
+
+    // Destruction releases the transfer without invoking a UI completion
+    // slot during its parent's teardown.
+    request.destPath = QDir(root).filePath("destroyed-while-busy.gguf");
+    auto closing = std::make_unique<ecvModelDownloader>();
+    int completionsOnDestruction = 0;
+    QObject::connect(closing.get(), &ecvModelDownloader::finished, &app,
+                     [&]() { ++completionsOnDestruction; });
+    closing->download(request);
+    ASSERT_TRUE(closing->isBusy());
+    closing.reset();
+    EXPECT_EQ(completionsOnDestruction, 0);
+    EXPECT_TRUE(transfer(request));
 }

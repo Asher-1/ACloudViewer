@@ -75,6 +75,9 @@ typedef struct aicore_asset_request {
     uint32_t reserved;
     aicore_asset_log_fn log;
     void* log_user_data;
+    /* Borrowed curl proxy URL. NULL uses curl's environment defaults.
+     * An empty string requests a direct connection. */
+    const char* proxy_url;
 } aicore_asset_request;
 
 #define AICORE_ASSET_REQUEST_ABI_VERSION 1u
@@ -91,6 +94,7 @@ typedef struct aicore_asset_request {
      7200,                             \
      0,                                \
      0,                                \
+     NULL,                             \
      NULL,                             \
      NULL}
 

@@ -1277,12 +1277,17 @@ aicore_asset_status aicore_asset_prepare_file(
         }
         const QString destination = fromUtf8(request->destination_path);
         auto log = [&](const QString& message) {
-            if (request->struct_size >= sizeof(aicore_asset_request) &&
+            if (request->struct_size >=
+                        offsetof(aicore_asset_request, proxy_url) &&
                 request->log) {
                 const QByteArray bytes = message.toUtf8();
                 request->log(request->log_user_data, bytes.constData());
             }
         };
+        const char* proxy_url = request->struct_size >=
+                                        sizeof(aicore_asset_request)
+                                ? request->proxy_url
+                                : nullptr;
         QElapsedTimer elapsed;
         elapsed.start();
         const uint32_t timeout =
@@ -1389,8 +1394,11 @@ aicore_asset_status aicore_asset_prepare_file(
                 candidates.append(mirror.toString());
             }
         }
+        bool proxy_unreachable = false;
         for (const QString& url : candidates) {
-            if (transfer_succeeded) break;
+            // Mirroring cannot recover a connection to the same explicit
+            // proxy. Give that connection one full retry budget.
+            if (transfer_succeeded || proxy_unreachable) break;
             if (!url.startsWith(QStringLiteral("https://"),
                                 Qt::CaseInsensitive) &&
                 !url.startsWith(QStringLiteral("http://"),
@@ -1431,6 +1439,10 @@ aicore_asset_status aicore_asset_prepare_file(
                 const QByteArray url_bytes = url.toUtf8();
                 curl_easy_setopt(curl.get(), CURLOPT_URL,
                                  url_bytes.constData());
+                if (proxy_url) {
+                    curl_easy_setopt(curl.get(), CURLOPT_PROXY, proxy_url);
+                    curl_easy_setopt(curl.get(), CURLOPT_NOPROXY, "");
+                }
                 curl_easy_setopt(curl.get(), CURLOPT_FOLLOWLOCATION, 1L);
                 curl_easy_setopt(curl.get(), CURLOPT_MAXREDIRS, 10L);
 #if LIBCURL_VERSION_NUM >= 0x075500
@@ -1477,6 +1489,9 @@ aicore_asset_status aicore_asset_prepare_file(
                                      static_cast<curl_off_t>(offset));
                 }
                 const CURLcode result = curl_easy_perform(curl.get());
+                proxy_unreachable = proxy_url && *proxy_url &&
+                                    (result == CURLE_COULDNT_RESOLVE_PROXY ||
+                                     result == CURLE_COULDNT_CONNECT);
                 long response_code = 0;
                 curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE,
                                   &response_code);

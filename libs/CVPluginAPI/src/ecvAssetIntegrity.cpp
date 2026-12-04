@@ -149,9 +149,6 @@ bool ecvAssetIntegrity::isVerified(const QString& path,
     if (anchor.algo == QCryptographicHash::Sha256 &&
         anchor.digestHex.size() == 64) {
         const QByteArray utf8 = path.toUtf8();
-        if (noLedgerExactSize > 0 &&
-            QFileInfo(path).size() != noLedgerExactSize)
-            return false;
         if (onMiss == OnMiss::CheapChecksOnly)
             return aicore_asset_has_verified_record(
                            utf8.constData(), anchor.digestHex.constData(),

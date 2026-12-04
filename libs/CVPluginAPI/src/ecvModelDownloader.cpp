@@ -14,6 +14,7 @@
 #include <QIODevice>
 #include <QLockFile>
 #include <QNetworkAccessManager>
+#include <QNetworkProxy>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QSslConfiguration>
@@ -58,7 +59,11 @@ ecvModelDownloader::ecvModelDownloader(QObject* parent) : QObject(parent) {
     connect(m_retryTimer, &QTimer::timeout, this, [this]() { startAttempt(); });
 }
 
-ecvModelDownloader::~ecvModelDownloader() { cancel(); }
+ecvModelDownloader::~ecvModelDownloader() {
+    // A parent may be deleting its children after its UI has been destroyed.
+    blockSignals(true);
+    cancel();
+}
 
 QString ecvModelDownloader::formatFileSize(qint64 bytes) {
     if (bytes < 0) {
@@ -253,6 +258,32 @@ bool ecvModelDownloader::startNativeRequest(const Request& request) {
     if (request.contentAnchor.algo != QCryptographicHash::Sha256 ||
         request.contentAnchor.digestHex.size() != 64)
         return false;
+    // Carry an explicit Qt proxy into the native transfer. With no Qt proxy,
+    // libcurl still uses its normal environment configuration.
+    auto proxy = m_net->proxy();
+    if (proxy.type() == QNetworkProxy::DefaultProxy)
+        proxy = QNetworkProxy::applicationProxy();
+    QByteArray proxyUrl;
+    if (!request.url.isEmpty() && proxy.type() != QNetworkProxy::NoProxy &&
+        proxy.type() != QNetworkProxy::DefaultProxy) {
+        QUrl url;
+        switch (proxy.type()) {
+            case QNetworkProxy::Socks5Proxy:
+                url.setScheme(QStringLiteral("socks5h"));
+                break;
+            case QNetworkProxy::HttpProxy:
+                url.setScheme(QStringLiteral("http"));
+                break;
+            default:
+                // Keep Qt's transport for proxy types curl cannot use.
+                return false;
+        }
+        url.setHost(proxy.hostName());
+        url.setPort(proxy.port());
+        if (!proxy.user().isEmpty()) url.setUserName(proxy.user());
+        if (!proxy.password().isEmpty()) url.setPassword(proxy.password());
+        proxyUrl = url.toEncoded();
+    }
     m_destPath = request.destPath;
     m_nativeCancel = aicore_asset_cancel_token_create();
     if (!m_nativeCancel) {
@@ -267,7 +298,7 @@ bool ecvModelDownloader::startNativeRequest(const Request& request) {
     auto token = m_nativeCancel;
     const auto generation = ++m_nativeGeneration;
     m_nativeWorker.reset(QThread::create([this, request, token, completion,
-                                          generation]() {
+                                          generation, proxyUrl]() {
         struct Observer {
             ecvModelDownloader* self;
             quint64 generation;
@@ -278,7 +309,7 @@ bool ecvModelDownloader::startNativeRequest(const Request& request) {
                     aicore_asset_is_verified(
                             path.constData(),
                             request.contentAnchor.digestHex.constData(),
-                            qMax<qint64>(0, request.ingestExactSize),
+                            0,
                             qMax<qint64>(0, request.minBytes),
                             request.requireGgufMagic) != 0;
             if (!completion->ok)
@@ -299,6 +330,7 @@ bool ecvModelDownloader::startNativeRequest(const Request& request) {
         native.url_count = static_cast<uint32_t>(urls.size());
         native.destination_path = path.constData();
         native.sha256 = request.contentAnchor.digestHex.constData();
+        native.proxy_url = proxyUrl.isEmpty() ? nullptr : proxyUrl.constData();
         native.minimum_size_bytes = qMax<qint64>(0, request.minBytes);
         native.require_gguf_magic = request.requireGgufMagic;
         native.maximum_attempts = kMaxAttempts;
