@@ -913,7 +913,7 @@ struct sam3_tracker {
     int frame_index = 0;
     int next_inst_id = 1;
     // Optional total video length hint (sam3_video_params::total_frames);
-    // <= 0 = unknown, the max_obj_ptrs default applies.
+    // <= 0 selects the bounded SAM2 camera output history.
     int total_frames = 0;
 
     std::vector<sam3_masklet> masklets;
@@ -12540,16 +12540,18 @@ static void sam3_store_obj_ptr(sam3_tracker& tracker,
             return;
         }
     bk.push_back({frame_idx, pt, is_cond});
-    // Evict oldest non-cond slots only: conditioning-frame pointers are kept
-    // for the whole session (the official cond_frame_outputs dict never
-    // evicts), so a long forward run cannot starve the prompt-frame pointer
-    // that reverse passes and the closest-cond selection rely on. With the
-    // closest-cond selection active (max_cond >= 0) the cap grows by the
-    // reserved cond budget; SAM2 (max_cond = -1) keeps the plain cap.
-    const int cap = model.hparams.max_obj_ptrs +
-                    (model.hparams.max_cond_frames_in_attn > 0
-                             ? model.hparams.max_cond_frames_in_attn
-                             : 0);
+    // The SAM2 camera predictor retains num_maskmem non-conditioning outputs;
+    // pointer attention reads that same bounded history. Full-video tracking
+    // retains the model's longer pointer window. Keep every camera prompt
+    // pointer separately, as in cond_frame_outputs.
+    const auto& hp = model.hparams;
+    const bool camera = hp.is_sam2() && tracker.total_frames <= 0;
+    const int cond_budget =
+            camera ? int(std::count_if(
+                             bk.begin(), bk.end(),
+                             [](const sam3_ptr_slot& s) { return s.is_cond; }))
+                   : std::max(0, hp.max_cond_frames_in_attn);
+    const int cap = (camera ? hp.num_maskmem : hp.max_obj_ptrs) + cond_budget;
     while ((int)bk.size() > cap) {
         bool evicted = false;
         for (auto it = bk.begin(); it != bk.end(); ++it)

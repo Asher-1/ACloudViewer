@@ -413,7 +413,9 @@ struct sam3_visual_track_params {
     int recondition_every = 16;
     int fill_hole_area = 16;
     /* Optional total video length hint for the object-pointer temporal
-    ** encoding (see sam3_video_params::total_frames). */
+    ** encoding (see sam3_video_params::total_frames). An unknown length
+    ** selects SAM2 camera tracking: retain num_maskmem non-conditioning
+    ** outputs and keep conditioning pointers separately. */
     int total_frames = -1;
 };
 
