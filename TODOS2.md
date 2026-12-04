@@ -3680,3 +3680,17 @@ continuation evidence root. These checks do not qualify inference accuracy.
   agent's heavy commands sequential. Do not alter system controls or other
   desktop/daemon/agent sessions. Remote vendor-service acceptance is deferred
   by the operator; the retained Qt6 container remains CPU-only.
+
+### Continuation v775a: qualify the initial SAM2 video diagnostic
+
+- The first direct-C-API experiment omitted the conditioning-frame replay
+  already present in qSAM3 VideoWorker and its existing video contract test.
+  Its next-frame IoU values therefore do not establish a defect in the
+  production GUI video sequence. Preserve the initial receipt as an incomplete
+  diagnostic; rerun both existing SAM2 profiles with the complete worker call
+  sequence before selecting any tracker change. No SAM2 production edit was
+  made from that initial result, and existing frame-index semantics remain.
+- Original camera captures and all existing SAM2 GGUF weights are reused.
+  Remaining video accuracy, backend and UI acceptance stays open. Evidence:
+  sam2-v775-video-truth/compare_existing_tracker.py (--replay-conditioning),
+  qSAM3/src/VideoWorker.cpp and qSAM3/tests/test_sam3_contract.cpp.
