@@ -186,10 +186,10 @@ function( DeployQt )
 				OUTPUT_VARIABLE _PY_BUNDLE_PREFIX
 				OUTPUT_STRIP_TRAILING_WHITESPACE
 			)
-			install(CODE "execute_process(COMMAND python ${PACK_SCRIPTS_PATH} ${name} ${INSTALL_DEPLOY_PATH} --embed_python --python_prefix \"${_PY_BUNDLE_PREFIX}\")")
+			install(CODE "execute_process(COMMAND python ${PACK_SCRIPTS_PATH} ${name} ${INSTALL_DEPLOY_PATH} --embed_python --python_prefix \"${_PY_BUNDLE_PREFIX}\" COMMAND_ERROR_IS_FATAL ANY)")
 			install(CODE "execute_process(COMMAND python ${APP_SIGN_SCRIPT_PATH} ${name} ${INSTALL_DEPLOY_PATH} --embed_python)")
 		else()
-			install(CODE "execute_process(COMMAND python ${PACK_SCRIPTS_PATH} ${name} ${INSTALL_DEPLOY_PATH})")
+			install(CODE "execute_process(COMMAND python ${PACK_SCRIPTS_PATH} ${name} ${INSTALL_DEPLOY_PATH} COMMAND_ERROR_IS_FATAL ANY)")
 			install(CODE "execute_process(COMMAND python ${APP_SIGN_SCRIPT_PATH} ${name} ${INSTALL_DEPLOY_PATH})")
 		endif()
 	elseif( WIN32 )

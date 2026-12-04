@@ -3,8 +3,10 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from deploy_qt_app import Deployer
+from lib_bundle_app import CCAppBundleConfig, CCBundler
 
 
 class DeployQtAppTests(unittest.TestCase):
@@ -33,6 +35,38 @@ class DeployQtAppTests(unittest.TestCase):
             self.assertTrue((bundled_platforms / "libqoffscreen.dylib").is_file())
             self.assertFalse((bundled_platforms / "libqminimal.dylib").exists())
             self.assertFalse((bundled_platforms / "libqvnc.dylib").exists())
+
+    def test_app_relocates_transitive_conda_load_paths(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            conda = root / "conda" / "lib"
+            conda.mkdir(parents=True)
+            config = CCAppBundleConfig("ACloudViewer", root, conda, False, False)
+            config.cc_bin_path.parent.mkdir(parents=True)
+            config.frameworks_path.mkdir()
+            config.cc_bin_path.write_bytes(b"\xcf\xfa\xed\xfe")
+            curses = conda / "libncurses.6.dylib"
+            tinfo = conda / "libtinfo.6.dylib"
+            curses.write_bytes(b"\xcf\xfa\xed\xfe")
+            tinfo.write_bytes(b"\xcf\xfa\xed\xfe")
+            linked = {
+                "ACloudViewer": ("", ["@rpath/libncurses.6.dylib"], []),
+                curses.name: (str(curses), [str(tinfo)], []),
+                tinfo.name: (str(tinfo), ["/usr/lib/libSystem.B.dylib"], []),
+            }
+
+            with patch("lib_bundle_app.read_load_commands",
+                       side_effect=lambda binary: linked[binary.name]), patch(
+                           "lib_bundle_app.subprocess.run") as run:
+                CCBundler(config).bundle()
+
+            bundled_curses = config.frameworks_path / curses.name
+            bundled_tinfo = config.frameworks_path / tinfo.name
+            self.assertEqual(bundled_tinfo.read_bytes(), tinfo.read_bytes())
+            run.assert_any_call([
+                "install_name_tool", "-change", str(tinfo),
+                "@loader_path/libtinfo.6.dylib", str(bundled_curses),
+            ], check=True)
 
 
 if __name__ == "__main__":

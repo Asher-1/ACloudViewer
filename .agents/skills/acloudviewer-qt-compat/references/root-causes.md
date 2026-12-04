@@ -1731,8 +1731,8 @@ same cause. Receipt:
 
 ## macOS headless CLI starts with the GUI platform plugin
 
-- **Symptom** — The installed binding-contract tests time out before writing
-  their result markers, and each timed-out CLI leaves its app process running.
+- **Symptom** — The installed app defaults `-SILENT` to Cocoa when the caller
+  leaves `QT_QPA_PLATFORM` unset.
 - **Essence** — When `QT_QPA_PLATFORM` is unset, macOS `-SILENT` startup
   queried `applicationDirPath()` before constructing `QApplication`. Qt
   returned an empty path. The deployer also omitted the offscreen plugin,
@@ -1744,3 +1744,21 @@ same cause. Receipt:
   plugins are staged. Qt 5.15.2 and 6.4.2 probes reproduce the empty early
   path and verify platform priority, fallback, and explicit overrides.
   The macOS installed binding-contract job covers native startup.
+
+
+## Embedded Python on macOS retains Conda library paths
+
+- **Symptom** — The bundled ncurses libraries refer to `libtinfo.6.dylib` and
+  `libtinfow.6.dylib` under the runner's Conda prefix. Both files are absent
+  from the installer payload, leaving `readline` and `curses` with unresolved
+  dependencies on a clean macOS host.
+- **Essence** — The app bundler compared the full Mach-O load path with the
+  configured library directory. That comparison dropped the dependency from
+  both app and embedded Python collection passes.
+- **Fix** — Follow absolute load paths inside the configured library directory,
+  copy the referenced libraries into `Contents/Frameworks`, and rewrite the
+  load paths relative to the bundled binaries before signing the app.
+- **Verification** — Repacked the PR's arm64 installer payload on Linux with
+  Apple cctools' Mach-O editor. The embedded standard-library closure grew
+  from 93 to 95 images and its unresolved load commands dropped from two to
+  zero. Native process startup still requires the macOS runner.

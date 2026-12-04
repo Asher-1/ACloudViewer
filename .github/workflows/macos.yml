@@ -264,6 +264,10 @@ jobs:
           bash scripts/platforms/mac/test_installer.sh \
             --installer-dir /tmp/acv-installer --install-dir "$HOME/ACloudViewer"
 
+      - name: Import embedded Python terminal modules
+        run: |
+          "${ACV_BINARY%/*}/../Resources/python/bin/python" -I -B -c 'import curses, readline'
+
       - name: Install agent harness
         run: |
           pip install -e "_cli-anything/acloudviewer/agent-harness[dev]"
