@@ -2286,3 +2286,12 @@ same cause. Receipt:
   now returns the aligned start used by both points and tracks. The Qt
   5.15.2 helper suite and the Qt 6.4.2 scene tests pass, and both majors
   write matching array metadata and payloads.
+
+## qMapAnything worker uses a QVector constructor newer than Qt 5.12
+
+- **Symptom** — focal App builds reject the seven conversions of Pi4
+  tracking and dense-frame results to `QVector<float>`.
+  [Runner log](https://github.com/Asher-1/ACloudViewer/actions/runs/47417722017/job/145337827602)
+- **Essence** — The iterator-range constructor was introduced in Qt 5.15.
+- **Fix** — Use the common Qt compatibility layer to select the native
+  range constructor or the older `fromStdVector` conversion.

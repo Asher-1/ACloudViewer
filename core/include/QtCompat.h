@@ -84,7 +84,8 @@
 //    - Qt5.0-5.14: Not supported, use manual loops
 //    - Qt5.15+: Supported via iterator range constructors
 //    - Qt6: Supported via iterator range constructors
-//    - Functions: qtCompatQSetFromVector(), qtCompatQVectorFromSet()
+//    - Functions: qtCompatQSetFromVector(), qtCompatQVectorFromSet(),
+//                 qtCompatQVectorFromStdVector()
 //
 // 14. Atomic Integer Relaxed Access:
 //    - QAtomicInteger::loadRelaxed() / storeRelaxed() (Qt5.14+, Qt6)
@@ -234,6 +235,7 @@
 #include <QVector>
 #include <QtGlobal>
 #include <iterator>
+#include <vector>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 #include <QStringView>
 #include <Qt>
@@ -1356,6 +1358,15 @@ QVector<T> qtCompatQVectorFromSet(const QSet<T>& set) {
         result.append(item);
     }
     return result;
+#endif
+}
+
+template <typename T>
+QVector<T> qtCompatQVectorFromStdVector(const std::vector<T>& source) {
+#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
+    return QVector<T>(source.begin(), source.end());
+#else
+    return QVector<T>::fromStdVector(source);
 #endif
 }
 

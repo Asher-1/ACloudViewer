@@ -18,6 +18,7 @@
 #include "MapAnythingPi4Sampling.h"
 #include "MapAnythingReconstruction.h"
 #include "MapAnythingSceneMeta.h"
+#include "QtCompat.h"
 #include "ecvAICoreRuntimeHelpers.h"
 
 #ifdef AICore_ENABLED
@@ -600,15 +601,11 @@ bool MapAnythingWorker::runInference() {
     m_result.tracking = rec.tracking;
     m_result.queryFrame = rec.queryFrame;
     if (rec.tracking) {
-        m_result.tracks = QVector<float>(rec.tracks.begin(), rec.tracks.end());
-        m_result.trackVisibility =
-                QVector<float>(rec.visibility.begin(), rec.visibility.end());
-        m_result.trackConfidence =
-                QVector<float>(rec.trackConf.begin(), rec.trackConf.end());
-        m_result.dynamicMask =
-                QVector<float>(rec.dynamicMask.begin(), rec.dynamicMask.end());
-        m_result.tracks3d =
-                QVector<float>(rec.tracks3d.begin(), rec.tracks3d.end());
+        m_result.tracks = qtCompatQVectorFromStdVector(rec.tracks);
+        m_result.trackVisibility = qtCompatQVectorFromStdVector(rec.visibility);
+        m_result.trackConfidence = qtCompatQVectorFromStdVector(rec.trackConf);
+        m_result.dynamicMask = qtCompatQVectorFromStdVector(rec.dynamicMask);
+        m_result.tracks3d = qtCompatQVectorFromStdVector(rec.tracks3d);
         emit logMessage(tr("[MapAnything] Tracked the %1x%2 pixels of frame %3 "
                            "across %4 frames (dense motion + dynamic mask).")
                                 .arg(rec.width)
@@ -621,11 +618,9 @@ bool MapAnythingWorker::runInference() {
         m_result.frameConf.resize(viewCount);
         for (int g = 0; g < viewCount; ++g) {
             m_result.framePoints[g] =
-                    QVector<float>(rec.framePoints[(size_t)g].begin(),
-                                   rec.framePoints[(size_t)g].end());
+                    qtCompatQVectorFromStdVector(rec.framePoints[g]);
             m_result.frameConf[g] =
-                    QVector<float>(rec.frameConf[(size_t)g].begin(),
-                                   rec.frameConf[(size_t)g].end());
+                    qtCompatQVectorFromStdVector(rec.frameConf[g]);
         }
     }
 
