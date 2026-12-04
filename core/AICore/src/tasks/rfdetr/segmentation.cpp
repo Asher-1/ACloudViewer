@@ -14,6 +14,7 @@
 #include "ggml.h"
 #include "tasks/rfdetr/common.hpp"
 #include "tasks/rfdetr/trace.hpp"
+#include "tasks/rfdetr/transformer_ops.hpp"
 
 namespace rfdetr {
 
@@ -39,10 +40,11 @@ ggml_tensor* fetch(const Model& m, const std::string& name) {
 ggml_tensor* channel_layer_norm(ggml_context* ctx,
                                 ggml_tensor* x,
                                 ggml_tensor* weight,
-                                ggml_tensor* bias) {
+                                ggml_tensor* bias,
+                                bool source_math) {
     /* (W, H, C, B) → (C, W, H, B). */
     ggml_tensor* y = ggml_cont(ctx, ggml_permute(ctx, x, 1, 2, 0, 3));
-    y = ggml_norm(ctx, y, kLnEps);
+    y = ops::norm(ctx, y, kLnEps, source_math);
     y = ggml_mul(ctx, y, weight);
     y = ggml_add(ctx, y, bias);
     /* (C, W, H, B) → (W, H, C, B). */
@@ -81,7 +83,8 @@ ggml_tensor* depthwise_conv_block(ggml_context* ctx,
                                   ggml_tensor* n_w,
                                   ggml_tensor* n_b,
                                   ggml_tensor* pw_w,
-                                  ggml_tensor* pw_b) {
+                                  ggml_tensor* pw_b,
+                                  bool source_math) {
     ggml_tensor* shortcut = x;
 
     /* 1. Depthwise 3x3 conv (stride 1, padding 1).
@@ -101,7 +104,7 @@ ggml_tensor* depthwise_conv_block(ggml_context* ctx,
     }
 
     /* 2. LayerNorm over channel axis with affine (norm_w, norm_b). */
-    y = channel_layer_norm(ctx, y, n_w, n_b);
+    y = channel_layer_norm(ctx, y, n_w, n_b, source_math);
 
     /* 3. Pointwise Linear (256 → 256) applied to channels.
      *    pwconv1.weight ne = (256, 256) — same axis ordering as a torch
@@ -115,7 +118,7 @@ ggml_tensor* depthwise_conv_block(ggml_context* ctx,
     /* lin ne = (C, W, H, B). */
 
     /* 4. GELU (PyTorch uses nn.GELU which is the exact erf-based GELU). */
-    lin = ggml_gelu_erf(ctx, lin);
+    lin = ops::gelu(ctx, lin, source_math);
 
     /* 5. Permute back to (W, H, C, B). */
     lin = ggml_cont(ctx, ggml_permute(ctx, lin, 2, 0, 1, 3));
@@ -142,15 +145,16 @@ ggml_tensor* mlp_block(ggml_context* ctx,
                        ggml_tensor* l0_w,
                        ggml_tensor* l0_b,
                        ggml_tensor* l2_w,
-                       ggml_tensor* l2_b) {
+                       ggml_tensor* l2_b,
+                       bool source_math) {
     ggml_tensor* shortcut = x;
-    ggml_tensor* y = ggml_norm(ctx, x, kLnEps);
+    ggml_tensor* y = ops::norm(ctx, x, kLnEps, source_math);
     y = ggml_mul(ctx, y, n_w);
     y = ggml_add(ctx, y, n_b);
     /* Linear 256 → 1024 */
     y = ggml_mul_mat(ctx, l0_w, y);
     y = ggml_add(ctx, y, l0_b);
-    y = ggml_gelu_erf(ctx, y);
+    y = ops::gelu(ctx, y, source_math);
     /* Linear 1024 → 256 */
     y = ggml_mul_mat(ctx, l2_w, y);
     y = ggml_add(ctx, y, l2_b);
@@ -268,9 +272,9 @@ ggml_tensor* segmentation_forward(ggml_context* ctx,
      *    zip(self.blocks, query_features) does. */
     ggml_tensor* masks_final = nullptr;
     for (int b = 0; b < n_layers; ++b) {
-        spatial = depthwise_conv_block(ctx, spatial, bw[b].dw_w, bw[b].dw_b,
-                                       bw[b].n_w, bw[b].n_b, bw[b].pw_w,
-                                       bw[b].pw_b);
+        spatial = depthwise_conv_block(
+                ctx, spatial, bw[b].dw_w, bw[b].dw_b, bw[b].n_w, bw[b].n_b,
+                bw[b].pw_w, bw[b].pw_b, m.config.uses_fused_source_math());
         publish("seg.block." + std::to_string(b) + ".spatial_out", spatial);
 
         ggml_tensor* spatial_proj =
@@ -286,8 +290,9 @@ ggml_tensor* segmentation_forward(ggml_context* ctx,
                         "segmentation_forward: null query_features[%d]", b);
             return nullptr;
         }
-        ggml_tensor* qfm = mlp_block(ctx, qf, qf_n_w, qf_n_b, qf_l0_w, qf_l0_b,
-                                     qf_l2_w, qf_l2_b);
+        ggml_tensor* qfm =
+                mlp_block(ctx, qf, qf_n_w, qf_n_b, qf_l0_w, qf_l0_b, qf_l2_w,
+                          qf_l2_b, m.config.uses_fused_source_math());
         ggml_tensor* qf_proj = ggml_mul_mat(ctx, qf_proj_w, qfm);
         qf_proj = ggml_add(ctx, qf_proj, qf_proj_b);
         publish("seg.block." + std::to_string(b) + ".qf_proj", qf_proj);

@@ -194,12 +194,13 @@ Image resize_u8_antialias(const Image& src,
     return cur;
 }
 
-std::vector<float> resize_f32_bilinear_pil(const float* chw,
-                                           int width,
-                                           int height,
-                                           int channels,
-                                           int out_width,
-                                           int out_height) {
+std::vector<float> resize_f32_pil(const float* chw,
+                                  int width,
+                                  int height,
+                                  int channels,
+                                  int out_width,
+                                  int out_height,
+                                  ResampleFilter filter) {
     if (!chw || width <= 0 || height <= 0 || channels <= 0 || out_width <= 0 ||
         out_height <= 0 ||
         size_t(std::max(width, out_width)) >
@@ -219,9 +220,8 @@ std::vector<float> resize_f32_bilinear_pil(const float* chw,
         const int output_size = axis ? out_height : out_width;
         if (input_size == output_size) continue;
         std::vector<double> weights;
-        const auto coeffs =
-                make_coeffs(input_size, output_size, ResampleFilter::Bilinear,
-                            ResampleImpl::kPil, &weights);
+        const auto coeffs = make_coeffs(input_size, output_size, filter,
+                                        ResampleImpl::kPil, &weights);
         const int next_width = axis ? width : out_width;
         const int next_height = axis ? out_height : height;
         std::vector<float> next(size_t(next_width) * next_height * channels);

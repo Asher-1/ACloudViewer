@@ -100,6 +100,24 @@ AICORE_CAPI void aicore_yolo_options_set_mask_upsample(
 /** Current segment-mask upsampling mode (0 nearest, 1 bilinear; 0 for NULL). */
 AICORE_CAPI int aicore_yolo_options_get_mask_upsample(
         const aicore_yolo_options* opts);
+/** Explicit mask composition policy. The legacy mask_upsample setter still
+ *  maps every nonzero value to BILINEAR_LOGITS; its getter reports whether
+ *  either bilinear policy is selected. */
+typedef enum aicore_yolo_mask_policy {
+    AICORE_YOLO_MASK_NEAREST = 0,
+    AICORE_YOLO_MASK_BILINEAR_LOGITS = 1,
+    /** X-AnyLabeling: sigmoid on the proto grid, crop probabilities to the
+     *  scaled box, bilinear resize to the canvas, then threshold at > 0.5.
+     *  Interpolation can extend the mask beyond the original float box. */
+    AICORE_YOLO_MASK_BILINEAR_PROBABILITIES = 2
+} aicore_yolo_mask_policy;
+/** Takes effect at load. Returns 0 on success, -1 for NULL/invalid policy;
+ *  invalid values preserve the current policy. */
+AICORE_CAPI int aicore_yolo_options_set_mask_policy(
+        aicore_yolo_options* opts, aicore_yolo_mask_policy policy);
+/** Returns NEAREST for NULL. */
+AICORE_CAPI aicore_yolo_mask_policy
+aicore_yolo_options_get_mask_policy(const aicore_yolo_options* opts);
 /* Session-level debug/tuning knobs (default: model metadata / off). 0 clears
  * back to the default. log_level: 0=DEBUG,1=INFO,2=WARN,3=ERROR. */
 AICORE_CAPI void aicore_yolo_options_set_log_level(aicore_yolo_options* opts,
@@ -109,6 +127,11 @@ AICORE_CAPI void aicore_yolo_options_set_log_level(aicore_yolo_options* opts,
 AICORE_CAPI void aicore_yolo_options_set_input_size(aicore_yolo_options* opts,
                                                     int width,
                                                     int height);
+/** LetterBox padding: nonzero keeps the default stride-reduced rectangle;
+ *  zero pads to the model's full square canvas (X-AnyLabeling ONNX exports).
+ *  Takes effect at load and preserves the image aspect ratio in either mode. */
+AICORE_CAPI void aicore_yolo_options_set_letterbox_auto(
+        aicore_yolo_options* opts, int enabled);
 /* Debug: keep every op output alive / print a per-op wall-time table /
  * per-stage timing on stderr (default off). */
 AICORE_CAPI void aicore_yolo_options_set_keep_all_ops(aicore_yolo_options* opts,
@@ -241,6 +264,15 @@ AICORE_CAPI void aicore_yolo_set_detect_thresholds(aicore_yolo_ctx* ctx,
                                                    float conf_thres,
                                                    float iou_thres,
                                                    uint32_t top_k);
+/** Select closed-set detection/segmentation classes by exact UTF-8 names.
+ *  Names are copied; count == 0 restores all classes. Returns 0 on success,
+ *  -1 for invalid names, arguments, or an unsupported context.
+ *  Invalid updates preserve the previous selection. Filtering precedes NMS;
+ *  end-to-end models retain their original TopK before filtering. */
+AICORE_CAPI int aicore_yolo_set_class_filter(aicore_yolo_ctx* ctx,
+                                             const char* const* classes,
+                                             size_t count);
+
 /** Enable loose-NMS recovery rows for the TrackTrack tracker (upstream
  *  track mode's attach_raw_preds_hook + compute_dets_del). Off by
  *  default (zero cost); adjustable at runtime without a reload; see the
@@ -535,6 +567,19 @@ AICORE_CAPI const char* aicore_yolo_seg_det_class_name(
 /** Get the mask for the i-th detection (borrowed; valid while res lives). */
 AICORE_CAPI aicore_yolo_plane_view
 aicore_yolo_seg_mask_at(const aicore_yolo_segment_result* res, int index);
+
+/** Borrowed canvas-space window, retained by the explicit
+ *  BILINEAR_PROBABILITIES policy for contour extraction before coordinate
+ *  restoration. Other policies and invalid indices return an empty view.
+ *  plane contains binary bytes; (x,y) is its origin on the full canvas.
+ *  The existing seg_mask_at always remains a full source-image mask. */
+typedef struct aicore_yolo_mask_window_view {
+    aicore_yolo_plane_view plane;
+    int32_t x, y;
+    int32_t canvas_width, canvas_height;
+} aicore_yolo_mask_window_view;
+AICORE_CAPI aicore_yolo_mask_window_view aicore_yolo_seg_canvas_mask_at(
+        const aicore_yolo_segment_result* res, int index);
 
 /** Release a segment result. Safe on NULL. */
 AICORE_CAPI void aicore_yolo_seg_result_free(aicore_yolo_segment_result* res);

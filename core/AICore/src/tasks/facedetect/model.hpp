@@ -70,6 +70,9 @@ public:
             const Image& img, const std::vector<Detection>& dets) const;
 
     const FaceConfig& config() const { return loader_.config(); }
+    void set_detection_thresholds(float confidence, float iou) {
+        loader_.set_detection_thresholds(confidence, iou);
+    }
     const ModelLoader& loader() const { return loader_; }
 
     Model(const Model&) = delete;

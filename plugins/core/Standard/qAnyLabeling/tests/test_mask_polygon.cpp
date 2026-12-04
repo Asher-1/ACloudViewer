@@ -7,9 +7,66 @@
 
 #include <gtest/gtest.h>
 
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <vector>
 
 #include "MaskPolygon.h"
+
+// The source-accuracy probe feeds real borrowed canvas windows to the same
+// Qt contour owner as AnnotationWorker, without a second contour algorithm.
+int main(int argc, char** argv) {
+    if (argc == 4 && QByteArray(argv[1]) == "--mask-fixture") {
+        QFile input(QString::fromLocal8Bit(argv[2]));
+        if (!input.open(QIODevice::ReadOnly)) return 2;
+        QJsonParseError error;
+        const auto document = QJsonDocument::fromJson(input.readAll(), &error);
+        if (error.error != QJsonParseError::NoError || !document.isArray())
+            return 2;
+        QJsonArray output;
+        for (const auto& value : document.array()) {
+            const auto item = value.toObject();
+            const int width = item["width"].toInt();
+            const int height = item["height"].toInt();
+            const int stride = item["stride"].toInt();
+            const auto bytes =
+                    QByteArray::fromBase64(item["data"].toString().toLatin1());
+            if (width <= 0 || height <= 0 || stride < width ||
+                qint64(stride) * height != bytes.size())
+                return 2;
+            const auto polygon = refinedMaskPolygon(
+                    reinterpret_cast<const uint8_t*>(bytes.constData()), width,
+                    height, size_t(stride), item["epsilon"].toDouble());
+            QJsonArray points;
+            for (const auto& point : polygon)
+                points.append(QJsonArray{point.x(), point.y()});
+            output.append(points);
+        }
+        QFile result(QString::fromLocal8Bit(argv[3]));
+        if (!result.open(QIODevice::WriteOnly)) return 2;
+        const auto bytes = QJsonDocument(output).toJson();
+        return result.write(bytes) == bytes.size() ? 0 : 2;
+    }
+    testing::InitGoogleTest(&argc, argv);
+    return RUN_ALL_TESTS();
+}
+
+TEST(MaskPolygon, RefinedContourKeepsSourceOrderAndFiltersSmallFragments) {
+    constexpr int width = 30, height = 20;
+    std::vector<uint8_t> mask(width * height);
+    for (int y = 1; y <= 10; ++y)
+        for (int x = 1; x <= 10; ++x) mask[y * width + x] = 1;
+    for (int y = 12; y <= 18; ++y)
+        for (int x = 20; x <= 26; ++x) mask[y * width + x] = 1;
+    mask[19 * width + 29] = 1;
+    const auto points =
+            refinedMaskPolygon(mask.data(), width, height, width, .005);
+    EXPECT_EQ(points, (QVector<QPointF>{QPointF(20, 12), QPointF(20, 18),
+                                        QPointF(26, 18), QPointF(26, 12),
+                                        QPointF(20, 12)}));
+}
 
 TEST(MaskPolygon, SelectsLargestExternalContourWithoutFillingHole) {
     constexpr int width = 12, height = 10, stride = 16;

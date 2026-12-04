@@ -1006,9 +1006,10 @@ PY
     run_python -X faulthandler -W default <<'PY'
     import cloudViewer as cv
     enabled = cv._build_config.get('AICore_ENABLED', False)
-    devices = cv.reconstruction.sfm.aicore_devices() if enabled else []
+    devices = cv.aicore.devices() if enabled else []
     ids = {d['id'] for d in devices}
-    assert not enabled or (cv.reconstruction.sfm.is_aicore_available() and 'cpu' in ids and 'blas' not in ids)
+    assert not enabled or (cv.aicore.is_device_available('cpu') and 'cpu' in ids and 'blas' not in ids)
+    assert not enabled or (callable(cv.aicore.prepare_examples) and callable(cv.aicore.run_examples))
     print('AICore devices:', devices)
 PY
     run_python -W default <<'PY'

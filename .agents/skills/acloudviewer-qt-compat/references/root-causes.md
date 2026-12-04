@@ -1683,6 +1683,475 @@ runs; this readback does not establish that every earlier timeout shared the
 same cause. Receipt:
 `build_app/Testing/parity-continuation/model-port-inspection/grounding/common-v81-scoped-strict-f32/cached-workspace-receipt.json`.
 
+
+## Facet and mixed-scene CPU sync repeatedly constructed unused materials
+
+- **Symptom** — A frame-free scene sync spent most of its time in disabled
+  objects' visibility handling. Ordinary mixed-scene sync constructed 4,173
+  default materials per sample for a scene with nine actors.
+- **Essence** — The visibility and selection-box cleanup paths used a full
+  draw context. That requested a new material and UUID for each context.
+  A typed null pointer also constructs a QSharedPointer control block on
+  Qt5 and Qt6.
+- **Fix** — Use the visibility context in `ccHObject` to initialize an empty
+  material pointer directly. Preserve the regular draw context for rendering,
+  including the octree path, and retain visibility dispatch in the bound views.
+- **Verification** — Ten focused tests passed three times each with Qt5 and
+  Qt6 under Xvfb. A callback trace recorded 20 material constructions per
+  mixed-scene sample after the change. Actor and visibility-dispatch counts
+  matched. See `FACET_SCENE_PERF.md` §10.15 for details.
+
+## Model-file deletion test dismissed a question without choosing its button
+
+- **Symptom:** the custom-GGUF workspace test reached a delete confirmation but
+  the selected cache file remained after its simulated Yes response.
+- **Essence:** calling `QMessageBox::done()` did not select a standard button;
+  the static `question()` result therefore did not exercise the Yes path.
+- **Fix owner:** the existing plugin test clicks the requested standard button,
+  as a user does. Production confirmation keeps No as the default.
+- **Verification:** import, reference removal, cancelled deletion and selected
+  cache-file deletion pass three times on Qt5 5.15.2 and Qt6 6.4.2. Evidence is
+  retained under `build_app/Testing/parity-continuation/model-port-inspection/custom-gguf-v84/`.
+
+## Closing a comparative view called a private selection binding method
+
+- **Symptom** — The VTK application failed to compile with both Linux Qt
+  majors because `ecvMultiViewWidget::onCloseView()` called the private
+  `cvSelectionToolController::setVisualizer()` method.
+- **Essence** — The layout duplicated the comparative view's teardown. The
+  comparative view clears its active subview through `ecvViewManager`, and
+  the selection controller owns the binding through `activeViewChanged`.
+- **Fix** — Close through `vtkComparativeViewWidget::shutdown()`. Its teardown
+  releases the active subview and detaches highlighting before destroying the
+  subviews. The layout disconnects the view's outgoing signals before removal.
+- **Verification** — Recompiled and linked `ACloudViewer` with Linux Qt 5.15.2
+  and VTK 9.3.1, and with Qt 6.4.2 and VTK 9.4.2. Eleven focused CTest targets
+  passed three times on each setup under Xvfb with software GL. The added
+  regression closes an active comparative subview through the layout and
+  checks that the controller releases its visualizer and the view manager
+  unregisters the subviews.
+
+## Renamed OCR GGUF changed the reported recognition language
+
+- **Symptom:** importing an English recognition GGUF with a custom filename
+  completed inference but reported Chinese; the paired real Run comparison
+  failed on both Qt majors.
+- **Essence:** the OCR context derived its language tag from the path basename,
+  even though the converter already records the source identity in GGUF.
+- **Fix owner:** `ocr_capi.cpp` reads `ocr.source.name` and maps the existing
+  English/Japanese source prefixes there. Recognition math is unchanged.
+- **Verification:** canonical and renamed English, Chinese and Japanese files
+  return identical typed results and language tags. All four custom-import
+  registrations pass three times on Qt5 and Qt6; seven selected OCR CPU
+  numerical scenarios pass. GPU numerical verification remains queued.
+
+
+## SCRFD confidence and IoU controls did not reach detector postprocessing
+
+- **Symptom:** lowering confidence below the GGUF default did not return new
+  faces; the workspace IoU control was hidden despite a catalog NMS default.
+- **Essence:** the worker filtered already-suppressed typed results, while the
+  owning context kept fixed GGUF thresholds. The plugin omitted the catalog's
+  IoU value when creating its existing model entry.
+- **Fix owner:** additive FaceDetect context threshold setters configure the
+  existing host filter/NMS; AnnotationWindow copies the catalog IoU default.
+  The worker uses the unchanged inference graph and typed result API.
+- **Verification:** real SCRFD Run, threshold updates and empty Replace pass
+  three times on Qt5 and Qt6. Default source numerics pass, but low-threshold
+  source count/order differences remain explicitly failed in the AICore gate;
+  UI workflow success does not qualify those numeric cases.
+
+
+## Local pinned GGUF preparation appears as a missing model after native SDK migration
+
+- **Symptom:** populated-cache Florence, D-FINE, SCRFD and Grounding Run
+  checks fail after adopting the shared native asset SDK. Some tests stop as
+  soon as the progress label says `Preparing`.
+- **Essence:** presence checks were incorrectly treated as pinned ledger
+  verification; a valid local-only model with no transport URL was rejected
+  before the existing asynchronous native verifier could consume it. Unix
+  `QFile::link` fixtures also created symlinks instead of regular cache files,
+  and the Run test interpreted a newly legitimate progress state as completion.
+- **Fix owner:** qAnyLabeling checks file presence in the picker and routes
+  pinned local preparation to `ecvModelDownloader`; that existing adapter
+  verifies no-URL inputs on its native worker. Run fixtures stage exact regular
+  files and wait through `Preparing`. Native SHA-ledger checks and result
+  assertions retain their strict contract.
+- **Verification boundary:** owning targets build on Qt5 5.15.2 and Qt6 6.4.2.
+  v172 focused test repetitions are retained independently. A concurrent build
+  changed Qt5's shared runtime, invalidating that run's artifact freeze; the
+  physical v176 closures must pass the replacement focused and complete gates
+  before final acceptance. Receipts are under
+  `build_app/Testing/parity-continuation/model-port-inspection/dual-qt-aggregate-v163/`.
+
+
+### qAnyLabeling Qt6 generic Run fixture omission (2026-12-03)
+
+- **Symptom**: the Qt6 focused CTest process returns zero while its generic
+  `test_qanylabeling_run_path` is skipped because `ram_datasets/demo/demo1.jpg`
+  is absent in the container's mirrored shared data root. Qt5 executes it.
+- **Essence**: CTest's skip return code is not successful inference, and the
+  test asset mirror omitted a required dataset. This is fixture preparation,
+  not a Qt-version behavior difference or a missing application fallback.
+- **Fix**: verify all 68 RAM dataset members against the existing shared
+  sample catalog, prepare the mirror, retain the failed receipt, and repeat
+  the original frozen binaries with unchanged assertions and zero-skip gates.
+  The v187 replacement gate remains pending until all repetitions finish.
+
+
+### qYOLO catalog mirror rejects local conversion recipes (2026-12-03)
+
+- **Symptom**: both Qt-major owning builds succeed, but the v189 catalog
+  mirror test fails HTTPS/repository URL assertions for all three newly
+  registered YOLO11s source recipes.
+- **Essence**: the shared native catalog distinguishes local pinned recipes
+  from published transport assets. The test projected a publication-only URL
+  assumption onto the complete catalog; this is not a Qt-version difference.
+- **Fix**: retain the strict URL checks for all 230 published YOLO entries,
+  require empty URLs and acceptance-pending labels for exactly three local
+  recipes, and continue comparing the full 691-row published export bytewise.
+  The plugin still reads the single public AICore catalog.
+- **Verification boundary**: Qt6's four owning registrations pass 3x without
+  skips; loader audits resolve the frozen AICore library and verify unchanged
+  files. Its existing qAnyLabeling picker test also passes 3x against the new
+  catalog. Qt5 is queued behind the unrelated shared pybind build. Original
+  v189 failures remain under `yolo11s-v189-build/`; replacement receipts are
+  in `yolo11s-v190-build/` and `yolo11s-v192-picker/` beneath
+  `build_app/Testing/parity-continuation/model-port-inspection/`.
+
+- **v198 readback:** both Qt majors now pass the v190 four-registration
+  owning gate and v192 picker gate three times, zero skips and unchanged
+  artifacts. The v187 RAM fixture repair also closes the complete
+  21-registration focused selection on both majors three times, zero skips;
+  its frozen runtime hashes remain unchanged. The complete 57-registration
+  aggregate is still pending and is not implied by these focused passes.
+
+
+### qAnyLabeling YOLO segmentation differs from pinned source polygons (2026-12-03)
+
+- **Symptom**: the workspace's nearest-upsample/largest-contour polygons differ
+  from the upstream's segmentation output on both Qt majors.
+- **Essence**: probability interpolation and proto-grid cropping do not commute
+  with thresholding; inverse image mapping before contour extraction also changes
+  approximation. The pinned source selects the first surviving external contour
+  after its small-fragment filter, not the largest source-image component.
+- **Fix owner**: the existing AICore mask composer owns an explicit probability
+  policy and borrowed cropped canvas window; the existing MaskPolygon owner and
+  AnnotationWorker apply source ordering, closure and floating inverse mapping.
+  Other consumers keep their original nearest/logit contracts.
+- **Verification**: Qt5/Qt6 each pass ten registrations 3x with zero skips and
+  frozen loaders. Real Run's four F32 polygons have exact source vertices on
+  both majors. CPU source accuracy is 7/9: retained Q8 failures remain open,
+  and GPU gates are queued. Evidence: `yolo26s-seg-v218-build/`,
+  `yolo26s-seg-v217-readback/` and `yolo26s-seg-v222-source/` beneath
+  `build_app/Testing/parity-continuation/model-port-inspection/`.
+
+### YOLO segmentation Run fixture selected a display label as family identity (2026-12-03)
+
+- **Symptom**: v214 owning builds fail for a missing public YOLO header;
+  after that repair, v215 Run selects the default model instead of segmentation.
+- **Essence**: the new integration fixture omitted the public catalog declaration
+  and compared combo item data with a translated/display label. The Qt6 asset
+  mirror also omitted this fixture's published model. These are test setup bugs,
+  not Qt-version behavior differences.
+- **Fix owner**: the existing Run test includes the public header, selects stable
+  family id `yolo26s-seg`, and stages verified model/image files in an isolated
+  data root. Production catalog identities and default selection are unchanged.
+- **Verification**: v218 real Run and Preserve pass three times per Qt major,
+  zero skips. Original failed receipts remain in v214/v215/v217 evidence.
+
+### YOLO source probe compares canvas boxes and rejects matching empty polygons (2026-12-03)
+
+- **Symptom**: the first YOLOv8s segmentation source diagnostic reports all
+  default boxes unmatched; after coordinate normalization, low-threshold F32
+  still fails despite identical masks and identical polygon arrays.
+- **Essence**: the pinned non-end-to-end postprocessor leaves boxes on the
+  model canvas, whereas native typed results use source-image units. The
+  polygon comparator also applies a nonempty closure requirement to matching
+  empty instances, which the source intentionally omits from saved shapes.
+- **Fix owner**: the existing offline source probe applies the pinned box
+  inverse transform while retaining raw coordinates, and accepts absent
+  polygons only when both polygons and both masks are empty. No production
+  inference or polygon rule changes for this reference correction.
+- **Verification**: eleven retained-output controls include one-sided empty
+  pixel and missing nonempty shape rejection. Final CPU F32 default/low rows
+  pass with mask IoU 1 and polygon error 0; F16/Q8 failures remain strict.
+  Qt5/Qt6 each pass eleven owning registrations 3x without skips and real UI
+  sidecars retain six exact source polygons. Evidence: `yolov8s-seg-v233-controls/`,
+  `yolov8s-seg-v239-ui-build/`, `yolov8s-seg-v240-readback/` and
+  `yolov8s-seg-v244-source/` under
+  `build_app/Testing/parity-continuation/model-port-inspection/`.
+
+- **Build identity boundary**: the v236 Qt5 compilation succeeded but its
+  sample catalog source changed concurrently in the SDK `examples` metadata.
+  The before/after source check correctly rejected that artifact. Preserve
+  the failed receipt and rebuild current sources; v239 verifies both majors
+  without overwriting the parallel SDK edit or weakening identity checks.
+
+### Additional YOLOv8 segmentation Run cases exit before model selection (2026-12-03)
+
+- **Symptom**: v247 builds succeed, but all four new size-specific Run cases
+  immediately exit with code 2 on both Qt majors. The eleven existing cases
+  still pass; the numerical and UI readback controllers reject the failed
+  owning gate before running inference or comparing outputs.
+- **Essence**: the existing fixture accepts an optional segmentation-family
+  argument, but its main entry point still rejects argc greater than four.
+  This is a test entry-point contract mismatch, independent of the Qt version.
+- **Fix owner**: extend that existing guard to accept five arguments only for
+  the segmentation fixture mode. Keep all shape, label, closure, score and
+  Preserve assertions and production model selection unchanged.
+- **Verification**: v252 Qt5/Qt6 each pass fifteen owning registrations 3x,
+  zero skips, unchanged frozen artifacts, verified loaders and identical
+  691-row published metadata. v254 compares all eight real saved F32 UI
+  outputs with the pinned source: exact polygon vertices on both majors.
+  Original v247 build/test failures and v248/v250 gate rejections remain
+  under `build_app/Testing/parity-continuation/model-port-inspection/`.
+
+### YOLO11s segmentation catalog additions fail stale mirror counts (2026-12-03)
+
+- **Symptom**: the new real Run/Preserve case passes, while the Qt6 owning
+  gate rejects the native and qYOLO catalog mirrors (236 versus 233 total,
+  33 versus 30 closed-set segmentation entries).
+- **Essence**: three new local segmentation recipes were registered without
+  synchronizing the existing exact catalog assertions or the local-URL branch.
+  This is a catalog contract omission, independent of the Qt major.
+- **Fix owner**: update the existing counts and validate all six local recipes;
+  keep published HTTPS, role partition, source thresholds and UI assertions.
+- **Verification**: v264 both Qt majors pass sixteen owning registrations 3x,
+  zero skips; v266 saves five exact source polygons on both majors. Original
+  v261 failures and source-identity rejection remain. Evidence is under
+  `build_app/Testing/parity-continuation/model-port-inspection/`.
+
+### Installed Python wheel preloads a build-tree AICore (2026-12-03)
+
+- **Symptom**: an external wheel installation imports and runs CPU examples,
+  while `/proc/self/maps` reveals AICore and ggml from the workspace. Inspecting
+  only pybind's `ldd` output misses this dependency choice.
+- **Essence**: Python preloads CV_db before importing pybind. CV_db's Linux
+  runtime search lists its build directories before the deployed library
+  directory, so the loader has already selected AICore before pybind loads.
+- **Fix owner**: the AICore-linked CV_db target puts `$ORIGIN` first in its
+  build/install runtime search. Keep the existing wheel assembly and global
+  installation scripts. No Qt source or platform shim is needed.
+- **Verification**: the actual Qt5 CPU/Vulkan wheel passes import, cold ALIKED,
+  four warm CPU examples and dependency inspection with the original build
+  directory unavailable. Its standalone Vulkan example also uses the installed
+  backend. Evidence is in
+  `build_aicore_wheel_cpu/Testing/integration-audit/installed-wheel/`.
+  Native Qt6 CV_db/wheel and other-platform loader acceptance remain open;
+  Qt6 asset-service tests do not establish that wheel boundary.
+
+### Pose annotations differ from the pinned source (2026-12-03)
+
+- **Symptom**: typed pose coordinates agree with the source, but saved UI
+  annotations include different visible points or retain fractional positions.
+- **Essence**: the plugin owns the visibility and shape conversion decisions.
+  The pinned source uses visibility 0.25, integer coordinates and points inside
+  the detection box; a different plugin filter changes the saved annotation
+  even when inference is correct.
+- **Fix owner**: `AnnotationWorker` applies those source decisions while
+  consuming the existing public typed pose result. The existing real Run /
+  Preserve fixture covers both YOLO11s and YOLO26s.
+- **Verification**: Qt5 and Qt6 each pass eighteen owning registrations 3x,
+  with zero skips. Four saved F32 outputs match source labels, grouping and
+  50/49 visible points. Maximum coordinate error is 0.0001220703125 px.
+  Evidence: `build_app/Testing/parity-continuation/model-port-inspection/`
+  `yolo11s-pose-v273-registration/ui-source-keypoints.json` and
+  `yolo11s-pose-v276-build/`. Quantized numeric and GPU acceptance are separate.
+
+### Qt6 pose regression skips a previously supported model (2026-12-03)
+
+- **Symptom**: seventeen Qt6 tests pass, while the old YOLO26 pose Run fixture
+  exits with skip code 77 after adding the YOLO11 pose case.
+- **Essence**: the isolated Qt6 asset root lacks the exact old F32 model;
+  compiling a test or supplying only the new model does not supply its fixtures.
+- **Fix owner**: the acceptance controller explicitly stages and hashes the
+  canonical YOLO26 F32 model in the isolated asset root. No test assertion or
+  application fallback changes.
+- **Verification**: the original failed receipt remains under
+  `yolo11s-pose-v274-build/`; `yolo11s-pose-v276-build/` passes all eighteen
+  registrations 3x on each Qt major without skips.
+
+### Source classifier Run hangs on both Qt majors (2026-12-04)
+
+- **Symptom**: the new classifier Run fixture times out on Qt5 and Qt6; the
+  native probe reports an attention-configuration mismatch before inference.
+- **Essence**: the offline converter wrote `yolo.nl=0`, so the existing loader
+  rejects the model. The probe checked allocation without checking readiness.
+  The UI reaches its ordinary load-error path; this is independent of Qt major.
+- **Fix owner**: the existing source converter uses the established classifier
+  metadata `nl=1`; the probe checks the public readiness API before inspecting
+  a loaded context. Original invalid models and failed gates remain retained.
+- **Verification**: pending the regenerated models' dual-Qt and source gates
+  under `yolo11s-cls-v298-diagnosis/` and the subsequent owning build.
+
+- **Subsequent verification (v299/v302)**: the corrected classifier passes all
+  22 registrations 3x on Qt5 and Qt6 without skips. Actual saved JSON contains
+  the exact 1000 source flags and retains manual shapes and metadata. Full
+  source acceptance remains separate; v305 exposes a missing fixture and
+  v308 registers its independently pinned shared asset before rerunning.
+
+### World source checkpoint rejects an empty prompt on both Qt majors (2026-12-04)
+
+- **Symptom**: a World v2 checkpoint with a valid embedded vocabulary cannot run
+  without a text prompt and unnecessarily requests a separate text encoder.
+- **Essence**: the UI and worker apply the custom-class requirement to the
+  checkpoint-vocabulary path. The loaded model already owns the class vectors.
+- **Fix owner**: AnnotationWindow permits the empty World prompt and requests
+  text weights only for explicit classes; AnnotationWorker calls the existing
+  typed detect-image API for the embedded vocabulary. Explicit class inference
+  retains the established public API and text-encoder ownership.
+- **Verification**: `yolow-v318-build/` passes thirty registrations 3x on each
+  Qt major, including the four source vocabulary flows and existing custom
+  World plus RAM flow. Eight real saved F32 sidecars match source outputs with
+  maximum coordinate error 0.000125885009765625 px. Quantized and GPU numeric
+  qualification remains separate under `yolow-v319-source/`.
+
+
+### YOLOv9 hides NMS controls after a catalog registration (2026-12-04)
+
+- **Symptom**: the Qt6 catalog contract rejects twelve newly added YOLOv9
+  source entries; the UI hides their IoU control.
+- **Essence**: the new rows copied the YOLOv10 end-to-end flag even though
+  the selected YOLOv9/GELAN output requires NMS. The runtime graph metadata
+  and the catalog describe different heads; this is independent of Qt major.
+- **Fix owner**: the existing task catalog sets end2end to zero for all
+  twelve entries. Existing assertions and the native head remain unchanged.
+- **Verification**: retain the failed v354 evidence. The corrected 47-case
+  Qt5/Qt6 gate is v364; full source acceptance is separately owned by v365.
+  v364 completes all 47 cases three times on each Qt major, with no failures
+  or skips. Eight saved source sidecars pass; both published catalogs retain
+  the same 691 entries. The v365 source freeze recovers the exact compiled
+  sample catalog from the hash-verified Qt6 mirror after an unrelated SDK
+  example changes in the live workspace; the SDK update is preserved.
+
+### DeepLSD color image conversion differs between Qt majors (2026-12-04)
+
+- **Symptom**: the installed Python example rejects RGB images; accepting an
+  RGB888 view then produces different distance/angle fields from the plugin's
+  grayscale input on Qt6.
+- **Essence**: the facade only accepted grayscale, while the registered sample
+  decodes as color. Qt6's RGB888 grayscale kernel also rounds differently from
+  the RGB32 conversion used by the decoded plugin image.
+- **Fix owner**: the public DeepLSD image-view entry point reuses native view
+  validation and packed RGB conversion, then converts through RGB32 to
+  Grayscale8. The existing grayscale inference API and plugin remain unchanged.
+- **Verification**: the real model probe checks bit-exact distance/angle fields
+  and cleared outputs after an invalid stride. Qt5 contract/model CTests and
+  isolated Qt6 CPU/Vulkan model CTests pass. Evidence is retained in
+  `build_aicore_wheel_cpu/Testing/integration-audit/no-new-dependencies/`.
+
+### Copied private headers leave mixed object layouts (2026-12-04)
+
+- **Symptom**: the YOLOv5 Qt6 gate crashes in existing inference scenarios
+  with invalid frees and missing ggml context storage; Qt5 initially lists
+  52 cases despite five newly registered CMake tests.
+- **Essence**: reviewed proposals were applied with `copy2`, preserving older
+  timestamps. Some objects used the extended private model structure while
+  other objects retained its previous layout. Generated CTest files also
+  retained the earlier registration set. Matching source bytes alone did
+  not prove that every dependent object had been rebuilt.
+- **Fix owner**: proposal application uses `copyfile`; mirrored build inputs
+  refresh dependency timestamps, and owning build controllers explicitly
+  configure before compiling. All YOLO translation units are rebuilt before
+  freezing the runtime and its compiled-source snapshot.
+- **Verification**: preserve the failed v407 Qt6 runtime and receipts. The
+  corrected Qt5 v407 and Qt6 v412 controllers each require 57 cases three
+  times, loader checks and source sample checks. Subsequent v414 controllers
+  retain the same dependency and configuration rules for 63 cases. Numeric
+  source and backend checks remain independent mandatory gates.
+
+
+### DAMO filtering and result caps differ from the source (2026-12-04)
+
+- **Symptom**: newly migrated DAMO models lose selected classes and omit
+  low-confidence detections in the annotation workflow.
+- **Essence**: the source filters classes before class-agnostic NMS and does
+  not impose the inherited 300-box cap. Source low-threshold scenes retain
+  493-588 boxes; the mismatch is independent of Qt major.
+- **Fix owner**: the existing D-FINE context owns class selection, clearing
+  and source NMS semantics. The existing worker forwards the class selection
+  and requests uncapped results for this workflow.
+- **Verification**: v477 freezes the compiled owners and completes 81 cases
+  three times on both Qt majors, plus loader and public-sample audits.
+  v484 separately passes all 63 CPU numeric rows; Vulkan/CUDA acceptance
+  continues in the serialized v483 queue. No numeric threshold is changed.
+
+### RT-DETR catalog assertions crossed task ownership (2026-12-04)
+
+- Symptom: the v504 Qt6 CatalogMirror check expects 355 entries but the
+  public YOLO catalog reports 353; the two new RT-DETR UI cases pass.
+- Essence: RT-DETR L/X belong to the D-FINE catalog. qYOLO mirrors the
+  independent YOLO catalog, so adding D-FINE rows to its count assertions
+  mixes owners without changing the consumer's actual data source.
+- Fix: remove the unrelated count increases from the existing qYOLO test;
+  retain the RT-DETR registrations and all source numeric/UI checks. v514
+  rebuilds frozen binaries for the complete repeated dual-Qt gate. The
+  v504 failure is retained and is not superseded until both majors pass.
+
+### Standalone installed-wheel probe cannot decode an image (2026-12-04)
+
+- **Symptom**: the external ALIKED probe links the installed wheel's Qt5
+  runtime but QImage cannot decode its verified JPEG fixture.
+- **Essence**: that Qt runtime's compiled plugin prefix points outside the
+  relocated installation. The standalone test process did not configure the
+  wheel's installed image-format plugin directory; Python package initialization
+  already owns that setup for normal wheel users.
+- **Fix owner**: the external probe fixture sets `QT_PLUGIN_PATH` to the
+  installed wheel's `lib` directory. No production decoder or Qt API changes
+  are required. The same fixture passes the CPU and Vulkan probe checks; an
+  isolated Qt6 CPU probe also passes. Its CPU-only runtime cannot accept Vulkan.
+
+## In-flight tagger-change test instead changes model preparation
+
+- **Symptom**: the Qt6 tagged run-path regression fails its stale-result
+  assertion after downloading an already correct CLIP GGUF into a fresh cache.
+- **Essence**: hardlinked model bytes have no integrity ledger. The shared
+  cheap-check preparation path correctly starts verification/download, while
+  the test's timer changes the generation before inference starts. Preparation
+  then correctly declines to restart an obsolete generation. The test never
+  exercised the in-flight inference transition its assertion describes.
+- **Fix owner**: qAnyLabeling's tagged run-path fixture deeply verifies each
+  pinned GGUF through ecvAssetIntegrity before triggering inference and its
+  generation-change timer. Product download and generation behavior, and all
+  existing stale-result/save/undo assertions, remain unchanged.
+- **Verification**: v645 passes three Qt6 runs with independent initially
+  ledger-free caches and records all model digests and unchanged runtime
+  identities. Qt5 and the complete repeated dual-Qt matrix remain pending.
+
+## YOLO segmentation class selection does not reach inference
+
+- **Symptom**: real Qt5 and Qt6 segmentation run paths retain every class
+  after the class-selection dialog accepts `person` (v692).
+- **Essence**: the window, worker and C API each restricted filtering to older
+  detection paths. Showing the button alone left a second filename-based
+  request filter that silently dropped the accepted selection.
+- **Fix owner**: the existing window exposes closed-set detection/segmentation
+  controls and forwards the selection when that control is available. The
+  existing worker and C API pass it to the segmentation postprocessor. No new
+  inference path or Qt-version shim is needed.
+- **Verification**: the original-model F32 person-filter probe passes with
+  exact masks and polygons; focused contracts pass both Qt majors. v693 passes
+  eight real-window scenes three times on each Qt major, with no skips and
+  unchanged frozen payloads. The original v692 failures remain preserved.
+
+
+## Deferred model catalogs are empty during real-window tests (2026-12-04)
+
+- **Symptom**: Qt5 v714 fails family selection with zero model choices; the
+  earlier single `processEvents()` call had not delivered the existing deferred
+  catalog callback. Candidate preloads also reached the X server launcher.
+- **Essence**: one event-loop pass does not establish asynchronous readiness.
+  The test selected a model before its owning window populated the catalog.
+- **Fix owner**: the existing run-path test waits for populated model and device
+  combos before selecting. Product initialization remains owned by the window.
+  The regression launcher applies candidate loader variables after `xvfb-run`,
+  so the X server and its teardown keep their own runtime.
+- **Verification**: v723 Qt6 classifier plus both RiO scenes pass three complete
+  repeats, without skips; frozen runtime and asset hashes remain unchanged.
+  v721 Qt5's full 96-scene rerun remains active. The original v714 failures and
+  v721 Qt6 selection-setup failure remain preserved.
+
 ## Facet scene tests abort on displayless Linux CI
 
 - **Symptom** — `facet_scene_perf` aborts with
@@ -1779,3 +2248,16 @@ same cause. Receipt:
 - **Verification** — Replayed packaging against the arm64 installer payload
   and the Conda SDL3 build used by CI. The resulting `libSDL3.dylib` sits
   beside SDL2 and links only to system libraries.
+
+
+## macOS installed binding tests expect the Linux locale name
+
+- **Symptom** — A binding script running from a Unicode path succeeds, but
+  its locale assertion rejects the observed `LC_CTYPE=UTF-8` on macOS.
+  [Runner log](https://github.com/Asher-1/ACloudViewer/actions/runs/47322790689/job/145068642393)
+- **Essence** — Qt's
+  [Darwin locale initialization](https://github.com/qt/qtbase/blob/v6.9.3/src/corelib/kernel/qcoreapplication.cpp#L530-L574)
+  uses `UTF-8` for the neutral UTF-8 character type when starting in the C
+  locale. The assertion expected the Linux spelling `C.UTF-8`.
+- **Fix** — Assert the platform's neutral locale name and keep the C locale
+  input, UTF-8 filesystem encoding, and real Unicode path checks.

@@ -1,0 +1,99 @@
+// ----------------------------------------------------------------------------
+// -                        CloudViewer: www.cloudViewer.org                  -
+// ----------------------------------------------------------------------------
+// Copyright (c) 2018-2024 www.cloudViewer.org
+// SPDX-License-Identifier: MIT
+// ----------------------------------------------------------------------------
+
+#include "pybind/aicore/sam3/sam.h"
+
+#include "cloudViewer/aicore/sam3/Sam.h"
+#include "pybind/aicore/common/utils.h"
+
+namespace cloudViewer {
+namespace py = pybind11;
+using namespace py::literals;
+using namespace aicore_binding;
+
+void pybind_aicore_sam3_Sam(pybind11::module& ai) {
+    py::class_<aicore::PromptSegmentationResult>(ai, "PromptSegmentationResult")
+            .def_readonly("boxes", &aicore::PromptSegmentationResult::boxes)
+            .def_property_readonly(
+                    "scores",
+                    [](const aicore::PromptSegmentationResult& r) {
+                        return ScalarList<float>(r.scores);
+                    })
+            .def_property_readonly(
+                    "iou",
+                    [](const aicore::PromptSegmentationResult& r) {
+                        return ScalarList<float>(r.iou);
+                    })
+            .def_property_readonly(
+                    "instance_ids",
+                    [](const aicore::PromptSegmentationResult& r) {
+                        return ScalarList<int32_t>(r.instance_ids);
+                    })
+            .def_readonly("masks", &aicore::PromptSegmentationResult::masks)
+            .def_readonly("timings",
+                          &aicore::PromptSegmentationResult::timings);
+
+    auto sam = py::class_<aicore::SamSession>(ai, "SamSession");
+
+    sam.def(py::init<const std::string&, const std::string&, int, int, int>(),
+            "model_path"_a, "device"_a = "auto", "threads"_a = 0,
+            "image_size"_a = 0, "sam2_profile"_a = 0,
+            py::call_guard<py::gil_scoped_release>());
+
+    bindSessionLifetime(sam);
+
+    sam.def(
+            "segment",
+            [](aicore::SamSession& session, py::array image,
+               const std::string& text,
+               const std::vector<std::array<float, 2>>& positive,
+               const std::vector<std::array<float, 2>>& negative,
+               const std::vector<std::array<float, 4>>& boxes,
+               const std::vector<std::array<float, 4>>& negative_boxes,
+               bool multimask, float score_threshold, float nms_threshold) {
+                BorrowedImage input(std::move(image));
+                py::gil_scoped_release release;
+                return session.Segment(input.view(), text, positive, negative,
+                                       boxes, negative_boxes, multimask,
+                                       score_threshold, nms_threshold);
+            },
+            "image"_a, "text"_a = "",
+            "positive_points"_a = std::vector<std::array<float, 2>>{},
+            "negative_points"_a = std::vector<std::array<float, 2>>{},
+            "boxes"_a = std::vector<std::array<float, 4>>{},
+            "negative_boxes"_a = std::vector<std::array<float, 4>>{},
+            "multimask"_a = false, "score_threshold"_a = 0,
+            "nms_threshold"_a = 0);
+
+    sam.def(
+            "track",
+            [](aicore::SamSession& session, py::array image,
+               const std::string& text, bool propagate) {
+                BorrowedImage input(std::move(image));
+                py::gil_scoped_release release;
+                return session.Track(input.view(), text, propagate);
+            },
+            "image"_a, "text"_a = "", "propagate"_a = false);
+
+    sam.def(
+            "add_instance",
+            [](aicore::SamSession& session,
+               const std::vector<std::array<float, 2>>& positive,
+               const std::vector<std::array<float, 2>>& negative,
+               const ScalarList<float>& box) {
+                py::gil_scoped_release release;
+                return session.AddInstance(positive, negative, box);
+            },
+            "positive_points"_a,
+            "negative_points"_a = std::vector<std::array<float, 2>>{},
+            "box"_a = ScalarList<float>{});
+
+    sam.def("reset_tracker", &aicore::SamSession::ResetTracker,
+            py::call_guard<py::gil_scoped_release>());
+}
+
+}  // namespace cloudViewer

@@ -23,6 +23,9 @@ TEST(FacedetectCApiContract, AbiAndNullContextGuards) {
 
     EXPECT_EQ(aicore_facedetect_load_opts(nullptr, nullptr), nullptr);
     EXPECT_EQ(aicore_facedetect_is_ready(nullptr), 0);
+    EXPECT_EQ(aicore_facedetect_context_device(nullptr), nullptr);
+    EXPECT_EQ(aicore_facedetect_set_detection_thresholds(nullptr, .5f, .4f),
+              -1);
     EXPECT_EQ(aicore_facedetect_last_error(nullptr), nullptr);
     EXPECT_EQ(aicore_facedetect_detect_image(nullptr, nullptr), -1);
     EXPECT_EQ(aicore_facedetect_analyze_image(nullptr, nullptr, 0.0f), -1);
@@ -57,6 +60,8 @@ TEST(FacedetectCApiContract, OptionsAndMissingModelExposeErrorContext) {
             aicore_facedetect_load_opts("/nonexistent/fd.gguf", opts);
     ASSERT_NE(ctx, nullptr);
     EXPECT_EQ(aicore_facedetect_is_ready(ctx), 0);
+    EXPECT_EQ(aicore_facedetect_context_device(ctx), nullptr);
+    EXPECT_EQ(aicore_facedetect_set_detection_thresholds(ctx, .5f, .4f), -1);
     EXPECT_NE(aicore_facedetect_last_error(ctx), nullptr);
     EXPECT_NE(aicore_facedetect_info_json(ctx), nullptr);
     aicore_facedetect_free(ctx);

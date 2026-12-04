@@ -53,6 +53,88 @@
     <context>
         <name>AnnotationWindow</name>
         <message>
+            <source>Custom file</source>
+            <translation>カスタムファイル</translation>
+        </message>
+        <message>
+            <source>Missing file</source>
+            <translation>ファイルが見つかりません</translation>
+        </message>
+        <message>
+            <source>Invalid file</source>
+            <translation>無効なファイル</translation>
+        </message>
+        <message>
+            <source>User-owned GGUF: %1
+Template: %2
+The task checks model compatibility when loading.</source>
+            <translation>ユーザーの GGUF: %1
+テンプレート: %2
+読み込み時にモデルの互換性を確認します。</translation>
+        </message>
+        <message>
+            <source>Import GGUF...</source>
+            <translation>GGUF をインポート...</translation>
+        </message>
+        <message>
+            <source>Select a catalog model as the task template, then choose a compatible GGUF.</source>
+            <translation>カタログのモデルをタスクのテンプレートに選び、互換性のある GGUF を選択してください。</translation>
+        </message>
+        <message>
+            <source>Remove reference</source>
+            <translation>参照を削除</translation>
+        </message>
+        <message>
+            <source>Delete cached file...</source>
+            <translation>キャッシュファイルを削除...</translation>
+        </message>
+        <message>
+            <source>Import compatible GGUF</source>
+            <translation>互換性のある GGUF をインポート</translation>
+        </message>
+        <message>
+            <source>GGUF models (*.gguf)</source>
+            <translation>GGUF モデル (*.gguf)</translation>
+        </message>
+        <message>
+            <source>Cannot import model</source>
+            <translation>モデルをインポートできません</translation>
+        </message>
+        <message>
+            <source>Select a readable GGUF model of at least 64 KiB.</source>
+            <translation>読み取り可能な 64 KiB 以上の GGUF モデルを選択してください。</translation>
+        </message>
+        <message>
+            <source>Delete cached model</source>
+            <translation>キャッシュ済みモデルを削除</translation>
+        </message>
+        <message>
+            <source>Delete this cached file? Other tasks may use it and will need to download it again.
+
+%1</source>
+            <translation>このキャッシュファイルを削除しますか？他のタスクでも使用されている場合は、再ダウンロードが必要になります。
+
+%1</translation>
+        </message>
+        <message>
+            <source>Cannot delete model</source>
+            <translation>モデルを削除できません</translation>
+        </message>
+        <message>
+            <source>The cached file is in use or cannot be removed:
+%1</source>
+            <translation>キャッシュファイルが使用中、または削除できません:
+%1</translation>
+        </message>
+        <message>
+            <source>Custom: %1 [%2 / %3]</source>
+            <translation>カスタム: %1 [%2 / %3]</translation>
+        </message>
+        <message>
+            <source>Custom GGUF is missing or invalid: %1</source>
+            <translation>カスタム GGUF が見つからないか無効です: %1</translation>
+        </message>
+        <message>
             <source>Browse models...</source>
             <translation>モデルを参照…</translation>
         </message>

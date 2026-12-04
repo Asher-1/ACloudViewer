@@ -53,6 +53,88 @@
     <context>
         <name>AnnotationWindow</name>
         <message>
+            <source>Custom file</source>
+            <translation>自定义文件</translation>
+        </message>
+        <message>
+            <source>Missing file</source>
+            <translation>文件缺失</translation>
+        </message>
+        <message>
+            <source>Invalid file</source>
+            <translation>文件无效</translation>
+        </message>
+        <message>
+            <source>User-owned GGUF: %1
+Template: %2
+The task checks model compatibility when loading.</source>
+            <translation>用户 GGUF：%1
+模板：%2
+加载时将检查模型兼容性。</translation>
+        </message>
+        <message>
+            <source>Import GGUF...</source>
+            <translation>导入 GGUF...</translation>
+        </message>
+        <message>
+            <source>Select a catalog model as the task template, then choose a compatible GGUF.</source>
+            <translation>选择目录模型作为任务模板，然后选择兼容的 GGUF。</translation>
+        </message>
+        <message>
+            <source>Remove reference</source>
+            <translation>移除引用</translation>
+        </message>
+        <message>
+            <source>Delete cached file...</source>
+            <translation>删除缓存文件...</translation>
+        </message>
+        <message>
+            <source>Import compatible GGUF</source>
+            <translation>导入兼容的 GGUF</translation>
+        </message>
+        <message>
+            <source>GGUF models (*.gguf)</source>
+            <translation>GGUF 模型 (*.gguf)</translation>
+        </message>
+        <message>
+            <source>Cannot import model</source>
+            <translation>无法导入模型</translation>
+        </message>
+        <message>
+            <source>Select a readable GGUF model of at least 64 KiB.</source>
+            <translation>请选择可读取且大小至少为 64 KiB 的 GGUF 模型。</translation>
+        </message>
+        <message>
+            <source>Delete cached model</source>
+            <translation>删除缓存模型</translation>
+        </message>
+        <message>
+            <source>Delete this cached file? Other tasks may use it and will need to download it again.
+
+%1</source>
+            <translation>删除此缓存文件？其他任务可能也会使用它，届时需要重新下载。
+
+%1</translation>
+        </message>
+        <message>
+            <source>Cannot delete model</source>
+            <translation>无法删除模型</translation>
+        </message>
+        <message>
+            <source>The cached file is in use or cannot be removed:
+%1</source>
+            <translation>缓存文件正在使用中或无法删除：
+%1</translation>
+        </message>
+        <message>
+            <source>Custom: %1 [%2 / %3]</source>
+            <translation>自定义：%1 [%2 / %3]</translation>
+        </message>
+        <message>
+            <source>Custom GGUF is missing or invalid: %1</source>
+            <translation>自定义 GGUF 文件缺失或无效：%1</translation>
+        </message>
+        <message>
             <source>Browse models...</source>
             <translation>浏览模型…</translation>
         </message>

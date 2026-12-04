@@ -8,6 +8,7 @@
 #include "tasks/rfdetr/image_io.hpp"
 
 #include "common/capi_utils.hpp"
+#include "common/image_utils.hpp"
 #include "tasks/rfdetr/common.hpp"
 #include "tasks/rfdetr/visualize.hpp"
 
@@ -301,7 +302,7 @@ extern "C" rfdetr_status rfdetr_preprocess(const rfdetr_image* img,
                                            int target_h,
                                            const float mean[3],
                                            const float std_[3],
-                                           bool bilinear_no_antialias,
+                                           RfDetrResizeMode resize_mode,
                                            float** out_data,
                                            int* out_w,
                                            int* out_h) {
@@ -324,7 +325,30 @@ extern "C" rfdetr_status rfdetr_preprocess(const rfdetr_image* img,
     float* buf = (float*)std::malloc(n_elems * sizeof(float));
     if (!buf) return RFDETR_ERR_OUT_OF_MEMORY;
 
-    if (bilinear_no_antialias) {
+    if (resize_mode == RfDetrResizeMode::PilBilinear) {
+        aicore::img::Image source;
+        source.width = img->width;
+        source.height = img->height;
+        source.channels = img->channels;
+        source.bgr = img->bgr;
+        source.row_stride_bytes = img->row_stride_bytes;
+        source.borrowed_data = rfdetr_image_rgb_data(img);
+        const auto resized = aicore::img::resize_u8_antialias(
+                source, target_w, target_h,
+                aicore::img::ResampleFilter::Bilinear,
+                aicore::img::ResampleImpl::kPil13);
+        for (int c = 0; c < 3; ++c)
+            for (int y = 0; y < target_h; ++y)
+                for (int x = 0; x < target_w; ++x) {
+                    const float v =
+                            resized.data()[(static_cast<size_t>(y) * target_w +
+                                            x) * 3 +
+                                           c] /
+                            255.0f;
+                    buf[(static_cast<size_t>(c) * target_h + y) * target_w +
+                        x] = (v - mean[c]) / std_[c];
+                }
+    } else if (resize_mode == RfDetrResizeMode::BilinearNoAntialias) {
         /* RF-DETR 1.9 uses torchvision F.resize(..., antialias=False) at
          * inference to match its cv2.INTER_LINEAR training pipeline: plain
          * bilinear with align_corners=false (half-pixel source centers), no

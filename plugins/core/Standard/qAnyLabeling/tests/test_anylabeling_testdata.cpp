@@ -10,8 +10,8 @@
 // members. Warm reuse (already-extracted / verified-zip) is a separate,
 // cheaper check. The archive itself is assembled by the plugin's
 // scripts/build_test_data.py from the official X-AnyLabeling-GGML demo
-// assets; the manifest row (anylabeling-test-data) pins the archive and
-// member digests.
+// assets; the shared sample catalog entry (anylabeling-test-data) pins the
+// archive and member digests.
 
 #include <gtest/gtest.h>
 
@@ -21,18 +21,12 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QtGlobal>
 
+#include "aicore/assets_capi.h"
 #include "ecvTestDataRepository.h"
-
-#ifndef QANY_VALIDATION_MANIFEST
-#define QANY_VALIDATION_MANIFEST ""
-#endif
 
 namespace {
 
@@ -52,23 +46,14 @@ void makeCold() {
     QDir(extractPath()).removeRecursively();
 }
 
-/** The manifest row for this archive: {} when unavailable. */
-QJsonObject manifestEntry() {
-    const QString path = QStringLiteral(QANY_VALIDATION_MANIFEST);
-    if (path.isEmpty()) return {};
-    QFile manifest(path);
-    if (!manifest.open(QIODevice::ReadOnly)) return {};
-    const QJsonArray assets = QJsonDocument::fromJson(manifest.readAll())
-                                      .object()
-                                      .value(QStringLiteral("input_assets"))
-                                      .toArray();
-    for (const QJsonValue& value : assets) {
-        const QJsonObject entry = value.toObject();
-        if (entry.value(QStringLiteral("id")).toString() ==
-            QStringLiteral("anylabeling-test-data"))
+const aicore_sample_catalog_entry* datasetEntry() {
+    for (int i = 0; i < aicore_sample_catalog_count(); ++i) {
+        const auto* entry = aicore_sample_catalog_at(i);
+        if (entry && QString::fromUtf8(entry->asset_id) ==
+                             QStringLiteral("anylabeling-test-data"))
             return entry;
     }
-    return {};
+    return nullptr;
 }
 
 /** ensureDatasetReady resolves synchronously when the verified zip is
@@ -104,19 +89,15 @@ TEST(AnyLabelingTestData, MetadataAndPinnedDigest) {
     // — an empty digest would mean an unpinned asset.
     EXPECT_EQ(info.anchor.digestHex.size(), 64);
 
-    // The C++ pin and the validation-manifest pin must never drift.
-    const QJsonObject entry = manifestEntry();
-    ASSERT_FALSE(entry.isEmpty())
-            << "validation_manifest.json lacks the anylabeling-test-data row";
-    EXPECT_EQ(entry.value(QStringLiteral("sha256")).toString(),
-              info.anchor.digestHex);
-    EXPECT_EQ(entry.value(QStringLiteral("size_bytes")).toInt(), 13429923);
-    EXPECT_TRUE(entry.value(QStringLiteral("archive")).toBool());
-    // Plugin UI demo data: no AICore probe consumes it, so the manifest
-    // tasks field (gate download scope) must stay empty.
-    EXPECT_EQ(entry.value(QStringLiteral("tasks")).toArray().size(), 0);
-    EXPECT_FALSE(
-            entry.value(QStringLiteral("extracted_files")).toArray().isEmpty());
+    const auto* entry = datasetEntry();
+    ASSERT_NE(entry, nullptr);
+    EXPECT_EQ(QString::fromLatin1(entry->sha256), info.anchor.digestHex);
+    EXPECT_EQ(entry->size_bytes, 13429923u);
+    EXPECT_EQ(QString::fromUtf8(entry->download_url), info.downloadUrl);
+    // Plugin UI demo data: no AICore probe consumes it, so the catalog
+    // task list (gate download scope) must stay empty.
+    EXPECT_EQ(entry->task_count, 0u);
+    EXPECT_GT(entry->member_count, 0u);
 }
 
 TEST(AnyLabelingTestData, ColdDownloadExtractAndDemoFill) {
@@ -178,20 +159,21 @@ TEST(AnyLabelingTestData, WarmCachePinnedMembersAndReuse) {
         EXPECT_FALSE(path.isEmpty()) << member.toUtf8().constData();
         EXPECT_TRUE(QFileInfo::exists(path)) << member.toUtf8().constData();
     }
-    for (const auto& value :
-         manifestEntry().value("extracted_files").toArray()) {
-        const auto member = value.toObject();
-        const QString relative = member.value("relative_path").toString();
+    const auto* entry = datasetEntry();
+    ASSERT_NE(entry, nullptr);
+    for (size_t i = 0; i < entry->member_count; ++i) {
+        const auto& member = entry->members[i];
+        const QString relative = QString::fromUtf8(member.relative_path);
         QFile file(
                 QDir(ecvTestDataRepository::extractDir()).filePath(relative));
         ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << qPrintable(relative);
         const QByteArray contents = file.readAll();
-        EXPECT_EQ(contents.size(), member.value("size_bytes").toInt());
+        EXPECT_EQ(static_cast<uint64_t>(contents.size()), member.size_bytes);
         EXPECT_EQ(QString::fromLatin1(
                           QCryptographicHash::hash(contents,
                                                    QCryptographicHash::Sha256)
                                   .toHex()),
-                  member.value("sha256").toString())
+                  QString::fromLatin1(member.sha256))
                 << qPrintable(relative);
     }
     // The retained zip stays cached for offline re-extraction.

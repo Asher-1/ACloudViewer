@@ -13,6 +13,7 @@
 #include "ggml.h"
 #include "tasks/rfdetr/common.hpp"
 #include "tasks/rfdetr/trace.hpp"
+#include "tasks/rfdetr/transformer_ops.hpp"
 
 namespace rfdetr {
 
@@ -24,8 +25,10 @@ constexpr float kLnEps = 1e-6f;
 ggml_tensor* layer_norm_eps(ggml_context* ctx,
                             ggml_tensor* x,
                             ggml_tensor* weight,
-                            ggml_tensor* bias) {
-    ggml_tensor* y = ggml_norm(ctx, x, kLnEps);
+                            ggml_tensor* bias,
+                            bool source_math,
+                            bool residual = false) {
+    ggml_tensor* y = ops::norm(ctx, x, kLnEps, source_math, residual);
     y = ggml_mul(ctx, y, weight);
     y = ggml_add(ctx, y, bias);
     return y;
@@ -51,7 +54,8 @@ ggml_tensor* sdpa_attention(ggml_context* ctx,
                             ggml_tensor* bv,
                             ggml_tensor* Wo,
                             ggml_tensor* bo,
-                            int n_heads) {
+                            int n_heads,
+                            bool source_math) {
     const int dim = (int)x->ne[0];
     const int T = (int)x->ne[1];
     const int B = (int)x->ne[2];
@@ -60,7 +64,7 @@ ggml_tensor* sdpa_attention(ggml_context* ctx,
     /* Project Q/K/V. mul_mat with W (dim, dim) and x (dim, T, B) yields
      * (dim, T, B). Bias add is broadcast over T, B via ggml_can_repeat. */
     auto project = [&](ggml_tensor* W, ggml_tensor* b) -> ggml_tensor* {
-        ggml_tensor* p = ggml_mul_mat(ctx, W, x);
+        ggml_tensor* p = ops::mul_mat(ctx, W, x, source_math);
         return ggml_add(ctx, p, b);
     };
     ggml_tensor* q = project(Wq, bq);
@@ -81,14 +85,20 @@ ggml_tensor* sdpa_attention(ggml_context* ctx,
     /* logits = (k_j · q_i) / sqrt(head_dim). Pre-scale Q before the matmul
      * (mathematically equivalent to scaling logits, slightly fewer rounding
      * steps). ggml_soft_max normalizes along ne[0] (the key axis). */
-    q = ggml_scale(ctx, q, 1.0f / std::sqrt((float)head_dim));
-    ggml_tensor* logits = ggml_mul_mat(ctx, k, q);
-    logits = ggml_soft_max(ctx, logits);
+    if (!source_math) {
+        q = ggml_scale(ctx, q, 1.0f / std::sqrt((float)head_dim));
+    }
+    ggml_tensor* logits = ops::mul_mat(ctx, k, q, source_math, false);
+    if (source_math) {
+        const float scale = std::sqrt(1.0f / std::sqrt((float)head_dim));
+        logits = ggml_scale(ctx, logits, scale * scale);
+    }
+    logits = ops::softmax(ctx, logits, source_math);
 
     /* out[d, i] = sum_j v[d, j] * logits[j, i]. Permute v so token axis is
      * ne[0] for mul_mat: (T, head_dim, n_heads, B). */
     ggml_tensor* v_t = ggml_cont(ctx, ggml_permute(ctx, v, 1, 0, 2, 3));
-    ggml_tensor* out = ggml_mul_mat(ctx, v_t, logits);
+    ggml_tensor* out = ops::mul_mat(ctx, v_t, logits, source_math, false);
     /* out ne = (head_dim, T, n_heads, B) */
 
     /* Merge heads: (head_dim, T, n_heads, B) → permute → (head_dim, n_heads,
@@ -97,8 +107,7 @@ ggml_tensor* sdpa_attention(ggml_context* ctx,
     out = ggml_reshape_3d(ctx, out, dim, T, B);
 
     /* Output projection. */
-    out = ggml_mul_mat(ctx, Wo, out);
-    out = ggml_add(ctx, out, bo);
+    out = ops::linear(ctx, Wo, out, bo, source_math);
     return out;
 }
 
@@ -109,12 +118,11 @@ ggml_tensor* mlp_block(ggml_context* ctx,
                        ggml_tensor* W1,
                        ggml_tensor* b1,
                        ggml_tensor* W2,
-                       ggml_tensor* b2) {
-    ggml_tensor* h = ggml_mul_mat(ctx, W1, x);
-    h = ggml_add(ctx, h, b1);
-    h = ggml_gelu_erf(ctx, h);
-    h = ggml_mul_mat(ctx, W2, h);
-    h = ggml_add(ctx, h, b2);
+                       ggml_tensor* b2,
+                       bool source_math) {
+    ggml_tensor* h = ops::linear(ctx, W1, x, b1, source_math);
+    h = ops::gelu(ctx, h, source_math);
+    h = ops::linear(ctx, W2, h, b2, source_math);
     return h;
 }
 
@@ -374,10 +382,13 @@ BackboneOutput dinov2_forward(ggml_context* ctx,
     ggml_tensor* b_pe = fetch(m, "backbone.patch_embed.bias");
     if (!W_pe || !b_pe) return out;
 
-    ggml_tensor* conv = ggml_conv_2d(ctx, W_pe, input,
-                                     /*s0*/ patch_size, /*s1*/ patch_size,
-                                     /*p0*/ 0, /*p1*/ 0,
-                                     /*d0*/ 1, /*d1*/ 1);
+    ggml_tensor* conv = ops::conv_2d(
+            ctx, W_pe, input,
+            /*s0*/ patch_size, /*s1*/ patch_size,
+            /*p0*/ 0, /*p1*/ 0,
+            /*d0*/ 1, /*d1*/ 1,
+            m.config.postprocess_mode == RfDetrPostprocessMode::XAnyLabeling,
+            m.config.uses_fused_source_math());
     /* conv ne = (W_p, H_p, dim, 1). */
     ggml_tensor* b_pe_r = ggml_reshape_3d(ctx, b_pe, 1, 1, b_pe->ne[0]);
     ggml_tensor* feat = ggml_add(ctx, conv, b_pe_r);
@@ -495,11 +506,13 @@ BackboneOutput dinov2_forward(ggml_context* ctx,
         ggml_tensor* shortcut = x;
 
         /* --- norm1 + attention --- */
-        ggml_tensor* h = layer_norm_eps(ctx, x, n1w, n1b);
+        ggml_tensor* h = layer_norm_eps(ctx, x, n1w, n1b,
+                                        m.config.uses_fused_source_math());
 
         if (is_windowed_block(m.config, (uint32_t)i)) {
             /* Per-window MHA on (dim, T_full, n_windows). */
-            h = sdpa_attention(ctx, h, qW, qB, kW, kB, vW, vB, oW, oB, n_heads);
+            h = sdpa_attention(ctx, h, qW, qB, kW, kB, vW, vB, oW, oB, n_heads,
+                               m.config.uses_fused_source_math());
         } else {
             /* Global attention: collapse windows. HF reshapes the windowed
              * tensor (B*W^2, T_full, C) → (B, W^2 * T_full, C). The 16 CLS
@@ -508,7 +521,7 @@ BackboneOutput dinov2_forward(ggml_context* ctx,
             const int T_long = T_full * n_windows;
             ggml_tensor* h2 = ggml_reshape_3d(ctx, h, h->ne[0], T_long, 1);
             h2 = sdpa_attention(ctx, h2, qW, qB, kW, kB, vW, vB, oW, oB,
-                                n_heads);
+                                n_heads, m.config.uses_fused_source_math());
             h = ggml_reshape_3d(ctx, h2, h2->ne[0], T_full, n_windows);
         }
 
@@ -518,8 +531,10 @@ BackboneOutput dinov2_forward(ggml_context* ctx,
         x = ggml_add(ctx, shortcut, h);
 
         /* --- norm2 + MLP --- */
-        ggml_tensor* y = layer_norm_eps(ctx, x, n2w, n2b);
-        y = mlp_block(ctx, y, f1W, f1B, f2W, f2B);
+        ggml_tensor* y = layer_norm_eps(ctx, x, n2w, n2b,
+                                        m.config.uses_fused_source_math());
+        y = mlp_block(ctx, y, f1W, f1B, f2W, f2B,
+                      m.config.uses_fused_source_math());
         y = ggml_mul(ctx, y, ls2);
         x = ggml_add(ctx, x, y);
 
@@ -529,7 +544,9 @@ BackboneOutput dinov2_forward(ggml_context* ctx,
          * reshape to spatial. */
         const int level = find_level((uint32_t)i);
         if (level >= 0 && level < (int)out.multi_scale.size()) {
-            ggml_tensor* nrm = layer_norm_eps(ctx, x, ln_w, ln_b);
+            ggml_tensor* nrm = layer_norm_eps(
+                    ctx, x, ln_w, ln_b, m.config.uses_fused_source_math(),
+                    i + 1 == (int)m.config.backbone.depth);
             /* nrm ne = (dim, T_full, n_windows). */
             if (level == (int)out.multi_scale.size() - 1) {
                 /* The hook on hf.layernorm fires once per stage tap; the LAST
@@ -590,7 +607,8 @@ BackboneOutput dinov2_forward(ggml_context* ctx,
          * (layer-11 output) — caller won't use `final` for the spatial
          * forward path, and Plan 9 will rewrite this to consume multi_scale
          * directly. */
-        out.final = layer_norm_eps(ctx, x, ln_w, ln_b);
+        out.final = layer_norm_eps(ctx, x, ln_w, ln_b,
+                                   m.config.uses_fused_source_math());
     }
     return out;
 }

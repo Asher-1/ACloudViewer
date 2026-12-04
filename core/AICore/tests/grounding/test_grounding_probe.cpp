@@ -582,6 +582,12 @@ int main(int argc, char** argv) {
         require(context && aicore_grounding_ready(context.get()),
                 context ? aicore_grounding_last_error(context.get())
                         : "allocation failed");
+        require(device == "auto" ||
+                        QString::fromUtf8(
+                                aicore_grounding_context_device(context.get()))
+                                .startsWith(QString::fromStdString(device),
+                                            Qt::CaseInsensitive),
+                "Grounding backend differs from the requested device");
         request.text = text.c_str();
         request.keywords = keywords.c_str();
         request.exemplars = exemplars.data();
@@ -603,6 +609,12 @@ int main(int argc, char** argv) {
                                                     sam_options.get()),
                               aicore_sam3_free);
             require(bool(segmenter), aicore_sam3_last_load_error());
+            require(device == "auto" ||
+                            QString::fromUtf8(aicore_sam3_context_backend_name(
+                                                      segmenter.get()))
+                                    .startsWith(QString::fromStdString(device),
+                                                Qt::CaseInsensitive),
+                    "SAM backend differs from the requested device");
             require(aicore_sam3_context_sam2_profile(segmenter.get()) ==
                             AICORE_SAM2_PROFILE_XANYLABELING,
                     "SAM context lost the execution profile");

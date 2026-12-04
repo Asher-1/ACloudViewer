@@ -3,6 +3,15 @@ cmake_minimum_required(VERSION ${CLOUDVIEWER_SUBPROJECT_CMAKE_MINIMUM_VERSION})
 project(CV_IO_LIB)
 
 add_library(${PROJECT_NAME} SHARED)
+install(TARGETS ${PROJECT_NAME} EXPORT ACloudViewerTargets
+        RUNTIME DESTINATION ${CloudViewer_INSTALL_BIN_DIR}
+        LIBRARY DESTINATION ${CloudViewer_INSTALL_LIB_DIR}
+        ARCHIVE DESTINATION ${CloudViewer_INSTALL_LIB_DIR})
+if(UNIX AND NOT APPLE)
+    # An installed CV_io must resolve CV_db beside itself; the consumer's
+    # RUNPATH does not apply to this library's transitive dependencies.
+    set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY INSTALL_RPATH "$ORIGIN")
+endif()
 
 include(cmake/GDALSupport.cmake)
 
@@ -19,13 +28,15 @@ option(OPTION_USE_DXF_LIB "Build with Ribbonsoft's DXF Lib (AutoCAD DXF files su
 if (${OPTION_USE_DXF_LIB})
     set(DXF_LIB_DIR "extern/dxflib" CACHE PATH "DXF lib path")
     add_subdirectory("${DXF_LIB_DIR}")
-    target_link_libraries(${PROJECT_NAME} PUBLIC dxflib)
+    target_link_libraries(${PROJECT_NAME} PRIVATE dxflib)
+    target_compile_definitions(${PROJECT_NAME} PUBLIC CV_DXF_SUPPORT)
 endif ()
 
 option(OPTION_USE_SHAPE_LIB "Build with ShapeLib (SHP files support)" ON)
 if (${OPTION_USE_SHAPE_LIB})
     set(SHAPELIB_LIB_DIR "extern/shapelib" CACHE PATH "shapelib lib path")
     add_subdirectory("${SHAPELIB_LIB_DIR}")
+    # ShpDBFFields.h exposes DBFHandle/DBFFieldType from shapefil.h.
     target_link_libraries(${PROJECT_NAME} PUBLIC shapelib)
 endif ()
 

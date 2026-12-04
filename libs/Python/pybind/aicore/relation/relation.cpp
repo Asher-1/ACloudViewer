@@ -1,0 +1,108 @@
+// ----------------------------------------------------------------------------
+// -                        CloudViewer: www.cloudViewer.org                  -
+// ----------------------------------------------------------------------------
+// Copyright (c) 2018-2024 www.cloudViewer.org
+// SPDX-License-Identifier: MIT
+// ----------------------------------------------------------------------------
+
+#include "pybind/aicore/relation/relation.h"
+
+#include "cloudViewer/aicore/relation/Relation.h"
+#include "pybind/aicore/common/utils.h"
+
+namespace cloudViewer {
+namespace py = pybind11;
+using namespace py::literals;
+using namespace aicore_binding;
+
+void pybind_aicore_relation_Relation(pybind11::module& ai) {
+    py::class_<aicore_relation_edge>(ai, "RelationEdge")
+            .def_readonly("subject", &aicore_relation_edge::subject)
+            .def_readonly("object", &aicore_relation_edge::object)
+            .def_readonly("predicate", &aicore_relation_edge::predicate)
+            .def_readonly("score", &aicore_relation_edge::score);
+
+    py::class_<aicore::RelationResult>(ai, "RelationResult")
+            .def_readonly("relations", &aicore::RelationResult::relations)
+            .def_readonly("spatial", &aicore::RelationResult::spatial)
+            .def_readonly("semantic", &aicore::RelationResult::semantic)
+            .def_readonly("predicates", &aicore::RelationResult::predicates)
+            .def_property_readonly("subjects",
+                                   [](const aicore::RelationResult& r) {
+                                       return ScalarList<int32_t>(r.subjects);
+                                   })
+            .def_property_readonly("objects",
+                                   [](const aicore::RelationResult& r) {
+                                       return ScalarList<int32_t>(r.objects);
+                                   })
+            .def_property_readonly("valid",
+                                   [](const aicore::RelationResult& r) {
+                                       return ScalarList<int32_t>(r.valid);
+                                   })
+            .def_property_readonly(
+                    "predicate_spatial",
+                    [](const aicore::RelationResult& r) {
+                        return ScalarList<uint8_t>(r.predicate_spatial);
+                    })
+            .def_readonly("timings", &aicore::RelationResult::timings)
+            .def_property_readonly("predicate_logits",
+                                   [](const aicore::RelationResult& r) {
+                                       return planeArray(r.predicate_logits,
+                                                         r.subjects.size(),
+                                                         r.predicates.size());
+                                   })
+            .def_property_readonly(
+                    "pair_logits", [](const aicore::RelationResult& r) {
+                        return planeArray(r.pair_logits, r.pair_logits.size(),
+                                          1);
+                    });
+
+    auto relation = py::class_<aicore::RelationSession>(ai, "RelationSession");
+
+    relation.def(
+            py::init<const std::string&, const std::string&, int,
+                     const std::string&, const std::string&, const std::string&,
+                     const std::string&, const std::vector<std::string>&, bool,
+                     uint32_t, bool>(),
+            "model_path"_a, "device"_a = "auto", "threads"_a = 0,
+            "vocabulary_path"_a = "", "names_path"_a = "",
+            "text_student_path"_a = "", "tokenizer_path"_a = "",
+            "predicates"_a = std::vector<std::string>{}, "text_only"_a = false,
+            "top_k"_a = 100, "decompose"_a = true,
+            py::call_guard<py::gil_scoped_release>());
+
+    bindSessionLifetime(relation);
+
+    relation.def("encode_text", &aicore::RelationSession::EncodeText, "texts"_a,
+                 py::call_guard<py::gil_scoped_release>());
+
+    relation.def(
+            "infer",
+            [](aicore::RelationSession& session, py::array image,
+               const std::vector<std::array<float, 4>>& boxes,
+               const ScalarList<float>& scores, py::object masks) {
+                BorrowedImage input(std::move(image));
+                std::vector<uint8_t> storage;
+                if (!masks.is_none()) {
+                    auto array = masks.cast<py::array>();
+                    if (!array.dtype().is(py::dtype::of<uint8_t>()) ||
+                        array.ndim() != 3 ||
+                        array.shape(0) !=
+                                static_cast<py::ssize_t>(boxes.size()) ||
+                        array.shape(1) != input.view().height ||
+                        array.shape(2) != input.view().width)
+                        throw py::value_error("masks must be uint8 (N,H,W)");
+                    auto contiguous =
+                            py::array_t<uint8_t, py::array::c_style>::ensure(
+                                    array);
+                    storage.assign(contiguous.data(),
+                                   contiguous.data() + contiguous.size());
+                }
+                py::gil_scoped_release release;
+                return session.Infer(input.view(), boxes, scores, storage);
+            },
+            "image"_a, "boxes"_a, "scores"_a = ScalarList<float>{},
+            "masks"_a = py::none());
+}
+
+}  // namespace cloudViewer

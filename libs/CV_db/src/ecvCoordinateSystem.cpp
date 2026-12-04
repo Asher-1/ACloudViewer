@@ -15,35 +15,6 @@
 #include "ecvPointCloud.h"
 #include "ecvViewManager.h"
 
-namespace {
-
-void removeObjectFromDisplays(const ccHObject* obj) {
-    if (!obj || !ecvViewManager::instance().activeWidget()) return;
-    CC_DRAW_CONTEXT context;
-    context.removeViewID = obj->getViewId();
-    context.removeEntityType = obj->getEntityType();
-    context.display = obj->getDisplay();
-    if (auto* disp = context.display
-                             ? context.display
-                             : ecvViewManager::instance().getEffectiveView())
-        disp->removeEntities(context);
-}
-
-void hideShowObjectOnDisplays(const ccHObject* obj, bool visible) {
-    if (!obj || !ecvViewManager::instance().activeWidget()) return;
-    CC_DRAW_CONTEXT context;
-    context.visible = visible;
-    context.viewID = obj->getViewId();
-    context.hideShowEntityType = obj->getEntityType();
-    context.display = obj->getDisplay();
-    if (auto* disp = context.display
-                             ? context.display
-                             : ecvViewManager::instance().getEffectiveView())
-        disp->hideShowEntities(context);
-}
-
-}  // namespace
-
 ccCoordinateSystem::ccCoordinateSystem(
         PointCoordinateType displayScale,
         PointCoordinateType axisWidth,
@@ -123,12 +94,12 @@ std::shared_ptr<ccPlane> ccCoordinateSystem::getZXplane() const {
 
 void ccCoordinateSystem::clearDrawings() {
     ccGenericPrimitive::clearDrawings();
-    removeObjectFromDisplays(&m_axis);
+    removeObjectFromDisplay(m_axis);
 }
 
 void ccCoordinateSystem::hideShowDrawings(CC_DRAW_CONTEXT& context) {
-    hideShowObjectOnDisplays(this, context.visible && m_showAxisPlanes);
-    hideShowObjectOnDisplays(&m_axis, context.visible && m_showAxisLines);
+    hideShowObjectOnDisplay(*this, context.visible && m_showAxisPlanes);
+    hideShowObjectOnDisplay(m_axis, context.visible && m_showAxisLines);
 }
 
 ccPlane ccCoordinateSystem::createXYplane(const ccGLMatrix* transMat) const {
@@ -297,7 +268,7 @@ void ccCoordinateSystem::drawMeOnly(CC_DRAW_CONTEXT& context) {
             if (tempContext.display)
                 tempContext.display->draw(tempContext, &m_axis);
         } else {
-            removeObjectFromDisplays(&m_axis);
+            removeObjectFromDisplay(m_axis);
         }
     }
 }

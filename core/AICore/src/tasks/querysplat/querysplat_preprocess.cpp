@@ -199,7 +199,7 @@ bool preprocess_view_bytes(const uint8_t* data,
     std::vector<uint8_t> rgb8((size_t)w * h * 3);
     for (int y = 0; y < h; y++) {
         const uint8_t* line = data + size_t(y) * stride;
-        uint8_t* dst = rgb8.data() + size_t(y) * tight;
+        uint8_t* dst = rgb8.data() + size_t(y) * w * 3;
         for (int x = 0; x < w; x++) {
             const uint8_t* p = line + size_t(x) * channels_per_pixel;
             if (channels_per_pixel == 1) {

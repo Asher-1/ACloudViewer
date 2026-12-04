@@ -36,18 +36,26 @@ TEST(RMBGHelpers, ParseInfoJsonInvalid) {
 }
 
 TEST(RMBGHelpers, CatalogMirror) {
-    // 3 quantized variants (f32, f16, q8) mirror the AICore catalog.
+    // Three published 2.0 variants and the original-source local 1.4 model.
     const QVector<RMBGModelEntry> all = RMBGHelpers::catalogModels();
-    ASSERT_EQ(all.size(), 3);
+    ASSERT_EQ(all.size(), 4);
     bool foundRmbg = false;
+    bool foundSource = false;
     for (const RMBGModelEntry& e : all) {
         EXPECT_FALSE(e.filename.isEmpty());
-        EXPECT_TRUE(e.downloadUrl.startsWith(QStringLiteral("https://")));
+        if (e.filename == QStringLiteral("bria-rmbg-1.4-source-f32.gguf")) {
+            foundSource = true;
+            EXPECT_TRUE(e.downloadUrl.isEmpty());
+            EXPECT_TRUE(e.displayName.contains(QStringLiteral("RMBG-1.4")));
+        } else {
+            EXPECT_TRUE(e.downloadUrl.startsWith(QStringLiteral("https://")));
+        }
         if (e.filename == QStringLiteral("rmbg_f16.gguf")) {
             foundRmbg = true;
         }
     }
     EXPECT_TRUE(foundRmbg);
+    EXPECT_TRUE(foundSource);
 
     RMBGModelEntry entry;
     EXPECT_TRUE(RMBGHelpers::findModelByFilename(

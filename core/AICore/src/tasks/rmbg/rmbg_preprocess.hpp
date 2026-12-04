@@ -57,7 +57,8 @@ bool compose_alpha(std::vector<uint8_t> &rgba,
                    const std::vector<float> &alpha,
                    int alpha_width,
                    int alpha_height,
-                   std::string &err);
+                   std::string &err,
+                   bool normalized_linear = false);
 
 bool encode_result_png(std::vector<uint8_t> &rgba,
                        int width,
@@ -66,7 +67,8 @@ bool encode_result_png(std::vector<uint8_t> &rgba,
                        int alpha_width,
                        int alpha_height,
                        std::vector<uint8_t> &png,
-                       std::string &err);
+                       std::string &err,
+                       bool normalized_linear = false);
 
 /* Bicubic-upsample a float alpha matte (values in [0,1]) to (width, height)
  * and write it as an 8-bit row-major array (0 = background, 255 = foreground).
@@ -77,6 +79,7 @@ bool upsample_alpha(const std::vector<float> &alpha,
                     int width,
                     int height,
                     std::vector<uint8_t> &out_alpha8,
-                    std::string &err);
+                    std::string &err,
+                    bool normalized_linear = false);
 
 }  // namespace rmbg

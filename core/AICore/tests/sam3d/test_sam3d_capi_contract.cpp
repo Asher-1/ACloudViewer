@@ -72,10 +72,13 @@ TEST(Sam3dCApiContract, MissingModelsCreateLazyContext) {
     aicore_sam3d_options_set_models_dir(options,
                                         "/nonexistent-sam3d-models-dir");
     aicore_sam3d_options_set_device(options, "cpu");
+    aicore_sam3d_options_set_dtype(options, AICORE_SAM3D_DTYPE_F32);
     aicore_sam3d_ctx* lazy_ctx =
             aicore_sam3d_load_opts(options, err, sizeof(err));
     EXPECT_NE(lazy_ctx, nullptr)
             << "load_opts with missing models still constructs (lazy weights)";
+    ASSERT_NE(aicore_sam3d_info_json(), nullptr);
+    EXPECT_NE(std::strstr(aicore_sam3d_info_json(), "\"f32\""), nullptr);
     aicore_sam3d_free(lazy_ctx);
     aicore_sam3d_options_free(options);
 }

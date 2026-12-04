@@ -24,8 +24,14 @@ target_sources( ${PROJECT_NAME}
 
 target_include_directories( ${PROJECT_NAME}
 	PUBLIC
-	    ${CMAKE_CURRENT_SOURCE_DIR}
+	    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+	    $<INSTALL_INTERFACE:${CloudViewer_INSTALL_INCLUDE_DIR}/CV_io>
 )
+
+install(TARGETS ${PROJECT_NAME} EXPORT ACloudViewerTargets
+        ARCHIVE DESTINATION ${CloudViewer_INSTALL_LIB_DIR})
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/shapefil.h
+        DESTINATION ${CloudViewer_INSTALL_INCLUDE_DIR}/CV_io)
 
 set_target_properties(${PROJECT_NAME} PROPERTIES
         OUTPUT_NAME ${PROJECT_NAME}

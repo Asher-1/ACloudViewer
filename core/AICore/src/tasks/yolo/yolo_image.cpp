@@ -70,15 +70,18 @@ std::vector<float> resize_bilinear_float(
 void letterbox_image(const Image& img,
                      int imgsz,
                      LetterboxInfo& info,
-                     std::vector<float>& out) {
+                     std::vector<float>& out,
+                     bool auto_pad) {
     const double r = std::min(double(imgsz) / img.w, double(imgsz) / img.h);
     // nearbyint = round-half-to-even, matching Python round().
     const int new_w = (int)std::nearbyint(img.w * r);
     const int new_h = (int)std::nearbyint(img.h * r);
 
-    // Ultralytics LetterBox(auto=True, center=True): mod stride first, then
-    // split padding.
-    int dw = (imgsz - new_w) % 32, dh = (imgsz - new_h) % 32;
+    int dw = imgsz - new_w, dh = imgsz - new_h;
+    if (auto_pad) {
+        dw %= 32;
+        dh %= 32;
+    }
     const float hw = dw / 2.0f, hh = dh / 2.0f;
     const int left = (int)std::nearbyint(hw - 0.1f),
               right = (int)std::nearbyint(hw + 0.1f);
@@ -162,15 +165,25 @@ void unscale_boxes(std::vector<Detection>& dets,
 }
 
 void unscale_pose(std::vector<PoseDetection>& poses,
-                  const LetterboxInfo& info) {
+                  const LetterboxInfo& info,
+                  int kpt_ndim,
+                  int image_w,
+                  int image_h) {
     for (auto& p : poses) {
-        p.det.x1 = (p.det.x1 - info.pad_w) / info.scale;
-        p.det.y1 = (p.det.y1 - info.pad_h) / info.scale;
-        p.det.x2 = (p.det.x2 - info.pad_w) / info.scale;
-        p.det.y2 = (p.det.y2 - info.pad_h) / info.scale;
-        for (size_t k = 0; k + 1 < p.kpts.size(); k += 2) {
-            p.kpts[k] = (p.kpts[k] - info.pad_w) / info.scale;
-            p.kpts[k + 1] = (p.kpts[k + 1] - info.pad_h) / info.scale;
+        p.det.x1 = std::clamp((p.det.x1 - info.pad_w) / info.scale, 0.0f,
+                              static_cast<float>(image_w));
+        p.det.y1 = std::clamp((p.det.y1 - info.pad_h) / info.scale, 0.0f,
+                              static_cast<float>(image_h));
+        p.det.x2 = std::clamp((p.det.x2 - info.pad_w) / info.scale, 0.0f,
+                              static_cast<float>(image_w));
+        p.det.y2 = std::clamp((p.det.y2 - info.pad_h) / info.scale, 0.0f,
+                              static_cast<float>(image_h));
+        for (size_t k = 0; k + 1 < p.kpts.size(); k += kpt_ndim) {
+            p.kpts[k] = std::clamp((p.kpts[k] - info.pad_w) / info.scale, 0.0f,
+                                   static_cast<float>(image_w));
+            p.kpts[k + 1] =
+                    std::clamp((p.kpts[k + 1] - info.pad_h) / info.scale, 0.0f,
+                               static_cast<float>(image_h));
         }
     }
 }
@@ -245,7 +258,28 @@ static void tv_resize_linear(const Image& img, uint8_t* dst, int dw, int dh) {
     }
 }
 
-void classify_preprocess(const Image& img, int size, std::vector<float>& out) {
+void classify_preprocess(const Image& img,
+                         int size,
+                         std::vector<float>& out,
+                         bool crop_first) {
+    if (crop_first) {
+        const int side = std::min(img.w, img.h);
+        const int left = (img.w - side) / 2, top = (img.h - side) / 2;
+        const size_t stride =
+                img.row_stride_bytes
+                        ? img.row_stride_bytes
+                        : static_cast<size_t>(img.w) * img.channels;
+        const Image crop{side,
+                         side,
+                         img.rgb + static_cast<size_t>(top) * stride +
+                                 static_cast<size_t>(left) * img.channels,
+                         stride,
+                         img.channels,
+                         img.bgr};
+        LetterboxInfo info;
+        letterbox_image(crop, size, info, out, false);
+        return;
+    }
     // The released yolo26-cls checkpoint bakes its own transforms:
     // Resize(size, BILINEAR, antialias=True) on the shortest edge,
     // CenterCrop(size), then a plain /255 (ImageNet mean/std are NOT

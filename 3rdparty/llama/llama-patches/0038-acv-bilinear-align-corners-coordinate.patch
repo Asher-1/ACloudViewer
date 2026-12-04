@@ -1,0 +1,129 @@
+diff --git a/include/ggml.h b/include/ggml.h
+--- a/include/ggml.h
++++ b/include/ggml.h
+@@ -2514,2 +2514,4 @@
+         GGML_SCALE_FLAG_ANTIALIAS     = (1 << 9),
++        // Bilinear align-corners coordinates: multiply before dividing.
++        GGML_SCALE_FLAG_DIRECT_COORDS = (1 << 10),
+     };
+diff --git a/src/ggml-cpu/ops.cpp b/src/ggml-cpu/ops.cpp
+--- a/src/ggml-cpu/ops.cpp
++++ b/src/ggml-cpu/ops.cpp
+@@ -8705,2 +8705,3 @@
+     } else if (mode == GGML_SCALE_MODE_BILINEAR) {
++        const bool direct_coords = (mode_flags & GGML_SCALE_FLAG_DIRECT_COORDS) && (mode_flags & GGML_SCALE_FLAG_ALIGN_CORNERS);
+         for (int64_t i3 = 0; i3 < ne3; i3++) {
+@@ -8710,3 +8711,5 @@
+                 for (int64_t i1 = 0; i1 < ne1; i1++) {
+-                    const float y = ((float)i1 + pixel_offset) / sf1 - pixel_offset;
++                    const float y = direct_coords
++                            ? (ne1 > 1 ? ((float)i1 * (ne01 - 1)) / (ne1 - 1) : 0.0f)
++                            : ((float)i1 + pixel_offset) / sf1 - pixel_offset;
+                     int64_t y0 = (int64_t)floorf(y);
+@@ -8721,3 +8724,5 @@
+                     for (int64_t i0 = 0; i0 < ne0; i0++) {
+-                        const float x = ((float)i0 + pixel_offset) / sf0 - pixel_offset;
++                        const float x = direct_coords
++                            ? (ne0 > 1 ? ((float)i0 * (ne00 - 1)) / (ne0 - 1) : 0.0f)
++                            : ((float)i0 + pixel_offset) / sf0 - pixel_offset;
+                         int64_t x0 = (int64_t)floorf(x);
+diff --git a/src/ggml-cuda/upscale.cu b/src/ggml-cuda/upscale.cu
+--- a/src/ggml-cuda/upscale.cu
++++ b/src/ggml-cuda/upscale.cu
+@@ -30,3 +30,3 @@
+         const float sf0, const float sf1, const float sf2, const float sf3,
+-        const float pixel_offset) {
++        const float pixel_offset, const bool direct_coords) {
+     const int64_t index              = threadIdx.x + blockIdx.x * blockDim.x;
+@@ -46,3 +46,5 @@
+ 
+-    const float y_src_f = ((float)i11_dst + pixel_offset) / sf1 - pixel_offset;
++    const float y_src_f = direct_coords
++        ? (ne11_dst > 1 ? ((float)i11_dst * (ne01_src - 1)) / (ne11_dst - 1) : 0.0f)
++        : ((float)i11_dst + pixel_offset) / sf1 - pixel_offset;
+     int y0_src    = (int)floorf(y_src_f);
+@@ -56,3 +58,5 @@
+ 
+-    float x_src_f = ((float)i10_dst + pixel_offset) / sf0 - pixel_offset;
++    float x_src_f = direct_coords
++        ? (ne10_dst > 1 ? ((float)i10_dst * (ne00_src - 1)) / (ne10_dst - 1) : 0.0f)
++        : ((float)i10_dst + pixel_offset) / sf0 - pixel_offset;
+     int x0_src    = (int)floorf(x_src_f);
+@@ -235,3 +239,3 @@
+         const float sf0, const float sf1, const float sf2, const float sf3,
+-        const float pixel_offset, bool antialias, cudaStream_t stream) {
++        const float pixel_offset, bool antialias, bool direct_coords, cudaStream_t stream) {
+     const int64_t dst_size   = ne10_dst * ne11_dst * ne12_dst * ne13_dst;
+@@ -242,3 +246,3 @@
+     } else {
+-        upscale_f32_bilinear<<<num_blocks, CUDA_UPSCALE_BLOCK_SIZE,0,stream>>>(x, dst, nb00, nb01, nb02, nb03, ne00_src, ne01_src, ne10_dst, ne11_dst, ne12_dst, ne13_dst, sf0, sf1, sf2, sf3, pixel_offset);
++        upscale_f32_bilinear<<<num_blocks, CUDA_UPSCALE_BLOCK_SIZE,0,stream>>>(x, dst, nb00, nb01, nb02, nb03, ne00_src, ne01_src, ne10_dst, ne11_dst, ne12_dst, ne13_dst, sf0, sf1, sf2, sf3, pixel_offset, direct_coords);
+     }
+@@ -297,3 +301,4 @@
+                                  src0->ne[0], src0->ne[1], dst->ne[0], dst->ne[1], dst->ne[2], dst->ne[3],
+-                                 sf0, sf1, sf2, sf3, pixel_offset, antialias, stream);
++                                 sf0, sf1, sf2, sf3, pixel_offset, antialias,
++                                 (mode_flags & GGML_SCALE_FLAG_DIRECT_COORDS) && (mode_flags & GGML_SCALE_FLAG_ALIGN_CORNERS), stream);
+     } else if (mode == GGML_SCALE_MODE_BICUBIC) {
+diff --git a/src/ggml-vulkan/vulkan-shaders/upscale.comp b/src/ggml-vulkan/vulkan-shaders/upscale.comp
+--- a/src/ggml-vulkan/vulkan-shaders/upscale.comp
++++ b/src/ggml-vulkan/vulkan-shaders/upscale.comp
+@@ -10,2 +10,3 @@
+     float pixel_offset;
++    uint direct_coords;
+ } p;
+@@ -56,3 +57,6 @@
+ 
+-    const vec2 c = (vec2(i10, i11) + p.pixel_offset) / vec2(p.sf0, p.sf1) - p.pixel_offset;
++    const vec2 c = p.direct_coords != 0
++        ? vec2(p.ne10 > 1 ? (float(i10) * float(p.ne00 - 1)) / float(p.ne10 - 1) : 0.0f,
++               p.ne11 > 1 ? (float(i11) * float(p.ne01 - 1)) / float(p.ne11 - 1) : 0.0f)
++        : (vec2(i10, i11) + p.pixel_offset) / vec2(p.sf0, p.sf1) - p.pixel_offset;
+     const vec2 c0f = floor(c);
+diff --git a/src/ggml-vulkan/ggml-vulkan-push-constants.h b/src/ggml-vulkan/ggml-vulkan-push-constants.h
+--- a/src/ggml-vulkan/ggml-vulkan-push-constants.h
++++ b/src/ggml-vulkan/ggml-vulkan-push-constants.h
+@@ -917,2 +917,3 @@
+     float pixel_offset;
++    uint32_t direct_coords;
+ };
+diff --git a/src/ggml-vulkan/ggml-vulkan.cpp b/src/ggml-vulkan/ggml-vulkan.cpp
+--- a/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -11185,3 +11185,4 @@
+         (uint32_t)ne0, (uint32_t)ne1, (uint32_t)ne2, (uint32_t)ne3,
+-        sf0, sf1, sf2, sf3, pixel_offset
++        sf0, sf1, sf2, sf3, pixel_offset,
++        (uint32_t)((mode & GGML_SCALE_FLAG_DIRECT_COORDS) && (mode & GGML_SCALE_FLAG_ALIGN_CORNERS))
+     });
+diff --git a/src/ggml-metal/kernels/upscale.metal b/src/ggml-metal/kernels/upscale.metal
+--- a/src/ggml-metal/kernels/upscale.metal
++++ b/src/ggml-metal/kernels/upscale.metal
+@@ -49,3 +49,5 @@
+ 
+-    const float   f01  = ((float)i1 + args.poffs) / args.sf1 - args.poffs;
++    const float   f01  = !FC_upscale_aa && args.direct_coords
++        ? (args.ne1 > 1 ? ((float)i1 * (args.ne01 - 1)) / (args.ne1 - 1) : 0.0f)
++        : ((float)i1 + args.poffs) / args.sf1 - args.poffs;
+     const int64_t i01  = MAX(0, MIN(args.ne01 - 1, (int64_t)floor(f01)));
+@@ -92,3 +94,5 @@
+         for (int i0 = tpitg.x; i0 < args.ne0; i0 += ntg.x) {
+-            const float   f00  = ((float)i0 + args.poffs) / args.sf0 - args.poffs;
++            const float   f00  = args.direct_coords
++                ? (args.ne0 > 1 ? ((float)i0 * (args.ne00 - 1)) / (args.ne0 - 1) : 0.0f)
++                : ((float)i0 + args.poffs) / args.sf0 - args.poffs;
+             const int64_t i00  = MAX(0, MIN(args.ne00 - 1, (int64_t)floor(f00)));
+diff --git a/src/ggml-metal/ggml-metal-impl.h b/src/ggml-metal/ggml-metal-impl.h
+--- a/src/ggml-metal/ggml-metal-impl.h
++++ b/src/ggml-metal/ggml-metal-impl.h
+@@ -1110,2 +1110,3 @@
+     float    poffs;
++    int32_t  direct_coords;
+ } ggml_metal_kargs_upscale;
+diff --git a/src/ggml-metal/ggml-metal-ops.cpp b/src/ggml-metal/ggml-metal-ops.cpp
+--- a/src/ggml-metal/ggml-metal-ops.cpp
++++ b/src/ggml-metal/ggml-metal-ops.cpp
+@@ -5190,2 +5190,3 @@
+         /*.poffs =*/ poffs,
++        /*.direct_coords =*/ (mode_flags & GGML_SCALE_FLAG_DIRECT_COORDS) && (mode_flags & GGML_SCALE_FLAG_ALIGN_CORNERS),
+     };

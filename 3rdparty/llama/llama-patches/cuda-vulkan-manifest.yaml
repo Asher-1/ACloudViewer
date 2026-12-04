@@ -97,3 +97,11 @@ patches:
 
   - file: 0055-acv-cuda-f32-no-tf32.patch
     note: "CUDA strict_f32_math honors GGML_HINT_F32_NO_TF32 alongside GGML_PREC_F32: pi4 F32xF32 GEMMs falling through to cuBLAS ran the handle-default TF32 (10-bit mantissa) while the official torch reference (allow_tf32=false) and the chunked map-anything-ggml reference run strict F32; measured S=88 full-caliber drift br 6.0115 -> 0.2386 with driver-level TF32 off. The hint keeps mmf/mmvf routing intact (unlike PREC_F32), so only the cuBLAS math mode changes; the lingbot_scalar_/relateanything_ TF32 exceptions are preserved. Require the frames-pi4 CUDA upstream-parity gate (S=88 PASS), CPU/Vulkan bit-identical zero-regression and a same-host A/B."
+
+  - file: 0037-acv-cuda-empty-graph-key.patch
+    note: "Accept legal zero-node scheduler graphs in the content-signature key, whose node-count hash already distinguishes empty from nonempty graphs. Remove the invalid nonempty precondition without changing any populated key, capture, arithmetic or owner isolation; require empty/leaf-only/addition graph transitions and RT-DETR L/X source gates."
+  - file: 0038-acv-bilinear-align-corners-coordinate.patch
+    note: "Explicit GGML_SCALE_FLAG_DIRECT_COORDS selects multiply-before-divide bilinear align-corners coordinates for Depth V1/V2 source checkpoints. Unflagged callers retain pinned ggml arithmetic; nearest, bicubic, antialias and half-pixel paths keep their semantics. Require operator, independent source and backend gates; Metal replay alone is not native acceptance."
+
+  - file: 0056-acv-pi4-refiner-headers.patch
+    note: "Install the CUDA and Vulkan PI4 refiner C ABI declarations with ggml on every backend. MapAnything builds its dispatch tables in all configurations and resolves optional implementations from the selected backend registry at runtime."

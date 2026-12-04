@@ -24,6 +24,7 @@
 #include "tasks/rfdetr/projector.hpp"
 #include "tasks/rfdetr/segmentation.hpp"
 #include "tasks/rfdetr/trace.hpp"
+#include "tasks/rfdetr/transformer_ops.hpp"
 #include "tasks/rfdetr/two_stage.hpp"
 
 namespace rfdetr {
@@ -38,6 +39,18 @@ ggml_tensor* fetch(const Model& m, const std::string& name) {
         return nullptr;
     }
     return it->second;
+}
+
+void preserve_source_precision(const Config& config, ggml_cgraph* graph) {
+    if (config.postprocess_mode != RfDetrPostprocessMode::XAnyLabeling) return;
+    // GPU F16 operand rounding can reorder the source export's TopK queries.
+    for (int i = 0; i < ggml_graph_n_nodes(graph); ++i) {
+        ggml_tensor* node = ggml_graph_node(graph, i);
+        if (node->op == GGML_OP_MUL_MAT &&
+            node->src[0]->type == GGML_TYPE_F32 &&
+            node->src[1]->type == GGML_TYPE_F32)
+            ggml_mul_mat_set_hint(node, GGML_HINT_STRICT_F32);
+    }
 }
 
 /* Pick the top-K token indices by `cls_all.max(-1)` (per-token max class
@@ -111,7 +124,8 @@ ForwardOutput rfdetr_model_forward(const Model& m,
     const int NC = (int)m.config.num_classes;               // 91
     const int feat_side =
             input_size / (int)m.config.patch_size;  // 40 for 560/14
-    const int N_tokens = feat_side * feat_side;     // 1600
+    int N_tokens = 0;
+    for (int side : projector_sides(m.config)) N_tokens += side * side;
 
     /* =====================================================================
      * Graph A: backbone + projector + two_stage init
@@ -142,10 +156,27 @@ ForwardOutput rfdetr_model_forward(const Model& m,
         ggml_free(gctxA);
         return out;
     }
-    ggml_tensor* proj = projector_forward(gctxA, m, bb);
-    if (!proj) {
+    const auto levels = projector_forward(gctxA, m, bb);
+    if (levels.empty()) {
         ggml_free(gctxA);
         return out;
+    }
+    ggml_tensor* proj = levels[0];
+    if (levels.size() > 1) {
+        // Pack each spatial level in source order; two_stage consumes tokens.
+        ggml_tensor* tokens = nullptr;
+        for (auto* level : levels) {
+            auto* flat = ggml_reshape_3d(
+                    gctxA,
+                    ggml_cont(gctxA, ggml_permute(gctxA, level, 1, 2, 0, 3)),
+                    model_dim, level->ne[0] * level->ne[1], 1);
+            tokens = tokens ? ggml_concat(gctxA, tokens, flat, 1) : flat;
+        }
+        proj = ggml_cont(gctxA,
+                         ggml_permute(gctxA,
+                                      ggml_reshape_3d(gctxA, tokens, model_dim,
+                                                      N_tokens, 1),
+                                      2, 0, 1, 3));
     }
     TwoStageOutput ts = two_stage_forward(gctxA, m, proj);
     if (!ts.cls_all || !ts.bbox_all || !ts.enc_output_norm_out) {
@@ -191,6 +222,7 @@ ForwardOutput rfdetr_model_forward(const Model& m,
      * and keeps the underlying compute buffer alive across calls, avoiding
      * the ~55 ms/iter `free(1.9 GB)` munmap that otherwise dominates
      * non-compute overhead). Inputs are set AFTER alloc, before compute. */
+    preserve_source_precision(m.config, graphA);
     if (!backend_ctx_graph_alloc(bctx, graphA, /*which_graph*/ 0)) {
         rfdetr_logf(RFDETR_LOG_ERROR,
                     "rfdetr_model_forward: graph A alloc failed");
@@ -276,17 +308,22 @@ ForwardOutput rfdetr_model_forward(const Model& m,
         const float* lrn =
                 learned_refpoints.data() + (size_t)q * 4;  // (lcx, lcy, lw, lh)
         float* dst = decoder_refpoints.data() + (size_t)q * 4;
-        dst[0] = lrn[0] * box[2] + box[0];   // new_cx
-        dst[1] = lrn[1] * box[3] + box[1];   // new_cy
-        dst[2] = std::exp(lrn[2]) * box[2];  // new_w
-        dst[3] = std::exp(lrn[3]) * box[3];  // new_h
+        dst[0] = lrn[0] * box[2] + box[0];  // new_cx
+        dst[1] = lrn[1] * box[3] + box[1];  // new_cy
+        // Fixed exports may already contain exp(learned_wh). Preserve that
+        // folded constant instead of recovering a lossy log/exp round trip.
+        dst[2] = (m.config.refpoints_wh_is_scale ? lrn[2] : std::exp(lrn[2])) *
+                 box[2];
+        dst[3] = (m.config.refpoints_wh_is_scale ? lrn[3] : std::exp(lrn[3])) *
+                 box[3];
     }
 
     /* Sine-cosine embedding of the refpoints → ref_point_head input. */
     const int d_half = model_dim / 2;  // 128
     std::vector<float> sine_data((size_t)4 * d_half * NQ);
     compute_query_sine_embed(decoder_refpoints.data(), NQ, d_half,
-                             sine_data.data());
+                             sine_data.data(),
+                             m.config.uses_fused_source_math());
 
     /* Content queries = learned `decoder.queries.feat` (256, 300). Read it
      * once here so we can stage it into graph B. */
@@ -348,11 +385,11 @@ ForwardOutput rfdetr_model_forward(const Model& m,
         ggml_free(gctxB);
         return out;
     }
-    ggml_tensor* qpos = ggml_mul_mat(gctxB, rph_w0, sine_in);
-    qpos = ggml_add(gctxB, qpos, rph_b0);
+    const bool source_math = m.config.uses_fused_source_math();
+    ggml_tensor* qpos =
+            ops::linear(gctxB, rph_w0, sine_in, rph_b0, source_math);
     qpos = ggml_relu(gctxB, qpos);
-    qpos = ggml_mul_mat(gctxB, rph_w1, qpos);
-    qpos = ggml_add(gctxB, qpos, rph_b1);
+    qpos = ops::linear(gctxB, rph_w1, qpos, rph_b1, source_math);
     ggml_set_name(qpos, "decoder.query_pos");
 
     ggml_tensor* dec_out = nullptr;
@@ -412,6 +449,7 @@ ForwardOutput rfdetr_model_forward(const Model& m,
     /* Same alloc-then-set-then-compute pattern as graphA. See the comment at
      * graph A's alloc for the rationale. Inputs are set AFTER alloc, before
      * compute. */
+    preserve_source_precision(m.config, graphB);
     if (!backend_ctx_graph_alloc(bctx, graphB, /*which_graph*/ 1)) {
         rfdetr_logf(RFDETR_LOG_ERROR,
                     "rfdetr_model_forward: graph B alloc failed");

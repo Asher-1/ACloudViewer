@@ -60,6 +60,37 @@ int main() {
     aicore_pipeline_timings timings{};
     AICORE_CHECK(aicore_deeplsd_last_pipeline_timings(ctx, &timings) == 0);
 
+    // The public color-view path must preserve the plugin's Qt grayscale
+    // preprocessing, including padded rows, rather than implement another
+    // luminance formula in Python.
+    const QImage rgb = img.convertToFormat(QImage::Format_RGB888);
+    aicore_image_view view{rgb.constBits(), rgb.width(), rgb.height(),
+                           static_cast<size_t>(rgb.bytesPerLine()),
+                           AICORE_IMAGE_RGB8};
+    float* color_df = nullptr;
+    float* color_ang = nullptr;
+    aicore_deeplsd_segment* segments = nullptr;
+    int32_t count = 0, color_w = 0, color_h = 0;
+    AICORE_CHECK(aicore_deeplsd_extract_segments_image_view(
+                         ctx, &view, &segments, &count, &color_df, &color_ang,
+                         &color_w, &color_h) == 0);
+    AICORE_CHECK(color_w == ow && color_h == oh && color_df && color_ang);
+    if (df && ang && color_df && color_ang && color_w == ow && color_h == oh) {
+        const size_t bytes = static_cast<size_t>(ow) * oh * sizeof(float);
+        AICORE_CHECK(std::memcmp(df, color_df, bytes) == 0);
+        AICORE_CHECK(std::memcmp(ang, color_ang, bytes) == 0);
+    }
+    std::free(segments);
+    std::free(color_df);
+    std::free(color_ang);
+
+    view.row_stride_bytes = 1;
+    AICORE_CHECK(aicore_deeplsd_extract_segments_image_view(
+                         ctx, &view, &segments, &count, &color_df, &color_ang,
+                         &color_w, &color_h) != 0);
+    AICORE_CHECK(!segments && !color_df && !color_ang && count == 0 &&
+                 color_w == 0 && color_h == 0);
+
     char* json = aicore_deeplsd_info_json(ctx);
     AICORE_CHECK(json != nullptr && std::strstr(json, "deeplsd") != nullptr);
     aicore_deeplsd_free_buffer(json);

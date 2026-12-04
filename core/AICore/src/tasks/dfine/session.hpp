@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -27,7 +28,6 @@
 
 #include "aicore/image_view.h"
 #include "aicore/pipeline_timing.h"
-
 #include "tasks/dfine/backend.hpp"
 #include "tasks/dfine/dfine.hpp"
 #include "tasks/dfine/graph.hpp"
@@ -54,6 +54,8 @@ struct Detection {
     uint32_t class_id = 0;
     float score = 0.f;
     float x1 = 0.f, y1 = 0.f, x2 = 0.f, y2 = 0.f;
+    std::array<float, 5> oriented_box{};  // cx, cy, width, height, radians
+    std::vector<uint8_t> mask;
 };
 
 struct Session {
@@ -69,6 +71,8 @@ struct Session {
 
     /* Most recent detect results + stage timings. */
     std::vector<Detection> detections;
+    int mask_width = 0, mask_height = 0;
+    float iou_threshold = 0.f;  // <= 0 uses the model's configured threshold
     aicore_pipeline_timings timings{};
 
     ~Session();
@@ -78,13 +82,15 @@ struct Session {
 
     /* Load the GGUF, resolve the backend, realize the weights and build the
      * three segment graphs. On failure leaves ready=false with error set. */
-    bool load(const std::string& gguf_path, const std::string& device,
+    bool load(const std::string& gguf_path,
+              const std::string& device,
               int n_threads);
 
     /* Run one detection on a borrowed decoded image. threshold <= 0 selects
      * the model's configured confidence; top_k = 0 keeps every detection
      * above the threshold. Returns OK or an error Status (error set). */
-    Status detect(const aicore_image_view& image, float threshold,
+    Status detect(const aicore_image_view& image,
+                  float threshold,
                   uint32_t top_k);
 };
 

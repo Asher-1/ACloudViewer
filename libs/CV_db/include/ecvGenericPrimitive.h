@@ -89,6 +89,9 @@ public:
     virtual void hideShowDrawings(CC_DRAW_CONTEXT& context);
 
 protected:
+    static void removeObjectFromDisplay(const ccHObject& object);
+    static void hideShowObjectOnDisplay(const ccHObject& object, bool visible);
+
     //! Inherited from ccGenericMesh
     void applyGLTransformation(const ccGLMatrix& trans) override;
 

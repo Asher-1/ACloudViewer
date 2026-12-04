@@ -34,6 +34,13 @@ target_link_libraries( ${PROJECT_NAME}
 	Qt::Network
 )
 
+# Pinned AI transfers and cache verification belong to the runtime. Keep
+# non-AICore builds and legacy non-SHA256 dataset downloads independent.
+if(TARGET AICore)
+    set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_LIBRARIES AICore)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE CVPLUGIN_HAS_AICORE_ASSETS)
+endif()
+
 # ecvAICoreMeshViewerDialog: the QOpenGLWidget orbit preview shared by the
 # AICore mesh plugins (qTrellis, qInstantMesh). Qt5 hosts QOpenGLWidget in
 # Qt::OpenGL; Qt6 moved it to the OpenGLWidgets module. Plain signature:

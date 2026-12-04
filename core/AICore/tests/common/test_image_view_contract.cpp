@@ -87,3 +87,24 @@ TEST(ImageViewContract, Pillow13SelectsThePortraitResizePassOrder) {
                       .rgb,
               bilinear);
 }
+
+TEST(ImageViewContract, FloatPillowResizePreservesBilinearAndBicubicPasses) {
+    std::vector<float> pixels(44);
+    for (size_t i = 0; i < pixels.size(); ++i)
+        pixels[i] = float((i * 73 + 19) % 256) / 16.0f - 8.0f;
+    // Pillow 13 mode-F 4x11 -> 3x2; each pass stores a float intermediate.
+    const float bilinear[] = {-0.471108526f, 0.535966992f,  -0.570165098f,
+                              -0.927712262f, 0.0642688572f, -0.211674511f};
+    const float bicubic[] = {-0.513713956f, 0.593699753f,  -0.655438602f,
+                             -0.897979438f, 0.0364899859f, -0.149889603f};
+    using namespace aicore::img;
+    const auto linear = resize_f32_pil(pixels.data(), 4, 11, 1, 3, 2);
+    const auto cubic = resize_f32_pil(pixels.data(), 4, 11, 1, 3, 2,
+                                      ResampleFilter::Bicubic);
+    ASSERT_EQ(linear.size(), 6u);
+    ASSERT_EQ(cubic.size(), 6u);
+    for (size_t i = 0; i < 6; ++i) {
+        EXPECT_FLOAT_EQ(linear[i], bilinear[i]);
+        EXPECT_FLOAT_EQ(cubic[i], bicubic[i]);
+    }
+}

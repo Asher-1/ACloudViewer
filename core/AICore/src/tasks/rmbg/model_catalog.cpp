@@ -59,6 +59,9 @@ static std::vector<ModelRow> buildModels() {
                         aicore::capi::dup_cstr(kQuantNotes[qi]),
                         aicore::capi::dup_cstr(kLicenseNote)});
     }
+    rows.push_back({"bria-rmbg-1.4-source-f32.gguf", nullptr,
+                    "RMBG-1.4 original-source F32", "F32 source conversion",
+                    "BRIA RMBG-1.4 license; see the original model card"});
     return rows;
 }
 

@@ -25,6 +25,9 @@
 #include <functional>
 
 #include "ecvModelDownloader.h"
+#ifdef CVPLUGIN_HAS_AICORE_ASSETS
+#include "aicore/assets_capi.h"
+#endif
 
 extern "C" {
 #include "ioapi.h"
@@ -1317,9 +1320,34 @@ bool ecvTestDataRepository::extractZip(const QString& zipPath,
                                        const QString& extractDir,
                                        const ExtractProgressFn& onProgress) {
     if (zipPath.isEmpty() || !QFileInfo::exists(zipPath)) return false;
+#ifdef CVPLUGIN_HAS_AICORE_ASSETS
+    // Generic callers may supply local archives. Dataset preparation verifies
+    // the source catalog pin before reaching this export boundary.
+    QFile source(zipPath);
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (!source.open(QIODevice::ReadOnly) || !hash.addData(&source))
+        return false;
+    source.close();
+    const QByteArray path = zipPath.toUtf8();
+    const QByteArray root = extractDir.toUtf8();
+    const QByteArray digest = hash.result().toHex();
+    auto notify = [](void* user, uint64_t current, uint64_t total) -> int {
+        const auto& callback = *static_cast<const ExtractProgressFn*>(user);
+        if (callback)
+            callback(static_cast<int>(current), static_cast<int>(total));
+        return 1;
+    };
+    char error[1024] = {};
+    return aicore_asset_extract_archive_members(
+                   path.constData(), digest.constData(), root.constData(),
+                   nullptr, 0, notify,
+                   const_cast<ExtractProgressFn*>(&onProgress), nullptr, error,
+                   sizeof(error)) == AICORE_ASSET_OK;
+#else
     QDir().mkpath(extractDir);
     return extractFromZipFile(QFileInfo(zipPath).absoluteFilePath(), extractDir,
                               onProgress);
+#endif
 }
 
 bool ecvTestDataRepository::isSingleFileDataset(Dataset kind) {

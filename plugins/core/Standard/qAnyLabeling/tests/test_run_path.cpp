@@ -10,11 +10,17 @@
 // images come from the shared data cache; when they are absent the test is
 // skipped (exit 77) instead of downloading.
 
+#include <QtCompat.h>
 #include <aicore/attribute_capi.h>
+#include <aicore/dfine_capi.h>
+#include <aicore/facedetect_capi.h>
 #include <aicore/grounding_capi.h>
+#include <aicore/rmbg_capi.h>
 #include <aicore/sam3_capi.h>
 #include <aicore/vision_language_capi.h>
 #include <aicore/wevisone_capi.h>
+#include <aicore/yolo_capi.h>
+#include <ecvAssetIntegrity.h>
 #include <ecvStdPluginInterface.h>
 
 #include <QAction>
@@ -28,6 +34,7 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QImage>
 #include <QInputDialog>
@@ -51,13 +58,27 @@
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QTreeWidget>
 #include <cstdio>
+#include <filesystem>
 #include <functional>
 
 #include "AnnotationTagging.h"
 #include "ecvTestDataRepository.h"
 
 namespace {
+
+// Cache preparation requires regular files. Retain the exact model bytes
+// without duplicating large assets on the same filesystem; copy across disks.
+bool stageModel(const QString& source, const QString& destination) {
+    const QString canonical = QFileInfo(source).canonicalFilePath();
+    if (canonical.isEmpty()) return false;
+    std::error_code error;
+    std::filesystem::create_hard_link(
+            std::filesystem::u8path(canonical.toUtf8().constData()),
+            std::filesystem::u8path(destination.toUtf8().constData()), error);
+    return !error || QFile::copy(source, destination);
+}
 
 /** Explicit AICore catalog cache path of a published file (no
  *  environment injection: each task catalog owns its cache directory). */
@@ -133,14 +154,65 @@ bool selectModel(QMainWindow* window,
             window->findChild<QComboBox*>(QStringLiteral("AnnotationBackend"));
     if (!models || !quant || !backend) return false;
     const int familyIndex = models->findText(family);
-    if (familyIndex < 0) return false;
+    if (familyIndex < 0) {
+        std::fprintf(stderr, "Missing model family: %s (%d choices)\n",
+                     family.toUtf8().constData(), models->count());
+        return false;
+    }
     models->setCurrentIndex(familyIndex);
     const int quantIndex = quant->findData(filename);
     const int cpuIndex = backend->findData(QStringLiteral("cpu"));
-    if (quantIndex < 0 || cpuIndex < 0) return false;
+    if (quantIndex < 0 || cpuIndex < 0) {
+        std::fprintf(stderr,
+                     "Model selection indices: weights=%d cpu=%d for %s\n",
+                     quantIndex, cpuIndex, filename.toUtf8().constData());
+        for (int i = 0; i < backend->count(); ++i)
+            std::fprintf(stderr, "Backend choice: %s (%s)\n",
+                         backend->itemText(i).toUtf8().constData(),
+                         backend->itemData(i).toString().toUtf8().constData());
+        return false;
+    }
     quant->setCurrentIndex(quantIndex);
     backend->setCurrentIndex(cpuIndex);
     return true;
+}
+
+bool importCustomModel(QMainWindow* window,
+                       const QString& filename,
+                       const QString& path) {
+    auto* browse = window->findChild<QPushButton*>("AnnotationModelBrowse");
+    if (!browse) return false;
+    bool imported = false;
+    QTimer::singleShot(0, [&]() {
+        auto* dialog =
+                qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* tree = dialog ? dialog->findChild<QTreeWidget*>(
+                                      "AnnotationModelCatalog")
+                            : nullptr;
+        auto* importModel = dialog ? dialog->findChild<QPushButton*>(
+                                             "AnnotationModelImport")
+                                   : nullptr;
+        if (!tree || !importModel) {
+            if (dialog) dialog->reject();
+            return;
+        }
+        const auto rows = tree->findItems(
+                filename, Qt::MatchExactly | Qt::MatchRecursive, 0);
+        if (rows.size() != 1) {
+            dialog->reject();
+            return;
+        }
+        tree->setCurrentItem(rows.front());
+        QTimer::singleShot(0, [&]() {
+            auto* fileDialog = qobject_cast<QFileDialog*>(
+                    QApplication::activeModalWidget());
+            if (fileDialog) qtCompatFileDialogSelectAndAccept(fileDialog, path);
+        });
+        importModel->click();
+        imported = dialog->result() == QDialog::Accepted;
+    });
+    browse->click();
+    return imported;
 }
 
 // Click Run and wait until the status label changes to something other than
@@ -164,7 +236,7 @@ bool runAndWait(
     std::fprintf(stderr, "[runAndWait] click: %s\n",
                  buttonName.toUtf8().constData());
     run->click();
-    // "Running ...", "Downloading ..." and the download progress line
+    // "Running ...", "Preparing ...", "Downloading ..." and the progress line
     // ("18.7 KB / 23.3 MB (0%)") are progress, not a result.
     const bool done = waitFor(
             [&]() {
@@ -176,6 +248,7 @@ bool runAndWait(
                 }
                 return text != sentinel &&
                        !text.startsWith(QStringLiteral("Running")) &&
+                       !text.startsWith(QStringLiteral("Preparing")) &&
                        !text.startsWith(QStringLiteral("Downloading")) &&
                        !(text.contains(QStringLiteral(" / ")) &&
                          text.contains(QStringLiteral("%")));
@@ -281,6 +354,14 @@ int runOcr(QMainWindow* window,
                        !document["checked"].toBool(),
                "OCR replaces prior annotations, preserves document metadata "
                "and saves unchecked state"))
+        return 1;
+    const QString customPath = work.filePath("renamed-recognizer.gguf");
+    if (!check(QFile::copy(root + "ocr_models/ppocr-rec-en-q8_0.gguf",
+                           customPath) &&
+                       importCustomModel(window, "ppocr-rec-en-q8_0.gguf",
+                                         customPath),
+               "import renamed recognizer with catalog detector/classifier "
+               "dependencies"))
         return 1;
     for (int i = 0; i < detected.size(); ++i) {
         const auto shape = detected[i].toObject();
@@ -455,11 +536,7 @@ int runTagged(QMainWindow* window,
             QStringLiteral("ram_plus_swin_large_14m-q8_0.gguf"));
     if (!check(tagIndex > 0, "RAM++ catalog dependency")) return 1;
     tagger->setCurrentIndex(tagIndex);
-    QLineEdit* text = nullptr;
-    for (auto* field : window->findChildren<QLineEdit*>())
-        if (field->placeholderText() ==
-            QStringLiteral("Classes, comma separated"))
-            text = field;
+    auto* text = window->findChild<QLineEdit*>("SamTextPrompt");
     if (!check(text, "world vocabulary field")) return 1;
     text->setText(QStringLiteral("person, horse"));
     auto* encoder = window->findChild<QComboBox*>("AnnotationTextEncoder");
@@ -597,7 +674,10 @@ int runTagged(QMainWindow* window,
 
 int runClassifier(QMainWindow* window,
                   const QTemporaryDir& work,
-                  const QString& root) {
+                  const QString& root,
+                  const QString& family,
+                  const QString& model,
+                  const QString& capture) {
     const QString image = work.filePath(QStringLiteral("bus.jpg"));
     const QString sidecar = work.filePath(QStringLiteral("bus.json"));
     if (!check(QFile::copy(root + "objects_detection_data/images/bus.jpg",
@@ -627,9 +707,17 @@ int runClassifier(QMainWindow* window,
                            .toJson());
     }
     QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
-    if (!check(selectModel(window, "yolo26n-cls", "yolo26n-cls-q8_0.gguf"),
-               "select classifier model"))
+    if (!check(selectModel(window, family, model), "select classifier model"))
         return 1;
+    if (family == QStringLiteral("yolo11s-cls-source")) {
+        auto* quant = window->findChild<QComboBox*>("AnnotationQuantization");
+        if (!check(quant && quant->findData(QStringLiteral(
+                                    "yolo11s-cls-source-attention-f16-q8_0."
+                                    "gguf")) >= 0,
+                   "Mixed precision remains a quantization of the source "
+                   "classifier"))
+            return 1;
+    }
     auto* action =
             window->findChild<QAction*>("AnnotationImageClassifierAction");
     if (!check(action && action->isEnabled(), "classifier action available"))
@@ -671,7 +759,7 @@ int runClassifier(QMainWindow* window,
                     return;
                 }
                 auto* combo = input->findChild<QComboBox*>();
-                const int index = combo ? combo->findText("yolo26n-cls") : -1;
+                const int index = combo ? combo->findText(family) : -1;
                 if (index < 0) {
                     input->reject();
                     return;
@@ -770,6 +858,28 @@ int runClassifier(QMainWindow* window,
                "closed classifier rejects in-flight result without rewriting "
                "flags"))
         return 1;
+    const QString customPath = work.filePath("renamed-classifier.gguf");
+    if (!check(QFile::copy(root + "yolo_models/" + model, customPath),
+               "copy custom classifier outside the model cache"))
+        return 1;
+    const bool imported = importCustomModel(window, model, customPath);
+    QString customStatus;
+    if (!check(imported && runAndWait(window, &customStatus, nullptr) &&
+                       readJson(sidecar)["flags"].toObject() == savedFlags &&
+                       readJson(sidecar)["shapes"].toArray().size() == 1,
+               "renamed user GGUF executes the original task and matches the "
+               "catalog classifier")) {
+        std::fprintf(stderr, "%s\n", customStatus.toUtf8().constData());
+        return 1;
+    }
+    if (!capture.isEmpty()) {
+        QFile output(capture);
+        const auto bytes = QJsonDocument(readJson(sidecar)).toJson();
+        if (!check(output.open(QIODevice::WriteOnly) &&
+                           output.write(bytes) == bytes.size(),
+                   "Retain classification flags for source numeric readback"))
+            return 1;
+    }
     std::fprintf(
             stdout,
             "Classifier real-model workflow: 1000 categories, one selected; "
@@ -816,14 +926,13 @@ int runGrounding(QMainWindow* window,
     const QString directory = localRoot.filePath("extract/grounding_models");
     QDir().mkpath(directory);
     QDir().mkpath(localRoot.filePath("extract/sam3_models"));
-    if (!check(QFile::link(inputs[0], directory + "/" + detector) &&
-                       QFile::link(
-                               inputs[1],
-                               directory + "/openvision-countgd-f32.gguf") &&
-                       QFile::link(inputs[2],
-                                   localRoot.filePath(
-                                           "extract/sam3_models/"
-                                           "sam2.1_hiera_large_f16.gguf")),
+    if (!check(stageModel(inputs[0], directory + "/" + detector) &&
+                       stageModel(inputs[1],
+                                  directory + "/openvision-countgd-f32.gguf") &&
+                       stageModel(inputs[2],
+                                  localRoot.filePath(
+                                          "extract/sam3_models/"
+                                          "sam2.1_hiera_large_f16.gguf")),
                "Stage catalog weights in an isolated shared cache"))
         return 1;
     text->setText("person . bus . car");
@@ -994,7 +1103,7 @@ int runGroundingHQ(QMainWindow* window,
             "extract/sam3_models/sam-hq-vit-l-source-q8-f32.gguf");
     QDir().mkpath(directory);
     QDir().mkpath(QFileInfo(sam).absolutePath());
-    if (!check(QFile::link(inputs[0], directory + "/" + detector),
+    if (!check(stageModel(inputs[0], directory + "/" + detector),
                "Stage original floating detector"))
         return 1;
     text->setText("bus");
@@ -1004,7 +1113,7 @@ int runGroundingHQ(QMainWindow* window,
                        !status.contains("Downloading"),
                "Missing local SAM-HQ names the conversion destination"))
         return 1;
-    if (!check(QFile::link(inputs[1], sam), "Stage local SAM-HQ conversion"))
+    if (!check(stageModel(inputs[1], sam), "Stage local SAM-HQ conversion"))
         return 1;
     if (!check(runAndWait(window, &status, nullptr) && objects->count() == 1,
                "Original GroundingSAM Run appends its bus mask"))
@@ -1055,6 +1164,704 @@ int runGroundingHQ(QMainWindow* window,
     return 0;
 }
 
+int runScrfd(QMainWindow* window,
+             const QTemporaryDir& work,
+             const QStringList& inputs) {
+    QTemporaryDir localRoot;
+    if (!check(localRoot.isValid(), "Temporary SCRFD data root")) return 1;
+    qputenv("CLOUDVIEWER_DATA_ROOT", localRoot.path().toUtf8());
+    const QString filename = "scrfd_10g_bnkps-f32.gguf";
+    const QString weights = catalogWeight(filename.toUtf8().constData(),
+                                          aicore_facedetect_model_cache_dir,
+                                          aicore_facedetect_free_buffer);
+    QDir().mkpath(QFileInfo(weights).absolutePath());
+    const QString image = work.filePath("scrfd.jpg");
+    const QString sidecar = work.filePath("scrfd.json");
+    if (!check(stageModel(inputs[0], weights) && QFile::copy(inputs[1], image),
+               "Stage exact SCRFD weights and the real six-face image"))
+        return 1;
+    QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
+    for (auto* action : window->findChildren<QAction*>())
+        if (action->property("qAnyToolbarId").toString() == "auto_label")
+            action->setChecked(true);
+    if (!check(selectModel(window, "scrfd_10g_bnkps-f32", filename),
+               "Select the existing standalone SCRFD catalog entry"))
+        return 1;
+    auto* confidence =
+            window->findChild<QDoubleSpinBox*>("AnnotationConfidence");
+    auto* iou = window->findChild<QDoubleSpinBox*>("AnnotationIou");
+    auto* replace = window->findChild<QPushButton*>("AnnotationReplaceToggle");
+    if (!check(confidence && confidence->value() == .5 && iou &&
+                       !iou->isHidden() && iou->value() == .4 && replace &&
+                       !replace->isHidden() && !replace->isChecked(),
+               "SCRFD exposes source confidence, IoU and Replace controls"))
+        return 1;
+    QString status;
+    if (!check(runAndWait(window, &status, nullptr), "Run real SCRFD"))
+        return 1;
+    const auto shapes = readJson(sidecar)["shapes"].toArray();
+    if (!check(shapes.size() == 36, "Six source faces and five points each"))
+        return 1;
+    const QStringList names = {
+            "face", "left_eye",          "right_eye",
+            "nose", "left_mouth_corner", "right_mouth_corner"};
+    double previousScore = 0.;
+    for (int group = 0; group < 6; ++group) {
+        const double score = shapes[group * 6].toObject()["score"].toDouble();
+        if (!check(score >= previousScore, "Source reversed detection order"))
+            return 1;
+        previousScore = score;
+        for (int k = 0; k < names.size(); ++k) {
+            const auto shape = shapes[group * 6 + k].toObject();
+            if (!check(shape["label"] == names[k] &&
+                               shape["group_id"].toInt(-1) == group &&
+                               shape["shape_type"] ==
+                                       (k ? "point" : "rectangle"),
+                       "Source labels, point types and group IDs"))
+                return 1;
+            for (const auto& point : shape["points"].toArray())
+                for (const auto& value : point.toArray())
+                    if (!check(value.toDouble() == double(value.toInt()),
+                               "Source integer pixel coordinates"))
+                        return 1;
+        }
+    }
+    confidence->setValue(.99);
+    if (!check(runAndWait(window, &status, nullptr) &&
+                       readJson(sidecar)["shapes"].toArray().isEmpty(),
+               "Live threshold update and empty Replace clear annotations"))
+        return 1;
+    confidence->setValue(.01);
+    iou->setValue(.2);
+    if (!check(runAndWait(window, &status, nullptr) &&
+                       readJson(sidecar)["shapes"].toArray().size() > 36,
+               "Low confidence reaches the detector before source NMS"))
+        return 1;
+    return 0;
+}
+
+int runYoloAnnotation(QMainWindow* window,
+                      const QTemporaryDir& work,
+                      const QStringList& inputs,
+                      const QString& capture,
+                      const QString& family) {
+    QTemporaryDir localRoot;
+    if (!check(localRoot.isValid(), "Temporary YOLO annotations data root"))
+        return 1;
+    qputenv("CLOUDVIEWER_DATA_ROOT", localRoot.path().toUtf8());
+    const bool pose = family.contains("-pose");
+    const bool obb = family.contains("-obb");
+    const bool world = family.contains("-worldv2-source");
+    const bool v9 = family.startsWith("yolov9") || family.startsWith("gelan-");
+    const bool v5 = family.startsWith("yolov5");
+    const bool v6 = family.startsWith("yolov6");
+    const bool v7 = family == "yolov7-source";
+    const bool gold = family.startsWith("gold_yolo_");
+    const bool doclayout = family == "doclayout_yolo-source";
+    const bool v12 = family.startsWith("yolo12");
+    const bool detection = doclayout || gold || v5 || v6 || v7 || v12 ||
+                           world || family.contains("-oiv7-source") ||
+                           family.startsWith("yolov10") || v9;
+    const bool yolov8 = family.startsWith("yolov8");
+    const bool yolo11 = family == "yolo11s-seg-source";
+    const QString filename = family + "-f32.gguf";
+    QStringList expectedLabels{"bus", "person", "person", "person"};
+    if (yolov8 || yolo11) expectedLabels.append("person");
+    if (family == "yolov8n-seg") expectedLabels.append("skateboard");
+    if (family == "yolov8s-seg" || family == "yolov8m-seg")
+        expectedLabels.append("tie");
+    if (family == "yolov8s-worldv2-source")
+        expectedLabels = QStringList{"person", "person",      "person", "bus",
+                                     "person", "stop sign",   "tie",    "tie",
+                                     "person", "potted plant"};
+    if (family == "yolov8m-worldv2-source")
+        expectedLabels =
+                QStringList{"bus",    "person",    "person", "person",
+                            "person", "stop sign", "tie",    "traffic light"};
+    if (family == "yolov8l-worldv2-source")
+        expectedLabels = QStringList{"bus",    "person",       "person",
+                                     "person", "person",       "tie",
+                                     "tie",    "fire hydrant", "stop sign"};
+    if (family == "yolov8x-worldv2-source")
+        expectedLabels = QStringList{"bus",          "person", "person",
+                                     "person",       "person", "fire hydrant",
+                                     "fire hydrant", "tie",    "stop sign"};
+    if (family == "yolov8n-oiv7-source")
+        expectedLabels = QStringList{"Man",      "Footwear", "Footwear",
+                                     "Footwear", "Footwear", "Man",
+                                     "Wheel",    "Woman",    "Footwear"};
+    if (family == "yolov8s-oiv7-source")
+        expectedLabels = QStringList{
+                "Man",      "Man",   "Bus", "Footwear", "Footwear", "Footwear",
+                "Footwear", "Jeans", "Man", "Wheel",    "Footwear", "Footwear"};
+    if (family == "yolov8m-oiv7-source")
+        expectedLabels = QStringList{
+                "Bus",      "Man", "Footwear", "Footwear", "Footwear",
+                "Footwear", "Man", "Jeans",    "Man",      "Jeans",
+                "Footwear", "Man", "Wheel"};
+    if (family == "yolov8l-oiv7-source")
+        expectedLabels =
+                QStringList{"Man",      "Footwear", "Footwear", "Bus",
+                            "Footwear", "Footwear", "Jeans",    "Woman",
+                            "Man",      "Jeans",    "Footwear", "Jeans"};
+    if (family == "yolov8x-oiv7-source")
+        expectedLabels = QStringList{"Man",      "Bus", "Footwear", "Footwear",
+                                     "Footwear", "Man", "Footwear", "Jeans",
+                                     "Jeans",    "Man", "Footwear", "Jeans"};
+    if (family == "yolov8x6-oiv7-source")
+        expectedLabels = QStringList{
+                "Bus",      "Footwear", "Man",   "Man", "Footwear", "Footwear",
+                "Footwear", "Jeans",    "Jeans", "Man", "Jeans",    "Footwear"};
+    if (family == "yolov10n-source")
+        expectedLabels =
+                QStringList{"bus", "person", "person", "person", "person"};
+    if (family == "yolov10s-source")
+        expectedLabels =
+                QStringList{"bus", "person", "person", "person", "person"};
+    if (family == "yolov10m-source")
+        expectedLabels =
+                QStringList{"bus", "person", "person", "person", "person"};
+    if (family == "yolov10b-source")
+        expectedLabels =
+                QStringList{"bus", "person", "person", "person", "person"};
+    if (family == "yolov10l-source")
+        expectedLabels =
+                QStringList{"bus", "person", "person", "person", "person"};
+    if (family == "yolov10x-source")
+        expectedLabels =
+                QStringList{"bus", "person", "person", "person", "person"};
+    if (family == "yolov9c-source")
+        expectedLabels =
+                QStringList{"bus", "person", "person", "person", "person"};
+    if (family == "yolov9e-source")
+        expectedLabels =
+                QStringList{"person", "person", "person", "bus", "person"};
+    if (family == "gelan-c-source")
+        expectedLabels =
+                QStringList{"bus", "person", "person", "person", "person"};
+    if (family == "gelan-e-source")
+        expectedLabels = QStringList{"bus",    "person", "person",
+                                     "person", "person", "tie"};
+    if (family == "yolo12n-source")
+        expectedLabels =
+                QStringList{"bus", "person", "person", "person", "person"};
+    if (family == "yolo12s-source")
+        expectedLabels =
+                QStringList{"bus", "person", "person", "person", "person"};
+    if (family == "yolo12m-source")
+        expectedLabels =
+                QStringList{"bus", "person", "person", "person", "person"};
+    if (family == "yolo12l-source")
+        expectedLabels = QStringList{"bus",    "person", "person",
+                                     "person", "person", "tie"};
+    if (family == "yolo12x-source")
+        expectedLabels =
+                QStringList{"bus", "person", "person", "person", "person"};
+    if (v7)
+        expectedLabels =
+                QStringList{"person", "person", "bus", "person", "person"};
+    if (family == "yolov5n-source")
+        expectedLabels = QStringList{"person", "person", "person", "bus"};
+    if (family == "yolov5s-source")
+        expectedLabels =
+                QStringList{"person", "person", "person", "bus", "person"};
+    if (family == "yolov5m-source")
+        expectedLabels =
+                QStringList{"person", "person", "person", "person", "bus"};
+    if (family == "yolov5l-source")
+        expectedLabels =
+                QStringList{"person", "person", "person", "bus", "person"};
+    if (family == "yolov5x-source")
+        expectedLabels =
+                QStringList{"person", "person", "person", "bus", "person"};
+    if (family == "yolov6s-source")
+        expectedLabels = QStringList{"bus",    "person",    "person", "person",
+                                     "person", "stop sign", "tie"};
+    if (family == "yolov6s6-source")
+        expectedLabels = QStringList{"bus",    "person", "person", "person",
+                                     "person", "tie",    "bicycle"};
+    if (family == "yolov6s_mbla-source")
+        expectedLabels = QStringList{"bus",    "person", "person",
+                                     "person", "person", "tie"};
+    if (family == "yolov6m_mbla-source")
+        expectedLabels = QStringList{"bus",    "person", "person",
+                                     "person", "person", "tie"};
+    if (family == "yolov6l_mbla-source")
+        expectedLabels = QStringList{"bus",    "person", "person",
+                                     "person", "person", "tie"};
+    if (family == "yolov6x_mbla-source")
+        expectedLabels =
+                QStringList{"bus", "person", "person", "person", "person"};
+    if (family == "gold_yolo_n-source")
+        expectedLabels =
+                QStringList{"bus",    "person",       "person", "person",
+                            "person", "fire hydrant", "car",    "person"};
+    if (family == "gold_yolo_s-source")
+        expectedLabels =
+                QStringList{"person", "bus", "person", "person", "person"};
+    if (family == "gold_yolo_m-source")
+        expectedLabels = QStringList{"bus",    "person", "person",
+                                     "person", "person", "traffic light"};
+    if (family == "gold_yolo_l-source")
+        expectedLabels =
+                QStringList{"bus", "person",  "person", "person", "person",
+                            "tie", "handbag", "person", "tie",    "bicycle"};
+    if (doclayout)
+        expectedLabels =
+                QStringList{"plain text",     "plain text", "figure",
+                            "figure",         "plain text", "table",
+                            "plain text",     "table",      "figure_caption",
+                            "figure_caption", "abandon",    "abandon",
+                            "title",          "abandon",    "table_footnote",
+                            "abandon"};
+    const bool p6Pose = family == "yolov8x-pose-p6-source";
+    const bool v8Pose = family == "yolov8n-pose-source";
+    const int expectedPeople = p6Pose ? 4 : v8Pose ? 3 : 4;
+    const int expected = pose  ? (p6Pose                        ? 52
+                                  : v8Pose                      ? 49
+                                  : family.startsWith("yolo11") ? 54
+                                                                : 53)
+                         : obb ? 300
+                               : expectedLabels.size();
+    const double threshold = family.startsWith("yolov10") || v9 || v12 || v5 ||
+                                             v6 || v7 || gold || doclayout
+                                     ? .25
+                             : world                   ? .1
+                             : pose                    ? .5
+                             : yolov8 || yolo11 || obb ? .25
+                                                       : .5;
+    const QString weights =
+            catalogWeight(filename.toUtf8().constData(),
+                          aicore_yolo_model_cache_dir, aicore_yolo_free_buffer);
+    QDir().mkpath(QFileInfo(weights).absolutePath());
+    const QString image = work.filePath("yolo-seg.jpg");
+    const QString sidecar = work.filePath("yolo-seg.json");
+    if (!check(stageModel(inputs[0], weights) && QFile::copy(inputs[1], image),
+               "Stage catalog YOLO annotations and real input"))
+        return 1;
+    QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
+    for (auto* action : window->findChildren<QAction*>())
+        if (action->property("qAnyToolbarId").toString() == "auto_label")
+            action->setChecked(true);
+    if (!check(selectModel(window, family, filename),
+               "Select existing YOLO catalog entry on CPU"))
+        return 1;
+    if (world) {
+        auto* text = window->findChild<QLineEdit*>("SamTextPrompt");
+        auto* tagger = window->findChild<QComboBox*>("AnnotationObjectTagger");
+        if (!check(text && tagger, "World prompt and optional tagger controls"))
+            return 1;
+        text->clear();
+        tagger->setCurrentIndex(0);
+        if (!check(tagger->currentData().toString().isEmpty(),
+                   "Use only the checkpoint vocabulary"))
+            return 1;
+    }
+    auto* confidence =
+            window->findChild<QDoubleSpinBox*>("AnnotationConfidence");
+    auto* iou = window->findChild<QDoubleSpinBox*>("AnnotationIou");
+    if (!check(confidence && iou, "YOLO threshold controls")) return 1;
+    const auto* entry =
+            aicore_yolo_model_by_filename(filename.toUtf8().constData());
+    if (!check(entry && iou->isHidden() ==
+                                bool(entry->end2end && !entry->text_input),
+               "Show source IoU only for adapters declaring that control"))
+        return 1;
+
+    if (yolov8 || yolo11 || obb || family.startsWith("yolov10") || v9 || v12 ||
+        v5 || v6 || v7 || gold || doclayout) {
+        confidence->setValue(threshold);
+        iou->setValue(world ? .3 : pose ? .6 : obb ? .7 : .45);
+    }
+    QString status;
+    if (!check(runAndWait(window, &status, nullptr),
+               "Run YOLO annotations through the real plugin worker"))
+        return 1;
+    const auto first = readJson(sidecar);
+    const auto shapes = first["shapes"].toArray();
+    if (!check(shapes.size() == expected, "Retain all official annotations"))
+        return 1;
+    QStringList labels;
+    int people = 0;
+    for (const auto& value : shapes) {
+        const auto shape = value.toObject();
+        const auto points = shape["points"].toArray();
+        labels.append(shape["label"].toString());
+        if (obb) {
+            if (!check(shape["shape_type"] == "rotation" &&
+                               points.size() == 4 &&
+                               (shape["label"] == "ship" ||
+                                (family == "yolov8s-obb-source" &&
+                                 shape["label"] == "harbor")) &&
+                               shape["score"].toDouble() >= threshold &&
+                               shape["direction"].isDouble() &&
+                               shape["direction"].toDouble() >= 0 &&
+                               shape["direction"].toDouble() < 6.2831853072,
+                       "Save all source oriented boxes and rotation "
+                       "directions"))
+                return 1;
+            continue;
+        }
+        if (pose) {
+            const bool point = shape["shape_type"] == "point";
+            if (!point) ++people;
+            if (!check((point || shape["shape_type"] == "rectangle") &&
+                               points.size() == (point ? 1 : 4) &&
+                               shape["group_id"].toInt(-1) >= 0 &&
+                               shape["group_id"].toInt() < expectedPeople &&
+                               shape["score"].toDouble() >= (point ? .25 : .5),
+                       "Retain source pose grouping and visibility"))
+                return 1;
+            if (point) {
+                const auto xy = points.first().toArray();
+                if (!check(xy[0].toDouble() == xy[0].toInt() &&
+                                   xy[1].toDouble() == xy[1].toInt(),
+                           "Save upstream integer keypoint coordinates"))
+                    return 1;
+            }
+            continue;
+        }
+        if (detection) {
+            if (!check(shape["shape_type"] == "rectangle" &&
+                               points.size() == 4 &&
+                               shape["score"].toDouble() >= threshold,
+                       "Save pinned source detection rectangles"))
+                return 1;
+            continue;
+        }
+        if (!check(shape["shape_type"] == "polygon" && points.size() >= 4 &&
+                           points.first() == points.last() &&
+                           shape["score"].toDouble() >= threshold,
+                   "Save scored, closed upstream-style source polygons"))
+            return 1;
+    }
+    labels.sort();
+    expectedLabels.sort();
+    if (family == "yolov8s-obb-source" &&
+        !check(labels.count("ship") == 297 && labels.count("harbor") == 3,
+               "Retain both pinned source OBB classes"))
+        return 1;
+    if (!check(pose ? people == expectedPeople
+                    : obb || labels == expectedLabels,
+               "Retain source instance classes"))
+        return 1;
+    if (!capture.isEmpty()) {
+        QFile output(capture);
+        const auto bytes = QJsonDocument(first).toJson();
+        if (!check(output.open(QIODevice::WriteOnly) &&
+                           output.write(bytes) == bytes.size(),
+                   "Retain real plugin sidecar for source numeric readback"))
+            return 1;
+    }
+    auto* replace = window->findChild<QPushButton*>("AnnotationReplaceToggle");
+    if (!check(replace && !replace->isHidden() && !replace->isChecked(),
+               "Source replacement is the initial selection"))
+        return 1;
+    replace->click();
+    if (!check(runAndWait(window, &status, nullptr) &&
+                       readJson(sidecar)["shapes"].toArray().size() ==
+                               2 * expected,
+               "Preserve appends the next annotation shapes"))
+        return 1;
+    if (doclayout || (!detection && !pose && !obb && !world)) {
+        auto* classes =
+                window->findChild<QPushButton*>("AnnotationClassesFilter");
+        if (!check(classes && !classes->isHidden(),
+                   "The source model exposes its class filter"))
+            return 1;
+        auto selectClasses = [&](const QString& text) {
+            bool accepted = false;
+            QTimer::singleShot(0, window, [&]() {
+                auto* dialog = window->findChild<QDialog*>(
+                        "AnnotationClassesFilterDialog");
+                if (!dialog) return;
+                auto* names = dialog->findChild<QPlainTextEdit*>(
+                        "AnnotationFilterClasses");
+                auto* buttons = dialog->findChild<QDialogButtonBox*>();
+                if (!names || !buttons) {
+                    dialog->reject();
+                    return;
+                }
+                names->setPlainText(text);
+                buttons->button(QDialogButtonBox::Ok)->click();
+                accepted = true;
+            });
+            classes->click();
+            return accepted;
+        };
+        replace->click();
+        const QString selectedClass = doclayout ? QStringLiteral("plain text")
+                                                : QStringLiteral("person");
+        if (!check(selectClasses(selectedClass) &&
+                           runAndWait(window, &status, nullptr),
+                   "Run source class filtering on the reused YOLO context"))
+            return 1;
+        const auto filtered = readJson(sidecar)["shapes"].toArray();
+        if (!check(filtered.size() == expectedLabels.count(selectedClass),
+                   "Retain every annotation of the selected source class"))
+            return 1;
+        for (const auto& shape : filtered)
+            if (!check(shape.toObject()["label"] == selectedClass,
+                       "Exclude unselected source classes"))
+                return 1;
+        if (!check(selectClasses({}) && runAndWait(window, &status, nullptr) &&
+                           readJson(sidecar)["shapes"].toArray().size() ==
+                                   expected,
+                   "Clearing the class selection restores all source boxes"))
+            return 1;
+    }
+    return 0;
+}
+
+int runDfineAnnotation(QMainWindow* window,
+                       const QTemporaryDir& work,
+                       const QStringList& inputs,
+                       const QString& family = "dfine_seg_n_coco",
+                       const QString& capture = {}) {
+    QTemporaryDir localRoot;
+    if (!check(localRoot.isValid(), "Temporary D-FINE data root")) return 1;
+    qputenv("CLOUDVIEWER_DATA_ROOT", localRoot.path().toUtf8());
+    const bool damo = family.startsWith("damo_yolo_");
+    const bool yolox = family == "yolox_s";
+    const bool nas = family.startsWith("yolo_nas_");
+    const bool rio = family.startsWith("rio_detr_");
+    const bool paddle = family == "rtdetr_r50";
+    const bool ultralytics = family.startsWith("rtdetr_") && !paddle;
+    const bool rtdetr = damo || yolox || nas || rio || ultralytics || paddle ||
+                        family.startsWith("rtdetrv2") ||
+                        family.startsWith("deimv2");
+    const QString filename = family + (rtdetr ? "-source-f32.gguf" : ".gguf");
+    const auto* entry =
+            aicore_dfine_model_by_filename(filename.toUtf8().constData());
+    if (!check(entry, "D-FINE executor catalog entry exists")) return 1;
+    const QString weights = catalogWeight(filename.toUtf8().constData(),
+                                          aicore_dfine_model_cache_dir,
+                                          aicore_dfine_free_buffer);
+    QDir().mkpath(QFileInfo(weights).absolutePath());
+    const QString image = work.filePath("dfine-seg.jpg");
+    const QString sidecar = work.filePath("dfine-seg.json");
+    if (!check(stageModel(inputs[0], weights) && QFile::copy(inputs[1], image),
+               "Stage the exact D-FINE-seg model and real image"))
+        return 1;
+    QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
+    for (auto* action : window->findChildren<QAction*>())
+        if (action->property("qAnyToolbarId").toString() == "auto_label")
+            action->setChecked(true);
+    if (!check(selectModel(window, QString::fromUtf8(entry->display_name),
+                           filename),
+               "D-FINE segmentation has its own catalog family"))
+        return 1;
+    auto* output = window->findChild<QComboBox*>("AnnotationGroundingOutput");
+    auto* iou = window->findChild<QDoubleSpinBox*>("AnnotationIou");
+    auto* fineness = window->findChild<QSlider*>("AnnotationMaskFineness");
+    auto* replace = window->findChild<QPushButton*>("AnnotationReplaceToggle");
+    if (rtdetr) {
+        auto* confidence =
+                window->findChild<QDoubleSpinBox*>("AnnotationConfidence");
+        if (!check(output && output->isHidden() && iou &&
+                           ((damo || yolox || nas || ultralytics)
+                                    ? !iou->isHidden() &&
+                                              qAbs(iou->value() - .45) < 1e-6
+                                    : iou->isHidden()) &&
+                           fineness && fineness->isHidden() && replace &&
+                           ((damo || yolox || nas || rio || ultralytics ||
+                             paddle)
+                                    ? !replace->isHidden() &&
+                                              !replace->isChecked()
+                                    : replace->isHidden()) &&
+                           confidence &&
+                           qAbs(confidence->value() -
+                                entry->confidence_threshold) < 1e-6,
+                   "Native detector controls retain the source confidence, IoU "
+                   "and replace membership"))
+            return 1;
+        QString status;
+        if (!check(runAndWait(window, &status, nullptr) &&
+                           status.contains("annotations on"),
+                   "Run native RT-DETRv2 from its catalog selection"))
+            return 1;
+        const auto document = readJson(sidecar);
+        const auto boxes = document["shapes"].toArray();
+        const QStringList variants{"rtdetrv2s",
+                                   "rtdetrv2m",
+                                   "rtdetrv2m7x",
+                                   "rtdetrv2l",
+                                   "rtdetrv2x",
+                                   "deimv2_hgnetv2_n_coco",
+                                   "deimv2_dinov3_s_coco",
+                                   "deimv2_dinov3_m_coco",
+                                   "damo_yolo_t",
+                                   "damo_yolo_s",
+                                   "damo_yolo_m",
+                                   "damo_yolo_l",
+                                   "rtdetr_l",
+                                   "rtdetr_x",
+                                   "rtdetr_r50",
+                                   "yolox_s",
+                                   "yolo_nas_s",
+                                   "yolo_nas_m",
+                                   "yolo_nas_l",
+                                   "rio_detr_n_dota_1_ss",
+                                   "rio_detr_l_diorr"};
+        const int counts[] = {8, 9, 6, 5, 5, 5, 6, 5, 9,   7,  6,
+                              9, 5, 7, 5, 5, 6, 6, 6, 300, 299};
+        const int variant = variants.indexOf(family);
+        if (!check(variant >= 0 && boxes.size() == counts[variant],
+                   "RT-DETRv2 retains the pinned source count"))
+            return 1;
+        for (const auto& value : boxes) {
+            const auto shape = value.toObject();
+            if (!check(shape["shape_type"] ==
+                                       (rio ? "rotation" : "rectangle") &&
+                               shape["points"].toArray().size() == 4 &&
+                               !shape["label"].toString().isEmpty() &&
+                               (!rio || (shape["direction"].isDouble() &&
+                                         shape["direction"].toDouble() >= 0 &&
+                                         shape["direction"].toDouble() <
+                                                 6.2831853072)) &&
+                               shape["score"].toDouble() >=
+                                       entry->confidence_threshold,
+                       "RT-DETRv2 saves scored source rectangles"))
+                return 1;
+        }
+        QFile saved(capture);
+        const auto bytes = QJsonDocument(document).toJson();
+        if (!check(saved.open(QIODevice::WriteOnly) &&
+                           saved.write(bytes) == bytes.size(),
+                   "Retain native detector sidecar for source numeric "
+                   "readback"))
+            return 1;
+        saved.close();
+        if (damo || yolox || nas || rio || ultralytics || paddle) {
+            if (damo || yolox || nas) {
+                confidence->setValue(.01);
+                if (!check(runAndWait(window, &status, nullptr),
+                           "Run the source low-threshold detector workflow"))
+                    return 1;
+                const auto low = readJson(sidecar);
+                const int expected[] = {547, 588, 524, 493};
+                const int nasExpected[] = {396, 375, 303};
+                if (!check(low["shapes"].toArray().size() ==
+                                   (yolox ? 19
+                                    : nas ? nasExpected[variant - 16]
+                                          : expected[variant - 8]),
+                           "The detector retains the complete source "
+                           "low-threshold count"))
+                    return 1;
+                QFile lowSaved(capture + ".low.json");
+                const auto lowBytes = QJsonDocument(low).toJson();
+                if (!check(lowSaved.open(QIODevice::WriteOnly) &&
+                                   lowSaved.write(lowBytes) == lowBytes.size(),
+                           "Retain the uncapped detector low-threshold "
+                           "sidecar"))
+                    return 1;
+            }
+            auto* classes =
+                    window->findChild<QPushButton*>("AnnotationClassesFilter");
+            if (!check(classes && !classes->isHidden(),
+                       "The detector exposes the source class filter"))
+                return 1;
+            auto selectClasses = [&](const QString& text) {
+                bool accepted = false;
+                QTimer::singleShot(0, window, [&]() {
+                    auto* dialog = window->findChild<QDialog*>(
+                            "AnnotationClassesFilterDialog");
+                    if (!dialog) return;
+                    auto* names = dialog->findChild<QPlainTextEdit*>(
+                            "AnnotationFilterClasses");
+                    auto* buttons = dialog->findChild<QDialogButtonBox*>();
+                    if (!names || !buttons) {
+                        dialog->reject();
+                        return;
+                    }
+                    names->setPlainText(text);
+                    buttons->button(QDialogButtonBox::Ok)->click();
+                    accepted = true;
+                });
+                classes->click();
+                return accepted;
+            };
+            confidence->setValue(entry->confidence_threshold);
+            const QString selectedClass =
+                    rio ? boxes.first().toObject()["label"].toString()
+                        : QStringLiteral("bus");
+            if (!check(selectClasses(selectedClass) &&
+                               runAndWait(window, &status, nullptr),
+                       "Run the detector with the source class filter"))
+                return 1;
+            const auto filtered = readJson(sidecar)["shapes"].toArray();
+            if (!check(!filtered.isEmpty(),
+                       "The selected source bus class is detected"))
+                return 1;
+            for (const auto& shape : filtered)
+                if (!check(shape.toObject()["label"] == selectedClass,
+                           "The detector excludes other classes"))
+                    return 1;
+            replace->click();
+            if (!check(runAndWait(window, &status, nullptr) &&
+                               readJson(sidecar)["shapes"].toArray().size() ==
+                                       2 * filtered.size(),
+                       "Preserve appends the source filtered detections"))
+                return 1;
+            replace->click();
+            if (!check(selectClasses({}) &&
+                               runAndWait(window, &status, nullptr) &&
+                               readJson(sidecar)["shapes"].toArray().size() ==
+                                       counts[variant],
+                       "Clearing class selection restores all source "
+                       "classes"))
+                return 1;
+        }
+        return 0;
+    }
+    if (!check(output && !output->isHidden() && output->count() == 2 &&
+                       output->currentData() == "polygon" && iou &&
+                       !iou->isHidden() && iou->value() == 0.7 && fineness &&
+                       !fineness->isHidden() && fineness->value() == 10 &&
+                       replace && !replace->isHidden() && !replace->isChecked(),
+               "Source polygon/rectangle, IoU, fineness and Replace controls"))
+        return 1;
+    QString status;
+    if (!check(runAndWait(window, &status, nullptr) &&
+                       status.contains("annotations on"),
+               "Run real D-FINE segmentation"))
+        return 1;
+    const auto polygons = readJson(sidecar)["shapes"].toArray();
+    if (!check(polygons.size() == 5, "D-FINE source count is retained"))
+        return 1;
+    for (const auto& value : polygons) {
+        const auto shape = value.toObject();
+        if (!check(shape["shape_type"] == "polygon" &&
+                           shape["points"].toArray().size() >= 3 &&
+                           shape["score"].toDouble() >= 0.5,
+                   "D-FINE saves scored source polygons"))
+            return 1;
+    }
+    replace->click();
+    output->setCurrentIndex(output->findData("rectangle"));
+    iou->setValue(0.6);
+    fineness->setValue(100);
+    if (!check(runAndWait(window, &status, nullptr),
+               "Run rectangle output while preserving polygons"))
+        return 1;
+    const auto combined = readJson(sidecar)["shapes"].toArray();
+    if (!check(combined.size() == 10, "Preserve mode appends five rectangles"))
+        return 1;
+    for (int i = 0; i < 5; ++i)
+        if (!check(combined[i] == polygons[i] &&
+                           combined[i + 5].toObject()["shape_type"] ==
+                                   "rectangle",
+                   "Existing polygons remain unchanged"))
+            return 1;
+    if (!check(selectModel(window, "D-FINE-S (COCO-80)",
+                           "dfine_s_obj2coco.gguf") &&
+                       output->isHidden() && iou->isHidden() &&
+                       fineness->isHidden() && replace->isHidden(),
+               "Detection retains its NMS-free controls"))
+        return 1;
+    return 0;
+}
+
 int runFlorence(QMainWindow* window,
                 const QTemporaryDir& work,
                 const QString& weights,
@@ -1094,7 +1901,7 @@ int runFlorence(QMainWindow* window,
                "Missing local Florence weights report the exact cache path"))
         return 1;
     QDir().mkpath(directory);
-    if (!check(QFile::link(weights, directory + "/" + filename),
+    if (!check(stageModel(weights, directory + "/" + filename),
                "Stage converted Florence weights without changing the cache"))
         return 1;
     if (!check(selectTask("od") && !text->isEnabled() &&
@@ -1222,10 +2029,9 @@ int runAttribute(QMainWindow* window,
                "download"))
         return 1;
     QDir().mkpath(directory);
-    if (!check(QFile::link(personWeights,
-                           directory + "/pulc-person-f32.gguf") &&
-                       QFile::link(vehicleWeights,
-                                   directory + "/pulc-vehicle-f32.gguf"),
+    if (!check(stageModel(personWeights, directory + "/pulc-person-f32.gguf") &&
+                       stageModel(vehicleWeights,
+                                  directory + "/pulc-vehicle-f32.gguf"),
                "Stage the real local weights from the AICore catalog cache"))
         return 1;
     auto* run = window->findChild<QPushButton*>("AnnotationRunModel");
@@ -1617,6 +2423,14 @@ int runWeVisOne(QMainWindow* window,
                "replace the prior shapes and save unchecked"))
         return 1;
 
+    const QString customPath = work.filePath("renamed-wevisone.gguf");
+    if (!check(QFile::copy(vlmWeights, customPath) &&
+                       importCustomModel(window, "wevisone-vlm-2b-q8_0.gguf",
+                                         customPath),
+               "import renamed VLM with catalog projector and mask decoder"))
+        return 1;
+    text->setText("sofa, pillow, lamp");
+
     // Replace (Off) (upstream preserve_existing_annotations): the rerun
     // appends its boxes to the existing shapes instead of clearing them.
     replace->click();
@@ -1714,15 +2528,196 @@ int runWeVisOne(QMainWindow* window,
     return 0;
 }
 
+int runRmbg(QMainWindow* window,
+            QTemporaryDir& work,
+            const QStringList& inputs) {
+    qputenv("CLOUDVIEWER_DATA_ROOT", work.path().toUtf8());
+    const QString filename = "bria-rmbg-1.4-source-f32.gguf";
+    const QString weights =
+            catalogWeight(filename.toUtf8().constData(),
+                          aicore_rmbg_model_cache_dir, aicore_rmbg_free_buffer);
+    QDir().mkpath(QFileInfo(weights).absolutePath());
+    QDir().mkpath(work.filePath("frames"));
+    if (!check(stageModel(inputs[0], weights), "Stage original RMBG weights"))
+        return 1;
+    const QJsonObject manual{
+            {"label", "manual"},
+            {"shape_type", "rectangle"},
+            {"points", QJsonArray{QJsonArray{10, 10}, QJsonArray{100, 100}}},
+            {"flags", QJsonObject{}},
+            {"fixture_extra", 17}};
+    for (const QString& stem :
+         {QStringLiteral("bus"), QStringLiteral("other")}) {
+        if (!QFile::copy(inputs[1], work.filePath("frames/" + stem + ".jpg")))
+            return 1;
+        QFile file(work.filePath("frames/" + stem + ".json"));
+        if (!file.open(QIODevice::WriteOnly)) return 1;
+        file.write(
+                QJsonDocument(
+                        QJsonObject{{"version", "ACloudViewer"},
+                                    {"checked", true},
+                                    {"imagePath", QString(stem + ".jpg")},
+                                    {"imageData", QJsonValue::Null},
+                                    {"imageHeight", 1080},
+                                    {"imageWidth", 810},
+                                    {"flags", QJsonObject{{"reviewed", true}}},
+                                    {"shapes", QJsonArray{manual}}})
+                        .toJson());
+    }
+    const QString image = work.filePath("frames/bus.jpg");
+    QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
+    for (auto* action : window->findChildren<QAction*>())
+        if (action->property("qAnyToolbarId").toString() == "auto_label")
+            action->setChecked(true);
+    if (!check(selectModel(window, "bria-rmbg-1.4-source", filename),
+               "Select the existing RMBG executor's original-source variant"))
+        return 1;
+    auto* confidence =
+            window->findChild<QDoubleSpinBox*>("AnnotationConfidence");
+    if (!check(confidence && confidence->isHidden(),
+               "Source matting does not expose a confidence threshold"))
+        return 1;
+    const auto preservesAnnotations = [&](const QString& stem) {
+        const auto doc = readJson(work.filePath("frames/" + stem + ".json"));
+        const auto shapes = doc["shapes"].toArray();
+        return shapes.size() == 1 &&
+               shapes[0].toObject()["label"] == "manual" &&
+               shapes[0].toObject()["fixture_extra"] == 17 &&
+               doc["checked"].toBool() &&
+               doc["flags"].toObject()["reviewed"].toBool();
+    };
+    QByteArray first;
+    QString status;
+    for (int run = 0; run < 2; ++run) {
+        if (!check(runAndWait(window, &status, nullptr) &&
+                           status.contains("0 annotations on"),
+                   "RMBG returns an image without adding annotation shapes"))
+            return 1;
+        const QString output = work.filePath("x-anylabeling-matting/bus.png");
+        const QImage matte(output);
+        const QImage original(image);
+        if (!check(!matte.isNull() && matte.size() == original.size() &&
+                           matte.hasAlphaChannel() &&
+                           preservesAnnotations("bus"),
+                   "RMBG saves a transparent PNG and preserves reviewed "
+                   "annotations"))
+            return 1;
+        bool transparent = false, foreground = false;
+        for (int y = 0; y < matte.height(); ++y) {
+            for (int x = 0; x < matte.width(); ++x) {
+                const int alpha = qAlpha(matte.pixel(x, y));
+                transparent |= alpha < 16;
+                foreground |= alpha > 240;
+            }
+        }
+        QFile file(output);
+        if (!file.open(QIODevice::ReadOnly)) return 1;
+        const QByteArray bytes = file.readAll();
+        if (!check(transparent && foreground && (run == 0 || bytes == first),
+                   "Transparent and foreground pixels survive a stable "
+                   "repeated export"))
+            return 1;
+        first = bytes;
+    }
+    QAction* batch = nullptr;
+    for (auto* action : window->findChildren<QAction*>())
+        if (action->property("qAnyToolbarId").toString() == "auto_run")
+            batch = action;
+    if (!check(batch && batch->isEnabled(), "RMBG Auto Run entry point"))
+        return 1;
+    bool selected = false;
+    QTimer::singleShot(0, window, [&]() {
+        auto* range = window->findChild<QDialog*>("AnnotationBatchRangeDialog");
+        auto* from = range ? range->findChild<QSpinBox*>("AnnotationBatchFrom")
+                           : nullptr;
+        auto* to = range ? range->findChild<QSpinBox*>("AnnotationBatchTo")
+                         : nullptr;
+        if (!from || !to) return;
+        from->setValue(1);
+        to->setValue(2);
+        selected = to->value() == 2;
+        range->accept();
+    });
+    batch->trigger();
+    auto* label = window->findChild<QLabel*>("AnnotationStatus");
+    if (!check(selected && label &&
+                       waitFor(
+                               [&]() {
+                                   return label->text().contains(
+                                           "Auto Run completed (2 images)");
+                               },
+                               600000) &&
+                       preservesAnnotations("bus") &&
+                       preservesAnnotations("other") &&
+                       QFileInfo::exists(work.filePath(
+                               "x-anylabeling-matting/other.png")),
+               "Batch matting saves both images without replacing manual "
+               "geometry"))
+        return 1;
+    const QString custom = work.filePath("user-model/renamed-matting.gguf");
+    QDir().mkpath(QFileInfo(custom).absolutePath());
+    if (!check(stageModel(inputs[0], custom) &&
+                       importCustomModel(window, filename, custom) &&
+                       QFile::remove(weights),
+               "Import a real renamed GGUF and remove its catalog cache"))
+        return 1;
+    QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
+    if (!check(runAndWait(window, &status, nullptr) &&
+                       status.contains("0 annotations on"),
+               "The custom GGUF runs from the user's path"))
+        return 1;
+    QFile output(work.filePath("x-anylabeling-matting/bus.png"));
+    if (!check(output.open(QIODevice::ReadOnly) && output.readAll() == first &&
+                       preservesAnnotations("bus"),
+               "Custom and catalog GGUF paths export identical matting"))
+        return 1;
+    bool removed = false;
+    QTimer::singleShot(0, [&]() {
+        auto* dialog =
+                qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* button = dialog ? dialog->findChild<QPushButton*>(
+                                        "AnnotationModelRemove")
+                              : nullptr;
+        if (button && button->isEnabled() &&
+            button->text() == "Remove reference") {
+            removed = true;
+            button->click();
+        } else if (dialog)
+            dialog->reject();
+    });
+    window->findChild<QPushButton*>("AnnotationModelBrowse")->click();
+    if (!check(removed && QFileInfo::exists(custom) &&
+                       QSettings()
+                               .value("qAnyLabeling/customModels")
+                               .toList()
+                               .isEmpty(),
+               "Removing the custom reference preserves the user model"))
+        return 1;
+    return 0;
+}
+
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
     QTemporaryDir settingsDir;
     QTemporaryDir workDir;
-    if (!settingsDir.isValid() || !workDir.isValid() || (argc < 2 || argc > 4))
+    if (!settingsDir.isValid() || !workDir.isValid() || argc < 2 || argc > 5 ||
+        (argc == 5 && QByteArray(argv[2]) != "--yolov8-seg" &&
+         QByteArray(argv[2]) != "--yolo-seg" &&
+         QByteArray(argv[2]) != "--yolo-pose" &&
+         QByteArray(argv[2]) != "--yolo-obb" &&
+         QByteArray(argv[2]) != "--yolo-world" &&
+         QByteArray(argv[2]) != "--yolo-detect" &&
+         QByteArray(argv[2]) != "--rtdetrv2" &&
+         QByteArray(argv[2]) != "--classifier"))
         return 2;
     const bool taggedOnly = argc >= 3 && QByteArray(argv[2]) == "--tagged";
     const bool classifierOnly =
-            argc == 3 && QByteArray(argv[2]) == "--classifier";
+            (argc == 3 || argc == 5) && QByteArray(argv[2]) == "--classifier";
+    const QString classifierFamily = argc == 5 && classifierOnly
+                                             ? QString::fromLocal8Bit(argv[4])
+                                             : QStringLiteral("yolo26n-cls");
+    const QString classifierModel =
+            classifierFamily + (argc == 5 ? "-f32.gguf" : "-q8_0.gguf");
     const bool ocrOnly = argc >= 3 && QByteArray(argv[2]) == "--ocr";
     const bool attributeOnly =
             argc >= 3 && QByteArray(argv[2]) == "--attribute";
@@ -1732,9 +2727,30 @@ int main(int argc, char** argv) {
             argc == 3 && QByteArray(argv[2]) == "--grounding";
     const bool groundingHQOnly =
             argc == 3 && QByteArray(argv[2]) == "--grounding-hq";
+    const bool yolov8Seg = argc >= 3 && QByteArray(argv[2]) == "--yolov8-seg";
+    const bool yoloPoseOnly = argc == 5 && QByteArray(argv[2]) == "--yolo-pose";
+    const bool yoloObbOnly = argc == 5 && QByteArray(argv[2]) == "--yolo-obb";
+    const bool yoloDetectOnly =
+            argc == 5 && QByteArray(argv[2]) == "--yolo-detect";
+    const bool yoloWorldOnly =
+            argc == 5 && QByteArray(argv[2]) == "--yolo-world";
+    const bool yoloSegOnly =
+            yolov8Seg || (argc >= 3 && QByteArray(argv[2]) == "--yolo-seg");
+    const QString yoloSegFamily = argc == 5   ? QString::fromLocal8Bit(argv[4])
+                                  : yolov8Seg ? QStringLiteral("yolov8s-seg")
+                                              : QStringLiteral("yolo26s-seg");
+    const bool rtdetrOnly = argc == 5 && QByteArray(argv[2]) == "--rtdetrv2";
+    const QString rtdetrFamily =
+            rtdetrOnly ? QString::fromLocal8Bit(argv[4]) : QString();
+    const bool dfineSegOnly = argc == 3 && QByteArray(argv[2]) == "--dfine-seg";
+    const bool scrfdOnly = argc == 3 && QByteArray(argv[2]) == "--scrfd";
+    const bool rmbgOnly = argc == 3 && QByteArray(argv[2]) == "--rmbg";
     const bool explicitMode = taggedOnly || classifierOnly || ocrOnly ||
                               attributeOnly || wevisoneOnly || florenceOnly ||
-                              groundingOnly || groundingHQOnly;
+                              groundingOnly || groundingHQOnly ||
+                              dfineSegOnly || rtdetrOnly || scrfdOnly ||
+                              rmbgOnly || yoloSegOnly || yoloPoseOnly ||
+                              yoloObbOnly || yoloWorldOnly || yoloDetectOnly;
     if (argc >= 3 && !explicitMode) return 2;
     QCoreApplication::setOrganizationName(QStringLiteral("ACloudViewerTests"));
     QCoreApplication::setApplicationName(QStringLiteral("qAnyLabelingRunPath"));
@@ -1750,7 +2766,53 @@ int main(int argc, char** argv) {
     const QString horse =
             root + QStringLiteral("relate_datasets/demo_images/horse.jpg");
     const QStringList required =
-            groundingHQOnly
+            rmbgOnly
+                    ? QStringList{catalogWeight("bria-rmbg-1.4-source-f32.gguf",
+                                                aicore_rmbg_model_cache_dir,
+                                                aicore_rmbg_free_buffer),
+                                  root + "objects_detection_data/images/"
+                                         "bus.jpg"}
+            : scrfdOnly ? QStringList{catalogWeight(
+                                              "scrfd_10g_bnkps-f32.gguf",
+                                              aicore_facedetect_model_cache_dir,
+                                              aicore_facedetect_free_buffer),
+                                      root + "friends_faces/query/friends1.jpg"}
+            : yoloSegOnly || yoloPoseOnly || yoloObbOnly || yoloWorldOnly ||
+                            yoloDetectOnly
+                    ? QStringList{catalogWeight((yoloSegFamily + "-f32.gguf")
+                                                        .toUtf8()
+                                                        .constData(),
+                                                aicore_yolo_model_cache_dir,
+                                                aicore_yolo_free_buffer),
+                                  yoloSegFamily == "doclayout_yolo-source"
+                                          ? root + "doclayout_examples/"
+                                                   "academic.jpg"
+                                  : yoloObbOnly
+                                          ? root + "framework_references/"
+                                                   "xanylabeling/demo_obb.png"
+                                          : ecvTestDataRepository::findDatasetFile(
+                                                    ecvTestDataRepository::Dataset::
+                                                            ObjectsDetection,
+                                                    QStringLiteral("bus.jpg"))}
+            : dfineSegOnly || rtdetrOnly
+                    ? QStringList{catalogWeight(
+                                          (rtdetrOnly
+                                                   ? rtdetrFamily +
+                                                             "-source-f32.gguf"
+                                                   : QString("dfine_seg_n_coco."
+                                                             "gguf"))
+                                                  .toUtf8()
+                                                  .constData(),
+                                          aicore_dfine_model_cache_dir,
+                                          aicore_dfine_free_buffer),
+                                  rtdetrFamily.startsWith("rio_detr_")
+                                          ? root + "framework_references/"
+                                                   "xanylabeling/demo_obb.png"
+                                          : ecvTestDataRepository::findDatasetFile(
+                                                    ecvTestDataRepository::Dataset::
+                                                            ObjectsDetection,
+                                                    QStringLiteral("bus.jpg"))}
+            : groundingHQOnly
                     ? QStringList{catalogWeight(
                                           "groundingdino-fused-f32.gguf",
                                           aicore_grounding_model_cache_dir,
@@ -1813,7 +2875,7 @@ int main(int argc, char** argv) {
                                   root + "ocr_models/pplcnet-layout-q8_0.gguf",
                                   root + "ppocr_testdata/scenes/ppocrv4_en.jpg"}
             : classifierOnly
-                    ? QStringList{root + "yolo_models/yolo26n-cls-q8_0.gguf",
+                    ? QStringList{root + "yolo_models/" + classifierModel,
                                   root + "objects_detection_data/images/"
                                          "bus.jpg"}
             : taggedOnly
@@ -1830,14 +2892,35 @@ int main(int argc, char** argv) {
         if (!QFileInfo::exists(needed)) {
             std::fprintf(stderr, "%s: missing %s\n",
                          taggedOnly || classifierOnly || ocrOnly ||
-                                         attributeOnly || wevisoneOnly
+                                         attributeOnly || wevisoneOnly ||
+                                         dfineSegOnly || rtdetrOnly ||
+                                         scrfdOnly || rmbgOnly || yoloSegOnly ||
+                                         yoloPoseOnly || yoloObbOnly ||
+                                         yoloWorldOnly || yoloDetectOnly
                                  ? "FAIL"
                                  : "SKIP",
                          needed.toLocal8Bit().constData());
             return taggedOnly || classifierOnly || ocrOnly || attributeOnly ||
-                                   wevisoneOnly
+                                   wevisoneOnly || dfineSegOnly || rtdetrOnly ||
+                                   scrfdOnly || rmbgOnly || yoloSegOnly ||
+                                   yoloPoseOnly || yoloObbOnly ||
+                                   yoloWorldOnly || yoloDetectOnly
                            ? 1
                            : 77;
+        }
+        // This case switches the tagger during inference. Finish shared cache
+        // verification first so the switch cannot target model preparation.
+        if (taggedOnly && needed.endsWith(QStringLiteral(".gguf"))) {
+            const ecvAssetIntegrity::Anchor anchor{
+                    QCryptographicHash::Sha256,
+                    ecvAssetIntegrity::PinnedDigest(
+                            QFileInfo(needed).fileName())};
+            if (!check(anchor.digestHex.size() == 64 &&
+                               ecvAssetIntegrity::isVerified(
+                                       needed, anchor, 1024 * 1024, true,
+                                       ecvAssetIntegrity::OnMiss::DeepVerify),
+                       "verify tagged inference dependencies"))
+                return 1;
         }
     }
 
@@ -1856,6 +2939,18 @@ int main(int argc, char** argv) {
         if (widget->objectName() == QStringLiteral("qAnyLabelingWorkspace"))
             window = qobject_cast<QMainWindow*>(widget);
     if (!check(window, "workspace window not found")) return 1;
+    if (!check(waitFor(
+                       [window]() {
+                           const auto* models = window->findChild<QComboBox*>(
+                                   "AnnotationModelFamily");
+                           const auto* devices = window->findChild<QComboBox*>(
+                                   "AnnotationBackend");
+                           return models && models->count() > 0 && devices &&
+                                  devices->count() > 0;
+                       },
+                       30000),
+               "Deferred model and device catalogs are ready"))
+        return 1;
     if (taggedOnly)
         return runTagged(window, workDir, root,
                          argc == 4 ? QString::fromLocal8Bit(argv[3])
@@ -1864,6 +2959,18 @@ int main(int argc, char** argv) {
         return runFlorence(window, workDir, required[0], required[1]);
     if (groundingOnly) return runGrounding(window, workDir, required);
     if (groundingHQOnly) return runGroundingHQ(window, workDir, required);
+    if (yoloSegOnly || yoloPoseOnly || yoloObbOnly || yoloWorldOnly ||
+        yoloDetectOnly)
+        return runYoloAnnotation(
+                window, workDir, required,
+                argc >= 4 ? QString::fromLocal8Bit(argv[3]) : QString(),
+                yoloSegFamily);
+    if (rtdetrOnly)
+        return runDfineAnnotation(window, workDir, required, rtdetrFamily,
+                                  QString::fromLocal8Bit(argv[3]));
+    if (dfineSegOnly) return runDfineAnnotation(window, workDir, required);
+    if (scrfdOnly) return runScrfd(window, workDir, required);
+    if (rmbgOnly) return runRmbg(window, workDir, required);
     if (attributeOnly) {
         // Resolve every input while the shared data root is still active
         // (AICore catalog cache for the converted PULC weights, the shared
@@ -1899,7 +3006,10 @@ int main(int argc, char** argv) {
                                       : QStringLiteral("cpu"),
                             personWeights, vehicleWeights, imageSource);
     }
-    if (classifierOnly) return runClassifier(window, workDir, root);
+    if (classifierOnly)
+        return runClassifier(
+                window, workDir, root, classifierFamily, classifierModel,
+                argc == 5 ? QString::fromLocal8Bit(argv[3]) : QString());
     if (wevisoneOnly)
         return runWeVisOne(window, workDir, root, required.first(),
                            argc == 4 ? QString::fromLocal8Bit(argv[3])

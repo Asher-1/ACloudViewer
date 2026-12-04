@@ -127,7 +127,12 @@ inline void source_product(ggml_tensor* dst, int ith, int nth, void* packed) {
                     stride_n /= 2;
                     stride_k *= 2;
                 }
-            float total = 0.f;
+            // Fused Gemm adds its bias before subsequent K blocks. Keeping
+            // it outside the reduction changes rounding when inner > 256.
+            float total =
+                    dst->src[2]
+                            ? static_cast<const float*>(dst->src[2]->data)[col]
+                            : 0.f;
             for (int64_t start = 0; start < a->ne[0]; start += stride_k) {
                 float sum = 0.f;
                 for (int64_t k = start;
@@ -143,11 +148,13 @@ inline void source_product(ggml_tensor* dst, int ith, int nth, void* packed) {
 inline ggml_tensor* source_mul_mat(ggml_context* ctx,
                                    ggml_tensor* a,
                                    ggml_tensor* b,
-                                   bool packed = false) {
+                                   bool packed = false,
+                                   ggml_tensor* bias = nullptr) {
     GGML_ASSERT(a->type == GGML_TYPE_F32 && b->type == GGML_TYPE_F32);
-    ggml_tensor* args[]{ggml_cont(ctx, a), ggml_cont(ctx, b)};
+    ggml_tensor* args[]{ggml_cont(ctx, a), ggml_cont(ctx, b), bias};
     return ggml_custom_4d(ctx, GGML_TYPE_F32, a->ne[1], b->ne[1], b->ne[2],
-                          b->ne[3], args, 2, source_product, GGML_N_TASKS_MAX,
+                          b->ne[3], args, bias ? 3 : 2, source_product,
+                          GGML_N_TASKS_MAX,
                           packed ? reinterpret_cast<void*>(1) : nullptr);
 }
 

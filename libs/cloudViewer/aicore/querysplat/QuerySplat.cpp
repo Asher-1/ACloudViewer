@@ -1,0 +1,173 @@
+// ----------------------------------------------------------------------------
+// -                        CloudViewer: www.cloudViewer.org                  -
+// ----------------------------------------------------------------------------
+// Copyright (c) 2018-2024 www.cloudViewer.org
+// SPDX-License-Identifier: MIT
+// ----------------------------------------------------------------------------
+
+#include "cloudViewer/aicore/querysplat/QuerySplat.h"
+
+#include "aicore/querysplat_capi.h"
+#include "cloudViewer/aicore/common/SessionUtils.hpp"
+
+namespace cloudViewer {
+namespace aicore {
+
+using namespace detail;
+
+struct QuerySplatSession::Impl {
+    std::mutex mutex;
+    NativeOwner<aicore_querysplat_ctx, aicore_querysplat_free> context{
+            nullptr, aicore_querysplat_free};
+};
+
+QuerySplatSession::QuerySplatSession(const std::string& encoder_path,
+                                     const std::string& decoder_path,
+                                     const std::string& device,
+                                     int threads,
+                                     bool f32_accuracy,
+                                     const std::string& lpips_path)
+    : impl_(new Impl) {
+    requireLocalModel(encoder_path);
+    requireLocalModel(decoder_path);
+    requireDevice(device);
+    NativeOwner<aicore_querysplat_options, aicore_querysplat_options_free>
+            options(aicore_querysplat_options_new(),
+                    aicore_querysplat_options_free);
+    if (!options) throw std::bad_alloc();
+    aicore_querysplat_options_set_device(options.get(), device.c_str());
+    aicore_querysplat_options_set_threads(options.get(), threads);
+    aicore_querysplat_options_set_f32_accuracy(options.get(),
+                                               f32_accuracy ? 1 : 0);
+    if (!lpips_path.empty()) {
+        requireLocalModel(lpips_path);
+        aicore_querysplat_options_set_tto_lpips_model(options.get(),
+                                                      lpips_path.c_str());
+    }
+    impl_->context.reset(aicore_querysplat_load_opts(
+            encoder_path.c_str(), decoder_path.c_str(), options.get()));
+    if (!aicore_querysplat_is_ready(impl_->context.get()))
+        throw std::runtime_error(nativeError(
+                aicore_querysplat_last_error(impl_->context.get())));
+}
+
+QuerySplatSession::~QuerySplatSession() = default;
+
+void QuerySplatSession::Close() {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    impl_->context.reset();
+}
+
+MultiViewResult QuerySplatSession::Infer(
+        const std::vector<aicore_image_view>& images) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context)
+        throw std::runtime_error("QuerySplatSession is closed");
+    if (images.empty() || images.size() > INT32_MAX)
+        throw std::invalid_argument("invalid view count");
+    auto* ctx = impl_->context.get();
+    if (aicore_querysplat_run_images(ctx, images.data(),
+                                     static_cast<int32_t>(images.size())))
+        throw std::runtime_error(
+                nativeError(aicore_querysplat_last_error(ctx)));
+    MultiViewResult r;
+    r.views = aicore_querysplat_result_view_count(ctx);
+    r.height = aicore_querysplat_result_height(ctx);
+    r.width = aicore_querysplat_result_width(ctx);
+    const size_t n = multiViewElements(r.views, r.height, r.width);
+    const int64_t gaussians = aicore_querysplat_result_gaussian_count(ctx);
+    r.gaussian_stride = aicore_querysplat_result_gaussian_stride(ctx);
+    if (gaussians <= 0 || r.gaussian_stride <= 0 ||
+        static_cast<uint64_t>(gaussians) >
+                SIZE_MAX / static_cast<size_t>(r.gaussian_stride) /
+                        sizeof(float))
+        throw std::runtime_error("invalid Gaussian geometry");
+    r.pose_stride = 9;
+    r.sh_degree = aicore_querysplat_result_sh_degree(ctx);
+    r.architecture = "querysplat";
+    r.depth = copyTensor(aicore_querysplat_result_depth(ctx), n);
+    r.confidence = copyTensor(aicore_querysplat_result_depth_conf(ctx), n);
+    r.pose = copyTensor(aicore_querysplat_result_pose(ctx),
+                        static_cast<size_t>(r.views) * 9);
+    r.w2c = copyTensor(aicore_querysplat_result_w2c(ctx),
+                       static_cast<size_t>(r.views) * 16);
+    r.cam2world = copyTensor(aicore_querysplat_result_cam2world(ctx),
+                             static_cast<size_t>(r.views) * 16);
+    r.intrinsics = copyTensor(aicore_querysplat_result_intrinsics(ctx),
+                              static_cast<size_t>(r.views) * 4);
+    r.gaussians =
+            copyTensor(aicore_querysplat_result_gaussians(ctx),
+                       static_cast<size_t>(gaussians) * r.gaussian_stride);
+    aicore_querysplat_last_pipeline_timings(ctx, &r.timings);
+    return r;
+}
+
+std::vector<float> QuerySplatSession::Render(int view) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context)
+        throw std::runtime_error("QuerySplatSession is closed");
+    auto* ctx = impl_->context.get();
+    if (view < 0 || view >= aicore_querysplat_result_view_count(ctx))
+        throw std::invalid_argument("render view is out of range");
+    const int height = aicore_querysplat_result_height(ctx);
+    const int width = aicore_querysplat_result_width(ctx);
+    const size_t n = multiViewElements(1, height, width);
+    const float* pixels = nullptr;
+    unsigned char* bytes = nullptr;
+    const float* w2c = aicore_querysplat_result_w2c(ctx);
+    const float* intrinsics = aicore_querysplat_result_intrinsics(ctx);
+    if (!w2c || !intrinsics)
+        throw std::runtime_error("render cameras are unavailable");
+    if (aicore_querysplat_render_views(ctx, w2c + view * 16,
+                                       intrinsics + view * 4, 1, &pixels,
+                                       &bytes))
+        throw std::runtime_error(nativeError(
+                aicore_querysplat_last_error(impl_->context.get())));
+    if (!pixels) throw std::runtime_error("render returned no pixels");
+    return copyTensor(pixels, n * 3);
+}
+
+QuerySplatTtoResult QuerySplatSession::RunTTO(int steps) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context)
+        throw std::runtime_error("QuerySplatSession is closed");
+    if (steps < 1) throw std::invalid_argument("TTO steps must be positive");
+    auto* ctx = impl_->context.get();
+    aicore_querysplat_tto_step* losses = nullptr;
+    int32_t loss_count = 0;
+    const float* gaussians = nullptr;
+    int64_t gaussian_count = 0;
+    if (aicore_querysplat_run_tto(ctx, steps, &losses, &loss_count, &gaussians,
+                                  &gaussian_count) != 0)
+        throw std::runtime_error(
+                nativeError(aicore_querysplat_last_error(ctx)));
+    const int stride = aicore_querysplat_result_gaussian_stride(ctx);
+    if (!losses || loss_count != steps || !gaussians || gaussian_count <= 0 ||
+        stride <= 0 ||
+        static_cast<uint64_t>(gaussian_count) >
+                SIZE_MAX / static_cast<size_t>(stride))
+        throw std::runtime_error("invalid QuerySplat TTO result");
+    QuerySplatTtoResult result;
+    result.gaussian_count = gaussian_count;
+    result.gaussian_stride = stride;
+    result.gaussians.assign(
+            gaussians,
+            gaussians + static_cast<size_t>(gaussian_count) * stride);
+    result.losses.reserve(static_cast<size_t>(loss_count));
+    for (int32_t i = 0; i < loss_count; ++i)
+        result.losses.push_back(
+                {losses[i].l1, losses[i].ssim, losses[i].lpips});
+    return result;
+}
+
+void QuerySplatSession::ExportPly(const std::string& path) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context)
+        throw std::runtime_error("QuerySplatSession is closed");
+    if (aicore_querysplat_export_gaussians_ply(impl_->context.get(),
+                                               path.c_str(), 0.05f))
+        throw std::runtime_error("QuerySplat PLY export failed");
+}
+
+}  // namespace aicore
+}  // namespace cloudViewer

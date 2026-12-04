@@ -172,8 +172,7 @@ int main(int argc, char** argv) {
         int w = 0, h = 0;
         const auto t0 = Clock::now();
         const rfdetr_status s1 = rfdetr_preprocess(
-                img, S, S, mean, sd, /*bilinear_no_antialias*/ false, &data, &w,
-                &h);
+                img, S, S, mean, sd, RfDetrResizeMode::Legacy, &data, &w, &h);
         const double dt = ms_since(t0);
         if (s1 != RFDETR_OK) {
             std::fprintf(stderr, "legacy preprocess failed\n");
@@ -190,8 +189,8 @@ int main(int argc, char** argv) {
         int w = 0, h = 0;
         const auto t0 = Clock::now();
         const rfdetr_status s2 = rfdetr_preprocess(
-                img, S, S, mean, sd, /*bilinear_no_antialias*/ true, &data, &w,
-                &h);
+                img, S, S, mean, sd, RfDetrResizeMode::BilinearNoAntialias,
+                &data, &w, &h);
         const double dt = ms_since(t0);
         if (s2 != RFDETR_OK) {
             std::fprintf(stderr, "bilinear preprocess failed\n");
@@ -229,12 +228,13 @@ int main(int argc, char** argv) {
                     fout.masks.data(), fout.mask_w, fout.mask_h,
                     /*mask_threshold*/ 0.5f, nq, nc, /*threshold*/ 0.5f,
                     /*top_k*/ 300, /*class_filter*/ nullptr,
-                    /*filter_len*/ 0, src_w, src_h, &dets, &n);
+                    /*filter_len*/ 0, src_w, src_h, &dets, &n,
+                    m->config.postprocess_mode);
         } else {
-            rfdetr_select_detections(fout.class_logits.data(),
-                                     fout.bbox_cxcywh.data(), nq, nc,
-                                     /*threshold*/ 0.5f, /*top_k*/ 300, nullptr,
-                                     0, src_w, src_h, &dets, &n);
+            rfdetr_select_detections(
+                    fout.class_logits.data(), fout.bbox_cxcywh.data(), nq, nc,
+                    /*threshold*/ 0.5f, /*top_k*/ 300, nullptr, 0, src_w, src_h,
+                    &dets, &n, m->config.postprocess_mode);
         }
         record_sample("select", i, ms_since(t0), t_select);
         rfdetr_detections_free(dets, n);
@@ -245,14 +245,14 @@ int main(int argc, char** argv) {
     std::vector<double> t_total;
     double cold_total = 0.0;
     {
-        const bool model_bilinear = m->config.preprocess_bilinear_no_antialias;
+        const auto resize_mode = m->config.preprocess_resize_mode;
         for (int i = -warmups; i < iters; ++i) {
             rfdetr_detection* dets = nullptr;
             size_t n = 0;
             const auto t0 = Clock::now();
             float* px = nullptr;
             int pw = 0, ph = 0;
-            if (rfdetr_preprocess(img, S, S, mean, sd, model_bilinear, &px, &pw,
+            if (rfdetr_preprocess(img, S, S, mean, sd, resize_mode, &px, &pw,
                                   &ph) != RFDETR_OK) {
                 std::fprintf(stderr, "full detect preprocess failed\n");
                 return 1;
@@ -268,11 +268,13 @@ int main(int argc, char** argv) {
                 rfdetr_select_detections_with_masks(
                         fo.class_logits.data(), fo.bbox_cxcywh.data(),
                         fo.masks.data(), fo.mask_w, fo.mask_h, 0.5f, nq, nc,
-                        0.5f, 300, nullptr, 0, src_w, src_h, &dets, &n);
+                        0.5f, 300, nullptr, 0, src_w, src_h, &dets, &n,
+                        m->config.postprocess_mode);
             } else {
-                rfdetr_select_detections(
-                        fo.class_logits.data(), fo.bbox_cxcywh.data(), nq, nc,
-                        0.5f, 300, nullptr, 0, src_w, src_h, &dets, &n);
+                rfdetr_select_detections(fo.class_logits.data(),
+                                         fo.bbox_cxcywh.data(), nq, nc, 0.5f,
+                                         300, nullptr, 0, src_w, src_h, &dets,
+                                         &n, m->config.postprocess_mode);
             }
             const double dt = ms_since(t0);
             const bool finite_output = valid_forward(fo);

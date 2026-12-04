@@ -61,10 +61,16 @@ const aicore_vision_language_task_entry tasks[] = {
 const aicore_vision_language_preset_entry presets[] = {
         {"florence2-large-ft-f32.gguf", "Florence-2-large-ft", "f32",
          "ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7",
-         3085492960ULL, nullptr},
+         3085492960ULL,
+         "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+         "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+         "florence2_models/florence2-large-ft-f32.gguf"},
         {"florence2-large-ft-f16.gguf", "Florence-2-large-ft", "f16",
          "58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63",
-         1544632864ULL, nullptr}};
+         1544632864ULL,
+         "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+         "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+         "florence2_models/florence2-large-ft-f16.gguf"}};
 
 template <typename T>
 bool valid(const T* value) {

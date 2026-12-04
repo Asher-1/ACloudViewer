@@ -21,6 +21,9 @@
 #include "pybind/t/t.h"
 #include "pybind/utility/utility.h"
 #include "pybind/visualization/visualization.h"
+#ifdef CLOUDVIEWER_PYTHON_AICORE
+#include "pybind/aicore/aicore.h"
+#endif
 
 namespace cloudViewer {
 
@@ -51,6 +54,9 @@ PYBIND11_MODULE(pybind, m) {
     io::pybind_io(m);
     pipelines::pybind_pipelines(m);
     visualization::pybind_visualization(m);
+#ifdef CLOUDVIEWER_PYTHON_AICORE
+    pybind_aicore(m);
+#endif
 #ifdef BUILD_RECONSTRUCTION
     reconstruction::pybind_reconstruction(m);
 #endif

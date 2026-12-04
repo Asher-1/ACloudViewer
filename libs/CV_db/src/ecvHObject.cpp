@@ -127,6 +127,26 @@ ecvGenericGLDisplay* mergeDisplay(ecvGenericGLDisplay* ctxDisp,
     return v;
 }
 
+void dispatchSubtreeVisibility(const ccHObject& root,
+                               const CC_DRAW_CONTEXT& context) {
+    if (context.display) context.display->hideShowEntities(context);
+
+    const auto dispatchOtherViews = [&](const auto& views) {
+        for (auto* view : views) {
+            if (!view || view == context.display) continue;
+            auto viewContext = context;
+            viewContext.display = view;
+            view->hideShowEntities(viewContext);
+        }
+    };
+    const auto& displays = root.getDisplays();
+    if (root.hasExplicitDisplayBinding() && !displays.empty()) {
+        dispatchOtherViews(displays);
+    } else {
+        dispatchOtherViews(ecvViewManager::instance().getAllViews());
+    }
+}
+
 // Default ccHObject shells (I/O file groups, auto-created "Group" nodes) stay
 // m_visible=false but must not suppress their renderable children.
 bool isStructuralHierarchyContainer(const ccHObject* obj) {
@@ -2018,9 +2038,9 @@ void ccHObject::draw(CC_DRAW_CONTEXT& context) {
     }
 
     if (!m_selected && draw3D) {
-        CC_DRAW_CONTEXT context;
-        context.viewID = getViewId();
-        hideBB(context);
+        auto visibility = CC_DRAW_CONTEXT::ForVisibility();
+        visibility.viewID = getViewId();
+        hideBB(visibility);
     }
 
     // Restore GL transform accumulator (pop the matrix stack).
@@ -2127,32 +2147,10 @@ ccHObject::GlobalBoundingBox ccHObject::getGlobalBB_recursive(
 
 void ccHObject::hideObject_recursive(bool recursive) {
     std::vector<hideInfo> hdInfos;
-    CC_DRAW_CONTEXT context;
+    auto context = CC_DRAW_CONTEXT::ForVisibility();
     getTypeID_recursive(hdInfos, recursive);
     context.visible = false;
     context.display = mergeDisplay(nullptr, this);
-
-    // Helper: propagate hideShowEntities to all bound displays, or to every
-    // registered view for unbound entities.
-    auto hideInAllViews = [&](CC_DRAW_CONTEXT& ctx) {
-        if (ctx.display) ctx.display->hideShowEntities(ctx);
-        const auto& displays = getDisplays();
-        if (displays.empty() || !hasExplicitDisplayBinding()) {
-            for (auto* view : ecvViewManager::instance().getAllViews()) {
-                if (!view || view == ctx.display) continue;
-                CC_DRAW_CONTEXT vctx = ctx;
-                vctx.display = view;
-                view->hideShowEntities(vctx);
-            }
-        } else {
-            for (auto* view : displays) {
-                if (!view || view == ctx.display) continue;
-                CC_DRAW_CONTEXT vctx = ctx;
-                vctx.display = view;
-                view->hideShowEntities(vctx);
-            }
-        }
-    };
 
     for (const hideInfo& hdInfo : hdInfos) {
         if (hdInfo.hideType == ENTITY_TYPE::ECV_NONE) continue;
@@ -2182,7 +2180,7 @@ void ccHObject::hideObject_recursive(bool recursive) {
         if (hdInfo.hideType == ENTITY_TYPE::ECV_2DLABLE ||
             hdInfo.hideType == ENTITY_TYPE::ECV_2DLABLE_VIEWPORT) {
             context.viewID = hdInfo.hideId;
-            hideInAllViews(context);
+            dispatchSubtreeVisibility(*this, context);
             if (hdInfo.hideType == ENTITY_TYPE::ECV_2DLABLE) {
                 cc2DLabel* label = dynamic_cast<cc2DLabel*>(obj);
                 if (label) {
@@ -2195,14 +2193,8 @@ void ccHObject::hideObject_recursive(bool recursive) {
             if (sensor) {
                 sensor->hideShowDrawings(context);
             }
-            // NO continue: fall through to the generic engine dispatch below.
-            // hideShowDrawings() only pushes to context.display, which comes
-            // from mergeDisplay(nullptr, <disabled node>) — NULL for pure
-            // container folders (they never get a display binding), so the
-            // push silently no-ops and camera frustums kept rendering after
-            // their folder was unchecked (point clouds hide, sensors don't:
-            // every other type reaches hideInAllViews' view-manager
-            // fallback). The extra dispatch is idempotent.
+            // Also dispatch the sensor body to the subtree's target views.
+            // hideShowDrawings() only toggles the body in context.display.
         } else if (hdInfo.hideType == ENTITY_TYPE::ECV_MESH) {
             ccGenericPrimitive* prim = ccHObjectCaster::ToPrimitive(obj);
             if (prim) {
@@ -2219,22 +2211,23 @@ void ccHObject::hideObject_recursive(bool recursive) {
             ccOctreeProxy* proxy = ccHObjectCaster::ToOctreeProxy(obj);
             if (proxy && proxy->getOctree()) {
                 proxy->setOctreeVisibale(false);
-                CC_DRAW_CONTEXT octCtx = context;
+                CC_DRAW_CONTEXT octCtx;
+                octCtx.display = context.display;
+                octCtx.visible = false;
                 octCtx.drawingFlags = CC_DRAW_3D | CC_DRAW_FOREGROUND;
-                octCtx.forceRedraw = true;
                 proxy->getOctree()->draw(octCtx);
             }
             continue;
         }
 
         context.viewID = hdInfo.hideId;
-        hideInAllViews(context);
+        dispatchSubtreeVisibility(*this, context);
     }
 }
 
 void ccHObject::toggleVisibility_recursive(bool visible, bool recursive) {
     std::vector<hideInfo> hdInfos;
-    CC_DRAW_CONTEXT context;
+    auto context = CC_DRAW_CONTEXT::ForVisibility();
     getTypeID_recursive(hdInfos, recursive);
     context.visible = visible;
     context.display = mergeDisplay(nullptr, this);
@@ -2247,9 +2240,10 @@ void ccHObject::toggleVisibility_recursive(bool visible, bool recursive) {
             ccOctreeProxy* proxy = ccHObjectCaster::ToOctreeProxy(obj);
             if (proxy && proxy->getOctree()) {
                 proxy->setOctreeVisibale(visible);
-                CC_DRAW_CONTEXT octCtx = context;
+                CC_DRAW_CONTEXT octCtx;
+                octCtx.display = context.display;
+                octCtx.visible = visible;
                 octCtx.drawingFlags = CC_DRAW_3D | CC_DRAW_FOREGROUND;
-                octCtx.forceRedraw = true;
                 proxy->getOctree()->draw(octCtx);
             }
             continue;
@@ -2257,23 +2251,7 @@ void ccHObject::toggleVisibility_recursive(bool visible, bool recursive) {
 
         context.hideShowEntityType = hdInfo.hideType;
         context.viewID = hdInfo.hideId;
-        if (context.display) context.display->hideShowEntities(context);
-        const auto& displays = getDisplays();
-        if (displays.empty() || !hasExplicitDisplayBinding()) {
-            for (auto* view : ecvViewManager::instance().getAllViews()) {
-                if (!view || view == context.display) continue;
-                CC_DRAW_CONTEXT vctx = context;
-                vctx.display = view;
-                view->hideShowEntities(vctx);
-            }
-        } else {
-            for (auto* view : displays) {
-                if (!view || view == context.display) continue;
-                CC_DRAW_CONTEXT vctx = context;
-                vctx.display = view;
-                view->hideShowEntities(vctx);
-            }
-        }
+        dispatchSubtreeVisibility(*this, context);
 
         if (!visible) {
             // Same rationale as hideObject_recursive(): hideShowEntities()

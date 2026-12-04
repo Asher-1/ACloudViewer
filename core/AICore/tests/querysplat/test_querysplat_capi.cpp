@@ -12,6 +12,7 @@
 // Usage: test_querysplat_capi <decoder.gguf> <encoder.gguf> <image1>
 //        <image2> <image3> <image4> <backend> [iters] [warmups]
 //        [--dump-gaussians PATH] [--dump-renders PATH] [--tto-steps N]
+//        [--threads N]
 // Env fallback: AICORE_TEST_QUERYSPLAT_DECODER / _ENCODER / _IMAGE / _IMAGE2
 // / _IMAGE3 / _IMAGE4 / AICORE_TEST_DEVICE (missing assets -> exit 77 skip).
 //
@@ -20,8 +21,9 @@
 // S x 3 x H x W planes concatenated) for the upstream-parity comparator
 // (compare_upstream_bins.py). --tto-steps N runs the KV-memory TTO for N
 // steps (l1 + 0.2*(1-ssim)/2 + w*lpips, AdamW — the official
-// _optimize_memory) and gates the per-step losses; the depth-pointcloud
-// export (save_vggt_depth_pointcloud semantics) is gated on every run.
+// _optimize_memory); --tto-lr and --tto-lpips-weight pin the optimizer and
+// metric parameters for parity. The depth-pointcloud export
+// (save_vggt_depth_pointcloud semantics) is gated on every run.
 //
 // Structural gates (the upstream truth anchors live in the manifest):
 //   - finite gaussians with opacities in [0, 1] and positive scales,
@@ -101,8 +103,13 @@ int main(int argc, char** argv) {
     const int warmups = argc > 9 ? std::atoi(argv[9]) : 0;
     const char* dump_gaussians = nullptr;
     const char* dump_renders = nullptr;
+    const char* dump_tto_gaussians = nullptr;
+    const char* dump_tto_renders = nullptr;
+    const char* tto_lpips_model = nullptr;
     int tto_steps = 0;
+    int threads = 0;
     double tto_lpips_weight = -1.0;
+    double tto_lr = -1.0;
     int n_views_used = 4;
     for (int i = 10; i + 1 < argc; i += 2) {
         if (std::strcmp(argv[i], "--dump-gaussians") == 0)
@@ -111,10 +118,24 @@ int main(int argc, char** argv) {
             dump_renders = argv[i + 1];
         else if (std::strcmp(argv[i], "--tto-steps") == 0)
             tto_steps = std::atoi(argv[i + 1]);
+        else if (std::strcmp(argv[i], "--tto-lpips-model") == 0)
+            tto_lpips_model = argv[i + 1];
+        else if (std::strcmp(argv[i], "--dump-tto-gaussians") == 0)
+            dump_tto_gaussians = argv[i + 1];
+        else if (std::strcmp(argv[i], "--dump-tto-renders") == 0)
+            dump_tto_renders = argv[i + 1];
         else if (std::strcmp(argv[i], "--views") == 0)
             n_views_used = std::max(1, std::min(4, std::atoi(argv[i + 1])));
+        else if (std::strcmp(argv[i], "--threads") == 0)
+            threads = std::atoi(argv[i + 1]);
         else if (std::strcmp(argv[i], "--tto-lpips-weight") == 0)
             tto_lpips_weight = std::atof(argv[i + 1]);
+        else if (std::strcmp(argv[i], "--tto-lr") == 0)
+            tto_lr = std::atof(argv[i + 1]);
+    }
+    if (threads < 0) {
+        std::printf("FAIL: thread count must be nonnegative\n");
+        return 1;
     }
     if (!decoder || !encoder) {
         std::printf("SKIP: missing AICORE_TEST_QUERYSPLAT_DECODER/ENCODER\n");
@@ -134,8 +155,12 @@ int main(int argc, char** argv) {
     }
     aicore_querysplat_options_set_device(opts, backend ? backend : "cpu");
     aicore_querysplat_options_set_f32_accuracy(opts, 1);
+    if (threads > 0) aicore_querysplat_options_set_threads(opts, threads);
     if (tto_lpips_weight >= 0.0)
         aicore_querysplat_options_set_tto_lpips_weight(opts, tto_lpips_weight);
+    if (tto_lr > 0.0) aicore_querysplat_options_set_tto_lr(opts, tto_lr);
+    if (tto_lpips_model)
+        aicore_querysplat_options_set_tto_lpips_model(opts, tto_lpips_model);
 
     aicore_querysplat_ctx* ctx =
             aicore_querysplat_load_opts(encoder, decoder, opts);
@@ -341,12 +366,9 @@ int main(int argc, char** argv) {
     }
 
     // TTO smoke (the official _optimize_memory): N AdamW steps on the KV
-    // memory against the input pixels. Verified working on ggml 0.27.0
-    // (2026-11-03): the backward linear layers cast quantized weights to
-    // f32 before cont(transpose(...)) — the exact dequant(W)^T VJP — and
-    // the losses are finite and improving (L1 0.0233->0.0224, SSIM
-    // 0.863->0.869 over two steps on the courtyard fixture). The run_tto
-    // NaN guard remains as the safety invariant.
+    // memory against the input pixels. Require finite losses for a one-step
+    // run and a lower composite loss when multiple steps are requested. The
+    // independent pinned upstream output comparison is a separate gate.
     if (tto_steps > 0) {
         aicore_querysplat_tto_step* losses = nullptr;
         int32_t n_losses = 0;
@@ -371,8 +393,39 @@ int main(int argc, char** argv) {
                          std::isfinite(losses[i].lpips);
             }
             AICORE_CHECK(finite);
+            if (n_losses > 1) AICORE_CHECK(last < first);
             std::printf("TTO: steps=%d first=%.6f last=%.6f\n", n_losses, first,
                         last);
+        }
+        if (dump_tto_gaussians) {
+            const int64_t count = aicore_querysplat_result_gaussian_count(ctx);
+            const int stride = aicore_querysplat_result_gaussian_stride(ctx);
+            if (stride != 14 || count <= 0 ||
+                !write_f32_bin(dump_tto_gaussians,
+                               aicore_querysplat_result_gaussians(ctx),
+                               static_cast<size_t>(count) * stride)) {
+                std::printf("FAIL: TTO gaussians dump (stride %d)\n", stride);
+                aicore_querysplat_free(ctx);
+                return 1;
+            }
+        }
+        if (dump_tto_renders) {
+            const int32_t views = aicore_querysplat_result_view_count(ctx);
+            const int32_t height = aicore_querysplat_result_height(ctx);
+            const int32_t width = aicore_querysplat_result_width(ctx);
+            const float* pixels = nullptr;
+            unsigned char* bytes = nullptr;
+            if (aicore_querysplat_render_views(
+                        ctx, aicore_querysplat_result_w2c(ctx),
+                        aicore_querysplat_result_intrinsics(ctx), views,
+                        &pixels, &bytes) != 0 ||
+                !write_f32_bin(
+                        dump_tto_renders, pixels,
+                        static_cast<size_t>(views) * 3 * height * width)) {
+                std::printf("FAIL: TTO renders dump\n");
+                aicore_querysplat_free(ctx);
+                return 1;
+            }
         }
         // out_losses is BORROWED (a ctx-owned store): freeing it here would
         // double-free the vector buffer at context teardown ("corrupted

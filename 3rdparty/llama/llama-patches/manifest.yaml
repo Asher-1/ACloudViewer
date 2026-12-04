@@ -17,3 +17,9 @@ patches:
 
   - file: 0054-acv-f32-no-tf32-hint-api.patch
     note: "Public op-hint enum value GGML_HINT_F32_NO_TF32 (=5): requests strict-F32 cuBLAS operand math for F32-compute GEMMs without the GGML_PREC_F32 kernel-routing bypass. Consumed by 0055 on CUDA; CPU/Vulkan/Metal ignore the value (no TF32 there), so tagging is bit-neutral on those backends. Registered in every backend manifest because the pi4 graph builder sets it unconditionally (compile-time enum). Require the frames-pi4 CUDA upstream-parity gate, CPU/Vulkan bit-identical zero-regression and a same-host A/B."
+
+  - file: 0038-acv-bilinear-align-corners-coordinate.patch
+    note: "Explicit GGML_SCALE_FLAG_DIRECT_COORDS selects multiply-before-divide bilinear align-corners coordinates for Depth V1/V2 source checkpoints. Unflagged callers retain pinned ggml arithmetic; nearest, bicubic, antialias and half-pixel paths keep their semantics. Require operator, independent source and backend gates; Metal replay alone is not native acceptance."
+
+  - file: 0056-acv-pi4-refiner-headers.patch
+    note: "Install the CUDA and Vulkan PI4 refiner C ABI declarations with ggml on every backend. MapAnything builds its dispatch tables in all configurations and resolves optional implementations from the selected backend registry at runtime."

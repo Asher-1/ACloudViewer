@@ -1688,6 +1688,17 @@ namespace {
 // aggregation bookkeeping.
 constexpr size_t kMinLeavesForComposite = 8;
 
+constexpr char kFacetContourGroupTag[] = "#facet-contour-";
+
+bool IsFacetContourGroup(const std::string& groupId) {
+    return groupId.find(kFacetContourGroupTag) != std::string::npos;
+}
+
+const ccFacet* FacetContourOwner(const ccHObject* entity) {
+    const auto* facet = ccFacet::FromComponent(entity);
+    return facet && facet->getContour() == entity ? facet : nullptr;
+}
+
 size_t CountLeafMeshes(const ccHObject& container, size_t limit) {
     size_t count = 0;
     for (unsigned i = 0; i < container.getChildrenNumber() && count < limit;
@@ -2416,13 +2427,8 @@ bool VtkVis::aggregateLineEntity(const CC_DRAW_CONTEXT& context,
     // replay channel stays sensor-scoped).
     if (!compositeRenderingSupported()) return false;
     const ccHObject* container = entity->getParent();
-    const auto* facet =
-            container && container->getParent() &&
-                            container->getParent()->isA(CV_TYPES::FACET)
-                    ? static_cast<const ccFacet*>(container->getParent())
-                    : nullptr;
-    const bool facetContour = facet && facet->getContour() == entity;
-    if (facetContour) {
+    const auto* facet = FacetContourOwner(entity);
+    if (facet) {
         // Only the facet's own contour joins its sibling-facet family.
         // Keep blended and transformed contours on the dedicated path.
         container = facet->getParent();
@@ -2507,9 +2513,10 @@ bool VtkVis::aggregateLineEntity(const CC_DRAW_CONTEXT& context,
         m_containerLineCountCache.emplace(container, lineCount);
     }
 
-    const std::string groupId = CVTools::FromQString(container->getViewId()) +
-                                (facetContour ? "#facet-contour-plw" : "#plw") +
-                                std::to_string(static_cast<int>(lineWidth));
+    std::string groupId = CVTools::FromQString(container->getViewId());
+    groupId += facet ? kFacetContourGroupTag : "#";
+    groupId += "plw";
+    groupId += std::to_string(static_cast<int>(lineWidth));
 
     CompositeLeafKey key;
     key.lineEntity = entity;
@@ -2558,8 +2565,8 @@ bool VtkVis::aggregateLineEntity(const CC_DRAW_CONTEXT& context,
     // Entity opacity replay AFTER the block is in place (see the sensor
     // path: setLeafBlock may destroy the old block on a cross-group move).
     m_compositeRegistry.setLeafOpacity(
-            viewID, facetContour ? context.opacity
-                                 : static_cast<double>(entity->getOpacity()));
+            viewID, facet ? context.opacity
+                          : static_cast<double>(entity->getOpacity()));
     // Anchor the still-local block geometry: per-frame ancestor transforms
     // then apply as absolute, idempotent re-bakes (applyGLTransform) and
     // clears return the leaf to its local frame (clearGLTransform).
@@ -4678,8 +4685,7 @@ void VtkVis::setShapeOpacity(double opacity,
                              int viewport) {
     if (m_compositeRegistry.containsLeaf(viewID)) {
         const auto group = m_compositeRegistry.groupOfLeaf(viewID);
-        if (opacity < 1.0 &&
-            group.find("#facet-contour-") != std::string::npos) {
+        if (opacity < 1.0 && IsFacetContourGroup(group)) {
             evictCompositeLeaf(viewID, viewport);
         } else {
             m_compositeRegistry.setLeafOpacity(viewID, opacity);
@@ -5122,8 +5128,7 @@ void VtkVis::setLineWidth(const unsigned char lineWidth,
     unsigned char width =
             std::max<unsigned char>(1, std::min<unsigned char>(lineWidth, 16));
     if (m_compositeRegistry.containsLeaf(viewID) &&
-        m_compositeRegistry.groupOfLeaf(viewID).find("#facet-contour-") !=
-                std::string::npos &&
+        IsFacetContourGroup(m_compositeRegistry.groupOfLeaf(viewID)) &&
         actorForRenderingProperties(viewID)->GetProperty()->GetLineWidth() !=
                 float(width)) {
         evictCompositeLeaf(viewID, viewport);
@@ -6452,7 +6457,7 @@ vtkActor* VtkVis::evictCompositeLeaf(const std::string& viewID, int viewport) {
     bool leafPickable = true;
     if (m_compositeRegistry.containsLeaf(viewID)) {
         const std::string groupId = m_compositeRegistry.groupOfLeaf(viewID);
-        facetContour = groupId.find("#facet-contour-") != std::string::npos;
+        facetContour = IsFacetContourGroup(groupId);
         if (facetContour) {
             contourColor = m_leafGeometryKey.at(viewID).lineColor;
         }
@@ -7334,10 +7339,8 @@ void VtkVis::applyLightPropertiesToActor(vtkActor* actor,
     // Facet contours use their final display color, like drawPolygon's
     // dedicated polyline. Group/global light edits must preserve that
     // contract on both representations.
-    const auto* source = getSourceObject(viewID);
-    const auto* facet = ccFacet::FromComponent(source);
-    if (viewID.find("#facet-contour-") != std::string::npos ||
-        (facet && facet->getContour() == source)) {
+    if (IsFacetContourGroup(viewID) ||
+        FacetContourOwner(getSourceObject(viewID))) {
         prop->LightingOff();
         return;
     }

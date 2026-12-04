@@ -687,7 +687,13 @@ struct ccGLDrawContext {
      *
      * Initializes all drawing context parameters to their default values.
      */
-    ccGLDrawContext()
+    ccGLDrawContext() : ccGLDrawContext(true) {}
+
+    /// Visibility dispatch addresses existing props and needs no material.
+    static ccGLDrawContext ForVisibility() { return ccGLDrawContext(false); }
+
+private:
+    explicit ccGLDrawContext(bool withMaterial)
         : drawingFlags(0),
           forceRedraw(true),
           visFiltering(false),
@@ -710,7 +716,9 @@ struct ccGLDrawContext {
           glH(0),
           devicePixelRatio(1.0f),
           renderZoom(1.0f),
-          defaultMat(new ccMaterial("default")),
+          defaultMat(withMaterial
+                             ? ccMaterial::Shared(new ccMaterial("default"))
+                             : ccMaterial::Shared()),
           lightDiffuseColor(ecvColor::bright),
           lightAmbientColor(ecvColor::night),
           lightSpecularColor(ecvColor::darker),

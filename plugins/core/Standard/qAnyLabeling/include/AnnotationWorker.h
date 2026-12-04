@@ -19,8 +19,14 @@
 // Upstream Meta.widgets membership, by plugin task id: the models declaring
 // toggle_preserve_existing_annotations (they return replace=self.replace, so
 // Replace (On) overwrites the canvas) and the mask fineness slider.
-inline bool annotationHasReplaceToggle(const QString& task) {
-    return task == QStringLiteral("world") || task == QStringLiteral("yoloe") ||
+inline bool annotationHasReplaceToggle(const QString& task,
+                                       const QString& catalogFilename = {}) {
+    return (task == QStringLiteral("dfine-detect") &&
+            (catalogFilename.startsWith(QStringLiteral("damo_yolo_")) ||
+             catalogFilename.startsWith(QStringLiteral("yolox_")) ||
+             catalogFilename.startsWith(QStringLiteral("yolo_nas_")) ||
+             catalogFilename.startsWith(QStringLiteral("rtdetr_")))) ||
+           task == QStringLiteral("world") || task == QStringLiteral("yoloe") ||
            task == QStringLiteral("detect") ||
            task == QStringLiteral("segment") ||
            task == QStringLiteral("semantic") ||
@@ -28,6 +34,8 @@ inline bool annotationHasReplaceToggle(const QString& task) {
            task == QStringLiteral("remote-server") ||
            task == QStringLiteral("grounding_dino_api") ||
            task == QStringLiteral("groundingdino") ||
+           task == QStringLiteral("dfine-segment") ||
+           task == QStringLiteral("dfine-obb") ||
            task.startsWith(QStringLiteral("rfdetr-")) ||
            task.startsWith(QStringLiteral("sam3-")) ||
            task.startsWith(QStringLiteral("facedetect")) ||
@@ -37,6 +45,7 @@ inline bool annotationHasReplaceToggle(const QString& task) {
 inline bool annotationHasMaskFineness(const QString& task) {
     return task == QStringLiteral("remote-server") ||
            task == QStringLiteral("rfdetr-segment") ||
+           task == QStringLiteral("dfine-segment") ||
            task == QStringLiteral("grounding-sam2") ||
            task.startsWith(QStringLiteral("sam3-")) ||
            task.startsWith(WeVisOneLabeling::prefix());
@@ -63,7 +72,7 @@ struct AnnotationInference {
     bool replaceShapes = false;
     QVector<QRectF> sourceRois;
     QVector<int> sourceIndices;
-    QImage depthPreview;
+    QImage imagePreview;
     QJsonObject flags;
     bool hasFlags = false;
     // Image-level tags (upstream AutoLabelingResult.tags): stored in the
@@ -132,6 +141,7 @@ private:
     void* m_landmarkContext = nullptr;
     void* m_groundingSegmenter = nullptr;
     QString m_modelPath;
+    QString m_catalogModelFilename;
     QString m_metricModelPath;
     QString m_ocrLayoutModelPath;
     QString m_ocrClassifierModelPath;

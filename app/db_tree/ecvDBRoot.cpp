@@ -999,23 +999,24 @@ QVariant ccDBRoot::data(const QModelIndex& index, int role) const {
 
 namespace {
 
-void hideShowObjectOnDisplays(const ccHObject* obj, bool visible) {
-    if (!obj || !ecvViewManager::instance().activeWidget()) return;
-    CC_DRAW_CONTEXT ctx;
-    ctx.visible = visible;
-    ctx.viewID = obj->getViewId();
-    ctx.hideShowEntityType = obj->getEntityType();
-    ctx.display = const_cast<ecvGenericGLDisplay*>(obj->getDisplay());
-    if (ctx.display) ctx.display->hideShowEntities(ctx);
-    if (!obj->getDisplay()) {
-        for (auto* view : ecvViewManager::instance().getAllViews()) {
-            ecvGenericGLDisplay* primary =
-                    ecvViewManager::instance().getEffectiveView();
-            if (!view || view == primary) continue;
-            CC_DRAW_CONTEXT vctx = ctx;
-            vctx.display = view;
-            if (vctx.display) vctx.display->hideShowEntities(vctx);
-        }
+void hideDisabledLabel(const ccHObject& label) {
+    const auto& views = ecvViewManager::instance();
+    if (!views.activeWidget()) return;
+    auto context = CC_DRAW_CONTEXT::ForVisibility();
+    context.visible = false;
+    context.viewID = label.getViewId();
+    context.hideShowEntityType = label.getEntityType();
+    context.display = label.getDisplay();
+    if (context.display) {
+        context.display->hideShowEntities(context);
+        return;
+    }
+
+    const auto* effectiveView = views.getEffectiveView();
+    for (auto* view : views.getAllViews()) {
+        if (!view || view == effectiveView) continue;
+        context.display = view;
+        view->hideShowEntities(context);
     }
 }
 
@@ -1214,7 +1215,7 @@ bool ccDBRoot::setData(const QModelIndex& index,
                         if (auto* v = viewMgr.getEffectiveView())
                             v->updateScene();
                     } else {
-                        hideShowObjectOnDisplays(item, false);
+                        hideDisabledLabel(*item);
                         cc2DLabel* label = ccHObjectCaster::To2DLabel(item);
                         if (label) {
                             label->clearLabel(true);

@@ -18,6 +18,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from digest_utils import sha256_file
+from validate_all import load_manifest
 
 ANYLABELING_REVISION = "52017c623014d5c8f23bce90761d9f1df9a8a9e1"
 LLAMA_REVISION = "707616feb5f379e99ff7442680a55b4a1704c7c9"
@@ -428,14 +429,17 @@ def main():
               "scope": "Pinned registrations and structural declarations only; not inference/release qualification"}
     report["source_sha256"] = {"anylabeling": any_source.digests, "llama": llama_source.digests}
     if args.manifest:
-        manifest_bytes = args.manifest.read_bytes()
+        manifest_identity = {}
+        manifest = load_manifest(args.manifest, identity=manifest_identity)
         aliases = (json.loads(args.source_aliases.read_text())["identical_source_aliases"]
                    if args.source_aliases else [])
-        declarations = derive_manifest_coverage(report["anylabeling"]["models"], json.loads(manifest_bytes),
+        declarations = derive_manifest_coverage(report["anylabeling"]["models"], manifest,
                                                 aliases)
         report["coverage_source"] = {"manifest": args.manifest.name,
-                                     "manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
+                                     "manifest_sha256": manifest_identity["sha256"],
                                      "source_aliases": aliases}
+        if "sample_catalog" in manifest_identity:
+            report["coverage_source"]["sample_catalog"] = manifest_identity["sample_catalog"]
         report["coverage"] = [{"id": row["id"], "consumer": row["consumer"],
                                "declared_consumer": row["declared_consumer"], "binding": row["binding"]}
                               for row in declarations]

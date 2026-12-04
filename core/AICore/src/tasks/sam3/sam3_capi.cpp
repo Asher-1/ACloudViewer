@@ -615,6 +615,30 @@ AICORE_CAPI aicore_sam3_seg_result* aicore_sam3_segment_pvs_rgb(
             "pvs");
 }
 
+AICORE_CAPI aicore_sam3_seg_result* aicore_sam3_segment_pcs_image_view(
+        aicore_sam3_ctx* ctx,
+        const aicore_sam3_pcs_prompt* prompt,
+        const aicore_image_view* image) {
+    if (!image || image->format != AICORE_IMAGE_RGB8) {
+        if (ctx) ctx->last_error = "sam3 image_view must be AICORE_IMAGE_RGB8";
+        return nullptr;
+    }
+    return aicore_sam3_segment_pcs_rgb(ctx, prompt, image->data, image->width,
+                                       image->height, image->row_stride_bytes);
+}
+
+AICORE_CAPI aicore_sam3_seg_result* aicore_sam3_segment_pvs_image_view(
+        aicore_sam3_ctx* ctx,
+        const aicore_sam3_pvs_prompt* prompt,
+        const aicore_image_view* image) {
+    if (!image || image->format != AICORE_IMAGE_RGB8) {
+        if (ctx) ctx->last_error = "sam3 image_view must be AICORE_IMAGE_RGB8";
+        return nullptr;
+    }
+    return aicore_sam3_segment_pvs_rgb(ctx, prompt, image->data, image->width,
+                                       image->height, image->row_stride_bytes);
+}
+
 AICORE_CAPI int aicore_sam3_seg_det_count(const aicore_sam3_seg_result* res) {
     return res ? static_cast<int>(res->result.detections.size()) : 0;
 }
@@ -1179,14 +1203,23 @@ struct ModelCatalogStore {
         entries.reserve(kModelCount);
         for (int i = 0; i < kModelCount; ++i) {
             const ModelEntry& model = kModels[i];
-            if (model.published)
+            const char* download = nullptr;
+            if (model.published) {
                 urls.emplace_back(std::string(kSamDownloadBase) +
                                   model.filename);
+                download = urls.back().c_str();
+            } else if (std::strcmp(model.filename,
+                                   "sam-hq-vit-l-source-q8-f32.gguf") == 0) {
+                download =
+                        "https://huggingface.co/Asher-1/AnyLabeling-GGUF/"
+                        "resolve/"
+                        "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                        "sam3_models/sam-hq-vit-l-source-q8-f32.gguf";
+            }
 
             aicore_sam3_model_entry entry{};
             entry.filename = model.filename;
-            entry.download_url =
-                    model.published ? urls.back().c_str() : nullptr;
+            entry.download_url = download;
             entry.display_name = familyDisplayName(model.family);
             entry.quant_note = model.quant_note;
             entry.model_family = model.family;

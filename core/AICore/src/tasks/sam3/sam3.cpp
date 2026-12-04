@@ -3810,7 +3810,7 @@ static std::vector<float> sam2_preprocess_image(const sam3_image& image,
             for (size_t i = 0; i < size_t(image.width) * image.height; ++i)
                 unit[size_t(c) * image.width * image.height + i] =
                         image.data[i * C + c] / 255.f;
-        result = aicore::img::resize_f32_bilinear_pil(
+        result = aicore::img::resize_f32_pil(
                 unit.data(), image.width, image.height, C, img_size, img_size);
         for (int c = 0; c < C; ++c)
             for (size_t i = 0; i < size_t(img_size) * img_size; ++i) {

@@ -25,10 +25,11 @@
 
 namespace {
 
-// Hugging Face resolve-main base (ecvModelDownloader follows the 302 to the
-// CDN automatically; public repo, no token needed).
+// Pin the complete catalog before upstream retired its F32 and K-tier files
+// from main. All 36 LFS digests and sizes match this immutable revision.
 static constexpr const char* kDownloadBase =
-        "https://huggingface.co/Asher-1/map_anything_vggt/resolve/main/";
+        "https://huggingface.co/Asher-1/map_anything_vggt/resolve/"
+        "a54f959a7eea99d0030a7ad0787781e3674c16e8/";
 
 struct ModelRow {
     const char* filename;

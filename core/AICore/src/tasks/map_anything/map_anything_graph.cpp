@@ -41,6 +41,7 @@
 
 #include "FileSystem.h"
 #include "Parallel.h"
+#include "common/ggml_backend_utils.hpp"
 #include "ggml-alloc.h"
 #include "ggml-backend.h"
 #include "ggml-cuda-refiner.h"  // pi4 device-idx struct; procs via registry
@@ -196,7 +197,7 @@ constexpr const char* kFlashAttnName = "mapany_fa";
 // math to ggml_flash_attn_ext (scale -> softmax over keys -> weighted V sum)
 // but F32 softmax/matmul throughout. The CUDA flash kernels convert F32 K/V
 // to F16 (~5e-4 relative per call), which deep stacks amplify;
-// RuntimeOptions::f32_accuracy routes here instead (CUDA parity mode).
+// RuntimeOptions::f32_accuracy routes here for CUDA/Vulkan strict sessions.
 // Returns head-major {dim, T, B} — a drop-in replacement for
 // flash_attn_ext + reshape_3d(dim, T, B).
 ggml_tensor* exact_attention_core(ggml_context* ctx,
@@ -211,11 +212,13 @@ ggml_tensor* exact_attention_core(ggml_context* ctx,
             ggml_reshape_3d(ctx, k, k->ne[0], k->ne[1], k->ne[2] * k->ne[3]);
     ggml_tensor* vf =
             ggml_reshape_3d(ctx, v, v->ne[0], v->ne[1], v->ne[2] * v->ne[3]);
-    ggml_tensor* scores = ggml_mul_mat(ctx, kf, qf);  // {Tq, Tk, nh*B}
+    ggml_tensor* scores =
+            ggml_common::mul_mat(ctx, kf, qf, true);  // {Tq, Tk, nh*B}
     scores = ggml_scale(ctx, scores, scale);
     scores = ggml_soft_max(ctx, scores);  // normalize along keys
     ggml_tensor* vt = ggml_cont(ctx, ggml_transpose(ctx, vf));  // {Tk, dh, m}
-    ggml_tensor* o = ggml_mul_mat(ctx, vt, scores);  // {dh, Tq, nh*B}
+    ggml_tensor* o =
+            ggml_common::mul_mat(ctx, vt, scores, true);  // {dh, Tq, nh*B}
     o = ggml_reshape_4d(ctx, o, dh, T, nh, B);
     o = ggml_cont(ctx, ggml_permute(ctx, o, 0, 2, 1, 3));  // {dh, nh, T, B}
     return ggml_reshape_3d(ctx, o, dh * nh, T, B);
@@ -233,7 +236,7 @@ ggml_tensor* silu(ggml_context* ctx, ggml_tensor* x) {
 }
 
 // Dispatch: flash by default (exact on CPU/Vulkan already); exact F32
-// attention under RuntimeOptions::f32_accuracy (CUDA parity mode).
+// attention under RuntimeOptions::f32_accuracy (CUDA/Vulkan strict mode).
 ggml_tensor* flash_attn(ggml_context* ctx,
                         ggml_tensor* q,
                         ggml_tensor* k,
@@ -260,6 +263,7 @@ ggml_tensor* flash_attn(ggml_context* ctx,
 // cast the upstream helper keeps is dead here by construction:
 // stage_weights() stores every F16 tensor as F32 (upstream a759947), so `a`
 // is never F16.
+// PI4 callers use the default and tag F32 matmuls when finalizing their graphs.
 ggml_tensor* mapany_conv_2d(ggml_context* ctx,
                             ggml_tensor* a,
                             ggml_tensor* b,
@@ -268,14 +272,16 @@ ggml_tensor* mapany_conv_2d(ggml_context* ctx,
                             int p0,
                             int p1,
                             int d0,
-                            int d1) {
+                            int d1,
+                            bool strict_f32 = false) {
     ggml_tensor* im2col = ggml_im2col(ctx, a, b, s0, s1, p0, p1, d0, d1, true,
                                       GGML_TYPE_F32);  // [N, OH, OW, IC*KH*KW]
-    ggml_tensor* result = ggml_mul_mat(
+    ggml_tensor* result = ggml_common::mul_mat(
             ctx,
             ggml_reshape_2d(ctx, im2col, im2col->ne[0],
                             im2col->ne[3] * im2col->ne[2] * im2col->ne[1]),
-            ggml_reshape_2d(ctx, a, a->ne[0] * a->ne[1] * a->ne[2], a->ne[3]));
+            ggml_reshape_2d(ctx, a, a->ne[0] * a->ne[1] * a->ne[2], a->ne[3]),
+            strict_f32);
     ggml_set_name(result, kMatmulName);
     result = ggml_reshape_4d(ctx, result, im2col->ne[1], im2col->ne[2],
                              im2col->ne[3], a->ne[3]);  // [OC, N, OH, OW]
@@ -298,15 +304,17 @@ ggml_tensor* mapany_conv_2d_f16(ggml_context* ctx,
                                 int p0,
                                 int p1,
                                 int d0,
-                                int d1) {
+                                int d1,
+                                bool strict_f32) {
     ggml_tensor* im2col = ggml_im2col(
             ctx, a, b, s0, s1, p0, p1, d0, d1, true,
             a->type == GGML_TYPE_BF16 ? GGML_TYPE_F32 : GGML_TYPE_F16);
-    ggml_tensor* result = ggml_mul_mat(
+    ggml_tensor* result = ggml_common::mul_mat(
             ctx,
             ggml_reshape_2d(ctx, im2col, im2col->ne[0],
                             im2col->ne[3] * im2col->ne[2] * im2col->ne[1]),
-            ggml_reshape_2d(ctx, a, a->ne[0] * a->ne[1] * a->ne[2], a->ne[3]));
+            ggml_reshape_2d(ctx, a, a->ne[0] * a->ne[1] * a->ne[2], a->ne[3]),
+            strict_f32);
     ggml_set_name(result, kMatmulName);
     result = ggml_reshape_4d(ctx, result, im2col->ne[1], im2col->ne[2],
                              im2col->ne[3], a->ne[3]);  // [OC, N, OH, OW]
@@ -385,12 +393,12 @@ struct VGGTRuntime::Impl : IGraphBuilder {
     // site must stay inside an Impl member function
     RuntimeOptions opts;
 
-    // Exact-F32 attention is only needed where the flash kernels are not
-    // F32-exact: CUDA converts F32 K/V to F16 inside the flash kernels.
-    // CPU flash is F32 math; Vulkan flash with the f32-accuracy instance
-    // knobs is F32-exact too.
+    // Strict CUDA/Vulkan sessions select F32 attention locally. This does not
+    // change the shared device settings or default MapAnything policy.
     bool f32_attn() const {
-        return opts.f32_accuracy && be.name.rfind("CUDA", 0) == 0;
+        return opts.f32_accuracy &&
+               (ggml_common::to_lower(be.name).rfind("cuda", 0) == 0 ||
+                ggml_common::to_lower(be.name).rfind("vulkan", 0) == 0);
     }
 #ifdef MAP_ANYTHING_ENABLE_DUMP
     mutable std::vector<ggml_tensor*> dbg_nodes;  // dumped after stage 1
@@ -457,7 +465,8 @@ struct VGGTRuntime::Impl : IGraphBuilder {
         if (w_->type == GGML_TYPE_F16 && be.name == "CPU") {
             w32 = ggml_cast(ctx, w_, GGML_TYPE_F32);
         } else if (opts.f32_accuracy && legacy_quant(w_->type) &&
-                   (be.name == "CPU" || be.name.rfind("CUDA", 0) == 0)) {
+                   (be.name == "CPU" ||
+                    ggml_common::to_lower(be.name).rfind("cuda", 0) == 0)) {
             w32 = ggml_cast(ctx, w_, GGML_TYPE_F32);
         }
         // flatten B to 2D before mul_mat (the f16-weight x 3D-f32 path
@@ -468,7 +477,10 @@ struct VGGTRuntime::Impl : IGraphBuilder {
         // cores) measured SLOWER on RTX 4090 (176 -> 189 ms): the per-call
         // activation casts outweigh the matmul gain at these shapes. Kept
         // F32 activations; only the weights stay F16 on GPU backends.
-        ggml_tensor* r = ggml_mul_mat(ctx, w32, x2);  // {Cout, kn}
+        ggml_tensor* r = ggml_common::mul_mat(
+                ctx, w32, x2,
+                opts.f32_accuracy && ggml_common::to_lower(be.name).rfind(
+                                             "vulkan", 0) == 0);  // {Cout, kn}
         ggml_set_name(r, kMatmulName);
         ggml_tensor* out = ggml_reshape_4d(ctx, r, w32->ne[1], x->ne[1],
                                            x->ne[2], x->ne[3]);
@@ -720,9 +732,11 @@ struct VGGTRuntime::Impl : IGraphBuilder {
     // Returns patch tokens {C, P, S} (x_norm_patchtokens).
     ggml_tensor* backbone(ggml_context* ctx, ggml_tensor* img) {
         const int ps = m->meta.patch_size;
-        ggml_tensor* x =
-                mapany_conv_2d(ctx, w("bb.patch_embed.proj.weight"), img, ps,
-                               ps, 0, 0, 1, 1);  // {Wp, Hp, C, S}
+        ggml_tensor* x = mapany_conv_2d(
+                ctx, w("bb.patch_embed.proj.weight"), img, ps, ps, 0, 0, 1, 1,
+                opts.f32_accuracy &&
+                        ggml_common::to_lower(be.name).rfind("vulkan", 0) ==
+                                0);  // {Wp, Hp, C, S}
         x = ggml_add(ctx, x, bias4(ctx, w("bb.patch_embed.proj.bias"), C));
         x = ggml_cont(ctx, ggml_permute(ctx, x, 1, 2, 0, 3));  // {C, Wp, Hp, S}
         x = ggml_reshape_3d(ctx, x, C, P, S);
@@ -977,10 +991,14 @@ struct VGGTRuntime::Impl : IGraphBuilder {
         ggml_tensor* xr =
                 ggml_relu(ctx, x);  // conv-path input AND residual base
         ggml_tensor* a = xr;
-        a = ggml_add(ctx,
-                     mapany_conv_2d(ctx, w((p + ".conv1.weight").c_str()), a, 1,
-                                    1, 1, 1, 1, 1),
-                     bias4(ctx, w((p + ".conv1.bias").c_str()), a->ne[2]));
+        a = ggml_add(
+                ctx,
+                mapany_conv_2d(ctx, w((p + ".conv1.weight").c_str()), a, 1, 1,
+                               1, 1, 1, 1,
+                               opts.f32_accuracy &&
+                                       ggml_common::to_lower(be.name).rfind(
+                                               "vulkan", 0) == 0),
+                bias4(ctx, w((p + ".conv1.bias").c_str()), a->ne[2]));
 #ifdef MAP_ANYTHING_ENABLE_DUMP
         if (dump_tag && MAP_DUMP_ACTIVE()) {
             ggml_set_output(a);
@@ -990,10 +1008,14 @@ struct VGGTRuntime::Impl : IGraphBuilder {
         }
 #endif
         a = ggml_relu(ctx, a);
-        a = ggml_add(ctx,
-                     mapany_conv_2d(ctx, w((p + ".conv2.weight").c_str()), a, 1,
-                                    1, 1, 1, 1, 1),
-                     bias4(ctx, w((p + ".conv2.bias").c_str()), a->ne[2]));
+        a = ggml_add(
+                ctx,
+                mapany_conv_2d(ctx, w((p + ".conv2.weight").c_str()), a, 1, 1,
+                               1, 1, 1, 1,
+                               opts.f32_accuracy &&
+                                       ggml_common::to_lower(be.name).rfind(
+                                               "vulkan", 0) == 0),
+                bias4(ctx, w((p + ".conv2.bias").c_str()), a->ne[2]));
 #ifdef MAP_ANYTHING_ENABLE_DUMP
         if (dump_tag && MAP_DUMP_ACTIVE()) {
             ggml_set_output(a);
@@ -1036,7 +1058,10 @@ struct VGGTRuntime::Impl : IGraphBuilder {
         return ggml_add(
                 ctx,
                 mapany_conv_2d(ctx, w((p + ".out_conv.weight").c_str()), x, 1,
-                               1, 0, 0, 1, 1),
+                               1, 0, 0, 1, 1,
+                               opts.f32_accuracy &&
+                                       ggml_common::to_lower(be.name).rfind(
+                                               "vulkan", 0) == 0),
                 bias4(ctx, w((p + ".out_conv.bias").c_str()), x->ne[2]));
     }
 
@@ -1044,7 +1069,10 @@ struct VGGTRuntime::Impl : IGraphBuilder {
                          const std::string& p,
                          ggml_tensor* x) const {
         ggml_tensor* kw = w((p + ".weight").c_str());
-        ggml_tensor* r = mapany_conv_2d(ctx, kw, x, 1, 1, 0, 0, 1, 1);
+        ggml_tensor* r = mapany_conv_2d(
+                ctx, kw, x, 1, 1, 0, 0, 1, 1,
+                opts.f32_accuracy &&
+                        ggml_common::to_lower(be.name).rfind("vulkan", 0) == 0);
         return ggml_add(ctx, r, bias4(ctx, w((p + ".bias").c_str()), r->ne[2]));
     }
 
@@ -1052,8 +1080,10 @@ struct VGGTRuntime::Impl : IGraphBuilder {
                          const std::string& p,
                          ggml_tensor* x,
                          bool has_bias) const {
-        ggml_tensor* r = mapany_conv_2d(ctx, w((p + ".weight").c_str()), x, 1,
-                                        1, 1, 1, 1, 1);
+        ggml_tensor* r = mapany_conv_2d(
+                ctx, w((p + ".weight").c_str()), x, 1, 1, 1, 1, 1, 1,
+                opts.f32_accuracy &&
+                        ggml_common::to_lower(be.name).rfind("vulkan", 0) == 0);
         return has_bias ? ggml_add(ctx, r,
                                    bias4(ctx, w((p + ".bias").c_str()),
                                          r->ne[2]))
@@ -1115,8 +1145,12 @@ struct VGGTRuntime::Impl : IGraphBuilder {
                     ctx,
                     w((prefix + ".projects." + std::to_string(i) + ".weight")
                               .c_str()),
-                    D2, oc_tap);           // gguf ne {1,1,ic,oc} -> (ic, oc)
-            x = ggml_mul_mat(ctx, w2, x);  // {oc, P, S} (oc on ne[0])
+                    D2, oc_tap);  // gguf ne {1,1,ic,oc} -> (ic, oc)
+            x = ggml_common::mul_mat(
+                    ctx, w2, x,
+                    opts.f32_accuracy &&
+                            ggml_common::to_lower(be.name).rfind("vulkan", 0) ==
+                                    0);  // {oc, P, S} (oc on ne[0])
             ggml_set_name(x, kMatmulName);
             x = ggml_add(ctx, x,
                          ggml_reshape_4d(ctx,
@@ -1154,7 +1188,10 @@ struct VGGTRuntime::Impl : IGraphBuilder {
                              bias4(ctx, w((rl + ".bias").c_str()), x->ne[2]));
             } else if (i == 3) {
                 x = mapany_conv_2d(ctx, w((rl + ".weight").c_str()), x, 2, 2, 1,
-                                   1, 1, 1);
+                                   1, 1, 1,
+                                   opts.f32_accuracy &&
+                                           ggml_common::to_lower(be.name).rfind(
+                                                   "vulkan", 0) == 0);
                 x = ggml_add(ctx, x,
                              bias4(ctx, w((rl + ".bias").c_str()), x->ne[2]));
             }  // i == 2: Identity
@@ -2103,8 +2140,10 @@ struct VGGTRuntime::VGGTImpl : VGGTRuntime::Impl {
     // slice patch tokens {C, P, S}.
     ggml_tensor* backbone_vggt(ggml_context* ctx, ggml_tensor* img) {
         const int ps = m->meta.patch_size;
-        ggml_tensor* x = mapany_conv_2d(ctx, w("bb.patch_embed.proj.weight"),
-                                        img, ps, ps, 0, 0, 1, 1);
+        ggml_tensor* x = mapany_conv_2d(
+                ctx, w("bb.patch_embed.proj.weight"), img, ps, ps, 0, 0, 1, 1,
+                opts.f32_accuracy &&
+                        ggml_common::to_lower(be.name).rfind("vulkan", 0) == 0);
         x = ggml_add(ctx, x, bias4(ctx, w("bb.patch_embed.proj.bias"), C));
         x = ggml_cont(ctx, ggml_permute(ctx, x, 1, 2, 0, 3));
         x = ggml_reshape_3d(ctx, x, C, P, S);
@@ -2325,7 +2364,10 @@ struct VGGTRuntime::VGGTImpl : VGGTRuntime::Impl {
                              bias4(ctx, w((rl + ".bias").c_str()), x->ne[2]));
             } else if (i == 3) {
                 x = mapany_conv_2d(ctx, w((rl + ".weight").c_str()), x, 2, 2, 1,
-                                   1, 1, 1);
+                                   1, 1, 1,
+                                   opts.f32_accuracy &&
+                                           ggml_common::to_lower(be.name).rfind(
+                                                   "vulkan", 0) == 0);
                 x = ggml_add(ctx, x,
                              bias4(ctx, w((rl + ".bias").c_str()), x->ne[2]));
             }  // i == 2: Identity
@@ -3336,8 +3378,10 @@ struct VGGTRuntime::MapAnythingImpl final : VGGTRuntime::VGGTImpl {
     // (no final norm). Returns the full {C, 1+P, S} sequence.
     ggml_tensor* backbone_ma(ggml_context* ctx, ggml_tensor* img) {
         const int ps = m->meta.patch_size;
-        ggml_tensor* x = mapany_conv_2d(ctx, w("bb.patch_embed.proj.weight"),
-                                        img, ps, ps, 0, 0, 1, 1);
+        ggml_tensor* x = mapany_conv_2d(
+                ctx, w("bb.patch_embed.proj.weight"), img, ps, ps, 0, 0, 1, 1,
+                opts.f32_accuracy &&
+                        ggml_common::to_lower(be.name).rfind("vulkan", 0) == 0);
         x = ggml_add(ctx, x, bias4(ctx, w("bb.patch_embed.proj.bias"), C));
         x = ggml_cont(ctx, ggml_permute(ctx, x, 1, 2, 0, 3));
         x = ggml_reshape_3d(ctx, x, C, P, S);
@@ -3375,8 +3419,10 @@ struct VGGTRuntime::MapAnythingImpl final : VGGTRuntime::VGGTImpl {
         } else {
             // act_4 = Sequential(Conv2d, Conv2d) -> keys 3.0.0 / 3.0.1
             x = conv1x1(ctx, p + "0.0", x);
-            x = mapany_conv_2d(ctx, w((p + "0.1.weight").c_str()), x, 2, 2, 1,
-                               1, 1, 1);
+            x = mapany_conv_2d(
+                    ctx, w((p + "0.1.weight").c_str()), x, 2, 2, 1, 1, 1, 1,
+                    opts.f32_accuracy && ggml_common::to_lower(be.name).rfind(
+                                                 "vulkan", 0) == 0);
             x = ggml_add(ctx, x,
                          bias4(ctx, w((p + "0.1.bias").c_str()), x->ne[2]));
         }
@@ -4058,10 +4104,15 @@ struct VGGTRuntime::Dust3rImpl final : VGGTRuntime::VGGTImpl {
                                      i == 0 ? 4 : 2),
                              bias4(ctx, w((p + ".1.bias").c_str()), x->ne[2]));
             } else if (i == 3) {
-                x = ggml_add(ctx,
-                             mapany_conv_2d(ctx, w((p + ".1.weight").c_str()),
-                                            x, 2, 2, 1, 1, 1, 1),
-                             bias4(ctx, w((p + ".1.bias").c_str()), x->ne[2]));
+                x = ggml_add(
+                        ctx,
+                        mapany_conv_2d(
+                                ctx, w((p + ".1.weight").c_str()), x, 2, 2, 1,
+                                1, 1, 1,
+                                opts.f32_accuracy &&
+                                        ggml_common::to_lower(be.name).rfind(
+                                                "vulkan", 0) == 0),
+                        bias4(ctx, w((p + ".1.bias").c_str()), x->ne[2]));
             }
             x = conv3x3(ctx,
                         pfx + ".scratch.layer" + std::to_string(i + 1) + "_rn",
@@ -4149,9 +4200,11 @@ struct VGGTRuntime::Dust3rImpl final : VGGTRuntime::VGGTImpl {
         // ---- siamese encoder (pair batched, B = S) ----
         // F16-im2col site: upstream keeps ggml_conv_2d here (see
         // mapany_conv_2d_f16).
-        ggml_tensor* x = mapany_conv_2d_f16(gctx, w("bb_patch.proj.weight"),
-                                            img, m->meta.patch_size,
-                                            m->meta.patch_size, 0, 0, 1, 1);
+        ggml_tensor* x = mapany_conv_2d_f16(
+                gctx, w("bb_patch.proj.weight"), img, m->meta.patch_size,
+                m->meta.patch_size, 0, 0, 1, 1,
+                opts.f32_accuracy &&
+                        ggml_common::to_lower(be.name).rfind("vulkan", 0) == 0);
         x = ggml_add(gctx, x, bias4(gctx, w("bb_patch.proj.bias"), C));
 #ifdef MAP_ANYTHING_ENABLE_DUMP
         if (MAP_DUMP_ACTIVE()) dump_node(x, "vg_d3_conv");
@@ -4462,8 +4515,10 @@ struct VGGTRuntime::Pi3XImpl final : VGGTRuntime::Pi3Impl {
                              ggml_tensor* x,
                              const std::string& p) {
         ggml_tensor* xp = ggml_cont(ctx, rep_pad2(ctx, x));
-        ggml_tensor* o = mapany_conv_2d(ctx, w((p + ".weight").c_str()), xp, 1,
-                                        1, 0, 0, 1, 1);
+        ggml_tensor* o = mapany_conv_2d(
+                ctx, w((p + ".weight").c_str()), xp, 1, 1, 0, 0, 1, 1,
+                opts.f32_accuracy &&
+                        ggml_common::to_lower(be.name).rfind("vulkan", 0) == 0);
         return ggml_add(ctx, o, bias4(ctx, w((p + ".bias").c_str()), o->ne[2]));
     }
 
@@ -4578,7 +4633,9 @@ struct VGGTRuntime::Pi3XImpl final : VGGTRuntime::Pi3Impl {
                     ctx,
                     w((p + ".output_block." + std::to_string(j) + ".2.weight")
                               .c_str()),
-                    o, 1, 1, 0, 0, 1, 1);
+                    o, 1, 1, 0, 0, 1, 1,
+                    opts.f32_accuracy && ggml_common::to_lower(be.name).rfind(
+                                                 "vulkan", 0) == 0);
             o = ggml_add(ctx, o,
                          bias4(ctx,
                                w((p + ".output_block." + std::to_string(j) +

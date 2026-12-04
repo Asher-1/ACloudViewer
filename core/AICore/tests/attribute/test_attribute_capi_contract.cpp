@@ -7,13 +7,22 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <type_traits>
 
 #include "aicore/attribute_capi.h"
 
-TEST(AttributeCApiContract, StandardLayoutAndLocalPresetAbi) {
+TEST(AttributeCApiContract, StandardLayoutAndPublishedPresetAbi) {
+    struct LegacyPreset {
+        uint32_t struct_size, abi_version;
+        const char *filename, *display_name, *label, *source_sha256;
+        size_t probability_count, attribute_count;
+    };
+    static_assert(offsetof(aicore_attribute_preset_entry, download_url) ==
+                          sizeof(LegacyPreset),
+                  "Published metadata must preserve the legacy ABI prefix");
     static_assert(std::is_standard_layout<aicore_attribute_options>::value,
                   "C ABI");
     static_assert(std::is_standard_layout<aicore_attribute_result>::value,
@@ -21,16 +30,26 @@ TEST(AttributeCApiContract, StandardLayoutAndLocalPresetAbi) {
     static_assert(std::is_standard_layout<aicore_attribute_preset_entry>::value,
                   "C ABI");
     EXPECT_EQ(aicore_attribute_preset_count(), 2)
-            << "Missing local person/vehicle recipes";
+            << "Missing person/vehicle recipes";
     for (int i = 0; i < aicore_attribute_preset_count(); ++i) {
         const auto* preset = aicore_attribute_preset_at(i);
         EXPECT_TRUE(preset && preset->struct_size == sizeof(*preset) &&
                     preset->abi_version == 1)
-                << "Invalid local recipe ABI";
+                << "Invalid recipe ABI";
         EXPECT_TRUE(preset && std::strstr(preset->filename, "-f32.gguf") &&
                     std::strlen(preset->source_sha256) == 64)
-                << "Recipes must not represent unvalidated quantized download "
-                   "assets";
+                << "Recipes must preserve the pinned F32 source identity";
+        ASSERT_NE(preset, nullptr);
+        LegacyPreset legacy{};
+        std::memcpy(&legacy, preset, sizeof(legacy));
+        EXPECT_EQ(legacy.attribute_count, preset->attribute_count);
+        EXPECT_STREQ(legacy.source_sha256, preset->source_sha256);
+        ASSERT_NE(preset->download_url, nullptr);
+        EXPECT_EQ(std::strncmp(preset->download_url, "https://", 8), 0);
+        ASSERT_NE(preset->sha256, nullptr);
+        EXPECT_EQ(std::strlen(preset->sha256), 64);
+        EXPECT_STRNE(preset->sha256, preset->source_sha256);
+        EXPECT_GT(preset->size_bytes, 0u);
     }
     EXPECT_TRUE(!aicore_attribute_preset_at(-1) &&
                 !aicore_attribute_preset_at(2))

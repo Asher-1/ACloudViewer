@@ -3,10 +3,350 @@
   "upstream": "X-AnyLabeling-GGML 52017c62 (v4.3.4)",
   "classes_yaml": "anylabeling/configs/auto_labeling/dfine_s_obj2coco.yaml",
   "models": {
+    "dfine_seg_n_coco": {
+      "task": "segment",
+      "file": "dfine_seg_n_coco.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v4.0.0/dfine_seg_n_coco.onnx",
+      "sha256": "b94aead8b4521d1378dcf33f2a41ae5c1999bd7dd2e63c8d1a2a0b997ef1cb87",
+      "bytes": 18760427,
+      "config_file": "anylabeling/configs/auto_labeling/dfine_seg_n_coco.yaml",
+      "config_sha256": "9dbb5f62ce21de4fcb2d8e2f6dee93c20e47e9e69154355b326c50bd8dee0eee"
+    },
     "dfine_s_obj2coco": {
       "file": "dfine_s_obj2coco.onnx",
       "sha256": "b0667e9eb7b7d9676410fdbae6fcd229940c56b0f7a188805610934c7f8fa8c8",
       "bytes": 41729003
+    },
+    "dfine_m_obj2coco": {
+      "file": "dfine_m_obj2coco.onnx",
+      "sha256": "ee8e14312592366eae19fd8da181b255dc2d09a7824f9028cdb2c362a303eaca",
+      "bytes": 77823473,
+      "config_file": "anylabeling/configs/auto_labeling/dfine_m_obj2coco.yaml",
+      "config_sha256": "0243dcc61f2fcb46c225e46edc82dd8b7a3cb54e44f75212527ca69ef10454fa"
+    },
+    "dfine_l_obj2coco": {
+      "file": "dfine_l_obj2coco.onnx",
+      "sha256": "2304e3b89803d53b83a050aa9f23d5d17ba5630df11885d951d65229e86992c8",
+      "bytes": 124103407,
+      "config_file": "anylabeling/configs/auto_labeling/dfine_l_obj2coco.yaml",
+      "config_sha256": "92ac9d520a285e442b66561a29b5b6257082205516ab4fd93cff47b0fdf766c3"
+    },
+    "dfine_x_obj2coco": {
+      "file": "dfine_x_obj2coco.onnx",
+      "sha256": "f8e0411ecb4166f9c0e839b83fcf1c5d3b23c29409f5ad12349c25464d3b629a",
+      "bytes": 248089550,
+      "config_file": "anylabeling/configs/auto_labeling/dfine_x_obj2coco.yaml",
+      "config_sha256": "49484cb2f414bf31b55ef9eb0bee3cb168f56c8d664cfadb517d66bbf174eafb"
+    },
+    "dfine_seg_s_coco": {
+      "task": "segment",
+      "file": "dfine_seg_s_coco.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v4.0.0/dfine_seg_s_coco.onnx",
+      "sha256": "d79d18e0c0326635eb30a0353ceae4dc4eb51ca7b9a42a4a3fc31dacd500c109",
+      "bytes": 49933828,
+      "config_file": "anylabeling/configs/auto_labeling/dfine_seg_s_coco.yaml",
+      "config_sha256": "27c9ac8150cffd8e84377e9b1914eef1acfbddc7344da6124db8a10edf3e73f1"
+    },
+    "dfine_seg_m_coco": {
+      "task": "segment",
+      "file": "dfine_seg_m_coco.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v4.0.0/dfine_seg_m_coco.onnx",
+      "sha256": "017fa1ad9cf924488b8c01bdfe989d9d53430daef54cfe1dae8c1e14fcf9aa7f",
+      "bytes": 87476518,
+      "config_file": "anylabeling/configs/auto_labeling/dfine_seg_m_coco.yaml",
+      "config_sha256": "24e9fffc2fc18ff6dd8b66811446b035d908ccb17c265b82328bfb137c3250b9"
+    },
+    "dfine_seg_l_coco": {
+      "task": "segment",
+      "file": "dfine_seg_l_coco.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v4.0.0/dfine_seg_l_coco.onnx",
+      "sha256": "0c5a743628c2061ff051ea6e85c53ec2c33f991bac83c25130f57ffe24cd9a88",
+      "bytes": 135150614,
+      "config_file": "anylabeling/configs/auto_labeling/dfine_seg_l_coco.yaml",
+      "config_sha256": "170b033011b2b11ee5e6e882c6644606e31489b82f5d06292b40df71e89fbaf1"
+    },
+    "dfine_seg_x_coco": {
+      "task": "segment",
+      "file": "dfine_seg_x_coco.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v4.0.0/dfine_seg_x_coco.onnx",
+      "sha256": "46b86ebbc7e7ca171a546044321aa62b3a2609c8e8c053fc858a23b1ee7f4199",
+      "bytes": 262032486,
+      "config_file": "anylabeling/configs/auto_labeling/dfine_seg_x_coco.yaml",
+      "config_sha256": "b33415c3a72b56ca10f418ff758f93a4522b2a755bd294e5ef61b6aff5eb49d5"
+    },
+    "rtdetrv2s": {
+      "adapter": "rtdetrv2",
+      "file": "rtdetrv2_r18vd_120e_coco.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.0/rtdetrv2_r18vd_120e_coco.onnx",
+      "sha256": "839f1b99abee6efede8c78ce952adbcfb3e1df1a783a456d86ff30275b01b635",
+      "bytes": 80530282,
+      "config_file": "anylabeling/configs/auto_labeling/rtdetrv2s.yaml",
+      "config_sha256": "ee513cc5673a589153c85d39411c571dbaddf7f5ccf15a3e1886d85f39488165"
+    },
+    "rtdetrv2m": {
+      "adapter": "rtdetrv2",
+      "file": "rtdetrv2_r34vd_120e_coco.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.0/rtdetrv2_r34vd_120e_coco.onnx",
+      "sha256": "984a899ffbd9a52e75c021cdb791acfe3074906966bcdade6145429f6103bef8",
+      "bytes": 125541673,
+      "config_file": "anylabeling/configs/auto_labeling/rtdetrv2m.yaml",
+      "config_sha256": "45a52ec6dc8ac671dc3820c78810e52264439910c4dcb86a0c4b080311fdb825"
+    },
+    "rtdetrv2m7x": {
+      "adapter": "rtdetrv2",
+      "file": "rtdetrv2_r50vd_m_7x_coco.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.0/rtdetrv2_r50vd_m_7x_coco.onnx",
+      "sha256": "36350921b73a7274b4092adee90afdf948394143eb854f0dc57133bacdfc7ecd",
+      "bytes": 132661002,
+      "config_file": "anylabeling/configs/auto_labeling/rtdetrv2m7x.yaml",
+      "config_sha256": "e8f6e3fa43098744a60f7e7c244adf6192c2dcb47b264a4000274df9b91a16e6"
+    },
+    "rtdetrv2l": {
+      "adapter": "rtdetrv2",
+      "file": "rtdetrv2_r50vd_6x_coco.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.0/rtdetrv2_r50vd_6x_coco.onnx",
+      "sha256": "777e5adb5a9e2914ba9ff1d0a1b1e50e5e12236099933e84d1dcfe738f0c90c0",
+      "bytes": 169218583,
+      "config_file": "anylabeling/configs/auto_labeling/rtdetrv2l.yaml",
+      "config_sha256": "8c64f26915063d83226182d4911f81c5d2efee2fe918ec4cf8bf2cb60f11f0e4"
+    },
+    "rtdetrv2x": {
+      "adapter": "rtdetrv2",
+      "file": "rtdetrv2_r101vd_6x_coco.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.0/rtdetrv2_r101vd_6x_coco.onnx",
+      "sha256": "dad5ab6eda76019c5fd27d52e77ca51d90de875e6c9bcf3afad92d0a399b6d69",
+      "bytes": 300394647,
+      "config_file": "anylabeling/configs/auto_labeling/rtdetrv2x.yaml",
+      "config_sha256": "a0edc8dc499d8a62b293533b18fb1eea17c945813f4eaee7f61207a0925cb1ae"
+    },
+    "deimv2_hgnetv2_n_coco": {
+      "adapter": "deimv2",
+      "file": "deimv2_hgnetv2_n_coco.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/deimv2_hgnetv2_n_coco.onnx",
+      "sha256": "b7b2d2f6b940a19a94461e9bb2ff25553a6a46165658c4f4b0d90f3cd2d5e0e4",
+      "bytes": 14839740,
+      "config_file": "anylabeling/configs/auto_labeling/deimv2_hgnetv2_n_coco.yaml",
+      "config_sha256": "87f8c6e94308557336aeddcb6d162e8dca9fb1ef6533dd356ef582b93d72da3d"
+    },
+    "deimv2_dinov3_s_coco": {
+      "adapter": "deimv2",
+      "file": "deimv2_dinov3_s_coco.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/deimv2_dinov3_s_coco.onnx",
+      "sha256": "9e7dd44e6d644bc30c43808e1f6461dc449c1378f639ab5f6d0b6b694684e634",
+      "bytes": 40078730,
+      "config_file": "anylabeling/configs/auto_labeling/deimv2_dinov3_s_coco.yaml",
+      "config_sha256": "665a88cd0d211494b9aa55d04682ff4106e6f76ed068309631e8ebfa570a0c26"
+    },
+    "deimv2_dinov3_m_coco": {
+      "adapter": "deimv2",
+      "file": "deimv2_dinov3_m_coco.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/deimv2_dinov3_m_coco.onnx",
+      "sha256": "f1236d2000c4070047789ee94e8b26ff4a5cbb2e06ad171c0b5775785eaf6cfe",
+      "bytes": 73765058,
+      "config_file": "anylabeling/configs/auto_labeling/deimv2_dinov3_m_coco.yaml",
+      "config_sha256": "a24ca5c80b39ea62696f8b957fb36abb1a516543068fe89ede79a6ee88ede27c"
+    },
+    "damo_yolo_t": {
+      "adapter": "damo_yolo",
+      "file": "damoyolo_tinynasL20_T_420.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.3.0/damoyolo_tinynasL20_T_420.onnx",
+      "sha256": "b4da2ec1e024021e3a7d4e355655a01ca327483741301f1e14a979ee4268f59c",
+      "bytes": 34025001,
+      "config_file": "anylabeling/configs/auto_labeling/damo_yolo_t.yaml",
+      "config_sha256": "51110246563a80c7a53d1056f5a8a7e9e691de3eafa88b58747af0bf8c671f23"
+    },
+    "damo_yolo_s": {
+      "adapter": "damo_yolo",
+      "file": "damoyolo_tinynasL25_S_460.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.3.0/damoyolo_tinynasL25_S_460.onnx",
+      "sha256": "ccbef0552f20d1affecc72aa886dfbf965c276a8fea1424cacef3b7035c63739",
+      "bytes": 65102229,
+      "config_file": "anylabeling/configs/auto_labeling/damo_yolo_s.yaml",
+      "config_sha256": "2bfde93c6089b85d13591cc4ac4dce9ffe56adc279d4bf79087fc1a936ea49d5"
+    },
+    "damo_yolo_m": {
+      "adapter": "damo_yolo",
+      "file": "damoyolo_tinynasL35_M_492.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.3.0/damoyolo_tinynasL35_M_492.onnx",
+      "sha256": "6f6308ee81b1318b184ecb55ce42351c07360408b72d5086e8d82bd0533da3bc",
+      "bytes": 112802742,
+      "config_file": "anylabeling/configs/auto_labeling/damo_yolo_m.yaml",
+      "config_sha256": "ab994b88579f52547f2736ca23055db9a8d84547fb6e4b07536970a4e2af1d44"
+    },
+    "damo_yolo_l": {
+      "adapter": "damo_yolo",
+      "file": "damoyolo_tinynasL45_L_508.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.3.0/damoyolo_tinynasL45_L_508.onnx",
+      "sha256": "92b698579e206022e958cad0aad2f3b9ab6b92d412fead9c4211bd967db3b1dc",
+      "bytes": 168317422,
+      "config_file": "anylabeling/configs/auto_labeling/damo_yolo_l.yaml",
+      "config_sha256": "ccef3bccb21dd195f0066263b9571330208a8acbbe47a1879b42e18a8fa9ae21"
+    },
+    "rtdetr_l": {
+      "adapter": "u_rtdetr",
+      "file": "rtdetr_l.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rtdetr_l.onnx",
+      "sha256": "641a29040fcba171697e695f342d2a2467b5628e0804b6ff66794c0d828e894b",
+      "bytes": 128851424,
+      "config_file": "anylabeling/configs/auto_labeling/rtdetr_l.yaml",
+      "config_sha256": "b697bb572314d0d08ad67f7f0fedbd36f592e4f8599b6c137d0b7cc3362c2866"
+    },
+    "rtdetr_x": {
+      "adapter": "u_rtdetr",
+      "file": "rtdetr_x.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rtdetr_x.onnx",
+      "sha256": "8fc4d6cafb536730b451676789b67ed64218b372388fcc26edec43e2762602b0",
+      "bytes": 263011652,
+      "config_file": "anylabeling/configs/auto_labeling/rtdetr_x.yaml",
+      "config_sha256": "54283b24d7c6185d7d266db6c77a46b8b316c89889ab1241d94f3ece937b1b1c"
+    },
+    "rtdetr_r50": {
+      "adapter": "rtdetr",
+      "file": "rtdetr_r50vd_6x_coco.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/rtdetr_r50vd_6x_coco.onnx",
+      "sha256": "8a32f8f7fffa0a34e78dfdc83b88019a6eb308568394429329dcbe323a85b99d",
+      "bytes": 168781139,
+      "config_file": "anylabeling/configs/auto_labeling/rtdetr_r50.yaml",
+      "config_sha256": "e6f09d7dbea39871f2c4e8acefc2f565c7ea8b17c7efd3cbd8629a734de9733d"
+    },
+    "yolox_s": {
+      "adapter": "yolox",
+      "file": "yolox_s.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolox_s.onnx",
+      "sha256": "6a1cae658f1a9595af69d5374727d1f412d5109ec575cfb83a80ee8f254d1394",
+      "bytes": 35872440,
+      "config_file": "anylabeling/configs/auto_labeling/yolox_s.yaml",
+      "config_sha256": "d214eee2956f74535ce858977588f06c83fa541fdb39942deb19018aa6644d22"
+    },
+    "yolo_nas_s": {
+      "file": "yolo_nas_s.onnx",
+      "sha256": "2ddfe066c3bb817a4fe061b417c4b9db84a1ea47bb67ce498e5d66fa7dbffae9",
+      "adapter": "yolo_nas",
+      "config_file": "anylabeling/configs/auto_labeling/yolo_nas_s.yaml",
+      "config_sha256": "82bbfa2e946b93043e61aa95e3857f132a8212440079b44caa51fd2c42cc163b",
+      "task": "detect",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolo_nas_s.onnx",
+      "bytes": 48879455
+    },
+    "yolo_nas_l": {
+      "file": "yolo_nas_l.onnx",
+      "sha256": "c7e5d07d78910c043ad3c9960496ef14d4a085c18a2850eae0e04c3785946f37",
+      "adapter": "yolo_nas",
+      "config_file": "anylabeling/configs/auto_labeling/yolo_nas_l.yaml",
+      "config_sha256": "c96821103a1706f8b899509d0a4b23a3ff528321f7962f9de1583e95e88ff56e",
+      "task": "detect",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolo_nas_l.onnx",
+      "bytes": 168171493
+    },
+    "yolo_nas_m": {
+      "file": "yolo_nas_m.onnx",
+      "sha256": "355737e8e94427c327005ae6520365efadb557fb586bf5637395a969f64b3611",
+      "adapter": "yolo_nas",
+      "config_file": "anylabeling/configs/auto_labeling/yolo_nas_m.yaml",
+      "config_sha256": "2d5d478274f0ecdc8182bc4d1b6aaccfd4a539e4c0051a6f89dd47f7d7a01f26",
+      "task": "detect",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolo_nas_m.onnx",
+      "bytes": 127791330
+    },
+    "rio_detr_n_dota_1_ss": {
+      "adapter": "rio_detr",
+      "task": "obb",
+      "file": "rtdetrv2_obb_hgnetv2_n_dota_1_ss.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rtdetrv2_obb_hgnetv2_n_dota_1_ss.onnx",
+      "sha256": "0942528c6d908185a988d1cb7b6ee7bbda5c0587e7d2a63c83a74f2a8a902a91",
+      "bytes": 16692804,
+      "config_file": "anylabeling/configs/auto_labeling/rio_detr_n_dota_1_ss.yaml",
+      "config_sha256": "f7939c92467e89ddd7fe13d70cc437d61d3e53a1f33f177dbfec9b8810b06589"
+    },
+    "rio_detr_l_diorr": {
+      "adapter": "rio_detr",
+      "task": "obb",
+      "file": "rtdetrv2_obb_hgnetv2_l_diorr.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rtdetrv2_obb_hgnetv2_l_diorr.onnx",
+      "sha256": "45bc47d00781e6b327ee999f96299d4b4e0c0b40f9e19f67a598bcff034397bc",
+      "bytes": 110786080,
+      "config_file": "anylabeling/configs/auto_labeling/rio_detr_l_diorr.yaml",
+      "config_sha256": "17c669ae63a255ebbbc642163ecc1a88326d5f4036ce84f3328e61919bb8409c"
+    },
+    "rio_detr_l_dota_1_ss": {
+      "adapter": "rio_detr",
+      "task": "obb",
+      "file": "rtdetrv2_obb_hgnetv2_l_dota_1_ss.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rtdetrv2_obb_hgnetv2_l_dota_1_ss.onnx",
+      "sha256": "ce70708b6d1803f2edc0f2b85ddc0f16e096fba4d2c6aed5407e456f49a9f3c3",
+      "bytes": 111385600,
+      "config_file": "anylabeling/configs/auto_labeling/rio_detr_l_dota_1_ss.yaml",
+      "config_sha256": "a3b1d128b5f275a3f34402bfca0cc8f79aae76ba683837b3a260cd769b0fc13b"
+    },
+    "rio_detr_m_diorr": {
+      "adapter": "rio_detr",
+      "task": "obb",
+      "file": "rtdetrv2_obb_hgnetv2_m_diorr.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rtdetrv2_obb_hgnetv2_m_diorr.onnx",
+      "sha256": "079921defb6d8036507f3ef1acac6d5d8f385a28325ea3284deb9b697a703418",
+      "bytes": 75257799,
+      "config_file": "anylabeling/configs/auto_labeling/rio_detr_m_diorr.yaml",
+      "config_sha256": "853508b8b907342a552f391639f45bdbf327e5afcb7e96c1ac623cb4f16eb12f"
+    },
+    "rio_detr_m_dota_1_ss": {
+      "adapter": "rio_detr",
+      "task": "obb",
+      "file": "rtdetrv2_obb_hgnetv2_m_dota_1_ss.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rtdetrv2_obb_hgnetv2_m_dota_1_ss.onnx",
+      "sha256": "a5ae831c932e35075d5ab7d1ba9f687e8af711aa7e1a32207dbb4882a3c7e153",
+      "bytes": 75857327,
+      "config_file": "anylabeling/configs/auto_labeling/rio_detr_m_dota_1_ss.yaml",
+      "config_sha256": "a9a2abb986abad5b7290ca9b2a86312cf688c8b1c87f3d3bd2db1d3b7a1d78c0"
+    },
+    "rio_detr_n_diorr": {
+      "adapter": "rio_detr",
+      "task": "obb",
+      "file": "rtdetrv2_obb_hgnetv2_n_diorr.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rtdetrv2_obb_hgnetv2_n_diorr.onnx",
+      "sha256": "0cc9c6abe92a043ad8093d8040efd9ce897427f0243f7b0f6b9e34ab9f25f382",
+      "bytes": 16445750,
+      "config_file": "anylabeling/configs/auto_labeling/rio_detr_n_diorr.yaml",
+      "config_sha256": "47ec0ee9804c26e0e4f716a3263407ef3dce56555b6b87e46495cdb463450d5f"
+    },
+    "rio_detr_s_diorr": {
+      "adapter": "rio_detr",
+      "task": "obb",
+      "file": "rtdetrv2_obb_hgnetv2_s_diorr.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rtdetrv2_obb_hgnetv2_s_diorr.onnx",
+      "sha256": "17b6d100c99c1486f6028a0d5f574536f542acf008dc77985e60608f606b6fba",
+      "bytes": 33448976,
+      "config_file": "anylabeling/configs/auto_labeling/rio_detr_s_diorr.yaml",
+      "config_sha256": "49d4bf82a61ffd2002bae36f987090f342b2bb6fd52e0701d0cf772053afb314"
+    },
+    "rio_detr_s_dota_1_ss": {
+      "adapter": "rio_detr",
+      "task": "obb",
+      "file": "rtdetrv2_obb_hgnetv2_s_dota_1_ss.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rtdetrv2_obb_hgnetv2_s_dota_1_ss.onnx",
+      "sha256": "4178305d9ae2a4e1b0c7f619d3dc6a1f809a90c293b1a979602ff5ef96323be9",
+      "bytes": 33998704,
+      "config_file": "anylabeling/configs/auto_labeling/rio_detr_s_dota_1_ss.yaml",
+      "config_sha256": "9d9eeae413504e6fae41c463bcfa22d48121e38804f8ddc8306aaf45a997cfad"
+    },
+    "rio_detr_x_diorr": {
+      "adapter": "rio_detr",
+      "task": "obb",
+      "file": "rtdetrv2_obb_hgnetv2_x_diorr.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rtdetrv2_obb_hgnetv2_x_diorr.onnx",
+      "sha256": "16ebd438205f48b7cc8e072d7212a20b18b5d67029301a23e53cac345668716f",
+      "bytes": 250856414,
+      "config_file": "anylabeling/configs/auto_labeling/rio_detr_x_diorr.yaml",
+      "config_sha256": "9e65e74ab99e6cbe5da0ff81d89dd4871290bdb2396c308647e547ad4a37def7"
+    },
+    "rio_detr_x_dota_1_ss": {
+      "adapter": "rio_detr",
+      "task": "obb",
+      "file": "rtdetrv2_obb_hgnetv2_x_dota_1_ss.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v3.0.0/rtdetrv2_obb_hgnetv2_x_dota_1_ss.onnx",
+      "sha256": "3bb3f5dcbcebdaf43d81bb6a1705abe7c50b5efa1b4f7b1f6161d2da2457790d",
+      "bytes": 251655142,
+      "config_file": "anylabeling/configs/auto_labeling/rio_detr_x_dota_1_ss.yaml",
+      "config_sha256": "df00974a9c713dbf24b37ff56af31316c349325d93501c77b4c796aa437eca45"
     }
   }
 }

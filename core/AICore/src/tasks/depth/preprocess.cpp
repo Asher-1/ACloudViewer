@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+
+#include "common/image_utils.hpp"
 namespace aicore {
 namespace depth {
 
@@ -66,7 +68,8 @@ bool preprocess(const Image& img, const Config& cfg, Preprocessed& out) {
             for (int x = 0; x < dw; ++x) {
                 float v = hwc[((size_t)y * dw + x) * 3 + c] / 255.f;
                 out.chw[((size_t)c * dh + y) * dw + x] =
-                        (v - cfg.img_mean[c]) / cfg.img_std[c];
+                        (v - static_cast<float>(cfg.img_mean[c])) /
+                        static_cast<float>(cfg.img_std[c]);
             }
     return true;
 }
@@ -82,18 +85,6 @@ static inline uint8_t sat_u8(float v) {
     return (uint8_t)r;
 }
 
-static inline float cubic_w(
-        float x) {  // Catmull-Rom, a=-0.75 (cv2 INTER_CUBIC)
-    const float a = -0.75f;
-    x = std::fabs(x);
-    if (x < 1) return ((a + 2) * x - (a + 3)) * x * x + 1;
-    if (x < 2) return (((x - 5) * x + 8) * x - 4) * a;
-    return 0.f;
-}
-
-// Separable bicubic, float intermediate, single saturate at the end.
-// Coordinate mapping: src = (dst+0.5)*scale - 0.5, scale = src_size/dst_size.
-// Source indices clamped to [0, src-1] (cv2 border replicate).
 Image resize_cubic(const Image& src, int dw, int dh) {
     Image dst;
     dst.w = dw;
@@ -101,52 +92,14 @@ Image resize_cubic(const Image& src, int dw, int dh) {
     dst.rgb.assign((size_t)dw * dh * 3, 0);
     dst.reset_owned_layout();
     if (src.w <= 0 || src.h <= 0 || dw <= 0 || dh <= 0) return dst;
-    const int sw = src.w, sh = src.h;
-    const double sx = (double)sw / dw, sy = (double)sh / dh;
-    // Precompute x taps.
-    std::vector<int> xidx((size_t)dw * 4);
-    std::vector<float> xwt((size_t)dw * 4);
-    for (int x = 0; x < dw; ++x) {
-        double fx = (x + 0.5) * sx - 0.5;
-        int ix = (int)std::floor(fx);
-        float t = (float)(fx - ix);
-        float w[4] = {cubic_w(t + 1), cubic_w(t), cubic_w(t - 1),
-                      cubic_w(t - 2)};
-        for (int k = 0; k < 4; ++k) {
-            int s = std::clamp(ix - 1 + k, 0, sw - 1);
-            xidx[(size_t)x * 4 + k] = s;
-            xwt[(size_t)x * 4 + k] = w[k];
-        }
-    }
-    // Horizontal pass: sh x dw x 3 float.
-    std::vector<float> tmp((size_t)sh * dw * 3);
-    for (int y = 0; y < sh; ++y)
-        for (int x = 0; x < dw; ++x)
-            for (int c = 0; c < 3; ++c) {
-                float acc = 0;
-                for (int k = 0; k < 4; ++k) {
-                    int s = xidx[(size_t)x * 4 + k];
-                    acc += xwt[(size_t)x * 4 + k] * (float)src.channel(s, y, c);
-                }
-                tmp[((size_t)y * dw + x) * 3 + c] = acc;
-            }
-    // Vertical pass + saturate.
-    for (int y = 0; y < dh; ++y) {
-        double fy = (y + 0.5) * sy - 0.5;
-        int iy = (int)std::floor(fy);
-        float t = (float)(fy - iy);
-        float w[4] = {cubic_w(t + 1), cubic_w(t), cubic_w(t - 1),
-                      cubic_w(t - 2)};
-        int yi[4];
-        for (int k = 0; k < 4; ++k) yi[k] = std::clamp(iy - 1 + k, 0, sh - 1);
-        for (int x = 0; x < dw; ++x)
-            for (int c = 0; c < 3; ++c) {
-                float acc = 0;
-                for (int k = 0; k < 4; ++k)
-                    acc += w[k] * tmp[((size_t)yi[k] * dw + x) * 3 + c];
-                dst.rgb[((size_t)y * dw + x) * 3 + c] = sat_u8(acc);
-            }
-    }
+    aicore::img::Image view;
+    view.width = src.w;
+    view.height = src.h;
+    view.channels = src.channels;
+    view.borrowed_data = src.data();
+    view.row_stride_bytes = src.stride();
+    view.bgr = src.bgr;
+    aicore::img::cv_resize_cubic_u8(view, dst.rgb.data(), dw, dh);
     return dst;
 }
 
@@ -227,6 +180,76 @@ static inline int nearest_multiple(int x, int p) {
     return (std::abs(up - x) <= std::abs(x - down)) ? up : down;
 }
 
+// X-AnyLabeling's V1/V2 adapters divide RGB by 255 in float64 before a
+// fixed-square cv2 INTER_CUBIC resize. OpenCV uses float coefficients and
+// double accumulators; DA3's uint8 boundary resizes retain their own path.
+static void preprocess_fixed_cubic(const Image& img,
+                                   const Config& cfg,
+                                   int target,
+                                   Preprocessed& out,
+                                   std::vector<uint8_t>* rgb_u8_out) {
+    struct CubicTap {
+        int origin;
+        float weights[4];
+    };
+    const auto taps = [target](int size) {
+        std::vector<CubicTap> result(target);
+        for (int d = 0; d < target; ++d) {
+            float x = static_cast<float>((d + 0.5) * size / target - 0.5);
+            auto& tap = result[d];
+            tap.origin = static_cast<int>(std::floor(x));
+            x -= tap.origin;
+            constexpr float a = -0.75f;
+            auto* w = tap.weights;
+            w[0] = ((a * (x + 1) - 5 * a) * (x + 1) + 8 * a) * (x + 1) - 4 * a;
+            w[1] = ((a + 2) * x - (a + 3)) * x * x + 1;
+            w[2] = ((a + 2) * (1 - x) - (a + 3)) * (1 - x) * (1 - x) + 1;
+            w[3] = 1.f - w[0] - w[1] - w[2];
+        }
+        return result;
+    };
+    const auto xt = taps(img.w), yt = taps(img.h);
+    std::vector<double> horizontal(static_cast<size_t>(img.h) * target * 3);
+    for (int y = 0; y < img.h; ++y)
+        for (int x = 0; x < target; ++x)
+            for (int c = 0; c < 3; ++c) {
+                double sum = 0;
+                for (int k = 0; k < 4; ++k)
+                    sum += (img.channel(std::clamp(xt[x].origin + k - 1, 0,
+                                                   img.w - 1),
+                                        y, c) /
+                            255.0) *
+                           xt[x].weights[k];
+                horizontal[(static_cast<size_t>(y) * target + x) * 3 + c] = sum;
+            }
+    const size_t pixels = static_cast<size_t>(target) * target;
+    out.H = out.W = target;
+    out.orig_w = img.w;
+    out.orig_h = img.h;
+    out.scale_w = static_cast<float>(target) / img.w;
+    out.scale_h = static_cast<float>(target) / img.h;
+    out.chw.resize(3 * pixels);
+    if (rgb_u8_out) rgb_u8_out->resize(3 * pixels);
+    for (int y = 0; y < target; ++y)
+        for (int x = 0; x < target; ++x)
+            for (int c = 0; c < 3; ++c) {
+                double value = 0;
+                for (int k = 0; k < 4; ++k) {
+                    int row = std::clamp(yt[y].origin + k - 1, 0, img.h - 1);
+                    value += horizontal[(static_cast<size_t>(row) * target +
+                                         x) * 3 +
+                                        c] *
+                             yt[y].weights[k];
+                }
+                const size_t pixel = static_cast<size_t>(y) * target + x;
+                out.chw[c * pixels + pixel] = static_cast<float>(
+                        (value - cfg.img_mean[c]) / cfg.img_std[c]);
+                if (rgb_u8_out)
+                    (*rgb_u8_out)[pixel * 3 + c] =
+                            sat_u8(static_cast<float>(value * 255.0));
+            }
+}
+
 bool preprocess_real(const Image& img,
                      const Config& cfg,
                      Preprocessed& out,
@@ -237,6 +260,11 @@ bool preprocess_real(const Image& img,
     const int patch = (int)cfg.patch_size;
     const int target =
             cfg.img_resize_target > 0 ? (int)cfg.img_resize_target : 504;
+    if (cfg.img_resize_mode == "fixed_cubic") {
+        if (patch <= 0 || target % patch != 0) return false;
+        preprocess_fixed_cubic(img, cfg, target, out, rgb_u8_out);
+        return true;
+    }
     const bool upper =
             cfg.img_resize_mode.rfind("lower", 0) != 0;  // default: upper_bound
 
@@ -286,7 +314,8 @@ bool preprocess_real(const Image& img,
             for (int x = 0; x < W; ++x) {
                 float v = (float)cur.channel(x, y, c) / 255.f;
                 out.chw[((size_t)c * H + y) * W + x] =
-                        (v - cfg.img_mean[c]) / cfg.img_std[c];
+                        (v - static_cast<float>(cfg.img_mean[c])) /
+                        static_cast<float>(cfg.img_std[c]);
             }
     return true;
 }

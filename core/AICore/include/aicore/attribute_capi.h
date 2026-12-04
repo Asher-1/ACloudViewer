@@ -61,9 +61,11 @@ typedef struct aicore_attribute_result {
     void* private_owner;
 } aicore_attribute_result;
 
-/** Local conversion recipe, not a published download catalog; lists verified
- * F32 paths only. source_sha256 identifies original ONNX, not the GGUF
- * download. Members/strings are process-lifetime borrows. */
+/** Pinned F32 model and its original conversion source. source_sha256
+ * identifies the original ONNX; sha256 identifies the downloadable GGUF.
+ * Members/strings are process-lifetime borrows. Consumers must check
+ * struct_size before reading appended download fields from a runtime built with
+ * an older header. */
 typedef struct aicore_attribute_preset_entry {
     uint32_t struct_size;
     uint32_t abi_version;
@@ -73,6 +75,9 @@ typedef struct aicore_attribute_preset_entry {
     const char* source_sha256;
     size_t probability_count;
     size_t attribute_count;
+    const char* download_url;
+    const char* sha256;
+    uint64_t size_bytes;
 } aicore_attribute_preset_entry;
 
 AICORE_CAPI int aicore_attribute_preset_count(void);

@@ -94,6 +94,14 @@ if(NOT EXISTS ${AICORE_LIGHTGLUE_SRC_DIR}/matcher.cpp)
     return()
 endif()
 
+# Embed asset metadata so installed runtimes never require the source tree.
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/data/sample_assets.json" AICORE_SAMPLE_CATALOG_JSON)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+             "${CMAKE_CURRENT_SOURCE_DIR}/data/sample_assets.json")
+configure_file("${AICORE_COMMON_SRC_DIR}/sample_catalog_json.hpp.in"
+               "${CMAKE_CURRENT_BINARY_DIR}/generated/sample_catalog_json.hpp" @ONLY)
+
+
 file(GLOB AICORE_COMMON_SOURCES CONFIGURE_DEPENDS ${AICORE_COMMON_SRC_DIR}/*.cpp)
 file(GLOB AICORE_COMMON_HEADERS CONFIGURE_DEPENDS ${AICORE_COMMON_SRC_DIR}/*.hpp)
 # The env-bridge TU calls into the shared log-level accessor, so any target
@@ -251,6 +259,8 @@ add_library(${PROJECT_NAME} SHARED
     ${AICORE_SAM3D_SOURCES} ${AICORE_SAM3D_HEADERS}
     ${AICORE_API_HEADERS}
 )
+add_library(CloudViewer::AICore ALIAS ${PROJECT_NAME})
+set_target_properties(${PROJECT_NAME} PROPERTIES EXPORT_NAME AICore)
 
 # LingBot host-side floating-point parity: the reference implementation
 # (upstream cpp_ggml) compiles WITHOUT -march (x86-64 baseline, no FMA),
@@ -355,11 +365,13 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 
-# Dynamic activation quantization in GroundingDINO and SAM-HQ amplifies ULP drift.
+# Dynamic activation quantization in GroundingDINO, SAM-HQ and RMBG amplifies
+# ULP drift.
 # Preserve source packet arithmetic; required fused operations use std::fma.
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     set_source_files_properties(
         ${AICORE_TASKS_SRC_DIR}/grounding/session.cpp
+        ${AICORE_TASKS_SRC_DIR}/rmbg/rmbg_graph.cpp
         ${AICORE_COMMON_SRC_DIR}/source_math.cpp
         PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
@@ -428,6 +440,7 @@ if(UNIX AND NOT APPLE)
 endif()
 
 target_include_directories(${PROJECT_NAME}
+    PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated"
     PUBLIC
         $<BUILD_INTERFACE:${AICORE_INC_DIR}>
         $<INSTALL_INTERFACE:include/AICore>
@@ -469,6 +482,19 @@ add_dependencies(${PROJECT_NAME} ${GGML_DEPENDENCY_TARGET})
 add_dependencies(${PROJECT_NAME} 3rdparty_meshoptimizer)
 # Build: ggml headers/targets stay PRIVATE (see AICore/README.md).
 target_link_libraries(${PROJECT_NAME} PRIVATE ${GGML_DEPENDENCY_TARGET} 3rdparty_meshoptimizer 3rdparty_jsoncpp)
+if(NOT TARGET 3rdparty_curl)
+    message(FATAL_ERROR "AICore asset preparation requires the 3rdparty_curl target")
+endif()
+target_link_libraries(${PROJECT_NAME} PRIVATE 3rdparty_curl)
+# Reuse the archive support already used by CloudViewer and plugin consumers.
+if(TARGET 3rdparty_zlib)
+    target_link_libraries(${PROJECT_NAME} PRIVATE 3rdparty_zlib)
+elseif(TARGET 3rdparty_minizip)
+    find_package(ZLIB REQUIRED)
+    target_link_libraries(${PROJECT_NAME} PRIVATE 3rdparty_minizip ZLIB::ZLIB)
+else()
+    message(FATAL_ERROR "AICore assets require existing zlib/minizip support")
+endif()
 if(TARGET 3rdparty_jpeg)
     # VLX-Seek PIL-exact JPEG decode (see the ACV_VLX_HAVE_LIBJPEG note above).
     target_link_libraries(${PROJECT_NAME} PRIVATE 3rdparty_jpeg)
@@ -508,7 +534,9 @@ endif()
 # executables resolve libggml alongside libAICore. Backend MODULE libs remain
 # dlopen'd from libAICore's directory at runtime.
 if(GGML_CORE_LINK_LIBS)
-    target_link_libraries(${PROJECT_NAME} INTERFACE ${GGML_CORE_LINK_LIBS})
+    foreach(_ggml_lib IN LISTS GGML_CORE_LINK_LIBS)
+        target_link_libraries(${PROJECT_NAME} INTERFACE $<BUILD_INTERFACE:${_ggml_lib}>)
+    endforeach()
 endif()
 # GGML_BACKEND_DL: direct AICore C API executables need allow-shlib-undefined on
 # Linux so libAICore.so can leave backend symbols unresolved until dlopen.
@@ -593,7 +621,7 @@ if(AICore_USE_SAM3D_PBR)
     if(NOT AICore_CUDA_ENABLED)
         message(
             FATAL_ERROR
-                "AICore: AICore_USE_SAM3D_PBR requires AICore_USE_CUDA=ON: the official PBR chain is CUDA-only (same as upstream SAM3D_GGML_NATIVE_PBR). The auto-enable only fires with CUDA already ON, so this value was set explicitly — set AICore_USE_SAM3D_PBR=OFF to keep a CUDA-less build."
+                "AICore: AICore_USE_SAM3D_PBR requires AICore_USE_CUDA=ON: the official PBR chain is CUDA-only (same as upstream SAM3D_GGML_NATIVE_PBR). Set AICore_USE_SAM3D_PBR=OFF to keep a CUDA-less build."
         )
     endif()
     include(${AICORE_SAM3D_SRC_DIR}/cmake/pbr.cmake)
@@ -717,6 +745,11 @@ if(NOT APPLE)
     cloudViewer_install_targets(${PROJECT_NAME})
     InstallSharedLibrary(TARGET ${PROJECT_NAME})
 endif()
+install(TARGETS ${PROJECT_NAME} EXPORT ACloudViewerTargets
+    RUNTIME DESTINATION ${CloudViewer_INSTALL_BIN_DIR}
+    LIBRARY DESTINATION ${CloudViewer_INSTALL_LIB_DIR}
+    ARCHIVE DESTINATION ${CloudViewer_INSTALL_LIB_DIR}
+    INCLUDES DESTINATION ${CloudViewer_INSTALL_INCLUDE_DIR}/AICore)
 install(DIRECTORY ${AICORE_INC_DIR}/aicore
         DESTINATION include/AICore
         FILES_MATCHING PATTERN "*.h")
@@ -893,7 +926,14 @@ if(AICore_BUILD_TESTS)
         add_dependencies(AICore_test ${GGML_DEPENDENCY_TARGET} 3rdparty_meshoptimizer)
         target_include_directories(AICore_test PRIVATE ${AICORE_TASKS_SRC_DIR}/relation)
         target_include_directories(AICore_test PRIVATE ${AICORE_VLX_SEEK_SRC_DIR})
+        target_include_directories(AICore_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
         target_link_libraries(AICore_test PUBLIC ${GGML_DEPENDENCY_TARGET} 3rdparty_meshoptimizer CVCoreLib 3rdparty_jsoncpp)
+        target_link_libraries(AICore_test PRIVATE 3rdparty_curl)
+        if(TARGET 3rdparty_zlib)
+            target_link_libraries(AICore_test PRIVATE 3rdparty_zlib)
+        else()
+            target_link_libraries(AICore_test PRIVATE 3rdparty_minizip ZLIB::ZLIB)
+        endif()
         if(DEFINED GGML_INCLUDE_DIRS)
             target_include_directories(AICore_test PUBLIC ${GGML_INCLUDE_DIRS})
         endif()

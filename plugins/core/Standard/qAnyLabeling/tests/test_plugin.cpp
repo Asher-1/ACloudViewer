@@ -938,6 +938,127 @@ int main(int argc, char** argv) {
                      "family and quantization\n");
         return 1;
     }
+    // Import keeps the selected catalog template but preserves the user's path.
+    const QString customPath =
+            QDir(pickerCache.path()).filePath("renamed-model.gguf");
+    if (!QFile::copy(QDir(cacheDirectory).filePath(firstFilename), customPath))
+        return 1;
+    bool customImportPassed = false;
+    QTimer::singleShot(0, [&]() {
+        auto* dialog =
+                qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* tree = dialog ? dialog->findChild<QTreeWidget*>(
+                                      "AnnotationModelCatalog")
+                            : nullptr;
+        auto* importModel = dialog ? dialog->findChild<QPushButton*>(
+                                             "AnnotationModelImport")
+                                   : nullptr;
+        if (!tree || !importModel) {
+            if (dialog) dialog->reject();
+            return;
+        }
+        const auto rows = tree->findItems(
+                firstFilename, Qt::MatchExactly | Qt::MatchRecursive, 0);
+        if (rows.size() != 1) {
+            dialog->reject();
+            return;
+        }
+        tree->setCurrentItem(rows.front());
+        QTimer::singleShot(0, [&]() {
+            auto* fileDialog = qobject_cast<QFileDialog*>(
+                    QApplication::activeModalWidget());
+            if (fileDialog)
+                qtCompatFileDialogSelectAndAccept(fileDialog, customPath);
+        });
+        importModel->click();
+        customImportPassed = dialog->result() == QDialog::Accepted;
+    });
+    browseModels->click();
+    const QVariantList customReferences =
+            QSettings().value("qAnyLabeling/customModels").toList();
+    if (!customImportPassed || customReferences.size() != 1 ||
+        customReferences.front().toMap().value("path").toString() !=
+                QFileInfo(customPath).canonicalFilePath() ||
+        quantization->currentData().toString() != firstFilename ||
+        !models->currentText().contains(customPath)) {
+        std::fprintf(stderr, "Custom GGUF path/template persistence failed\n");
+        return 1;
+    }
+    bool customRemovalPassed = false;
+    QTimer::singleShot(0, [&]() {
+        auto* dialog =
+                qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* removeModel = dialog ? dialog->findChild<QPushButton*>(
+                                             "AnnotationModelRemove")
+                                   : nullptr;
+        if (removeModel && removeModel->isEnabled() &&
+            removeModel->text() == "Remove reference") {
+            customRemovalPassed = true;
+            removeModel->click();
+        } else if (dialog)
+            dialog->reject();
+    });
+    browseModels->click();
+    if (!customRemovalPassed || !QFileInfo::exists(customPath) ||
+        !QSettings().value("qAnyLabeling/customModels").toList().isEmpty()) {
+        std::fprintf(stderr,
+                     "Removing a custom reference deleted user data or "
+                     "retained the reference\n");
+        return 1;
+    }
+    // Cached-file deletion has a cancel path and never removes sibling files.
+    bool cacheDeletionPassed = false;
+    QTimer::singleShot(0, [&]() {
+        auto* dialog =
+                qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* tree = dialog ? dialog->findChild<QTreeWidget*>(
+                                      "AnnotationModelCatalog")
+                            : nullptr;
+        auto* removeModel = dialog ? dialog->findChild<QPushButton*>(
+                                             "AnnotationModelRemove")
+                                   : nullptr;
+        if (!tree || !removeModel) {
+            if (dialog) dialog->reject();
+            return;
+        }
+        const auto rows = tree->findItems(
+                secondFilename, Qt::MatchExactly | Qt::MatchRecursive, 0);
+        if (rows.size() != 1) {
+            dialog->reject();
+            return;
+        }
+        tree->setCurrentItem(rows.front());
+        const QString path = QDir(cacheDirectory).filePath(secondFilename);
+        for (const auto answer : {QMessageBox::No, QMessageBox::Yes}) {
+            QTimer::singleShot(0, [answer]() {
+                auto* question = qobject_cast<QMessageBox*>(
+                        QApplication::activeModalWidget());
+                if (question && question->button(answer))
+                    question->button(answer)->click();
+            });
+            removeModel->click();
+            if (QFileInfo::exists(path) != (answer == QMessageBox::No)) {
+                dialog->reject();
+                return;
+            }
+        }
+        cacheDeletionPassed =
+                QFileInfo::exists(customPath) &&
+                QFileInfo::exists(
+                        QDir(cacheDirectory).filePath(firstFilename)) &&
+                rows.front()->text(1) == "Not cached" &&
+                !removeModel->isEnabled();
+        dialog->reject();
+    });
+    qputenv("CLOUDVIEWER_DATA_ROOT", pickerCache.path().toUtf8());
+    browseModels->click();
+    restoreDataRoot();
+    if (!cacheDeletionPassed) {
+        std::fprintf(
+                stderr,
+                "Model cache deletion/cancellation affected the wrong file\n");
+        return 1;
+    }
     bool groundingServicePickerPassed = false;
     QTimer::singleShot(0, [&groundingServicePickerPassed]() {
         auto* dialog =
@@ -4238,5 +4359,28 @@ int main(int argc, char** argv) {
             QCoreApplication::processEvents();
         }
     }
+    // A fresh workspace restores user references, including missing files.
+    QSettings().setValue("qAnyLabeling/customModels", customReferences);
+    if (!QFile::remove(customPath)) return 1;
+    pluginActions.first()->trigger();
+    QCoreApplication::processEvents();
+    QMainWindow* restored = nullptr;
+    for (QWidget* widget : QApplication::topLevelWidgets())
+        if (widget->objectName() == "qAnyLabelingWorkspace")
+            restored = qobject_cast<QMainWindow*>(widget);
+    auto* restoredModels =
+            restored ? restored->findChild<QComboBox*>("AnnotationModelFamily")
+                     : nullptr;
+    if (!restoredModels) return 1;
+    bool restoredReference = false;
+    for (int i = 0; i < restoredModels->count(); ++i)
+        restoredReference |= restoredModels->itemText(i).contains(customPath);
+    if (!restoredReference) {
+        std::fprintf(stderr,
+                     "A missing custom GGUF reference disappeared during "
+                     "workspace restoration\n");
+        return 1;
+    }
+    delete restored;
     return 0;
 }

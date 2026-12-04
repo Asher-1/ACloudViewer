@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "ggml-backend.h"
+#include "common/ggml_backend_registry.hpp"
 #include "tasks/rmbg/swin_backbone.hpp"
 
 
@@ -52,8 +53,9 @@ public:
     RmbgDeviceGraph(const RmbgDeviceGraph &) = delete;
     RmbgDeviceGraph & operator=(const RmbgDeviceGraph &) = delete;
 
-    bool init(ggml_backend_t backend, const WeightMap & weights, int input_size,
-              const GraphOptions & options, std::string & err);
+    bool init(const aicore::runtime::BackendLease & backend,
+              const WeightMap & weights, int input_size,
+              const GraphOptions & options, int n_threads, std::string & err);
     bool forward(const std::vector<float> & input_nchw, std::vector<float> & alpha,
                  std::string & err);
 

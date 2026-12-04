@@ -5,6 +5,7 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 
+#include "common/image_utils.hpp"
 #include "tasks/rmbg/rmbg_preprocess.hpp"
 
 // Qt-based image decode/encode (matching the gaussian task pattern).
@@ -83,34 +84,11 @@ bool decode_preprocess(const void *bytes,
         return false;
     }
     img = img.convertToFormat(QImage::Format_RGBA8888);
-    width = img.width();
-    height = img.height();
-    original_rgba.resize((size_t)width * height * 4);
-    for (int y = 0; y < height; ++y) {
-        memcpy(original_rgba.data() + (size_t)y * width * 4,
-               img.constScanLine(y), width * 4);
-    }
-    input_nchw.resize((size_t)3 * size * size);
-    for (int y = 0; y < size; ++y) {
-        for (int x = 0; x < size; ++x) {
-            for (int c = 0; c < 3; ++c) {
-                const float interpolated = resize_bilinear(
-                        [&](int px, int py) {
-                            return original_rgba[((size_t)py * width + px) * 4 +
-                                                 c] /
-                                   255.f;
-                        },
-                        width, height, size, size, x, y);
-                const float value =
-                        std::lround(std::clamp(interpolated, 0.f, 1.f) *
-                                    255.f) /
-                        255.f;
-                input_nchw[((size_t)c * size + y) * size + x] =
-                        (value - mean[c]) / std[c];
-            }
-        }
-    }
-    return true;
+    const aicore_image_view image{img.constBits(), img.width(), img.height(),
+                                  static_cast<size_t>(img.bytesPerLine()),
+                                  AICORE_IMAGE_RGBA8};
+    return decode_preprocess_view(image, size, mean, std, original_rgba, width,
+                                  height, input_nchw, err);
 }
 
 bool decode_preprocess_rgb(const uint8_t *rgb,
@@ -188,20 +166,21 @@ bool decode_preprocess_view(const aicore_image_view &image,
                             : 255;
         }
     }
-    input_nchw.resize((size_t)3 * size * size);
+    aicore::img::Image source;
+    if (!aicore::img::image_from_view(image, source)) {
+        err = "invalid image view";
+        return false;
+    }
+    std::vector<uint8_t> resized(static_cast<size_t>(size) * size * 3);
+    aicore::img::cv_resize_linear_u8(source, resized.data(), size, size, 3);
+    input_nchw.resize(static_cast<size_t>(3) * size * size);
     for (int y = 0; y < size; ++y) {
         for (int x = 0; x < size; ++x) {
             for (int c = 0; c < 3; ++c) {
-                const float interpolated = resize_bilinear(
-                        [&](int px, int py) {
-                            return channel(px, py, c) / 255.f;
-                        },
-                        width, height, size, size, x, y);
                 const float value =
-                        std::lround(std::clamp(interpolated, 0.f, 1.f) *
-                                    255.f) /
+                        resized[(static_cast<size_t>(y) * size + x) * 3 + c] /
                         255.f;
-                input_nchw[((size_t)c * size + y) * size + x] =
+                input_nchw[(static_cast<size_t>(c) * size + y) * size + x] =
                         (value - mean[c]) / std[c];
             }
         }
@@ -215,11 +194,41 @@ bool upsample_alpha(const std::vector<float> &alpha,
                     int width,
                     int height,
                     std::vector<uint8_t> &out_alpha8,
-                    std::string &err) {
+                    std::string &err,
+                    bool normalized_linear) {
     if (alpha_width <= 0 || alpha_height <= 0 || width <= 0 || height <= 0 ||
         alpha.size() != (size_t)alpha_width * alpha_height) {
         err = "invalid alpha matte shape";
         return false;
+    }
+    if (normalized_linear) {
+        std::vector<float> resized(static_cast<size_t>(width) * height);
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                resized[static_cast<size_t>(y) * width + x] = resize_bilinear(
+                        [&](int px, int py) {
+                            return alpha[static_cast<size_t>(py) * alpha_width +
+                                         px];
+                        },
+                        alpha_width, alpha_height, width, height, x, y);
+            }
+        }
+        const auto extrema =
+                std::minmax_element(resized.begin(), resized.end());
+        const float minimum = *extrema.first;
+        const float range = *extrema.second - minimum;
+        out_alpha8.resize(resized.size());
+        for (size_t i = 0; i < resized.size(); ++i) {
+            // A constant source matte normalizes to NaN, which NumPy casts
+            // to zero. Define the same empty alpha without undefined casts.
+            out_alpha8[i] =
+                    range > 0.f
+                            ? static_cast<uint8_t>(std::clamp(
+                                      (resized[i] - minimum) / range * 255.f,
+                                      0.f, 255.f))
+                            : 0;
+        }
+        return true;
     }
     out_alpha8.resize((size_t)width * height);
     for (int y = 0; y < height; ++y) {
@@ -242,22 +251,28 @@ bool compose_alpha(std::vector<uint8_t> &rgba,
                    const std::vector<float> &alpha,
                    int alpha_width,
                    int alpha_height,
-                   std::string &err) {
+                   std::string &err,
+                   bool normalized_linear) {
     if (width <= 0 || height <= 0 || alpha_width <= 0 || alpha_height <= 0 ||
         rgba.size() != (size_t)width * height * 4 ||
         alpha.size() != (size_t)alpha_width * alpha_height) {
         err = "invalid result image shape";
         return false;
     }
-    for (int y = 0; y < height; ++y) {
-        for (int x = 0; x < width; ++x) {
-            const float value = resize_bicubic(
-                    [&](int px, int py) {
-                        return alpha[(size_t)py * alpha_width + px];
-                    },
-                    alpha_width, alpha_height, width, height, x, y);
-            rgba[((size_t)y * width + x) * 4 + 3] =
-                    (uint8_t)std::lround(std::clamp(value, 0.f, 1.f) * 255.f);
+    std::vector<uint8_t> alpha8;
+    if (!upsample_alpha(alpha, alpha_width, alpha_height, width, height, alpha8,
+                        err, normalized_linear))
+        return false;
+    for (size_t i = 0; i < alpha8.size(); ++i) {
+        if (normalized_linear) {
+            // Pillow paste onto transparent RGBA uses rounded division by
+            // 255 for every source channel, including its original alpha.
+            for (int c = 0; c < 4; ++c) {
+                const unsigned value = rgba[i * 4 + c] * alpha8[i] + 128;
+                rgba[i * 4 + c] = (value + (value >> 8)) >> 8;
+            }
+        } else {
+            rgba[i * 4 + 3] = alpha8[i];
         }
     }
     return true;
@@ -270,11 +285,12 @@ bool encode_result_png(std::vector<uint8_t> &rgba,
                        int alpha_width,
                        int alpha_height,
                        std::vector<uint8_t> &png,
-                       std::string &err) {
+                       std::string &err,
+                       bool normalized_linear) {
     /* Composite in-place: `rgba` is exclusively owned by the caller after the
      * request, so no defensive copy is needed (was a full-frame memcpy). */
     if (!compose_alpha(rgba, width, height, alpha, alpha_width, alpha_height,
-                       err)) {
+                       err, normalized_linear)) {
         return false;
     }
     png.clear();

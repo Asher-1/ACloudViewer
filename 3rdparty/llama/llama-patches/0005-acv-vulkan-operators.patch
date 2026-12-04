@@ -4307,7 +4307,23 @@ new file mode 100644
 diff --git a/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp b/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
 --- a/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
 +++ b/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
-@@ -360,7 +360,7 @@
+@@ -341,6 +341,15 @@
+     // wait until fewer than N compiles are in progress.
+     // 16 is an arbitrary limit, the goal is to avoid "failed to create pipe" errors.
+     uint32_t N = std::max(1u, std::min(16u, std::thread::hardware_concurrency()));
++    // Nested shader compilation must honor the invoking build's job budget.
++    if (const char * jobs = std::getenv("CMAKE_BUILD_PARALLEL_LEVEL")) {
++        char * end = nullptr;
++        const unsigned long requested = std::strtoul(jobs, &end, 10);
++        if (end != jobs && *end == '\0' && requested > 0) {
++            N = static_cast<uint32_t>(std::min<unsigned long>(N, requested));
++        }
++    }
++
+     std::unique_lock<std::mutex> guard(compile_count_mutex);
+     compile_count_cond.wait(guard, [N] { return compile_count < N; });
+     compile_count++;
+@@ -360,7 +369,7 @@
      // disable spirv-opt for bf16 shaders for https://github.com/ggml-org/llama.cpp/issues/15344
      // disable spirv-opt for rope shaders for https://github.com/ggml-org/llama.cpp/issues/16860
      // disable spirv-opt for dot2 shaders (spirv-opt doesn't recognize SPV_VALVE_mixed_float_dot_product capability)
@@ -4316,7 +4332,7 @@ diff --git a/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp b/src/ggml-vu
          cmd.push_back("-O");
      }
  
-@@ -845,6 +845,15 @@
+@@ -845,6 +854,15 @@
      }
  
      string_to_spv("get_rows_i32", "get_rows.comp", {{"TEMP_TYPE", "uint"}, {"A_TYPE", "uint"}, {"B_TYPE", "int"}, {"D_TYPE", "uint"}});
@@ -4332,7 +4348,7 @@ diff --git a/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp b/src/ggml-vu
  
      string_to_spv("mul_mat_vec_p021_f16_f32_subgroup_add", "mul_mat_vec_p021.comp", {{"A_TYPE", "float16_t"}, {"A_TYPEV4", "f16vec4"}, {"B_TYPE", "float"}, {"B_TYPEV4", "vec4"}, {"D_TYPE", "float"}, {"USE_SUBGROUP_ADD", "1"}});
      string_to_spv("mul_mat_vec_p021_f16_f32",              "mul_mat_vec_p021.comp", {{"A_TYPE", "float16_t"}, {"A_TYPEV4", "f16vec4"}, {"B_TYPE", "float"}, {"B_TYPEV4", "vec4"}, {"D_TYPE", "float"}});
-@@ -892,6 +901,8 @@
+@@ -892,6 +910,8 @@
          string_to_spv("cpy_f32_" + t, "copy_to_quant.comp", {{"DATA_A_" + to_uppercase(t), "1"}, {"S_TYPE", "float"}, {"D_TYPE", "float"}, {"FLOAT_TYPE", "float"}});
          string_to_spv("cpy_" + t + "_f32", "copy_from_quant.comp", {{"DATA_A_" + to_uppercase(t), "1"}, {"D_TYPE", "float"}, {"FLOAT_TYPE", "float"}});
      }
@@ -4341,7 +4357,7 @@ diff --git a/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp b/src/ggml-vu
  
      for (auto src : {std::pair{"f32", "float"}, std::pair{"f16", "float16_t"}}) {
          for (std::string dst : {"f32", "f16", "bf16", "q1_0", "q2_0", "q4_0", "q4_1", "q5_0", "q5_1", "q8_0", "iq4_nl"}) {
-@@ -926,6 +937,7 @@
+@@ -926,6 +946,7 @@
      string_to_spv("sub_f32", "sub.comp", {{"A_TYPE", "float"}, {"B_TYPE", "float"}, {"D_TYPE", "float"}, {"FLOAT_TYPE", "float"}});
  
      string_to_spv("acc_f32", "acc.comp", {{"A_TYPE", "float"}, {"B_TYPE", "float"}, {"D_TYPE", "float"}, {"FLOAT_TYPE", "float"}});
@@ -4349,7 +4365,7 @@ diff --git a/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp b/src/ggml-vu
  
      string_to_spv("split_k_reduce", "mul_mat_split_k_reduce.comp", {});
      string_to_spv("fa_split_k_reduce", "flash_attn_split_k_reduce.comp", {});
-@@ -957,6 +969,7 @@
+@@ -957,6 +978,7 @@
      string_to_spv("repeat_i16", "repeat.comp", {{"A_TYPE", "int16_t"}, {"D_TYPE", "int16_t"}});
  
      string_to_spv("scale_f32", "scale.comp", {{"A_TYPE", "float"}, {"D_TYPE", "float"}, {"FLOAT_TYPE", "float"}});
@@ -4357,7 +4373,7 @@ diff --git a/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp b/src/ggml-vu
  
      string_to_spv("pad_f32", "pad.comp", {{"A_TYPE", "float"}, {"D_TYPE", "float"}});
      string_to_spv("pad_reflect_1d_f32", "pad_reflect_1d.comp", {{"A_TYPE", "float"}, {"D_TYPE", "float"}});
-@@ -967,6 +980,7 @@
+@@ -967,6 +989,7 @@
      string_to_spv("concat_i64", "concat.comp", {{"A_TYPE", "uvec2"}, {"B_TYPE", "uvec2"}, {"D_TYPE", "uvec2"}});
  
      string_to_spv("upscale_f32", "upscale.comp", {{"A_TYPE", "float"}, {"B_TYPE", "float"}, {"D_TYPE", "float"}});
@@ -4365,7 +4381,7 @@ diff --git a/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp b/src/ggml-vu
  
      string_to_spv("exp_f16",        "unary.comp",       {{"A_TYPE", "float16_t"},   {"D_TYPE", "float16_t"}, {"OP", "op_exp"}});
      string_to_spv("exp_f32",        "unary.comp",       {{"A_TYPE", "float"},       {"D_TYPE", "float"},     {"OP", "op_exp"}});
-@@ -1144,6 +1158,7 @@
+@@ -1144,6 +1167,7 @@
      string_to_spv("pool1d_f32", "pool1d.comp", merge_maps(base_dict, {{"A_TYPE", "float"}, {"D_TYPE", "float"}}));
      string_to_spv("pool2d_f32", "pool2d.comp", merge_maps(base_dict, {{"A_TYPE", "float"}, {"D_TYPE", "float"}}));
      string_to_spv("pool2d_subgroup_f32", "pool2d.comp", merge_maps(base_dict, {{"A_TYPE", "float"}, {"D_TYPE", "float"}, {"USE_SUBGROUP", "1"}}));
@@ -4373,7 +4389,7 @@ diff --git a/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp b/src/ggml-vu
  
      string_to_spv("rwkv_wkv6_f32", "wkv6.comp", merge_maps(base_dict, {{"A_TYPE", "float"}}));
  
-@@ -1167,24 +1182,35 @@
+@@ -1167,24 +1191,35 @@
  
      for (auto transpose : {false, true}) {
          for (auto unroll : {false, true}) {
@@ -4414,7 +4430,7 @@ diff --git a/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp b/src/ggml-vu
                      auto cm1_defines = defines;
                      cm1_defines["COOPMAT"] = "1";
                      string_to_spv(name, "conv2d_mm.comp", cm1_defines, true, true, false);
-@@ -1193,6 +1219,16 @@
+@@ -1193,6 +1228,16 @@
              }
          }
      }
@@ -4431,7 +4447,7 @@ diff --git a/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp b/src/ggml-vu
  
      for (auto unroll : {false, true}) {
          for (auto a_f16 : {false, true}) {
-@@ -1223,6 +1259,8 @@
+@@ -1223,6 +1268,8 @@
      string_to_spv("conv2d_dw_cwhn_f32", "conv2d_dw.comp", merge_maps(base_dict, {{"A_TYPE", "float"}, {"B_TYPE", "float"}, {"D_TYPE", "float"}, {"CWHN", "1"}}));
      string_to_spv("conv2d_dw_whcn_f16_f32", "conv2d_dw.comp", merge_maps(base_dict, {{"A_TYPE", "float16_t"}, {"B_TYPE", "float"}, {"D_TYPE", "float"}, {"WHCN", "1"}}));
      string_to_spv("conv2d_dw_cwhn_f16_f32", "conv2d_dw.comp", merge_maps(base_dict, {{"A_TYPE", "float16_t"}, {"B_TYPE", "float"}, {"D_TYPE", "float"}, {"CWHN", "1"}}));
@@ -4440,7 +4456,7 @@ diff --git a/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp b/src/ggml-vu
  
      string_to_spv("roll_f32", "roll.comp", merge_maps(base_dict, {{"A_TYPE", "float"}, {"D_TYPE", "float"}}));
  
-@@ -1237,6 +1275,19 @@
+@@ -1237,6 +1284,19 @@
      string_to_spv("ssm_conv_f32", "ssm_conv.comp", {{"A_TYPE", "float"}});
  
      string_to_spv("topk_moe_f32", "topk_moe.comp", {});

@@ -22,8 +22,90 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 
+#include "common/ggml_extend.hpp"
 #include "tasks/rfdetr/image_io.hpp"
+#include "tasks/rfdetr/postprocess.hpp"
+
+TEST(RfDetrSourceMath, FusedGemmBiasAcrossKBlocks) {
+    // Independent ONNX Runtime 1.28.0 Gemm outputs, constant F32 weights,
+    // one CPU thread. Cover both sides of the packed K=256 boundary.
+    struct Case {
+        int inner;
+        uint32_t expected[6];
+    };
+    const Case cases[] = {{255,
+                           {0x4165ad0cu, 0x40eefc85u, 0x40bcef18u, 0xc138d1f0u,
+                            0x3eca7d56u, 0xc167f430u}},
+                          {256,
+                           {0x40faf686u, 0xc0e662b3u, 0x3df051d4u, 0x40d8b624u,
+                            0x3eb8b614u, 0xbf03dc4eu}},
+                          {257,
+                           {0x40586324u, 0xc09939a2u, 0x41755afeu, 0x415843fau,
+                            0x402b4a46u, 0xc02a8afdu}},
+                          {384,
+                           {0xc10b566bu, 0xc14c7bbcu, 0x4035f15au, 0xc0e88d4au,
+                            0xc0584e90u, 0x4013de3bu}},
+                          {1536,
+                           {0xc0b37e7au, 0xc16f7637u, 0xbf9e4d76u, 0x41143550u,
+                            0xc114ebb5u, 0xbf43b420u}}};
+    for (const auto& item : cases) {
+        std::vector<float> data(5 * item.inner + 3);
+        uint32_t state = 139;
+        for (float& value : data) {
+            state = 1664525u * state + 1013904223u;
+            const uint32_t raw = (state & 0x807fffffu) | 0x3f000000u;
+            std::memcpy(&value, &raw, sizeof(value));
+        }
+        float output[6];
+        ggml_tensor weight{}, input{}, bias{}, result{};
+        for (auto* tensor : {&weight, &input, &bias, &result})
+            for (auto& extent : tensor->ne) extent = 1;
+        weight.ne[0] = input.ne[0] = item.inner;
+        weight.ne[1] = result.ne[0] = 3;
+        input.ne[1] = result.ne[1] = 2;
+        input.data = data.data();
+        weight.data = data.data() + 2 * item.inner;
+        bias.data = data.data() + 5 * item.inner;
+        result.data = output;
+        result.src[0] = &weight;
+        result.src[1] = &input;
+        result.src[2] = &bias;
+        ggml_common::source_product(&result, 0, 1, reinterpret_cast<void*>(1));
+        for (int i = 0; i < 6; ++i) {
+            uint32_t raw;
+            std::memcpy(&raw, output + i, sizeof(raw));
+            EXPECT_EQ(raw, item.expected[i]) << item.inner << '/' << i;
+        }
+    }
+}
+
+TEST(RfDetrSourceMath, FusedResidualNormalization) {
+    // Independent CPU ONNX Runtime 1.28.0 SkipLayerNormalization with zero
+    // skip, unit gamma, zero beta and epsilon 1e-5. Hash every output bit.
+    for (int columns : {256, 384}) {
+        std::vector<float> input(2 * columns), output(input.size());
+        uint32_t state = 139;
+        for (float& value : input) {
+            state = 1664525u * state + 1013904223u;
+            const uint32_t raw = (state & 0x807fffffu) | 0x3f000000u;
+            std::memcpy(&value, &raw, sizeof(value));
+        }
+        for (int row = 0; row < 2; ++row)
+            aicore::source_math::residual_normalize(
+                    input.data() + row * columns, output.data() + row * columns,
+                    columns, 1e-5f);
+        uint64_t hash = 14695981039346656037ull;
+        for (float value : output) {
+            uint32_t raw;
+            std::memcpy(&raw, &value, sizeof(raw));
+            hash = (hash ^ raw) * 1099511628211ull;
+        }
+        EXPECT_EQ(hash, columns == 256 ? 0x90782da15b15a22dull
+                                       : 0xd4fb394b1a2b15e3ull);
+    }
+}
 
 class RfDetrPreprocess : public ::testing::Test {
 protected:
@@ -59,9 +141,9 @@ protected:
 TEST_F(RfDetrPreprocess, BilinearThreeByThreePinsPlanarCentersAndClamping) {
     const float mean0[3] = {0.0f, 0.0f, 0.0f};
     const float std1[3] = {1.0f, 1.0f, 1.0f};
-    rfdetr_status pp_st =
-            rfdetr_preprocess(image, 3, 3, mean0, std1,
-                              /*bilinear_no_antialias*/ true, &data, &w, &h);
+    rfdetr_status pp_st = rfdetr_preprocess(
+            image, 3, 3, mean0, std1, RfDetrResizeMode::BilinearNoAntialias,
+            &data, &w, &h);
     ASSERT_EQ(pp_st, RFDETR_OK);
     ASSERT_NE(data, nullptr);
     ASSERT_EQ(w, 3);
@@ -104,9 +186,9 @@ TEST_F(RfDetrPreprocess, BilinearThreeByThreePinsPlanarCentersAndClamping) {
 TEST_F(RfDetrPreprocess, BilinearFourByFourUsesHalfPixelCenters) {
     const float mean0[3] = {0.0f, 0.0f, 0.0f};
     const float std1[3] = {1.0f, 1.0f, 1.0f};
-    rfdetr_status pp_st =
-            rfdetr_preprocess(image, 4, 4, mean0, std1,
-                              /*bilinear_no_antialias*/ true, &data, &w, &h);
+    rfdetr_status pp_st = rfdetr_preprocess(
+            image, 4, 4, mean0, std1, RfDetrResizeMode::BilinearNoAntialias,
+            &data, &w, &h);
     ASSERT_EQ(pp_st, RFDETR_OK);
     ASSERT_NE(data, nullptr);
     ASSERT_EQ(w, 4);
@@ -147,9 +229,9 @@ TEST_F(RfDetrPreprocess, BorrowedRgbPreservesBilinearValues) {
 
     const float mean0[3] = {0.0f, 0.0f, 0.0f};
     const float std1[3] = {1.0f, 1.0f, 1.0f};
-    rfdetr_status pp_st =
-            rfdetr_preprocess(image, 4, 4, mean0, std1,
-                              /*bilinear_no_antialias*/ true, &data, &w, &h);
+    rfdetr_status pp_st = rfdetr_preprocess(
+            image, 4, 4, mean0, std1, RfDetrResizeMode::BilinearNoAntialias,
+            &data, &w, &h);
     ASSERT_EQ(pp_st, RFDETR_OK);
     ASSERT_NE(data, nullptr);
     ASSERT_EQ(w, 4);
@@ -165,9 +247,8 @@ TEST_F(RfDetrPreprocess, BorrowedRgbPreservesBilinearValues) {
 TEST_F(RfDetrPreprocess, LegacyResizePreservesShapeAndNonzeroSignal) {
     const float mean[3] = {0.485f, 0.456f, 0.406f};
     const float std_[3] = {0.229f, 0.224f, 0.225f};
-    rfdetr_status pp_st = rfdetr_preprocess(image, 56, 56, mean, std_,
-                                            /*bilinear_no_antialias*/
-                                            false, &data, &w, &h);
+    rfdetr_status pp_st = rfdetr_preprocess(
+            image, 56, 56, mean, std_, RfDetrResizeMode::Legacy, &data, &w, &h);
     ASSERT_EQ(pp_st, RFDETR_OK);
     ASSERT_NE(data, nullptr);
     ASSERT_EQ(w, 56);
@@ -178,4 +259,74 @@ TEST_F(RfDetrPreprocess, LegacyResizePreservesShapeAndNonzeroSignal) {
         if (data[i] != 0.0f) all_zero = false;
     }
     EXPECT_FALSE(all_zero);
+}
+
+TEST_F(RfDetrPreprocess, PillowResizeRoundsEachUint8Pass) {
+    // Pillow 13 Image.resize(BILINEAR), RGB 2x2 -> 3x3. The centre is
+    // (139,145,152), distinct from unrounded float bilinear interpolation.
+    const uint8_t expected[27] = {0,   10,  20,  50,  60,  70,  100, 110, 120,
+                                  100, 110, 120, 139, 145, 152, 178, 180, 183,
+                                  200, 210, 220, 228, 230, 233, 255, 250, 245};
+    const float mean[3] = {0, 0, 0};
+    const float stddev[3] = {1, 1, 1};
+    ASSERT_EQ(rfdetr_preprocess(image, 3, 3, mean, stddev,
+                                RfDetrResizeMode::PilBilinear, &data, &w, &h),
+              RFDETR_OK);
+    ASSERT_NE(data, nullptr);
+    for (int c = 0; c < 3; ++c)
+        for (int p = 0; p < 9; ++p)
+            EXPECT_FLOAT_EQ(data[c * 9 + p], expected[p * 3 + c] / 255.0f);
+}
+
+TEST(RfDetrPostprocess, SourceTopkRetainsMultipleClassesAndUnclippedBoxes) {
+    const float logits[4] = {3, 2, 1, 0};
+    const float boxes[8] = {.05f, .5f, .2f, .2f, .7f, .5f, .2f, .2f};
+    rfdetr_detection* detections = nullptr;
+    size_t count = 0;
+    rfdetr_select_detections(logits, boxes, 2, 2, .1f, 3, nullptr, 0, 100, 100,
+                             &detections, &count,
+                             RfDetrPostprocessMode::XAnyLabeling);
+    ASSERT_EQ(count, 3u);
+    EXPECT_EQ(detections[0].class_id, 0u);
+    EXPECT_EQ(detections[1].class_id, 1u);
+    EXPECT_FLOAT_EQ(detections[0].x1, -5.0f);
+    EXPECT_FLOAT_EQ(detections[1].x1, -5.0f);
+    rfdetr_detections_free(detections, count);
+    // Filtering follows the unfiltered top-k, as in the source adapter.
+    const uint32_t filter[] = {1};
+    rfdetr_select_detections(logits, boxes, 2, 2, .1f, 3, filter, 1, 100, 100,
+                             &detections, &count,
+                             RfDetrPostprocessMode::XAnyLabeling);
+    ASSERT_EQ(count, 1u);
+    EXPECT_EQ(detections[0].class_id, 1u);
+    rfdetr_detections_free(detections, count);
+    rfdetr_select_detections(logits, boxes, 2, 2, .1f, 3, nullptr, 0, 100, 100,
+                             &detections, &count);
+    ASSERT_EQ(count, 2u);
+    EXPECT_FLOAT_EQ(detections[0].x1, 0.0f);
+    rfdetr_detections_free(detections, count);
+}
+
+TEST(RfDetrPostprocess,
+     SourceMasksKeepQueryIdentityAndResizeFloatBeforeThreshold) {
+    const float logits[] = {3, 2, 1, 0};
+    const float boxes[] = {.5f, .5f, .2f, .2f, .7f, .5f, .2f, .2f};
+    const float masks[] = {-4, 2, 3, -1, -1, -1, -1, -1};
+    // Pillow 13 Image.fromarray(mode-F 2x2).resize((5,3)) > 0.
+    const uint8_t expected[] = {0,   0,   0,   255, 255, 0, 0, 0,
+                                255, 255, 255, 255, 255, 0, 0};
+    rfdetr_detection* detections = nullptr;
+    size_t count = 0;
+    rfdetr_select_detections_with_masks(
+            logits, boxes, masks, 2, 2, .5f, 2, 2, .1f, 3, nullptr, 0, 5, 3,
+            &detections, &count, RfDetrPostprocessMode::XAnyLabeling);
+    ASSERT_EQ(count, 3u);
+    for (size_t i = 0; i < count; ++i) {
+        ASSERT_NE(detections[i].mask, nullptr);
+        EXPECT_EQ(detections[i].mask_width, 5);
+        EXPECT_EQ(detections[i].mask_height, 3);
+        for (size_t p = 0; p < 15; ++p)
+            EXPECT_EQ(detections[i].mask[p], i < 2 ? expected[p] : 0);
+    }
+    rfdetr_detections_free(detections, count);
 }

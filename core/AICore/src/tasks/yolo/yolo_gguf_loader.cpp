@@ -7,6 +7,7 @@
 
 #include "tasks/yolo/yolo_gguf_loader.hpp"
 
+#include <algorithm>
 #include <cstring>
 
 #include "common/gguf_file_io.hpp"
@@ -211,6 +212,32 @@ std::unique_ptr<ModelDef> load_gguf(const std::string& path) {
                                          end2end_family ? 1 : 0) != 0;
             model->meta.max_det =
                     (int)key_or(g, (prefix + ".max_det").c_str(), 300);
+            model->meta.anchors_per_cell = (int)op.ip("anchors_per_cell", 1);
+            if (model->meta.anchors_per_cell != 1) {
+                model->meta.anchor_wh = op.aparams["anchor_wh"];
+                if ((op.type != "detect" && op.type != "segment") ||
+                    model->meta.task != op.type || model->meta.reg_max != 1 ||
+                    model->meta.anchors_per_cell < 2 ||
+                    model->meta.anchors_per_cell > 16 ||
+                    model->meta.anchor_wh.size() !=
+                            2 * model->meta.nl * model->meta.anchors_per_cell ||
+                    std::any_of(model->meta.anchor_wh.begin(),
+                                model->meta.anchor_wh.end(),
+                                [](int64_t v) { return v <= 0; })) {
+                    YOLO_LOG_ERROR("invalid anchor-based detection metadata");
+                    gguf_free(g);
+                    ggml_free(weight_ctx);
+                    return nullptr;
+                }
+            }
+            model->meta.kpt_scale =
+                    (int)key_or(g, (prefix + ".kpt_scale").c_str(), 1);
+            model->meta.angle_logits =
+                    key_or(g, (prefix + ".angle_logits").c_str(), 0) != 0;
+        }
+        if (op.type == "classify") {
+            model->meta.classify_crop_first =
+                    key_or(g, (prefix + ".crop_first").c_str(), 0) != 0;
         }
         if (op.type == "max_sigmoid_attn" || op.type == "image_pooling_attn" ||
             op.type == "world_detect" || op.type == "world_segment") {
@@ -250,7 +277,8 @@ std::unique_ptr<ModelDef> load_gguf(const std::string& path) {
     }
     if (model->meta.task == "pose" &&
         (model->meta.nk <= 0 ||
-         (model->meta.kpt_ndim != 2 && model->meta.kpt_ndim != 3))) {
+         (model->meta.kpt_ndim != 2 && model->meta.kpt_ndim != 3) ||
+         (model->meta.kpt_scale != 1 && model->meta.kpt_scale != 2))) {
         YOLO_LOG_ERROR("pose model without valid yolo.nk/kpt_shape");
         gguf_free(g);
         ggml_free(weight_ctx);

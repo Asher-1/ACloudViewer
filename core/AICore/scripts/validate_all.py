@@ -21,18 +21,14 @@ import shutil
 import statistics
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import urllib.parse
-import urllib.request
-import zipfile
-import tarfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
-from runtime_environment import (configured_qt_library_dir, embedded_qt_library_dir,
+from runtime_environment import (NativeAssets, configured_qt_library_dir, embedded_qt_library_dir,
                                  find_binary, is_windows, loader_variable,
                                  runtime_directories as _runtime_directories)
 
@@ -42,7 +38,7 @@ REPO_ROOT = SCRIPT_DIR.parents[2]
 DEFAULT_MANIFEST = SCRIPT_DIR / "validation_manifest.json"
 TIMING_SUFFIXES = ("_ms", "_mib")
 HASH_KEYS = ("hash", "sha", "digest")
-DOWNLOAD_USER_AGENT = "ACloudViewer-AICore-validation/1"
+_ASSET_SERVICE: NativeAssets | None = None
 DEFAULT_VRAM_OVERHEAD_MIB = 1024.0
 VRAM_SKIP_STATUS = "vram_skipped"
 _FILE_HASH_CACHE: dict[tuple[str, int, int], str] = {}
@@ -478,6 +474,15 @@ def load_model_catalog(args: argparse.Namespace, manifest: dict[str, Any],
     model_filter = [
         item.strip() for item in (getattr(args, "models", "") or "").split(",")
         if item.strip()]
+    # Local-only scenarios consume installed conversions, not download rows.
+    # Mixed and empty tasks still retain their published-catalog obligation.
+    tasks_with_scenarios = {
+        row["task"] for row in manifest["scenarios"]
+        if row["task"] in selected}
+    published_tasks = {
+        row["task"] for row in manifest["scenarios"]
+        if row["task"] in selected and not row.get("local_only")}
+    catalog_selected = published_tasks | (selected - tasks_with_scenarios)
     if model_filter:
         # Explicit selection: bypass the tier and prefetch exactly the named
         # models plus the bundle scenarios and required dependencies they
@@ -489,25 +494,14 @@ def load_model_catalog(args: argparse.Namespace, manifest: dict[str, Any],
             if not pattern.lower().endswith(".gguf"):
                 expanded.add(f"*/{pattern}.gguf")
             selection.update(expanded)
-        task_selection = {task: set(selection) for task in selected}
+        task_selection = {task: set(selection) for task in catalog_selected}
         return parse_catalog_output(
-            catalog_stdout, selected, selection,
-            task_selection=task_selection)
+            catalog_stdout, catalog_selected, selection,
+            task_selection=task_selection if catalog_selected else None)
     light_patterns = {
         task: manifest_model_patterns(
             manifest, {task}, full=False, tiered=tiered)
         for task in tiered}
-    # Only tasks with exclusively explicit local_only scenarios need no downloads; empty or mixed published tasks still require a catalog.
-    # Keep task publication responsibility in one pass; one local scenario must not exempt its published models.
-    tasks_with_scenarios: set[str] = set()
-    published_tasks: set[str] = set()
-    for scenario in manifest['scenarios']:
-        task = scenario['task']
-        if task in selected:
-            tasks_with_scenarios.add(task)
-            if not scenario.get('local_only'):
-                published_tasks.add(task)
-    catalog_selected = published_tasks | (selected - tasks_with_scenarios)
     return parse_catalog_output(
         catalog_stdout, catalog_selected,
         manifest_model_patterns(manifest, selected, full=full, tiered=tiered),
@@ -583,12 +577,24 @@ def parse_input_assets(manifest: dict[str, Any], selected: set[str],
         scoped_input_ids = {
             str(asset_id) for scenario in selected_scenarios
             for asset_id in scenario.get("input_ids", [])}
-    known_input_ids = {
-        str(raw.get("id", "")) for raw in manifest.get("input_assets", [])}
-    unknown_input_ids = (scoped_input_ids or set()) - known_input_ids
+    known_inputs = {
+        str(raw.get("id", "")): raw
+        for raw in manifest.get("input_assets", [])}
+    required_input_ids = {
+        str(asset_id) for scenario in selected_scenarios
+        for asset_id in scenario.get("input_ids", [])}
+    unknown_input_ids = required_input_ids - known_inputs.keys()
     if unknown_input_ids:
         raise ValueError("scenario input_ids name unknown assets: " +
                          ", ".join(sorted(unknown_input_ids)))
+    mismatched_inputs = sorted({
+        f"{scenario['id']}: {asset_id}"
+        for scenario in selected_scenarios
+        for asset_id in scenario.get("input_ids", [])
+        if scenario["task"] not in known_inputs[str(asset_id)].get("tasks", [])})
+    if mismatched_inputs:
+        raise ValueError("scenario input asset omits the consuming task: " +
+                         ", ".join(mismatched_inputs))
 
     assets: list[InputAsset] = []
     for index, raw in enumerate(manifest.get("input_assets", []), 1):
@@ -690,13 +696,15 @@ def sha256_file(path: Path) -> str:
 
 def verify_asset(asset: ModelAsset | InputAsset, root: Path) -> tuple[bool, str]:
     destination = asset.destination(root)
-    if not destination.is_file():
-        return False, "missing"
+    if destination.is_symlink() or not destination.is_file():
+        return False, "missing or unsafe file"
     try:
         if asset.size_bytes and destination.stat().st_size != asset.size_bytes:
             return False, "size mismatch"
         if sha256_file(destination) != asset.sha256:
             return False, "SHA-256 mismatch"
+        if not asset_service().verified(destination, asset.sha256, asset.size_bytes):
+            return False, "native cache verification failed"
     except OSError as error:
         return False, str(error)
     return True, "verified"
@@ -737,60 +745,20 @@ def apply_candidate_assets(catalog: list[ModelAsset], rows: list[dict[str, Any]]
     return [replacements.get(str(asset.relative_path), asset) for asset in catalog]
 
 
+def asset_service() -> NativeAssets:
+    global _ASSET_SERVICE
+    if _ASSET_SERVICE is None:
+        _ASSET_SERVICE = NativeAssets(Path(os.environ.get(
+            "AICORE_LIBRARY", str(REPO_ROOT / "build_app"))))
+    return _ASSET_SERVICE
+
+
 def download_asset(asset: ModelAsset | InputAsset, root: Path, timeout: int,
                    retries: int) -> tuple[Path, int]:
     destination = asset.destination(root)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    last_error: Exception | None = None
-    for attempt in range(1, retries + 1):
-        partial: Path | None = None
-        try:
-            request = urllib.request.Request(
-                asset.url, headers={"User-Agent": DOWNLOAD_USER_AGENT})
-            with urllib.request.urlopen(request, timeout=timeout) as response:
-                expected_header = response.headers.get("Content-Length")
-                expected = int(expected_header) if expected_header else 0
-                digest = hashlib.sha256()
-                received = 0
-                with tempfile.NamedTemporaryFile(
-                        mode="wb", prefix=f".{destination.name}.", suffix=".part",
-                        dir=destination.parent, delete=False) as stream:
-                    partial = Path(stream.name)
-                    while True:
-                        chunk = response.read(4 * 1024 * 1024)
-                        if not chunk:
-                            break
-                        stream.write(chunk)
-                        digest.update(chunk)
-                        received += len(chunk)
-                    stream.flush()
-                    os.fsync(stream.fileno())
-            if expected and received != expected:
-                raise OSError(
-                    f"Content-Length mismatch: expected {expected}, got {received}")
-            if asset.size_bytes and received != asset.size_bytes:
-                raise OSError(
-                    f"catalog size mismatch: expected {asset.size_bytes}, got {received}")
-            actual_digest = digest.hexdigest()
-            if actual_digest != asset.sha256:
-                raise OSError(
-                    f"SHA-256 mismatch: expected {asset.sha256}, got {actual_digest}")
-            os.replace(partial, destination)
-            partial = None
-            stat = destination.stat()
-            _FILE_HASH_CACHE[(str(destination.resolve()), stat.st_size,
-                              stat.st_mtime_ns)] = actual_digest
-            return destination, received
-        except Exception as error:  # noqa: BLE001 - preserve network detail
-            last_error = error
-            if partial:
-                try:
-                    partial.unlink()
-                except FileNotFoundError:
-                    pass
-            if attempt < retries:
-                time.sleep(min(attempt, 3))
-    raise RuntimeError(f"download failed after {retries} attempt(s): {last_error}")
+    asset_service().prepare(asset.url, destination, asset.sha256,
+                            asset.size_bytes, timeout, retries)
+    return destination, destination.stat().st_size
 
 
 def ensure_assets(assets: list[ModelAsset] | list[InputAsset], root: Path, *,
@@ -858,73 +826,22 @@ def ensure_model_assets(assets: list[ModelAsset], root: Path, *, offline: bool,
 def verify_extracted_input(asset: InputAsset, root: Path) -> tuple[bool, str]:
     for relative, digest, size in asset.extracted_files:
         destination = root.joinpath(*relative.parts)
-        if not destination.is_file():
+        if destination.is_symlink() or not destination.is_file():
             return False, f"missing extracted file {relative}"
         try:
             if size and destination.stat().st_size != size:
                 return False, f"size mismatch for extracted file {relative}"
             if sha256_file(destination) != digest:
                 return False, f"SHA-256 mismatch for extracted file {relative}"
+            if not asset_service().verified(destination, digest, size):
+                return False, f"native cache verification failed for {relative}"
         except OSError as error:
             return False, str(error)
     return True, "verified"
 
 
 def extract_input_archive(asset: InputAsset, archive: Path, root: Path) -> None:
-    try:
-        is_zip = zipfile.is_zipfile(archive)
-        with (zipfile.ZipFile(archive) if is_zip else tarfile.open(archive, "r:*")) as stream:
-            wanted = {str(path) for path, _, _ in asset.extracted_files}
-            members = {}
-            for entry in stream.infolist() if is_zip else stream.getmembers():
-                name = entry.filename if is_zip else entry.name
-                normalized = PurePosixPath(name)
-                # Official Paddle archives may prefix regular members with
-                # './'. Normalize that spelling without accepting traversal,
-                # absolute paths or ambiguous duplicate members.
-                if normalized.is_absolute() or ".." in normalized.parts:
-                    continue
-                key = str(normalized)
-                if key not in wanted:
-                    continue
-                if key in members:
-                    raise RuntimeError(f"ambiguous archive member: {key}")
-                members[key] = entry
-            for relative, digest, size in asset.extracted_files:
-                member = str(relative)
-                if member not in members:
-                    raise RuntimeError(f"archive is missing {member}")
-                entry = members[member]
-                destination = root.joinpath(*relative.parts)
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                if is_zip:
-                    if (entry.is_dir() or
-                            (entry.external_attr >> 16) & 0o170000 == 0o120000 or
-                            (size and entry.file_size != size)):
-                        raise RuntimeError(f"invalid archive member: {member}")
-                    source = stream.open(entry)
-                else:
-                    # Read only pinned regular members. Never extract paths,
-                    # device entries, symbolic links or hard links from a tar.
-                    if not entry.isfile() or (size and entry.size != size):
-                        raise RuntimeError(f"invalid archive member: {member}")
-                    source = stream.extractfile(entry)
-                with source:
-                    payload = source.read()
-                if size and len(payload) != size:
-                    raise RuntimeError(f"archive member size mismatch: {member}")
-                if hashlib.sha256(payload).hexdigest() != digest:
-                    raise RuntimeError(f"archive member SHA-256 mismatch: {member}")
-                with tempfile.NamedTemporaryFile(
-                        mode="wb", prefix=f".{destination.name}.", suffix=".part",
-                        dir=destination.parent, delete=False) as temporary:
-                    partial = Path(temporary.name)
-                    temporary.write(payload)
-                    temporary.flush()
-                    os.fsync(temporary.fileno())
-                os.replace(partial, destination)
-    except (OSError, zipfile.BadZipFile, tarfile.TarError) as error:
-        raise RuntimeError(f"could not extract {asset.relative_path}: {error}") from error
+    asset_service().extract(archive, asset.sha256, root, asset.extracted_files)
 
 
 def ensure_input_assets(assets: list[InputAsset], root: Path, *, offline: bool,
@@ -993,6 +910,19 @@ def filter_unavailable_specs(
 def load_manifest(path: Path, *, identity: dict[str, Any] | None = None) -> dict[str, Any]:
     data = path.read_bytes()
     manifest = json.loads(data)
+    if manifest.get("input_assets_catalog"):
+        if manifest["input_assets_catalog"] != "aicore_samples_v1" or "input_assets" in manifest:
+            raise ValueError("unknown or duplicated native sample catalog")
+        catalog_path = SCRIPT_DIR.parent / "data" / "sample_assets.json"
+        catalog_data = catalog_path.read_bytes()
+        catalog = json.loads(catalog_data)
+        if catalog.get("schema") != 1:
+            raise ValueError("unsupported native sample catalog schema")
+        manifest["input_assets"] = catalog["assets"]
+        if identity is not None:
+            identity["sample_catalog"] = {
+                "path": str(catalog_path), "bytes": len(catalog_data),
+                "sha256": hashlib.sha256(catalog_data).hexdigest()}
     if identity is not None:
         identity.update(path=str(path), bytes=len(data),
                         sha256=hashlib.sha256(data).hexdigest())
@@ -1163,12 +1093,66 @@ def release_accuracy_contract_failures(specs: list[RunSpec]) -> list[str]:
     runner cannot prove what was gated. Probe invariants establish structural
     correctness only, not upstream semantic accuracy.
     """
-    return [
-        f"{spec.key}: release profile requires structured accuracy; "
-        "migrate accuracy_gate prose to accuracy.reference/reference_id and "
-        "checks/require_metrics or an explicit probe_invariant"
-        for spec in specs if not spec.accuracy.get("structured", False)
-    ]
+    failures: list[str] = []
+    for spec in specs:
+        accuracy = spec.accuracy
+        if not accuracy.get("structured", False):
+            failures.append(
+                f"{spec.key}: strict validation requires structured accuracy; "
+                "migrate accuracy_gate prose to accuracy.reference/reference_id "
+                "and numeric checks")
+            continue
+        checks = accuracy.get("checks", [])
+        if not any(check.get("op") != "finite" for check in checks):
+            failures.append(
+                f"{spec.key}: strict validation requires at least one numeric "
+                "threshold; probe_invariant and finite-only checks are not "
+                "accuracy acceptance")
+    return failures
+
+
+def strict_scope_failures(specs: list[RunSpec],
+                          diagnostics: dict[str, list[str]],
+                          results: list[dict[str, Any]] | None = None,
+                          *, strict: bool) -> list[str]:
+    """Return failures that make a selected full scope incomplete.
+
+    The report may describe a narrowed explicit selection, but every item in
+    that selection must be covered and executed. Developer light-tier runs
+    retain their diagnostic behavior unless the caller explicitly selects a
+    strict scope.
+    """
+    if not strict:
+        return []
+    failures: list[str] = []
+    for category in ("missing_assets", "uncovered_assets",
+                     "local_only_scenarios", "skipped_model_assets",
+                     "skipped_scenarios"):
+        failures.extend(f"{category}: {item}"
+                        for item in diagnostics.get(category, []))
+    if not specs:
+        failures.append("selected validation scope expanded to zero scenarios")
+    if results is None:
+        return failures
+    if len(results) != len(specs):
+        failures.append(
+            f"scenario execution incomplete: expected {len(specs)} result rows, "
+            f"received {len(results)}")
+    for row in results:
+        if row.get("status") != "pass":
+            failures.append(
+                f"scenario did not pass: {row.get('key', '<unknown>')} "
+                f"({row.get('status', 'missing status')})")
+    return failures
+
+
+def strict_validation_scope(args: argparse.Namespace) -> bool:
+    """Whether this invocation claims complete acceptance for its selection."""
+    return (getattr(args, "profile", "developer") == "release" or
+            bool(getattr(args, "full", False)) or
+            bool(getattr(args, "tasks", "")) or
+            bool(getattr(args, "models", "")) or
+            bool(getattr(args, "scenarios", "")))
 
 
 def release_manifest_accuracy_contract_failures(
@@ -1206,12 +1190,15 @@ def release_manifest_accuracy_contract_failures(
                        for path in catalog_paths for pattern in patterns):
                 continue
         gate = normalize_accuracy_gate(scenario)
-        if not gate.get("structured", False):
+        checks = gate.get("checks", [])
+        has_numeric_threshold = any(
+            check.get("op") != "finite" for check in checks)
+        if not gate.get("structured", False) or not has_numeric_threshold:
             failures.append(
                 f"{task}/{scenario['id']}: release profile requires "
-                "structured accuracy; migrate accuracy_gate prose to "
-                "accuracy.reference/reference_id and checks/require_metrics "
-                "or an explicit probe_invariant")
+                "structured accuracy with at least one numeric threshold; "
+                "probe_invariant and finite-only checks do not establish "
+                "accuracy acceptance")
     return failures
 
 
@@ -2640,8 +2627,9 @@ def parse_args() -> argparse.Namespace:
                              "only if you re-download separately.")
     parser.add_argument("--download-jobs", type=int, default=3)
     parser.add_argument("--download-retries", type=int, default=3)
-    parser.add_argument("--download-timeout", type=int, default=120,
-                        help="per-socket model download timeout in seconds")
+    parser.add_argument("--download-timeout", type=int, default=7200,
+                        help="overall transfer deadline per asset in seconds "
+                             "(matches the native asset service default)")
     parser.add_argument("--list", action="store_true",
                         help="ensure model and test-input caches and print expanded "
                              "commands without executing inference")
@@ -2760,14 +2748,17 @@ def main() -> int:
             candidate_assets_identity = {"path": str(args.candidate_assets),
                                          "sha256": hashlib.sha256(candidate_bytes).hexdigest(),
                                          "rows": candidate_rows, "release_qualified": False}
-        if args.profile == "release":
+        strict_scope = strict_validation_scope(args)
+        if strict_scope:
             contract_failures = release_manifest_accuracy_contract_failures(
                 manifest, args, selected, catalog)
             if contract_failures:
-                print("release accuracy contract failed:", file=sys.stderr)
+                print("strict accuracy contract failed:", file=sys.stderr)
                 for failure in contract_failures:
                     print(f"- {failure}", file=sys.stderr)
                 return 1
+        global _ASSET_SERVICE
+        _ASSET_SERVICE = NativeAssets(args.build)
         cache_summary, cache_failures = ensure_model_assets(
             catalog, args.assets, offline=args.offline,
             timeout=args.download_timeout, retries=args.download_retries,
@@ -2814,9 +2805,9 @@ def main() -> int:
         diagnostics["skipped_scenarios"].extend(skipped)
     release_contract_failures = (
         release_accuracy_contract_failures(specs)
-        if args.profile == "release" else [])
+        if strict_validation_scope(args) else [])
     if release_contract_failures:
-        print("release accuracy contract failed:", file=sys.stderr)
+        print("strict accuracy contract failed:", file=sys.stderr)
         for failure in release_contract_failures:
             print(f"- {failure}", file=sys.stderr)
         return 1
@@ -3009,9 +3000,11 @@ def main() -> int:
     models_by_task = {task: len(paths)
                       for task, paths in sorted(assets_by_task.items())}
     try:
-        if file_identity(args.manifest) != manifest_identity:
+        current_manifest_identity: dict[str, Any] = {}
+        load_manifest(args.manifest, identity=current_manifest_identity)
+        if current_manifest_identity != manifest_identity:
             failures.append("validation manifest changed during execution")
-    except OSError as error:
+    except (OSError, ValueError, KeyError) as error:
         failures.append(f"validation manifest unavailable after execution: {error}")
     artifact_failures = []
     for label, side_specs, side_build in [
@@ -3105,6 +3098,9 @@ def main() -> int:
                                        args.absolute_noise_floor,
                                        args.allow_incomplete))
         report["interleaved_baseline_results"] = baseline_results
+    failures.extend(strict_scope_failures(
+        specs, diagnostics, results, strict=strict_validation_scope(args)))
+    report["failures"] = failures
     report["verdict"] = ("FAIL" if failures else
                          "INCOMPLETE" if incomplete_reasons else "PASS")
     args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n",

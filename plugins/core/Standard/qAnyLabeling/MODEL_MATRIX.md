@@ -1,5 +1,745 @@
 # qAnyLabeling AICore model matrix
 
+
+### Continuation v668-v680: exact YOLO-NAS reuse and current backend evidence
+
+- The three original YOLO-NAS checkpoints now use **18 existing owners**:
+  the D-FINE converter, graph executor, catalog, public API, shared assets,
+  formal probe and qAnyLabeling workflow. All **743 original float tensors**
+  are retained bitwise. The inventory declares **140/204** checkpoint matches,
+  still PARTIAL; this is not complete migration or acceptance.
+- The isolated CPU gate passes **54/54 process attempts** for 27 source
+  scenarios. The current frozen Qt6 runtime also passes the formal **27/27**
+  CPU matrix, two attempts per scenario, with unchanged runtime/source and
+  execution identities. Qt5 CPU, both GPU backends and repeated UI acceptance
+  remain pending. NAS artifacts remain local because their upstream license
+  does not permit unrestricted redistribution.
+- The serialized queue completes the exact YOLOv7 **9/9 Vulkan** and **9/9
+  CUDA** matrices. The other existing queue entries retain **307 rows per
+  backend** in total; a separate NAS gate adds 27 rows per backend only after
+  its CPU proof and an idle queue boundary. Running or waiting rows are open.
+- Both owning builds select **94 UI/catalog/backend cases**, three repeats.
+  Their initial run exposes the obsolete qYOLO assumption that every source
+  conversion has an empty download URL. The correction checks the exact pinned
+  URL for 122 published recipes and retains six unpublished local recipes;
+  it does not change model qualification or accuracy thresholds. The failed
+  run remains preserved, and the corrected helper gets a focused dual-Qt check
+  before the complete repeated matrix.
+- The landed runner passes **186/186** checks and strict plugin boundaries
+  pass. RAM/RAM++ source inspection compares original checkpoints with the
+  existing GGUF/AICore owner before any implementation change. Cleanup remains
+  **128.739 GiB** reclaimed, about **148 GiB** available; both TODO files remain
+  necessary until the full migration and remaining acceptance gaps close.
+  Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
+  `yolonas-v668-cpu-matrix/`, `yolonas-v672-integration/`,
+  `yolonas-v677-native/qt6-receipt.json`, `gpu-v673-patched/`,
+  `regression-v676-nas/`, `publication-v679-helper/`, and `gpu-v680-nas/`.
+
+### Continuation v663-v664: current builds and additional exact-source work
+
+- The combined YOLOX and YOLOv5 classification integration has landed in
+  **22 existing owners**. The current pinned inventory declares **137/204**
+  checkpoint matches; this remains PARTIAL and does not count as acceptance.
+- v654 now selects **91 cases per Qt major**, including the new classifier,
+  for three repetitions. The source-identity gate rejected an earlier build
+  after two catalog files were formatted and published-asset test expectations
+  changed during compilation. Failed attempts are preserved; both owning builds
+  are repeated against unchanged current sources. Qt6 has entered testing.
+- The current frozen Qt6 runtime passes all **9/9 YOLOX** and **6/6 YOLOv5
+  classification** formal CPU scenarios, each with two process attempts and
+  unchanged runtime/source identities. Qt5 native CPU now schedules **192 rows**;
+  the serialized Vulkan/CUDA queue retains **307 rows per backend** across eight
+  explicit source proofs. Queued or running gates are not passes.
+- v663 inspects all three original YOLO-NAS exports and prepares an isolated
+  existing-owner conversion/runtime candidate. Its BGR input, size-minus-four
+  rescale, centered padding and float-NMS-before-integer-xywh semantics come from
+  the pinned source adapter. The first probe exposed the missing single-image
+  input declaration, fixed in v664; no numerical qualification is claimed yet.
+- Cleanup remains **128.739 GiB** reclaimed, with approximately **160 GiB**
+  currently available. Active snapshots, reference assets and failure evidence
+  remain preserved. Complete migration, remaining accuracy failures, three
+  backends and aggregate/UI acceptance remain open; both TODO files are needed.
+  Evidence: `regression-v654-yolox/source-change-rebuild.json`,
+  `yolox-v657-qt6-source/qt6-receipt.json`, and `yolonas-v663-inspection/`.
+
+### Continuation v659-v662: exact classification and explicit SAM2 queue ownership
+
+- Local grounding v543 completes **23/23** CPU scenarios. The nine later
+  SAM2 Tiny/Small/Base-plus prompts remain separate source gates: v661's tiny
+  rerun passes **3/3**, with the first closure-copy failure retained. The GPU
+  queue now names these four proofs separately and retains all **301 rows per
+  backend**; no scenario or accuracy bound is removed.
+- The YOLOv5s classification candidate consumes all **66 original parameters**
+  through the existing YOLO graph and public classification API. F32 and F16
+  each pass six input cases in two processes, checking all 1000 probabilities,
+  exact upstream labels/flags, and repeated-forward stability. Ordinary Q8 and
+  a final-convolution F16 recipe both flip Zidane's top label and remain
+  rejected; their original reports are retained. Only F32/F16 are prepared.
+- The existing eight-owner integration adds six formal source rows and one
+  existing classification UI registration. Its isolated runner passes
+  **186/186** checks. Landing, dual-Qt verification, CUDA/Vulkan qualification
+  and model publication remain pending. No extra inference runtime is added.
+- Obsolete v634 UI repeats retire only after their active first round finishes,
+  preserving its results and runtime. The latest complete UI matrix still
+  requires three rounds on each Qt major. Full 204-config migration remains
+  open; both TODO files are retained. Cleanup remains **128.739 GiB** reclaimed.
+  Evidence: `yolov5-cls-v659-inspection/`, `sam2-v661-tiny-native/`,
+  `gpu-v655-patched/grounding-split-review.json`, and `retirement-v658/`.
+
+### Continuation v648-v657: current source qualification and queued integration
+
+- The scoped Qt6 depth gate completes **38/38** CPU source scenarios with two
+  process attempts per row and unchanged runtime/source artifacts. This covers
+  the exact V1/V2 large checkpoints; CUDA/Vulkan acceptance remains pending.
+- v588 completes **177/177** native-owner CPU source scenarios. v652 extends
+  the existing runner assertions for YOLOX's nine consumers and passes
+  **186/186** checks. The initial isolated runner omitted its native runtime;
+  its failed log remains, and the corrected fixture uses the frozen library.
+- YOLOX v648 passes **9/9** CPU scenarios, each twice, with explicit zero-object
+  handling for two negative images. v649's formal conversion preserves all
+  **174 tensors bitwise**. Its reviewed 18-owner change reuses the D-FINE
+  public API, graph executor, converter, catalog, shared assets and existing
+  UI controls. Main-tree landing waits until both active compiler snapshots
+  are frozen; no model publication is claimed.
+- v654 prepares **90 cases per Qt major, three repeats**, including the new
+  YOLOX workflow. v656 prepares the expanded **186-row** native CPU matrix;
+  v657 prepares all nine formal Qt6 source checks. The serial v655 GPU queue
+  uses the new frozen runtime for native, depth, YOLOv7, GELAN and grounding
+  matrices, with selected-backend graph/coordinate contracts first.
+- Complete 204-config qualification and the previously recorded accuracy
+  failures remain open. Cleanup remains **128.739 GiB** reclaimed. Both TODO
+  files remain required. Evidence is under the existing model-port inspection
+  root; queued gates are not reported as passes.
+
+### Continuation v638-v647: scoped coordinates and source-gate failures
+
+- v638 replaces the proposed global align-corners arithmetic change with an
+  explicit private Depth Anything V1/V2 request. Unflagged ggml interpolation
+  preserves its pinned semantics. All five patch manifests pass pristine
+  application, idempotent replay and exact reversal. v639 passes 40/40
+  independent CPU bitwise compatibility cases; backend model acceptance and
+  final main-tree builds remain pending.
+- v644 passes the formal Qt6 CPU YOLOv7 source matrix, **9/9** rows with two
+  process attempts each. Earlier missing-fixture, missing-PyYAML and sparse
+  checkout failures remain recorded. The successful run uses the complete
+  pinned adapter source closure; GPU and final Qt5 acceptance remain open.
+- v634 Qt6 passes 88/89 cases and fails the tagged in-flight-change case.
+  Its fresh model cache lacks integrity ledgers, so the timer changes the
+  generation during model preparation instead of inference. v645 verifies
+  the pinned GGUFs before this inference-specific test without changing its
+  stale-result assertions. Three independent Qt6 cold-cache repetitions pass;
+  Qt5 and the final 89-case repeated dual-Qt matrix remain pending.
+- The scoped 38-row depth matrix is still executing. YOLOX v646 reuses the
+  native D-FINE executor, retains all 168 original float initializers, and
+  fails its first source probe: 295 native detections versus five source
+  detections, including impossible scores above one. v647 materializes final
+  strided graph outputs before row-major host read-back. This isolated
+  candidate is not registered or counted as completed.
+- The inventory remains **135/204 exact checkpoint declarations**, PARTIAL.
+  Cleanup remains **128.739 GiB** reclaimed. Original checkpoints, active
+  runtimes and failed receipts remain preserved. Evidence directories are
+  under `build_app/Testing/parity-continuation/model-port-inspection/`.
+
+### Continuation v615-v635: source precision and reproducible backend fixes
+
+- v628 passes all **9/9 YOLOv7 CPU source scenarios** across F32, F16 and
+  mixed Q8: normal detections, low-threshold detections and empty images.
+  The small-object prediction path retains F16 weights; the explicit mixed
+  filename prevents an all-Q8 claim. Original failed Q8 experiments remain.
+  v631 registers three local models, the exact checkpoint, nine numeric
+  consumers and the existing qYOLO/qAnyLabeling UI test entry.
+- v630 passes all **9/9** remaining exact Depth Anything source checks:
+  V1 Large, V2 Base and V2 Large on bus, Zidane and Sacre-Coeur. v615-v627
+  isolate the large-model error to align-corners inverse-scale rounding;
+  product-before-division coordinates pass the unchanged elementwise bound.
+  v608 registers these three checkpoints and nine source scenarios only after
+  that proof; publication and full backend/UI acceptance remain open.
+- Ordered patch `0038-acv-bilinear-align-corners-coordinate.patch` applies the
+  coordinate correction at the CPU/CUDA/Vulkan/Metal operator owners. v629
+  passes pristine application, idempotent reapplication and exact reversal
+  for all five manifests. Runtime acceptance remains in progress; the audit
+  includes grounding, RMBG, LingBot, MapAnything, WeVisOne and any YOLO graph
+  that requests align-corners. Patch replay alone is not backend acceptance.
+- v634 rebuilds and freezes current owners for **89 UI/catalog/contract cases
+  per Qt major, repeated three times**; the complete **38-row depth** matrix
+  and formal YOLOv7 source matrix follow. Superseded v609 waiters are retained
+  as explicitly retired receipts, without starting their stale builds.
+- v633 runner checks pass **186/186** and the repository-wide strict plugin
+  boundary gate passes. v635 counts **135/204 exact checkpoint declarations**,
+  still PARTIAL; declarations do not mean complete source/workflow acceptance.
+  Neither TODO document is complete. Cleanup remains **128.739 GiB** reclaimed.
+  Evidence: `build_app/Testing/parity-continuation/model-port-inspection/`.
+
+### Continuation v604-v612: exact metrics and continued source migration
+
+- v604 removes only byte-identical completed conversion copies and disposable
+  patch-replay trees. Cleanup totals **128.739 GiB** reclaimed; original
+  checkpoints, failed receipts and active frozen runtimes remain available.
+- v606 passes **9/9 Qt6 CPU source scenarios**, with two attempts per row and
+  unchanged artifacts. Exact `json0/` metric paths resolve the duplicate
+  stdout/report ambiguity; all numeric thresholds remain unchanged. Earlier
+  v599/v601/v603 failures are preserved. v607 runner checks pass **186/186**;
+  v605 focused Qt6 catalog/assets/backend contracts pass **3/3**.
+- v594 passes three source images each for V1 Large and V2 Base using the
+  existing depth engine. V2 Large source verification continues. v609 queues
+  the complete 38-row depth matrix on both Qt builds after verified source
+  registration, rebuilding current owners before freezing their runtimes.
+- YOLOv7's exact original export is downloaded and hashed in v597/v610.
+  v611 reproduces the unsupported folded-anchor encoding. v612 extends only
+  the existing offline converter and source probe; conversion and all numeric,
+  backend, publication and UI acceptance remain pending.
+- CUDA ordered patch rebuilding and the retained old Vulkan matrix continue.
+  **131/204 checkpoint declarations remain partial**; neither TODO document
+  is complete. Evidence is under
+  `build_app/Testing/parity-continuation/model-port-inspection/`.
+
+### Continuation v593-v600: exact V1 Base and corrected source fixtures
+
+- v593 declares **131/204 checkpoint matches**, PARTIAL, after adding the
+  exact V1 Base source asset and three unchanged source-accuracy scenarios.
+  V1 Base passes bus and Sacre-Coeur in v591 and pinned Zidane in v592.
+  Its source SHA-256 is
+  `72167ed1a01123db200e6f715292e6f0dbb059affde6e88d36a7fab030e0ea4b`.
+- v595 reproduces both original Small GGUFs byte-identically after the Base
+  recovery fix. Runner checks pass **186/186** in v596. v599 runs the nine
+  corrected source rows on Qt6; remaining B/L conversion and numeric checks
+  run in v594 as the verified original downloads complete.
+- v600 preserves the active old Vulkan matrix, then transfers its serial
+  reservation to the patched runtime before further CUDA work. The old CUDA
+  failure remains evidence; obsolete unpatched matrices do not certify the
+  current implementation. Full 204 workflow and release acceptance stay open.
+- Evidence root: `build_app/Testing/parity-continuation/model-port-inspection/`
+  (`upstream-52017c-v593-inventory.json`, `depth-v594-remaining-sources`,
+  `depth-v595-small-reproduction`, `depth-v599-qt6-source`,
+  `gpu-v600-patched-handoff`).
+
+### Continuation v576-v592: relative-depth recovery and CUDA graph ownership
+
+- Cleanup remains **128.505 GiB** reclaimed, with about 192 GiB free. Active
+  frozen runtimes, pinned original checkpoints and failed receipts are retained.
+- v583 records **130/204 declared checkpoint matches**, still PARTIAL. Exact
+  V1/V2 small source models use the existing depth engine. V1 class-position
+  recovery and F32 convolution arithmetic resolve the v573 source discrepancies
+  without changing numerical gates. Native bus tolerance ratios are 0.00666
+  (V1) and 0.02333 (V2), against the unchanged maximum of 1.
+- v589 passes four existing relative-depth C ABI cases: V1/V2 small on Qt5
+  and Qt6. Both current 26-row CPU matrices continue. A separately diagnosed
+  Zidane fixture path was corrected to the shared pinned Ultralytics sample;
+  earlier frozen manifests and their results remain intact.
+- V1 Base exposes a distinct original export: its class position is an
+  independent initializer, while Small uses an Identity alias. The offline
+  converter now recovers both. v591 passes bus and Sacre-Coeur source checks;
+  its incorrect Zidane fixture path fails explicitly and v592 reruns the
+  corrected pinned sample. Base/Large source downloads and complete numeric,
+  catalog, publication and UI acceptance remain open.
+- v529 completes **175/176 CPU PASS**; the single failure is the old black
+  RT-DETR X fixture's incorrect empty expectation. v588 runs the full updated
+  **177-row** matrix, preserving that false positive and the prior failure.
+- v570 RT fixture checks pass Vulkan 2/2 but fail CUDA 0/2 at an invalid
+  nonempty-graph assertion. Ordered patch 0037 removes that assertion from
+  the content-hash cache key, whose existing hash supports zero nodes. Both
+  CUDA patch chains pass forward, reverse and idempotent replay. A fresh CUDA
+  build is running; the six-case Qt6 CPU backend registry, including repeated
+  empty/leaf/compute transitions, passes. GPU acceptance remains pending.
+- Evidence root: `build_app/Testing/parity-continuation/model-port-inspection/`
+  (`depth-v576-class-position`, `depth-v577-f32-native`,
+  `upstream-52017c-v583-inventory.json`, `depth-v581-current`,
+  `depth-v584-qt6-current`, `depth-v589-typed-contract`,
+  `depth-v590-v1-base`, `depth-v591-v1-base`, `depth-v592-base-zidane`,
+  `cuda-v586-empty-graph`, `native-v588-current-cpu`, `gpu-v570-current`).
+  Neither TODO document is complete; no release or performance claim is made.
+
+### Continuation v562-v575: reclaimed intermediates and source isolation
+
+- Cleanup now totals **128.505 GiB** reclaimed, with approximately 194 GiB
+  free. v562 removes only completed, redundant GELAN experiment weights;
+  original sources, failed receipts and active frozen runtimes are retained.
+- v568 records **128/204 declared checkpoint matches**, PARTIAL. Existing
+  SAM2 base-plus implementation and published GGUF pass **3/3 each on CPU,
+  Vulkan and CUDA** in v564/v570; no duplicate SAM inference engine is added.
+  Tiny/small CPU passes remain separate from their pending GPU acceptance.
+- DAMO passes **63/63 each on Vulkan and CUDA**. GELAN v559 completes
+  **36/36 CPU PASS** with the explicit mixed quantization and unchanged
+  thresholds. Its GPU matrices remain queued in the single v570 runner.
+- RT-DETR X source truth distinguishes gray 114 (empty) from black 0
+  (one false positive). Both corrected fixtures pass CPU in v569, retaining
+  the prior failed matrix and the black detection. Full current regression
+  remains required. Updated runner checks pass **186/186** in v571.
+- Exact Depth Anything V1/V2 small exports map all 234 inference parameters
+  into the existing depth engine. v574 verifies **35/35 input cases exactly**
+  against source OpenCV preprocessing. Full inference remains **FAIL** in
+  v573 at the unchanged elementwise gate; converted weights are not yet
+  registered as accepted migrations. v575 isolates source graph, recovered
+  framework and native layers before further production changes.
+- Full 204 workflow acceptance, the current Grounding matrix, remaining
+  numerical failures and aggregate/UI regressions remain open. Older depth
+  20-row passes do not certify the newly changed source-depth implementation.
+  Evidence: `build_app/Testing/parity-continuation/model-port-inspection/`
+  (`storage-cleanup-v562`, `sam2-v564-base-plus-native`,
+  `upstream-52017c-v568-inventory.json`, `gpu-v570-current`,
+  `gelan-v559-source`, `rtdetr-v569-fixture-native`,
+  `depth-source-v572-conversion`, `depth-v573-build`,
+  `depth-v574-preprocess`, `depth-v575-layer-diagnostic`).
+
+### Continuation v531-v561: source bindings and current numeric evidence
+
+Evidence root: `build_app/Testing/parity-continuation/model-port-inspection/`.
+Inventory `upstream-52017c-v561-inventory.json` records **127/204 declared
+checkpoint matches**, PARTIAL. Declaration coverage is not executable,
+workflow, publication or release acceptance. Cleanup remains 127.982 GiB
+reclaimed, with about 194 GiB free at this checkpoint.
+
+| Scope | Verified evidence | Remaining acceptance |
+|---|---|---|
+| Depth, current cubic owner | v538 Qt5 and v541 Qt6: 20/20 CPU each, all ten catalog models at 224 and 504; immutable source/runtime identities | v539 Vulkan/CUDA; independent upstream truth and performance remain separate |
+| Grounding source dependencies | v540 registers exact SwinT/SwinB, SAM2 large, SAM-HQ L and OpenVision source checkpoints; v542 dual Qt 5 cases x3 PASS | Current full 23 scenarios in v543/v544 |
+| Existing SAM2 tiny/small | v553 tiny 3/3 and v555 small 3/3 original-source point, box and crop-edge masks PASS; v561 registers six scenarios using published F16 GGUFs | Current full matrix and Vulkan/CUDA; base-plus source download/reference remains pending |
+| GELAN low-threshold quantization | v551 regression-only Q8 experiment passes original thresholds; v554/v556 reproduce identical tensor data; v557 dual Qt 6 cases x3 PASS | v559 complete 36-row CPU and v560 Vulkan/CUDA; publication remains pending |
+| Prior native owners | v459 Vulkan/CUDA 140/140 each; v483 DAMO Vulkan 63/63; v514 RT-DETR L/X dual Qt 84 cases x3 | DAMO CUDA, R50 v528, v529/v530 and other existing failures remain open |
+
+The GELAN mixed model is explicitly named
+`gelan-c-source-f16-feature-regression-q8_0.gguf` (50,394,496 bytes,
+SHA-256 `95881c903b8aaaf18a27e74ec56fab77ea8a0f82b068d1f37d97a5739afcc4ad`).
+It retains F16 feature/classification paths and quantizes only the regression
+heads, so its size remains close to F16. No memory or performance improvement
+is claimed. Existing F32/F16 payloads remain unchanged; reconversion adds only
+the two explicit default `align_corners=0` metadata values. Old failed Q8
+receipts and their frozen runtimes remain retained. Runtime math and numeric
+thresholds are unchanged. Runner checks pass 186/186; public-boundary audit
+passes. Product inference remains GGML-only; original ONNX files execute
+solely as offline references/conversion inputs.
+
+### Continuation v513-v530: Paddle RT-DETR R50 and current acceptance
+
+- Cleanup remains **127.982 GiB** reclaimed; approximately 198 GiB is free
+  at this checkpoint. Source checkpoints, failure receipts and active frozen
+  runtimes are retained.
+- Inventory `upstream-52017c-v527-inventory.json` records **119/204 declared
+  checkpoint matches**, PARTIAL. Full workflow and publication acceptance
+  remain separate requirements; both TODO documents remain open.
+- v527 registers the exact Paddle R50 checkpoint through the existing D-FINE
+  executor, catalog and typed API, with five source-pinned scenarios. The
+  original 416 F32 tensors are preserved. Source behavior includes cubic
+  RGB input, conditional sigmoid, confidence 0.25, query order, class filtering
+  and coordinate lower bound 1. The UI hides the inapplicable IoU control.
+- The v512 geometry-only success did not satisfy query order: its low-score
+  result swapped adjacent queries. v523/v525 resolve this with explicitly
+  ordered cubic arithmetic and pass **5/5 formal CPU scenarios**, including
+  all 280 low-threshold detections. Score and box gates remain 0.005 and
+  1.5 pixels. The compiled cubic kernel matches source bus/Zidane bytes;
+  an odd random image retains 46 one-byte differences, so this is not a
+  general bit-exact OpenCV resize claim.
+- The shared cubic owner preserves the depth task's previous separate
+  arithmetic. v523 verifies **42 format/stride/shape cases byte-identically**
+  against the old depth implementation. Full affected depth gates remain
+  required. v526 reconverts RT-DETR L/X byte-identically to v503.
+- v504 failed a test-side catalog ownership error: D-FINE entries had been
+  added to qYOLO's expected counts. v514 restores the unchanged YOLO counts
+  (353 total / 123 detection), retaining the original failures. Both corrected
+  Qt sequences remain active. v528 builds the R50 version for **86 cases x3**
+  per Qt major, followed by loader and original-source sample audits.
+- v529 executes the current **176-row** native CPU matrix; v530 queues its
+  Vulkan/CUDA matrices after v511. These commands remain pending and are
+  not counted as passing evidence. v507/v491 and OCR/aggregate gates continue.
+- DocLayout v489 completes **82 cases x3 on both Qt majors**, plus loader
+  and original-sample audits. Native v459 completes **140/140 Vulkan PASS**
+  and **140/140 CUDA PASS**. YOLOv9 and DAMO continue serially in v483.
+- Runner tests pass **186/186** and the strict public plugin-boundary audit
+  passes after R50 registration. No RF-DETR or SAM implementation is changed
+  by this continuation. Complete 204 migration, remaining numeric failures,
+  publication and full platform acceptance remain open.
+  Evidence: `build_app/Testing/parity-continuation/model-port-inspection/`
+  (`rtdetr-v514-catalog-owner`, `rtdetr-r50-v523-kernel`,
+  `rtdetr-r50-v525-focused`, `rtdetr-v526-conversion-regression`,
+  `rtdetr-r50-v527-registration`, `rtdetr-r50-v528-build`,
+  `rtdetr-r50-v529-source`, `rtdetr-r50-v530-gpu`, `gpu-v483-continuation`).
+
+### Continuation v493-v512: RT-DETR source graph reuse
+
+- Cleanup remains **127.982 GiB** reclaimed; approximately 204 GiB is free.
+  Pinned source checkpoints, failed numeric evidence and active frozen
+  runtimes remain retained. New runtime snapshots share unchanged files.
+- Inventory `upstream-52017c-v503-inventory.json` records **118/204 declared
+  checkpoint matches**, PARTIAL. These declarations do not certify complete
+  migration or workflow acceptance.
+- v503 integrates RT-DETR L/X through the existing D-FINE graph, session,
+  catalog and public result API. All original F32 payloads are preserved.
+  Source confidence filtering, query order, float32 coordinate restoration,
+  class selection and preserve/replace controls are retained. Ten additional
+  manifest declarations cover bus, Zidane, empty, low-confidence and class
+  filtering. Both entries remain local-only pending publication acceptance.
+- Independent v502 source experiments show stable counts/labels and scores
+  within the existing D-FINE band. X low-confidence has one one-pixel corner
+  difference; its stricter experimental failure is retained. The formal
+  gate remains unchanged at 0.005 score and 1.5-pixel box error and additionally
+  requires source query order. This is not a bit-exact equivalence claim.
+- v504 builds and freezes both Qt majors for 84 registrations repeated 3x,
+  loader checks and two original public-checkpoint sample audits. v507 runs
+  the complete 171-row current native-owner CPU matrix. v511 queues its
+  Vulkan/CUDA matrix behind the serialized v505 continuation. All remain
+  pending; queued commands are not acceptance evidence.
+- v489 Qt6 completes 82 registrations 3x plus loader and sample audits;
+  Qt5 remains active. Native v459 Vulkan completes **140/140 PASS**; CUDA,
+  YOLOv9 and DAMO remain serialized in v483. v506 ensures the verified
+  reserved GPU parent is resumed if v483 reaches its missing cleanup helper;
+  an orchestration failure must remain distinct from numeric row results.
+- Paddle RT-DETR R50 is a separate source contract: cubic input resize,
+  conditional sigmoid, query order and coordinate lower bound 1. v508
+  preserves all 416 F32 tensors during static normalization. The first
+  isolated native candidate fails at constant-mask Where; v512 lowers this
+  to exact zero/original-row selection through existing GatherND. R50 is
+  not registered or counted yet; independent numeric acceptance is pending.
+- Full 204 migration, strict numeric failures, OCR and aggregate/UI gates,
+  remaining native backend acceptance and model publication stay open.
+  Both TODO documents remain until all required work is complete.
+  Evidence: `build_app/Testing/parity-continuation/model-port-inspection/`
+  (`rtdetr-v503-registration`, `rtdetr-v504-build`, `rtdetr-v507-source`,
+  `rtdetr-v511-gpu`, `rtdetr-r50-v508-inspection`,
+  `rtdetr-r50-v512-lowering`, `gpu-v483-continuation`).
+
+### Continuation v486-v492: DocLayout source migration
+
+- Cleanup remains **127.982 GiB** reclaimed; approximately 209 GiB remains
+  free. Original source checkpoints, failed gates and active frozen binaries
+  are retained. This continuation uses shared payload links for new runtimes.
+- v488 inventory records **116/204 declared checkpoint matches**, PARTIAL.
+  Declaration coverage does not establish complete workflow acceptance.
+- Formal DocLayout conversion v486 is byte-identical to the qualified v485
+  F32 container: SHA-256 `908bac2484c6282efdd2b1a1decf948fdfc016197c3db3ae5e946fa60128212a`.
+  Both official document pages, low confidence and empty input pass CPU
+  source truth (4/4); maximum box-center error is 0.0001220703125 pixels.
+- v488 extends the existing YOLO converter, graph, catalog, public C ABI,
+  shared assets, worker and class dialog. Five pinned manifest declarations
+  cover document pages, low/empty results and source class selection.
+  End-to-end TopK precedes class filtering; NMS class selection precedes its
+  caps. A focused geometry fixture protects this order. The source adapter
+  declares multiple output modes but always creates detection rectangles;
+  no invented point/polygon conversion is substituted for that behavior.
+- v489 builds and freezes both Qt majors for 82 registrations repeated 3x,
+  followed by loader and public-sample audits. v491 will run the 161-row
+  current native-owner CPU matrix, including the new document scenarios.
+  These gates are active; three-backend completion remains pending.
+- DAMO v484 completes **63/63 CPU PASS**; v477 Qt6 completes **81 cases x3**
+  and loader/sample audits. The Qt5 third round remains active.
+- Gold v487 proves the source and native letterbox tensors byte-identical
+  across 1,228,800 floats. The remaining Gold-N GPU corner error is therefore
+  downstream of input preparation; strict thresholds remain unchanged.
+- v492 acquires the three exact RT-DETR upstream checkpoints independently;
+  Ultralytics and Paddle adapters have different numeric contracts and are
+  not treated as interchangeable. Acquisition is not migration acceptance.
+- Runner tests pass **186/186** and strict plugin ABI-boundary audit passes.
+  Full 204 migration, OCR/aggregate gates, serialized GPU acceptance and
+  remaining strict numeric failures are still open. Both TODOs remain.
+
+### Native variant continuation — 2026-12-04 (v473-v485)
+
+The current pinned inventory reports **115/204 declared checkpoint matches**
+and PARTIAL. These declarations do not certify complete workflow parity.
+Cleanup has reclaimed **127.982 GiB**, with about 209 GiB currently free.
+
+DEIMv2 passes 73 registrations three times on both Qt majors; Gold passes
+77 registrations three times on both majors, with loader and sample audits.
+The corrected native source matrix completes CPU **140/140 PASS**; unchanged
+Vulkan/CUDA commands continue through the repaired serialized v483 queue.
+
+DAMO T/S/M/L pass native CPU 12/12 and Vulkan/CUDA 24/24; the existing 47-row
+D-FINE CPU matrix also passes. They are registered through the same executor
+and catalog, with pre-NMS class filtering and source-preserving uncapped
+outputs. The expanded 63-row source matrix and 81-case repeated dual-Qt
+gates remain active. Gold-N low-threshold GPU precision remains unresolved;
+the isolated scalar-Div candidate also fails and was not integrated.
+
+DocLayout-YOLO's original dilated/gated graph is being checked against two
+pinned official document pages before registration. Application inference
+remains GGML/GGUF. Full migration, remaining numerical failures, OCR and
+aggregate/UI acceptance remain open; publication stays held.
+Evidence: `TODOS2.md`, continuation v473-v485, and
+`build_app/Testing/parity-continuation/model-port-inspection/`.
+
+### Native variant continuation — 2026-12-04 (v460-v472)
+
+The current pinned inventory has **111/204 declared checkpoint matches** and
+remains PARTIAL. It does not certify complete upstream workflow parity.
+RT-DETRv2, DEIMv2 and Gold-YOLO extend existing task owners; application
+inference stays GGML/GGUF. ONNX/ORT are offline conversion and independent
+reference tools only. Existing Grounding 23-scenario three-backend evidence
+and the user's vendor-service deferral remain unchanged.
+
+Gold N/S/M/L pass CPU 12/12. Combined Vulkan/CUDA pass 22/24; Gold-N
+low-threshold collapsed-box coordinate errors remain unresolved under the
+unchanged gate. Gold dual-Qt 77-case repeated gates are active. DEIMv2 Qt6
+passes 73 cases three times plus loader/sample audits; Qt5 and the corrected
+140-row three-backend source acceptance are not yet complete. DAMO's four
+native prototypes pass CPU 12/12 and await serialized GPU qualification and
+existing-model regression before production registration.
+
+Cleanup has reclaimed 127.982 GiB. Receipts and remaining failures are in
+`TODOS.md` / `TODOS2.md`, continuation v460-v472, and their referenced
+`build_app/Testing/parity-continuation/model-port-inspection/` artifacts.
+The full migration, strict numeric failures and remaining aggregate/UI gates
+remain open; publication stays held.
+
+### Source-head migration continuation — 2026-12-04 (v299–v313)
+
+Cleanup v258 recovers 123.6578 GiB with retained-runtime dependency checks.
+YOLO11s classification passes 22 registrations 3x per Qt major; the saved
+1000 flags match source truth. The missing Zidane input is registered as an
+independently pinned shared asset; all nine source rows are rerun without
+relaxing checks. YOLOv8s classification, YOLOv8n pose and YOLOv8s OBB reuse
+existing owners and pass initial F32 truth, 25 registrations 3x per Qt major,
+and actual saved-output comparisons (1000 flags, 3 people / 46 keypoints,
+297 ships / 3 harbors). Full three-backend rows remain pending.
+
+Inventory v303 has 59 declared checkpoint dependency matches, not 59 completed
+workflows. The 204-config migration, strict quantized failures, full OCR and
+aggregate gates remain open. Both TODOs and the publication hold remain.
+Detailed receipts, exact errors and the fixture correction are recorded in
+`TODOS2.md`, section v299–v313, and
+`build_app/Testing/parity-continuation/model-port-inspection/continuation-v314/`.
+
+### Grounding three-backend closure and YOLO continuation — 2026-12-04 (v283–v298)
+
+The retained v161 runtime completes all 23 local Grounding pipeline scenarios
+on CPU, Vulkan and CUDA: **23/23 on each backend**, with unchanged execution
+artifacts. This includes the existing OpenVision/Grounding and SAM prompt
+compositions; it does not qualify a separately unported source checkpoint.
+Vendor GroundingDINO service acceptance remains explicitly deferred by the
+user. No credential is requested or written by this continuation.
+
+YOLO11s OBB reuses the existing graph and public typed result. All 96 learned
+groups and 193 tensors are consumed; three local precisions and twelve source
+rows are registered beside the existing YOLO26 OBB rows. Both Qt majors pass
+twenty owning registrations 3x without skips; both loader audits cover nine
+binaries and preserve the 691 published catalog rows. Four saved F32 outputs
+match the pinned source's 300 rotated boxes, ordered corners and direction:
+maximum coordinate error 0.00017910728 px, score error 1.01327896e-6 and
+direction error 4.8599325e-7 rad. CPU completes **11/24**, with strict quantized
+failures retained. The new source's high-threshold fixture returns no source
+boxes and fails the positive-reference requirement; this is unresolved.
+GPU validation remains in the serialized queue.
+
+YOLO11s classification consumes all 40 learned groups / 80 tensors using the
+existing classifier graph. Its first dual-Qt run fails model loading: the
+source converter wrote feature-level metadata `nl=0`, while the existing
+converter and loader require `nl=1`. v298 regenerates the three assets; the
+original conversion and failed v294 gates remain preserved. A separate source
+probe omission skipped the pinned constructor's class-dictionary normalization;
+the probe now executes that exact constructor statement before comparing all
+1000 probabilities and flags. Classification is not yet accepted.
+
+The v293 inventory reports **56 declared checkpoint dependency matches**;
+these are not 56 completed workflows. The 204-config complete migration,
+remaining accuracy failures, full OCR and aggregate/UI regressions remain
+open. Both root TODOs stay in place and publication remains held.
+
+Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
+`continuation-v297/grounding-readback.json`, `restart-v165/grounding/`,
+`yolo11s-obb-v283-registration/ui-source-rotations.json`,
+`yolo11s-obb-v286-build/`, `yolo11s-obb-v291-source/`,
+`yolo11s-cls-v294-build/`, `yolo11s-cls-v298-diagnosis/`,
+`upstream-52017c-v293-inventory.json` and `gpu-queue-v279/`.
+
+### Exact YOLO11s pose continuation — 2026-12-03 (v273–v282, v289)
+
+The existing YOLO graph/converter now consumes all 96 source parameter groups
+and 193 tensors of the pinned official YOLO11s pose export. Three local
+F32/F16/Q8 recipes, two offline reference assets and six structured scenarios
+reuse the task catalog, public typed pose API and shared sample workflow.
+The source keypoint decode uses `2 * raw + anchor - 0.5`; existing YOLO26
+models keep their original decode. The plugin now follows source visibility,
+integer coordinates and the detection-box inclusion filter.
+
+Qt5 and Qt6 each pass eighteen owning registrations three times, zero skips.
+Both loader audits cover nine binaries, and all 691 published catalog rows
+remain identical. Four public sample warm-cache checks pass. Four saved F32
+UI outputs match the pinned source: YOLO11 has four people / 50 visible points,
+YOLO26 four people / 49 points, with identical labels and grouping.
+Maximum coordinate error is 0.0001220703125 px and score error 7.1525574e-7.
+The frozen runtime and execution artifacts remain unchanged.
+
+CPU source accuracy/stability completes **16/18**. All nine YOLO11 rows pass
+across F32/F16/Q8 and default/low/empty inputs. Original YOLO26 Q8 default and
+low-threshold rows still fail: default loses one reference detection and has
+visibility error 0.020044267; low has score error 0.026761986 and visibility
+error 0.031427681. Limits remain 0.02 for score/visibility and zero unmatched
+detections. The old failed matrices and new failures are retained.
+
+The first Qt6 run exposed a missing old YOLO26 F32 pose fixture; its pinned
+canonical file is now explicitly staged. Controller failures before inference
+(hard-coded closure size and unfiltered mixed published/local preflight)
+remain recorded; v282 uses the verified owner snapshot and six exact model
+selectors. GPU rows await the serialized queue. YOLO11 OBB is being verified
+separately. A checkpoint binding does not qualify tracking, SAHI or an entire
+upstream workflow. The complete 204-config migration and other regressions
+remain open, publication stays held, and both root TODO documents remain.
+
+Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
+`yolo11s-pose-v273-registration/`, `yolo11s-pose-v274-build/`,
+`yolo11s-pose-v276-build/`, `yolo11s-pose-v282-source/`,
+`upstream-52017c-v278-inventory.json`, `gpu-queue-v279/` and
+`continuation-v289/readback.json`.
+
+
+## Exact YOLO11s segmentation — 2026-12-03 (v259–v272)
+
+The existing converter/graph now consume all official 100 learned groups and
+201 tensors; three local GGUF precisions retain exact source F32 parameters.
+Both Qt majors pass sixteen registrations 3x, verified frozen loaders/sample
+preparation and unchanged 691-row published metadata. Both actual saved F32
+UI outputs have five exact source polygons. CPU finishes 5/9: all F32 and empty
+rows pass; four quantized contour/count/score failures retain the strict gates.
+Same-weight diagnostics show weight-induced and additional arithmetic drift.
+GPU rows remain serialized behind earlier gates. The v263 inventory's 52 source
+bindings do not qualify 204 complete workflows. Detailed failures and retained
+preflight/build attempts are in both root TODOs and `continuation-v272/` under
+`build_app/Testing/parity-continuation/model-port-inspection/`.
+
+## Four remaining YOLOv8 segmentation sizes — 2026-12-03 (v241–v257)
+
+The remaining Nano/Medium/Large/X segmentation sizes reuse published GGUFs
+and the existing graph; all 812 tensors are identified against pinned source
+exports. Four offline-only source assets and 24 scenarios add 36 rows per
+backend. Final CPU completes 22/36; all twelve F32 rows pass, including
+eight positive cases with minimum mask IoU 1 and maximum
+polygon error 0 px. Quantized failures
+retain their original mask, polygon, count and score gates. Same-weight
+source diagnostics identify both weight-induced and native arithmetic errors.
+
+Qt5/Qt6 each pass fifteen registrations 3x, zero skips, verified frozen loaders
+and unchanged 691-row published metadata. All eight real saved F32 UI outputs
+have exact source vertices; Run/Preserve and eight warm sample preparations
+pass. Inventory v249's 50 source bindings include Medium ByteTrack's shared
+weight, not accepted tracking behavior or 204 complete workflows. Grounding
+CPU/Vulkan pass 23/23 each; its CUDA, these segmentation GPU rows, full OCR
+and aggregate Qt gates remain open. Publication stays held; both root
+TODOs retain detailed failures and evidence in the v241–v257 checkpoint and
+`build_app/Testing/parity-continuation/model-port-inspection/continuation-v257/`.
+
+## Complete Grounding Vulkan source gate — 2026-12-03 (v255)
+
+The complete pinned Grounding Vulkan matrix now passes 23/23 on the
+unchanged 141-file frozen v161 runtime. Every row passes both process
+attempts, reports the requested Vulkan backend and retains its pinned golden
+identity. CPU passes 23/23; final CUDA is running. This closes source accuracy
+and stability for the full Vulkan matrix, with no performance/release or
+vendor-service claim. Detailed scope and evidence are in the v255 checkpoint
+in `TODOS2.md` and `continuation-v255/grounding-vulkan-readback.json` under
+`build_app/Testing/parity-continuation/model-port-inspection/`.
+
+## YOLOv8s segmentation source and UI checkpoint — 2026-12-03 (v227–v245)
+
+YOLOv8s segmentation reuses the published GGUFs and existing AICore graph.
+The offline probe normalizes pinned canvas boxes to source-image coordinates
+and accepts matching empty-mask/polygon absence without weakening nonempty
+checks. The final owning CPU source matrix is 5/9: both positive F32 rows and
+all empty-input rows pass with mask IoU 1 and polygon error 0. F16/Q8 retain
+four polygon/vertex-count failures; Q8 low-threshold mask IoU is 0.90705128.
+Same-weight source-graph diagnostics establish weight-induced and additional
+native arithmetic differences; all original thresholds remain unchanged.
+
+Both Qt majors pass eleven registrations 3x without skips. Real Run saves
+six F32 instances with exact upstream polygon vertices, and Preserve appends
+six. Loader/sample audits and unchanged 691-row published metadata pass.
+Inventory v243's 45 checkpoint declarations do not qualify 204 complete
+workflows. GPU, full OCR and aggregate Qt gates remain open; publication stays
+held and vendor-service acceptance remains explicitly deferred. Details and
+retained failures are in the v227–v245 checkpoint in `TODOS2.md` and
+`build_app/Testing/parity-continuation/model-port-inspection/continuation-v245/`.
+
+## Segmentation source checkpoint — 2026-12-03 (v210–v226)
+
+YOLO26s segmentation reuses the published GGUFs and existing AICore graph.
+The owning probability/crop policy and qAnyLabeling contour ordering now
+match pinned source semantics. Both Qt majors pass ten registrations 3x,
+zero skips and unchanged artifacts; actual UI F32 polygons have zero vertex
+error against the source. CPU v222 finishes 7/9: F32/F16 and empty inputs
+pass; Q8 bus/low-threshold polygon/count/score failures remain. Same-weight
+framework substitution identifies weight-induced and additional native
+arithmetic differences without replacing the original oracle or thresholds.
+Runner 186/186 and retained-output controls pass. Inventory v224's 44 source
+dependency declarations do not qualify 204 configs / 91 adapters. Full GPU,
+OCR and Qt aggregate gates remain open. Detailed metrics and evidence are in
+the v210–v226 checkpoint in `TODOS2.md` and
+`build_app/Testing/parity-continuation/model-port-inspection/yolo26s-seg-v222-source/`.
+
+
+## Pose and OBB source checkpoint — 2026-12-03 (v199–v209)
+
+YOLO26s pose and OBB reuse the existing published GGUFs and AICore graph.
+The private pose inverse transform now respects 2D/3D keypoint strides and
+preserves visibility. CPU source gates finish pose 7/9 and OBB 6/12 with
+unchanged artifacts. Pose F32/F16 and OBB F32 pass; remaining quantized
+count/score/visibility differences still fail unchanged bounds. The OBB
+source input is 1024; its high-confidence case returns 38 upstream boxes,
+versus 38 native F32, 36 F16 and 44 Q8 boxes.
+
+Both checkpoints pass five owning registrations 3x per Qt major, zero skips,
+with frozen-runtime loader audits and unchanged 691-row published metadata.
+Runner 185/185 and inventory 31/31 pass. Inventory v209's 42 source dependency
+declarations do not qualify 204 configs / 91 adapters. Full GPU, OCR and Qt
+aggregate acceptance remains open; publication remains held. Detailed failures
+and retained evidence are in the v199–v209 checkpoint in `TODOS2.md` and
+`build_app/Testing/parity-continuation/model-port-inspection/yolo26s-obb-v208-source/`.
+
+## Exact RF-DETR source continuation — 2026-12-03 (v92–v94)
+
+The existing RF-DETR GGML owner now accepts pinned X-AnyLabeling Nano, Small,
+Medium, Base and Base-COCO exports through five local F32 catalog entries.
+The offline converter verifies source/config/template digests, reconstructs
+QKV tensors, omits training groups, and preserves the Base export's fixed
+position grid and pruned backbone. Application inference uses the public
+typed AICore API and native GGML; ONNX Runtime is limited to the truth probe.
+
+Nano/Small/Medium pass nine CPU scenarios (18 process attempts), including
+positive bus images, explicit negative synthetic images and exact ordered
+300-result low-threshold comparisons. F32 convolution inputs correct the
+source-profile drift caused by the stock F16 im2col operation; the legacy
+model path retains its previous numerical choices. Qt5 and Qt6 each pass
+the three RF-DETR registrations three times. The expanded five-checkpoint,
+15-scenario CPU gate is running; Vulkan/CUDA wait behind the active full
+Grounding and OCR gates. Evidence is under
+`build_app/Testing/parity-continuation/model-port-inspection/rfdetr-v91`,
+`rfdetr-v93` and `rfdetr-v94`.
+
+The current structural inventory binds 15 of 204 configurations across the
+91 adapter types. These are dependency declarations, not 204 completed model
+ports. Official RF-DETR Large has a 768-channel backbone and two projector
+levels (80/20), unlike the existing same-name 384-channel single-level GGUF;
+its SHA-pinned topology receipt remains separate from implemented ports.
+Publication and live vendor-service acceptance retain their existing status.
+
+## Custom GGUF acceptance update — 2026-12-03 (v88)
+
+The four affected workspace and real Run registrations now pass three times
+on **Qt5 5.15.2 and Qt6 6.4.2** (12 executions per major). Both receipts confirm
+unchanged runtime artifacts. Coverage includes import/persistence/missing-file
+references, reference-only removal, cancelled/confirmed cache-file deletion,
+renamed classification and OCR models, and a renamed multi-file VLM with its
+companions retained in the shared cache. OCR language now comes from the
+existing `ocr.source.name` GGUF metadata instead of the external filename.
+The seven selected post-fix OCR CPU numerical scenarios also pass; CUDA and
+Vulkan are queued. This closes the scoped custom-import/file-management Qt
+gate, not the complete upstream migration or release matrix.
+
+Evidence: `build_app/Testing/parity-continuation/model-port-inspection/custom-gguf-v84/dual-qt-custom-import-v88-closure.json`.
+
+## Continuation checkpoint — 2026-12-03 (v83–v87)
+
+Exact D-FINE S/M/L/X detection exports now have pinned source/config identities,
+GGUF conversion and native GGML consumers. CPU passes all eight scenarios,
+including a positive bus case for every checkpoint; CUDA/Vulkan are queued.
+The 204-config / 91-adapter inventory has ten complete structural dependency
+bindings, which are not complete migration/release evidence. Segmentation
+checkpoints and the remaining registrations retain their separate backlog.
+
+Custom GGUF import/reference persistence and per-file management are
+implemented through the existing catalog picker. A real paired OCR import
+test exposed a filename-derived language-tag defect; its owner fix and the
+complete dual-Qt repeats are in progress. The fresh frozen v83 complete
+23-scenario three-backend regression is also running. Current receipts and
+boundaries are recorded in `TODOS2.md` (v83–v87); historical passes below do not
+substitute for these pending final-runtime gates.
+
 ## Current acceptance checkpoint — 2026-12-02 (v81/v82)
 
 The OpenVision F32 precision fix passes every affected manifest consumer on
@@ -1717,3 +2457,371 @@ is not a prerequisite implied by the GGML-only runtime rule. Exact checkpoint
 identity, supported operators and numeric acceptance remain required for every
 migrated model; historical fixed-builder backlog prose does not establish an
 additional user requirement.
+
+
+## Exact RF-DETR detection and legacy compatibility checkpoint — 2026-12-03 (v97)
+
+All six official Nano, Small, Medium, Base, Base-COCO and Large detection
+exports now have local F32 conversions in the existing RF-DETR GGML task.
+Large reuses that owner with its verified 768-channel backbone, P3/P5
+projectors and 24-head/two-level/four-point cross-attention. There is no
+application ONNX Runtime or TensorRT inference dependency. All 18 selected
+CPU source-truth scenarios pass (36 successful process attempts), with
+unchanged score/box/rank gates. The three RF-DETR CTest registrations pass
+three repetitions on both real Qt5 and Qt6 runtimes. All 44 previously
+published models retain bit-exact CPU typed boxes, scores and binary-mask
+digests against the preceding frozen runtime, including repeated padded-BGR
+inputs. This is scoped numerical/compatibility evidence, not a performance
+or full-release claim.
+
+Evidence: `build_app/Testing/parity-continuation/model-port-inspection/rfdetr-v97/cpu-completion-receipt.json`,
+`legacy-compatibility-receipt.json` and `gpu-receipt.json` in the same folder.
+Vulkan/CUDA use the latest v97 frozen runtime and remain queued after the
+full Grounding, D-FINE and OCR gates. Older RF subset GPU queues were
+superseded before GPU execution; their completed CPU receipts remain intact.
+The structural inventory now binds 16 of 204 configurations, across the
+91 upstream adapters; these declarations do not establish 204 completed
+ports. RF-DETR Seg-Preview is the next exact export under inspection.
+Custom GGUF import/file-management retains the v88 dual-Qt acceptance.
+Publication remains paused and real vendor-service verification remains
+explicitly deferred by the operator.
+
+## Exact D-FINE segmentation continuation — 2026-12-03 (v130–v131)
+
+All five pinned upstream D-FINE-seg N/S/M/L/X exports now have local F32 GGUF
+conversions in the existing D-FINE GGML owner. Source/configuration hashes,
+asset digests, public catalog capabilities and 15 numeric manifest scenarios
+are registered. There is no ONNX/TensorRT inference dependency in the application.
+The public image/mask ABI retains caller-owned buffers and actual row strides.
+
+The complete 23-row CPU matrix passes 46 independent process attempts:
+eight detection scenarios plus three segmentation scenarios per model
+(positive bus, original gate image, and bus at confidence 0.01). Segmentation
+has exact ordered boxes, maximum score error 4.873e-6 and minimum mask IoU
+0.99990485; count/classes and repeated padded-BGR detections/masks agree.
+The score/box/mask gates remain 0.005 / 1.5 px / 0.99.
+
+The initial N-model discrepancy was in the offline reference: ONNX Runtime
+1.28's PadFusion replaced explicit zero padding before MaxPool with implicit
+pool padding, changing negative boundary activations. An isolated negative-input
+reproducer fails in 1.28 and matches ONNX zero-padding semantics in 1.32.
+The segmentation probe requires ORT >=1.32 and records its version. The failed
+old-reference metrics and minimal reproduction are retained under
+`model-port-inspection/dfine-seg-v128-trace/reference-padding-reproduction.json`;
+no GGML arithmetic was changed to emulate that reference defect.
+
+Qt5 and native Qt6 pass the D-FINE public contract and real annotation workflow
+three times each: polygon/rectangle selection, source IoU 0.7, mask fineness,
+Replace/preserve behavior and detection-only control visibility. The existing
+CLI-Anything path advertises `TASK=dfine-segment`; real polygon/mask and rectangle
+exports pass, and unsupported rotation output fails explicitly. Shared mask
+polygon conversion reuses the RF-DETR path. A catalog-name grouping fix also
+makes the non-quantization-suffixed D-FINE variants individually selectable.
+
+Evidence: `build_app/Testing/parity-continuation/model-port-inspection/dfine-seg-v130/`
+contains `cpu-completion-receipt.json`, `dual-qt-cli-receipt.json`, the CPU
+validation report, CLI receipts and Qt repeat logs. Vulkan/CUDA 23-row runs are
+queued after the existing RF GPU matrix with an immutable runtime, probe,
+manifest and runner. These queued rows are not PASS. Dataset-level accuracy,
+publication and native Windows/macOS acceptance remain open.
+
+The regenerated inventory has 22 exact source-checkpoint declarations out of
+204 configurations / 91 adapters. Declarations do not establish completed
+consumer/UI/backend/release acceptance: `complete_upstream_parity=false` and
+204 missing qualified consumer bindings remain. The two root TODO documents
+must therefore remain. Earlier detection-only descriptions of unimplemented
+D-FINE segmentation are historical and superseded by this checkpoint.
+
+## D-FINE complete backend checkpoint — 2026-12-03 (v140)
+
+The fixed runtime now passes the complete 23-scenario matrix on CPU, CUDA
+and Vulkan: eight detection scenarios and fifteen segmentation scenarios for
+N/S/M/L/X, with 46 successful independent process attempts per backend.
+All reports retain the original count/rank/score/box/mask limits, empty
+failures and unchanged runtime/probe/manifest/runner artifacts. The resolved
+devices are `cpu`, `CUDA0` and `Vulkan0`; minimum segmentation mask IoU is
+0.99990485 / 0.99973126 / 0.99982735 respectively (limit 0.99).
+
+Two owner-level fixes were necessary. Folded constant uploads and the
+ReduceMax identity tensor now carry `ggml_set_input`, preventing the Vulkan
+scheduler from leaving a view's base unallocated. The existing strict-F32
+matrix-product hint prevents GPU operand downconversion from changing
+low-confidence TopK/NMS membership. No backend skip, numeric-limit change or
+application ONNX/TensorRT dependency was introduced.
+
+The earlier v130 CUDA report resolved CPU in all 23 rows and is explicitly
+invalid as CUDA evidence. v136 repaired allocation but still failed all five
+low-threshold segmentation cases on each GPU; those failed records remain.
+The probe now rejects a requested/resolved backend mismatch. The final receipt
+is `build_app/Testing/parity-continuation/model-port-inspection/dfine-seg-v140/final-acceptance.json`.
+Dataset accuracy, native Windows/macOS, publication and controlled performance
+acceptance remain separate open gates.
+
+## YOLO11s local exact-source checkpoint — 2026-12-03 (v188–v191)
+
+Three local `yolo11s-source` F32/F16/Q8 recipes now use the existing YOLO
+GGML owner. The offline producer maps all 87 official learned convolution
+groups; all 175 F32 tensor readbacks are bit-exact. Two shared source assets
+and six manifest scenarios cover nine rows per backend. Download URLs are
+empty and labels explicitly say acceptance pending. Published metadata is
+unchanged; the application gains no ONNX inference dependency or model table.
+
+The initial CPU source gate passes 8/9. Q8 low-threshold output has 28 boxes
+versus 26 upstream; same-weight diagnostics isolate weight-storage and native
+Q8 arithmetic effects without qualifying the failure. Fresh CPU/CUDA/Vulkan
+runs use the repaired manifest/sample-catalog identity check. Tracking and
+SAHI configurations sharing these weights still require separate acceptance.
+
+Evidence: `build_app/Testing/parity-continuation/model-port-inspection/`
+contains `yolo11s-v188-source/`, `yolo11s-v190-build/` and
+`yolo11s-v190-source/`. See the v188–v191 audit checkpoint for numeric details.
+
+## YOLO26s published-model reuse checkpoint — 2026-12-03 (v194–v198)
+
+The existing published YOLO26s F32/F16/Q8 models and native graph now have
+one pinned offline source asset and six common-manifest scenarios, expanding
+to nine source rows per backend. All 102 learned convolution groups match
+uniquely within BN-fusion rounding; this is not bit-exact weight identity.
+No graph, converter, published model, model catalog or digest header changed.
+
+Fresh CPU source results are YOLOv8 39/45, YOLO11 8/9 and YOLO26 7/9, with
+unchanged execution artifacts. All F32/F16 rows pass. Original Q8 failures
+remain failures: YOLO26's official graph with exact dequantized Q8 parameters
+already exceeds the 0.02 score bound (0.02786982) and returns 16 low-threshold
+boxes versus 15 upstream. Thresholds and source truth were not changed.
+
+Both Qt majors pass the four owning registrations 3x, zero skips; all 691
+published rows retain identical metadata. Public sample preparation is verified
+from a warm cache. Existing picker gates and the 21-registration focused
+workflow gates also pass 3x on both Qt majors. The fresh Grounding CPU matrix
+passes 23/23; its serialized Vulkan/CUDA stages are running. Complete Qt/OCR,
+YOLO GPU, TrackTrack/SAHI and publication acceptance remain open. The structural
+inventory's 38 dependency declarations do not qualify 204 upstream consumers.
+
+Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
+`yolo26s-v194-source/`, `yolo26s-v195-build/`, `yolo26s-v197-source/`,
+`dual-qt-aggregate-v163/qt{5,6}-focused-v182.json` and
+`restart-v165/{cpu-receipt,queue-dependency-repair-v198}.json`.
+
+### Source-head migration and reproducible fixture continuation — 2026-12-04 (v299–v313)
+
+Cleanup v258 reclaimed **123.6578 GiB** from obsolete experiment groups and
+byte-identical redundant model copies. The retained runtime dependency audit
+passes; active jobs, source assets, model caches and failure receipts remain.
+This is storage recovery, not model acceptance.
+
+The corrected YOLO11s classifier passes 22 owning registrations 3x on both Qt
+majors without skips. Actual saved outputs preserve manual geometry/metadata
+and match all 1000 pinned-source flags. The selected local-only model preflight
+now resolves published obligations at their existing catalog owner instead of
+requiring unrelated downloadable rows. The runner's 186 tests pass. CPU v305
+passes six rows (bus/zero at F32/F16/Q8); three Zidane rows fail because the
+image was absent from the detection archive. The original failures remain.
+The missing original image is now a separate shared asset, pinned to official
+Ultralytics commit `6e43d1e1e5db72afbf686dee6745669bcb124b0a` with SHA-256
+`16d73869e3267a7d4ed00de8e860833bd1657c1b252e94c0c348277adc7b6edb`.
+Both owning builds and all nine source rows are rerun by v309/v310; no accuracy
+check or skip policy was relaxed. Fixture registration alone is not acceptance.
+
+YOLOv8s classification, YOLOv8n pose and YOLOv8s OBB reuse the existing GGML
+graph, typed APIs and UI workers. Exact named source parameters replace the
+newer topology checkpoint's weights before serialization; every learned group
+is consumed (27 / 72 / 72 groups respectively). Nine local precision recipes,
+six offline reference assets and twenty scenarios (thirty expanded rows) are
+registered. The three initial F32 truth probes pass. Both Qt majors pass all
+25 owning registrations 3x, zero skips, with unchanged execution artifacts;
+nine loader binaries per Qt preserve all 691 published catalog rows.
+
+Saved YOLOv8 F32 UI outputs match independent source truth on both Qt majors:
+1000 exact classification flags with preserved manual data; three people and
+46 visible keypoints with exact labels/groups (49 shapes); and 300 ordered
+rotations comprising 297 ships and three harbors. Maximum pose coordinate
+error is 0.0001068115234375 px. Maximum OBB corner, score and direction errors
+are 0.0001688478504320301 px, 8.344650268554688e-7 and
+3.254111744510624e-7 rad. Full CPU/Vulkan/CUDA acceptance remains pending.
+
+The new YOLO11s OBB high-confidence positive fixture uses 0.8, where the
+original source has detections; the old 0.9 empty-reference failure remains.
+The complete corrected 24-row gate is rerunning. Existing strict quantized
+count/score failures remain unresolved. GPU queue v304 waits for the running
+v279 batch to finish and takes over idle controllers only; corrected OBB,
+classifier and all three YOLOv8 head jobs precede the remaining OCR stages.
+
+Inventory v303 reports **59 declared checkpoint dependency matches** across
+204 configurations. These declarations are not completed upstream workflows.
+The complete 204-config migration, remaining numeric failures, full OCR and
+aggregate/UI gates remain open. Both root TODOs stay, and publication stays
+held. YOLO-World source inspection v313 first checks existing assets; no new
+World engine or completed-port claim has been introduced.
+
+Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
+`storage-cleanup-v258/`, `yolo11s-cls-v299-build/`,
+`continuation-v302/classifier-ui-source.json`, `yolo11s-cls-v305-source/`,
+`classifier-fixture-v308/`, `yolo-source-fixture-v309-build/`,
+`yolo11s-cls-v310-source/`, `yolov8-heads-v303-source/`,
+`yolov8-heads-v306-build/`, `yolov8-heads-v311-source/`,
+`yolov8-heads-v312-ui/ui-source-readback.json`,
+`yolo11s-obb-v301-source/`, `upstream-52017c-v303-inventory.json`,
+`gpu-queue-v304/` and `continuation-v314/`.
+
+
+### Continuation v318-v327: World UI closure and remaining source gates (2026-12-04)
+
+- World v2 source conversion now covers the four pinned s/m/l/x checkpoints
+  through the existing GGML graph and public typed detection API. The task
+  catalog owns twelve local GGUF recipes and eight offline source assets.
+  No publication or complete upstream-workflow qualification is claimed.
+- The World empty-prompt flow uses the checkpoint vocabulary. Explicit classes
+  retain the existing text-encoder path. Qt5 and Qt6 each pass all thirty
+  owning registrations three times without skips. Eight actual saved F32
+  annotation sidecars match the pinned source labels and rectangle coordinates
+  (maximum coordinate error 0.000125885009765625 px); published sample identities
+  remain unchanged. Evidence: `yolow-v318-build/qt5-sequence.json`,
+  `qt6-sequence.json`, and `saved-world-source-readback.json` beneath
+  `build_app/Testing/parity-continuation/model-port-inspection/`.
+- The frozen `yolow-v319-source/` controller runs 36 strict rows per backend;
+  its complete CPU/CUDA/Vulkan acceptance is still open. Existing GPU jobs
+  remain serialized and their failures remain retained.
+- YOLOv8 classification/pose/OBB source CPU coverage is 25/30, with five Q8
+  failures (`yolov8-heads-v311-source/`). YOLO11 classifier coverage remains
+  8/9 (`yolo11s-cls-v310-source/`). Final-head F16 diagnostics do not establish
+  a fix: the classifier improves on Zidane but regresses on bus, and World/OBB
+  still fail (`yolo-v325-mixed-head/`, `yolo11s-cls-v326-mixed-recipe/`).
+- The first five OpenImages source F32 models pass initial independent numeric
+  comparison. The remaining OpenImages/P6 conversions, owning catalog/UI
+  registration, quantized matrices, and GPU gates are still in progress under
+  `yolov8-oiv7-v321-source/`. Acquisition alone is not migration.
+- The v323 inventory records 63 declared checkpoint dependency matches and
+  204 incomplete workflow coverage rows. Both TODO documents remain required.
+
+
+### Continuation v328-v345 source additions
+
+| Source scope | Declared recipes | Verified evidence | Remaining acceptance |
+|---|---:|---|---|
+| YOLO11s classification, F16 attention stage with Q8 weights | 1 replacement | Three initial CPU probability fixtures pass; 29 tensors remain Q8 | Full nine-row source matrix on CPU/Vulkan/CUDA and matching UI quantization grouping |
+| Six OpenImages detectors plus P6 pose | 21 | Seven initial F32 comparisons; Qt6 37 registrations pass three times | Qt5, 63 strict rows/backend, saved source/UI comparison and publication |
+| Six YOLOv10 detectors | 18 staged | All initial F32 comparisons pass | Owning catalog/UI registration and 54 strict rows/backend |
+
+The v338 inventory has 71 declared checkpoint dependency matches and 204 open
+workflow coverage rows. Local source recipes have no invented download URL;
+publication and full workflow qualification remain separate unmet gates.
+
+### Continuation v346-v350 verified deltas
+
+| Scope | Verified evidence | Remaining acceptance |
+|---|---|---|
+| OIV7/P6, 21 GGUF recipes | Qt5 and Qt6 each pass 37 registrations three times; fourteen saved source/UI comparisons pass | Full 63-row/backend inference matrices and publication |
+| Mixed attention F16/Q8 classifier | All nine CPU source rows pass | Vulkan/CUDA and publication |
+| F32 segmentation precision repair | Isolated CPU/Vulkan/CUDA bus comparison has mask IoU 1 and polygon distance 0 | Production landing, both Qt gates and full affected backend matrices |
+| YOLOv9 C/E first source outputs | Six initial CPU comparisons pass across F32/F16/Q8 | GELAN, source catalog/UI registration, complete strict matrices and publication |
+
+
+### Continuation v351-v360 evidence delta
+
+| Scope | Current evidence | Remaining acceptance |
+|---|---|---|
+| YOLOv10 six exports | 43 CTests x 3 on both Qt majors; twelve saved annotation/source comparisons PASS | 54 full source rows per backend in v341 |
+| YOLOv9 C/E and GELAN C/E | Twelve initial CPU precision checks PASS; owning catalog/converter/UI integration v352 | 47 dual-Qt cases x 3 and 36 full source rows per backend |
+| F32 segmentation precision | Isolated CPU/Vulkan/CUDA full matrices each 5/9; all F32 and empty rows PASS | Four F16/Q8 positive failures on each backend remain failures |
+| Full upstream inventory | 81 declared checkpoint dependency matches; 186 runner tests and 104 subtests PASS | Zero fully qualified workflows; 204 workflow rows remain open |
+
+
+### Continuation v363-v381 evidence delta
+
+| Scope | Verified evidence | Remaining acceptance |
+|---|---|---|
+| YOLOv9/GELAN catalog | End-to-end metadata corrected; Qt6 47 CTests x 3 pass | Qt5 remaining repeats, loader/sample gates, 36 source rows per backend |
+| YOLO12 n/s/m/l/x | Isolated fifteen CPU and thirty GPU bus checks pass | n/s strict low-threshold recipes, production registration, full source and dual-Qt gates |
+| OpenImages/P6 | CPU 57/63 | Six OpenImages Q8 positive failures; Vulkan/CUDA |
+| YOLOv10 | CPU 48/54 | Six Q8 positive failures; Vulkan/CUDA |
+| YOLOv5 anchor heads | Isolated s/n F32/F16 initial CPU checks pass | s Q8 target mismatch, remaining variants, ownership and complete matrices |
+
+Inventory v360 omits qualification consumers during declaration scanning; its
+zero qualified count does not prove all existing implementations unverified.
+Complete immutable acceptance bindings for all 204 configurations remain open.
+
+
+### Continuation v382-v398 evidence delta
+
+| Scope | Verified evidence | Remaining acceptance |
+|---|---|---|
+| YOLOv9/GELAN | Both Qt majors: 47 CTests x 3, nine legacy loaders, four sample checks; eight saved-source comparisons PASS | Complete 36-row numeric matrices per backend |
+| YOLO12 | Formal n/s CPU fixture subsets PASS; x backbone-F32 diagnostic default/low inputs PASS | x formal mixed recipe, full CPU/Vulkan/CUDA and production dual-Qt gates |
+| YOLOv5 five anchor-head exports | F32/F16 initial CPU: 30/30; all 15 GGUF payloads reproduced by the public offline converter | Combined runtime, serialized GPU, ten-model registration and dual-Qt gates; Q8 strict failures remain diagnostic |
+| Storage | Approximately 127.23 GiB recovered with receipts, including two byte-identical YOLOv5 reproduction sets | Active runs and failed numeric artifacts preserved |
+
+The v385 x F16 low-threshold miss remains a failed receipt. The proposed mixed
+recipe changes weight precision; confidence and source-comparison gates stay
+unchanged. Prepared model entries and diagnostic passes do not establish the
+complete 204-workflow migration or release qualification.
+
+
+Continuation v399-v421 records stricter per-source progress:
+
+| Existing owner | Current evidence | Required remaining evidence |
+|---|---|---|
+| YOLO12 | v398 CPU 45/45; Vulkan/CUDA 88/90; Qt6 v374 52 cases x 3 PASS | Two GPU accuracy failures, Qt5 and formal source matrices |
+| YOLOv5 | Ten F32/F16 local recipes declared; CPU 30/30; serialized GPU running | Corrected Qt5 v407 / Qt6 v412: 57 cases x 3, source closure and saved annotations |
+| YOLOv6 | Six F32 local recipes declared; CPU 18/18; runner 186 tests PASS | Vulkan/CUDA and Qt5/Qt6 v414: 63 cases x 3; failed F16/Q8 remain diagnostics |
+| RT-DETRv2 | S prototype reuses D-FINE; eight bus detections match source within 0.000123 px | Five original-source matrices, catalog, both Qt majors and GPU acceptance |
+| Storage | Approximately 127.98 GiB recovered with identity receipts | Preserve active dependencies and failed evidence |
+
+All 204 workflows are not yet qualified. Offline ONNX exports remain conversion
+and reference assets; application inference uses the native monolithic AICore.
+
+### Continuation v681-v689: restart recovery and current catalog verification
+
+- Retain the interruption receipts from the host restart; an interrupted process
+  does not establish a completed matrix. Fresh runs use the preserved source,
+  manifest and runtime identities (`model-port-inspection/resume-v681/`).
+- Both current Qt builds and all three publication-contract checks per Qt major
+  pass. The new 94-case suites are running three repetitions each. The expected
+  published catalog now contains 867 task rows, including the eight supplemental
+  files; its exact URL, digest and destination comparison remains pending until
+  both suites finish (`regression-v682-current/`).
+- The current Qt6 YOLO-NAS CPU matrix passes all 27 rows with the original gates
+  (`yolonas-v683-native/qt6-receipt.json`). Qt5, Vulkan/CUDA, the 192-row detection
+  CPU matrix, the 38-row depth CPU matrix and the 161-row OCR CPU matrix remain
+  in progress. Partial raw OCR reports lack retained first-attempt outputs and
+  cannot replace the complete repeated-process stability gate.
+- Original RAM/RAM++ exports are being downloaded with checked HTTP ranges for
+  source identity and numerical comparison against the existing tagging owner.
+  ONNX remains an offline reference/conversion input. YOLOv5 segmentation is
+  under source-graph inspection; no additional migration is claimed. The source
+  declaration count remains 140/204 and complete upstream parity remains false.
+
+### Continuation v690-v700: original exports, class filtering and retained failures
+
+- Cleanup totals 128.739 GiB reclaimed. Frozen runtimes, original checkpoints,
+  numeric failures and interruption receipts remain preserved; available space
+  is approximately 163 GiB at this checkpoint.
+- The original RAM/RAM++ exports are downloaded and SHA-256 verified. All 117
+  learned Conv/MatMul/Gemm payloads in each export exactly match the existing
+  tagging owner. Vocabulary and threshold identity cover all 4585 tags; no
+  product ONNX runtime or duplicate tagging implementation was introduced.
+- RAM passes all nine original-export CPU rows on both Qt runtimes
+  (`ram-v690-original/`, `qt6-v698-source/ram.log`). RAM++ passes eight of nine
+  Qt5 CPU rows: Q8 on bus consistently omits tag index 1197 (11 selected versus
+  12 original tags). Both independent attempts fail the unchanged exact-tag
+  gate; F32/F16 and the other Q8 inputs pass (`ram-v694-original-plus/`).
+  Remaining Qt6 and serialized Vulkan/CUDA results are pending.
+- YOLOv5 segmentation F32 passes seven original-export CPU scenes, including
+  class filtering, empty output, threshold/NMS controls, masks and polygons
+  (`yolov5seg-v691-source/`). Private F16/Q8 candidates fail the existing polygon
+  gates and remain unqualified. GPU, Qt6 and publication acceptance remain open.
+- Segmentation class selection previously stopped at a second filename gate in
+  request preparation. The existing window, worker and C API now forward it.
+  The final eight real-window scenes pass three repetitions on each Qt major,
+  with no skips and unchanged frozen payloads (`ui-v693-class-filter/`). Keep
+  the earlier failing Qt5/Qt6 receipts under `ui-v692-class-filter/`.
+- GELAN passes all 36 rows on Vulkan and all 36 on CUDA. The serialized v684
+  queue continues GroundingDINO, SAM2, YOLO-NAS, depth and detection work; v700
+  follows it with RAM, RAM++ and YOLOv5 segmentation, retaining CPU numerical
+  failures while still checking every affected GPU backend. The old waiting
+  v695 coordinator was interrupted before any GPU work and retains its receipt.
+- The current declaration audit is 143/204 and PARTIAL
+  (`ram-v694-original-plus/upstream-inventory.json`). Declarations do not prove
+  completed workflows. RiO N is an unpublished reuse experiment in the existing
+  D-FINE executor; it has no completed numeric, UI or publication qualification.
+  Both TODO documents remain necessary.

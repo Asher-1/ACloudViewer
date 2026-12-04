@@ -125,14 +125,33 @@ bool infer_node(const Model& m,
 
     if (op == "Add" || op == "Sub" || op == "Mul" || op == "Div" ||
         op == "Pow" || op == "Min" || op == "Max" || op == "And" ||
-        op == "Or" || op == "Equal" || op == "Greater" || op == "Less")
+        op == "Or" || op == "Equal" || op == "Greater" || op == "Less" ||
+        op == "Mod")
         return eltwise();
     if (op == "Relu" || op == "Sigmoid" || op == "Tanh" || op == "Erf" ||
         op == "Exp" || op == "Log" || op == "Sqrt" || op == "Abs" ||
         op == "Neg" || op == "Floor" || op == "Ceil" || op == "Clip" ||
         op == "Cast" || op == "Identity" || op == "LeakyRelu" ||
-        op == "Softmax" || op == "LogSoftmax" || op == "LayerNormalization")
+        op == "Softmax" || op == "LogSoftmax" || op == "LayerNormalization" ||
+        op == "InstanceNormalization" || op == "Sign" || op == "Not" ||
+        op == "Cos" || op == "Sin" || op == "Reciprocal")
         return unary();
+    if (op == "Einsum") {
+        if (!a0 || !in(1) || attr_str(n, "equation", "") != "bqc,bchw->bqhw" ||
+            a0->size() != 3 || in(1)->size() != 4 || (*a0)[0] != (*in(1))[0] ||
+            (*a0)[2] != (*in(1))[1])
+            return false;
+        return single({(*a0)[0], (*a0)[1], (*in(1))[2], (*in(1))[3]});
+    }
+    if (op == "GatherND") {
+        if (!a0 || !in(1) || in(1)->empty() ||
+            attr_int(n, "batch_dims", 0) != 0 ||
+            in(1)->back() > static_cast<int64_t>(a0->size()))
+            return false;
+        std::vector<int64_t> result(in(1)->begin(), in(1)->end() - 1);
+        result.insert(result.end(), a0->begin() + in(1)->back(), a0->end());
+        return single(result);
+    }
     if (op == "MatMul") {
         if (in(0) && in(1) && in(0)->size() >= 1 && in(1)->size() >= 1) {
             // ONNX matmul: a 1-D operand is promoted with a 1-dim that is
@@ -160,6 +179,27 @@ bool infer_node(const Model& m,
             return single({(*in(0))[0], k});
         }
         return false;
+    }
+    if (op == "ConvTranspose") {
+        const auto* w = in(1);
+        const auto st = attr_ints(n, "strides");
+        const auto pads = attr_ints(n, "pads");
+        const auto dil = attr_ints(n, "dilations");
+        const auto outpad = attr_ints(n, "output_padding");
+        if (!a0 || !w || a0->size() != 4 || w->size() != 4 || st.size() != 2 ||
+            st[0] <= 0 || st[0] != st[1] || attr_int(n, "group", 1) != 1 ||
+            attr_str(n, "auto_pad", "NOTSET") != "NOTSET" ||
+            (*a0)[1] != (*w)[0] ||
+            std::any_of(pads.begin(), pads.end(),
+                        [](int64_t x) { return x != 0; }) ||
+            std::any_of(dil.begin(), dil.end(),
+                        [](int64_t x) { return x != 1; }) ||
+            std::any_of(outpad.begin(), outpad.end(),
+                        [](int64_t x) { return x != 0; }) ||
+            !attr_ints(n, "output_shape").empty())
+            return false;
+        return single({(*a0)[0], (*w)[1], ((*a0)[2] - 1) * st[0] + (*w)[2],
+                       ((*a0)[3] - 1) * st[1] + (*w)[3]});
     }
     if (op == "Conv") {
         const std::vector<int64_t>* w = in(1);
@@ -494,6 +534,28 @@ bool eval_host(const Model& m, const Node& n, HostConst* out) {
         const auto* s = shape_of(0);
         if (!s) return false;
         out->shape = *s;
+    } else if (op == "Transpose") {
+        const auto* source_shape = shape_of(0);
+        if (!source_shape) return false;
+        auto perm = attr_ints(n, "perm");
+        const int rank = int(source_shape->size());
+        if (perm.empty())
+            for (int d = rank - 1; d >= 0; --d) perm.push_back(d);
+        auto data = cv(0);
+        out->shape.resize(rank);
+        std::vector<int64_t> strides(rank, 1);
+        for (int d = rank - 2; d >= 0; --d)
+            strides[d] = strides[d + 1] * (*source_shape)[d + 1];
+        for (int d = 0; d < rank; ++d) out->shape[d] = (*source_shape)[perm[d]];
+        out->f.resize(data.size());
+        for (int64_t k = 0; k < int64_t(data.size()); ++k) {
+            int64_t rem = k, source = 0;
+            for (int d = rank - 1; d >= 0; --d) {
+                source += (rem % out->shape[d]) * strides[perm[d]];
+                rem /= out->shape[d];
+            }
+            out->f[k] = data[source];
+        }
     } else if (op == "Concat") {
         const auto* s0 = shape_of(0);
         if (!s0) return false;
@@ -728,7 +790,7 @@ bool infer_shapes(Model& m, std::string* error) {
             if (!in.empty() && is_weight(m, in)) m.info[in].host = true;
     if (m.info.count("orig_target_sizes"))
         m.info["orig_target_sizes"].host = true;
-    if (m.info.count("images")) m.info["images"].host = false;
+    if (m.info.count(m.image_input)) m.info[m.image_input].host = false;
 
     const auto is_host = [&](const std::string& name) {
         auto it = m.info.find(name);
@@ -762,7 +824,7 @@ bool infer_shapes(Model& m, std::string* error) {
                 m.info[n.outputs[0]].host = false;  // values
             if (n.outputs.size() > 1 && !n.outputs[1].empty())
                 m.info[n.outputs[1]].host = true;  // indices
-        } else if (op == "GatherElements") {
+        } else if (op == "GatherElements" || op == "GatherND") {
             for (const auto& o : n.outputs)
                 if (!o.empty()) m.info[o].host = false;
         } else {
@@ -777,11 +839,34 @@ bool infer_shapes(Model& m, std::string* error) {
         }
         // Fold load-time host constants. Runtime boundaries and values with
         // non-constant inputs stay for the session's host evaluator.
-        if (op == "TopK" || op == "GatherElements") continue;
+        if (op == "TopK" || op == "GatherElements" || op == "GatherND")
+            continue;
         bool all_out_host = true;
         for (const auto& o : n.outputs)
             if (!o.empty() && !m.info[o].host) all_out_host = false;
         if (!all_out_host) continue;
+        if (op == "Split") {
+            // Audited segmentation exports split packed attention weights.
+            // Fold each output independently, reusing constant Slice semantics.
+            const auto* shape = shp(m, n.inputs[0]);
+            const int64_t axis =
+                    norm_axis(attr_int(n, "axis", 0), shape->size());
+            int64_t offset = 0;
+            for (const auto& output : n.outputs) {
+                Node slice;
+                slice.op = "Slice";
+                slice.inputs = {n.inputs[0]};
+                const int64_t size = m.info[output].shape[axis];
+                slice.attrs["starts"].append(Json::Int64(offset));
+                slice.attrs["ends"].append(Json::Int64(offset + size));
+                slice.attrs["axes"].append(Json::Int64(axis));
+                HostConst value;
+                if (eval_host(m, slice, &value))
+                    m.consts[output] = std::move(value);
+                offset += size;
+            }
+            continue;
+        }
         HostConst hc;
         if (eval_host(m, n, &hc)) {
             for (const auto& o : n.outputs)
@@ -793,28 +878,34 @@ bool infer_shapes(Model& m, std::string* error) {
 
 bool plan_segments(Model& m, std::string* error) {
     m.boundaries.clear();
+    m.segments.clear();
+    int begin = -1;
     for (size_t i = 0; i < m.nodes.size(); ++i) {
-        const auto& op = m.nodes[i].op;
-        if (op == "TopK" || op == "GatherElements")
+        const auto& node = m.nodes[i];
+        const auto& op = node.op;
+        if (op == "TopK" || op == "GatherElements" || op == "GatherND") {
             m.boundaries.push_back(static_cast<int>(i));
+            if (begin >= 0) {
+                m.segments.push_back({begin, static_cast<int>(i), {}, {}});
+                begin = -1;
+            }
+        } else if (begin < 0) {
+            for (const auto& output : node.outputs) {
+                const auto* info = m.find(output);
+                if (info && !info->host) begin = static_cast<int>(i);
+            }
+        }
     }
-    // Three device segments delimited by the boundary groups:
-    //   seg0 [0, b0)            backbone + encoder
-    //   seg1 (b2, b3)           decoder (b0=TopK, b1/b2=GatherElements)
-    //   seg2 (b3, b4)           LQE MLP + postprocessor (b3=LQE TopK)
-    //   b4=post TopK, b5=GatherElements boxes (final host step)
-    if (m.boundaries.size() != 6) {
+    if (begin >= 0)
+        m.segments.push_back({begin, static_cast<int>(m.nodes.size()), {}, {}});
+    // Both audited exports have backbone, decoder and LQE/output graphs.
+    // Their selector counts differ; derive ranges from actual device nodes.
+    if (m.segments.empty() || m.segments.size() > 3) {
         if (error)
-            *error = "expected 6 TopK/GatherElements boundaries, got " +
-                     std::to_string(m.boundaries.size());
+            *error = "expected one to three device segments, got " +
+                     std::to_string(m.segments.size());
         return false;
     }
-    const int b0 = m.boundaries[0], b2 = m.boundaries[2];
-    const int b3 = m.boundaries[3], b4 = m.boundaries[4];
-    m.segments.clear();
-    m.segments.push_back({0, b0, {}, {}});
-    m.segments.push_back({b2 + 1, b3, {}, {}});
-    m.segments.push_back({b3 + 1, b4, {}, {}});
 
     // Compute each segment's cross-boundary inputs/outputs from residency.
     const auto is_dev = [&](const std::string& name) {
@@ -869,6 +960,11 @@ bool plan_segments(Model& m, std::string* error) {
                 }
             }
         }
+        // Declared model outputs are external consumers even when no later
+        // graph node reads them; they must remain live for typed readback.
+        for (const auto& output : m.graph_outputs)
+            if (produced.count(output) && is_dev(output))
+                out_set[output] = true;
         for (const auto& kv : in_set) seg.inputs.push_back(kv.first);
         for (const auto& kv : out_set) seg.outputs.push_back(kv.first);
     }

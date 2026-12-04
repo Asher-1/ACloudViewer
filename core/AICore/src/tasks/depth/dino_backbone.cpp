@@ -16,6 +16,7 @@
 
 #include "common/ggml_extend.hpp"
 #include "tasks/depth/common.hpp"
+#include "tasks/depth/dpt_blocks.hpp"
 #include "tasks/depth/vit_block.hpp"
 
 namespace aicore {
@@ -34,6 +35,9 @@ std::vector<float> DinoBackbone::interp_pos_embed(int gh, int gw) const {
     const int embed = (int)c.embed_dim, M = (int)c.pos_embed_grid;
     const float* p =
             (const float*)pe->data;  // row r, channel ch at p[r*embed + ch]
+    // DINOv2 returns the stored positions directly at the training grid.
+    if (c.arch == "depthanything2" && gh == M && gw == M)
+        return std::vector<float>(p, p + (1 + gh * gw) * embed);
     // Input-INDEPENDENT (depends only on the model's pos_embed + grid gh,gw),
     // so it is identical on every forward at a given resolution. Cache it
     // (keyed by the pos_embed pointer + grid) to avoid the scalar bicubic on
@@ -100,8 +104,8 @@ bool DinoBackbone::prepare_tokens(const std::vector<float>& input_chw,
                 ggml_tensor* pw =
                         ml_.tensor("vit.patch_embed.weight");  // conv weight
                 ggml_tensor* pb = ml_.tensor("vit.patch_embed.bias");
-                ggml_tensor* x = ggml_conv_2d(ctx, pw, img, patch, patch, 0, 0,
-                                              1, 1);  // -> [gw,gh,embed,1]
+                ggml_tensor* x = conv2d_im2col(ctx, pw, img, patch,
+                                               0);  // -> [gw,gh,embed,1]
                 x = ggml_reshape_2d(ctx, x, (int64_t)gw * gh,
                                     embed);                  // [N_patch, embed]
                 x = ggml_cont(ctx, ggml_transpose(ctx, x));  // [embed, N_patch]
@@ -175,8 +179,8 @@ bool DinoBackbone::forward(const std::vector<float>& input_chw,
                 ggml_tensor* img = be_.add_graph_input_nd(
                         ctx, pool, input_chw.data(), ine, 4);
                 ggml_tensor* x =
-                        ggml_conv_2d(ctx, ml_.tensor("vit.patch_embed.weight"),
-                                     img, patch, patch, 0, 0, 1, 1);
+                        conv2d_im2col(ctx, ml_.tensor("vit.patch_embed.weight"),
+                                      img, patch, 0);
                 x = ggml_reshape_2d(ctx, x, (int64_t)Npatch, embed);
                 x = ggml_cont(ctx, ggml_transpose(ctx, x));
                 x = ggml_add(ctx, x, ml_.tensor("vit.patch_embed.bias"));
@@ -366,8 +370,8 @@ bool DinoBackbone::build_feats_graph(ggml_context* ctx,
     const int64_t ine[4] = {W, H, 3, 1};
     ggml_tensor* img =
             be_.add_graph_input_nd(ctx, pool, input_chw.data(), ine, 4);
-    ggml_tensor* x = ggml_conv_2d(ctx, ml_.tensor("vit.patch_embed.weight"),
-                                  img, patch, patch, 0, 0, 1, 1);
+    ggml_tensor* x = conv2d_im2col(ctx, ml_.tensor("vit.patch_embed.weight"),
+                                   img, patch, 0);
     x = ggml_reshape_2d(ctx, x, (int64_t)Npatch, embed);
     x = ggml_cont(ctx, ggml_transpose(ctx, x));
     x = ggml_add(ctx, x, ml_.tensor("vit.patch_embed.bias"));
@@ -471,9 +475,9 @@ bool DinoBackbone::capture_local_cls(
                     const int64_t ine[4] = {W, H, 3, 1};
                     ggml_tensor* img = be_.add_graph_input_nd(
                             ctx, pool, views_chw[s].data(), ine, 4);
-                    ggml_tensor* xv = ggml_conv_2d(
+                    ggml_tensor* xv = conv2d_im2col(
                             ctx, ml_.tensor("vit.patch_embed.weight"), img,
-                            patch, patch, 0, 0, 1, 1);
+                            patch, 0);
                     xv = ggml_reshape_2d(ctx, xv, (int64_t)Npatch, embed);
                     xv = ggml_cont(ctx, ggml_transpose(ctx, xv));
                     xv = ggml_add(ctx, xv, ml_.tensor("vit.patch_embed.bias"));
@@ -703,9 +707,9 @@ bool DinoBackbone::forward_mv_ordered(
                     const int64_t ine[4] = {W, H, 3, 1};
                     ggml_tensor* img = be_.add_graph_input_nd(
                             ctx, pool, views_chw[s].data(), ine, 4);
-                    ggml_tensor* xv = ggml_conv_2d(
+                    ggml_tensor* xv = conv2d_im2col(
                             ctx, ml_.tensor("vit.patch_embed.weight"), img,
-                            patch, patch, 0, 0, 1, 1);
+                            patch, 0);
                     xv = ggml_reshape_2d(ctx, xv, (int64_t)Npatch, embed);
                     xv = ggml_cont(ctx, ggml_transpose(ctx, xv));
                     xv = ggml_add(ctx, xv, ml_.tensor("vit.patch_embed.bias"));

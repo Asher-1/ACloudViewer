@@ -302,8 +302,6 @@ cloudviewer_add_plugin_test(test_qanylabeling_loma_bridge
         ${QAL_DIR}/include/LomaBridgeDialog.h
     INCLUDES ${QAL_DIR}/include ${CMAKE_SOURCE_DIR}/core/AICore/include
     LIBS AICore CVPluginAPI Qt${QT_VERSION_MAJOR}::Widgets)
-target_compile_definitions(test_qanylabeling_loma_bridge PRIVATE
-    QANY_VALIDATION_MANIFEST="${CMAKE_SOURCE_DIR}/core/AICore/scripts/validation_manifest.json")
 cloudviewer_add_test(NAME test_qanylabeling_loma_bridge
     COMMAND test_qanylabeling_loma_bridge)
 set_property(TEST test_qanylabeling_loma_bridge APPEND PROPERTY LABELS "model;e2e")
@@ -500,7 +498,7 @@ cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_semantic)
 cloudviewer_add_plugin_test(test_qanylabeling_mask_polygon
     SOURCES test_mask_polygon.cpp ${QAL_DIR}/src/MaskPolygon.cpp
     INCLUDES ${QAL_DIR}/include
-    LIBS Qt${QT_VERSION_MAJOR}::Core gtest_main)
+    LIBS Qt${QT_VERSION_MAJOR}::Core gtest)
 cloudviewer_add_test(NAME test_qanylabeling_mask_polygon
     COMMAND test_qanylabeling_mask_polygon)
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_mask_polygon)
@@ -656,6 +654,27 @@ cloudviewer_add_test(NAME test_qanylabeling_classifier_run_path COMMAND test_qan
 set_property(TEST test_qanylabeling_classifier_run_path APPEND PROPERTY LABELS "model;e2e")
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_classifier_run_path)
 set_tests_properties(test_qanylabeling_classifier_run_path PROPERTIES TIMEOUT 600)
+cloudviewer_add_test(NAME test_qanylabeling_yolo11s_cls_run_path
+    COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN>
+        --classifier ${CMAKE_BINARY_DIR}/Testing/qanylabeling_yolo11s-cls-source.json
+        yolo11s-cls-source)
+set_property(TEST test_qanylabeling_yolo11s_cls_run_path APPEND PROPERTY LABELS "model;e2e")
+cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_yolo11s_cls_run_path)
+set_tests_properties(test_qanylabeling_yolo11s_cls_run_path PROPERTIES TIMEOUT 600)
+cloudviewer_add_test(NAME test_qanylabeling_yolov5s_cls_run_path
+    COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN>
+        --classifier ${CMAKE_BINARY_DIR}/Testing/qanylabeling_yolov5s-cls-source.json
+        yolov5s-cls-source)
+set_property(TEST test_qanylabeling_yolov5s_cls_run_path APPEND PROPERTY LABELS "model;e2e")
+cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_yolov5s_cls_run_path)
+set_tests_properties(test_qanylabeling_yolov5s_cls_run_path PROPERTIES TIMEOUT 600)
+cloudviewer_add_test(NAME test_qanylabeling_yolov8s_cls_run_path
+    COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN>
+        --classifier ${CMAKE_BINARY_DIR}/Testing/qanylabeling_yolov8s-cls-source.json
+        yolov8s-cls-source)
+set_property(TEST test_qanylabeling_yolov8s_cls_run_path APPEND PROPERTY LABELS "model;e2e")
+cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_yolov8s_cls_run_path)
+set_tests_properties(test_qanylabeling_yolov8s_cls_run_path PROPERTIES TIMEOUT 600)
 cloudviewer_add_test(NAME test_qanylabeling_ocr_run_path COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN> --ocr)
 set_property(TEST test_qanylabeling_ocr_run_path APPEND PROPERTY LABELS "model;e2e")
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_ocr_run_path)
@@ -673,6 +692,147 @@ set_property(TEST test_qanylabeling_florence_run_path APPEND PROPERTY LABELS "mo
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_florence_run_path)
 set_tests_properties(test_qanylabeling_florence_run_path PROPERTIES
     SKIP_RETURN_CODE 77 TIMEOUT 1200)
+cloudviewer_add_test(NAME test_qanylabeling_yolo_seg_run_path
+    COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN>
+        --yolo-seg ${CMAKE_BINARY_DIR}/Testing/qanylabeling_yolo_seg.json)
+set_property(TEST test_qanylabeling_yolo_seg_run_path APPEND PROPERTY LABELS "model;e2e")
+cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_yolo_seg_run_path)
+set_tests_properties(test_qanylabeling_yolo_seg_run_path PROPERTIES TIMEOUT 600)
+
+cloudviewer_add_test(NAME test_qanylabeling_yolov8_seg_run_path
+    COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN>
+        --yolov8-seg ${CMAKE_BINARY_DIR}/Testing/qanylabeling_yolov8_seg.json)
+set_property(TEST test_qanylabeling_yolov8_seg_run_path APPEND PROPERTY LABELS "model;e2e")
+cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_yolov8_seg_run_path)
+set_tests_properties(test_qanylabeling_yolov8_seg_run_path PROPERTIES TIMEOUT 600)
+foreach(size n m l x)
+    cloudviewer_add_test(NAME test_qanylabeling_yolov8${size}_seg_run_path
+        COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN>
+            --yolov8-seg ${CMAKE_BINARY_DIR}/Testing/qanylabeling_yolov8${size}_seg.json
+            yolov8${size}-seg)
+    set_property(TEST test_qanylabeling_yolov8${size}_seg_run_path APPEND PROPERTY LABELS "model;e2e")
+    cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_yolov8${size}_seg_run_path)
+    set_tests_properties(test_qanylabeling_yolov8${size}_seg_run_path PROPERTIES TIMEOUT 600)
+endforeach()
+cloudviewer_add_test(NAME test_qanylabeling_yolo11s_seg_run_path
+    COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN>
+            --yolo-seg ${CMAKE_BINARY_DIR}/Testing/qanylabeling_yolo11s_seg.json
+            yolo11s-seg-source)
+set_property(TEST test_qanylabeling_yolo11s_seg_run_path APPEND PROPERTY LABELS "model;e2e")
+cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_yolo11s_seg_run_path)
+set_tests_properties(test_qanylabeling_yolo11s_seg_run_path PROPERTIES TIMEOUT 600)
+foreach(family yolo11s-pose-source yolo26s-pose yolov8n-pose-source)
+    cloudviewer_add_test(NAME test_qanylabeling_${family}_run_path
+        COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN>
+            --yolo-pose ${CMAKE_BINARY_DIR}/Testing/qanylabeling_${family}.json
+            ${family})
+    set_property(TEST test_qanylabeling_${family}_run_path APPEND PROPERTY LABELS "model;e2e")
+    cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_${family}_run_path)
+    set_tests_properties(test_qanylabeling_${family}_run_path PROPERTIES TIMEOUT 600)
+endforeach()
+foreach(family yolo11s-obb-source yolo26s-obb-1024 yolov8s-obb-source)
+    cloudviewer_add_test(NAME test_qanylabeling_${family}_run_path
+        COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN>
+            --yolo-obb ${CMAKE_BINARY_DIR}/Testing/qanylabeling_${family}.json
+            ${family})
+    set_property(TEST test_qanylabeling_${family}_run_path APPEND PROPERTY LABELS "model;e2e")
+    cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_${family}_run_path)
+    set_tests_properties(test_qanylabeling_${family}_run_path PROPERTIES TIMEOUT 600)
+endforeach()
+foreach(scale s m l x)
+    set(family yolov8${scale}-worldv2-source)
+    cloudviewer_add_test(NAME test_qanylabeling_${family}_run_path
+        COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN>
+            --yolo-world ${CMAKE_BINARY_DIR}/Testing/qanylabeling_${family}.json
+            ${family})
+    set_property(TEST test_qanylabeling_${family}_run_path APPEND PROPERTY LABELS "model;e2e")
+    cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_${family}_run_path)
+    set_tests_properties(test_qanylabeling_${family}_run_path PROPERTIES TIMEOUT 600)
+endforeach()
+foreach(family yolov8n-oiv7-source yolov8s-oiv7-source yolov8m-oiv7-source
+               yolov8l-oiv7-source yolov8x-oiv7-source yolov8x6-oiv7-source
+               yolov8x-pose-p6-source)
+    set(mode --yolo-detect)
+    if(family STREQUAL "yolov8x-pose-p6-source")
+        set(mode --yolo-pose)
+    endif()
+    cloudviewer_add_test(NAME test_qanylabeling_${family}_run_path
+        COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN>
+            ${mode} ${CMAKE_BINARY_DIR}/Testing/qanylabeling_${family}.json ${family})
+    set_property(TEST test_qanylabeling_${family}_run_path APPEND PROPERTY LABELS "model;e2e")
+    cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_${family}_run_path)
+    set_tests_properties(test_qanylabeling_${family}_run_path PROPERTIES TIMEOUT 600)
+endforeach()
+foreach(family yolov10n-source yolov10s-source yolov10m-source
+               yolov10b-source yolov10l-source yolov10x-source)
+    cloudviewer_add_test(NAME test_qanylabeling_${family}_run_path
+        COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN>
+            --yolo-detect ${CMAKE_BINARY_DIR}/Testing/qanylabeling_${family}.json ${family})
+    set_property(TEST test_qanylabeling_${family}_run_path APPEND PROPERTY LABELS "model;e2e")
+    cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_${family}_run_path)
+    set_tests_properties(test_qanylabeling_${family}_run_path PROPERTIES TIMEOUT 600)
+endforeach()
+foreach(family yolov9c-source yolov9e-source gelan-c-source gelan-e-source)
+    cloudviewer_add_test(NAME test_qanylabeling_${family}_run_path
+        COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN>
+            --yolo-detect ${CMAKE_BINARY_DIR}/Testing/qanylabeling_${family}.json ${family})
+    set_property(TEST test_qanylabeling_${family}_run_path APPEND PROPERTY LABELS "model;e2e")
+    cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_${family}_run_path)
+    set_tests_properties(test_qanylabeling_${family}_run_path PROPERTIES TIMEOUT 600)
+endforeach()
+foreach(family yolo12n-source yolo12s-source yolo12m-source yolo12l-source yolo12x-source)
+    cloudviewer_add_test(NAME test_qanylabeling_${family}_run_path
+        COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN>
+            --yolo-detect ${CMAKE_BINARY_DIR}/Testing/qanylabeling_${family}.json ${family})
+    set_property(TEST test_qanylabeling_${family}_run_path APPEND PROPERTY LABELS "model;e2e")
+    cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_${family}_run_path)
+    set_tests_properties(test_qanylabeling_${family}_run_path PROPERTIES TIMEOUT 600)
+endforeach()
+foreach(family yolov5n-source yolov5s-source yolov5m-source yolov5l-source yolov5x-source yolov7-source)
+    cloudviewer_add_test(NAME test_qanylabeling_${family}_run_path
+        COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN>
+            --yolo-detect ${CMAKE_BINARY_DIR}/Testing/qanylabeling_${family}.json ${family})
+    set_property(TEST test_qanylabeling_${family}_run_path APPEND PROPERTY LABELS "model;e2e")
+    cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_${family}_run_path)
+    set_tests_properties(test_qanylabeling_${family}_run_path PROPERTIES TIMEOUT 600)
+endforeach()
+foreach(family yolov6s-source yolov6s6-source yolov6s_mbla-source yolov6m_mbla-source yolov6l_mbla-source yolov6x_mbla-source)
+    cloudviewer_add_test(NAME test_qanylabeling_${family}_run_path
+        COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN>
+            --yolo-detect ${CMAKE_BINARY_DIR}/Testing/qanylabeling_${family}.json ${family})
+    set_property(TEST test_qanylabeling_${family}_run_path APPEND PROPERTY LABELS "model;e2e")
+    cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_${family}_run_path)
+    set_tests_properties(test_qanylabeling_${family}_run_path PROPERTIES TIMEOUT 600)
+endforeach()
+foreach(family rtdetrv2s rtdetrv2m rtdetrv2m7x rtdetrv2l rtdetrv2x
+               deimv2_hgnetv2_n_coco deimv2_dinov3_s_coco deimv2_dinov3_m_coco
+               damo_yolo_t damo_yolo_s damo_yolo_m damo_yolo_l rtdetr_l rtdetr_x rtdetr_r50 yolox_s yolo_nas_s yolo_nas_m yolo_nas_l
+               rio_detr_n_dota_1_ss rio_detr_l_diorr)
+    cloudviewer_add_test(NAME test_qanylabeling_${family}_run_path
+        COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN>
+            --rtdetrv2 ${CMAKE_BINARY_DIR}/Testing/qanylabeling_${family}.json ${family})
+    set_property(TEST test_qanylabeling_${family}_run_path APPEND PROPERTY LABELS "model;e2e")
+    cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_${family}_run_path)
+    set_tests_properties(test_qanylabeling_${family}_run_path PROPERTIES TIMEOUT 600)
+endforeach()
+foreach(family doclayout_yolo-source gold_yolo_n-source gold_yolo_s-source gold_yolo_m-source gold_yolo_l-source)
+    cloudviewer_add_test(NAME test_qanylabeling_${family}_run_path
+        COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN>
+            --yolo-detect ${CMAKE_BINARY_DIR}/Testing/qanylabeling_${family}.json ${family})
+    set_property(TEST test_qanylabeling_${family}_run_path APPEND PROPERTY LABELS "model;e2e")
+    cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_${family}_run_path)
+    set_tests_properties(test_qanylabeling_${family}_run_path PROPERTIES TIMEOUT 600)
+endforeach()
+cloudviewer_add_test(NAME test_qanylabeling_dfine_seg_run_path
+    COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN> --dfine-seg)
+set_property(TEST test_qanylabeling_dfine_seg_run_path APPEND PROPERTY LABELS "model;e2e")
+cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_dfine_seg_run_path)
+set_tests_properties(test_qanylabeling_dfine_seg_run_path PROPERTIES TIMEOUT 600)
+cloudviewer_add_test(NAME test_qanylabeling_scrfd_run_path
+    COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN> --scrfd)
+set_property(TEST test_qanylabeling_scrfd_run_path APPEND PROPERTY LABELS "model;e2e")
+cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_scrfd_run_path)
+set_tests_properties(test_qanylabeling_scrfd_run_path PROPERTIES TIMEOUT 180)
 cloudviewer_add_test(NAME test_qanylabeling_grounding_run_path
     COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN> --grounding)
 set_property(TEST test_qanylabeling_grounding_run_path APPEND PROPERTY LABELS "model;e2e")
@@ -763,10 +923,9 @@ if(TARGET 3rdparty_googletest)
     target_include_directories(test_qanylabeling_testdata PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../include
         ${CMAKE_SOURCE_DIR}/core/AICore/include)
-    target_compile_definitions(test_qanylabeling_testdata PRIVATE
-        QANY_VALIDATION_MANIFEST="${CMAKE_SOURCE_DIR}/core/AICore/scripts/validation_manifest.json")
     find_package(Threads REQUIRED)
     target_link_libraries(test_qanylabeling_testdata PRIVATE
+        AICore
         CVPluginAPI
         3rdparty_googletest
         Qt${QT_VERSION_MAJOR}::Core
@@ -847,3 +1006,10 @@ foreach(probe test_qanylabeling_plugin test_qanylabeling_popup_probe
         test_qanylabeling_attribute_batch)
     set_property(TARGET ${probe} PROPERTY CLOUDVIEWER_TEST_KIND integration)
 endforeach()
+
+# Original-source matting exports an image and preserves manual annotations.
+cloudviewer_add_test(NAME test_qanylabeling_rmbg_v14_run_path
+    COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN> --rmbg)
+set_property(TEST test_qanylabeling_rmbg_v14_run_path APPEND PROPERTY LABELS "model;e2e")
+cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_rmbg_v14_run_path)
+set_tests_properties(test_qanylabeling_rmbg_v14_run_path PROPERTIES TIMEOUT 600)

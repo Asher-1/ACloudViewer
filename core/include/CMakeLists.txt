@@ -98,6 +98,7 @@ install(
 		Chi2Helper.h
 		ClassMap.h
 		CVCoreLib.h
+		CVCoreLibWin.h
 		CVGeom.h
 		Eigen.h
 		CVMath.h

@@ -9,6 +9,7 @@ ggml and its CPU/GPU backends remain private implementation details.
 | Need | Source of truth |
 |---|---|
 | Runtime topology, ownership, and data flow | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
+| Python bindings, batch inference, and wheel integration | [`../../libs/cloudViewer/aicore/README.md`](../../libs/cloudViewer/aicore/README.md) (implemented source layout); [`docs/PYTHON_BINDINGS_DESIGN.md`](docs/PYTHON_BINDINGS_DESIGN.md) (design history); release qualification remains separate |
 | Model, parity, and performance tests | [`tests/TESTING.md`](tests/TESTING.md) |
 | Build switches | [`../../BUILD.md`](../../BUILD.md), [`../../cmake/AICoreOptions.cmake`](../../cmake/AICoreOptions.cmake) |
 | ggml version and archive digest | [`../../3rdparty/llama/llama_cpp.cmake`](../../3rdparty/llama/llama_cpp.cmake) |
@@ -99,7 +100,7 @@ borrowed pixels + width/height + row stride + channel format
 | `sam3_capi.h` | SAM3 segmentation and tracking |
 | `sam3d_capi.h` | SAM 3D Objects image-to-3D generation (Gaussian PLY + FlexiCubes mesh) |
 | `tagging_capi.h` | RAM/RAM++ tags, logits and scores; Tag2Text captions |
-| `attribute_capi.h` | Local PULC person/vehicle multi-attribute: read-only stride-aware image, complete Sigmoid probabilities, independently owned typed attributes and full-image geometry, common timing/cancel/shutdown; a local F32 recipe/cache is not a published catalog nor a release qualification |
+| `attribute_capi.h` | PULC person/vehicle multi-attribute: read-only stride-aware image, complete Sigmoid probabilities, independently owned typed attributes and full-image geometry, common timing/cancel/shutdown; published F32 assets include pinned URLs, digests and sizes; publication alone does not qualify inference accuracy |
 | `relation_capi.h` | RelateAnything typed edges, raw predicate/pair logits and native CLIP text embeddings | `aicore_image_view` plus borrowed object regions |
 | `trellis_capi.h` | TRELLIS image-to-3D generation |
 | `vlx_seek_capi.h` | VLX-Seek fine-grained region-retrieval grounding (WeDetect-Uni proposals, Qwen3.5-VL + C-RADIOv4/SimpleFPN/HFRE vision stack, qwen3_5 LLM via the pinned libllama; seven en/zh task templates, typed boxes + answer, common timing/shutdown) |
@@ -165,6 +166,22 @@ pinned source ONNX files into `extract/attribute_onnx`, regenerate the
 independent onnxruntime reference next to the scenario report, and gate the
 public probe on per-output error `<0.001` plus exact attribute agreement:
 
+Publication update (2026-12-04): both F32 GGUFs are now pinned to
+`Asher-1/AnyLabeling-GGUF` revision
+`7d5471e6ce4781d4c21a116ec999e184f9b2e6fa`. The task-owned preset appends
+download URL, GGUF SHA-256 and byte size after the original ABI prefix;
+`source_sha256` continues to identify the ONNX source. Both scenarios now
+require catalog download preflight. Source regeneration and the numerical
+thresholds above remain mandatory; publication does not establish accuracy.
+The earlier local-only description records the pre-publication workflow.
+
+Additional catalog publication (2026-12-04): the task-owned YOLO and D-FINE
+entries for eight newly registered files use immutable revision
+`832d14445627a223324666ff8431b97428ff2e8f` in the same asset repository.
+The supplemental manifest preserves exact source/conversion identities and
+original Apache/GPL/AGPL terms. ReID reuses the YOLO classification entries;
+no separate model inventory or download implementation is introduced.
+
 ```bash
 python3 core/AICore/scripts/validate_all.py --build build_app \
   --backend cpu --tasks attribute \
@@ -173,6 +190,9 @@ python3 core/AICore/scripts/validate_all.py --build build_app \
 
 No truth files are committed; a missing source environment (cv2/onnxruntime)
 skips the row with exit 77 instead of failing the gate.
+
+Release/full runs reject that exit-77 outcome and any unexecuted selected row;
+an optional local CTest skip is never release acceptance.
 
 The frozen three-backend 11-image common margin remains 48/66 and FAIL on each
 backend, and the numeric/attribute gates together with the Q8 failures are kept
