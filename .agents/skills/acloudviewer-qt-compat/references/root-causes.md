@@ -2151,3 +2151,113 @@ same cause. Receipt:
   repeats, without skips; frozen runtime and asset hashes remain unchanged.
   v721 Qt5's full 96-scene rerun remains active. The original v714 failures and
   v721 Qt6 selection-setup failure remain preserved.
+
+## Facet scene tests abort on displayless Linux CI
+
+- **Symptom** — `facet_scene_perf` aborts with
+  `QWidget: Must construct a QApplication before a QWidget` on Jammy CPU,
+  Noble CPU, and Noble CUDA.
+- **Essence** — The test entry point ran GoogleTest before constructing
+  `QApplication` when `DISPLAY` was absent. The scene-style and name-traversal
+  tests still run in this mode, and the scene-style fixture creates a widget.
+- **Fix** — Create a stack `QApplication` whenever the suite is enabled.
+  On displayless Linux, default to the offscreen platform when the caller
+  has not selected a platform. Keep the existing per-test Xvfb guards for GL.
+- **Verification** — Both displayless cases pass on Qt 5.15.2 / VTK 9.3.1
+  and Qt 6.4.2 / VTK 9.4.2. All nine cases pass three times on each build
+  under Xvfb with the xcb platform.
+
+## Windows Qt deployment fails after linking the app
+
+- **Symptom** — The Release post-build step rejects the deployment options
+  `--no-angle` and `--concurrent`, or the plugin deployment command consumes
+  a DLL path as its `--dir` argument.
+- **Essence** — The Qt deployment CLI varies with the Qt version. Conda also
+  installs the Qt query tools separately from the deployment executable.
+  The plugin commands used the staged executable variable before it was set.
+- **Fix** — Use the Qt installation's `qmake` or `qtpaths` as appropriate. Pass
+  the staging directory and scan the executable and plugin DLLs in one
+  `windeployqt` invocation.
+- **Verification** — The generated commands passed with Qt 5.15, 6.8, and
+  6.12 layouts and both Ninja generators. The conda-forge Qt 6.12 deployment
+  executable under Wine copied a Qt DLL needed only by the input plugin.
+
+## Linux wheels cannot find bundled libraries on a clean runtime
+
+- **Symptom** — Import reports missing `libQt6Gui.so.6` or
+  `libCV_IO_LIB.so` even though the wheel contains them.
+- **Essence** — Linux wheel staging copied ELF objects with build-host
+  search paths. Updating `LD_LIBRARY_PATH` during Python import does not
+  change the dynamic loader's search path for that process. Preloads also
+  cannot guarantee resolution for each library's indirect dependencies.
+- **Fix** — Give each staged wheel library and plugin a loader-relative
+  RUNPATH to the wheel's `lib/` directory. Stage TBB and the LLVM C++
+  runtime once in that directory, including the explicit unwinder preload.
+- **Verification** — Replayed relocation on the CI artifacts in clean
+  Ubuntu 22.04 (Qt5), 24.04 (Qt6), and 26.04 (Qt6) containers. The CPU
+  and CUDA-fallback cases reach OpenGL on Xvfb and load the wheel's Qt
+  libraries without an externally configured library path.
+
+## macOS headless CLI starts with the GUI platform plugin
+
+- **Symptom** — The installed app defaults `-SILENT` to Cocoa when the caller
+  leaves `QT_QPA_PLATFORM` unset.
+- **Essence** — When `QT_QPA_PLATFORM` is unset, macOS `-SILENT` startup
+  queried `applicationDirPath()` before constructing `QApplication`. Qt
+  returned an empty path. The deployer also omitted the offscreen plugin,
+  leaving Cocoa as the default in the installed app.
+- **Fix** — Bundle the offscreen plugin alongside Cocoa and let Qt try the
+  platform list during startup. Terminate the CLI process tree when a
+  contract test times out.
+- **Verification** — The deployer regression test confirms both required
+  plugins are staged. Qt 5.15.2 and 6.4.2 probes reproduce the empty early
+  path and verify platform priority, fallback, and explicit overrides.
+  The macOS installed binding-contract job covers native startup.
+
+
+## Embedded Python on macOS retains Conda library paths
+
+- **Symptom** — The bundled ncurses libraries refer to `libtinfo.6.dylib` and
+  `libtinfow.6.dylib` under the runner's Conda prefix. Both files are absent
+  from the installer payload, leaving `readline` and `curses` with unresolved
+  dependencies on a clean macOS host.
+- **Essence** — The app bundler compared the full Mach-O load path with the
+  configured library directory. That comparison dropped the dependency from
+  both app and embedded Python collection passes.
+- **Fix** — Follow absolute load paths inside the configured library directory,
+  copy the referenced libraries into `Contents/Frameworks`, and rewrite the
+  load paths relative to the bundled binaries before signing the app.
+- **Verification** — Repacked the PR's arm64 installer payload on Linux with
+  Apple cctools' Mach-O editor. The embedded standard-library closure grew
+  from 93 to 95 images and its unresolved load commands dropped from two to
+  zero. Native process startup still requires the macOS runner.
+
+
+## macOS installed plugin loading hangs in an SDL dialog
+
+- **Symptom** — The installed headless app times out loading plugins. The
+  [runner's native sample](https://github.com/Asher-1/ACloudViewer/actions/runs/47286725823/job/144942996932)
+  shows `libSDL2-2.0.0.dylib` opening a modal `NSAlert` during `dlopen`.
+- **Essence** — FFmpeg pulls in `sdl2-compat`, which looks for
+  [`@loader_path/libSDL3.dylib`](https://github.com/libsdl-org/sdl2-compat/blob/release-2.32.56/src/sdl2_compat.c#L345-L391)
+  during initialization. The runtime dependency has no Mach-O load command,
+  so the installer omitted it.
+- **Fix** — Collect SDL3 from the same dependency prefix when the SDL2
+  binary contains the runtime load path. Copy it under the filename that
+  `sdl2-compat` opens and fail packaging if its provider is missing.
+- **Verification** — Replayed packaging against the arm64 installer payload
+  and the Conda SDL3 build used by CI. The resulting `libSDL3.dylib` sits
+  beside SDL2 and links only to system libraries.
+
+
+## macOS installed binding tests expect the Linux locale name
+
+- **Symptom** — A binding script running from a Unicode path succeeds, but
+  its locale assertion rejects the observed `LC_CTYPE=UTF-8` on macOS.
+  [Runner log](https://github.com/Asher-1/ACloudViewer/actions/runs/47322790689/job/145068642393)
+- **Essence** — Qt's
+  [Darwin locale initialization](https://github.com/qt/qtbase/blob/v6.9.3/src/corelib/kernel/qcoreapplication.cpp#L530-L574)
+  uses `UTF-8` for the neutral UTF-8 character type when starting in the C
+  locale. The assertion expected the Linux spelling `C.UTF-8`.
+- **Fix** — Assert the platform's neutral locale name and keep the C locale
+  input, UTF-8 filesystem encoding, and real Unicode path checks.
