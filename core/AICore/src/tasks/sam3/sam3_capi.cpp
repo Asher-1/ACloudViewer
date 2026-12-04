@@ -100,7 +100,7 @@ struct aicore_sam3_options {
     std::string device = "auto";
     int n_threads = 0;
     int encode_img_size = 0;
-    bool sam2_source_compatibility = false;
+    aicore_sam2_profile sam2_profile = AICORE_SAM2_PROFILE_NATIVE;
     float score_threshold = 0.5f;
     float nms_threshold = 0.1f;
     float assoc_iou_threshold = 0.1f;
@@ -141,10 +141,10 @@ AICORE_CAPI void aicore_sam3_options_set_encode_img_size(
 AICORE_CAPI int aicore_sam3_options_set_sam2_profile(aicore_sam3_options* opts,
                                                      int profile) {
     if (!opts || (profile != AICORE_SAM2_PROFILE_NATIVE &&
-                  profile != AICORE_SAM2_PROFILE_XANYLABELING))
+                  profile != AICORE_SAM2_PROFILE_XANYLABELING &&
+                  profile != AICORE_SAM2_PROFILE_CAMERA))
         return -1;
-    opts->sam2_source_compatibility =
-            profile == AICORE_SAM2_PROFILE_XANYLABELING;
+    opts->sam2_profile = static_cast<aicore_sam2_profile>(profile);
     return 0;
 }
 
@@ -247,7 +247,8 @@ AICORE_CAPI aicore_sam3_ctx* aicore_sam3_load_opts(
     }
     params.device = resolve_device(opts ? opts->device : std::string("auto"));
     params.encode_img_size = opts ? opts->encode_img_size : 0;
-    params.sam2_source_compatibility = opts && opts->sam2_source_compatibility;
+    params.sam2_profile =
+            opts ? opts->sam2_profile : AICORE_SAM2_PROFILE_NATIVE;
 
     auto t0 = Clock::now();
     ctx->model = sam3_load_model(params);
@@ -361,7 +362,7 @@ AICORE_CAPI int aicore_sam3_context_threads(const aicore_sam3_ctx* ctx) {
 }
 
 AICORE_CAPI int aicore_sam3_context_sam2_profile(const aicore_sam3_ctx* ctx) {
-    return ctx ? int(ctx->params.sam2_source_compatibility) : -1;
+    return ctx ? int(ctx->params.sam2_profile) : -1;
 }
 
 // ---------------------------------------------------------------------------

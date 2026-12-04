@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "aicore/export.h"
+#include "aicore/sam3_capi.h"
 
 /*
 ** ── DLL Export Decoration ────────────────────────────────────────────────
@@ -154,7 +155,7 @@ struct sam3_params {
                                             // the platform auto order
     int seed = 42;
     int encode_img_size = 0;  // 0 = model default; override input resolution
-    bool sam2_source_compatibility = false;
+    aicore_sam2_profile sam2_profile = AICORE_SAM2_PROFILE_NATIVE;
 };
 
 struct sam3_tensor_info {
