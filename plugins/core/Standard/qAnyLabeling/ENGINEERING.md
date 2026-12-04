@@ -957,3 +957,23 @@ dictionaries; pass its repository root) and fail with rc=1 when it is absent,
 while the source-pipeline rows exit 77 (skipped) without it. An
 unconfigured `ocr_cuda` makes the 113 ONNX rows fail with rc=1 rather than
 skip.
+
+## 2026-12-05: current-source audit supersedes historical backlog counts
+
+The point-cloud map at the pinned upstream revision now has 368 rows:
+247 covered, 114 adapted, seven excluded and zero gaps. The static map/owner
+checker passes with `--upstream ... --fail-on-gap`; it does not execute GUI
+tests. Earlier counts of 205 gaps describe an older snapshot.
+
+Rich-text block editing is implemented by `PpocrRichTextEditor`. Remaining
+document-workspace gaps include rendering an uncached PDF locally and the
+upstream formula preview: the current PDF path consumes cached page images,
+and formula correction uses a multiline text dialog. Complete window visual,
+gesture and native-platform acceptance remains a separate surface.
+
+The detailed v813 findings and all 48 unmatched source declarations are in
+[UPSTREAM_PARITY_AUDIT.md](UPSTREAM_PARITY_AUDIT.md). Florence-2-large-ft,
+custom GGUF/file management and original-export RMBG-2.0 have scoped passing
+evidence; they must not be described as unstarted ports. Complete current
+204-config qualification, retained grounding numeric failures and repeated
+current-artifact aggregates remain open. Both root TODO documents are needed.

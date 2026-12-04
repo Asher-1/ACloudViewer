@@ -3498,3 +3498,28 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   Both TODOs stay required; owned changes stay on users/dahailu/v3.9.5, other
   staged work stays intact, and heavy commands remain serial with at most six
   compute threads, build jobs 2 and CTest jobs 1.
+
+### Continuation v813: comprehensive current-source audit
+
+- Fresh pinned-source extraction confirms 204 configs and 91 adapter types:
+  156 checkpoint-dependency matches, 48 unmatched declarations in 30 types.
+  These are declarations, not counts of completed workflows or missing engines.
+  The complete filenames, five mismatch categories, source identities and
+  prioritized findings are in qAnyLabeling/UPSTREAM_PARITY_AUDIT.md, v813.
+- The retained full 23-scenario grounding selection finishes CUDA and Vulkan
+  at 22 PASS / 1 FAIL each; Swin-B bus violates the unchanged raw source gates.
+  CPU remains running. Tracker buffers outlive bank eviction; its long-run
+  baseline is pending. YOLOv6Face head/canvas/UI-label acceptance is incomplete,
+  and the public input-size override does not control YOLO preprocessing.
+- Existing custom-GGUF management, Florence-2-large-ft and original-export
+  RMBG-2.0 have scoped passing evidence; they are not unstarted features.
+  The point-cloud map now passes static validation with 247 covered,
+  114 adapted, seven excluded and no gap rows. MM-Grounding-DINO import,
+  uncached PDF rendering, formula preview and full current-artifact aggregates
+  remain open. Historical failures with later scoped passes are distinguished
+  from current failures; stale retired RUNNING receipts are not active jobs.
+- Evidence: alignment-v813-audit/{declarations.json,evidence-snapshot.json}
+  under the established model-port inspection root. This audit starts no heavy
+  workload and preserves the existing serial queues. Both TODOs remain needed;
+  vendor live-token acceptance remains operator-deferred. Keep the required
+  branch, others' staged changes, serial heavy work and command-local <=6 caps.

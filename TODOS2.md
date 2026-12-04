@@ -4072,3 +4072,27 @@ continuation evidence root. These checks do not qualify inference accuracy.
   Both TODOs stay required; owned changes stay on users/dahailu/v3.9.5, other
   staged work stays intact, and heavy commands remain serial with at most six
   compute threads, build jobs 2 and CTest jobs 1.
+
+### Continuation v813: comprehensive current-source audit
+
+- The pinned 204-config audit still reports 156 checkpoint-dependency matches,
+  with 48 unmatched declarations in 30 adapter types. No qualified-workflow
+  completion count can be inferred from this declaration-only checker.
+  qAnyLabeling/UPSTREAM_PARITY_AUDIT.md, v813, now records every unmatched
+  filename, mismatch category, source-level defect and retained receipt scope.
+- Current blockers include the CUDA/Vulkan Swin-B bus source-gate failure,
+  tracker buffers retained after bank eviction, incomplete YOLOv6Face heads
+  and five-point UI semantics, ignored public input dimensions, disabled
+  MM-Grounding-DINO annotation import and incomplete current-artifact aggregate
+  acceptance. CPU grounding and the existing serialized follow-up gates remain
+  running/queued; neither state is a numeric PASS.
+- Correct stale backlog descriptions: Florence-2-large-ft, custom GGUF/file
+  management and original-export RMBG-2.0 already have scoped implementation
+  and passing evidence. Point-cloud source mapping has 247 covered, 114 adapted,
+  seven excluded and zero gap rows; rich-text editing exists. Uncached PDF
+  rendering, formula preview, complete visual/native-platform acceptance and
+  remaining exact source/workflow bindings stay open.
+- Audit receipts: alignment-v813-audit/{declarations.json,evidence-snapshot.json}.
+  No additional heavy jobs or production changes were introduced by the audit.
+  Retain both TODOs, required-branch commits, others' staged work, serial heavy
+  commands and local concurrency <=6. Remote vendor acceptance stays deferred.
