@@ -5329,6 +5329,8 @@ static void sam2_build_hiera_graph(struct ggml_context* ctx,
                                   pe_spatial, pe_spatial, 1);
     ggml_set_name(pe, "hiera_pos_embed");
     ggml_set_input(pe);
+    // Uploaded once for this cached graph; prevent allocator reuse.
+    ggml_set_output(pe);
     x = ggml_add(ctx, x, pe);
 
     // ── Process all blocks ───────────────────────────────────────────────
@@ -11973,6 +11975,12 @@ static sam3_prop_output sam3_propagate_single(
         dense_emb = ggml_new_tensor_4d(ctx0, GGML_TYPE_F32, D, H, H, 1);
         ggml_set_name(dense_emb, "prop_dense");
         ggml_set_input(dense_emb);
+
+        // These constants survive graph reuse. INPUT alone permits their
+        // storage to be overwritten after the last consumer in a compute.
+        for (auto* constant :
+             {src_pos_t, rope_q_t, rope_k_t, sparse_in, image_pe, dense_emb})
+            if (constant) ggml_set_output(constant);
 
         const int H0 = H * 4, H1 = H * 2;
         trk_s0 = ggml_new_tensor_4d(ctx0, GGML_TYPE_F32, D, H0, H0, 1);

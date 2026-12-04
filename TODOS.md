@@ -3244,3 +3244,34 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   full-video gates remain open. Keep both TODOs and commit production work
   on users/dahailu/v3.9.5; command-local concurrency stays <= 6 with serial
   heavy commands and no system-wide or other-session changes.
+
+
+### Continuation v786: retain cached SAM2 graph constants
+
+- The cached Hiera position input was overwritten after compute: unchanged
+  production tracing measured maximum deltas up to 2.2699460983276367.
+  Propagation src_pos, rope_q, rope_k, sparse and dense inputs were also
+  overwritten. INPUT controls upload/allocation order, not persistent
+  storage. The existing graph owner now marks the once-uploaded position
+  and six propagation constants as retained outputs; no second engine,
+  worker protocol change, model replacement or runtime flag is introduced.
+- The same new repeated-frame mask assertion fails against the frozen v780
+  library and passes against the candidate. Both Qt majors pass 11 C API,
+  14 plugin contract and four archive checks each, with no skipped GTests.
+  Strict plugin boundaries pass. Initial loader-path and disabled Qt6
+  plugin-target failures are retained separately from passing reruns.
+- A complete existing-worker replay against the pinned original camera
+  source runs in two independent processes on each native backend. Minimum
+  mask IoU over the three frames is 0.9969470827679783 on CPU and CUDA, and
+  0.9967774762550882 on Vulkan. Repeated-process mask arrays match exactly;
+  borrowed inputs remain unchanged. These are scoped numerical results,
+  not complete video, all-model, performance or 204-config acceptance.
+- Evidence: sam2-v786-constant-retention/{source-pins.json,build-contracts.json,
+  qt5-baseline-reproduced.log,qt5-contracts.xml,qt6-contracts.xml,
+  runtime-qt5/identity.json,three-backends.json}. Candidate libAICore SHA-256:
+  7a03ad28dc8b0e2282ada07bbaa300d464e47eb90ad1a7f04cbf72b24a3943c8.
+- Continue with saturated-memory video, static-image upstream truth, shared
+  three-backend gates, correction/reset and remaining model/UI coverage.
+  Keep both TODOs. Production changes belong on users/dahailu/v3.9.5; heavy
+  commands stay sequential with command-local workers/threads <= 6 and no
+  system-wide controls or changes to other sessions.

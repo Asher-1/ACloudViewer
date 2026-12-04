@@ -73,10 +73,15 @@ TEST(SAM3Contract, ModelEntries) {
         EXPECT_STRNE(e->filename, "sam3-f32.gguf");
 
         if (strcmp(e->model_family, "sam-hq") == 0) {
-            EXPECT_EQ(e->download_url, nullptr);
+            ASSERT_NE(e->download_url, nullptr);
+            EXPECT_STREQ(
+                    e->download_url,
+                    "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                    "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                    "sam3_models/sam-hq-vit-l-source-q8-f32.gguf");
             EXPECT_STREQ(e->filename, "sam-hq-vit-l-source-q8-f32.gguf");
             EXPECT_EQ(e->size_bytes, 1254754656LL);
-            urls.emplace_back();
+            urls.emplace_back(e->download_url);
             continue;
         }
 
@@ -561,7 +566,6 @@ TEST_F(SAM3PrecisionContract, TrackDistinctVideoFrames) {
     auto* firstMask = aicore_sam3_tracker_segment_pvs(tracker, &prompt);
     ASSERT_NE(firstMask, nullptr) << aicore_sam3_tracker_last_error(tracker);
     ASSERT_GE(aicore_sam3_seg_det_count(firstMask), 1);
-    aicore_sam3_seg_result_free(firstMask);
 
     // add_instance resets the official tracker start frame to the prompt
     // frame. The production VideoWorker consumes that frame once before it
@@ -571,6 +575,28 @@ TEST_F(SAM3PrecisionContract, TrackDistinctVideoFrames) {
     ASSERT_NE(conditioningReplay, nullptr)
             << aicore_sam3_tracker_last_error(tracker);
     aicore_sam3_seg_result_free(conditioningReplay);
+
+    // Encoding the same frame again must preserve its prompt prediction.
+    // This catches cached encoder constants overwritten during compute.
+    auto* repeatedMask = aicore_sam3_tracker_segment_pvs(tracker, &prompt);
+    ASSERT_NE(repeatedMask, nullptr) << aicore_sam3_tracker_last_error(tracker);
+    ASSERT_GE(aicore_sam3_seg_det_count(repeatedMask), 1);
+    const auto seed = aicore_sam3_seg_mask_at(firstMask, 0);
+    const auto repeated = aicore_sam3_seg_mask_at(repeatedMask, 0);
+    ASSERT_NE(seed.data, nullptr);
+    ASSERT_NE(repeated.data, nullptr);
+    ASSERT_EQ(seed.width, repeated.width);
+    ASSERT_EQ(seed.height, repeated.height);
+    for (int y = 0; y < seed.height; ++y) {
+        const auto* before = static_cast<const uint8_t*>(seed.data) +
+                             y * seed.row_stride_bytes;
+        const auto* after = static_cast<const uint8_t*>(repeated.data) +
+                            y * repeated.row_stride_bytes;
+        EXPECT_TRUE(std::equal(before, before + seed.width, after))
+                << "Repeated seed differs on row " << y;
+    }
+    aicore_sam3_seg_result_free(repeatedMask);
+    aicore_sam3_seg_result_free(firstMask);
 
     const bool fullVideo = qgetenv("AICORE_SAM3_TEST_ALL_FRAMES") == "1";
     int nonEmptyFrames = 0;
