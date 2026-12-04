@@ -3421,3 +3421,35 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   remain queued. Both TODOs remain required; 156/204 is declaration coverage
   only. All owned changes stay committed on users/dahailu/v3.9.5, preserving
   other staged work. Heavy commands remain serial with threads/workers <= 6.
+
+### Continuation v809: verify committed owners and serialize prepared acceptance
+
+- A read-only branch audit confirms users/dahailu/v3.9.5 retains 97faf3c8,
+  29090c66d, a717f7ff6, 8e8cfebf6 and de3a31b06. Eight tracked RMBG, SAM2
+  and reference owner files match the committed branch contents. RMBG graph
+  and catalog also match the latest v777 acceptance source pins; its offline
+  source probe remains tracked. Other staged and unstaged work is preserved.
+  Evidence: grounding-v808-reference-thread-profile/
+  current-branch-restoration-review.json.
+- The retained 23-scenario matrix remains RUNNING. A prepared local queue waits
+  for the matrix owner process to exit before running any heavy command:
+  matched-thread original-framework attribution, existing real-GL workspace
+  tests three times per Qt major, four original SAM2 camera variants, and an
+  unchanged-runtime 160-frame CUDA lifetime baseline with reset/reuse. The
+  video probe hashes raw mask pixels for repeat comparison. Queue receipts
+  and prepared scripts are not passing runtime evidence; the slot-ownership
+  candidate remains unapplied. Evidence: sam2-v807-slot-storage/
+  {run_serial_queue.py,serial-queue.json,probe_tracker_lifetime.py}.
+- Three exact upstream YOLOv6Face source models (9,712,409 bytes total) are
+  acquired with pinned-config URL checks and recorded SHA-256 values. Static
+  protobuf inspection finds Small input [1,3,192,320], Medium/Large
+  [1,3,320,320], and 16 output channels: box, five landmarks, objectness and
+  one class. Existing square-only source conversion and ordinary box heads
+  do not establish this contract. This acquisition performs no model
+  inference; GGML conversion, five-point output, UI routing and three-backend
+  original-framework numeric acceptance remain pending. Evidence:
+  yolov6-face-v809-source/{acquisition.json,graph-inspection.json,source-pins.json}.
+- Keep both TODOs: 156/204 remains declaration coverage only. Owned changes
+  stay committed on users/dahailu/v3.9.5. Heavy commands remain serial with
+  compute threads/workers <= 6, build jobs 2 and CTest jobs 1; no system-wide
+  controls, other-session changes or model publication are introduced.
