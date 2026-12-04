@@ -1265,6 +1265,27 @@ bool build_run_plan(Session* s, int input_w, int input_h) {
             out = ggml_mul(gctx, values[op.inputs[0]], values[op.inputs[1]]);
         } else if (op.type == "sigmoid") {
             out = ggml_sigmoid(gctx, in0(op));
+        } else if (op.type == "hard_sigmoid") {
+            out = ggml_clamp(
+                    gctx,
+                    ggml_scale_bias(gctx, in0(op), op.fparams.at("alpha"),
+                                    op.fparams.at("beta")),
+                    0.f, 1.f);
+        } else if (op.type == "channel_shuffle") {
+            ggml_tensor* x = in0(op);
+            const int64_t groups = op.ip("groups");
+            if (groups <= 0 || x->ne[2] % groups != 0) {
+                YOLO_LOG_ERROR("invalid channel-shuffle groups: %lld",
+                               (long long)groups);
+                ggml_free(gctx);
+                return false;
+            }
+            if (!ggml_is_contiguous(x)) x = ggml_cont(gctx, x);
+            out = ggml_reshape_4d(gctx, x, x->ne[0] * x->ne[1],
+                                  x->ne[2] / groups, groups, x->ne[3]);
+            out = ggml_cont(gctx, ggml_permute(gctx, out, 0, 2, 1, 3));
+            out = ggml_reshape_4d(gctx, out, x->ne[0], x->ne[1], x->ne[2],
+                                  x->ne[3]);
         } else if (op.type == "relu6") {
             out = ggml_clamp(gctx, in0(op), 0.f, 6.f);
         } else if (op.type == "scale_bias") {

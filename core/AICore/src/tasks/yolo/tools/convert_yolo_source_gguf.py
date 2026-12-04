@@ -1618,8 +1618,37 @@ def build_selected_source_graph(converter,
                 dict(node=node.name, op=index, type='conv', groups=groups))
             consumed.update(node.input[1:])
         elif node.op_type == 'GlobalAveragePool':
-            assert classify and len(ins) == 1 and len(shape) == 4
+            assert len(ins) == 1 and len(shape) == 4
             emit(node, 'avgpool', ins, [shape[0], shape[1], 1, 1])
+        elif node.op_type == 'HardSigmoid':
+            assert len(ins) == 1 and len(shape) == 4
+            alpha, beta = a.get('alpha', .2), a.get('beta', .5)
+            assert np.isfinite(alpha) and np.isfinite(beta)
+            emit(node, 'hard_sigmoid', ins, shape, alpha=alpha, beta=beta)
+        elif node.op_type == 'Reshape':
+            # Lower only the verified NCHW channel-shuffle triplet. Other
+            # reshapes must retain their explicit source-specific lowering.
+            assert len(ins) == 1 and len(shape) == 4
+            dimensions = weights[node.input[1]].reshape(-1).tolist()
+            assert len(dimensions) == 5 and dimensions[0] == shape[0]
+            groups = dimensions[1]
+            assert groups > 0 and shape[1] % groups == 0
+            assert dimensions == [
+                shape[0], groups, shape[1] // groups, *shape[2:]
+            ]
+            assert len(users[node.output[0]]) == 1
+            transpose = users[node.output[0]][0]
+            assert transpose.op_type == 'Transpose'
+            assert attr(transpose).get('perm') == [0, 2, 1, 3, 4]
+            assert len(users[transpose.output[0]]) == 1
+            restore = users[transpose.output[0]][0]
+            assert restore.op_type == 'Reshape'
+            restored = weights[restore.input[1]].reshape(-1).tolist()
+            assert restored in (shape, [shape[0], -1, *shape[2:]])
+            emit(node, 'channel_shuffle', ins, shape, groups=groups)
+            values[restore.output[0]] = values[node.output[0]]
+            shapes[restore.output[0]] = list(shape)
+            skip.update([transpose.name, restore.name])
         elif node.op_type == 'Flatten':
             assert classify and a.get('axis', 1) == 1 and shape[2:] == [1, 1]
             values[node.output[0]], shapes[node.output[0]] = ins[0], shape[:2]
@@ -1699,8 +1728,17 @@ def build_selected_source_graph(converter,
                     consumed_scalars.add(constant)
                 continue
             if len(ins) == 2 and ins[0] != ins[1]:
-                assert shapes[node.input[0]] == shapes[node.input[1]]
-                emit(node, 'mul', ins, shape)
+                left, right = (shapes[name] for name in node.input)
+                assert len(left) == len(right) == 4
+                assert all(
+                    x == y or x == 1 or y == 1 for x, y in zip(left, right))
+                output_shape = [max(x, y) for x, y in zip(left, right)]
+                # GGML broadcasts its second operand into the first; reject
+                # two-sided expansion rather than silently changing shape.
+                if right == output_shape and left != output_shape:
+                    ins.reverse()
+                assert left == output_shape or right == output_shape
+                emit(node, 'mul', ins, output_shape)
                 continue
             assert any(
                 parents.get(n) is not None and parents[n].op_type == 'Sigmoid'

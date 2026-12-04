@@ -3453,3 +3453,24 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   stay committed on users/dahailu/v3.9.5. Heavy commands remain serial with
   compute threads/workers <= 6, build jobs 2 and CTest jobs 1; no system-wide
   controls, other-session changes or model publication are introduced.
+
+### Continuation v811: lower native YOLO channel-attention operators
+
+- Extend the existing YOLO source converter and graph owner with parameterized
+  HardSigmoid and the verified Reshape/Transpose/Reshape channel-shuffle
+  triplet. Global average pooling now also serves channel-attention branches;
+  elementwise multiplication accepts one-sided NCHW broadcasting and rejects
+  unsupported two-sided expansion. No task, backend or inference dependency
+  is added. Models and declaration coverage are unchanged.
+- Extend the existing YOLO convolution whitebox target with an independent
+  analytical RGBRGB-to-RRGGBB attention check, both saturation limits, spatial
+  broadcast and three canvas builds. Converter AST and changed-file whitespace
+  checks pass. Compilation and CPU/CUDA/Vulkan execution are pending behind
+  the retained serial matrix and SAM2 acceptance queue; this is not runtime
+  acceptance. Evidence: yolov6-face-v809-source/operator-landing.json.
+- The three YOLOv6Face model ports still need their prediction heads, the Small
+  rectangular input, original coordinate rounding, five-point labels, pinned
+  model catalog/manifest consumers and independent source/UI acceptance.
+  Keep both TODOs. Owned work is committed on users/dahailu/v3.9.5; other
+  staged work is preserved. Heavy commands remain serial and at most six
+  compute threads, with build jobs 2 and CTest jobs 1.

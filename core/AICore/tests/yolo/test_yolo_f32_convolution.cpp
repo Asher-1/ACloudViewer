@@ -251,6 +251,83 @@ void run_f16_plan_owner(const char* device) {
     context.reset();
 }
 
+TEST(YoloConvolution, PreservesShuffledChannelAttention) {
+    QTemporaryDir temp;
+    ASSERT_TRUE(temp.isValid());
+    const auto path = temp.filePath("channel-attention.gguf").toStdString();
+    std::unique_ptr<ggml_context, decltype(&ggml_free)> weights(
+            ggml_init({1024 * 1024, nullptr, false}), &ggml_free);
+    ASSERT_TRUE(weights);
+    auto* kernel = ggml_new_tensor_4d(weights.get(), GGML_TYPE_F32, 1, 1, 3, 6);
+    ggml_set_name(kernel, "op.0.w");
+    auto* coefficients = static_cast<float*>(kernel->data);
+    std::fill_n(coefficients, 18, 0.f);
+    for (int oc = 0; oc < 6; ++oc) coefficients[oc * 3 + oc % 3] = 1.f;
+    std::unique_ptr<gguf_context, decltype(&gguf_free)> file(gguf_init_empty(),
+                                                             &gguf_free);
+    ASSERT_TRUE(file);
+    gguf_set_val_str(file.get(), "yolo.task", "classify");
+    gguf_set_val_str(file.get(), "yolo.dtype", "f32");
+    gguf_set_val_u32(file.get(), "yolo.nc", 6);
+    gguf_set_val_u32(file.get(), "yolo.imgsz", 32);
+    gguf_set_val_u32(file.get(), "yolo.op_graph_version", 1);
+    gguf_set_val_u32(file.get(), "yolo.op.count", 6);
+    const char* types[] = {"conv", "channel_shuffle", "hard_sigmoid", "avgpool",
+                           "mul",  "classify"};
+    const int32_t inputs[] = {-1, 0, 1, 2, 1, 4};
+    for (int i = 0; i < 6; ++i) {
+        const auto prefix = "op." + std::to_string(i);
+        gguf_set_val_str(file.get(), (prefix + ".type").c_str(), types[i]);
+        gguf_set_arr_data(file.get(), (prefix + ".inputs").c_str(),
+                          GGUF_TYPE_INT32, &inputs[i], 1);
+    }
+    const int32_t attention_inputs[] = {1, 3};
+    gguf_set_arr_data(file.get(), "op.4.inputs", GGUF_TYPE_INT32,
+                      attention_inputs, 2);
+    const uint32_t one[] = {1, 1}, zero[] = {0, 0};
+    for (const char* key : {"op.0.s", "op.0.d", "op.0.k"})
+        gguf_set_arr_data(file.get(), key, GGUF_TYPE_UINT32, one, 2);
+    gguf_set_arr_data(file.get(), "op.0.p", GGUF_TYPE_UINT32, zero, 2);
+    gguf_set_val_u32(file.get(), "op.1.groups", 2);
+    gguf_set_val_f32(file.get(), "op.2.alpha", 1.f / 6.f);
+    gguf_set_val_f32(file.get(), "op.2.beta", .5f);
+    gguf_add_tensor(file.get(), kernel);
+    ASSERT_TRUE(gguf_write_to_file(file.get(), path.c_str(), false));
+    file.reset();
+    weights.reset();
+    yolo::SessionOptions options;
+    options.threads = 1;
+    std::unique_ptr<yolo::Session, decltype(&yolo::free_session)> session(
+            yolo::create_session(path, device, options), &yolo::free_session);
+    ASSERT_TRUE(session);
+    for (int width : {32, 16, 32}) {
+        SCOPED_TRACE(testing::Message() << "Canvas " << width << "x32");
+        ASSERT_TRUE(yolo::session_ensure_canvas(session.get(), width, 32));
+        const int plane = width * 32;
+        std::vector<float> pixels(plane * 3);
+        for (int c = 0; c < 3; ++c)
+            for (int p = 0; p < plane; ++p)
+                pixels[c * plane + p] = ((p * 13 + c * 17) % 9 - 4) * 1.5f;
+        ASSERT_TRUE(yolo::session_run(session.get(), pixels.data()));
+        std::vector<float> actual(plane * 6);
+        ASSERT_EQ(ggml_nelements(session->output), actual.size());
+        ggml_backend_tensor_get(session->output, actual.data(), 0,
+                                actual.size() * sizeof(float));
+        // RGBRGB shuffled in two groups becomes RRGGBB. The independent
+        // expression also checks both saturation limits and spatial broadcast.
+        for (int c = 0; c < 6; ++c) {
+            double gain = 0;
+            for (int p = 0; p < plane; ++p)
+                gain += std::clamp(double(pixels[(c / 2) * plane + p]) / 6 + .5,
+                                   0., 1.);
+            gain /= plane;
+            for (int p = 0; p < plane; ++p)
+                ASSERT_NEAR(actual[c * plane + p],
+                            pixels[(c / 2) * plane + p] * gain, 2e-6);
+        }
+    }
+}
+
 TEST(YoloConvolution, PreservesF32BiasWithF16Weights) {
     ASSERT_NO_FATAL_FAILURE(run_f16_bias(device));
 }
