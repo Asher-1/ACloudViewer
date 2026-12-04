@@ -2270,3 +2270,19 @@ same cause. Receipt:
 - **Essence** — Qt 5.12's headers forward-declare the `QDateTime` return
   type. Calling its members requires the full definition.
 - **Fix** — Include `QDateTime` in the asset ledger implementation.
+
+## qMapAnything scene ZIP dimensions fail to compile with Qt 6
+
+- **Symptom** — Apple Clang rejects four point-chunk array dimensions when
+  building the macOS App.
+  [Runner log](https://github.com/Asher-1/ACloudViewer/actions/runs/47417722059/job/145337775639)
+- **Essence** — Qt 6 returns `qsizetype` from `QByteArray::size()`. The
+  scene exporter used an initializer list of `int` for array dimensions.
+- **Fix** — Use 64-bit dimensions in the scene exporter and write them as
+  JSON numbers, matching its offset and byte-count fields. The viewer
+  budget and ZIP32 format keep all dimensions exactly representable.
+- **Verification** — An archive with unaligned color, motion, and track
+  arrays also exposed offsets recorded before padding. The shared writer
+  now returns the aligned start used by both points and tracks. The Qt
+  5.15.2 helper suite and the Qt 6.4.2 scene tests pass, and both majors
+  write matching array metadata and payloads.

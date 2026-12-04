@@ -1627,14 +1627,17 @@ TEST(QMapAnythingSceneExport, SceneZipMatchesPi4SceneV1) {
                       .value(QStringLiteral("offset"))
                       .toInt(),
               0);
-    for (const QString& key : arrays.keys())
-        EXPECT_EQ(arrays.value(key)
-                                  .toObject()
-                                  .value(QStringLiteral("offset"))
-                                  .toInt() %
-                          4,
-                  0)
-                << key.toStdString();
+    // The final two-frame chunk needs padding after the color and motion
+    // arrays. Check that its offsets point past the padding.
+    for (const QJsonValue& chunk : chunks) {
+        const QJsonObject chunkArrays =
+                chunk.toObject().value(QStringLiteral("arrays")).toObject();
+        for (const QString& key : chunkArrays.keys()) {
+            const QJsonObject array = chunkArrays.value(key).toObject();
+            EXPECT_EQ(array.value(QStringLiteral("offset")).toInt() % 4, 0)
+                    << key.toStdString();
+        }
+    }
     EXPECT_FLOAT_EQ(*reinterpret_cast<const float*>(
                             bin->data.constData() +
                             arrays.value(QStringLiteral("position"))

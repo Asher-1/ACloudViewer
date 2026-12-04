@@ -33,13 +33,13 @@ void put16(QByteArray* b, quint16 v) {
 }
 
 QJsonObject arrayDescription(const char* dtype,
-                             std::initializer_list<int> shape,
+                             std::initializer_list<qint64> shape,
                              quint32 offset,
                              quint32 bytes) {
     QJsonObject a;
     a.insert(QStringLiteral("dtype"), QString::fromLatin1(dtype));
     QJsonArray s;
-    for (int d : shape) s.append(d);
+    for (qint64 d : shape) s.append(double(d));
     a.insert(QStringLiteral("shape"), s);
     a.insert(QStringLiteral("offset"), double(offset));
     a.insert(QStringLiteral("bytes"), double(bytes));
@@ -64,9 +64,11 @@ QJsonObject depthNormalEdgeConstants() {
 }
 
 template <typename T>
-void appendAligned(QByteArray* out, const T* data, size_t count) {
+quint32 appendAligned(QByteArray* out, const T* data, size_t count) {
     while (out->size() % 4) out->append('\0');
+    const auto offset = static_cast<quint32>(out->size());
     out->append(reinterpret_cast<const char*>(data), int(count * sizeof(T)));
+    return offset;
 }
 
 QByteArray deflateRaw(const QByteArray& data,
@@ -115,34 +117,27 @@ QJsonObject tracksArrays(const MapAnythingScene::Scene& scene,
     const int T = t.frameCount;
     const quint32 Q = (quint32)t.queryCount, TT = (quint32)T;
     QJsonObject arrays;
-    quint32 offset = (quint32)bin->size();
-    appendAligned(bin, t.queryUv.constData(), size_t(Q) * 2);
+    quint32 offset = appendAligned(bin, t.queryUv.constData(), size_t(Q) * 2);
     arrays.insert(QStringLiteral("query_uv"),
-                  arrayDescription("<f4", {int(Q), 2}, offset, Q * 8));
-    offset = (quint32)bin->size();
-    appendAligned(bin, t.queryRgb.constData(), size_t(Q) * 3);
+                  arrayDescription("<f4", {Q, 2}, offset, Q * 8));
+    offset = appendAligned(bin, t.queryRgb.constData(), size_t(Q) * 3);
     arrays.insert(QStringLiteral("query_rgb"),
-                  arrayDescription("|u1", {int(Q), 3}, offset, Q * 3));
-    offset = (quint32)bin->size();
-    appendAligned(bin, t.worldXyz.constData(), size_t(TT) * Q * 3);
+                  arrayDescription("|u1", {Q, 3}, offset, Q * 3));
+    offset = appendAligned(bin, t.worldXyz.constData(), size_t(TT) * Q * 3);
     arrays.insert(QStringLiteral("world_xyz"),
-                  arrayDescription("<f4", {T, int(Q), 3}, offset, TT * Q * 12));
-    offset = (quint32)bin->size();
-    appendAligned(bin, t.pixelXy.constData(), size_t(TT) * Q * 2);
+                  arrayDescription("<f4", {T, Q, 3}, offset, TT * Q * 12));
+    offset = appendAligned(bin, t.pixelXy.constData(), size_t(TT) * Q * 2);
     arrays.insert(QStringLiteral("pixel_xy"),
-                  arrayDescription("<f4", {T, int(Q), 2}, offset, TT * Q * 8));
-    offset = (quint32)bin->size();
-    appendAligned(bin, t.visibility.constData(), size_t(TT) * Q);
+                  arrayDescription("<f4", {T, Q, 2}, offset, TT * Q * 8));
+    offset = appendAligned(bin, t.visibility.constData(), size_t(TT) * Q);
     arrays.insert(QStringLiteral("visibility"),
-                  arrayDescription("<f4", {T, int(Q)}, offset, TT * Q * 4));
-    offset = (quint32)bin->size();
-    appendAligned(bin, t.confidence.constData(), size_t(TT) * Q);
+                  arrayDescription("<f4", {T, Q}, offset, TT * Q * 4));
+    offset = appendAligned(bin, t.confidence.constData(), size_t(TT) * Q);
     arrays.insert(QStringLiteral("confidence"),
-                  arrayDescription("<f4", {T, int(Q)}, offset, TT * Q * 4));
-    offset = (quint32)bin->size();
-    appendAligned(bin, t.valid.constData(), size_t(TT) * Q);
+                  arrayDescription("<f4", {T, Q}, offset, TT * Q * 4));
+    offset = appendAligned(bin, t.valid.constData(), size_t(TT) * Q);
     arrays.insert(QStringLiteral("valid"),
-                  arrayDescription("|u1", {T, int(Q)}, offset, TT * Q));
+                  arrayDescription("|u1", {T, Q}, offset, TT * Q));
     return arrays;
 }
 
@@ -500,22 +495,21 @@ bool writeSceneZip(const MapAnythingScene::Scene& scene,
                               int(f.conf.size() * 4));
         }
         QJsonObject arrays;
-        appendAligned(&bin, position.constData(), (size_t)position.size());
+        quint32 offset = appendAligned(&bin, position.constData(),
+                                       (size_t)position.size());
         arrays.insert(QStringLiteral("position"),
-                      arrayDescription("<f4", {position.size() / 12, 3}, 0,
+                      arrayDescription("<f4", {position.size() / 12, 3}, offset,
                                        (quint32)position.size()));
-        quint32 offset = (quint32)bin.size();
-        appendAligned(&bin, color.constData(), (size_t)color.size());
+        offset = appendAligned(&bin, color.constData(), (size_t)color.size());
         arrays.insert(QStringLiteral("color"),
                       arrayDescription("|u1", {color.size() / 3, 3}, offset,
                                        (quint32)color.size()));
-        offset = (quint32)bin.size();
-        appendAligned(&bin, motion.constData(), (size_t)motion.size());
+        offset = appendAligned(&bin, motion.constData(), (size_t)motion.size());
         arrays.insert(QStringLiteral("motion"),
                       arrayDescription("|u1", {motion.size()}, offset,
                                        (quint32)motion.size()));
-        offset = (quint32)bin.size();
-        appendAligned(&bin, confidence.constData(), (size_t)confidence.size());
+        offset = appendAligned(&bin, confidence.constData(),
+                               (size_t)confidence.size());
         arrays.insert(QStringLiteral("confidence"),
                       arrayDescription("<f4", {confidence.size() / 4}, offset,
                                        (quint32)confidence.size()));
