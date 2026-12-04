@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 import contextlib
 import io
-import json
 import subprocess
 import tempfile
 import unittest
@@ -20,6 +19,7 @@ except ModuleNotFoundError:  # test host without the opencv dep
 from run_ocr_paddle_layout_probe import (accuracy_pass, canonical_heads,
                                          head_comparison, main, run)
 from digest_utils import sha256_file
+from validate_all import DEFAULT_MANIFEST, load_manifest
 
 
 class LayoutGraphTests(unittest.TestCase):
@@ -58,7 +58,7 @@ class LayoutGraphTests(unittest.TestCase):
         self.assertFalse(accuracy_pass(metrics, .001, .001))
 
     def test_manifest_requires_each_pinned_head_and_backend_metrics(self):
-        manifest = json.loads((Path(__file__).parent / 'validation_manifest.json').read_text())
+        manifest = load_manifest(DEFAULT_MANIFEST)
         rows = [r for r in manifest['scenarios'] if r['id'].startswith('ocr-paddle-layout-')]
         self.assertEqual(len(rows), 3)
         assets = {a['id']: a for a in manifest['input_assets']}

@@ -90,9 +90,7 @@ TEST(RfdetrCApiContract, InvalidRgbAndMissingImageFail) {
 
 TEST(RfdetrCApiContract, CatalogPartitionsDetectionAndSegmentation) {
     // Model catalog contract.
-    // 44 published models + seven pinned local X-AnyLabeling source
-    // conversions. 11 variants (5 detection + 6 segmentation) x 4 quants (f32,
-    // f16, q8_0, q4_K).
+    // 44 release models and seven published X-AnyLabeling source conversions.
     EXPECT_EQ(aicore_rfdetr_model_count(), 51);
     EXPECT_EQ(aicore_rfdetr_detection_model_count(), 26);
     EXPECT_EQ(aicore_rfdetr_segmentation_model_count(), 25);
@@ -116,7 +114,10 @@ TEST(RfdetrCApiContract, CatalogPartitionsDetectionAndSegmentation) {
     const auto* exact = aicore_rfdetr_model_by_filename(
             "rfdetr-nano-xanylabeling-f32.gguf");
     ASSERT_NE(exact, nullptr);
-    EXPECT_EQ(exact->download_url, nullptr);
+    EXPECT_STREQ(exact->download_url,
+                 "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                 "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                 "rfdetr_models/rfdetr-nano-xanylabeling-f32.gguf");
     EXPECT_EQ(exact->segmentation_capable, 0);
 
     // Role-tagged catalog accessors.

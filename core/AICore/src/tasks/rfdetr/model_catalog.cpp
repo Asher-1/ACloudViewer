@@ -110,7 +110,7 @@ static std::vector<ModelRow> buildModels() {
         rows.push_back({aicore::capi::dup_cstr(filename.c_str()),
                         aicore::capi::dup_cstr(url.c_str()),
                         aicore::capi::dup_cstr(display.c_str()),
-                        "F32 - pinned official export; local conversion",
+                        "F32 - pinned official export",
                         "Apache-2.0 (Roboflow RF-DETR)", 0});
     }
     rows.push_back({"rfdetr-seg-preview-xanylabeling-f32.gguf",
@@ -118,7 +118,7 @@ static std::vector<ModelRow> buildModels() {
                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
                     "rfdetr_models/rfdetr-seg-preview-xanylabeling-f32.gguf",
                     "RF-DETR Seg-Preview (X-AnyLabeling source) - F32",
-                    "F32 - pinned official export; local conversion",
+                    "F32 - pinned official export",
                     "Apache-2.0 (Roboflow RF-DETR)", 1});
     return rows;
 }

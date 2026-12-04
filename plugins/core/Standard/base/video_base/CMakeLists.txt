@@ -120,8 +120,8 @@ endif()
 
 # Shared transport contract: paused first-frame preview (startVideoFilePaused),
 # the Play/Pause button, scrub-while-paused painting and picker-row hiding.
-# The clip is generated at runtime (OpenCV VideoWriter) under a QTemporaryDir;
-# without OpenCV videoio the binary exits with the skip code 77.
+# The clip is generated at runtime with OpenCV VideoWriter. Without OpenCV,
+# the same test verifies that playback reports unavailable.
 add_executable( test_video_base_playback
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_video_playback.cpp )
 target_link_libraries( test_video_base_playback PRIVATE video_base gtest )

@@ -1180,7 +1180,7 @@ constexpr ModelEntry kModels[] = {
         {"sam2_hiera_tiny_q4_0.gguf", "sam2", 23577408LL,
          "Q4_0 \xe2\x80\x94 smallest SAM2 quant (22 MB)"},
         {"sam-hq-vit-l-source-q8-f32.gguf", "sam-hq", 1254754656LL,
-         "Source QInt8 / F32; local conversion", false},
+         "Source QInt8 / F32 (recommended)", false},
 };
 
 constexpr int kModelCount =

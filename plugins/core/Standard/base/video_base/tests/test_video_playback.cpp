@@ -24,16 +24,19 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <cmath>
-#include <cstdio>
 #include <functional>
 
 #include "VideoPlaybackWidget.h"
 
 #ifndef HAS_OPENCV_FACE_CAPTURE
 
-int main() {
-    std::puts("video_base playback: OpenCV videoio not built \u2014 skipped");
-    return 77;
+TEST(VideoPlaybackWithoutOpenCV, ReportsUnavailableAndRejectsPlayback) {
+    VideoPlaybackWidget widget;
+    EXPECT_FALSE(VideoPlaybackWidget::isAvailable());
+    EXPECT_FALSE(widget.startCamera(0));
+    const auto path = QStringLiteral("unavailable.avi");
+    EXPECT_FALSE(widget.startVideoFile(path));
+    EXPECT_FALSE(widget.startVideoFilePaused(path));
 }
 
 #else
@@ -199,6 +202,8 @@ TEST_F(VideoPlayback, SourceSelectorHidingSurvivesSourceSwitch) {
 
 }  // namespace
 
+#endif  // HAS_OPENCV_FACE_CAPTURE
+
 int main(int argc, char** argv) {
     if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) {
         qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -207,5 +212,3 @@ int main(int argc, char** argv) {
     ::testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();
 }
-
-#endif  // HAS_OPENCV_FACE_CAPTURE
