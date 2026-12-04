@@ -3734,3 +3734,34 @@ continuation evidence root. These checks do not qualify inference accuracy.
 - Continue sequential heavy commands with command-local concurrency <= 6;
   builds use two jobs, CTest one job. Preserve all other desktop and agent
   sessions and their unrelated working-tree changes.
+
+
+### Continuation v777a: public cold-cache source gate passes all three backends
+
+- The shared validate_all.py selection passes 18/18 source scenarios: six
+  each on native CPU, CUDA and Vulkan, with zero skips or incomplete rows.
+  Each scenario uses two independent processes, one warmup and two measured
+  forwards per process, six compute threads and one runner/download job.
+- Both public GGUF files were downloaded into an initially empty model cache:
+  1,765,763,296 bytes, verified against the existing catalog digests. GPU runs
+  reuse and reverify these files. Across all 36 process attempts, maximum
+  RGBA delta is 1, minimum mask IoU is 0.9999946745199746 and maximum mean
+  alpha delta is 0.0037277091906721535. Existing thresholds are unchanged.
+- Execution uses the frozen shared runner/source closure and newly built
+  public-catalog runtime. libAICore SHA-256 is
+  26509662f3e19e59bc62ceaf28d8d52ffe438feeeff3ef2c1747a5146fd890e2.
+  Concurrent unrelated shared-tree changes are recorded separately; the
+  execution snapshot remains unchanged. No application ONNX runtime is added.
+- Published sanitized acceptance and model-card updates to
+  Asher-1/RMBG-2.0-GGUF at eaaa54465dded91f2fcd5f13475f416744a8c8c0;
+  both remote document hashes and the unchanged GGUF LFS hashes are verified.
+  Catalog download URLs remain pinned to the original model publication.
+- Evidence under model-port-inspection/rmbg-v777-public-catalog:
+  shared-gate-matrix.json, shared-gates/{cpu,cuda,vulkan}/report.json,
+  acceptance-update-review.json and acceptance-publication.json.
+- Keep both TODOs. This scoped developer-profile source gate does not close
+  release/performance qualification, all 204 upstream configurations, SAM2
+  video accuracy or the remaining complete new-binary regression. Reuse the
+  existing SAM2 runtime and weights for the next diagnostic. Production work
+  stays on users/dahailu/v3.9.5; this agent's heavy work stays sequential with
+  command-local compute/worker concurrency <= 6 and no system/session changes.
