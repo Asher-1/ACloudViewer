@@ -6,6 +6,34 @@ modules own their test sources and real link dependencies. A single binary is
 not required: Qt event loops, GPU processes, ABI probes and ordinary algorithm
 assertions have different isolation requirements.
 
+## Installed AICore wheel tests
+
+The native asset C API and validation-runner tests register through this module
+and appear in the generated CTest catalog. The installed-wheel Python suite has
+an explicit root entry, [RunAICorePython.cmake](RunAICorePython.cmake), forwarding
+to the task-organized tests in [python/test/aicore](../python/test/aicore/README.md).
+It requires the exact installed-wheel interpreter, ignores `PYTHONPATH`, writes
+JSON/JUnit reports and propagates pytest failures. It does not rebuild or install
+packages, download models during ordinary interface tests, or add installed-wheel
+prerequisites to the native C++ CI profile.
+Relative pytest build/data/reference paths resolve from the repository root.
+
+```bash
+cmake -DPYTHON_EXECUTABLE=/path/to/wheel-env/bin/python \
+  -DOUTPUT_DIR=/tmp/aicore-python-contracts -P tests/RunAICorePython.cmake
+
+cmake -DPYTHON_EXECUTABLE=/path/to/wheel-env/bin/python \
+  -DOUTPUT_DIR=/tmp/aicore-python-models \
+  '-DPYTEST_ARGS=--aicore-tasks=aliked;--aicore-models=aliked-n16rot-f16.gguf;--aicore-device=vulkan;--aicore-run-models;--aicore-require-assets' \
+  -P tests/RunAICorePython.cmake
+```
+
+Pass the existing `--aicore-acceptance`, native/baseline build paths and reference
+arguments through the same `PYTEST_ARGS` list for strict release acceptance.
+Ordinary prerequisite skips produce an `INCOMPLETE` report; strict acceptance
+rejects skips and incomplete collection. Root CTest registration and interface
+test success do not replace full real-asset numerical/platform acceptance.
+
 ## Architecture decision and research
 
 The starting full GUI build had 277 CTest entries, 249 without labels. The

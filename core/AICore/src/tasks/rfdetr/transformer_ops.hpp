@@ -37,7 +37,8 @@ ggml_tensor* conv_2d(ggml_context* ctx,
                      int p1,
                      int d0,
                      int d1,
-                     bool full_precision);
+                     bool full_precision,
+                     bool source_math = false);
 
 /* LayerNorm with affine: y = (x - mean) / sqrt(var + eps) * weight + bias.
  * Operates on the last axis (ggml_norm normalizes along ne[0]). eps = 1e-5

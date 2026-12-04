@@ -14,6 +14,7 @@
 #include <stdexcept>
 
 #include "FileSystem.h"
+#include "common/ggml_backend_utils.hpp"
 #include "ggml-backend.h"
 #include "ggml.h"
 #include "gguf.h"
@@ -36,8 +37,8 @@ constexpr float kEpsLN = 1e-5f;  // torch nn.LayerNorm default
 
 // Exact (non-flash) attention over contiguous {dh, T, nh, B} q/k/v: identical
 // math to ggml_flash_attn_ext but F32 softmax/matmul throughout. Needed on
-// CUDA, whose flash kernels convert F32 K/V to F16; CPU/Vulkan flash is
-// F32-exact. Returns head-major {dim, T, B} — drop-in for fa + reshape.
+// CUDA and Vulkan strict-accuracy sessions. CPU flash remains F32-exact.
+// Returns head-major {dim, T, B} — drop-in for fa + reshape.
 ggml_tensor* exact_attention_core(ggml_context* ctx,
                                   ggml_tensor* q,
                                   ggml_tensor* k,
@@ -49,11 +50,13 @@ ggml_tensor* exact_attention_core(ggml_context* ctx,
             ggml_reshape_3d(ctx, k, k->ne[0], k->ne[1], k->ne[2] * k->ne[3]);
     ggml_tensor* vf =
             ggml_reshape_3d(ctx, v, v->ne[0], v->ne[1], v->ne[2] * v->ne[3]);
-    ggml_tensor* scores = ggml_mul_mat(ctx, kf, qf);  // {Tq, Tk, nh*B}
+    ggml_tensor* scores =
+            ggml_common::mul_mat(ctx, kf, qf, true);  // {Tq, Tk, nh*B}
     scores = ggml_scale(ctx, scores, scale);
     scores = ggml_soft_max(ctx, scores);  // normalize along keys
     ggml_tensor* vt = ggml_cont(ctx, ggml_transpose(ctx, vf));  // {Tk, dh, m}
-    ggml_tensor* o = ggml_mul_mat(ctx, vt, scores);  // {dh, Tq, nh*B}
+    ggml_tensor* o =
+            ggml_common::mul_mat(ctx, vt, scores, true);  // {dh, Tq, nh*B}
     o = ggml_reshape_4d(ctx, o, dh, T, nh, B);
     o = ggml_cont(ctx, ggml_permute(ctx, o, 0, 2, 1, 3));  // {dh, nh, T, B}
     return ggml_reshape_3d(ctx, o, dh * nh, T, B);
@@ -150,11 +153,12 @@ struct QuerySplatDecoder::Impl {
     std::unique_ptr<map_anything::GGUFModel> model;
     DecoderConfig* cfg = nullptr;
 
-    // Exact-F32 attention only where flash is not F32-exact (CUDA converts
-    // F32 K/V to F16 inside the flash kernels).
+    // Strict-accuracy CUDA/Vulkan sessions use explicit F32 attention.
     bool f32_accuracy = false;
     bool f32_attn() const {
-        return f32_accuracy && be.name.rfind("CUDA", 0) == 0;
+        return f32_accuracy &&
+               (ggml_common::to_lower(be.name).rfind("cuda", 0) == 0 ||
+                ggml_common::to_lower(be.name).rfind("vulkan", 0) == 0);
     }
 
     // staged weights
@@ -275,7 +279,8 @@ struct QuerySplatDecoder::Impl {
         if (w_->type == GGML_TYPE_F16 && be.name == "CPU") {
             w32 = ggml_cast(ctx, w_, GGML_TYPE_F32);
         } else if (f32_accuracy && w_->type == GGML_TYPE_Q8_0 &&
-                   (be.name == "CPU" || be.name.rfind("CUDA", 0) == 0)) {
+                   (be.name == "CPU" ||
+                    ggml_common::to_lower(be.name).rfind("cuda", 0) == 0)) {
             w32 = ggml_cast(ctx, w_, GGML_TYPE_F32);
         }
         const int64_t kn = x->ne[1] * x->ne[2] * x->ne[3];
@@ -289,7 +294,10 @@ struct QuerySplatDecoder::Impl {
                     ggml_get_name(x) ? ggml_get_name(x) : "(anon)",
                     (int)x->ne[0], (int)x->ne[1], (int)x->ne[2], (int)x->ne[3]);
         }
-        ggml_tensor* r = ggml_mul_mat(ctx, w32, x2);  // {Cout, kn}
+        ggml_tensor* r = ggml_common::mul_mat(
+                ctx, w32, x2,
+                f32_accuracy && ggml_common::to_lower(be.name).rfind(
+                                        "vulkan", 0) == 0);  // {Cout, kn}
         ggml_tensor* out = ggml_reshape_4d(ctx, r, w32->ne[1], x->ne[1],
                                            x->ne[2], x->ne[3]);
         if (b) {
@@ -432,12 +440,14 @@ struct QuerySplatDecoder::Impl {
         }
         ggml_tensor* im2col = ggml_im2col(ctx, w32, in, ps, ps, 0, 0, 1, 1,
                                           true, GGML_TYPE_F32);
-        ggml_tensor* r = ggml_mul_mat(
+        ggml_tensor* r = ggml_common::mul_mat(
                 ctx,
                 ggml_reshape_2d(ctx, im2col, im2col->ne[0],
                                 im2col->ne[3] * im2col->ne[2] * im2col->ne[1]),
                 ggml_reshape_2d(ctx, w32, w32->ne[0] * w32->ne[1] * w32->ne[2],
-                                w32->ne[3]));
+                                w32->ne[3]),
+                f32_accuracy &&
+                        ggml_common::to_lower(be.name).rfind("vulkan", 0) == 0);
         r = ggml_reshape_4d(ctx, r, im2col->ne[1], im2col->ne[2], im2col->ne[3],
                             w32->ne[3]);
         return ggml_cont(ctx, ggml_permute(ctx, r, 0, 1, 3, 2));
@@ -1046,9 +1056,13 @@ ggml_tensor* tto_gelu_deriv(ggml_context* ctx,
 // gradient. The f32 dup path is the well-trodden one, and under
 // f32_accuracy the forward's lin() already computes with f32-cast weights,
 // so the backward now consumes the same effective weights.
-ggml_tensor* tto_lin_bwd(ggml_context* ctx, ggml_tensor* w, ggml_tensor* dy) {
+ggml_tensor* tto_lin_bwd(ggml_context* ctx,
+                         ggml_tensor* w,
+                         ggml_tensor* dy,
+                         bool strict_f32) {
     if (w->type != GGML_TYPE_F32) w = ggml_cast(ctx, w, GGML_TYPE_F32);
-    return ggml_mul_mat(ctx, ggml_cont(ctx, ggml_transpose(ctx, w)), dy);
+    return ggml_common::mul_mat(ctx, ggml_cont(ctx, ggml_transpose(ctx, w)), dy,
+                                strict_f32);
 }
 
 // LayerNorm backward; x = the LN input (feature axis ne[0]); eps 1e-5.
@@ -1231,9 +1245,11 @@ bool QuerySplatDecoder::tto_begin(int S,
             ggml_tensor* q_c =
                     ggml_view_4d(ctx, q, dh, tc, nh, 1, q->nb[1], q->nb[2],
                                  q->nb[3], (size_t)t0 * q->nb[1]);
-            ggml_tensor* s_c = ggml_mul_mat(ctx, K, q_c);  // {N, tc, nh}
+            ggml_tensor* s_c = ggml_common::mul_mat(
+                    ctx, K, q_c, m.f32_accuracy);  // {N, tc, nh}
             ggml_tensor* p_c = ggml_soft_max_ext(ctx, s_c, nullptr, sc, 0.0f);
-            ggml_tensor* o_c = ggml_mul_mat(ctx, vt, p_c);  // {dh, tc, nh}
+            ggml_tensor* o_c = ggml_common::mul_mat(
+                    ctx, vt, p_c, m.f32_accuracy);  // {dh, tc, nh}
             o = o ? ggml_concat(ctx, o, o_c, 1) : o_c;
         }
         return ggml_cont(ctx, o);
@@ -1260,27 +1276,32 @@ bool QuerySplatDecoder::tto_begin(int S,
             ggml_tensor* dO_c =
                     ggml_view_4d(ctx, dO, dh, tc, nh, 1, dO->nb[1], dO->nb[2],
                                  dO->nb[3], (size_t)t0 * dO->nb[1]);
-            ggml_tensor* s_c = ggml_mul_mat(ctx, K, q_c);
+            ggml_tensor* s_c =
+                    ggml_common::mul_mat(ctx, K, q_c, m.f32_accuracy);
             ggml_tensor* p_c = ggml_soft_max_ext(ctx, s_c, nullptr, sc, 0.0f);
             // dP = dL/dp[t,n] = dO[t,:]·v[n,:] — the V of o = p·v, NOT the
             // key: using K here corrupts dS and with it dK/dV/dq (a token-level
             // typo that reads like the correct dP = Kᵀq forward pattern).
-            ggml_tensor* dP = ggml_mul_mat(ctx, Vm, dO_c);  // {N,tc,nh}
+            ggml_tensor* dP = ggml_common::mul_mat(
+                    ctx, Vm, dO_c, m.f32_accuracy);  // {N,tc,nh}
             ggml_tensor* dot = ggml_sum_rows(ctx, ggml_mul(ctx, dP, p_c));
             ggml_tensor* dS = ggml_mul(ctx, p_c, ggml_sub(ctx, dP, dot));
             ggml_tensor* dq_c = ggml_scale(
                     ctx,
-                    ggml_mul_mat(ctx, ggml_cont(ctx, ggml_transpose(ctx, K)),
-                                 dS),
+                    ggml_common::mul_mat(ctx,
+                                         ggml_cont(ctx, ggml_transpose(ctx, K)),
+                                         dS, m.f32_accuracy),
                     sc);  // {dh,tc,nh}: K^T contraction over N
             dq = dq ? ggml_concat(ctx, dq, dq_c, 1) : dq_c;
             ggml_tensor* dO_t = ggml_cont(ctx, ggml_transpose(ctx, dO_c));
             ggml_tensor* P_t = ggml_cont(ctx, ggml_transpose(ctx, p_c));
-            ggml_tensor* dv_inc = ggml_mul_mat(ctx, dO_t, P_t);  // {dh,N,nh}
+            ggml_tensor* dv_inc = ggml_common::mul_mat(
+                    ctx, dO_t, P_t, m.f32_accuracy);  // {dh,N,nh}
             ggml_tensor* q_t = ggml_cont(ctx, ggml_transpose(ctx, q_c));
             ggml_tensor* dS_t = ggml_cont(ctx, ggml_transpose(ctx, dS));
-            ggml_tensor* dk_inc = ggml_scale(ctx, ggml_mul_mat(ctx, q_t, dS_t),
-                                             sc);  // {dh,N,nh}
+            ggml_tensor* dk_inc = ggml_scale(
+                    ctx, ggml_common::mul_mat(ctx, q_t, dS_t, m.f32_accuracy),
+                    sc);  // {dh,N,nh}
             dV = dV ? ggml_add(ctx, dV, dv_inc) : dv_inc;
             dK = dK ? ggml_add(ctx, dK, dk_inc) : dk_inc;
         }
@@ -1374,12 +1395,12 @@ bool QuerySplatDecoder::tto_begin(int S,
                          ggml_tensor** dV_acc) {
         // ---- mlp ----
         ggml_tensor* d_f = ggml_mul(ctx, d_out, m.w((p + ".ls_mlp").c_str()));
-        ggml_tensor* d_g =
-                tto_lin_bwd(ctx, m.w((p + ".fc2.weight").c_str()), d_f);
+        ggml_tensor* d_g = tto_lin_bwd(ctx, m.w((p + ".fc2.weight").c_str()),
+                                       d_f, m.f32_accuracy);
         ggml_tensor* d_fc1 =
                 ggml_mul(ctx, d_g, tto_gelu_deriv(ctx, acts.fc1_in, cs));
-        ggml_tensor* d_h_mlp =
-                tto_lin_bwd(ctx, m.w((p + ".fc1.weight").c_str()), d_fc1);
+        ggml_tensor* d_h_mlp = tto_lin_bwd(
+                ctx, m.w((p + ".fc1.weight").c_str()), d_fc1, m.f32_accuracy);
         ggml_tensor* d_tok = ggml_add(
                 ctx, d_out,
                 tto_lnback(ctx, d_h_mlp, acts.tok_mid2,
@@ -1388,8 +1409,9 @@ bool QuerySplatDecoder::tto_begin(int S,
         ggml_tensor* d_o2 = ggml_mul(ctx, d_tok, m.w((p + ".ls_self").c_str()));
         // d_attn = proj^T . d_o2 — the gradient of the ATTENTION OUTPUT
         // {C,T}; its head-major form feeds attn_bwd as dO.
-        ggml_tensor* d_attn = tto_lin_bwd(
-                ctx, m.w((p + ".attn.proj.weight").c_str()), d_o2);  // {C,T}
+        ggml_tensor* d_attn =
+                tto_lin_bwd(ctx, m.w((p + ".attn.proj.weight").c_str()), d_o2,
+                            m.f32_accuracy);  // {C,T}
         ggml_tensor* d_qv4 = ggml_reshape_4d(ctx, d_attn, dh, nh, Tq, 1);
         ggml_tensor* d_qfa = m.fa_permute(ctx, d_qv4);
         // self-attention: q/k/v all derive from tok. dK/dV are the gradients
@@ -1418,16 +1440,18 @@ bool QuerySplatDecoder::tto_begin(int S,
                 ggml_concat(ctx, ggml_reshape_3d(ctx, d_qv, C, Tq, 1),
                             ggml_reshape_3d(ctx, d_kv, C, Tq, 1), 0),
                 ggml_reshape_3d(ctx, d_vv, C, Tq, 1), 0);
-        ggml_tensor* d_h_self = tto_lin_bwd(
-                ctx, m.w((p + ".attn.qkv.weight").c_str()), d_qkv_full);
+        ggml_tensor* d_h_self =
+                tto_lin_bwd(ctx, m.w((p + ".attn.qkv.weight").c_str()),
+                            d_qkv_full, m.f32_accuracy);
         d_tok = ggml_add(
                 ctx, d_tok,
                 tto_lnback(ctx, d_h_self, acts.tok_mid,
                            m.w((p + ".self_norm.weight").c_str()), cs.one));
         // ---- cross attention (K/V are the trainable memory) ----
         ggml_tensor* d_o = ggml_mul(ctx, d_tok, m.w((p + ".ls_cross").c_str()));
-        ggml_tensor* d_op = tto_lin_bwd(
-                ctx, m.w((p + ".cross_op.weight").c_str()), d_o);  // {C,T}
+        ggml_tensor* d_op =
+                tto_lin_bwd(ctx, m.w((p + ".cross_op.weight").c_str()), d_o,
+                            m.f32_accuracy);  // {C,T}
         ggml_tensor* d_q4 = ggml_reshape_4d(ctx, d_op, dh, nh, Tq, 1);
         ggml_tensor* d_qfa_x = m.fa_permute(ctx, d_q4);
         ggml_tensor* d_q_cross = nullptr;
@@ -1443,7 +1467,8 @@ bool QuerySplatDecoder::tto_begin(int S,
                            m.w((p + ".cross_qn.weight").c_str()), cs.one);
         ggml_tensor* d_qp = ggml_reshape_3d(ctx, d_q4b, C, Tq, 1);
         ggml_tensor* d_h_cross =
-                tto_lin_bwd(ctx, m.w((p + ".cross_qp.weight").c_str()), d_qp);
+                tto_lin_bwd(ctx, m.w((p + ".cross_qp.weight").c_str()), d_qp,
+                            m.f32_accuracy);
         d_tok = ggml_add(
                 ctx, d_tok,
                 tto_lnback(ctx, d_h_cross, acts.tok_in,
@@ -1510,9 +1535,10 @@ bool QuerySplatDecoder::tto_begin(int S,
         fwd_chain(m.mem[0], m.mem[1], m.mem[2], m.mem[3], acts, &od, &oc);
         const int T = Ngs + 1;
         // head backward: gradient at the pdec chain OUTPUT (dh head input).
-        ggml_tensor* d_ctok = tto_lin_bwd(ctx, m.w("dh.weight"), m.d_color_in);
-        ggml_tensor* d_geom =
-                tto_lin_bwd(ctx, m.w("deconv.weight"), m.d_deconv_in);
+        ggml_tensor* d_ctok = tto_lin_bwd(ctx, m.w("dh.weight"), m.d_color_in,
+                                          m.f32_accuracy);
+        ggml_tensor* d_geom = tto_lin_bwd(ctx, m.w("deconv.weight"),
+                                          m.d_deconv_in, m.f32_accuracy);
         // pdec backward: ctok has no eye row. The chain entry gradient is the
         // head gradient ALONE — the deconv head reads geom directly, so its
         // gradient joins d_geom only AFTER the loop (ctok = geom + prgs,
@@ -1651,70 +1677,10 @@ bool QuerySplatDecoder::tto_backward(const float* d_deconv,
     const float b2h = 1.0f / (1.0f - std::pow(b2, (float)(step + 1)));
     const float params[7] = {m.lr_cur, b1, b2, eps, 0.0f, b1h, b2h};
     ggml_backend_tensor_set(m.adamw_params, params, 0, sizeof(params));
-    // TEMP-DIAG(NaN-bisect): entry state BEFORE the graph compute. mem,
-    // adamw_params, d_deconv_in and d_color_in are persistent tbuf tensors,
-    // so reading them here is aliasing-safe (unlike post-compute reads of
-    // gallocr scratch, whose buffers get reused by later nodes).
-    {
-        auto finite_probe = [](ggml_tensor* t) {
-            std::vector<float> v(ggml_nelements(t));
-            ggml_backend_tensor_get(t, v.data(), 0, v.size() * sizeof(float));
-            for (float x : v) {
-                if (!std::isfinite(x)) return false;
-            }
-            return true;
-        };
-        const bool mem_ok = finite_probe(m.mem[0]) && finite_probe(m.mem[1]) &&
-                            finite_probe(m.mem[2]) && finite_probe(m.mem[3]);
-        const bool seed_ok =
-                finite_probe(m.d_deconv_in) && finite_probe(m.d_color_in);
-        // Silent on the healthy path (the probes exist for the failure
-        // mode below); anomalies log at error level with the full state.
-        float ap[7];
-        ggml_backend_tensor_get(m.adamw_params, ap, 0, sizeof(ap));
-        if (!mem_ok || !seed_ok) {
-            log_error(
-                    "tto-entry: mem_finite=%d seeds_finite=%d "
-                    "adamw_params=[%g,%g,%g,%g,%g,%g,%g]",
-                    mem_ok ? 1 : 0, seed_ok ? 1 : 0, ap[0], ap[1], ap[2], ap[3],
-                    ap[4], ap[5], ap[6]);
-        }
-        if (!seed_ok) {
-            log_error(
-                    "tto-diag: gradient seeds (d_deconv_in/d_color_in) are "
-                    "non-finite ON ENTRY — the CPU-side loss/render/activate "
-                    "backward produced them, not the graph");
-        }
-    }
     if (!ggml_gallocr_alloc_graph(m.tb_galloc, m.tb_graph)) return false;
     if (ggml_backend_graph_compute(m.be.handle, m.tb_graph) !=
         GGML_STATUS_SUCCESS)
         return false;
-    // TEMP-DIAG(NaN-bisect): graph-B OUTPUT finiteness. probe_dmem[i] are
-    // ggml_set_output tensors, so gallocr keeps their buffers live for the
-    // whole compute — reading them after the graph is aliasing-safe. A scan
-    // over arbitrary interior nodes is NOT: gallocr reuses those buffers for
-    // later nodes, which reported phantom NaNs in unrelated ops (the earlier
-    // "CPY dec11.cross_qp.weight" red herring). Silent on the healthy path.
-    {
-        auto finite_probe = [](ggml_tensor* t) {
-            std::vector<float> v(ggml_nelements(t));
-            ggml_backend_tensor_get(t, v.data(), 0, v.size() * sizeof(float));
-            for (float x : v) {
-                if (!std::isfinite(x)) return false;
-            }
-            return true;
-        };
-        for (int i = 0; i < 4; i++) {
-            if (!finite_probe(m.probe_dmem[i])) {
-                log_error(
-                        "tto-diag: mem gradient dmem[%d] non-finite after "
-                        "graph B (seeds were finite) — bug inside the "
-                        "recompute/backward graph",
-                        i);
-            }
-        }
-    }
     // Safety invariant: the TTO memory must stay finite. A non-finite
     // gradient here means the decoder-backward graph misbehaves on this
     // ggml build (upstream t4 passes on ggml 0.24; a 0.24 -> 0.27 primitive
@@ -1746,13 +1712,10 @@ bool QuerySplatDecoder::tto_backward(const float* d_deconv,
 }
 bool QuerySplatDecoder::tto_gaussians(DecoderOutputs& out) {
     Impl& m = *impl_;
-    if (!m.tto_active) return false;
-    std::vector<float> deconv_raw(ggml_nelements(m.tf_out_deconv));
-    std::vector<float> color_raw(ggml_nelements(m.tf_out_color));
-    ggml_backend_tensor_get(m.tf_out_deconv, deconv_raw.data(), 0,
-                            deconv_raw.size() * sizeof(float));
-    ggml_backend_tensor_get(m.tf_out_color, color_raw.data(), 0,
-                            color_raw.size() * sizeof(float));
+    // AdamW changes memory after the previous forward pass. Decode it again
+    // before activating the final result, as the upstream CLI does.
+    std::vector<float> deconv_raw, color_raw;
+    if (!tto_forward(deconv_raw, color_raw)) return false;
     out = m.activate_final(deconv_raw, color_raw, (int64_t)m.Ngs * m.gpt);
     return true;
 }

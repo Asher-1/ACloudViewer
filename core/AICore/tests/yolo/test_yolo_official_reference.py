@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Official PyTorch checkpoint truth with identical pixels/canvas, not a CPU-backend substitute."""
+"""Offline framework truth with identical decoded pixels through the YOLO C ABI."""
 from __future__ import annotations
 
 import argparse
+import ast
+import base64
 import ctypes as c
 import hashlib
 import json
+import math
 from pathlib import Path
 import subprocess
 import sys
@@ -14,12 +17,34 @@ import time
 
 class ImageView(c.Structure):
     _fields_ = [("data", c.POINTER(c.c_uint8)), ("width", c.c_int32),
-                ("height", c.c_int32), ("stride", c.c_size_t), ("format", c.c_int)]
+                ("height", c.c_int32), ("stride", c.c_size_t),
+                ("format", c.c_int)]
 
 
 class Detection(c.Structure):
     _fields_ = [("x1", c.c_float), ("y1", c.c_float), ("x2", c.c_float),
-                ("y2", c.c_float), ("score", c.c_float), ("class_id", c.c_int32)]
+                ("y2", c.c_float), ("score", c.c_float),
+                ("class_id", c.c_int32)]
+
+
+class Plane(c.Structure):
+    _fields_ = [("data", c.c_void_p), ("width", c.c_int32),
+                ("height", c.c_int32), ("row_stride_bytes", c.c_size_t)]
+
+
+class MaskWindow(c.Structure):
+    _fields_ = [("plane", Plane), ("x", c.c_int32), ("y", c.c_int32),
+                ("canvas_width", c.c_int32), ("canvas_height", c.c_int32)]
+
+
+class Keypoint(c.Structure):
+    _fields_ = [("x", c.c_float), ("y", c.c_float), ("visibility", c.c_float)]
+
+
+class OrientedBox(c.Structure):
+    _fields_ = [("cx", c.c_float), ("cy", c.c_float), ("w", c.c_float),
+                ("h", c.c_float), ("angle", c.c_float), ("score", c.c_float),
+                ("class_id", c.c_int32)]
 
 
 def digest(path):
@@ -32,33 +57,290 @@ def digest(path):
 
 def runtime_library(build):
     """Select runtime libraries only from the specified build, with no host-install fallback."""
-    for directory in (build / "bin", build / "bin/Release", build / "bin/Debug"):
-        for name in ("AICore.dll", "AICore_d.dll", "libAICore.so", "libAICore.dylib"):
+    for directory in (build / "bin", build / "bin/Release",
+                      build / "bin/Debug"):
+        for name in ("AICore.dll", "AICore_d.dll", "libAICore.so",
+                     "libAICore.dylib"):
             path = directory / name
             if path.is_file():
                 return path
     raise FileNotFoundError(f"AICore runtime unavailable in {build}")
 
 
-def source_identity(source, expected_revision):
+def source_identity(source, expected_revision, consumed_root="ultralytics"):
     """Audit consumed Python sources; record ggml diffs not consumed by PyTorch separately."""
     git = ["git", "-C", str(source)]
-    revision = subprocess.check_output(git + ["rev-parse", "HEAD"]).decode().strip()
+    revision = subprocess.check_output(git +
+                                       ["rev-parse", "HEAD"]).decode().strip()
     if revision != expected_revision:
         raise RuntimeError("official source revision mismatch")
     consumed = subprocess.check_output(
-        git + ["status", "--porcelain", "--untracked-files=all", "--", "ultralytics"])
+        git +
+        ["status", "--porcelain", "--untracked-files=all", "--", consumed_root])
     # Python caches are not sources; added .py/.yaml files can change loading behavior and must also be rejected.
-    changes = [line for line in consumed.decode().splitlines()
-               if "__pycache__/" not in line and not line.endswith((".pyc", ".pyo"))]
+    changes = [
+        line for line in consumed.decode().splitlines()
+        if "__pycache__/" not in line and not line.endswith((".pyc", ".pyo"))
+    ]
     if changes:
-        raise RuntimeError("modified official Python reference: " + "; ".join(changes))
-    status = subprocess.check_output(git + ["status", "--porcelain", "--untracked-files=no"])
-    submodules = subprocess.check_output(git + ["submodule", "status", "--recursive"])
-    delta = subprocess.check_output(git + ["diff", "HEAD", "--binary", "--submodule=diff"])
-    return {"source_revision": revision, "consumed_python_clean": True,
-            "working_tree_status": status.decode(), "submodule_status": submodules.decode(),
-            "working_tree_diff_sha256": hashlib.sha256(delta).hexdigest()}
+        raise RuntimeError("modified official Python reference: " +
+                           "; ".join(changes))
+    status = subprocess.check_output(
+        git + ["status", "--porcelain", "--untracked-files=no"])
+    submodules = subprocess.check_output(git +
+                                         ["submodule", "status", "--recursive"])
+    delta = subprocess.check_output(
+        git + ["diff", "HEAD", "--binary", "--submodule=diff"])
+    return {
+        "source_revision": revision,
+        "consumed_python_clean": True,
+        "working_tree_status": status.decode(),
+        "submodule_status": submodules.decode(),
+        "working_tree_diff_sha256": hashlib.sha256(delta).hexdigest()
+    }
+
+
+def xanylabeling_reference(args, rgb):
+    """Execute pinned numeric methods without importing the upstream Qt UI."""
+    import cv2
+    import numpy as np
+    import onnxruntime as ort
+    import yaml
+
+    scope = {"np": np, "cv2": cv2}
+    files = {}
+
+    def read(relative):
+        path = args.source / "anylabeling" / relative
+        # Compare consumed bytes with the requested commit, including config.
+        pinned = subprocess.check_output([
+            "git", "-C",
+            str(args.source), "show",
+            f"{args.source_revision}:anylabeling/{relative}"
+        ])
+        if path.read_bytes() != pinned:
+            raise RuntimeError(f"modified upstream reference: {path}")
+        files[relative] = hashlib.sha256(pinned).hexdigest()
+        return pinned.decode()
+
+    prefix = "services/auto_labeling/"
+    for relative, names in (("utils/general.py", [
+            "letterbox", "refine_contours", "softmax", "resolve_end2end"
+    ]), ("utils/points_conversion.py", [
+            "xywh2xyxy", "scale_boxes", "clip_boxes", "scale_coords",
+            "clip_coords", "masks2segments"
+    ]), ("utils/box.py", [
+            "box_area", "box_iou", "numpy_nms", "non_max_suppression_v5",
+            "non_max_suppression_v8", "numpy_nms_rotated", "batch_probiou",
+            "_get_covariance_matrix", "non_max_suppression_end2end"
+    ])):
+        nodes = [
+            n for n in ast.parse(read(prefix + relative)).body
+            if isinstance(n, ast.FunctionDef) and n.name in names
+        ]
+        if len(nodes) != len(names):
+            raise RuntimeError(f"missing pinned numeric functions: {relative}")
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), relative, "exec"),
+             scope)
+    relative = prefix + "__base__/yolo.py"
+    cls = next(n for n in ast.parse(read(relative)).body
+               if isinstance(n, ast.ClassDef) and n.name == "YOLO")
+    source_init = next(
+        n for n in cls.body
+        if isinstance(n, ast.FunctionDef) and n.name == "__init__")
+    config = yaml.safe_load(read("configs/auto_labeling/" + args.source_config))
+    methods = ("preprocess", "postprocess", "process_mask", "crop_mask_np")
+    if config["type"] in ("yolov10", "doclayout_yolo"):
+        methods += ("postprocess_v10",)
+    cls.bases, cls.decorator_list = [], []
+    cls.body = [
+        n for n in cls.body
+        if isinstance(n, ast.FunctionDef) and n.name in methods
+    ]
+    if len(cls.body) != len(methods):
+        raise RuntimeError("missing pinned YOLO preprocessing/postprocessing")
+    exec(compile(ast.Module(body=[cls], type_ignores=[]), relative, "exec"),
+         scope)
+    config = yaml.safe_load(read("configs/auto_labeling/" + args.source_config))
+    task = getattr(args, "task", "detect")
+    pose = task == "pose"
+    allowed = {
+        "detect": ("yolov8", "yolo11", "yolo26", "yolow", "yolov10", "yolov9",
+                   "yolo12", "yolov5", "yolov6", "yolov7", "gold_yolo",
+                   "doclayout_yolo"),
+        "classify": (
+            "yolov5_cls",
+            "yolov8_cls",
+            "yolo11_cls",
+        ),
+        "pose": ("yolov8_pose", "yolo11_pose", "yolo26_pose"),
+        "obb": ("yolov8_obb", "yolo11_obb", "yolo26_obb"),
+        "seg": ("yolov5_seg", "yolov8_seg", "yolo11_seg", "yolo26_seg")
+    }[task]
+    if config["type"] not in allowed:
+        raise RuntimeError(
+            "source config does not match the qualified probe task")
+    if config["type"] in ("yolow", "yolov9", "yolo12", "yolov5", "yolov6",
+                          "yolov7", "gold_yolo", "yolov5_seg"):
+        adapter = next(
+            n for n in ast.parse(read(prefix + config["type"] + ".py")).body
+            if isinstance(n, ast.ClassDef) and n.name == ({
+                "yolow": "YOLOW",
+                "yolov9": "YOLOv9",
+                "yolo12": "YOLO12",
+                "yolov5": "YOLOv5",
+                "yolov5_seg": "YOLOv5_Seg",
+                "yolov6": "YOLOv6",
+                "yolov7": "YOLOv7",
+                "gold_yolo": "Gold_YOLO"
+            }[config["type"]]))
+        if (len(adapter.bases) != 1 or
+                not isinstance(adapter.bases[0], ast.Name) or
+                adapter.bases[0].id != "YOLO" or len(adapter.body) != 1 or
+                not isinstance(adapter.body[0], ast.Pass)):
+            raise RuntimeError(
+                "pinned adapter no longer inherits YOLO unchanged")
+    if config["type"] in ("yolov10", "doclayout_yolo"):
+        adapter = next(n for n in ast.parse(read(prefix + "yolov10.py")).body
+                       if isinstance(n, ast.ClassDef) and n.name == "YOLOv10")
+        if (len(adapter.bases) != 1 or
+                not isinstance(adapter.bases[0], ast.Name) or
+                adapter.bases[0].id != "YOLO" or len(adapter.body) != 1 or
+                not isinstance(adapter.body[0], ast.ClassDef) or
+                adapter.body[0].name != "Meta"):
+            raise RuntimeError(
+                "pinned YOLOv10 adapter no longer inherits numeric methods unchanged"
+            )
+    if config["type"] == "doclayout_yolo":
+        adapter = next(
+            n for n in ast.parse(read(prefix + "doclayout_yolo.py")).body
+            if isinstance(n, ast.ClassDef) and n.name == "DocLayoutYOLO")
+        if len(adapter.bases) != 1 or not isinstance(
+                adapter.bases[0],
+                ast.Name) or adapter.bases[0].id != 'YOLOv10' or len(
+                    adapter.body) != 1 or not isinstance(
+                        adapter.body[0], ast.Pass):
+            raise RuntimeError('Pinned DocLayout adapter inheritance differs')
+    source = scope["YOLO"]()
+    source.input_width = source.input_height = args.size
+    source.input_shape = (args.size, args.size)
+    source.model_type, source.task = config[
+        "type"], "det" if task == "detect" else task
+    source.image_shape = rgb.shape
+    source.end2end = config.get("end2end", False)
+    source.anchors = config.get("anchors", [])
+    source.conf_thres, source.iou_thres = args.confidence, args.iou
+    source.filter_classes = ([
+        config["classes"].index(name) for name in args.filter_class
+    ] if args.filter_class else None)
+    source.agnostic = False
+    source.max_det, source.nc = config.get("max_det",
+                                           300), len(config["classes"])
+    source.classes = config["classes"]
+    if task == "classify":
+        # Run the pinned constructor's final class-dictionary normalization.
+        exec(
+            compile(ast.Module(body=[source_init.body[-1]], type_ignores=[]),
+                    relative, "exec"), {"self": source})
+    blob = source.preprocess(
+        rgb, "centercrop" if task == "classify" else "letterbox")
+    options = ort.SessionOptions()
+    options.intra_op_num_threads, options.inter_op_num_threads = args.threads, 1
+    session = ort.InferenceSession(str(args.checkpoint),
+                                   options,
+                                   providers=["CPUExecutionProvider"])
+    if config["type"] in ("yolov10", "doclayout_yolo"):
+        # Execute the pinned constructor's metadata resolution, whose default
+        # is true for older end-to-end exports without an end2end metadata key.
+        from types import SimpleNamespace
+        net = SimpleNamespace(get_metadata_info=lambda name: session.
+                              get_modelmeta().custom_metadata_map.get(name))
+        source.end2end = scope["resolve_end2end"](net, config.get("end2end"))
+    if pose:
+        shape = session.get_modelmeta().custom_metadata_map.get("kpt_shape")
+        source.kpt_shape = ast.literal_eval(shape) if shape is not None else [
+            max(len(names) for names in config["classes"].values()),
+            3 if config.get("has_visible", True) else 2
+        ]
+        if source.kpt_shape != [17, 3]:
+            raise RuntimeError(
+                "source pose probe requires the declared COCO-17 shape")
+    outputs = session.run(None, {session.get_inputs()[0].name: blob})
+    if task == "classify":
+        relative = prefix + "yolov5_cls.py"
+        cls = next(n for n in ast.parse(read(relative)).body
+                   if isinstance(n, ast.ClassDef) and n.name == "YOLOv5_CLS")
+        method = next(
+            n for n in cls.body
+            if isinstance(n, ast.FunctionDef) and n.name == "postprocess")
+        exec(
+            compile(ast.Module(body=[method], type_ignores=[]), relative,
+                    "exec"), scope)
+        logits = config["type"] == "yolov5_cls"
+        probabilities = (scope["softmax"](np.asarray(outputs))
+                         if logits else np.asarray(outputs[0]).reshape(-1))
+        if len(probabilities) != len(source.classes):
+            raise RuntimeError(
+                "source classification dimensions do not match its classes")
+        label = scope["postprocess"](source, outputs)
+        args.class_names = list(source.classes)
+        return probabilities.astype(float).tolist(), list(blob.shape[2:]), {
+            "consumed_files_sha256": files,
+            "config_name": config["name"],
+            "checkpoint_url": config["model_path"],
+            "reference_runtime": ort.__version__,
+            "probability_space":
+                ("adapter_softmax_logits" if logits else "export_softmax"),
+            "preprocessing": "crop_then_linear_resize",
+            "predicted_label": label,
+            "flags": {
+                str(name): str(name) == label for name in source.classes
+            }
+        }
+    boxes, classes, scores, masks, keypoints = source.postprocess(outputs)
+    postprocess_boxes = boxes.copy()
+    canvas_boxes = task == "seg" and not source.end2end
+    if canvas_boxes:
+        # The non-end-to-end segmentation branch leaves boxes on the canvas;
+        # typed native results use source-image coordinates. Normalize units
+        # with the pinned owner while retaining the original returned boxes.
+        boxes = scope["scale_boxes"](blob.shape[2:], boxes.copy(), rgb.shape)
+    reference = np.column_stack([boxes[:, :4], scores, classes]).astype(float)
+    if task == "obb":
+        reference = np.column_stack([reference, boxes[:, 4]])
+    if pose:
+        points = np.asarray(keypoints).reshape(len(boxes), 51)
+        reference = np.column_stack([reference, points])
+    if task == "seg":
+        if masks is None:
+            if len(boxes):
+                raise RuntimeError(
+                    "source returned boxes without segmentation masks")
+            # The pinned postprocessor represents no detections with None.
+            args.reference_masks = np.empty((0, *blob.shape[2:]),
+                                            dtype=np.uint8)
+        else:
+            args.reference_masks = np.asarray(masks, dtype=np.uint8).reshape(
+                len(boxes), *blob.shape[2:])
+        args.reference_polygons = [
+            scope["scale_coords"](blob.shape[2:], points, rgb.shape).tolist()
+            for points in scope["masks2segments"](args.reference_masks, .005)
+        ]
+    reference = reference.tolist()
+    return reference, list(blob.shape[2:]), {
+        "consumed_files_sha256": files,
+        "config_name": config["name"],
+        "checkpoint_url": config["model_path"],
+        "reference_runtime": ort.__version__,
+        # The pinned constructor ignores historical threshold aliases.
+        "config_confidence": config.get("conf_threshold", 0.25),
+        "config_iou": config.get("iou_threshold", 0.45),
+        "config_end2end": source.end2end,
+        "config_max_det": source.max_det,
+        "postprocess_box_space": "canvas" if canvas_boxes else "source_image",
+        "comparison_box_space": "source_image",
+        "postprocess_boxes": postprocess_boxes.tolist()
+    }
 
 
 def overlap(a, b):
@@ -69,33 +351,126 @@ def overlap(a, b):
     return intersection / union if union > 0 else 0.0
 
 
-def compare(reference, candidate):
+def oriented_overlap(a, b):
+    """Exact polygon intersection of two small rotated rectangles."""
+    import cv2
+    rectangle_a = ((a[0], a[1]), (a[2], a[3]), math.degrees(a[6]))
+    rectangle_b = ((b[0], b[1]), (b[2], b[3]), math.degrees(b[6]))
+    _, polygon = cv2.rotatedRectangleIntersection(rectangle_a, rectangle_b)
+    area = abs(cv2.contourArea(polygon)) if polygon is not None else 0.0
+    union = a[2] * a[3] + b[2] * b[3] - area
+    return area / union if union > 0 else 0.0
+
+
+def compare(reference, candidate, *, pose=False, obb=False):
     """O(R*C): match small detection sets by same-class IoU, preserving per-box errors that averages could hide."""
+    if obb and any(
+            len(row) != 7 or not all(math.isfinite(v)
+                                     for v in row) or row[2] <= 0 or row[3] <= 0
+            for row in reference + candidate):
+        raise RuntimeError("invalid oriented-box geometry")
+    intersection = oriented_overlap if obb else overlap
     used = set()
     rows = []
     for index, expected in enumerate(reference):
-        choices = [(overlap(expected, actual), j) for j, actual in enumerate(candidate)
-                   if j not in used and int(actual[5]) == int(expected[5])]
-        iou, match = max(choices, default=(0.0, -1))
+        choices = []
+        for j, actual in enumerate(candidate):
+            if j in used or int(actual[5]) != int(expected[5]):
+                continue
+            iou = intersection(expected, actual)
+            coordinate_error = None
+            if not obb:
+                # Clipping at the source-image boundary can collapse either
+                # box axis. IoU is undefined for two zero-area boxes; require
+                # the same collapsed axes and sub-millipixel corner equality.
+                axes = tuple(expected[k] == expected[k + 2] for k in (0, 1))
+                if any(axes) and axes == tuple(
+                        actual[k] == actual[k + 2] for k in (0, 1)):
+                    error = max(abs(expected[k] - actual[k]) for k in range(4))
+                    if error <= .001:
+                        coordinate_error = error
+            choices.append((1.0 if coordinate_error is not None else iou, j,
+                            coordinate_error))
+        iou, match, coordinate_error = max(choices, default=(0.0, -1, None))
         if match < 0 or iou < 0.9:
             rows.append({"reference_index": index, "matched": False})
             continue
         used.add(match)
         actual = candidate[match]
-        center = max(abs((expected[0] + expected[2] - actual[0] - actual[2]) / 2),
-                     abs((expected[1] + expected[3] - actual[1] - actual[3]) / 2))
-        rows.append({"reference_index": index, "candidate_index": match,
-                     "matched": True, "iou": iou,
-                     "score_error": abs(expected[4] - actual[4]),
-                     "center_error_px": center})
+        center = max(
+            abs((expected[0] + expected[2] - actual[0] - actual[2]) / 2),
+            abs((expected[1] + expected[3] - actual[1] - actual[3]) / 2))
+        if obb:
+            center = max(abs(expected[k] - actual[k]) for k in (0, 1))
+        row = {
+            "reference_index": index,
+            "candidate_index": match,
+            "matched": True,
+            "iou": iou if coordinate_error is None else None,
+            "score_error": abs(expected[4] - actual[4]),
+            "center_error_px": center
+        }
+        if coordinate_error is not None:
+            row["degenerate_coordinate_error_px"] = coordinate_error
+        if obb:
+            row["size_error_px"] = max(
+                abs(expected[k] - actual[k]) for k in (2, 3))
+            row["angle_error_rad"] = abs(
+                (expected[6] - actual[6] + math.pi / 2) % math.pi - math.pi / 2)
+        if pose:
+            finite = (len(expected) == len(actual) == 57 and
+                      all(math.isfinite(v) for v in expected + actual))
+            valid = (finite and all(0 <= values[k] <= 1
+                                    for values in (expected, actual)
+                                    for k in range(8, 57, 3)))
+            row["invalid_keypoints"] = int(not valid)
+            row["maximum_keypoint_error_px"] = max(
+                (math.hypot(expected[k] - actual[k], expected[k + 1] -
+                            actual[k + 1]) for k in range(6, 57, 3)),
+                default=0.0) if finite else 0.0
+            row["maximum_visibility_error"] = max(
+                (abs(expected[k] - actual[k]) for k in range(8, 57, 3)),
+                default=0.0) if finite else 0.0
+        rows.append(row)
     matches = [row for row in rows if row["matched"]]
-    return {"reference_count": len(reference), "candidate_count": len(candidate),
-            "unmatched_reference": len(reference) - len(matches),
-            "unmatched_candidate": len(candidate) - len(used),
-            "minimum_iou": min((row["iou"] for row in matches), default=0.0),
-            "maximum_score_error": max((row["score_error"] for row in matches), default=0.0),
-            "maximum_center_error_px": max((row["center_error_px"] for row in matches), default=0.0),
-            "per_detection": rows}
+    report = {
+        "reference_count":
+            len(reference),
+        "candidate_count":
+            len(candidate),
+        "unmatched_reference":
+            len(reference) - len(matches),
+        "unmatched_candidate":
+            len(candidate) - len(used),
+        "minimum_iou":
+            min((row["iou"] for row in matches if row["iou"] is not None),
+                default=0.0),
+        "maximum_score_error":
+            max((row["score_error"] for row in matches), default=0.0),
+        "maximum_center_error_px":
+            max((row["center_error_px"] for row in matches), default=0.0),
+        "per_detection":
+            rows
+    }
+    if pose:
+        report.update({
+            "invalid_keypoints":
+                sum(r["invalid_keypoints"] for r in matches),
+            "maximum_keypoint_error_px":
+                max((r["maximum_keypoint_error_px"] for r in matches),
+                    default=0.0),
+            "maximum_visibility_error":
+                max((r["maximum_visibility_error"] for r in matches),
+                    default=0.0)
+        })
+    if obb:
+        report.update({
+            "maximum_size_error_px":
+                max((r["size_error_px"] for r in matches), default=0.0),
+            "maximum_angle_error_rad":
+                max((r["angle_error_rad"] for r in matches), default=0.0)
+        })
+    return report
 
 
 def bind(library):
@@ -108,23 +483,61 @@ def bind(library):
         "options_set_iou_thres": (None, [c.c_void_p, c.c_float]),
         "options_set_input_size": (None, [c.c_void_p, c.c_int, c.c_int]),
         "load_opts": (c.c_void_p, [c.c_char_p, c.c_void_p]),
+        "is_ready": (c.c_int, [c.c_void_p]),
         "free": (None, [c.c_void_p]),
         "last_error": (c.c_char_p, [c.c_void_p]),
         "context_device": (c.c_char_p, [c.c_void_p]),
         "detect_image": (c.c_int, [c.c_void_p, c.POINTER(ImageView)]),
         "detection_count": (c.c_int, [c.c_void_p]),
         "detection_at": (Detection, [c.c_void_p, c.c_int]),
+        "pose_image": (c.c_void_p, [c.c_void_p,
+                                    c.POINTER(ImageView)]),
+        "pose_det_count": (c.c_int, [c.c_void_p]),
+        "pose_det_at": (Detection, [c.c_void_p, c.c_int]),
+        "pose_kpt_count": (c.c_int, [c.c_void_p]),
+        "pose_kpt_at": (Keypoint, [c.c_void_p, c.c_int, c.c_int]),
+        "pose_result_free": (None, [c.c_void_p]),
+        "options_set_mask_policy": (c.c_int, [c.c_void_p, c.c_int]),
+        "options_get_mask_policy": (c.c_int, [c.c_void_p]),
+        "seg_image": (c.c_void_p, [c.c_void_p, c.POINTER(ImageView)]),
+        "seg_det_count": (c.c_int, [c.c_void_p]),
+        "seg_det_at": (Detection, [c.c_void_p, c.c_int]),
+        "seg_mask_at": (Plane, [c.c_void_p, c.c_int]),
+        "seg_canvas_mask_at": (MaskWindow, [c.c_void_p, c.c_int]),
+        "seg_result_free": (None, [c.c_void_p]),
+        "obb_image": (c.c_void_p, [c.c_void_p, c.POINTER(ImageView)]),
+        "obb_count": (c.c_int, [c.c_void_p]),
+        "obb_at": (OrientedBox, [c.c_void_p, c.c_int]),
+        "obb_result_free": (None, [c.c_void_p]),
+        "classify_image": (c.c_void_p, [c.c_void_p,
+                                        c.POINTER(ImageView)]),
+        "classify_count": (c.c_int, [c.c_void_p]),
+        "classify_prob_at": (c.c_float, [c.c_void_p, c.c_int]),
+        "classify_class_name": (c.c_char_p, [c.c_void_p, c.c_int]),
+        "classify_result_free": (None, [c.c_void_p]),
     }
     for name, (result, arguments) in signatures.items():
-        symbol = getattr(library, "aicore_yolo_" + name)
+        symbol = getattr(library, "aicore_yolo_" + name, None)
+        if symbol is None and name in ("options_set_mask_policy",
+                                       "options_get_mask_policy",
+                                       "seg_canvas_mask_at"):
+            continue
         symbol.restype, symbol.argtypes = result, arguments
+    setter = getattr(library, "aicore_yolo_options_set_letterbox_auto", None)
+    if setter is not None:
+        setter.restype, setter.argtypes = None, [c.c_void_p, c.c_int]
     # Frozen old libraries validate the original mode only; a missing API does not mean mode 1 took effect.
-    for name, arguments in (
-            ('options_set_attention_accumulation', [c.c_void_p, c.c_int]),
-            ('context_attention_accumulation', [c.c_void_p])):
+    for name, arguments in (('options_set_attention_accumulation',
+                             [c.c_void_p, c.c_int]),
+                            ('context_attention_accumulation', [c.c_void_p])):
         symbol = getattr(library, 'aicore_yolo_' + name, None)
         if symbol is not None:
             symbol.restype, symbol.argtypes = c.c_int, arguments
+    setter = getattr(library, "aicore_yolo_set_class_filter", None)
+    if setter is not None:
+        setter.restype, setter.argtypes = c.c_int, [
+            c.c_void_p, c.POINTER(c.c_char_p), c.c_size_t
+        ]
     return library
 
 
@@ -139,19 +552,38 @@ def infer(lib, args, rgb):
         lib.aicore_yolo_options_set_device(options, args.backend.encode())
         lib.aicore_yolo_options_set_threads(options, args.threads)
         lib.aicore_yolo_options_set_conf_thres(options, args.confidence)
-        lib.aicore_yolo_options_set_iou_thres(options, 0.7)
+        lib.aicore_yolo_options_set_iou_thres(options,
+                                              getattr(args, "iou", 0.7))
         lib.aicore_yolo_options_set_input_size(options, args.size, args.size)
+        if getattr(args, "reference_kind", "ultralytics") == "xanylabeling":
+            lib.aicore_yolo_options_set_letterbox_auto(options, 0)
+        segment = getattr(args, "task", "detect") == "seg"
+        if segment:
+            if lib.aicore_yolo_options_set_mask_policy(options, 2) != 0 or \
+                    lib.aicore_yolo_options_get_mask_policy(options) != 2:
+                raise RuntimeError(
+                    "runtime rejected source probability mask policy")
         requested_mode = getattr(args, 'attention_accumulation', 0)
-        setter = getattr(lib, 'aicore_yolo_options_set_attention_accumulation', None)
-        getter = getattr(lib, 'aicore_yolo_context_attention_accumulation', None)
+        setter = getattr(lib, 'aicore_yolo_options_set_attention_accumulation',
+                         None)
+        getter = getattr(lib, 'aicore_yolo_context_attention_accumulation',
+                         None)
         if setter is None or getter is None:
             if requested_mode != 0:
-                raise RuntimeError('runtime does not support explicit attention accumulation')
+                raise RuntimeError(
+                    'runtime does not support explicit attention accumulation')
         elif setter(options, requested_mode) != 0:
             raise RuntimeError('runtime rejected attention accumulation mode')
         context = lib.aicore_yolo_load_opts(str(args.model).encode(), options)
-        if not context:
-            raise RuntimeError(lib.aicore_yolo_last_error(None).decode())
+        if not context or not lib.aicore_yolo_is_ready(context):
+            raise RuntimeError(lib.aicore_yolo_last_error(context).decode())
+        selected = getattr(args, "filter_class", [])
+        if selected:
+            setter = getattr(lib, "aicore_yolo_set_class_filter", None)
+            names = (c.c_char_p *
+                     len(selected))(*(name.encode() for name in selected))
+            if setter is None or setter(context, names, len(selected)) != 0:
+                raise RuntimeError("runtime rejected the class filter")
         configured_mode = getter(context) if getter is not None else 0
         if configured_mode != requested_mode:
             raise RuntimeError('loaded context attention accumulation mismatch')
@@ -161,21 +593,227 @@ def infer(lib, args, rgb):
         hashes, durations, first = [], [], None
         for iteration in range(args.warmups + args.repeats):
             start = time.perf_counter()
-            if lib.aicore_yolo_detect_image(context, c.byref(view)) < 0:
-                raise RuntimeError(lib.aicore_yolo_last_error(context).decode())
             detections = []
-            for index in range(lib.aicore_yolo_detection_count(context)):
-                row = lib.aicore_yolo_detection_at(context, index)
-                detections.append([row.x1, row.y1, row.x2, row.y2, row.score, row.class_id])
+            mask_bytes = b""
+            if getattr(args, "task", "detect") == "classify":
+                result = lib.aicore_yolo_classify_image(context, c.byref(view))
+                if not result:
+                    raise RuntimeError(
+                        lib.aicore_yolo_last_error(context).decode())
+                try:
+                    count = lib.aicore_yolo_classify_count(result)
+                    names = [
+                        lib.aicore_yolo_classify_class_name(result, k).decode()
+                        for k in range(count)
+                    ]
+                    if names != args.class_names:
+                        raise RuntimeError(
+                            "native classification class ordering differs from the source"
+                        )
+                    detections = [
+                        lib.aicore_yolo_classify_prob_at(result, k)
+                        for k in range(count)
+                    ]
+                finally:
+                    lib.aicore_yolo_classify_result_free(result)
+            elif segment:
+                import numpy as np
+                result = lib.aicore_yolo_seg_image(context, c.byref(view))
+                if not result:
+                    raise RuntimeError(
+                        lib.aicore_yolo_last_error(context).decode())
+                windows = []
+                try:
+                    for index in range(lib.aicore_yolo_seg_det_count(result)):
+                        row = lib.aicore_yolo_seg_det_at(result, index)
+                        detections.append([
+                            row.x1, row.y1, row.x2, row.y2, row.score,
+                            row.class_id
+                        ])
+                        window = lib.aicore_yolo_seg_canvas_mask_at(
+                            result, index)
+                        plane = window.plane
+                        if not plane.data or min(plane.width, plane.height) <= 0 or \
+                                plane.row_stride_bytes < plane.width or \
+                                window.x < 0 or window.y < 0 or \
+                                window.x + plane.width > window.canvas_width or \
+                                window.y + plane.height > window.canvas_height:
+                            raise RuntimeError(
+                                "invalid borrowed canvas mask window")
+                        data = c.string_at(
+                            plane.data, plane.row_stride_bytes * plane.height)
+                        if not np.isin(np.frombuffer(data, np.uint8),
+                                       [0, 1]).all():
+                            raise RuntimeError("native mask is not binary")
+                        source = lib.aicore_yolo_seg_mask_at(result, index)
+                        if (source.width, source.height) != (rgb.shape[1], rgb.shape[0]) or \
+                                source.row_stride_bytes < source.width or not source.data:
+                            raise RuntimeError(
+                                "source-image mask contract changed")
+                        mask_bytes += data + c.string_at(
+                            source.data,
+                            source.row_stride_bytes * source.height)
+                        windows.append({
+                            "width": plane.width,
+                            "height": plane.height,
+                            "stride": plane.row_stride_bytes,
+                            "x": window.x,
+                            "y": window.y,
+                            "canvas_width": window.canvas_width,
+                            "canvas_height": window.canvas_height,
+                            "epsilon": .005,
+                            "data": base64.b64encode(data).decode()
+                        })
+                finally:
+                    lib.aicore_yolo_seg_result_free(result)
+                if iteration == args.warmups:
+                    args.candidate_windows = windows
+            elif getattr(args, "task", "detect") == "pose":
+                result = lib.aicore_yolo_pose_image(context, c.byref(view))
+                if not result:
+                    raise RuntimeError(
+                        lib.aicore_yolo_last_error(context).decode())
+                try:
+                    if lib.aicore_yolo_pose_kpt_count(result) != 17:
+                        raise RuntimeError(
+                            "native pose result does not contain COCO-17 keypoints"
+                        )
+                    for index in range(lib.aicore_yolo_pose_det_count(result)):
+                        row = lib.aicore_yolo_pose_det_at(result, index)
+                        values = [
+                            row.x1, row.y1, row.x2, row.y2, row.score,
+                            row.class_id
+                        ]
+                        for k in range(17):
+                            point = lib.aicore_yolo_pose_kpt_at(
+                                result, index, k)
+                            values.extend([point.x, point.y, point.visibility])
+                        detections.append(values)
+                finally:
+                    lib.aicore_yolo_pose_result_free(result)
+            elif getattr(args, "task", "detect") == "obb":
+                result = lib.aicore_yolo_obb_image(context, c.byref(view))
+                if not result:
+                    raise RuntimeError(
+                        lib.aicore_yolo_last_error(context).decode())
+                try:
+                    for index in range(lib.aicore_yolo_obb_count(result)):
+                        row = lib.aicore_yolo_obb_at(result, index)
+                        detections.append([
+                            row.cx, row.cy, row.w, row.h, row.score,
+                            row.class_id, row.angle
+                        ])
+                finally:
+                    lib.aicore_yolo_obb_result_free(result)
+            else:
+                if lib.aicore_yolo_detect_image(context, c.byref(view)) < 0:
+                    raise RuntimeError(
+                        lib.aicore_yolo_last_error(context).decode())
+                for index in range(lib.aicore_yolo_detection_count(context)):
+                    row = lib.aicore_yolo_detection_at(context, index)
+                    detections.append([
+                        row.x1, row.y1, row.x2, row.y2, row.score, row.class_id
+                    ])
             if iteration >= args.warmups:
                 durations.append((time.perf_counter() - start) * 1000)
-                hashes.append(hashlib.sha256(json.dumps(detections).encode()).hexdigest())
+                hashes.append(
+                    hashlib.sha256(
+                        json.dumps(detections).encode() +
+                        mask_bytes).hexdigest())
                 if first is None:
                     first = detections
         return first, device, hashes, durations, configured_mode
     finally:
         lib.aicore_yolo_free(context)
         lib.aicore_yolo_options_free(options)
+
+
+def compare_segment(args, report, rgb):
+    """Compare original canvas masks and restored source polygons per instance."""
+    import numpy as np
+    args.json_out.parent.mkdir(parents=True, exist_ok=True)
+    fixture = args.json_out.with_suffix(".mask-windows.json")
+    polygons = args.json_out.with_suffix(".polygons.json")
+    fixture.write_text(json.dumps(args.candidate_windows) + "\n")
+    subprocess.run([
+        str(args.polygon_probe), "--mask-fixture",
+        str(fixture),
+        str(polygons)
+    ],
+                   check=True)
+    actual_polygons = json.loads(polygons.read_text())
+    if len(actual_polygons) != len(args.candidate_windows):
+        raise RuntimeError("contour probe result count mismatch")
+    minimum_iou, maximum_distance, unmatched = 1., 0., 0
+    for item in report["per_detection"]:
+        if not item["matched"]:
+            continue
+        index, native = item["reference_index"], item["candidate_index"]
+        window = args.candidate_windows[native]
+        expected = args.reference_masks[index].astype(bool)
+        if expected.shape != (window["canvas_height"], window["canvas_width"]):
+            raise RuntimeError("source and native mask canvas mismatch")
+        plane = np.frombuffer(base64.b64decode(window["data"]),
+                              np.uint8).reshape(
+                                  window["height"],
+                                  window["stride"])[:, :window["width"]]
+        actual = np.zeros(expected.shape, np.uint8)
+        actual[window["y"]:window["y"] + window["height"],
+               window["x"]:window["x"] + window["width"]] = plane
+        union = np.logical_or(expected, actual).sum()
+        iou = float(np.logical_and(expected, actual).sum() /
+                    union) if union else 1.
+        item["mask_iou"] = iou
+        minimum_iou = min(minimum_iou, iou)
+        points = np.asarray(actual_polygons[native],
+                            dtype=np.float32).reshape(-1, 2)
+        gain = min(window["canvas_height"] / rgb.shape[0],
+                   window["canvas_width"] / rgb.shape[1])
+        points[:, 0] += window["x"]
+        points[:, 1] += window["y"]
+        points[:, 0] -= (window["canvas_width"] - rgb.shape[1] * gain) / 2
+        points[:, 1] -= (window["canvas_height"] - rgb.shape[0] * gain) / 2
+        points /= gain
+        points[:, 0] = points[:, 0].clip(0, rgb.shape[1])
+        points[:, 1] = points[:, 1].clip(0, rgb.shape[0])
+        actual_polygons[native] = points.tolist()
+        source = np.asarray(args.reference_polygons[index]).reshape(-1, 2)
+        # The pinned source omits a polygon when an instance mask is empty.
+        # Matching absences have no closure or vertex distance to compare.
+        if not len(points) and not len(source) and not union:
+            item["polygon_absent_match"] = True
+            item["polygon_vertex_count_match"] = True
+            item["polygon_distance_px"] = 0.0
+            continue
+        closed = (len(points) >= 4 and len(source) >= 4 and
+                  np.array_equal(points[0], points[-1]) and
+                  np.array_equal(source[0], source[-1]))
+        item["polygon_closed"] = closed
+        if len(points) != len(source) or not closed:
+            unmatched += 1
+            item["polygon_vertex_count_match"] = False
+            continue
+        # O(V^2), small simplified contours: preserve cyclic ordering and
+        # orientation; a nearest-point average could hide a missing vertex.
+        # The repeated endpoint encodes closure, not another vertex. Include
+        # it in the closure check above, then compare cyclic starts once each.
+        distance = min(
+            float(
+                np.linalg.norm(source[:-1] -
+                               np.roll(points[:-1], shift, axis=0),
+                               axis=1).max())
+            for shift in range(len(points) - 1))
+        item["polygon_vertex_count_match"] = True
+        item["polygon_distance_px"] = distance
+        maximum_distance = max(maximum_distance, distance)
+    report.update(minimum_mask_iou=minimum_iou,
+                  maximum_polygon_distance_px=maximum_distance,
+                  unmatched_polygons=unmatched,
+                  official_polygons=args.reference_polygons,
+                  candidate_polygons=actual_polygons,
+                  polygon_probe_sha256=digest(args.polygon_probe),
+                  mask_policy="sigmoid-proto-crop-bilinear-probabilities",
+                  mask_fixture_sha256=digest(fixture))
 
 
 def main():
@@ -187,89 +825,248 @@ def main():
     parser.add_argument("--image", type=Path, required=True)
     parser.add_argument("--source", required=True)
     parser.add_argument("--source-revision", required=True)
+    parser.add_argument("--reference-kind",
+                        choices=("ultralytics", "xanylabeling"),
+                        default="ultralytics")
+    parser.add_argument("--source-config", default="yolov8s.yaml")
+    parser.add_argument("--task",
+                        choices=("detect", "pose", "obb", "seg", "classify"),
+                        default="detect")
+    parser.add_argument(
+        "--polygon-probe",
+        type=Path,
+        help="Built qAnyLabeling mask-contour probe, required for segmentation")
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--checkpoint-sha256", required=True)
-    parser.add_argument("--backend", choices=("cpu", "cuda", "vulkan"), required=True)
+    parser.add_argument("--backend",
+                        choices=("cpu", "cuda", "vulkan"),
+                        required=True)
     parser.add_argument("--size", type=int, default=640)
-    parser.add_argument("--attention-accumulation", type=int, choices=(0, 1), default=0,
-                        help="PSA accumulation request: 0 retains upstream, 1 requests F32; storage types are unchanged")
+    parser.add_argument(
+        "--attention-accumulation",
+        type=int,
+        choices=(0, 1),
+        default=0,
+        help=
+        "PSA accumulation request: 0 retains upstream, 1 requests F32; storage types are unchanged"
+    )
     parser.add_argument("--confidence", type=float, default=0.25)
-    parser.add_argument("--canonical-canvas", action="store_true",
-                        help="Diagnostic: both sides consume the same official LetterBox uint8 canvas, isolating resize differences")
+    parser.add_argument("--iou", type=float, default=0.7)
+    parser.add_argument("--filter-class", action="append", default=[])
+    parser.add_argument(
+        "--synthetic-negative",
+        action="store_true",
+        help=
+        "Use a zero RGB image with the real input's dimensions on both sides")
+    parser.add_argument(
+        "--canonical-canvas",
+        action="store_true",
+        help=
+        "Diagnostic: both sides consume the same official LetterBox uint8 canvas, isolating resize differences"
+    )
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--warmups", type=int, default=1)
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--json-out", type=Path, required=True)
     args = parser.parse_args()
     if not args.source:
-        print("official source unavailable: configure --reference ultralytics=PATH", file=sys.stderr)
+        print(
+            "official source unavailable: configure --reference ultralytics=PATH",
+            file=sys.stderr)
         return 77
     args.source = Path(args.source)
     if args.build:
         args.library = runtime_library(args.build)
-    for path in (args.library, args.model, args.image, args.checkpoint, args.source):
+    for path in (args.library, args.model, args.image, args.checkpoint,
+                 args.source):
         if not path.exists():
             print(f"reference asset unavailable: {path}", file=sys.stderr)
             return 77
     if args.repeats < 1 or args.warmups < 0 or args.size <= 0:
         parser.error("invalid repeat/warmup/canvas size")
-    identity = source_identity(args.source, args.source_revision)
+    if not 0 <= args.confidence <= 1 or not 0 <= args.iou <= 1 or args.threads < 1:
+        parser.error("invalid confidence/IoU/thread count")
+    if args.reference_kind == "xanylabeling" and args.canonical_canvas:
+        parser.error("source acceptance requires the original decoded image")
+    if args.task == "seg" and (not args.polygon_probe or
+                               not args.polygon_probe.is_file()):
+        parser.error("segmentation requires the owning Qt polygon probe")
+    if args.task != "detect" and args.reference_kind != "xanylabeling":
+        parser.error(
+            "pose/OBB/segment source acceptance requires the pinned X-AnyLabeling methods"
+        )
+    identity = source_identity(
+        args.source, args.source_revision, "anylabeling"
+        if args.reference_kind == "xanylabeling" else "ultralytics")
     actual_revision = identity["source_revision"]
     if digest(args.checkpoint) != args.checkpoint_sha256:
         raise RuntimeError("official checkpoint pin mismatch")
     sys.path.insert(0, str(args.source.resolve()))
     import numpy as np
     from PIL import Image
-    from ultralytics import YOLO
-    import ultralytics
-    if not Path(ultralytics.__file__).resolve().is_relative_to(args.source.resolve()):
-        raise RuntimeError("wrong ultralytics module loaded")
     rgb = np.asarray(Image.open(args.image).convert("RGB")).copy()
+    if args.synthetic_negative:
+        rgb.fill(0)
     decoded_hash = hashlib.sha256(rgb.tobytes()).hexdigest()
     if args.canonical_canvas:
         from ultralytics.data.augment import LetterBox
         rgb = LetterBox(args.size, auto=True, stride=32)(image=rgb)
-    # Identical decoded pixels; AICore LetterBox uses auto=True (stride-reduced
-    # padding), so input_size does not force non-square images square. Official inference also requires rect=True.
-    model = YOLO(str(args.checkpoint))
-    official = model.predict(
-        source=rgb[:, :, ::-1].copy(), imgsz=args.size, rect=True,
-        conf=args.confidence, iou=0.7, max_det=300, device="cpu", verbose=False)[0]
-    reference = official.boxes.data.cpu().numpy().astype(float).tolist()
-    if not reference:
+    if args.reference_kind == "xanylabeling":
+        reference, canvas, provenance = xanylabeling_reference(args, rgb)
+        identity.update(provenance)
+    else:
+        from ultralytics import YOLO
+        import ultralytics
+        if not Path(ultralytics.__file__).resolve().is_relative_to(
+                args.source.resolve()):
+            raise RuntimeError("wrong ultralytics module loaded")
+        # Original checkpoint inference uses stride-reduced rectangular padding.
+        model = YOLO(str(args.checkpoint))
+        official = model.predict(source=rgb[:, :, ::-1].copy(),
+                                 imgsz=args.size,
+                                 rect=True,
+                                 conf=args.confidence,
+                                 iou=args.iou,
+                                 max_det=300,
+                                 device="cpu",
+                                 verbose=False)[0]
+        reference = official.boxes.data.cpu().numpy().astype(float).tolist()
+        canvas = list(
+            model.predictor.pre_transform([rgb[:, :, ::-1]])[0].shape[:2])
+    if not reference and not args.synthetic_negative:
         raise RuntimeError("empty official detection reference")
-    lib = bind(c.CDLL(str(args.library.resolve())))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+    from runtime_environment import load_shared_library
+    lib = bind(load_shared_library(args.library))
     candidate, device, hashes, times, configured_mode = infer(lib, args, rgb)
     quant = next((q for q in ("f32", "f16", "q8_0")
                   if f"-{q}." in args.model.name.lower()), None)
     if quant is None:
         raise RuntimeError("model quantization must be explicit: f32/f16/q8_0")
-    report = compare(reference, candidate)
-    report.update({"reference_id": f"ultralytics@{actual_revision}:{args.checkpoint_sha256}",
-                   "source_provenance": identity,
-                   "runtime_sha256": digest(args.library),
-                   "model_sha256": digest(args.model), "image_sha256": digest(args.image),
-                   "decoded_sha256": decoded_hash,
-                   "pixel_sha256": hashlib.sha256(rgb.tobytes()).hexdigest(),
-                   "input_mode": "canonical_canvas" if args.canonical_canvas else "decoded_image",
-                   "device": device, "quantization": quant,
-                   "attention_accumulation_requested": args.attention_accumulation,
-                   "attention_accumulation_configured": configured_mode,
-                   "attention_accumulation": "f32" if configured_mode == 1 else "upstream",
-                   "attention_options_api": hasattr(lib, 'aicore_yolo_options_set_attention_accumulation'),
-                   "requested_size": args.size, "letterbox_auto": True,
-                   "canvas": list(model.predictor.pre_transform([rgb[:, :, ::-1]])[0].shape[:2]),
-                   "confidence": args.confidence, "warmups": args.warmups,
-                   "repeats": args.repeats, "token_hash": hashes[0],
-                   "stable": len(set(hashes)) == 1,
-                   "e2e_p50_ms": float(np.percentile(times, 50)),
-                   "e2e_p95_ms": float(np.percentile(times, 95)),
-                   "official_detections": reference, "candidate_detections": candidate})
-    # Retain existing detection-error bounds per box; averages must not cancel individual box errors.
-    report["pass"] = (report["stable"] and report["unmatched_reference"] == 0 and
-                      report["unmatched_candidate"] == 0 and
-                      report["maximum_score_error"] <= (0.005 if quant == "f32" else 0.02) and
-                      report["maximum_center_error_px"] <= (1.0 if quant == "f32" else 2.5))
+    if args.task == "classify":
+        if len(reference) != len(candidate) or not reference:
+            raise RuntimeError("classification result dimensions differ")
+        expected, actual = np.asarray(reference), np.asarray(candidate)
+        valid = bool(
+            np.isfinite([expected, actual]).all() and
+            min(expected.min(), actual.min()) >= 0 and
+            max(expected.max(), actual.max()) <= 1 and
+            abs(expected.sum() - 1) <= 1e-5 and abs(actual.sum() - 1) <= 1e-5)
+        label = args.class_names[int(actual.argmax())]
+        flags = {name: name == label for name in args.class_names}
+        report = {
+            "reference_count": len(reference),
+            "candidate_count": len(candidate),
+            "probabilities_valid": valid,
+            "maximum_probability_error": float(np.abs(expected - actual).max()),
+            "top1_match": int(expected.argmax()) == int(actual.argmax()),
+            "flags_match": flags == identity["flags"],
+            "predicted_label": label,
+            "candidate_flags": flags
+        }
+    else:
+        report = compare(reference,
+                         candidate,
+                         pose=args.task == "pose",
+                         obb=args.task == "obb")
+    report.update({
+        "reference_id":
+            f"{args.reference_kind}@{actual_revision}:{args.checkpoint_sha256}",
+        "source_provenance":
+            identity,
+        "runtime_sha256":
+            digest(args.library),
+        "model_sha256":
+            digest(args.model),
+        "image_sha256":
+            digest(args.image),
+        "decoded_sha256":
+            decoded_hash,
+        "pixel_sha256":
+            hashlib.sha256(rgb.tobytes()).hexdigest(),
+        "input_mode":
+            "canonical_canvas" if args.canonical_canvas else "decoded_image",
+        "device":
+            device,
+        "quantization":
+            quant,
+        "attention_accumulation_requested":
+            args.attention_accumulation,
+        "attention_accumulation_configured":
+            configured_mode,
+        "attention_accumulation":
+            "f32" if configured_mode == 1 else "upstream",
+        "attention_options_api":
+            hasattr(lib, 'aicore_yolo_options_set_attention_accumulation'),
+        "filter_classes":
+            args.filter_class,
+        "requested_size":
+            args.size,
+        "letterbox_auto":
+            args.reference_kind != "xanylabeling",
+        "canvas":
+            canvas,
+        "synthetic_negative":
+            args.synthetic_negative,
+        "confidence":
+            args.confidence,
+        "iou":
+            args.iou,
+        "warmups":
+            args.warmups,
+        "task":
+            args.task,
+        "repeats":
+            args.repeats,
+        "token_hash":
+            hashes[0],
+        "stable":
+            len(set(hashes)) == 1,
+        "e2e_p50_ms":
+            float(np.percentile(times, 50)),
+        "e2e_p95_ms":
+            float(np.percentile(times, 95)),
+        "official_detections":
+            reference,
+        "candidate_detections":
+            candidate
+    })
+    if args.task == "classify":
+        report["pass"] = (report["stable"] and report["probabilities_valid"] and
+                          report["top1_match"] and report["flags_match"] and
+                          report["maximum_probability_error"]
+                          <= (0.005 if quant == "f32" else 0.02))
+    else:
+        # Retain every existing per-box bound; averages must not hide errors.
+        report["pass"] = (report["stable"] and
+                          report["unmatched_reference"] == 0 and
+                          report["unmatched_candidate"] == 0 and
+                          (not args.synthetic_negative or not reference) and
+                          report["maximum_score_error"]
+                          <= (0.005 if quant == "f32" else 0.02) and
+                          report["maximum_center_error_px"]
+                          <= (1.0 if quant == "f32" else 2.5))
+    if args.task == "pose":
+        # Preserve the existing per-box limits; additionally bound every
+        # keypoint, including occluded ones, and every visibility value.
+        report["pass"] = (report["pass"] and
+                          report["invalid_keypoints"] == 0 and
+                          report["maximum_keypoint_error_px"]
+                          <= (2.0 if quant == "f32" else 5.0) and
+                          report["maximum_visibility_error"]
+                          <= (0.005 if quant == "f32" else 0.02))
+    if args.task == "obb":
+        report["pass"] = (report["pass"] and report["maximum_size_error_px"]
+                          <= (2.0 if quant == "f32" else 5.0) and
+                          report["maximum_angle_error_rad"]
+                          <= (0.005 if quant == "f32" else 0.02))
+    if args.task == "seg":
+        compare_segment(args, report, rgb)
+        report["pass"] = (report["pass"] and report["minimum_mask_iou"]
+                          >= (.995 if quant == "f32" else .98) and
+                          report["maximum_polygon_distance_px"]
+                          <= (2 if quant == "f32" else 5) and
+                          report["unmatched_polygons"] == 0)
     args.json_out.parent.mkdir(parents=True, exist_ok=True)
     args.json_out.write_text(json.dumps(report, indent=2) + "\n")
     return 0 if report["pass"] else 1

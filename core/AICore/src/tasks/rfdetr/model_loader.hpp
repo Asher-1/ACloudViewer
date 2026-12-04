@@ -83,6 +83,13 @@ struct Config {
      * (H / mask_downsample_ratio, W / mask_downsample_ratio). */
     bool has_segmentation_head = false;
     uint32_t mask_downsample_ratio = 4;
+
+    // The fixed segmentation export needs fused source reductions. Keep
+    // detection graph arithmetic independent of its postprocessing protocol.
+    bool uses_fused_source_math() const {
+        return has_segmentation_head &&
+               postprocess_mode == RfDetrPostprocessMode::XAnyLabeling;
+    }
 };
 
 /* Loaded model. Plan 2 populates `config` and `tensors` (ggml_tensor

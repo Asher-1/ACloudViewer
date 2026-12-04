@@ -137,7 +137,8 @@ ggml_tensor* conv_2d(ggml_context* ctx,
                      int p1,
                      int d0,
                      int d1,
-                     bool full_precision) {
+                     bool full_precision,
+                     bool source_math) {
     if (!full_precision || kernel->type != GGML_TYPE_F32) {
         return ggml_conv_2d(ctx, kernel, input, s0, s1, p0, p1, d0, d1);
     }
@@ -147,7 +148,10 @@ ggml_tensor* conv_2d(ggml_context* ctx,
                                     col->ne[1] * col->ne[2] * col->ne[3]);
     auto* weights = ggml_reshape_2d(ctx, kernel, col->ne[0], kernel->ne[3]);
     ggml_tensor* result = nullptr;
-    if (kernel->ne[2] == 3) {
+    if (!source_math) {
+        result = ggml_mul_mat(ctx, patches, weights);
+        ggml_mul_mat_set_hint(result, GGML_HINT_STRICT_F32);
+    } else if (kernel->ne[2] == 3) {
         // The source NCHWc RGB kernel accumulates each channel's spatial
         // taps separately, then adds the three channels before the bias.
         const int64_t taps = kernel->ne[0] * kernel->ne[1];

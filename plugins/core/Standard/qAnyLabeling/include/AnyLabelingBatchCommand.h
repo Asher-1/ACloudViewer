@@ -53,7 +53,8 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
         static const ecvAICoreBatch::OptionTable table = {
                 {"TASK",
                  "choice:detect|segment|semantic|pose|obb|classify|"
-                 "world|yoloe|rfdetr-detect|rfdetr-segment|dfine-detect|sam3-"
+                 "world|yoloe|rfdetr-detect|rfdetr-segment|dfine-detect|"
+                 "dfine-segment|sam3-"
                  "pvs|"
                  "sam3-pcs|rmbg|gkd|facedetect|facedetect-dense|ocr|"
                  "depth|depth-nested|deeplsd|aliked|attribute|classify-vlm|"
@@ -68,7 +69,7 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
                 {"GROUNDING_KEYWORDS", "string", "",
                  "OpenVision comma-separated keyword filter"},
                 {"GROUNDING_OUTPUT", "choice:polygon|rectangle|rotation", "",
-                 "Grounding/SAM geometry (default: pipeline catalog)"},
+                 "Instance geometry (default: selected task or pipeline)"},
                 {"GROUNDING_CROP", "bool", "0",
                  "GroundingSAM2: crop a direct box prompt with 20% padding"},
                 {"SINGLE_LABEL", "bool", "0",
@@ -104,7 +105,8 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
                 {"SLICE_HEIGHT", "int", "512", "SAHI tile height"},
                 {"SLICE_OVERLAP", "float", "0.2", "SAHI fractional overlap"},
                 {"SLICE_MERGE", "float", "0.45", "SAHI merge IoU"},
-                {"SAVE_MASKS", "bool", "1", "Write masks as binary PNG"},
+                {"SAVE_MASKS", "bool", "1",
+                 "Write instance masks or RGBA matting PNG"},
                 {"SAVE_DEPTH_PREVIEW", "bool", "1",
                  "Depth tasks: write qAnyLabeling 8-bit preview"},
         };
@@ -113,35 +115,22 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
 
     static QString task(const ecvAICoreBatch::Args& args) {
         const QString value = args.str("TASK", QStringLiteral("detect"));
-        static const QSet<QString> allowed = {"detect",
-                                              "segment",
-                                              "semantic",
-                                              "pose",
-                                              "obb",
-                                              "classify",
-                                              "world",
-                                              "yoloe",
-                                              "rfdetr-detect",
-                                              "rfdetr-segment",
-                                              "dfine-detect",
-                                              "sam3-pvs",
-                                              "sam3-pcs",
-                                              "rmbg",
-                                              "gkd",
-                                              "facedetect",
-                                              "facedetect-dense",
-                                              "ocr",
-                                              "depth",
-                                              "depth-nested",
-                                              "deeplsd",
-                                              "aliked",
-                                              "attribute",
-                                              "classify-vlm",
-                                              "florence2",
-                                              "groundingdino",
-                                              "grounding-sam2",
-                                              "grounding-sam",
-                                              "openvision"};
+        static const QSet<QString> allowed = {
+                "detect",        "segment",
+                "semantic",      "pose",
+                "obb",           "classify",
+                "world",         "yoloe",
+                "rfdetr-detect", "rfdetr-segment",
+                "dfine-detect",  "dfine-segment",
+                "sam3-pvs",      "sam3-pcs",
+                "rmbg",          "gkd",
+                "facedetect",    "facedetect-dense",
+                "ocr",           "depth",
+                "depth-nested",  "deeplsd",
+                "aliked",        "attribute",
+                "classify-vlm",  "florence2",
+                "groundingdino", "grounding-sam2",
+                "grounding-sam", "openvision"};
         return allowed.contains(value) ? value : QString();
     }
 
@@ -278,7 +267,7 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
         if (taskName.startsWith("rfdetr"))
             return B::takeCString(aicore_rfdetr_model_cache_dir(),
                                   aicore_rfdetr_free_buffer);
-        if (taskName == QLatin1String("dfine-detect"))
+        if (taskName.startsWith("dfine-"))
             return B::takeCString(aicore_dfine_model_cache_dir(),
                                   aicore_dfine_free_buffer);
         if (taskName.startsWith("sam3"))
@@ -344,7 +333,7 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
         }
         if (taskName.startsWith("rfdetr")) {
             ANYLABEL_SOURCE(aicore_rfdetr_model_by_filename);
-        } else if (taskName == QLatin1String("dfine-detect")) {
+        } else if (taskName.startsWith("dfine-")) {
             ANYLABEL_SOURCE(aicore_dfine_model_by_filename);
         } else if (taskName.startsWith("sam3")) {
             ANYLABEL_SOURCE(aicore_sam3_model_by_filename);
@@ -421,12 +410,13 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
                            e->segmentation_capable ? "rfdetr-segment"
                                                    : "rfdetr-detect");
             }
-        } else if (taskName == QLatin1String("dfine-detect")) {
+        } else if (taskName.startsWith("dfine-")) {
             for (int i = 0; i < aicore_dfine_model_count(); ++i) {
                 const auto* e = aicore_dfine_model_at(i);
                 if (e)
                     append(e->filename, e->display_name, e->download_url,
-                           "dfine-detect");
+                           e->segmentation_capable ? "dfine-segment"
+                                                   : "dfine-detect");
             }
         } else if (taskName.startsWith("sam3")) {
             for (int i = 0; i < aicore_sam3_model_count(); ++i) {
@@ -715,7 +705,9 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
         global.groundingOutput = s.args.str(
                 "GROUNDING_OUTPUT",
                 pipeline ? QString::fromUtf8(pipeline->default_output_mode)
-                         : QStringLiteral("rectangle"));
+                : taskName == QLatin1String("dfine-segment")
+                        ? QStringLiteral("polygon")
+                        : QStringLiteral("rectangle"));
         if (global.groundingOutput != QLatin1String("polygon") &&
             global.groundingOutput != QLatin1String("rectangle") &&
             global.groundingOutput != QLatin1String("rotation"))
@@ -858,12 +850,15 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
                         }
                         shapes.append(object);
                     }
-                    if (saveDepth && !result.depthPreview.isNull()) {
-                        const QString p =
-                                B::outPath(s, item.stem, "_depth.png");
-                        if (!B::saveImage(result.depthPreview, p, &err))
+                    const bool matting = taskName == QLatin1String("rmbg");
+                    if ((matting ? saveMasks : saveDepth) &&
+                        !result.imagePreview.isNull()) {
+                        const QString p = B::outPath(
+                                s, item.stem,
+                                matting ? "_matting.png" : "_depth.png");
+                        if (!B::saveImage(result.imagePreview, p, &err))
                             return false;
-                        outputs["depth_preview"] = p;
+                        outputs[matting ? "matting" : "depth_preview"] = p;
                     }
                     const QString annotation =
                             B::outPath(s, item.stem, ".json");

@@ -97,6 +97,10 @@ public:
     ~ModelLoader();
     bool load(const std::string& path);
     const FaceConfig& config() const { return cfg_; }
+    void set_detection_thresholds(float confidence, float iou) {
+        cfg_.det_score_thresh = confidence;
+        cfg_.det_nms_thresh = iou;
+    }
     ggml_tensor* tensor(const std::string& name) const; // nullptr if absent
     ggml_context* ggml_ctx() const { return ctx_; }
 

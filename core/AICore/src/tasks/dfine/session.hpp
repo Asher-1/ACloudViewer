@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -53,6 +54,7 @@ struct Detection {
     uint32_t class_id = 0;
     float score = 0.f;
     float x1 = 0.f, y1 = 0.f, x2 = 0.f, y2 = 0.f;
+    std::array<float, 5> oriented_box{};  // cx, cy, width, height, radians
     std::vector<uint8_t> mask;
 };
 

@@ -41,6 +41,18 @@ ggml_tensor* fetch(const Model& m, const std::string& name) {
     return it->second;
 }
 
+void preserve_source_precision(const Config& config, ggml_cgraph* graph) {
+    if (config.postprocess_mode != RfDetrPostprocessMode::XAnyLabeling) return;
+    // GPU F16 operand rounding can reorder the source export's TopK queries.
+    for (int i = 0; i < ggml_graph_n_nodes(graph); ++i) {
+        ggml_tensor* node = ggml_graph_node(graph, i);
+        if (node->op == GGML_OP_MUL_MAT &&
+            node->src[0]->type == GGML_TYPE_F32 &&
+            node->src[1]->type == GGML_TYPE_F32)
+            ggml_mul_mat_set_hint(node, GGML_HINT_STRICT_F32);
+    }
+}
+
 /* Pick the top-K token indices by `cls_all.max(-1)` (per-token max class
  * score), matching `enc_outputs_class_unselected.max(-1)[0]` in
  * rfdetr/models/transformer.py:282. Returns K indices (descending by score). */
@@ -210,6 +222,7 @@ ForwardOutput rfdetr_model_forward(const Model& m,
      * and keeps the underlying compute buffer alive across calls, avoiding
      * the ~55 ms/iter `free(1.9 GB)` munmap that otherwise dominates
      * non-compute overhead). Inputs are set AFTER alloc, before compute. */
+    preserve_source_precision(m.config, graphA);
     if (!backend_ctx_graph_alloc(bctx, graphA, /*which_graph*/ 0)) {
         rfdetr_logf(RFDETR_LOG_ERROR,
                     "rfdetr_model_forward: graph A alloc failed");
@@ -308,9 +321,9 @@ ForwardOutput rfdetr_model_forward(const Model& m,
     /* Sine-cosine embedding of the refpoints → ref_point_head input. */
     const int d_half = model_dim / 2;  // 128
     std::vector<float> sine_data((size_t)4 * d_half * NQ);
-    compute_query_sine_embed(
-            decoder_refpoints.data(), NQ, d_half, sine_data.data(),
-            m.config.postprocess_mode == RfDetrPostprocessMode::XAnyLabeling);
+    compute_query_sine_embed(decoder_refpoints.data(), NQ, d_half,
+                             sine_data.data(),
+                             m.config.uses_fused_source_math());
 
     /* Content queries = learned `decoder.queries.feat` (256, 300). Read it
      * once here so we can stage it into graph B. */
@@ -372,8 +385,7 @@ ForwardOutput rfdetr_model_forward(const Model& m,
         ggml_free(gctxB);
         return out;
     }
-    const bool source_math =
-            m.config.postprocess_mode == RfDetrPostprocessMode::XAnyLabeling;
+    const bool source_math = m.config.uses_fused_source_math();
     ggml_tensor* qpos =
             ops::linear(gctxB, rph_w0, sine_in, rph_b0, source_math);
     qpos = ggml_relu(gctxB, qpos);
@@ -437,6 +449,7 @@ ForwardOutput rfdetr_model_forward(const Model& m,
     /* Same alloc-then-set-then-compute pattern as graphA. See the comment at
      * graph A's alloc for the rationale. Inputs are set AFTER alloc, before
      * compute. */
+    preserve_source_precision(m.config, graphB);
     if (!backend_ctx_graph_alloc(bctx, graphB, /*which_graph*/ 1)) {
         rfdetr_logf(RFDETR_LOG_ERROR,
                     "rfdetr_model_forward: graph B alloc failed");

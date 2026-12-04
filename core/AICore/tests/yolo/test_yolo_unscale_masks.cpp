@@ -20,6 +20,159 @@
 
 namespace {
 
+TEST(YoloDetection, ClassFilterPreservesSourceTopKAndNmsOrder) {
+    yolo::ModelMeta meta;
+    meta.task = "detect";
+    meta.nc = 2;
+    meta.reg_max = 1;
+    // Two independent anchors, first owned by class 0, second by class 1.
+    const std::vector<float> raw{1, 1, 1, 1, 1, 1, 1, 1, 4, -4, -4, 3};
+    const float anchors[]{2, 2, 8, 8}, strides[]{1, 1};
+    yolo::PostprocConfig cfg;
+    cfg.max_det = 1;
+    cfg.class_filter = {1};
+    auto selected = yolo::postprocess(raw, 6, 2, meta, anchors, strides, cfg);
+    ASSERT_EQ(selected.size(), 1u);
+    EXPECT_EQ(selected[0].class_id, 1);
+    meta.end2end = true;
+    EXPECT_TRUE(
+            yolo::postprocess(raw, 6, 2, meta, anchors, strides, cfg).empty());
+    cfg.class_filter.clear();
+    selected = yolo::postprocess(raw, 6, 2, meta, anchors, strides, cfg);
+    ASSERT_EQ(selected.size(), 1u);
+    EXPECT_EQ(selected[0].class_id, 0);
+}
+
+TEST(YoloClassification, CropsOriginalPixelsBeforeLinearResize) {
+    for (const bool portrait : {false, true}) {
+        const int width = portrait ? 3 : 5, height = portrait ? 5 : 3;
+        for (const int channels : {1, 3, 4}) {
+            for (const bool bgr : {false, true}) {
+                const size_t stride = width * channels + 7;
+                std::vector<uint8_t> pixels(stride * height, 255);
+                for (int y = 0; y < height; ++y) {
+                    for (int x = 0; x < width; ++x) {
+                        for (int c = 0; c < std::min(channels, 3); ++c) {
+                            const int rgb = bgr && channels != 1 ? 2 - c : c;
+                            pixels[y * stride + x * channels + c] =
+                                    y * 40 + x * 20 + rgb * 3;
+                        }
+                    }
+                }
+                const yolo::Image image{width,  height,   pixels.data(),
+                                        stride, channels, bgr};
+                std::vector<float> result;
+                yolo::classify_preprocess(image, 2, result, true);
+                ASSERT_EQ(result.size(), 12u);
+                // cv2.INTER_LINEAR on the original central 3x3 crop.
+                for (int c = 0; c < 3; ++c) {
+                    for (int y = 0; y < 2; ++y) {
+                        for (int x = 0; x < 2; ++x) {
+                            const int expected = (portrait ? 55 : 35) + y * 60 +
+                                                 x * 30 +
+                                                 (channels == 1 ? 0 : c * 3);
+                            EXPECT_FLOAT_EQ(result[c * 4 + y * 2 + x],
+                                            expected / 255.0f);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+TEST(YoloObbGeometry, DecodesDflDistancesAndDeclaredAngleEncoding) {
+    yolo::ModelMeta meta;
+    meta.task = "obb";
+    meta.nc = 1;
+    meta.reg_max = 2;
+    meta.ne = 1;
+    meta.angle_logits = true;
+    const std::vector<float> raw{0, 0, 0, 0, 0, 0, 0, 0, 10, 0};
+    const float anchors[]{2.5f, 3.5f}, strides[]{8};
+    const auto boxes = yolo::postprocess_obb(raw, 10, 1, meta, anchors, strides,
+                                             yolo::PostprocConfig{});
+    ASSERT_EQ(boxes.size(), 1u);
+    EXPECT_FLOAT_EQ(boxes[0].cx, 20);
+    EXPECT_FLOAT_EQ(boxes[0].cy, 28);
+    EXPECT_FLOAT_EQ(boxes[0].w, 8);
+    EXPECT_FLOAT_EQ(boxes[0].h, 8);
+    EXPECT_NEAR(boxes[0].angle, 0.7853981634f, 1e-6f);
+}
+
+TEST(YoloObbGeometry, RotatedSuppressionIncludesSuppressedHigherScoreBoxes) {
+    yolo::ModelMeta meta;
+    meta.task = "obb";
+    meta.nc = 1;
+    meta.reg_max = meta.ne = 1;
+    // Equal 2x2 boxes at x=0,1,2. A overlaps B, B overlaps C, A does not
+    // overlap C above the threshold. Upstream's upper triangle keeps only A.
+    const std::vector<float> raw{1, 1, 1, 1, 1, 1, 1, 1, 1,
+                                 1, 1, 1, 3, 2, 1, 0, 0, 0};
+    const float anchors[]{0, 0, 1, 0, 2, 0}, strides[]{1, 1, 1};
+    yolo::PostprocConfig config;
+    config.iou_thres = 0.3f;
+    for (const bool end2end : {false, true}) {
+        meta.end2end = end2end;
+        const auto boxes = yolo::postprocess_obb(raw, 6, 3, meta, anchors,
+                                                 strides, config);
+        ASSERT_EQ(boxes.size(), end2end ? 3u : 1u);
+        EXPECT_EQ(boxes[0].anchor, 0);
+        EXPECT_FLOAT_EQ(boxes[0].w, 2);
+        EXPECT_FLOAT_EQ(boxes[0].angle, 0);
+    }
+}
+
+TEST(YoloPoseGeometry, DecodesDeclaredCoordinateScaleIndependentlyOfNms) {
+    yolo::ModelMeta meta;
+    meta.nc = 1;
+    meta.reg_max = 1;
+    meta.nk = meta.kpt_ndim = 3;
+    EXPECT_EQ(meta.kpt_scale, 1);
+    const std::vector<float> raw{1, 2, 3, 4, 10, 1.25f, 2.5f, 0};
+    const float anchors[]{2.5f, 3.5f}, strides[]{8};
+    yolo::PostprocConfig config;
+    for (const bool end2end : {false, true}) {
+        meta.end2end = end2end;
+        for (const int scale : {1, 2}) {
+            meta.kpt_scale = scale;
+            const auto poses = yolo::postprocess_pose(raw, 8, 1, meta, anchors,
+                                                      strides, config);
+            ASSERT_EQ(poses.size(), 1u);
+            ASSERT_EQ(poses[0].kpts.size(), 3u);
+            EXPECT_FLOAT_EQ(poses[0].kpts[0], scale == 1 ? 30.0f : 36.0f);
+            EXPECT_FLOAT_EQ(poses[0].kpts[1], scale == 1 ? 48.0f : 64.0f);
+            EXPECT_FLOAT_EQ(poses[0].kpts[2], 0.5f);
+        }
+    }
+}
+
+TEST(YoloPoseGeometry, PreservesVisibilityAndClipsToSourceImage) {
+    yolo::PoseDetection pose;
+    pose.det = {-10.0f, 10.0f, 250.0f, 170.0f, 0.9f, 0};
+    pose.kpts = {30.0f, 50.0f, 0.75f, -10.0f, 170.0f, 0.25f};
+    std::vector<yolo::PoseDetection> poses{pose};
+    yolo::LetterboxInfo info{2.0f, 10, 20, 200, 100, 220, 140};
+    yolo::unscale_pose(poses, info, 3, 100, 50);
+
+    EXPECT_EQ(poses[0].kpts,
+              (std::vector<float>{10.0f, 15.0f, 0.75f, 0.0f, 50.0f, 0.25f}));
+    EXPECT_FLOAT_EQ(poses[0].det.x1, 0.0f);
+    EXPECT_FLOAT_EQ(poses[0].det.y1, 0.0f);
+    EXPECT_FLOAT_EQ(poses[0].det.x2, 100.0f);
+    EXPECT_FLOAT_EQ(poses[0].det.y2, 50.0f);
+}
+
+TEST(YoloPoseGeometry, UsesTwoDimensionalKeypointsWithoutVisibility) {
+    yolo::PoseDetection pose;
+    pose.kpts = {30.0f, 50.0f, 190.0f, 90.0f};
+    std::vector<yolo::PoseDetection> poses{pose};
+    yolo::LetterboxInfo info{2.0f, 10, 20, 200, 100, 220, 140};
+    yolo::unscale_pose(poses, info, 2, 100, 50);
+
+    EXPECT_EQ(poses[0].kpts, (std::vector<float>{10.0f, 15.0f, 90.0f, 35.0f}));
+}
+
 // Source pixel (x, y) -> canvas window coordinate, mirroring the sampling
 // convention of unscale_masks (nearest, floor((p + 0.5) * scale - 0.5) + pad
 // minus the window origin).

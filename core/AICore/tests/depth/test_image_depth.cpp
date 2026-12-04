@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include "aicore/aicore.h"
+#include "aicore/depth_image.h"
 
 TEST(AicoreImageDepth, DefaultDeviceIsAvailable) {
     EXPECT_TRUE(aicore::depth::ImageDepth::isAvailable());

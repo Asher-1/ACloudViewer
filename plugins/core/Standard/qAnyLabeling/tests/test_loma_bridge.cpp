@@ -12,9 +12,6 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QTimer>
@@ -22,6 +19,7 @@
 #include <cstdio>
 
 #include "LomaBridgeDialog.h"
+#include "aicore/assets_capi.h"
 #include "ecvTestDataRepository.h"
 
 namespace {
@@ -40,17 +38,10 @@ bool verifyInput(const QString& path, const QString& id, bool custom) {
     std::printf("LoMa input: %s sha256=%s\n", qPrintable(path),
                 digest.constData());
     if (custom) return true;
-    QFile manifest(QStringLiteral(QANY_VALIDATION_MANIFEST));
-    if (!manifest.open(QIODevice::ReadOnly)) return false;
-    const auto assets = QJsonDocument::fromJson(manifest.readAll())
-                                .object()
-                                .value(QStringLiteral("input_assets"))
-                                .toArray();
-    for (const auto& value : assets) {
-        const auto asset = value.toObject();
-        if (asset.value(QStringLiteral("id")).toString() == id)
-            return digest ==
-                   asset.value(QStringLiteral("sha256")).toString().toLatin1();
+    for (int i = 0; i < aicore_sample_catalog_count(); ++i) {
+        const auto* asset = aicore_sample_catalog_at(i);
+        if (asset && QString::fromUtf8(asset->asset_id) == id)
+            return digest == asset->sha256;
     }
     return false;
 }

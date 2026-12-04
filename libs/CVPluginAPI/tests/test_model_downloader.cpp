@@ -212,6 +212,23 @@ TEST(ModelDownloaderIntegration, LoopbackCacheResumeRetryAndCancellation) {
                      [&](bool ok, const QString&) { persistentHit = ok; });
     another.download(request);
     ASSERT_TRUE(persistentHit && requests == 1);
+    // A local conversion has a pinned identity but no publication URL. Its
+    // first preparation must hash existing bytes without opening transport.
+    ecvAssetIntegrity::invalidate(request.destPath);
+    auto local = request;
+    local.url.clear();
+    ASSERT_TRUE(transfer(local));
+    EXPECT_EQ(requests, 1);
+    EXPECT_TRUE(ecvAssetIntegrity::isVerified(
+            local.destPath, local.contentAnchor, 64 * 1024, true,
+            ecvAssetIntegrity::OnMiss::DeepVerify));
+    EXPECT_TRUE(ecvAssetIntegrity::isVerified(
+            local.destPath, local.contentAnchor, 64 * 1024, true));
+    auto wrongLocal = local;
+    wrongLocal.contentAnchor.digestHex = QByteArray("11").repeated(32);
+    EXPECT_FALSE(transfer(wrongLocal));
+    EXPECT_TRUE(lastTransferCompleted);
+    EXPECT_EQ(requests, 1);
     // A changed deployed file must be downloaded again, never stat-trusted.
     {
         QFile file(request.destPath);
@@ -219,6 +236,9 @@ TEST(ModelDownloaderIntegration, LoopbackCacheResumeRetryAndCancellation) {
         ASSERT_TRUE(file.write("changed") == 7);
     }
     ASSERT_TRUE(!ecvAssetIntegrity::isModelVerified(request.destPath));
+    EXPECT_FALSE(transfer(local));
+    EXPECT_TRUE(lastTransferCompleted);
+    EXPECT_EQ(requests, 1);
     ASSERT_TRUE(transfer(request));
     ASSERT_TRUE(requests == 2);
     // Failure must leave the downloader usable for the same selection.
@@ -557,15 +577,24 @@ TEST(ModelDownloaderIntegration, LoopbackCacheResumeRetryAndCancellation) {
     ASSERT_TRUE(downloader.isBusy());
     int contenderFinished = 0;
     bool contenderOk = true;
+    QEventLoop contenderLoop;
     const auto contenderConnection =
-            QObject::connect(&another, &ecvModelDownloader::finished, &app,
-                             [&](bool ok, const QString& path) {
+            QObject::connect(&another, &ecvModelDownloader::finished,
+                             &contenderLoop, [&](bool ok, const QString& path) {
                                  ++contenderFinished;
                                  contenderOk = ok;
                                  EXPECT_EQ(path, contender.destPath);
+                                 contenderLoop.quit();
                              });
     const qint64 partSize = QFileInfo(request.destPath + ".part").size();
     another.download(contender);
+    QTimer contenderWatchdog;
+    contenderWatchdog.setSingleShot(true);
+    QObject::connect(&contenderWatchdog, &QTimer::timeout, &contenderLoop,
+                     &QEventLoop::quit);
+    contenderWatchdog.start(5000);
+    if (!contenderFinished) contenderLoop.exec();
+    contenderWatchdog.stop();
     EXPECT_EQ(contenderFinished, 1);
     EXPECT_FALSE(contenderOk);
     EXPECT_FALSE(another.isBusy());

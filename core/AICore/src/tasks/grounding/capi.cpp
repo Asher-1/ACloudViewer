@@ -37,18 +37,30 @@ const aicore_grounding_preset_entry presets[] = {
         {"groundingdino-swint-source-q8-f32.gguf", "groundingdino-swint",
          "GroundingDINO (SwinT-QInt8)", "source-q8/f32",
          "e288212da8bdb8e1a83dd96b9e8741b386a6814964994c211c3df270d725405b",
-         695209888ULL, .3f, nullptr},
+         695209888ULL, .3f,
+         "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+         "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+         "grounding_models/groundingdino-swint-source-q8-f32.gguf"},
         {"groundingdino-swinb-source-q8-f32.gguf", "groundingdino-swinb",
          "GroundingDINO (SwinB-QInt8)", "source-q8/f32",
          "386f6faada47e797a601928de70b6cd3da0ca245b4e3c3815cfc8b39f17e1f72",
-         964699616ULL, .3f, nullptr},
+         964699616ULL, .3f,
+         "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+         "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+         "grounding_models/groundingdino-swinb-source-q8-f32.gguf"},
         {"openvision-countgd-f32.gguf", "openvision", "Open Vision", "f32",
          "889189e105c3beed1aa7a5f174a1d5fb12d83e300e0d97b9addb196a6a6b8def",
-         960311936ULL, .3f, nullptr},
+         960311936ULL, .3f,
+         "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+         "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+         "grounding_models/openvision-countgd-f32.gguf"},
         {"groundingdino-fused-f32.gguf", "groundingdino-fused",
          "GroundingDINO (original GroundingSAM)", "f32",
          "7b822ab8e922fbd2eb9e319f7a2ecf47d075badb4e625f62c8a09c4c544d9cf1",
-         963273888ULL, .3f, nullptr}};
+         963273888ULL, .3f,
+         "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+         "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+         "grounding_models/groundingdino-fused-f32.gguf"}};
 
 const aicore_grounding_pipeline_entry pipelines[] = {
         {"openvision", "Open Vision", "openvision-countgd-f32.gguf",

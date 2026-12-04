@@ -35,6 +35,15 @@ QVector<QVector<QPointF>> externalMaskContours(const uint8_t* data,
 QVector<QPointF> approximateMaskContour(const QVector<QPointF>& contour,
                                         double epsilonFactor);
 
+// X-AnyLabeling masks2segments: approximate external contours in discovery
+// order, discard areas <= 20% of the mean when multiple contours exist,
+// then return the first surviving contour, closed by repeating its origin.
+QVector<QPointF> refinedMaskPolygon(const uint8_t* data,
+                                    int width,
+                                    int height,
+                                    size_t rowStride,
+                                    double epsilonFactor);
+
 // Douglas-Peucker simplification with a tolerance in pixels.
 QVector<QPointF> simplifyPolygon(const QVector<QPointF>& points,
                                  double epsilon);

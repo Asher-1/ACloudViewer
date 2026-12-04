@@ -20,8 +20,12 @@
 #include <QSslError>
 #include <QSslSocket>
 #include <QStorageInfo>
+#include <QThread>
 #include <QVariant>
 #include <filesystem>
+#ifdef CVPLUGIN_HAS_AICORE_ASSETS
+#include "aicore/assets_capi.h"
+#endif
 
 ecvModelDownloader::ecvModelDownloader(QObject* parent) : QObject(parent) {
     m_net = new QNetworkAccessManager(this);
@@ -117,6 +121,19 @@ void ecvModelDownloader::cleanupActiveReply() {
 void ecvModelDownloader::cancel() {
     if (!isBusy()) return;
     const QString dest = m_destPath;
+#ifdef CVPLUGIN_HAS_AICORE_ASSETS
+    if (m_nativeWorker) {
+        ++m_nativeGeneration;
+        aicore_asset_cancel_token_cancel(m_nativeCancel);
+        disconnect(m_nativeWorker.get(), nullptr, this, nullptr);
+        m_nativeWorker->wait();
+        m_nativeWorker.reset();
+        aicore_asset_cancel_token_destroy(m_nativeCancel);
+        m_nativeCancel = nullptr;
+        emit finished(false, dest);
+        return;
+    }
+#endif
     if (m_stallTimer) m_stallTimer->stop();
     if (m_retryTimer) m_retryTimer->stop();
     cleanupActiveReply();
@@ -153,7 +170,14 @@ void ecvModelDownloader::download(const Request& request) {
         emit finished(true, request.destPath);
         return;
     }
-    if (request.url.isEmpty() || request.destPath.isEmpty()) {
+    if (request.destPath.isEmpty()) {
+        emit finished(false, request.destPath);
+        return;
+    }
+
+    if (startNativeRequest(request)) return;
+
+    if (request.url.isEmpty()) {
         emit finished(false, request.destPath);
         return;
     }
@@ -222,6 +246,115 @@ void ecvModelDownloader::download(const Request& request) {
     m_candidateIndex = 0;
     m_totalTimer.start();
     startAttempt();
+}
+
+bool ecvModelDownloader::startNativeRequest(const Request& request) {
+#ifdef CVPLUGIN_HAS_AICORE_ASSETS
+    if (request.contentAnchor.algo != QCryptographicHash::Sha256 ||
+        request.contentAnchor.digestHex.size() != 64)
+        return false;
+    m_destPath = request.destPath;
+    m_nativeCancel = aicore_asset_cancel_token_create();
+    if (!m_nativeCancel) {
+        emit finished(false, request.destPath);
+        return true;
+    }
+    struct Completion {
+        bool ok = false;
+        QString error;
+    };
+    auto completion = std::make_shared<Completion>();
+    auto token = m_nativeCancel;
+    const auto generation = ++m_nativeGeneration;
+    m_nativeWorker.reset(QThread::create([this, request, token, completion,
+                                          generation]() {
+        struct Observer {
+            ecvModelDownloader* self;
+            quint64 generation;
+        } observer{this, generation};
+        const QByteArray path = request.destPath.toUtf8();
+        if (request.url.isEmpty()) {
+            completion->ok =
+                    aicore_asset_is_verified(
+                            path.constData(),
+                            request.contentAnchor.digestHex.constData(),
+                            qMax<qint64>(0, request.ingestExactSize),
+                            qMax<qint64>(0, request.minBytes),
+                            request.requireGgufMagic) != 0;
+            if (!completion->ok)
+                completion->error =
+                        QStringLiteral(
+                                "Cached asset failed content verification: %1")
+                                .arg(request.destPath);
+            return;
+        }
+        QStringList candidates = request.mirrorUrls;
+        candidates.prepend(request.url);
+        std::vector<QByteArray> storage;
+        for (const auto& url : candidates) storage.push_back(url.toUtf8());
+        std::vector<const char*> urls;
+        for (const auto& url : storage) urls.push_back(url.constData());
+        aicore_asset_request native = AICORE_ASSET_REQUEST_INIT;
+        native.urls = urls.data();
+        native.url_count = static_cast<uint32_t>(urls.size());
+        native.destination_path = path.constData();
+        native.sha256 = request.contentAnchor.digestHex.constData();
+        native.minimum_size_bytes = qMax<qint64>(0, request.minBytes);
+        native.require_gguf_magic = request.requireGgufMagic;
+        native.maximum_attempts = kMaxAttempts;
+        native.timeout_seconds = kMaxTotalMs / 1000;
+        native.log = [](void* user, const char* text) {
+            const auto& observer = *static_cast<Observer*>(user);
+            const QString message = QString::fromUtf8(text);
+            auto self = observer.self;
+            const auto generation = observer.generation;
+            QMetaObject::invokeMethod(
+                    self,
+                    [self, generation, message]() {
+                        if (self->m_nativeGeneration == generation &&
+                            self->m_nativeWorker)
+                            emit self->logMessage(message);
+                    },
+                    Qt::QueuedConnection);
+        };
+        native.log_user_data = &observer;
+        char error[1024] = {};
+        auto progress = [](void* user, uint64_t done, uint64_t total) -> int {
+            const auto& observer = *static_cast<Observer*>(user);
+            auto self = observer.self;
+            const auto generation = observer.generation;
+            QMetaObject::invokeMethod(
+                    self,
+                    [self, generation, done, total]() {
+                        if (self->m_nativeGeneration == generation &&
+                            self->m_nativeWorker)
+                            emit self->progress(done, total);
+                    },
+                    Qt::QueuedConnection);
+            return 1;
+        };
+        completion->ok = aicore_asset_prepare_file(
+                                 &native, progress, &observer, token, error,
+                                 sizeof(error)) == AICORE_ASSET_OK;
+        completion->error = QString::fromUtf8(error);
+    }));
+    auto worker = m_nativeWorker.get();
+    connect(worker, &QThread::finished, this, [this, worker, completion]() {
+        if (m_nativeWorker.get() != worker) return;
+        worker->wait();
+        m_nativeWorker.reset();
+        aicore_asset_cancel_token_destroy(m_nativeCancel);
+        m_nativeCancel = nullptr;
+        const QString destination = m_destPath;
+        if (!completion->ok) emit logMessage(completion->error);
+        emit finished(completion->ok, destination);
+    });
+    worker->start();
+    return true;
+#else
+    Q_UNUSED(request);
+    return false;
+#endif
 }
 
 void ecvModelDownloader::startAttempt() {

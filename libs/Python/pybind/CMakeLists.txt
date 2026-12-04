@@ -69,6 +69,11 @@ target_sources(pybind PRIVATE
         pybind_utils.cpp
 )
 
+if(AICore_ENABLED AND TARGET AICore)
+    add_subdirectory(aicore)
+    target_compile_definitions(pybind PRIVATE CLOUDVIEWER_PYTHON_AICORE)
+endif()
+
 # Include with `#include "pybind/geometry/xxx.h`
 target_include_directories(pybind PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/.."

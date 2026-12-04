@@ -54,6 +54,32 @@ class IndependentAccuracyTests(unittest.TestCase):
             self.assertNotEqual(original, annotation)
             self.assertNotEqual(annotation, changed_source)
 
+    def test_original_annotation_checkpoint_rejects_wrong_pin_before_inference(self):
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "original.onnx"
+            checkpoint.write_bytes(b"different original weights")
+            args = SimpleNamespace(resize_mode=1,
+                                   model="ram_swin_large_14m-f32.gguf",
+                                   annotation_checkpoint=checkpoint,
+                                   annotation_checkpoint_sha256="0" * 64)
+            with patch.dict(sys.modules, {"onnxruntime": SimpleNamespace()}), \
+                    patch.object(demo_reference_probe, "annotation_preprocess") as preprocess:
+                with self.assertRaisesRegex(RuntimeError, "checkpoint pin mismatch"):
+                    demo_reference_probe.checkpoint_reference(args, [])
+            preprocess.assert_not_called()
+
+    def test_original_annotation_preprocessing_rejects_modified_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "anylabeling/services/auto_labeling/__base__/ram.py"
+            source.parent.mkdir(parents=True)
+            source.write_text("modified preprocessing")
+            with patch.object(demo_reference_probe.subprocess, "check_output",
+                              side_effect=[demo_reference_probe.ANNOTATION_REVISION + "\n",
+                                           b"committed preprocessing"]):
+                with self.assertRaisesRegex(RuntimeError, "modified AnyLabeling RAM reference"):
+                    demo_reference_probe.annotation_preprocess(Path("unused.png"), str(root))
+
     def test_cpu_q8_reference_uses_block_scaling_and_half_scale_storage(self):
         import torch
         value = torch.zeros(2, 32)

@@ -116,16 +116,6 @@ void apply_vulkan_runtime_defaults() {
                     "instead of failing the run\n");
 }
 
-void apply_vulkan_f32_accuracy_profile() {
-    GgmlEnvOverrides vo;
-    vo.vk_disable_f16 = true;
-    vo.vk_disable_coopmat = true;
-    vo.vk_disable_coopmat2 = true;
-    vo.vk_disable_integer_dot_product = true;
-    vo.vk_disable_dot2 = true;
-    apply_ggml_env_overrides(vo);
-}
-
 void mark_ggml_backends_loaded() {
     std::lock_guard<std::mutex> lock(g_mutex);
     g_backends_loaded = true;

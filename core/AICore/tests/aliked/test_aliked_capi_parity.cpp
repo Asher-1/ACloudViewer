@@ -5,7 +5,9 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 
-// ALIKED GPU parity + latency gate: CPU F32 reference vs CUDA/Vulkan @1024.
+// ALIKED backend parity + latency gate: CPU reference vs a selected backend.
+// An explicit CPU request checks independent-context stability, not accuracy
+// against an upstream implementation. "all" still requires an available GPU.
 //
 // Env (optional if argv provided):
 //   AICORE_TEST_ALIKED_GGUF   — aliked-n16rot-f32.gguf
@@ -403,13 +405,6 @@ int main(int argc, char** argv) {
     if (only != nullptr && std::strcmp(only, "all") == 0) {
         only = nullptr;
     }
-    if (only != nullptr && only[0] != '\0' && std::strcmp(only, "cpu") == 0 &&
-        bench_only == nullptr) {
-        std::fprintf(stderr,
-                     "SKIP: set AICORE_TEST_DEVICE to cuda or vulkan\n");
-        return 77;
-    }
-
     if (bench_only != nullptr && only != nullptr && only[0] != '\0') {
         const ExtractResult gpu =
                 ExtractTimed(gguf, only, image, max_kpts, resize, BenchRuns(3));
@@ -450,8 +445,12 @@ int main(int argc, char** argv) {
     float selected_cos_median = 0.0f;
     uint64_t selected_hash = 0;
     const char* selected_backend = "";
-    const char* backends[] = {"cuda", "vulkan", "metal"};
+    const char* backends[] = {"cpu", "cuda", "vulkan", "metal"};
     for (const char* backend : backends) {
+        if (std::strcmp(backend, "cpu") == 0 &&
+            (only == nullptr || std::strcmp(only, "cpu") != 0)) {
+            continue;
+        }
         if (only != nullptr && only[0] != '\0' &&
             std::strcmp(only, backend) != 0) {
             continue;
@@ -522,7 +521,7 @@ int main(int argc, char** argv) {
     // result.  CTest maps 77 to SKIP, leaving GPU-less CI deterministic while
     // preventing a missing driver from masquerading as a successful run.
     if (available_backends == 0) {
-        std::fprintf(stderr, "SKIP: no requested GPU backend was available\n");
+        std::fprintf(stderr, "SKIP: no requested backend was available\n");
         return 77;
     }
     std::printf(

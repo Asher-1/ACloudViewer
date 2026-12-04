@@ -217,6 +217,16 @@ AICORE_CAPI aicore_sam3_seg_result* aicore_sam3_segment_pvs_rgb(
         int32_t height,
         size_t row_stride_bytes);
 
+/** Borrowed stride-aware RGB image views. The view is never modified. */
+AICORE_CAPI aicore_sam3_seg_result* aicore_sam3_segment_pcs_image_view(
+        aicore_sam3_ctx* ctx,
+        const aicore_sam3_pcs_prompt* prompt,
+        const aicore_image_view* image);
+AICORE_CAPI aicore_sam3_seg_result* aicore_sam3_segment_pvs_image_view(
+        aicore_sam3_ctx* ctx,
+        const aicore_sam3_pvs_prompt* prompt,
+        const aicore_image_view* image);
+
 /** Number of detections in the segment result. */
 AICORE_CAPI int aicore_sam3_seg_det_count(const aicore_sam3_seg_result* res);
 /** Detection box of the i-th detection (shallow copy). */

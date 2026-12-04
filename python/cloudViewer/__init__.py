@@ -679,6 +679,14 @@ if __DEVICE_API__ == 'cpu':
     except Exception as e:
         warnings.warn(str(e))
 
+# AICore belongs to the selected CPU/CUDA extension; importing it performs no
+# model or sample preparation. AICore-free builds omit the submodule.
+if hasattr(pybind, "aicore"):
+    aicore = pybind.aicore
+    from cloudViewer._aicore_examples import _install as _install_aicore_examples
+    _install_aicore_examples(aicore)
+    del _install_aicore_examples
+
 
 def _insert_pybind_names(skip_names=()):
     """Introduce pybind names as cloudViewer names. Skip names corresponding to

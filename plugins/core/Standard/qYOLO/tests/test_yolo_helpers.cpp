@@ -184,29 +184,29 @@ TEST(YOLOHelpers, CatalogMirror) {
     // 230 models = 77 variants x 3 quants - 1 (mclip bridge ships f16 +
     // q8_0 only) (10 detect + 10 seg + 5 depth + 5 pose + 10 obb + 10 sem
     // + 5 cls + 5 native reid + 4 world + 10 yoloe + 2 text + 1 mclip x
-    // f16), mirroring the AICore catalog.
+    // f16), plus one hundred and twenty-eight pinned source conversion recipes.
     const QVector<YOLOModelEntry> all = YOLOHelpers::catalogModels();
-    ASSERT_EQ(all.size(), 230);
+    ASSERT_EQ(all.size(), 358);
     // Each task tab filters on its catalog role: pure detect / segment /
     // depth, the new batch families, and the text-conditioned families.
-    EXPECT_EQ(YOLOHelpers::detectionModels().size(), 30);
-    EXPECT_EQ(YOLOHelpers::segmentModels().size(), 30);
+    EXPECT_EQ(YOLOHelpers::detectionModels().size(), 120);
+    EXPECT_EQ(YOLOHelpers::segmentModels().size(), 33);
     EXPECT_EQ(YOLOHelpers::depthModels().size(), 15);
-    EXPECT_EQ(YOLOHelpers::poseModels().size(), 15);
-    EXPECT_EQ(YOLOHelpers::obbModels().size(), 30);
-    EXPECT_EQ(YOLOHelpers::classifyModels().size(), 30);
+    EXPECT_EQ(YOLOHelpers::poseModels().size(), 24);
+    EXPECT_EQ(YOLOHelpers::obbModels().size(), 36);
+    EXPECT_EQ(YOLOHelpers::classifyModels().size(), 38);
     EXPECT_EQ(YOLOHelpers::semanticModels().size(), 30);
-    EXPECT_EQ(YOLOHelpers::worldModels().size(), 12);
+    EXPECT_EQ(YOLOHelpers::worldModels().size(), 24);
     EXPECT_EQ(YOLOHelpers::yoloeModels().size(), 30);
     EXPECT_EQ(YOLOHelpers::textModels().size(), 8);
-    EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("detect")).size(), 30);
-    EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("segment")).size(), 30);
+    EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("detect")).size(), 120);
+    EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("segment")).size(), 33);
     EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("depth")).size(), 15);
-    EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("pose")).size(), 15);
-    EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("obb")).size(), 30);
-    EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("classify")).size(), 30);
+    EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("pose")).size(), 24);
+    EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("obb")).size(), 36);
+    EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("classify")).size(), 38);
     EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("semantic")).size(), 30);
-    EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("world")).size(), 12);
+    EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("world")).size(), 24);
     EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("yoloe")).size(), 30);
     EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("text")).size(), 8);
     int roleSum = YOLOHelpers::detectionModels().size() +
@@ -253,11 +253,34 @@ TEST(YOLOHelpers, CatalogMirror) {
     bool foundWorld = false;
     bool foundYoloe = false;
     bool foundText = false;
+    int sourceRecipes = 0;
     for (const YOLOModelEntry& e : all) {
         EXPECT_FALSE(e.filename.isEmpty());
-        EXPECT_TRUE(e.downloadUrl.startsWith(QStringLiteral("https://")));
-        EXPECT_TRUE(
-                e.downloadUrl.contains(QStringLiteral("/yolo_gguf_models/")));
+        if (e.filename.contains(QStringLiteral("-source-"))) {
+            ++sourceRecipes;
+            const bool supplement =
+                    e.filename.startsWith(QStringLiteral("yolov5s-cls-")) ||
+                    e.filename.startsWith(QStringLiteral("yolov7-")) ||
+                    e.filename == QStringLiteral(
+                                          "gelan-c-source-f16-feature-"
+                                          "regression-q8_0.gguf");
+            const QString expectedUrl =
+                    QStringLiteral(
+                            "https://huggingface.co/Asher-1/"
+                            "AnyLabeling-GGUF/resolve/") +
+                    (supplement ? QStringLiteral("832d14445627a223324666ff8431b"
+                                                 "97428ff2e8f")
+                                : QStringLiteral("7d5471e6ce4781d4c21a116ec999e"
+                                                 "184f9b2e6fa")) +
+                    QStringLiteral("/yolo_models/") + e.filename;
+            EXPECT_EQ(e.downloadUrl, expectedUrl);
+            EXPECT_TRUE(
+                    e.quantNote.contains(QStringLiteral("acceptance pending")));
+        } else {
+            EXPECT_TRUE(e.downloadUrl.startsWith(QStringLiteral("https://")));
+            EXPECT_TRUE(e.downloadUrl.contains(
+                    QStringLiteral("/yolo_gguf_models/")));
+        }
         if (e.filename == QStringLiteral("yolov8n-f16.gguf")) {
             foundV8Nano = true;
             EXPECT_FALSE(e.end2end);  // YOLOv8: classic NMS head
@@ -303,6 +326,7 @@ TEST(YOLOHelpers, CatalogMirror) {
     EXPECT_TRUE(foundWorld);
     EXPECT_TRUE(foundYoloe);
     EXPECT_TRUE(foundText);
+    EXPECT_EQ(sourceRecipes, 128);
 
     YOLOModelEntry entry;
     EXPECT_TRUE(YOLOHelpers::findModelByFilename(

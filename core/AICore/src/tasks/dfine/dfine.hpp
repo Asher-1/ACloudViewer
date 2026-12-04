@@ -91,6 +91,7 @@ struct Model {
     std::map<std::string, ggml_tensor*>
             weights;  // GGUF name (dfine.*) -> tensor
     std::vector<Node> nodes;
+    std::vector<std::string> graph_outputs;
     std::map<std::string, TensorInfo> info;   // value name -> shape/residency
     std::map<std::string, HostConst> consts;  // folded host constants
     std::vector<Segment> segments;            // three device segments
@@ -102,6 +103,16 @@ struct Model {
     int num_classes = 80;
     float conf_threshold = 0.40f;
     bool segmentation = false;
+    bool oriented_boxes = false;
+    bool top_left_raw_pixels = false;
+    bool yolox = false;
+    bool yolo_nas = false;
+    bool stretch_original_size = false;
+    bool normalized_cxcywh = false;
+    bool cubic_resize = false;
+    bool sigmoid_if_unbounded = false;
+    float clip_min = 0.f;
+    bool inclusive_threshold = false;
     std::string image_input = "images";
     float iou_threshold = 0.70f;
     float mask_threshold = 0.50f;

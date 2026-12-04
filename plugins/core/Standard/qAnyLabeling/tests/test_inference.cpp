@@ -181,14 +181,15 @@ int main(int argc, char** argv) {
     QObject::connect(
             worker, &AnnotationWorker::finished, &app,
             [&](const AnnotationInference& result) {
-                const bool validDepth =
-                        task == QStringLiteral("depth") &&
-                        !result.depthPreview.isNull() &&
-                        result.depthPreview.size() == image.size();
+                const bool validImage =
+                        (task == QStringLiteral("depth") ||
+                         task == QStringLiteral("rmbg")) &&
+                        !result.imagePreview.isNull() &&
+                        result.imagePreview.size() == image.size();
                 if (!result.error.isEmpty() ||
                     (result.shapes.isEmpty() && !result.hasFlags &&
                      !result.hasTags && !result.hasDescription &&
-                     result.relations.isEmpty() && !validDepth) ||
+                     result.relations.isEmpty() && !validImage) ||
                     result.imagePath != path || result.modelPath != model ||
                     result.task != task ||
                     result.generation != quint64(forwards + 1) ||

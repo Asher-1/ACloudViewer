@@ -19,9 +19,10 @@
 
 #include "aicore/ocr_capi.h"
 
+#include <Parallel.h>
+
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -295,28 +296,8 @@ void packNchwImageTo(const aicore::img::Image& img,
     // Same gate as cv_resize_linear_u8: only the det/layout frame (h in the
     // hundreds-to-thousands) fans out; rec crops (h = 48) stay serial because
     // they are already packed from inside the per-box worker pool.
-    const unsigned hw = std::max(1u, std::thread::hardware_concurrency());
-    if (hw > 1 && h >= 256 && static_cast<unsigned>(h) > hw) {
-        std::atomic<int> nextRow{0};
-        std::vector<std::thread> pool;
-        pool.reserve(hw - 1);
-        for (unsigned i = 1; i < hw; ++i)
-            pool.emplace_back([&] {
-                for (;;) {
-                    const int y = nextRow.fetch_add(1);
-                    if (y >= h) return;
-                    packRow(y);
-                }
-            });
-        for (;;) {
-            const int y = nextRow.fetch_add(1);
-            if (y >= h) break;
-            packRow(y);
-        }
-        for (auto& t : pool) t.join();
-    } else {
-        for (int y = 0; y < h; ++y) packRow(y);
-    }
+    CV_OMP_PARALLEL_FOR(schedule(static) if (h >= 256))
+    for (int y = 0; y < h; ++y) packRow(y);
 }
 
 void packNchwImage(const aicore::img::Image& img,
@@ -1034,23 +1015,10 @@ void cropAndPackAll(const aicore::img::Image& src,
                     float* batch) {
     const int count = static_cast<int>(plan.order.size());
     if (count == 0) return;
-    unsigned hw = std::thread::hardware_concurrency();
-    if (hw == 0) hw = 1;
-    if (hw > static_cast<unsigned>(count)) hw = static_cast<unsigned>(count);
-    std::atomic<int> next{0};
-    auto worker = [&]() {
-        for (;;) {
-            const int k = next.fetch_add(1);
-            if (k >= count) return;
-            cropAndPackRec(src, geoms[static_cast<size_t>(plan.order[k])], plan,
-                           batch);
-        }
-    };
-    std::vector<std::thread> pool;
-    pool.reserve(hw - 1);
-    for (unsigned i = 1; i < hw; ++i) pool.emplace_back(worker);
-    worker();
-    for (auto& t : pool) t.join();
+    CV_OMP_PARALLEL_FOR(schedule(dynamic) if (count > 1))
+    for (int k = 0; k < count; ++k)
+        cropAndPackRec(src, geoms[static_cast<size_t>(plan.order[k])], plan,
+                       batch);
 }
 
 struct RecRunTimings {
@@ -1181,50 +1149,34 @@ bool runRecChunks(aicore_ocr_ctx* ctx,
         timings.outputReadbackMs += readbackMs;
         // Per-row CTC decode in parallel: rows are independent pure
         // functions over the chunk output; each worker writes ONLY its
-        // crop's slot. Worker cap 8: spawning hardware_concurrency threads
-        // per chunk costs more in pthread_create than the extra
-        // parallelism returns at these row counts.
+        // crop's slot. Keep the existing eight-worker ceiling within the
+        // caller's OpenMP budget, without creating an independent pool.
         const auto ctcStart = std::chrono::steady_clock::now();
-        std::atomic<int> nextRow{0};
-        const unsigned workers = std::min<unsigned>(
-                {8u, std::max(1u, std::thread::hardware_concurrency()),
-                 static_cast<unsigned>(c.count)});
-        auto decoder = [&]() {
-            for (;;) {
-                const int r = nextRow.fetch_add(1);
-                if (r >= c.count) return;
-                const int crop = plan.order[static_cast<size_t>(c.first + r)];
-                float meanScore = 0.0f;
-                if (recArgmax.active) {
-                    // Reduced head: rows are [t + T * n].
-                    const size_t rowBase =
-                            static_cast<size_t>(r) * static_cast<size_t>(outT);
-                    texts[crop] = aicore::ocr::ctcGreedyDecodeIndexed(
-                            recArgmax.index.data() + rowBase,
-                            recArgmax.prob.data() + rowBase,
-                            static_cast<int>(outT), static_cast<int>(outV),
-                            ctx->recWeights.dictionary, &meanScore);
-                } else {
-                    const float* rowBase = recOutput.data() +
-                                           static_cast<size_t>(r) *
+        const int workers =
+                cloudViewer::utility::GetMaxThreads(std::min(8, c.count));
+        CV_OMP_PARALLEL_FOR(schedule(static) num_threads(workers))
+        for (int r = 0; r < c.count; ++r) {
+            const int crop = plan.order[static_cast<size_t>(c.first + r)];
+            float meanScore = 0.0f;
+            if (recArgmax.active) {
+                // Reduced head: rows are [t + T * n].
+                const size_t rowBase =
+                        static_cast<size_t>(r) * static_cast<size_t>(outT);
+                texts[crop] = aicore::ocr::ctcGreedyDecodeIndexed(
+                        recArgmax.index.data() + rowBase,
+                        recArgmax.prob.data() + rowBase, static_cast<int>(outT),
+                        static_cast<int>(outV), ctx->recWeights.dictionary,
+                        &meanScore);
+            } else {
+                const float* rowBase =
+                        recOutput.data() + static_cast<size_t>(r) *
                                                    static_cast<size_t>(outV) *
                                                    static_cast<size_t>(outT);
-                    texts[crop] = aicore::ocr::ctcGreedyDecode(
-                            rowBase, static_cast<int>(outT),
-                            static_cast<int>(outV), ctx->recWeights.dictionary,
-                            &meanScore);
-                }
-                scores[crop] = meanScore;
+                texts[crop] = aicore::ocr::ctcGreedyDecode(
+                        rowBase, static_cast<int>(outT), static_cast<int>(outV),
+                        ctx->recWeights.dictionary, &meanScore);
             }
-        };
-        if (workers > 1) {
-            std::vector<std::thread> pool;
-            pool.reserve(workers - 1);
-            for (unsigned i = 1; i < workers; ++i) pool.emplace_back(decoder);
-            decoder();
-            for (auto& t : pool) t.join();
-        } else {
-            decoder();
+            scores[crop] = meanScore;
         }
         timings.ctcDecodeMs +=
                 std::chrono::duration<double, std::milli>(

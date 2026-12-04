@@ -18,6 +18,11 @@ static constexpr const char* kDownloadBase =
         "https://github.com/Asher-1/cloudViewer_downloads/releases/download/"
         "RF-DETR-GGUF/";
 
+static constexpr const char* kSourceDownloadBase =
+        "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+        "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+        "rfdetr_models/";
+
 // 11 variant names.
 static constexpr const char* kVariantNames[] = {
         "nano",      "small",      "base",        "medium",
@@ -101,12 +106,17 @@ static std::vector<ModelRow> buildModels() {
                 std::string("rfdetr-") + variant + "-xanylabeling-f32.gguf";
         const std::string display = std::string("RF-DETR ") + variant +
                                     " (X-AnyLabeling source) - F32";
-        rows.push_back({aicore::capi::dup_cstr(filename.c_str()), nullptr,
+        const std::string url = std::string(kSourceDownloadBase) + filename;
+        rows.push_back({aicore::capi::dup_cstr(filename.c_str()),
+                        aicore::capi::dup_cstr(url.c_str()),
                         aicore::capi::dup_cstr(display.c_str()),
                         "F32 - pinned official export; local conversion",
                         "Apache-2.0 (Roboflow RF-DETR)", 0});
     }
-    rows.push_back({"rfdetr-seg-preview-xanylabeling-f32.gguf", nullptr,
+    rows.push_back({"rfdetr-seg-preview-xanylabeling-f32.gguf",
+                    "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                    "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                    "rfdetr_models/rfdetr-seg-preview-xanylabeling-f32.gguf",
                     "RF-DETR Seg-Preview (X-AnyLabeling source) - F32",
                     "F32 - pinned official export; local conversion",
                     "Apache-2.0 (Roboflow RF-DETR)", 1});

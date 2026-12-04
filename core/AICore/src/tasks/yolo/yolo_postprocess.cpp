@@ -10,9 +10,11 @@
 #include <Parallel.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <numeric>
+#include <type_traits>
 
 namespace yolo {
 
@@ -30,6 +32,34 @@ inline float box_iou(const Detection& a, const Detection& b) {
     const float area_b = (b.x2 - b.x1) * (b.y2 - b.y1);
     const float u = area_a + area_b - inter;
     return u > 0.0f ? inter / u : 0.0f;
+}
+
+std::array<float, 3> covariance(const OBBDetection& box) {
+    const float a = box.w * box.w / 12, b = box.h * box.h / 12;
+    const float c = std::cos(box.angle), s = std::sin(box.angle);
+    return {a * c * c + b * s * s, a * s * s + b * c * c, (a - b) * c * s};
+}
+
+float rotated_iou(const OBBDetection& a,
+                  const OBBDetection& b,
+                  const std::array<float, 3>& ac,
+                  const std::array<float, 3>& bc) {
+    // X-AnyLabeling batch_probiou, including its class-coordinate offset.
+    constexpr float eps = 1e-7f;
+    const float dx =
+            (a.cx + a.class_id * 7680.0f) - (b.cx + b.class_id * 7680.0f);
+    const float dy =
+            (a.cy + a.class_id * 7680.0f) - (b.cy + b.class_id * 7680.0f);
+    const float aa = ac[0] + bc[0], bb = ac[1] + bc[1], cc = ac[2] + bc[2];
+    const float det = aa * bb - cc * cc;
+    const float t1 = (aa * dy * dy + bb * dx * dx) / (det + eps) * 0.25f;
+    const float t2 = -cc * dx * dy / (det + eps) * 0.5f;
+    const float da = std::max(ac[0] * ac[1] - ac[2] * ac[2], 0.0f);
+    const float db = std::max(bc[0] * bc[1] - bc[2] * bc[2], 0.0f);
+    const float t3 =
+            std::log(det / (4 * std::sqrt(da * db) + eps) + eps) * 0.5f;
+    const float bd = std::clamp(t1 + t2 + t3, eps, 100.0f);
+    return 1 - std::sqrt(1 - std::exp(-bd) + eps);
 }
 
 struct Cand {
@@ -90,7 +120,8 @@ std::vector<Detection> postprocess(const std::vector<float>& raw,
                                    const PostprocConfig& cfg) {
     const int nc = meta.nc;
     const int rm = meta.reg_max;
-    const int box_ch = 4 * rm;
+    const bool anchored = meta.anchors_per_cell > 1;
+    const int box_ch = anchored ? 5 : 4 * rm;
     if (no < box_ch + nc) {
         YOLO_LOG_ERROR("output channels %d < 4*reg_max + nc (%d)", no,
                        box_ch + nc);
@@ -102,7 +133,22 @@ std::vector<Detection> postprocess(const std::vector<float>& raw,
     const float* cls_base = raw.data() + (size_t)box_ch * na;
     std::vector<Cand> cands;
     cands.reserve(na / 8);
-    if (nc > 1) {
+    if (anchored) {
+        for (int a = 0; a < na; ++a) {
+            const float objectness = sigmoid(raw[(size_t)4 * na + a]);
+            if (objectness <= cfg.conf_thres) continue;
+            int cls = 0;
+            float best = cls_base[a];
+            for (int c = 1; c < nc; ++c) {
+                if (cls_base[(size_t)c * na + a] > best) {
+                    best = cls_base[(size_t)c * na + a];
+                    cls = c;
+                }
+            }
+            const float score = objectness * sigmoid(best);
+            if (score > cfg.conf_thres) cands.push_back({a, score, cls});
+        }
+    } else if (nc > 1) {
         std::vector<float> best(na, -INFINITY);
         std::vector<int> bc(na, 0);
         for (int c = 0; c < nc; c++) {
@@ -146,6 +192,20 @@ std::vector<Detection> postprocess(const std::vector<float>& raw,
         }
     }
 
+    const auto selected_class = [&](int cls) {
+        return cfg.class_filter.empty() ||
+               std::find(cfg.class_filter.begin(), cfg.class_filter.end(),
+                         cls) != cfg.class_filter.end();
+    };
+    // Source NMS applies class selection before max_nms/max_det. End-to-end
+    // exports instead own their TopK; select from those rows only.
+    if (!meta.end2end && !cfg.class_filter.empty())
+        cands.erase(std::remove_if(cands.begin(), cands.end(),
+                                   [&](const Cand& c) {
+                                       return !selected_class(c.cls);
+                                   }),
+                    cands.end());
+
     // Cap the NMS input by confidence like ultralytics max_nms.
     if ((int)cands.size() > cfg.max_nms) {
         std::partial_sort(
@@ -157,12 +217,41 @@ std::vector<Detection> postprocess(const std::vector<float>& raw,
     // DFL softmax scratch
     std::vector<float> probs(rm > 0 ? rm : 1);
 
+    std::vector<int> level_starts, level_cells;
+    if (anchored) {
+        int start = 0;
+        for (int l = 0; l < meta.nl; ++l) {
+            int end = start;
+            while (end < na && strides[end] == meta.strides[l]) ++end;
+            const int count = end - start;
+            if (!count || count % meta.anchors_per_cell) return {};
+            level_starts.push_back(start);
+            level_cells.push_back(count / meta.anchors_per_cell);
+            start = end;
+        }
+        if (start != na) return {};
+    }
     std::vector<Detection> dets;
     dets.reserve(cands.size());
     for (const Cand& cd : cands) {
         const int a = cd.a;
         const float ax = anchors[2 * a], ay = anchors[2 * a + 1],
                     st = strides[a];
+        if (anchored) {
+            int level = 0;
+            while (level + 1 < meta.nl && a >= level_starts[level + 1]) ++level;
+            const int prior = (a - level_starts[level]) / level_cells[level];
+            const int index = 2 * (level * meta.anchors_per_cell + prior);
+            const float cx = (2 * sigmoid(raw[a]) + ax - 1) * st;
+            const float cy = (2 * sigmoid(raw[(size_t)na + a]) + ay - 1) * st;
+            const float w = 2 * sigmoid(raw[(size_t)2 * na + a]);
+            const float h = 2 * sigmoid(raw[(size_t)3 * na + a]);
+            const float half_w = w * w * meta.anchor_wh[index] * 0.5f;
+            const float half_h = h * h * meta.anchor_wh[index + 1] * 0.5f;
+            dets.push_back({cx - half_w, cy - half_h, cx + half_w, cy + half_h,
+                            cd.score, cd.cls, cd.a});
+            continue;
+        }
         float d[4];
         if (rm > 1) {
             for (int j = 0; j < 4; j++) {
@@ -207,9 +296,14 @@ std::vector<Detection> postprocess(const std::vector<float>& raw,
         std::vector<Detection> kept;
         kept.reserve(dets.size());
         for (const Detection& d : dets)
-            if (d.score > cfg.conf_thres) kept.push_back(d);
+            if (d.score > cfg.conf_thres && selected_class(d.class_id))
+                kept.push_back(d);
         return kept;
     }
+
+    // OBB owns rotated suppression after dist2rbox; axis-aligned NMS here
+    // would irreversibly discard valid oriented boxes.
+    if (meta.task == "obb") return dets;
 
     // Greedy class-aware NMS
     std::vector<int> order(dets.size());
@@ -245,6 +339,7 @@ namespace {
 // v = mc . proto is linear in the proto channels, so it is evaluated once on
 // the proto-grid sub-rectangle covering the window (plus the 1-cell bilinear
 // margin) and interpolated to canvas pixel centres afterwards: O(box area).
+template <bool Probabilities>
 void compose_mask_bilinear(SegMask& m,
                            const Detection& d,
                            const float* mc,
@@ -254,20 +349,26 @@ void compose_mask_bilinear(SegMask& m,
                            int proto_h,
                            int canvas_w,
                            int canvas_h) {
+    using Value = std::conditional_t<Probabilities, double, float>;
     // Per-axis sample table: canvas pixel centre -> two proto cells + weight.
     struct Tap {
         int i0, i1;
-        float f;
+        Value f;
     };
     auto build = [](int start, int count, int proto_n, int canvas_n,
                     std::vector<Tap>& taps, int& lo, int& hi) {
         taps.resize(count);
         lo = proto_n;
         hi = -1;
-        const float scale = (float)proto_n / (float)canvas_n;
+        const Value scale = Value(proto_n) / canvas_n;
         for (int i = 0; i < count; i++) {
-            const float u = ((float)(start + i) + 0.5f) * scale - 0.5f;
-            const float fl = std::floor(u);
+            // The pinned reference's IPP resize uses an affine offset in
+            // double. Preserve the original float pixel-centre expression
+            // for the existing logit mode.
+            const Value u =
+                    Probabilities ? Value(start + i) * scale + (scale - 1) * .5
+                                  : (Value(start + i) + .5f) * scale - .5f;
+            const Value fl = std::floor(u);
             Tap t;
             t.f = u - fl;
             t.i0 = std::clamp((int)fl, 0, proto_n - 1);
@@ -283,14 +384,27 @@ void compose_mask_bilinear(SegMask& m,
     build(m.y, m.h, proto_h, canvas_h, ty, gy0, gy1);
     const int gw = gx1 - gx0 + 1, gh = gy1 - gy0 + 1;
 
-    std::vector<float> grid((size_t)gw * gh);
+    // The pinned NumPy probability path promotes the proto matrix to double.
+    // Keep the legacy logit arithmetic in float, unchanged. Only the sampled
+    // proto window is stored (8 bytes/cell for the probability policy).
+    std::vector<Value> grid((size_t)gw * gh);
     const size_t plane = (size_t)proto_w * proto_h;
     for (int gy = 0; gy < gh; gy++) {
         for (int gx = 0; gx < gw; gx++) {
             const float* pc =
                     proto.data() + (size_t)(gy0 + gy) * proto_w + (gx0 + gx);
-            float v = 0.0f;
-            for (int c = 0; c < nm; c++) v += mc[c] * pc[(size_t)c * plane];
+            Value v = 0;
+            for (int c = 0; c < nm; c++)
+                v += Value(mc[c]) * pc[(size_t)c * plane];
+            if constexpr (Probabilities) {
+                const int x = gx0 + gx, y = gy0 + gy;
+                v = x >= d.x1 * proto_w / canvas_w &&
+                                    x < d.x2 * proto_w / canvas_w &&
+                                    y >= d.y1 * proto_h / canvas_h &&
+                                    y < d.y2 * proto_h / canvas_h
+                            ? 1.0 / (1.0 + std::exp(-v))
+                            : 0.0;
+            }
             grid[(size_t)gy * gw + gx] = v;
         }
     }
@@ -298,19 +412,24 @@ void compose_mask_bilinear(SegMask& m,
     // Box crop on canvas pixel indices (crop_mask: x1 <= x < x2).
     for (int j = 0; j < m.h; j++) {
         const int y = m.y + j;
-        if ((float)y < d.y1 || (float)y >= d.y2) continue;
+        if (!Probabilities && ((float)y < d.y1 || (float)y >= d.y2)) continue;
         const Tap& a = ty[j];
-        const float* r0 = &grid[(size_t)(a.i0 - gy0) * gw];
-        const float* r1 = &grid[(size_t)(a.i1 - gy0) * gw];
+        const Value* r0 = &grid[(size_t)(a.i0 - gy0) * gw];
+        const Value* r1 = &grid[(size_t)(a.i1 - gy0) * gw];
         for (int i = 0; i < m.w; i++) {
             const int x = m.x + i;
-            if ((float)x < d.x1 || (float)x >= d.x2) continue;
+            if (!Probabilities && ((float)x < d.x1 || (float)x >= d.x2))
+                continue;
             const Tap& b = tx[i];
             const int c0 = b.i0 - gx0, c1 = b.i1 - gx0;
-            const float top = r0[c0] + (r0[c1] - r0[c0]) * b.f;
-            const float bot = r1[c0] + (r1[c1] - r1[c0]) * b.f;
-            const float v = top + (bot - top) * a.f;
-            if (v > 0.0f) m.bits[(size_t)j * m.w + i] = 1;
+            const Value top = Probabilities ? r0[c0] * (1 - b.f) + r0[c1] * b.f
+                                            : r0[c0] + (r0[c1] - r0[c0]) * b.f;
+            const Value bot = Probabilities ? r1[c0] * (1 - b.f) + r1[c1] * b.f
+                                            : r1[c0] + (r1[c1] - r1[c0]) * b.f;
+            const Value v = Probabilities ? top * (1 - a.f) + bot * a.f
+                                          : top + (bot - top) * a.f;
+            if (v > (Probabilities ? 0.5 : 0.0))
+                m.bits[(size_t)j * m.w + i] = 1;
         }
     }
 }
@@ -326,22 +445,29 @@ std::vector<SegMask> compose_masks(const std::vector<Detection>& dets,
                                    int proto_h,
                                    int canvas_w,
                                    int canvas_h,
-                                   bool bilinear) {
+                                   aicore_yolo_mask_policy policy) {
     std::vector<SegMask> masks(dets.size());
     const int nm = meta.nm;
     if (nm <= 0 || (int)proto.size() != nm * proto_w * proto_h ||
-        canvas_w <= 0 || canvas_h <= 0)
+        proto_w <= 0 || proto_h <= 0 || canvas_w <= 0 || canvas_h <= 0)
         return masks;
 
-    const int mc_base = 4 * meta.reg_max + meta.nc;
+    const int mc_base =
+            (meta.anchors_per_cell > 1 ? 5 : 4 * meta.reg_max) + meta.nc;
     for (size_t k = 0; k < dets.size(); k++) {
         const Detection& d = dets[k];
         if (d.anchor < 0 || d.anchor >= na) continue;
 
-        const int x1 = std::clamp((int)std::floor(d.x1), 0, canvas_w - 1);
-        const int y1 = std::clamp((int)std::floor(d.y1), 0, canvas_h - 1);
-        const int x2 = std::clamp((int)std::ceil(d.x2), x1 + 1, canvas_w);
-        const int y2 = std::clamp((int)std::ceil(d.y2), y1 + 1, canvas_h);
+        const bool probabilities =
+                policy == AICORE_YOLO_MASK_BILINEAR_PROBABILITIES;
+        const int mx =
+                probabilities ? (int)std::ceil((float)canvas_w / proto_w) : 0;
+        const int my =
+                probabilities ? (int)std::ceil((float)canvas_h / proto_h) : 0;
+        const int x1 = std::clamp((int)std::floor(d.x1) - mx, 0, canvas_w - 1);
+        const int y1 = std::clamp((int)std::floor(d.y1) - my, 0, canvas_h - 1);
+        const int x2 = std::clamp((int)std::ceil(d.x2) + mx, x1 + 1, canvas_w);
+        const int y2 = std::clamp((int)std::ceil(d.y2) + my, y1 + 1, canvas_h);
         const int px1 = std::clamp(
                 (int)std::ceil(d.x1 * proto_w / (float)canvas_w), 0, proto_w);
         const int px2 = std::clamp(
@@ -357,19 +483,32 @@ std::vector<SegMask> compose_masks(const std::vector<Detection>& dets,
         m.w = x2 - x1;
         m.h = y2 - y1;
         m.bits.assign((size_t)m.w * m.h, 0);
-        if (!bilinear && (px2 <= px1 || py2 <= py1)) continue;
+        if (policy != AICORE_YOLO_MASK_BILINEAR_LOGITS &&
+            (px2 <= px1 || py2 <= py1))
+            continue;
 
         float mc[64];
         if (nm > 64) {
             m.w = m.h = 0;
             continue;
         }
+        // Source v5 NMS multiplies every channel after objectness, including
+        // mask coefficients. Positive scaling matters before sigmoid/resize.
+        const float mask_scale =
+                probabilities && meta.anchors_per_cell > 1
+                        ? sigmoid(raw[(size_t)4 * na + d.anchor])
+                        : 1.f;
         for (int c = 0; c < nm; c++)
-            mc[c] = raw[(size_t)(mc_base + c) * na + d.anchor];
+            mc[c] = raw[(size_t)(mc_base + c) * na + d.anchor] * mask_scale;
 
-        if (bilinear) {
-            compose_mask_bilinear(m, d, mc, nm, proto, proto_w, proto_h,
-                                  canvas_w, canvas_h);
+        if (probabilities) {
+            compose_mask_bilinear<true>(m, d, mc, nm, proto, proto_w, proto_h,
+                                        canvas_w, canvas_h);
+            continue;
+        }
+        if (policy == AICORE_YOLO_MASK_BILINEAR_LOGITS) {
+            compose_mask_bilinear<false>(m, d, mc, nm, proto, proto_w, proto_h,
+                                         canvas_w, canvas_h);
             continue;
         }
 
@@ -423,12 +562,17 @@ std::vector<PoseDetection> postprocess_pose(const std::vector<float>& raw,
         pd.kpts.resize(nk);
         const float ax = anchors[2 * a], ay = anchors[2 * a + 1],
                     st = strides[a];
+        const float scale = (float)meta.kpt_scale;
+        const float offset = (1.0f - scale) * 0.5f;
         for (int k = 0; k < nk; k += meta.kpt_ndim) {
-            // Pose26.kpts_decode (export): (raw + grid) * stride; the
-            // visibility dim (when present) is passed through sigmoid.
-            pd.kpts[k] = (raw[(size_t)(kpt_base + k) * na + a] + ax) * st;
-            pd.kpts[k + 1] =
-                    (raw[(size_t)(kpt_base + k + 1) * na + a] + ay) * st;
+            // Pose26: (raw + grid)*stride; Pose: (2*raw + grid-.5)*stride.
+            // Visibility is independent of the coordinate encoding.
+            pd.kpts[k] = (raw[(size_t)(kpt_base + k) * na + a] * scale + ax +
+                          offset) *
+                         st;
+            pd.kpts[k + 1] = (raw[(size_t)(kpt_base + k + 1) * na + a] * scale +
+                              ay + offset) *
+                             st;
             if (meta.kpt_ndim == 3)
                 pd.kpts[k + 2] =
                         sigmoid(raw[(size_t)(kpt_base + k + 2) * na + a]);
@@ -445,9 +589,8 @@ std::vector<OBBDetection> postprocess_obb(const std::vector<float>& raw,
                                           const float* anchors,
                                           const float* strides,
                                           const PostprocConfig& cfg) {
-    // Candidate selection reuses postprocess; the box decode differs
-    // (dist2rbox instead of dist2bbox), so re-decode the surviving anchors
-    // from raw.
+    // Reuse class selection and DFL projection. Non-end-to-end OBB candidates
+    // reach this owner before suppression; OBB26 retains its existing TopK.
     std::vector<Detection> dets =
             postprocess(raw, no, na, meta, anchors, strides, cfg);
     const int angle_base = 4 * meta.reg_max + meta.nc;
@@ -458,12 +601,17 @@ std::vector<OBBDetection> postprocess_obb(const std::vector<float>& raw,
         if (a < 0) continue;
         const float ax = anchors[2 * a], ay = anchors[2 * a + 1],
                     st = strides[a];
-        const float lt_x = raw[(size_t)0 * na + a];
-        const float lt_y = raw[(size_t)1 * na + a];
-        const float rb_x = raw[(size_t)2 * na + a];
-        const float rb_y = raw[(size_t)3 * na + a];
-        const float ang =
-                raw[(size_t)angle_base * na + a];  // raw radians (OBB26)
+        const float lt_x = meta.reg_max == 1 ? raw[a] : ax - d.x1 / st;
+        const float lt_y =
+                meta.reg_max == 1 ? raw[(size_t)na + a] : ay - d.y1 / st;
+        const float rb_x =
+                meta.reg_max == 1 ? raw[(size_t)2 * na + a] : d.x2 / st - ax;
+        const float rb_y =
+                meta.reg_max == 1 ? raw[(size_t)3 * na + a] : d.y2 / st - ay;
+        const float angle = raw[(size_t)angle_base * na + a];
+        const float ang = meta.angle_logits ? (sigmoid(angle) - 0.25f) *
+                                                      3.14159265358979323846f
+                                            : angle;
         const float cos_a = std::cos(ang), sin_a = std::sin(ang);
         const float xf = (rb_x - lt_x) * 0.5f, yf = (rb_y - lt_y) * 0.5f;
         const float cx = (xf * cos_a - yf * sin_a + ax) * st;
@@ -471,7 +619,29 @@ std::vector<OBBDetection> postprocess_obb(const std::vector<float>& raw,
         const float w = (lt_x + rb_x) * st, h = (lt_y + rb_y) * st;
         out.push_back({cx, cy, w, h, ang, d.score, d.class_id, d.anchor});
     }
-    return out;
+    if (meta.end2end) return out;
+
+    std::stable_sort(out.begin(), out.end(),
+                     [](const OBBDetection& a, const OBBDetection& b) {
+                         return a.score > b.score;
+                     });
+    std::vector<std::array<float, 3>> covariances;
+    covariances.reserve(out.size());
+    for (const auto& box : out) covariances.push_back(covariance(box));
+    std::vector<OBBDetection> kept;
+    // O(n^2) pair comparisons reproduce numpy_nms_rotated's upper triangle:
+    // even a suppressed higher-score box suppresses later overlapping boxes.
+    // Stream the comparisons to avoid the upstream n*n matrix allocation.
+    for (size_t i = 0; i < out.size(); ++i) {
+        float maximum = 0;
+        for (size_t j = 0; j < i && maximum < cfg.iou_thres; ++j)
+            maximum = std::max(maximum,
+                               rotated_iou(out[j], out[i], covariances[j],
+                                           covariances[i]));
+        if (maximum < cfg.iou_thres) kept.push_back(out[i]);
+        if ((int)kept.size() == cfg.max_det) break;
+    }
+    return kept;
 }
 
 std::vector<uint8_t> semantic_restore_logits(const std::vector<float>& logits,

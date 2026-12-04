@@ -4,6 +4,25 @@ This directory owns the AICore `dfine` task: a first-party ggml port of the
 X-AnyLabeling D-FINE object-detection service (X-AnyLabeling-GGML `52017c62`,
 v4.3.4). The public C ABI is `core/AICore/include/aicore/dfine_capi.h`.
 
+## Native YOLOX continuation — 2026-12-04
+
+YOLOX-S reuses this task's native graph executor and public detection API.
+The offline converter retains all 168 learned float initializers; its GGUF
+contains 174 tensors including static shape constants. The adapter uses raw
+RGB values, top-left padding with 114, stride-grid decoding and inclusive
+pixel NMS before class filtering, matching the pinned upstream service.
+Segment outputs are materialized before host transfer when they are strided.
+
+The isolated F32 candidate passes nine CPU source scenarios with two process
+attempts each: normal and low thresholds, black and gray negatives, a second
+source image, two class filters and two NMS thresholds. The formal conversion
+retains all 174 candidate tensors bitwise. Main-tree CPU, CUDA/Vulkan and
+repeated dual-Qt acceptance remain pending. Failed layout and empty-metric
+attempts remain under `yolox-v646-native` and `yolox-v647-output-layout`; the
+successful candidate is recorded in `yolox-v648-empty-metric` beneath the
+existing model-port inspection evidence root. The model has no publication
+URL until its backend and workflow acceptance completes.
+
 ## Exact-checkpoint continuation — 2026-12-03
 
 The catalog now includes the source S, M, L and X `obj2coco` exports. The
@@ -191,3 +210,91 @@ comparison: every listed backend passes the same gate.
    paths (main context + relate detector), AnnotationWindow model list /
    cache dir / free-buffer branches, `AnyLabelingBatchCommand.h`
    `dfine-detect` whitelist.
+
+## Exact D-FINE segmentation continuation — 2026-12-03 (v130–v131)
+
+All five pinned upstream D-FINE-seg N/S/M/L/X exports now have local F32 GGUF
+conversions in the existing D-FINE GGML owner. Source/configuration hashes,
+asset digests, public catalog capabilities and 15 numeric manifest scenarios
+are registered. There is no ONNX/TensorRT inference dependency in the application.
+The public image/mask ABI retains caller-owned buffers and actual row strides.
+
+The complete 23-row CPU matrix passes 46 independent process attempts:
+eight detection scenarios plus three segmentation scenarios per model
+(positive bus, original gate image, and bus at confidence 0.01). Segmentation
+has exact ordered boxes, maximum score error 4.873e-6 and minimum mask IoU
+0.99990485; count/classes and repeated padded-BGR detections/masks agree.
+The score/box/mask gates remain 0.005 / 1.5 px / 0.99.
+
+The initial N-model discrepancy was in the offline reference: ONNX Runtime
+1.28's PadFusion replaced explicit zero padding before MaxPool with implicit
+pool padding, changing negative boundary activations. An isolated negative-input
+reproducer fails in 1.28 and matches ONNX zero-padding semantics in 1.32.
+The segmentation probe requires ORT >=1.32 and records its version. The failed
+old-reference metrics and minimal reproduction are retained under
+`model-port-inspection/dfine-seg-v128-trace/reference-padding-reproduction.json`;
+no GGML arithmetic was changed to emulate that reference defect.
+
+Qt5 and native Qt6 pass the D-FINE public contract and real annotation workflow
+three times each: polygon/rectangle selection, source IoU 0.7, mask fineness,
+Replace/preserve behavior and detection-only control visibility. The existing
+CLI-Anything path advertises `TASK=dfine-segment`; real polygon/mask and rectangle
+exports pass, and unsupported rotation output fails explicitly. Shared mask
+polygon conversion reuses the RF-DETR path. A catalog-name grouping fix also
+makes the non-quantization-suffixed D-FINE variants individually selectable.
+
+Evidence: `build_app/Testing/parity-continuation/model-port-inspection/dfine-seg-v130/`
+contains `cpu-completion-receipt.json`, `dual-qt-cli-receipt.json`, the CPU
+validation report, CLI receipts and Qt repeat logs. Vulkan/CUDA 23-row runs are
+queued after the existing RF GPU matrix with an immutable runtime, probe,
+manifest and runner. These queued rows are not PASS. Dataset-level accuracy,
+publication and native Windows/macOS acceptance remain open.
+
+The regenerated inventory has 22 exact source-checkpoint declarations out of
+204 configurations / 91 adapters. Declarations do not establish completed
+consumer/UI/backend/release acceptance: `complete_upstream_parity=false` and
+204 missing qualified consumer bindings remain. The two root TODO documents
+must therefore remain. Earlier detection-only descriptions of unimplemented
+D-FINE segmentation are historical and superseded by this checkpoint.
+
+## D-FINE complete backend checkpoint — 2026-12-03 (v140)
+
+The fixed runtime now passes the complete 23-scenario matrix on CPU, CUDA
+and Vulkan: eight detection scenarios and fifteen segmentation scenarios for
+N/S/M/L/X, with 46 successful independent process attempts per backend.
+All reports retain the original count/rank/score/box/mask limits, empty
+failures and unchanged runtime/probe/manifest/runner artifacts. The resolved
+devices are `cpu`, `CUDA0` and `Vulkan0`; minimum segmentation mask IoU is
+0.99990485 / 0.99973126 / 0.99982735 respectively (limit 0.99).
+
+Two owner-level fixes were necessary. Folded constant uploads and the
+ReduceMax identity tensor now carry `ggml_set_input`, preventing the Vulkan
+scheduler from leaving a view's base unallocated. The existing strict-F32
+matrix-product hint prevents GPU operand downconversion from changing
+low-confidence TopK/NMS membership. No backend skip, numeric-limit change or
+application ONNX/TensorRT dependency was introduced.
+
+The earlier v130 CUDA report resolved CPU in all 23 rows and is explicitly
+invalid as CUDA evidence. v136 repaired allocation but still failed all five
+low-threshold segmentation cases on each GPU; those failed records remain.
+The probe now rejects a requested/resolved backend mismatch. The final receipt
+is `build_app/Testing/parity-continuation/model-port-inspection/dfine-seg-v140/final-acceptance.json`.
+Dataset accuracy, native Windows/macOS, publication and controlled performance
+acceptance remain separate open gates.
+
+## YOLO-NAS source integration checkpoint — v672
+
+YOLO-NAS S/M/L reuse this task's public borrowed-image C API and native GGML
+graph executor. The offline converter pins the original X-AnyLabeling export
+and retains all 743 learned tensors bitwise. Runtime preprocessing preserves
+BGR channel order, the source's 636-pixel resize extent and centered 114 padding.
+Postprocessing retains float NMS before class filtering and source integer xywh
+restoration. Learned transpose convolutions use the existing GGML operator;
+Sigmoid materializes a transposed row before evaluating it.
+
+The isolated CPU proof passes 27 scenarios with two independent processes each.
+Product binaries, both Qt workflow gates and CUDA/Vulkan qualification remain
+pending. The three catalog rows are local F32 conversions with no download URL;
+the YOLO-NAS weight license requires permission for redistribution. Evidence:
+`build_app/Testing/parity-continuation/model-port-inspection/yolonas-v668-cpu-matrix/receipt.json`
+and `yolonas-v672-integration/landing-receipt.json` in the same evidence root.

@@ -22,9 +22,9 @@ struct Config {
     uint32_t head_features = 0;             // DPT head feature width
     std::vector<int32_t> out_layers;
     std::vector<int32_t> head_out_channels; // DPT head per-stage out_channels
-    std::vector<float>   img_mean, img_std;
+    std::vector<double>  img_mean, img_std;
     uint32_t    img_resize_target = 504;          // longest/shortest-side processing resolution
-    std::string img_resize_mode = "upper_bound";  // "upper_bound" | "lower_bound"
+    std::string img_resize_mode = "upper_bound";  // upper_bound | lower_bound | fixed_cubic
     std::string checkpoint_name;
     float       head_max_depth = 0.f;             // DA2 metric scale (0 = relative)
     std::string arch = "depthanything3";          // route discriminator ("depthanything2" = DA2)

@@ -177,7 +177,9 @@ function(build_3rdparty_library name)
             target_include_directories(${name} SYSTEM INTERFACE $<BUILD_INTERFACE:${incl_path}>)
         endforeach ()
     endif ()
-    if (BUILD_SHARED_LIBS OR arg_PUBLIC)
+    # A static consumer must retain private link dependencies in its SDK export.
+    # Shared consumers absorb those dependencies; only public ones remain exposed.
+    if (NOT BUILD_SHARED_LIBS OR arg_PUBLIC)
         install(TARGETS ${name} EXPORT ${PROJECT_NAME}Targets
                 RUNTIME DESTINATION ${CloudViewer_INSTALL_BIN_DIR}
                 ARCHIVE DESTINATION ${CloudViewer_INSTALL_LIB_DIR}
@@ -644,6 +646,9 @@ function(import_3rdparty_library name)
             target_link_libraries(${name} INTERFACE
                     "$<BUILD_INTERFACE:$<$<AND:${HIDDEN},${FLAG_load_hidden}>:-load_hidden >${arg_LIB_DIR}/${library_filename}>")
             if (NOT BUILD_SHARED_LIBS OR arg_PUBLIC)
+                install(FILES ${arg_LIB_DIR}/${library_filename}
+                        DESTINATION ${CloudViewer_INSTALL_LIB_DIR}
+                        RENAME ${installed_library_filename})
                 target_link_libraries(${name} INTERFACE $<INSTALL_INTERFACE:$<INSTALL_PREFIX>/${CloudViewer_INSTALL_LIB_DIR}/${installed_library_filename}>)
             endif ()
             if (HIDDEN)
@@ -710,12 +715,9 @@ function(import_shared_3rdparty_library name ext_target)
         set(link_byproducts "")
         foreach (arg_LIBRARY IN LISTS arg_LIBRARIES)
             set(library_filename ${CMAKE_SHARED_LIBRARY_PREFIX}${arg_LIBRARY}${CMAKE_SHARED_LIBRARY_SUFFIX})
-            if (libcount EQUAL 1)
-                set(installed_library_filename ${CMAKE_SHARED_LIBRARY_PREFIX}_${name}${CMAKE_SHARED_LIBRARY_SUFFIX})
-            else ()
-                set(installed_library_filename ${CMAKE_SHARED_LIBRARY_PREFIX}_${name}_${arg_LIBRARY}${CMAKE_SHARED_LIBRARY_SUFFIX})
-            endif ()
-            
+            # Preserve the real library name and its SONAME symlink chain.
+            set(installed_library_filename ${library_filename})
+
             if (APPLE)
                 # fix MacOS RPATH issues with shared ${ext_target}. The script
                 # skips install_name_tool when the id is already correct: the
@@ -746,10 +748,10 @@ function(import_shared_3rdparty_library name ext_target)
             list(APPEND link_byproducts ${arg_LIB_DIR}/${library_filename})
             target_link_libraries(${name} INTERFACE $<BUILD_INTERFACE:${arg_LIB_DIR}/${library_filename}>)
             if (NOT BUILD_SHARED_LIBS OR arg_PUBLIC)
-                # install(FILES ${arg_LIB_DIR}/${library_filename}
-                #         DESTINATION ${CloudViewer_INSTALL_LIB_DIR}
-                #         RENAME ${installed_library_filename}
-                #         )
+                install(CODE "file(INSTALL
+                    DESTINATION \"\${CMAKE_INSTALL_PREFIX}/${CloudViewer_INSTALL_LIB_DIR}\"
+                    TYPE SHARED_LIBRARY FOLLOW_SYMLINK_CHAIN
+                    FILES \"${arg_LIB_DIR}/${library_filename}\")")
                 target_link_libraries(${name} INTERFACE $<INSTALL_INTERFACE:$<INSTALL_PREFIX>/${CloudViewer_INSTALL_LIB_DIR}/${installed_library_filename}>)
             endif ()
         endforeach ()
@@ -1060,6 +1062,7 @@ endif()
 if(NOT USE_SYSTEM_NANOFLANN)
     include(${CloudViewer_3RDPARTY_DIR}/nanoflann/nanoflann.cmake)
     import_3rdparty_library(3rdparty_nanoflann
+        HEADER
         INCLUDE_DIRS ${NANOFLANN_INCLUDE_DIRS}
         DEPENDS      ext_nanoflann
     )
@@ -1444,6 +1447,7 @@ endif()
 
 # rply
 build_3rdparty_library(3rdparty_rply DIRECTORY rply
+        PUBLIC
         SOURCES
         rply/rply.c
         INCLUDE_DIRS
@@ -1629,7 +1633,15 @@ import_3rdparty_library(3rdparty_poisson
         INCLUDE_DIRS ${POISSON_INCLUDE_DIRS}
         DEPENDS ext_poisson
         )
-list(APPEND CloudViewer_3RDPARTY_PRIVATE_TARGETS_FROM_CUSTOM 3rdparty_poisson poisson_recon poisson_recon_lib)
+# Imported targets cannot be exported. Give installed consumers the actual
+# solver archive instead of an unresolved bare -lpoisson_recon dependency.
+target_link_libraries(3rdparty_poisson INTERFACE
+        "$<BUILD_INTERFACE:poisson_recon>"
+        "$<INSTALL_INTERFACE:$<INSTALL_PREFIX>/${CloudViewer_INSTALL_LIB_DIR}/${CMAKE_STATIC_LIBRARY_PREFIX}poisson_recon${CMAKE_STATIC_LIBRARY_SUFFIX}>")
+install(FILES $<TARGET_FILE:poisson_recon>
+        DESTINATION ${CloudViewer_INSTALL_LIB_DIR}
+        RENAME ${CMAKE_STATIC_LIBRARY_PREFIX}poisson_recon${CMAKE_STATIC_LIBRARY_SUFFIX})
+list(APPEND CloudViewer_3RDPARTY_PRIVATE_TARGETS_FROM_CUSTOM 3rdparty_poisson poisson_recon_lib)
 
 # Minizip
 if(WITH_MINIZIP)
@@ -2006,12 +2018,13 @@ endif()
 if(NOT USE_SYSTEM_MSGPACK)
     include(${CloudViewer_3RDPARTY_DIR}/msgpack/msgpack_build.cmake)
     import_3rdparty_library(3rdparty_msgpack
+        HEADER
         INCLUDE_DIRS ${MSGPACK_INCLUDE_DIRS}
         DEPENDS      ext_msgpack-c
     )
-    list(APPEND CloudViewer_3RDPARTY_PRIVATE_TARGETS_FROM_CUSTOM 3rdparty_msgpack)
+    list(APPEND CloudViewer_3RDPARTY_HEADER_TARGETS_FROM_CUSTOM 3rdparty_msgpack)
 else()
-    list(APPEND CloudViewer_3RDPARTY_PRIVATE_TARGETS_FROM_SYSTEM 3rdparty_msgpack)
+    list(APPEND CloudViewer_3RDPARTY_HEADER_TARGETS_FROM_SYSTEM 3rdparty_msgpack)
 endif()
 
 # UVAtlas
@@ -2495,8 +2508,15 @@ if (BUILD_RECONSTRUCTION)
                 "$<BUILD_INTERFACE:${OPENIMAGEIO_MERGED_LIB}>")
     else ()
         target_link_libraries(3rdparty_openimageio
-                INTERFACE "-Wl,@${OPENIMAGEIO_RSP_FILE}")
+                INTERFACE "$<BUILD_INTERFACE:-Wl,@${OPENIMAGEIO_RSP_FILE}>")
     endif ()
+    # The closure is discovered at build time. Install its actual archives and
+    # a prefix-relative CMake fragment; never export the build-tree response file.
+    configure_file(
+        ${CloudViewer_3RDPARTY_DIR}/openimageio/install_static_closure.cmake.in
+        ${CMAKE_BINARY_DIR}/CMakeFiles/install_oiio_closure.cmake @ONLY)
+    install(SCRIPT ${CMAKE_BINARY_DIR}/CMakeFiles/install_oiio_closure.cmake
+            COMPONENT dev)
     # OIIO's plugin.cpp uses dlopen/dlclose. glibc < 2.34 (ubuntu-focal CI)
     # keeps them in a separate libdl, and every consumer of the static closure
     # must link it explicitly: pybind pulls -ldl transitively via Python/CUDA,

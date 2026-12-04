@@ -2157,18 +2157,12 @@ void AnnotationWindow::createUi() {
                                             "integrity checked when inference "
                                             "starts.");
             } else {
-                const QByteArray digest =
-                        !model.localPath.isEmpty() ? QByteArray()
-                        : model.digestHex.isEmpty()
-                                ? ecvAssetIntegrity::PinnedDigest(
-                                          model.filename)
-                                : model.digestHex;
-                const ecvAssetIntegrity::Anchor anchor{
-                        QCryptographicHash::Sha256, digest};
                 const bool gguf = model.filename.endsWith(
                         QStringLiteral(".gguf"), Qt::CaseInsensitive);
+                // Display presence without hashing; Run prepares pinned
+                // files asynchronously before they reach inference.
                 if (ecvAssetIntegrity::isVerified(
-                            path, anchor, 64 * 1024, gguf,
+                            path, {}, 64 * 1024, gguf,
                             ecvAssetIntegrity::OnMiss::CheapChecksOnly)) {
                     cacheStatus = model.localPath.isEmpty() ? tr("Cached")
                                                             : tr("Custom file");
@@ -2670,6 +2664,44 @@ void AnnotationWindow::createUi() {
     connect(m_replaceToggle, &QPushButton::toggled, this,
             &AnnotationWindow::updateReplaceToggle);
     updateReplaceToggle(false);
+    m_classesFilterButton = new QPushButton(tr("Classes"), modelPanel);
+    m_classesFilterButton->setObjectName(
+            QStringLiteral("AnnotationClassesFilter"));
+    m_classesFilterButton->setVisible(false);
+    connect(m_classesFilterButton, &QPushButton::clicked, this, [this]() {
+        QDialog dialog(this);
+        dialog.setObjectName(QStringLiteral("AnnotationClassesFilterDialog"));
+        dialog.setWindowTitle(tr("Filter model classes"));
+        auto* layout = new QVBoxLayout(&dialog);
+        auto* hint = new QLabel(
+                tr("Keep only these model class names, one per line. "
+                   "An empty list keeps every class."),
+                &dialog);
+        hint->setWordWrap(true);
+        layout->addWidget(hint);
+        auto* names = new QPlainTextEdit(&dialog);
+        names->setObjectName(QStringLiteral("AnnotationFilterClasses"));
+        names->setPlainText(m_filterClasses.join(QLatin1Char('\n')));
+        layout->addWidget(names);
+        auto* buttons = new QDialogButtonBox(
+                QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+        layout->addWidget(buttons);
+        connect(buttons, &QDialogButtonBox::rejected, &dialog,
+                &QDialog::reject);
+        connect(buttons, &QDialogButtonBox::accepted, &dialog, [&]() {
+            m_filterClasses.clear();
+            for (const auto& line :
+                 names->toPlainText().split(QLatin1Char('\n'))) {
+                const auto name = line.trimmed();
+                if (!name.isEmpty() && !m_filterClasses.contains(name))
+                    m_filterClasses.append(name);
+            }
+            ++m_promptRevision;
+            ++m_generation;
+            dialog.accept();
+        });
+        dialog.exec();
+    });
     m_sliceMergeThreshold = new QDoubleSpinBox(modelPanel);
     m_sliceMergeThreshold->setRange(0.01, 1.0);
     m_sliceMergeThreshold->setSingleStep(0.05);
@@ -2807,6 +2839,7 @@ void AnnotationWindow::createUi() {
     promptRow->addWidget(m_maskFineness);
     promptRow->addWidget(m_maskFinenessLabel);
     promptRow->addWidget(m_replaceToggle);
+    promptRow->addWidget(m_classesFilterButton);
     promptRow->addWidget(m_slicedDetection);
     promptRow->addWidget(m_relateOptionsButton);
     promptRow->addWidget(m_objectTagger, 2);
@@ -8292,7 +8325,7 @@ QString AnnotationWindow::modelCacheDirectory(const QString& task) const {
     if (task.startsWith(QStringLiteral("rfdetr-")))
         return resolve(aicore_rfdetr_model_cache_dir,
                        aicore_rfdetr_free_buffer);
-    if (task == QStringLiteral("dfine-detect"))
+    if (task.startsWith(QStringLiteral("dfine-")))
         return resolve(aicore_dfine_model_cache_dir, aicore_dfine_free_buffer);
     if (task == QStringLiteral("rmbg"))
         return resolve(aicore_rmbg_model_cache_dir, aicore_rmbg_free_buffer);
@@ -8427,10 +8460,24 @@ void AnnotationWindow::populateModels() {
                      : world ? QStringLiteral("world")
                              : task;
         model.confDefault = entry->confidence_threshold;
-        model.iouDefault = entry->iou_threshold;
+        model.iouDefault =
+                entry->end2end && !yoloe ? -1.0f : entry->iou_threshold;
         model.supportsText = entry->text_input &&
                              !model.filename.contains(QStringLiteral("-pf-"));
         model.family = modelFamily(model.filename);
+        if (task == QStringLiteral("classify") &&
+            model.family.endsWith(QStringLiteral("-attention-f16")))
+            model.family.chop(QStringLiteral("-attention-f16").size());
+        if (task == QStringLiteral("detect")) {
+            for (const QString& family : {QStringLiteral("yolo12n-source"),
+                                          QStringLiteral("yolo12s-source"),
+                                          QStringLiteral("yolo12x-source")}) {
+                if (model.family.startsWith(family + QLatin1Char('-'))) {
+                    model.family = family;
+                    break;
+                }
+            }
+        }
         m_models.append(model);
         if (m_model->findText(model.family) < 0) m_model->addItem(model.family);
     }
@@ -8457,10 +8504,24 @@ void AnnotationWindow::populateModels() {
         model.filename = QString::fromUtf8(entry->filename);
         model.url = QString::fromUtf8(entry->download_url ? entry->download_url
                                                           : "");
-        model.quant = quantization(model.filename);
+        model.quant = QStringLiteral("f32");
         model.confDefault = entry->confidence_threshold;
-        model.task = QStringLiteral("dfine-detect");
-        model.family = modelFamily(model.filename);
+        model.task = aicore_dfine_model_has_oriented_boxes(entry->filename)
+                             ? QStringLiteral("dfine-obb")
+                     : entry->segmentation_capable
+                             ? QStringLiteral("dfine-segment")
+                             : QStringLiteral("dfine-detect");
+        if (entry->segmentation_capable) {
+            model.iouDefault = 0.7f;
+            model.groundingOutputDefault = QStringLiteral("polygon");
+        }
+        if (model.filename.startsWith(QStringLiteral("damo_yolo_")) ||
+            model.filename.startsWith(QStringLiteral("yolox_")) ||
+            model.filename.startsWith(QStringLiteral("yolo_nas_")) ||
+            (model.filename.startsWith(QStringLiteral("rtdetr_")) &&
+             !model.filename.startsWith(QStringLiteral("rtdetr_r50-"))))
+            model.iouDefault = 0.45f;
+        model.family = QString::fromUtf8(entry->display_name);
         m_models.append(model);
         if (m_model->findText(model.family) < 0) m_model->addItem(model.family);
     }
@@ -8516,6 +8577,7 @@ void AnnotationWindow::populateModels() {
         model.task = QStringLiteral("facedetect");
         model.family = QFileInfo(model.filename).completeBaseName();
         model.confDefault = entry->conf_threshold;
+        model.iouDefault = entry->iou_threshold;
         m_models.append(model);
         if (m_model->findText(model.family) < 0) m_model->addItem(model.family);
     }
@@ -8807,8 +8869,16 @@ void AnnotationWindow::refreshQuantizations() {
             selected != m_models.cend() &&
             (selected->task == QStringLiteral("grounding-sam2") ||
              selected->task == QStringLiteral("grounding-sam"));
-    m_groundingOutput->setVisible(openvision || groundingSam);
-    if (openvision || groundingSam)
+    const bool dfineSeg = selected != m_models.cend() &&
+                          selected->task == QStringLiteral("dfine-segment");
+    m_groundingOutput->setVisible(openvision || groundingSam || dfineSeg);
+    const int rotation =
+            m_groundingOutput->findData(QStringLiteral("rotation"));
+    if (dfineSeg && rotation >= 0)
+        m_groundingOutput->removeItem(rotation);
+    else if (!dfineSeg && rotation < 0)
+        m_groundingOutput->addItem(tr("Rotation"), QStringLiteral("rotation"));
+    if (openvision || groundingSam || dfineSeg)
         m_groundingOutput->setCurrentIndex(
                 m_groundingOutput->findData(selected->groundingOutputDefault));
     m_groundingKeywords->setVisible(openvision);
@@ -8857,13 +8927,19 @@ void AnnotationWindow::refreshQuantizations() {
                                           selected->task ==
                                                   QStringLiteral("relate"));
     m_confidence->setEnabled(!featureOnly && !ignoresConfidence);
+    // The upstream RMBG adapter declares only Run; matting has no score gate.
+    m_confidence->setVisible(selected != m_models.cend() &&
+                             selected->task != QStringLiteral("rmbg"));
     m_confidence->setToolTip(
             featureOnly ? tr("ALIKED returns its strongest keypoints")
             : ignoresConfidence
                     ? tr("This model uses its own built-in thresholds")
                     : QString());
     m_samText->setPlaceholderText(
-            gkd              ? tr("Keypoints, comma separated")
+            gkd ? tr("Keypoints, comma separated")
+            : selected != m_models.cend() &&
+                            selected->task == QStringLiteral("world")
+                    ? tr("Classes, comma separated (empty: model vocabulary)")
             : openVocabulary ? tr("Classes, comma separated")
             : groundingApi || grounding || openvision || groundingSam
                     ? tr("Objects separated by '.' (e.g. cat.dog)")
@@ -8903,8 +8979,19 @@ void AnnotationWindow::refreshQuantizations() {
         m_iou->setValue(selected->iouDefault);
     // Upstream update_visible_widgets: a declared widget is shown per model.
     const bool hasModel = selected != m_models.cend();
-    m_replaceToggle->setVisible(hasModel &&
-                                annotationHasReplaceToggle(selected->task));
+    m_replaceToggle->setVisible(
+            hasModel &&
+            annotationHasReplaceToggle(selected->task, selected->filename));
+    m_classesFilterButton->setVisible(
+            hasModel &&
+            (selected->task == QStringLiteral("detect") ||
+             selected->task == QStringLiteral("segment") ||
+             selected->task == QStringLiteral("dfine-obb") ||
+             selected->filename.startsWith(QStringLiteral("damo_yolo_")) ||
+             selected->filename.startsWith(QStringLiteral("yolox_")) ||
+             selected->filename.startsWith(QStringLiteral("yolo_nas_")) ||
+             selected->filename.startsWith(QStringLiteral("rtdetr_")) ||
+             selected->filename.startsWith(QStringLiteral("doclayout_yolo-"))));
     const bool fineness = hasModel && annotationHasMaskFineness(selected->task);
     m_maskFineness->setVisible(fineness);
     m_maskFinenessLabel->setVisible(fineness);
@@ -9900,8 +9987,7 @@ void AnnotationWindow::runBatch() {
 
     const bool sam = found->task == QStringLiteral("sam3-pvs");
     const bool gkd = found->task == QStringLiteral("gkd");
-    const bool openVocabulary = found->task == QStringLiteral("world") ||
-                                found->task == QStringLiteral("yoloe");
+    const bool requiresText = found->task == QStringLiteral("yoloe");
     if (found->task == QStringLiteral("relate")) {
         // Edges refer to rectangles selected on one image; there is nothing
         // to carry across a range, so refuse before showing the dialog.
@@ -9915,7 +10001,7 @@ void AnnotationWindow::runBatch() {
         return;
     }
     if ((sam || (gkd && m_gkdSupportPoints.isEmpty()) ||
-         (openVocabulary && found->supportsText)) &&
+         (requiresText && found->supportsText)) &&
         m_samText->text().trimmed().isEmpty()) {
         m_status->setText(gkd ? tr("Enter comma-separated keypoint names or "
                                    "select visual support points")
@@ -13841,14 +13927,14 @@ void AnnotationWindow::runDetection() {
     const bool visualPrompt = !m_batchRunning &&
                               found->task == QStringLiteral("yoloe") &&
                               !m_canvas->selectedIndices().isEmpty();
-    if (openVocabulary && found->supportsText && !visualPrompt &&
-        m_samText->text().trimmed().isEmpty()) {
+    if (found->task == QStringLiteral("yoloe") && found->supportsText &&
+        !visualPrompt && m_samText->text().trimmed().isEmpty()) {
         m_status->setText(tr(
                 "Enter comma-separated class names or select a visual prompt"));
         return;
     }
     const bool rfdetr = found->task.startsWith(QStringLiteral("rfdetr-"));
-    const bool dfine = found->task == QStringLiteral("dfine-detect");
+    const bool dfine = found->task.startsWith(QStringLiteral("dfine-"));
     const bool rmbg = found->task == QStringLiteral("rmbg");
     const bool ocr = found->task == QStringLiteral("ocr");
     const bool tagging = found->task == QStringLiteral("ram") ||
@@ -13994,7 +14080,8 @@ void AnnotationWindow::runDetection() {
                 const aicore_ocr_model_entry* det =
                         aicore_ocr_model_by_filename(
                                 dependency.toUtf8().constData());
-                if (!det || !det->download_url) {
+                if (!det ||
+                    (!det->download_url && !QFileInfo(detPath).isFile())) {
                     m_status->setText(tr("Place the converted OCR model in %1")
                                               .arg(detPath));
                     return;
@@ -14015,7 +14102,8 @@ void AnnotationWindow::runDetection() {
             }
         }
     }
-    if (openVocabulary && found->supportsText && !visualPrompt) {
+    if (openVocabulary && found->supportsText && !visualPrompt &&
+        !m_samText->text().trimmed().isEmpty()) {
         const QString textFilename = m_textModel->currentData().toString();
         const auto encoder =
                 std::find_if(m_textModels.cbegin(), m_textModels.cend(),
@@ -14114,7 +14202,8 @@ void AnnotationWindow::runDetection() {
                     ecvAssetIntegrity::PinnedDigest(partnerName)};
             if (!ecvAssetIntegrity::isVerified(partnerPath, partnerAnchor,
                                                1024 * 1024, true)) {
-                if (!partner->download_url) {
+                if (!partner->download_url &&
+                    !QFileInfo(partnerPath).isFile()) {
                     m_status->setText(tr("Convert the local SAM model to %1")
                                               .arg(partnerPath));
                     return;
@@ -14207,7 +14296,8 @@ void AnnotationWindow::runDetection() {
                 tr("Custom GGUF is missing or invalid: %1").arg(path));
         return;
     }
-    if (found->url.isEmpty()) {
+    if (found->url.isEmpty() &&
+        (!QFileInfo(path).isFile() || anchor.digestHex.isEmpty())) {
         m_status->setText(
                 attribute ? tr("Place the converted attribute model in %1")
                                     .arg(path)
@@ -14227,7 +14317,9 @@ void AnnotationWindow::runDetection() {
     m_downloadGeneration = m_generation;
     m_downloadImagePath = m_imagePath;
     m_downloadFilename = filename;
-    m_status->setText(tr("Downloading %1").arg(filename));
+    m_status->setText(found->url.isEmpty()
+                              ? tr("Preparing...")
+                              : tr("Downloading %1").arg(filename));
     m_downloader->download(request);
 }
 
@@ -14283,8 +14375,8 @@ void AnnotationWindow::startInference(const QString& modelPath) {
     const bool visualPrompt = !m_batchRunning &&
                               model->task == QStringLiteral("yoloe") &&
                               !m_canvas->selectedIndices().isEmpty();
-    if (openVocabulary && model->supportsText && !visualPrompt &&
-        m_samText->text().trimmed().isEmpty()) {
+    if (model->task == QStringLiteral("yoloe") && model->supportsText &&
+        !visualPrompt && m_samText->text().trimmed().isEmpty()) {
         m_status->setText(tr(
                 "Enter comma-separated class names or select a visual prompt"));
         return;
@@ -14292,6 +14384,8 @@ void AnnotationWindow::startInference(const QString& modelPath) {
     const QString directory = modelCacheDirectory(model->task);
     AnnotationPrompt prompt = m_canvas->prompt();
     prompt.catalogModelFilename = filename;
+    if (!m_classesFilterButton->isHidden())
+        prompt.filterClasses = m_filterClasses;
     prompt.maskEpsilon = maskEpsilon();
     prompt.preserveShapes = m_replaceToggle->isChecked();
     prompt.ramTagMode = m_ramTagMode;
@@ -14489,6 +14583,8 @@ void AnnotationWindow::startInference(const QString& modelPath) {
         prompt.sliceMergeThreshold = m_sliceMergeThreshold->value();
     }
     const bool openvision = model->task == QStringLiteral("openvision");
+    if (model->task == QStringLiteral("dfine-segment"))
+        prompt.groundingOutput = m_groundingOutput->currentData().toString();
     const bool groundingSam =
             (model->task == QStringLiteral("grounding-sam2") ||
              model->task == QStringLiteral("grounding-sam"));
@@ -14579,7 +14675,8 @@ void AnnotationWindow::startInference(const QString& modelPath) {
             return;
         }
     }
-    if (openVocabulary && model->supportsText && !visualPrompt) {
+    if (openVocabulary && model->supportsText && !visualPrompt &&
+        !m_samText->text().trimmed().isEmpty()) {
         const QString filename = m_textModel->currentData().toString();
         if (filename.isEmpty()) return;
         prompt.textModelPath = QDir(directory).filePath(filename);
@@ -14768,13 +14865,18 @@ void AnnotationWindow::onInference(const AnnotationInference& result) {
         m_status->setText(result.summary);
         return;
     }
-    if (!result.depthPreview.isNull()) {
+    if (!result.imagePreview.isNull()) {
         const QFileInfo input(result.imagePath);
-        const QString directory = QDir(input.absolutePath())
-                                          .absoluteFilePath(QStringLiteral(
+        const QString directory =
+                QDir(input.absolutePath())
+                        .absoluteFilePath(
+                                result.task == QStringLiteral("rmbg")
+                                        ? QStringLiteral(
+                                                  "../x-anylabeling-matting")
+                                        : QStringLiteral(
                                                   "../x-anylabeling-depth"));
         if (!QDir().mkpath(directory)) {
-            const QString message = tr("Unable to create depth output folder");
+            const QString message = tr("Unable to create image output folder");
             if (m_batchRunning)
                 finishBatch(message);
             else
@@ -14785,9 +14887,9 @@ void AnnotationWindow::onInference(const AnnotationInference& result) {
                 input.completeBaseName() + QStringLiteral(".png"));
         QSaveFile file(output);
         if (!file.open(QIODevice::WriteOnly) ||
-            !result.depthPreview.save(&file, "PNG") || !file.commit()) {
+            !result.imagePreview.save(&file, "PNG") || !file.commit()) {
             const QString message =
-                    tr("Unable to save depth image: %1").arg(output);
+                    tr("Unable to save output image: %1").arg(output);
             if (m_batchRunning)
                 finishBatch(message);
             else
@@ -14801,7 +14903,8 @@ void AnnotationWindow::onInference(const AnnotationInference& result) {
     // must precede the first setDirty(true), because auto-save writes the
     // checkbox state at that moment.
     {
-        bool changes = !result.hasTags && !result.hasFlags && m_batchRunning;
+        bool changes = !result.hasTags && !result.hasFlags && m_batchRunning &&
+                       result.imagePreview.isNull();
         changes |= !m_batchRunning && !result.shapes.isEmpty();
         changes |= (result.replaceShapes ||
                     result.task == QStringLiteral("ocr")) &&
@@ -14839,8 +14942,9 @@ void AnnotationWindow::onInference(const AnnotationInference& result) {
     // Where the worker's shapes start on the canvas (the detector stage adds
     // rectangles, and its edges count positions inside result.shapes).
     int relateShapeOffset = m_canvas->shapes().size();
-    if (m_batchRunning && (result.hasTags || result.hasFlags)) {
-        // Image-level classification/tagging preserves object annotations.
+    if (m_batchRunning &&
+        (result.hasTags || result.hasFlags || !result.imagePreview.isNull())) {
+        // Image-level results preserve object annotations.
     } else if (m_batchRunning || result.replaceShapes ||
                result.task == QStringLiteral("ocr")) {
         // Auto Run replaces each sidecar's generated annotations. This keeps

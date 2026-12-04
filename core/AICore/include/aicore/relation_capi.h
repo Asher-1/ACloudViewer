@@ -59,7 +59,8 @@ typedef struct aicore_relation_edge {
 } aicore_relation_edge;
 /** Independent ownership, including predicate names and raw tensors; valid
  * after context destruction. Release exactly once with result_free.
- * Raw arrays are [pair_count,predicate_count], in returned candidate-ID order.
+ * Predicate logits are [pair_count,predicate_count]; pair logits and candidate
+ * IDs are [pair_count], in returned candidate-ID order.
  */
 typedef struct aicore_relation_result {
     uint32_t struct_size, abi_version;

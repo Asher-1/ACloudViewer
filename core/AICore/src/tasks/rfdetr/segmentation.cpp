@@ -274,9 +274,7 @@ ggml_tensor* segmentation_forward(ggml_context* ctx,
     for (int b = 0; b < n_layers; ++b) {
         spatial = depthwise_conv_block(
                 ctx, spatial, bw[b].dw_w, bw[b].dw_b, bw[b].n_w, bw[b].n_b,
-                bw[b].pw_w, bw[b].pw_b,
-                m.config.postprocess_mode ==
-                        RfDetrPostprocessMode::XAnyLabeling);
+                bw[b].pw_w, bw[b].pw_b, m.config.uses_fused_source_math());
         publish("seg.block." + std::to_string(b) + ".spatial_out", spatial);
 
         ggml_tensor* spatial_proj =
@@ -292,10 +290,9 @@ ggml_tensor* segmentation_forward(ggml_context* ctx,
                         "segmentation_forward: null query_features[%d]", b);
             return nullptr;
         }
-        ggml_tensor* qfm = mlp_block(
-                ctx, qf, qf_n_w, qf_n_b, qf_l0_w, qf_l0_b, qf_l2_w, qf_l2_b,
-                m.config.postprocess_mode ==
-                        RfDetrPostprocessMode::XAnyLabeling);
+        ggml_tensor* qfm =
+                mlp_block(ctx, qf, qf_n_w, qf_n_b, qf_l0_w, qf_l0_b, qf_l2_w,
+                          qf_l2_b, m.config.uses_fused_source_math());
         ggml_tensor* qf_proj = ggml_mul_mat(ctx, qf_proj_w, qfm);
         qf_proj = ggml_add(ctx, qf_proj, qf_proj_b);
         publish("seg.block." + std::to_string(b) + ".qf_proj", qf_proj);

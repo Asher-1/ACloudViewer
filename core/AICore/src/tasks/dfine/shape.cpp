@@ -133,7 +133,8 @@ bool infer_node(const Model& m,
         op == "Neg" || op == "Floor" || op == "Ceil" || op == "Clip" ||
         op == "Cast" || op == "Identity" || op == "LeakyRelu" ||
         op == "Softmax" || op == "LogSoftmax" || op == "LayerNormalization" ||
-        op == "InstanceNormalization" || op == "Sign" || op == "Not")
+        op == "InstanceNormalization" || op == "Sign" || op == "Not" ||
+        op == "Cos" || op == "Sin" || op == "Reciprocal")
         return unary();
     if (op == "Einsum") {
         if (!a0 || !in(1) || attr_str(n, "equation", "") != "bqc,bchw->bqhw" ||
@@ -178,6 +179,27 @@ bool infer_node(const Model& m,
             return single({(*in(0))[0], k});
         }
         return false;
+    }
+    if (op == "ConvTranspose") {
+        const auto* w = in(1);
+        const auto st = attr_ints(n, "strides");
+        const auto pads = attr_ints(n, "pads");
+        const auto dil = attr_ints(n, "dilations");
+        const auto outpad = attr_ints(n, "output_padding");
+        if (!a0 || !w || a0->size() != 4 || w->size() != 4 || st.size() != 2 ||
+            st[0] <= 0 || st[0] != st[1] || attr_int(n, "group", 1) != 1 ||
+            attr_str(n, "auto_pad", "NOTSET") != "NOTSET" ||
+            (*a0)[1] != (*w)[0] ||
+            std::any_of(pads.begin(), pads.end(),
+                        [](int64_t x) { return x != 0; }) ||
+            std::any_of(dil.begin(), dil.end(),
+                        [](int64_t x) { return x != 1; }) ||
+            std::any_of(outpad.begin(), outpad.end(),
+                        [](int64_t x) { return x != 0; }) ||
+            !attr_ints(n, "output_shape").empty())
+            return false;
+        return single({(*a0)[0], (*w)[1], ((*a0)[2] - 1) * st[0] + (*w)[2],
+                       ((*a0)[3] - 1) * st[1] + (*w)[3]});
     }
     if (op == "Conv") {
         const std::vector<int64_t>* w = in(1);
@@ -517,11 +539,13 @@ bool eval_host(const Model& m, const Node& n, HostConst* out) {
         if (!source_shape) return false;
         auto perm = attr_ints(n, "perm");
         const int rank = int(source_shape->size());
-        if (perm.empty()) for (int d = rank - 1; d >= 0; --d) perm.push_back(d);
+        if (perm.empty())
+            for (int d = rank - 1; d >= 0; --d) perm.push_back(d);
         auto data = cv(0);
         out->shape.resize(rank);
         std::vector<int64_t> strides(rank, 1);
-        for (int d = rank - 2; d >= 0; --d) strides[d] = strides[d + 1] * (*source_shape)[d + 1];
+        for (int d = rank - 2; d >= 0; --d)
+            strides[d] = strides[d + 1] * (*source_shape)[d + 1];
         for (int d = 0; d < rank; ++d) out->shape[d] = (*source_shape)[perm[d]];
         out->f.resize(data.size());
         for (int64_t k = 0; k < int64_t(data.size()); ++k) {
@@ -825,7 +849,8 @@ bool infer_shapes(Model& m, std::string* error) {
             // Audited segmentation exports split packed attention weights.
             // Fold each output independently, reusing constant Slice semantics.
             const auto* shape = shp(m, n.inputs[0]);
-            const int64_t axis = norm_axis(attr_int(n, "axis", 0), shape->size());
+            const int64_t axis =
+                    norm_axis(attr_int(n, "axis", 0), shape->size());
             int64_t offset = 0;
             for (const auto& output : n.outputs) {
                 Node slice;
@@ -836,7 +861,8 @@ bool infer_shapes(Model& m, std::string* error) {
                 slice.attrs["ends"].append(Json::Int64(offset + size));
                 slice.attrs["axes"].append(Json::Int64(axis));
                 HostConst value;
-                if (eval_host(m, slice, &value)) m.consts[output] = std::move(value);
+                if (eval_host(m, slice, &value))
+                    m.consts[output] = std::move(value);
                 offset += size;
             }
             continue;
@@ -874,9 +900,9 @@ bool plan_segments(Model& m, std::string* error) {
         m.segments.push_back({begin, static_cast<int>(m.nodes.size()), {}, {}});
     // Both audited exports have backbone, decoder and LQE/output graphs.
     // Their selector counts differ; derive ranges from actual device nodes.
-    if (m.segments.size() != 3) {
+    if (m.segments.empty() || m.segments.size() > 3) {
         if (error)
-            *error = "expected three D-FINE device segments, got " +
+            *error = "expected one to three device segments, got " +
                      std::to_string(m.segments.size());
         return false;
     }
@@ -934,6 +960,11 @@ bool plan_segments(Model& m, std::string* error) {
                 }
             }
         }
+        // Declared model outputs are external consumers even when no later
+        // graph node reads them; they must remain live for typed readback.
+        for (const auto& output : m.graph_outputs)
+            if (produced.count(output) && is_dev(output))
+                out_set[output] = true;
         for (const auto& kv : in_set) seg.inputs.push_back(kv.first);
         for (const auto& kv : out_set) seg.outputs.push_back(kv.first);
     }

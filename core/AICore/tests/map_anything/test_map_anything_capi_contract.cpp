@@ -39,6 +39,19 @@ TEST(MapAnythingCApiContract, AbiAndCatalogRoundTrip) {
 
 TEST(MapAnythingCApiContract, InvalidBackendFailsWarmup) {
     EXPECT_NE(aicore_map_anything_warmup_backend("not-a-real-backend"), 0);
+    auto* opts = aicore_map_anything_options_new();
+    ASSERT_NE(opts, nullptr);
+    aicore_map_anything_options_set_device(opts, "not-a-real-backend");
+    aicore_map_anything_options_set_threads(opts, 2);
+    auto* ctx = aicore_map_anything_load_opts("", opts);
+    aicore_map_anything_options_free(opts);
+    ASSERT_NE(ctx, nullptr);
+    EXPECT_EQ(aicore_map_anything_is_ready(ctx), 0);
+    EXPECT_STREQ(aicore_map_anything_context_device(ctx), "");
+    const char* error = aicore_map_anything_last_error(ctx);
+    EXPECT_NE(error, nullptr);
+    if (error) EXPECT_NE(std::strstr(error, "not-a-real-backend"), nullptr);
+    aicore_map_anything_free(ctx);
 }
 
 TEST(MapAnythingCApiContract, OptionsRejectNullModelPath) {

@@ -132,6 +132,96 @@ bool sameMask(const yolo::SegMask& a, const yolo::SegMask& b) {
            a.bits == b.bits;
 }
 
+TEST(YoloMaskUpsample, AnchorHeadCoefficientsFollowObjectnessAndClasses) {
+    auto meta = makeMeta(1);
+    meta.reg_max = 1;
+    meta.anchors_per_cell = 3;
+    const std::vector<yolo::Detection> dets = {{0, 0, 2, 2, .9f, 0, 0}};
+    const std::vector<float> proto = {1};
+    // Four box values, objectness, two classes, then one mask coefficient.
+    std::vector<float> raw = {0, 0, 0, 0, .9f, 0, -4, 4};
+    for (const auto policy :
+         {AICORE_YOLO_MASK_NEAREST, AICORE_YOLO_MASK_BILINEAR_LOGITS,
+          AICORE_YOLO_MASK_BILINEAR_PROBABILITIES}) {
+        auto masks = yolo::compose_masks(dets, raw, 1, meta, proto, 1, 1, 2, 2,
+                                         policy);
+        ASSERT_EQ(masks.size(), 1u);
+        EXPECT_EQ(masks[0].bits, (std::vector<uint8_t>{1, 1, 1, 1}));
+        raw[6] = 4;
+        raw[7] = -4;
+        masks = yolo::compose_masks(dets, raw, 1, meta, proto, 1, 1, 2, 2,
+                                    policy);
+        EXPECT_EQ(masks[0].bits, (std::vector<uint8_t>{0, 0, 0, 0}));
+        raw[6] = -4;
+        raw[7] = 4;
+    }
+}
+
+TEST(YoloMaskUpsample, AnchorProbabilityMaskUsesSourceObjectnessScaling) {
+    auto meta = makeMeta(1);
+    meta.reg_max = 1;
+    meta.anchors_per_cell = 3;
+    const std::vector<yolo::Detection> dets = {{0, 0, 4, 4, .9f, 0, 0}};
+    const std::vector<float> raw = {0, 0, 0, 0, 0, 0, 0, 1};
+    const std::vector<float> proto = {4, -1, 4, -1};
+    const auto masks =
+            yolo::compose_masks(dets, raw, 1, meta, proto, 2, 2, 4, 4,
+                                AICORE_YOLO_MASK_BILINEAR_PROBABILITIES);
+    ASSERT_EQ(masks.size(), 1u);
+    // Pinned non_max_suppression_v5 scales coefficients by sigmoid(0)=.5;
+    // process_mask then returns three foreground columns after resize.
+    EXPECT_EQ(masks[0].bits, (std::vector<uint8_t>{1, 1, 1, 0, 1, 1, 1, 0, 1, 1,
+                                                   1, 0, 1, 1, 1, 0}));
+}
+
+TEST(YoloMaskUpsample, ProbabilityCropMatchesPinnedUpstreamPixels) {
+    // Golden process_mask(..., upsample=True) pixels from X-AnyLabeling
+    // 52017c623014d5c8f23bce90761d9f1df9a8a9e1, __base__/yolo.py.
+    // Covers sigmoid before interpolation, crop before resize, fractional
+    // boxes, non-integer scale, clamped borders and an empty sub-cell crop.
+    const auto meta = makeMeta(2);
+    const std::vector<float> proto = {8,  -3, 1, -7, -1, 5, -4, 2,
+                                      6,  -2, 3, -5, 1,  4, -6, 2,
+                                      -3, 2,  5, -1, 2,  1, -2, 7};
+    const auto raw = makeRaw(meta, 4, {{1, .3f}, {-.7f, 1}, {.1f, -2}, {1, 1}});
+    const std::vector<yolo::Detection> dets = {
+            {1.2f, 1.1f, 10.4f, 7.2f, .9f, 0, 0},
+            {-2, -3, 15, 11, .9f, 0, 1},
+            {5.1f, 3.4f, 5.2f, 3.5f, .9f, 0, 2},
+            {0, 0, 13, 9, .9f, 0, 3}};
+    const char* expected[4][9] = {
+            {"0000000000000", "0000000000000", "0000000000000", "0000110000011",
+             "0001111000111", "0000111000111", "0000001111000", "0000001111000",
+             "0000001111000"},
+            {"0001110000111", "0001110000111", "0000111000111", "0000001111000",
+             "0000001111000", "0000001111000", "0000111000111", "0001110000111",
+             "0001110000111"},
+            {"0000000000000", "0000000000000", "0000000000000", "0000000000000",
+             "0000000000000", "0000000000000", "0000000000000", "0000000000000",
+             "0000000000000"},
+            {"1111110000000", "1111110000000", "1111111000000", "0001111100000",
+             "0001111111111", "0001111111111", "1111111111111", "1111001111111",
+             "1111000111111"}};
+    const auto masks =
+            yolo::compose_masks(dets, raw, 4, meta, proto, 4, 3, 13, 9,
+                                AICORE_YOLO_MASK_BILINEAR_PROBABILITIES);
+    ASSERT_EQ(masks.size(), 4);
+    for (size_t k = 0; k < masks.size(); ++k) {
+        const auto& m = masks[k];
+        ASSERT_EQ(m.bits.size(), size_t(m.w) * m.h);
+        for (int y = 0; y < 9; ++y) {
+            for (int x = 0; x < 13; ++x) {
+                const int got =
+                        x >= m.x && x < m.x + m.w && y >= m.y && y < m.y + m.h
+                                ? m.bits[size_t(y - m.y) * m.w + x - m.x]
+                                : 0;
+                EXPECT_EQ(got, expected[k][y][x] - '0')
+                        << "mask=" << k << " x=" << x << " y=" << y;
+            }
+        }
+    }
+}
+
 // (a) default path == reference on random data, several geometries.
 TEST(YoloMaskUpsample, DefaultAndDisabledModesMatchOriginalAlgorithm) {
     struct Geo {
@@ -188,8 +278,9 @@ TEST(YoloMaskUpsample, DefaultAndDisabledModesMatchOriginalAlgorithm) {
                                          g.cw, g.ch);
         auto defMasks = yolo::compose_masks(dets, raw, na, meta, proto, g.pw,
                                             g.ph, g.cw, g.ch);
-        auto offMasks = yolo::compose_masks(dets, raw, na, meta, proto, g.pw,
-                                            g.ph, g.cw, g.ch, false);
+        auto offMasks =
+                yolo::compose_masks(dets, raw, na, meta, proto, g.pw, g.ph,
+                                    g.cw, g.ch, AICORE_YOLO_MASK_NEAREST);
         ASSERT_TRUE(ref.size() == defMasks.size() &&
                     ref.size() == offMasks.size());
         size_t set = 0;
@@ -248,9 +339,9 @@ void runDisc(int pw,
     std::vector<yolo::Detection> dets{d};
 
     auto nearest = yolo::compose_masks(dets, raw, 1, meta, proto, pw, ph, cw,
-                                       ch, false);
+                                       ch, AICORE_YOLO_MASK_NEAREST);
     auto bilin = yolo::compose_masks(dets, raw, 1, meta, proto, pw, ph, cw, ch,
-                                     true);
+                                     AICORE_YOLO_MASK_BILINEAR_LOGITS);
     ASSERT_TRUE(nearest.size() == 1 && bilin.size() == 1);
 
     // Window contract: identical window, inside the canvas, bits sized w*h.

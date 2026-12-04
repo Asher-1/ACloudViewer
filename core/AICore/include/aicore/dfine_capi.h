@@ -20,6 +20,11 @@
 //   - postprocess: score threshold only (the model has no NMS stage); boxes
 //     are mapped back to original-image pixels with the centred pad and the
 //     resize ratio, and clipped to the image.
+// dfine_seg.py instead stretches to 640x640, applies class-aware NMS, and
+// returns binary instance masks at the original image size. RT-DETRv2 reuses
+// this executor with OpenCV linear RGB stretch, original target width/height,
+// strict confidence filtering and unpadded source-coordinate boxes. The GGUF
+// owns that task distinction; callers query context_has_segmentation.
 
 #pragma once
 
@@ -58,6 +63,14 @@ AICORE_CAPI void aicore_dfine_options_set_threads(aicore_dfine_options* opts,
  *  classes" (the default). The array is copied. */
 AICORE_CAPI void aicore_dfine_options_set_class_filter(
         aicore_dfine_options* opts, const uint32_t* class_ids, size_t n);
+
+/** Update a loaded context's class allowlist before post-processing/NMS.
+ * The array is copied; n=0 restores all classes. Returns -1 for an invalid
+ * context, a missing nonempty array, or an out-of-range class id.
+ * Call between inference calls on the context's owning thread. */
+AICORE_CAPI int aicore_dfine_set_class_filter(aicore_dfine_ctx* ctx,
+                                              const uint32_t* class_ids,
+                                              size_t n);
 
 /** Load a D-FINE GGUF produced by convert_dfine_onnx_gguf.py. The
  *  returned context is valid even when the model could not be loaded: then
@@ -106,6 +119,19 @@ AICORE_CAPI int aicore_dfine_detection_at(const aicore_dfine_ctx* ctx,
 /** Returns 1 for a loaded segmentation model, 0 otherwise. */
 AICORE_CAPI int aicore_dfine_context_has_segmentation(
         const aicore_dfine_ctx* ctx);
+/** Returns 1 for a loaded oriented-box model, 0 otherwise. Its ordinary
+ * detection record contains the enclosing axis-aligned rectangle. */
+AICORE_CAPI int aicore_dfine_context_has_oriented_boxes(
+        const aicore_dfine_ctx* ctx);
+/** Oriented geometry in original-image pixels. The angle is in radians,
+ * with the same image-coordinate convention as the exported model. */
+typedef struct aicore_dfine_oriented_box {
+    float cx, cy, width, height, angle_radians;
+} aicore_dfine_oriented_box;
+/** Copies oriented geometry for detection index. Returns 0 on success,
+ * -1 for a non-oriented context, invalid index or NULL argument. */
+AICORE_CAPI int aicore_dfine_detection_oriented_box(
+        const aicore_dfine_ctx* ctx, int index, aicore_dfine_oriented_box* out);
 /** Sets segmentation NMS IoU in (0, 1]; <= 0 restores the GGUF default.
  * Returns 0 on success, -1 on invalid arguments. */
 AICORE_CAPI int aicore_dfine_set_iou_threshold(aicore_dfine_ctx* ctx,
@@ -179,6 +205,8 @@ AICORE_CAPI int aicore_dfine_model_default_index(void);
 /** Returns the catalog entry whose filename matches (NULL when not found). */
 AICORE_CAPI const aicore_dfine_model_entry* aicore_dfine_model_by_filename(
         const char* filename);
+/** Whether the catalog model returns oriented boxes (0 for unknown names). */
+AICORE_CAPI int aicore_dfine_model_has_oriented_boxes(const char* filename);
 /** Returns the base URL of the published model release. */
 AICORE_CAPI const char* aicore_dfine_model_download_base(void);
 

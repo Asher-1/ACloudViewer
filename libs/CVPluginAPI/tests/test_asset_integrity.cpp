@@ -71,7 +71,18 @@ TEST_F(AssetIntegrityTest, SourcePinChangesRejectOldPayloadAndEvidence) {
 TEST_F(AssetIntegrityTest, LegacyIngestionStillChecksExactSize) {
     ASSERT_NO_FATAL_FAILURE(verifyOriginal());
     ecvAssetIntegrity::invalidate(path);
+    // A ledger-free pinned cache is ingested explicitly before cheap reuse.
+    EXPECT_FALSE(ecvAssetIntegrity::isVerified(path, pin, 64, true));
+    EXPECT_TRUE(ecvAssetIntegrity::isVerified(
+            path, pin, 64, true, ecvAssetIntegrity::OnMiss::DeepVerify));
+    EXPECT_FALSE(ecvAssetIntegrity::isVerified(
+            path, pin, 64, true, ecvAssetIntegrity::OnMiss::CheapChecksOnly,
+            bytes.size() + 1));
+    EXPECT_TRUE(ecvAssetIntegrity::isVerified(
+            path, pin, 64, true, ecvAssetIntegrity::OnMiss::CheapChecksOnly,
+            bytes.size()));
     EXPECT_TRUE(ecvAssetIntegrity::isVerified(path, pin, 64, true));
+    ecvAssetIntegrity::invalidate(path);
     EXPECT_FALSE(ecvAssetIntegrity::isVerified(
             path, {}, 64, true, ecvAssetIntegrity::OnMiss::CheapChecksOnly,
             bytes.size() + 1));

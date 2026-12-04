@@ -77,6 +77,27 @@ AICORE_CAPI void aicore_dfine_options_set_class_filter(
     }
 }
 
+AICORE_CAPI int aicore_dfine_set_class_filter(aicore_dfine_ctx* ctx,
+                                              const uint32_t* class_ids,
+                                              size_t n) {
+    if (!ctx || !ctx->session.ready || (n && !class_ids)) return -1;
+    for (size_t i = 0; i < n; ++i) {
+        if (class_ids[i] >= ctx->session.model.num_classes) {
+            ctx->last_error = "Class filter id is out of range";
+            return -1;
+        }
+    }
+    try {
+        std::vector<uint32_t> selected;
+        if (n) selected.assign(class_ids, class_ids + n);
+        ctx->session.class_filter = std::move(selected);
+    } catch (const std::exception& error) {
+        ctx->last_error = error.what();
+        return -1;
+    }
+    return 0;
+}
+
 AICORE_CAPI aicore_dfine_ctx* aicore_dfine_load_opts(
         const char* gguf_path, const aicore_dfine_options* opts) {
     if (gguf_path == nullptr) return nullptr;
@@ -176,6 +197,24 @@ AICORE_CAPI int aicore_dfine_last_pipeline_timings(
 AICORE_CAPI int aicore_dfine_context_has_segmentation(
         const aicore_dfine_ctx* ctx) {
     return ctx && ctx->session.ready && ctx->session.model.segmentation ? 1 : 0;
+}
+
+AICORE_CAPI int aicore_dfine_context_has_oriented_boxes(
+        const aicore_dfine_ctx* ctx) {
+    return ctx && ctx->session.ready && ctx->session.model.oriented_boxes ? 1
+                                                                          : 0;
+}
+
+AICORE_CAPI int aicore_dfine_detection_oriented_box(
+        const aicore_dfine_ctx* ctx,
+        int index,
+        aicore_dfine_oriented_box* out) {
+    if (!out || !aicore_dfine_context_has_oriented_boxes(ctx) || index < 0 ||
+        size_t(index) >= ctx->session.detections.size())
+        return -1;
+    const auto& b = ctx->session.detections[index].oriented_box;
+    *out = {b[0], b[1], b[2], b[3], b[4]};
+    return 0;
 }
 
 AICORE_CAPI int aicore_dfine_set_iou_threshold(aicore_dfine_ctx* ctx,

@@ -413,6 +413,7 @@ endif()
 # --- depth (C API / libAICore) ---
 aicore_add_capi_test(test_runtime_capi_contract common LIBS Threads::Threads gtest_main)
 aicore_add_capi_test(test_pipeline_timing_contract common LIBS Threads::Threads gtest_main)
+aicore_add_capi_test(test_assets_capi common LIBS Qt::Network)
 # Shared GGUF open helper (F-06): synthetic-file unit coverage for both
 # no_alloc modes, ownership round-trip, and the failure-message shape.
 # Links AICore_test (not the AICore shared lib) because the helper header
@@ -489,6 +490,11 @@ aicore_add_capi_test(test_anycalib_capi_contract anycalib)
 aicore_add_capi_test(test_map_anything_capi_contract map_anything)
 aicore_add_capi_test(test_map_anything_capi_load map_anything LABELS capi;model)
 aicore_add_capi_test(test_querysplat_capi querysplat LABELS capi;model)
+aicore_add_capi_test(test_querysplat_preprocess querysplat LIBS gtest_main)
+target_sources(test_querysplat_preprocess PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/tasks/querysplat/querysplat_preprocess.cpp)
+target_include_directories(test_querysplat_preprocess PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 # npz export writer contract (store-ZIP + .npy layout; no model needed).
 # The writer is a task-internal header: the include dir points at the real
 # src/tasks/querysplat directory (same whitebox convention as rfdetr).
@@ -812,7 +818,8 @@ target_link_libraries(test_instantmesh_capi_contract PRIVATE Qt::Core Qt::Gui)
 add_executable(test_image_png test_image_png.cpp
     ${AICORE_COMMON_SRC_DIR}/image_utils.cpp ${AICORE_COMMON_SRC_DIR}/capi_utils.cpp)
 target_include_directories(test_image_png PRIVATE
-    ${AICORE_INC_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../src ${GGML_INCLUDE_DIRS})
+    ${AICORE_INC_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../src ${GGML_INCLUDE_DIRS}
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../include)
 target_link_libraries(test_image_png PRIVATE Qt::Core Qt::Gui Threads::Threads gtest_main)
 _aicore_test_common(test_image_png)
 set_tests_properties(test_image_png PROPERTIES LABELS "capi;image;export")
@@ -1510,6 +1517,21 @@ function(aicore_configure_model_test_assets)
     # CPU/GPU parity gate whenever model tests are explicitly enabled.
     if(TEST test_aliked_capi_parity)
         aicore_add_registered_test(
+            NAME test_aliked_capi_cpu_stability
+            COMMAND $<TARGET_FILE:test_aliked_capi_parity>
+                    ${_root}/lightglue_models/aliked-n16rot-f16.gguf
+                    ${_root}/lightglue_test_images/sacre_coeur1.jpg
+                    1024 1024)
+        set_tests_properties(test_aliked_capi_cpu_stability PROPERTIES
+            SKIP_RETURN_CODE 77
+            LABELS "capi;model;cpu;stability;f16"
+            ENVIRONMENT "${_env};AICORE_TEST_DEVICE=cpu")
+        if(AICORE_TEST_AUTO_DOWNLOAD)
+            set_tests_properties(test_aliked_capi_cpu_stability PROPERTIES
+                FIXTURES_REQUIRED aicore_model_assets)
+        endif()
+
+        aicore_add_registered_test(
             NAME test_aliked_capi_parity_512
             COMMAND $<TARGET_FILE:test_aliked_capi_parity>
                     ${_root}/lightglue_models/aliked-n16rot-f16.gguf
@@ -1730,6 +1752,7 @@ if(Python3_EXECUTABLE AND NOT CMAKE_CROSSCOMPILING)
     aicore_add_registered_test(NAME test_aicore_validation_runner
         COMMAND ${CMAKE_COMMAND} -E env
                 "AICORE_BUILD_CONFIG=$<CONFIG>"
+                "AICORE_LIBRARY=$<TARGET_FILE:AICore>"
                 ${_aicore_validation_runtime_env}
                 ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/test_validate_all.py)

@@ -19,6 +19,28 @@ static ggml_tensor* bias_chw(ggml_context* ctx, ggml_tensor* b) {
     return ggml_reshape_4d(ctx, b, 1, 1, b->ne[0], 1);
 }
 
+ggml_tensor* conv2d_im2col(ggml_context* ctx,
+                           ggml_tensor* w,
+                           ggml_tensor* x,
+                           int stride,
+                           int pad) {
+    if (w->type != GGML_TYPE_F32)
+        return ggml_conv_2d(ctx, w, x, stride, stride, pad, pad, 1, 1);
+    // Generic ggml_conv_2d narrows the input to F16 even with F32 weights.
+    // Keep the source model's F32 operands through the patch and DPT paths.
+    ggml_tensor* col = ggml_im2col(ctx, w, x, stride, stride, pad, pad, 1, 1,
+                                   true, GGML_TYPE_F32);
+    ggml_tensor* out = ggml_mul_mat(
+            ctx,
+            ggml_reshape_2d(ctx, w, w->ne[0] * w->ne[1] * w->ne[2], w->ne[3]),
+            ggml_reshape_2d(ctx, col, col->ne[0],
+                            col->ne[1] * col->ne[2] * col->ne[3]));
+    ggml_mul_mat_set_prec(out, GGML_PREC_F32);
+    out = ggml_reshape_4d(ctx, out, w->ne[3], col->ne[1], col->ne[2],
+                          col->ne[3]);
+    return ggml_cont(ctx, ggml_permute(ctx, out, 2, 0, 1, 3));
+}
+
 ggml_tensor* conv2d(ggml_context* ctx,
                     ggml_tensor* w,
                     ggml_tensor* b,
@@ -59,7 +81,7 @@ ggml_tensor* conv2d(ggml_context* ctx,
     else if (direct)
         y = ggml_conv_2d_direct(ctx, w, x, stride, stride, pad, pad, 1, 1);
     else
-        y = ggml_conv_2d(ctx, w, x, stride, stride, pad, pad, 1, 1);
+        y = conv2d_im2col(ctx, w, x, stride, pad);
     if (b) y = ggml_add(ctx, y, bias_chw(ctx, b));
     return y;
 }
@@ -73,6 +95,8 @@ ggml_tensor* conv_transpose2d_p0(ggml_context* ctx,
     // [KW,KH,OC,IC], which is exactly the straight dim-reversal of torch
     // ConvTranspose2d (IC,OC,KH,KW). x:[W,H,IC,N] -> [W_out,H_out,OC,N]
     ggml_tensor* y = ggml_conv_transpose_2d_p0(ctx, w, x, stride);
+    if (w->type == GGML_TYPE_F32)
+        ggml_conv_transpose_2d_p0_set_prec(y, GGML_PREC_F32);
     if (b) y = ggml_add(ctx, y, bias_chw(ctx, b));
     return y;
 }
@@ -80,10 +104,12 @@ ggml_tensor* conv_transpose2d_p0(ggml_context* ctx,
 ggml_tensor* interp_bilinear_ac(ggml_context* ctx,
                                 ggml_tensor* x,
                                 int out_w,
-                                int out_h) {
+                                int out_h,
+                                bool direct_coords) {
     return ggml_interpolate(
             ctx, x, out_w, out_h, x->ne[2], x->ne[3],
-            GGML_SCALE_MODE_BILINEAR | GGML_SCALE_FLAG_ALIGN_CORNERS);
+            GGML_SCALE_MODE_BILINEAR | GGML_SCALE_FLAG_ALIGN_CORNERS |
+                    (direct_coords ? GGML_SCALE_FLAG_DIRECT_COORDS : 0));
 }
 
 ggml_tensor* residual_conv_unit(ggml_context* ctx,
@@ -115,7 +141,8 @@ ggml_tensor* feature_fusion(ggml_context* ctx,
                             ggml_tensor* outw,
                             ggml_tensor* outb,
                             int out_w,
-                            int out_h) {
+                            int out_h,
+                            bool direct_coords) {
     ggml_tensor* y = top;
     // Fuse lateral skip connection through resConfUnit1 (only when present).
     if (lateral && rc1c1w) {
@@ -128,7 +155,7 @@ ggml_tensor* feature_fusion(ggml_context* ctx,
     // interpolate: explicit target size, else scale_factor 2.
     int ow = out_w > 0 ? out_w : (int)(y->ne[0] * 2);
     int oh = out_h > 0 ? out_h : (int)(y->ne[1] * 2);
-    y = interp_bilinear_ac(ctx, y, ow, oh);
+    y = interp_bilinear_ac(ctx, y, ow, oh, direct_coords);
     // out_conv: 1x1 stride1 pad0 WITH bias
     y = conv2d(ctx, outw, outb, y, 1, 0);
     return y;

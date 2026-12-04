@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
-"""Run the pinned X-AnyLabeling SAM2.1 or SAM-HQ ONNX pipeline on CPU.
+"""Run pinned X-AnyLabeling SAM image or camera-video references on CPU.
 
 The original encoder, decoder and prompt processing run unchanged. Only the
 session factory sets an explicit CPU provider and bounded reference threads.
 Raw encoder inputs, decoder outputs and source-resolution masks are retained.
+Video uses the original camera predictor and upstream prompt/tracking methods;
+PyTorch and ONNX Runtime are offline references, never product inference paths.
 """
 
 import argparse
 import ast
 from copy import deepcopy
+import hashlib
 import importlib.util
 import json
 import logging
+import os
 from pathlib import Path
+import sys
 import traceback
 from types import SimpleNamespace
 
@@ -29,21 +34,179 @@ SOURCE = "anylabeling/services/auto_labeling/__base__/sam2.py"
 SOURCE_SHA256 = "1598de1aad9c4dddba497d04b6c668ee951ff0e1552b2d6f9c85aeb43f89d325"
 PIPELINE_SOURCE = "anylabeling/services/auto_labeling/grounding_sam2.py"
 PIPELINE_SHA256 = "4e8a2e009d1580920292f0a96049bb575f795e1153458580bb1b1bee63b1a4f2"
-ENCODER_SHA256 = "af018af6814a7efb64e4370ec3e3ca756daadf7fc5e174d494118d196e3c7e62"
-DECODER_SHA256 = "cd90ebcaa2649c5fc1976c3a707388a4aa456a57799741f724ed193779fdd29c"
 SAM_HQ_SOURCE = "anylabeling/services/auto_labeling/grounding_sam.py"
 SAM_HQ_SOURCE_SHA256 = "7dd0ba6eba4fb6afd36a4242c9d5c3c96cbdac78dd9da21ce3619afd73088b37"
 SAM_HQ_ENCODER_SHA256 = "ffcdd1134e4078b30649a976a4ded694ffb13600bd390b8ac84f363e8d4591d8"
 SAM_HQ_DECODER_SHA256 = "77a3697b68d5ce4ae9a76218cff7cbc73aab5f8b01ea570ef8eb6b4380f3e1ac"
+VIDEO_SOURCE = "anylabeling/services/auto_labeling/segment_anything_2_video.py"
+VIDEO_SOURCE_SHA256 = "b20e4dbbc95114f4c8a6271a9fb301bf881101891851f44a8aee517a880cd069"
+VIDEO_IMAGE_SOURCE = "anylabeling/views/labeling/utils/opencv.py"
+VIDEO_IMAGE_SHA256 = "d632115f7d25b0fdc8d1a972cecac66f94c9933f471c6133632c81756a2d41f1"
+CAMERA_REVISION = "9238368a6db458f2e693bd10919f9827a09240cf"
+CAMERA_SOURCE_SHA256 = "f5bd7fcbc950eae47d8811e80e56fe3efad2aa9dcf2d144c107496077be48232"
+
+
+def run_video_reference(args, prompt):
+    """Capture one confirmed object, including the source's empty seed frame."""
+    if not all((args.source, args.predictor_source, args.checkpoint,
+                args.checkpoint_sha256, args.video_frame, prompt)):
+        raise ValueError("video requires source, predictor-source, checkpoint, "
+                         "checkpoint-sha256, video-frame and a point or box")
+    if (args.crop or args.pack_captures or args.detector_reference or
+            args.text or args.keywords or args.exemplar):
+        raise ValueError("camera video does not accept detector/crop requests")
+    source = args.source / VIDEO_SOURCE
+    image_source = args.source / VIDEO_IMAGE_SOURCE
+    if sha256(source) != VIDEO_SOURCE_SHA256:
+        raise ValueError("the pinned upstream video adapter changed")
+    if sha256(image_source) != VIDEO_IMAGE_SHA256:
+        raise ValueError("the pinned upstream image decoder changed")
+    frames = [args.image, *args.video_frame]
+    if any(path.suffix.lower() not in (".jpg", ".jpeg") for path in frames):
+        raise ValueError("the pinned video source accepts JPEG only")
+    files = {
+        str(path.relative_to(args.predictor_source)): sha256(path)
+        for folder in ("sam2", "sam2_configs")
+        for path in (args.predictor_source / folder).rglob("*")
+        if path.is_file() and path.suffix in (".py", ".yaml")
+    }
+    closure = hashlib.sha256("".join(
+        name + " " + digest + "\n"
+        for name, digest in sorted(files.items())).encode()).hexdigest()
+    if closure != CAMERA_SOURCE_SHA256:
+        raise ValueError("the pinned camera predictor source closure changed")
+    if sha256(args.checkpoint) != args.checkpoint_sha256:
+        raise ValueError("video checkpoint SHA-256 mismatch")
+    if "sam2" in sys.modules:
+        raise ValueError("video reference requires a fresh predictor process")
+    sys.path.insert(0, str(args.predictor_source.resolve()))
+    import torch
+    from sam2.build_sam import build_sam2_camera_predictor
+
+    torch.set_num_threads(args.threads)
+    torch.set_num_interop_threads(1)
+    cv2.setNumThreads(args.threads)
+    suffix = dict(tiny="t", small="s", **{"base-plus": "b+"}, large="l")
+    config = "sam2_hiera_" + suffix[args.variant] + ".yaml"
+    predictor = build_sam2_camera_predictor(config,
+                                            str(args.checkpoint),
+                                            device="cpu",
+                                            apply_postprocessing=False)
+    owner = next(node for node in ast.parse(source.read_text()).body
+                 if isinstance(node, ast.ClassDef) and
+                 node.name == "SegmentAnything2Video")
+    methods = [
+        node for node in owner.body
+        if isinstance(node, ast.FunctionDef) and node.name in (
+            "marks_to_prompts", "set_auto_labeling_prompt", "video_process")
+    ]
+    image_decoder = next(
+        node for node in ast.parse(image_source.read_text()).body
+        if isinstance(node, ast.FunctionDef) and
+        node.name == "qt_img_to_rgb_cv_img")
+    namespace = dict(np=np, cv2=cv2, os=os, logger=logging.getLogger(__name__))
+    exec(
+        compile(ast.Module(body=[image_decoder], type_ignores=[]),
+                str(image_source), "exec"), namespace)
+    exec(
+        compile(ast.Module(body=methods, type_ignores=[]), str(source), "exec"),
+        namespace)
+    context = SimpleNamespace(video_predictor=predictor,
+                              marks=prompt,
+                              prompts=[],
+                              labels=["AUTOLABEL_OBJECT"],
+                              group_ids=[1],
+                              is_first_init=True,
+                              replace=True,
+                              marks_to_prompts=None,
+                              post_process=lambda mask, index: [])
+    context.marks_to_prompts = lambda: namespace["marks_to_prompts"](context)
+    namespace["set_auto_labeling_prompt"](context)
+    observed = {}
+
+    def capture(ids, logits):
+        observed.update(object_ids=list(ids),
+                        logits=logits.detach().cpu().numpy().copy())
+
+    add_prompt, track = predictor.add_new_prompt, predictor.track
+
+    def capture_prompt(**kwargs):
+        result = add_prompt(**kwargs)
+        capture(result[1], result[2])
+        return result
+
+    def capture_track(image):
+        result = track(image)
+        capture(*result)
+        return result
+
+    predictor.add_new_prompt, predictor.track = capture_prompt, capture_track
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    report = dict(status="INCOMPLETE",
+                  family="sam2-video",
+                  upstream_revision=REVISION,
+                  source_sha256=VIDEO_SOURCE_SHA256,
+                  image_decoder_sha256=VIDEO_IMAGE_SHA256,
+                  predictor_revision=CAMERA_REVISION,
+                  predictor_source_sha256=closure,
+                  checkpoint_sha256=args.checkpoint_sha256,
+                  config=config,
+                  backend="cpu",
+                  threads=args.threads,
+                  torch_version=torch.__version__,
+                  opencv_version=cv2.__version__,
+                  prompt=prompt,
+                  scope="Single confirmed object; raw masks, no shape export",
+                  frames=[])
+    with torch.inference_mode():
+        for index, path in enumerate(frames):
+            digest = sha256(path)
+            pixels = namespace["qt_img_to_rgb_cv_img"](None, str(path))
+            observed.clear()
+            shapes, replace = namespace["video_process"](context, pixels,
+                                                         str(path))
+            logits = observed["logits"]
+            if (logits.shape != (1, 1, *pixels.shape[:2]) or
+                    not np.isfinite(logits).all() or shapes):
+                raise ValueError("invalid original video mask capture")
+            arrays = args.output.with_suffix(f".frame_{index}.npz")
+            np.savez(arrays,
+                     pixels=pixels,
+                     logits=logits,
+                     mask=(logits > 0).astype(np.uint8))
+            if sha256(path) != digest:
+                raise ValueError(
+                    "video reference input changed during inference")
+            report["frames"].append(
+                dict(index=index,
+                     image_sha256=digest,
+                     object_ids=observed["object_ids"],
+                     replace=replace,
+                     seed_frame=index == 0,
+                     arrays=dict(path=arrays.name, sha256=sha256(arrays))))
+            args.output.write_text(json.dumps(report, indent=2) + "\n")
+    report["status"] = "CAPTURE_COMPLETE_PENDING_CANDIDATE_COMPARISON"
+    args.output.write_text(json.dumps(report, indent=2) + "\n")
+
+
+def reference_digests(args):
+    if args.family == "sam-hq":
+        return (SAM_HQ_SOURCE_SHA256, SAM_HQ_ENCODER_SHA256,
+                SAM_HQ_DECODER_SHA256)
+    catalog = Path(__file__).resolve().parents[1] / "data/sample_assets.json"
+    assets = {
+        asset["id"]: asset
+        for asset in json.loads(catalog.read_text())["assets"]
+    }
+    prefix = "sam2-" + args.variant + "-source-"
+    return (SOURCE_SHA256, assets[prefix + "encoder"]["sha256"],
+            assets[prefix + "decoder"]["sha256"])
 
 
 def pack_captures(args, prompt):
     """Package authenticated source captures without rerunning inference."""
     sam_hq = args.family == "sam-hq"
-    source_digest, encoder_digest, decoder_digest = (
-        (SAM_HQ_SOURCE_SHA256, SAM_HQ_ENCODER_SHA256,
-         SAM_HQ_DECODER_SHA256) if sam_hq else
-        (SOURCE_SHA256, ENCODER_SHA256, DECODER_SHA256))
+    source_digest, encoder_digest, decoder_digest = reference_digests(args)
     if sam_hq and args.crop:
         raise ValueError("the pinned SAM-HQ pipeline has no SAM2 crop mode")
     exemplars = [
@@ -169,13 +332,22 @@ def pack_captures(args, prompt):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--family", choices=("sam2", "sam-hq"), default="sam2")
+    parser.add_argument("--family",
+                        choices=("sam2", "sam-hq", "sam2-video"),
+                        default="sam2")
+    parser.add_argument("--variant",
+                        choices=("tiny", "small", "base-plus", "large"),
+                        default="large")
     parser.add_argument("--source", type=Path)
     parser.add_argument("--encoder", type=Path)
     parser.add_argument("--decoder", type=Path)
     parser.add_argument("--image", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--threads", type=int, default=4)
+    parser.add_argument("--predictor-source", type=Path)
+    parser.add_argument("--checkpoint", type=Path)
+    parser.add_argument("--checkpoint-sha256")
+    parser.add_argument("--video-frame", type=Path, action="append", default=[])
     parser.add_argument("--pack-captures", nargs="+", type=Path)
     parser.add_argument("--detector-reference", type=Path)
     parser.add_argument("--detector-reference-sha256")
@@ -215,6 +387,11 @@ def main():
             len(box) != 4 or not np.isfinite(box).all()
             for box in args.exemplar):
         raise ValueError("invalid visual exemplar")
+    if args.threads < 1:
+        parser.error("positive reference threads are required")
+    if args.family == "sam2-video":
+        run_video_reference(args, prompt)
+        return
     if args.pack_captures:
         pack_captures(args, prompt)
         return
@@ -228,10 +405,8 @@ def main():
     sam_hq = args.family == "sam-hq"
     if sam_hq and args.crop:
         raise ValueError("the pinned SAM-HQ pipeline has no SAM2 crop mode")
-    source_name, source_digest, encoder_digest, decoder_digest = (
-        (SAM_HQ_SOURCE, SAM_HQ_SOURCE_SHA256, SAM_HQ_ENCODER_SHA256,
-         SAM_HQ_DECODER_SHA256) if sam_hq else
-        (SOURCE, SOURCE_SHA256, ENCODER_SHA256, DECODER_SHA256))
+    source_name = SAM_HQ_SOURCE if sam_hq else SOURCE
+    source_digest, encoder_digest, decoder_digest = reference_digests(args)
     for path, expected in ((args.source / source_name, source_digest),
                            (args.encoder, encoder_digest), (args.decoder,
                                                             decoder_digest)):

@@ -21,6 +21,7 @@
 #include "aicore/image_view.h"
 #include "aicore/loma_capi.h"
 #include "common/capi_utils.hpp"
+#include "common/image_utils.hpp"
 #include "common/model_cache.hpp"
 #include "tasks/lightglue/types.hpp"
 #include "tasks/loma/descriptor.hpp"
@@ -334,6 +335,42 @@ AICORE_CAPI int aicore_loma_descriptor_run_image_view(
     return aicore_loma_descriptor_run(ctx, &rgb, keypoints, count,
                                       keypoint_image_width,
                                       keypoint_image_height, out_features);
+}
+
+AICORE_CAPI int aicore_loma_descriptor_describe_source_image_view(
+        aicore_loma_descriptor_ctx* ctx,
+        const aicore_image_view* image,
+        const aicore_loma_keypoint* keypoints,
+        int32_t count,
+        int32_t keypoint_image_width,
+        int32_t keypoint_image_height,
+        aicore_loma_described_features* out_features) {
+    if (!ctx || !image || !out_features) return -1;
+    *out_features = {};
+    const auto started = aicore::capi::PipelineClock::now();
+    try {
+        aicore::img::Image source;
+        if (!aicore::img::image_from_view(*image, source)) {
+            ctx->error = "invalid LoMa source image";
+            return -1;
+        }
+        const auto resized = aicore::img::resize_u8_antialias(
+                source, 784, 784, aicore::img::ResampleFilter::Bicubic,
+                aicore::img::ResampleImpl::kPil);
+        const aicore_loma_rgb_image rgb = {resized.rgb.data(), 784, 784,
+                                           784 * 3};
+        const int status = aicore_loma_descriptor_run(
+                ctx, &rgb, keypoints, count, keypoint_image_width,
+                keypoint_image_height, out_features);
+        if (!status) aicore::capi::record_pipeline_e2e(ctx->timings, started);
+        return status;
+    } catch (const std::exception& error) {
+        ctx->error = error.what();
+        return -1;
+    } catch (...) {
+        ctx->error = "failed to prepare LoMa source image";
+        return -1;
+    }
 }
 
 AICORE_CAPI aicore_loma_matcher_options* aicore_loma_matcher_options_new(void) {

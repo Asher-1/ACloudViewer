@@ -144,6 +144,7 @@ struct DefAttnArgs {
     int head_dim;
     std::vector<int> sides;
     bool source_coordinates = false;
+    bool source_math = false;
 };
 
 void def_attn_op(ggml_tensor* dst, int ith, int nth, void* userdata) {
@@ -293,8 +294,8 @@ ggml_tensor* cross_attn_deformable(ggml_context* ctx,
      *   raw ne = (n_heads*n_points*2, NQ).
      *   Reshape to (2, n_points, n_heads, NQ) (xy fastest, then p, then h, then
      * q). */
-    ggml_tensor* so_raw = ops::linear(ctx, W_so, query_in, b_so,
-                                      args_userdata->source_coordinates);
+    ggml_tensor* so_raw =
+            ops::linear(ctx, W_so, query_in, b_so, args_userdata->source_math);
     ggml_tensor* so = ggml_reshape_4d(ctx, so_raw, 2,
                                       n_points * args_userdata->sides.size(),
                                       n_heads, NQ);
@@ -314,17 +315,17 @@ ggml_tensor* cross_attn_deformable(ggml_context* ctx,
     /* attention_weights: Linear(dim, n_heads*L*n_points). For L=1:
      *   raw ne = (n_heads*n_points, NQ).
      *   Reshape to (n_points, n_heads, NQ). Softmax over ne[0]=n_points. */
-    ggml_tensor* aw_raw = ops::linear(ctx, W_aw, query_in, b_aw,
-                                      args_userdata->source_coordinates);
+    ggml_tensor* aw_raw =
+            ops::linear(ctx, W_aw, query_in, b_aw, args_userdata->source_math);
     ggml_tensor* aw = ggml_reshape_3d(
             ctx, aw_raw, n_points * args_userdata->sides.size(), n_heads, NQ);
-    aw = ops::softmax(ctx, aw, args_userdata->source_coordinates);
+    aw = ops::softmax(ctx, aw, args_userdata->source_math);
 
     /* value: Linear(dim, dim) over memory. ne = (dim, N_in).
      *   Reshape to (head_dim, n_heads, N_in) — torch transpose+view equivalent.
      */
-    ggml_tensor* val = ops::linear(ctx, W_vp, memory, b_vp,
-                                   args_userdata->source_coordinates);
+    ggml_tensor* val =
+            ops::linear(ctx, W_vp, memory, b_vp, args_userdata->source_math);
     val = ggml_reshape_3d(ctx, val, head_dim, n_heads, N_in);
     val = ggml_cont(ctx, val);
 
@@ -345,8 +346,8 @@ ggml_tensor* cross_attn_deformable(ggml_context* ctx,
                            /*n_tasks*/ GGML_N_TASKS_MAX, (void*)args_userdata);
 
     /* Output projection. */
-    ggml_tensor* out = ops::linear(ctx, W_op, sampled, b_op,
-                                   args_userdata->source_coordinates);
+    ggml_tensor* out =
+            ops::linear(ctx, W_op, sampled, b_op, args_userdata->source_math);
     return out;
 }
 
@@ -407,15 +408,13 @@ ggml_tensor* decoder_layer(ggml_context* ctx,
     ggml_tensor* sa = self_attn_packed(
             ctx, qk_input, tgt, W_ip, b_ip, W_op, b_op, sa_heads,
             folded == m.tensors.end() ? nullptr : folded->second,
-            m.config.postprocess_mode == RfDetrPostprocessMode::XAnyLabeling);
+            m.config.uses_fused_source_math());
     publish(pub + "self_attn.output", sa);
 
     /* Post-LN: tgt = norm1(tgt + sa) */
     ggml_tensor* x = ggml_add(ctx, tgt, sa);
-    x = ops::layer_norm(
-            ctx, x, n1w, n1b,
-            m.config.postprocess_mode == RfDetrPostprocessMode::XAnyLabeling,
-            true);
+    x = ops::layer_norm(ctx, x, n1w, n1b, m.config.uses_fused_source_math(),
+                        true);
     publish(pub + "norm1.output", x);
 
     /* ---- Deformable cross-attention ---- */
@@ -423,6 +422,7 @@ ggml_tensor* decoder_layer(ggml_context* ctx,
     args_userdata->sides = projector_sides(m.config);
     args_userdata->source_coordinates =
             m.config.postprocess_mode == RfDetrPostprocessMode::XAnyLabeling;
+    args_userdata->source_math = m.config.uses_fused_source_math();
     ggml_tensor* ca = cross_attn_deformable(
             ctx, ca_query, memory, ref_xy, ref_wh, W_so, b_so, W_aw, b_aw, W_vp,
             b_vp, W_cop, b_cop, ca_heads, n_points, H, W, args_userdata);
@@ -430,16 +430,13 @@ ggml_tensor* decoder_layer(ggml_context* ctx,
 
     /* Post-LN: tgt = norm2(tgt + ca) */
     x = ggml_add(ctx, x, ca);
-    x = ops::layer_norm(
-            ctx, x, n2w, n2b,
-            m.config.postprocess_mode == RfDetrPostprocessMode::XAnyLabeling,
-            true);
+    x = ops::layer_norm(ctx, x, n2w, n2b, m.config.uses_fused_source_math(),
+                        true);
     publish(pub + "norm2.output", x);
 
     /* ---- FFN (linear1 → ReLU → linear2). Default activation in rfdetr is
      *      "relu" (see TransformerDecoderLayer.__init__). ---- */
-    const bool source_math =
-            m.config.postprocess_mode == RfDetrPostprocessMode::XAnyLabeling;
+    const bool source_math = m.config.uses_fused_source_math();
     ggml_tensor* h = ops::linear(ctx, W_l1, x, b_l1, source_math);
     publish(pub + "linear1.output", h);
     h = ggml_relu(ctx, h);
@@ -448,10 +445,8 @@ ggml_tensor* decoder_layer(ggml_context* ctx,
 
     /* Post-LN: tgt = norm3(tgt + ffn) */
     x = ggml_add(ctx, x, h);
-    x = ops::layer_norm(
-            ctx, x, n3w, n3b,
-            m.config.postprocess_mode == RfDetrPostprocessMode::XAnyLabeling,
-            true);
+    x = ops::layer_norm(ctx, x, n3w, n3b, m.config.uses_fused_source_math(),
+                        true);
     publish(pub + "output", x);
     return x;
 }
@@ -579,9 +574,7 @@ static ggml_tensor* decoder_forward_impl(
          * `decoder.norm.output` (single source of truth). */
         if (out_per_layer) {
             ggml_tensor* xn = ops::layer_norm(
-                    ctx, x, nfw, nfb,
-                    m.config.postprocess_mode ==
-                            RfDetrPostprocessMode::XAnyLabeling);
+                    ctx, x, nfw, nfb, m.config.uses_fused_source_math());
             publish("decoder.layer." + std::to_string(i) + ".post_norm", xn);
             out_per_layer[i] = xn;
             /* Avoid recomputing the final norm: when this is the last layer
@@ -593,9 +586,7 @@ static ggml_tensor* decoder_forward_impl(
         }
     }
 
-    x = ops::layer_norm(
-            ctx, x, nfw, nfb,
-            m.config.postprocess_mode == RfDetrPostprocessMode::XAnyLabeling);
+    x = ops::layer_norm(ctx, x, nfw, nfb, m.config.uses_fused_source_math());
     publish("decoder.norm.output", x);
     return x;
 }

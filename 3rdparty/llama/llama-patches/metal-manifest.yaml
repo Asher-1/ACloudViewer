@@ -121,3 +121,5 @@ patches:
       loads. Metal-only, CUDA/Vulkan untouched."
   - file: 0036-acv-rms-norm-hint-api.patch
     note: "Public ggml_rms_norm_set_hint API mirroring ggml_norm_set_hint so task runtimes can tag llama LLM RMS-norm nodes with the strict-f32 hint through cp.cb_eval. Consumed by 0033 to owner-scope the pinned scalar norm to wevisone/vlx (old-pinned upstream) while the llm task (pristine-new upstream) keeps the vectorized kernel. Registered in every backend manifest because the task runtime calls it unconditionally."
+  - file: 0038-acv-bilinear-align-corners-coordinate.patch
+    note: "Explicit GGML_SCALE_FLAG_DIRECT_COORDS selects multiply-before-divide bilinear align-corners coordinates for Depth V1/V2 source checkpoints. Unflagged callers retain pinned ggml arithmetic; nearest, bicubic, antialias and half-pixel paths keep their semantics. Require operator, independent source and backend gates; Metal replay alone is not native acceptance."

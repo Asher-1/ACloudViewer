@@ -121,26 +121,11 @@ option(AICore_CPU_ALL_VARIANTS
 # check. Keep option names/strings in sync with the docs (BUILD.md; CuMesh
 # rows live in core/AICore/docs/ARCHITECTURE.md).
 #
-# PLUGIN_STANDARD_QSAM3D is pre-declared here for the same reason: the PBR
-# auto-enable below reads it, and the photo wiring inherits the result —
-# both run before plugins/core/Standard/qSAM3D/CMakeLists.txt (root L800,
-# after core) gets to declare it. That plugin-side option() then no-ops on
-# this cache entry — keep the docstring identical.
-option( PLUGIN_STANDARD_QSAM3D "Install qSAM3D (SAM 3D Objects image-to-3D GGML) plugin" OFF )
-
-# SAM3D PBR auto-enable: CUDA + the qSAM3D plugin. An explicit
-# -DAICore_USE_SAM3D_PBR=ON/OFF always wins (option() never overwrites an
-# existing cache entry). 3rdparty_vtk availability cannot be known this
-# early (the VTK section of find_dependencies runs later) — pbr.cmake
-# degrades with a warning (CuMesh-style ladder) when the target was never
-# created, so the auto-enabled default stays build-safe.
-set(_sam3d_pbr_auto OFF)
-if(AICore_USE_CUDA AND PLUGIN_STANDARD_QSAM3D)
-    set(_sam3d_pbr_auto ON)
-endif()
+# A task capability depends on its backend, never on an optional plugin
+# consumer. Explicit cache values still override this backend-derived default.
 option(AICore_USE_SAM3D_PBR
-    "SAM3D: official native PBR pipeline (CUDA-only; auto-ON with AICore_USE_CUDA=ON + PLUGIN_STANDARD_QSAM3D=ON; opt-in vendors: nvdiffrast NC, mip-splatting NC, pymeshfix GPL)"
-    ${_sam3d_pbr_auto})
+    "SAM3D: official native PBR pipeline (CUDA-only; default follows AICore_USE_CUDA; opt-in vendors: nvdiffrast NC, mip-splatting NC, pymeshfix GPL)"
+    ${AICore_USE_CUDA})
 option(AICore_USE_SAM3D_PBR_NVDIFFRAST
     "SAM3D PBR: compile+link the vendored nvdiffrast 253ac4f cudaraster core (NVIDIA non-commercial license acknowledgment)"
     ON)

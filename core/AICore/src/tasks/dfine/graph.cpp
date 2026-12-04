@@ -57,7 +57,8 @@ ggml_tensor* reshape_to(ggml_context* ctx,
                         ggml_tensor* t,
                         const std::vector<int64_t>& s) {
     int64_t ne[4];
-    shape_ne(s, ne, nullptr);
+    if (!shape_ne(s, ne, nullptr) || ggml_nelements(t) != numel_of(s))
+        return nullptr;
     return ggml_reshape_4d(ctx, cont(ctx, t), ne[0], ne[1], ne[2], ne[3]);
 }
 
@@ -245,6 +246,7 @@ struct Lower {
         }
         SegmentGraph::Upload up;
         up.t = t;
+        ggml_set_input(t);
         const int64_t n = numel_of(c->shape);
         up.data.resize(n);
         if (c->is_int)
@@ -262,10 +264,13 @@ struct Lower {
         const TensorInfo* ti = info(nd.outputs[0]);
         if (ti) {
             int64_t ne[4];
-            shape_ne(ti->shape, ne, nullptr);
+            if (!shape_ne(ti->shape, ne, &err)) return nullptr;
             if (t->ne[0] != ne[0] || t->ne[1] != ne[1] || t->ne[2] != ne[2] ||
                 t->ne[3] != ne[3])
                 t = reshape_to(g.ctx, t, ti->shape);
+            if (!t)
+                return fail_null(
+                        "output element count differs from inferred shape");
         }
         g.values[nd.outputs[0]] = t;
         return t;
@@ -353,6 +358,26 @@ struct Lower {
         return out;
     }
 
+    ggml_tensor* conv_transpose(const Node& nd) {
+        ggml_tensor* x = get(nd.inputs[0]);
+        ggml_tensor* w = get(nd.inputs[1]);
+        if (!x || !w)
+            return fail_null("transpose convolution input/weight missing");
+        const auto strides = attr_ints(nd, "strides");
+        // Shape inference validates equal positive strides, zero padding,
+        // unit dilation and one group before lowering this audited export.
+        ggml_tensor* out =
+                ggml_conv_transpose_2d_p0(g.ctx, w, x, int(strides[0]));
+        ggml_conv_transpose_2d_p0_set_prec(out, GGML_PREC_F32);
+        if (nd.inputs.size() > 2 && !nd.inputs[2].empty()) {
+            ggml_tensor* bias = get(nd.inputs[2]);
+            if (!bias) return nullptr;
+            out = ggml_add(g.ctx, out,
+                           ggml_reshape_4d(g.ctx, bias, 1, 1, bias->ne[0], 1));
+        }
+        return out;
+    }
+
     ggml_tensor* matmul(const Node& nd) {
         const TensorInfo* ta = info(nd.inputs[0]);
         const TensorInfo* tb = info(nd.inputs[1]);
@@ -399,7 +424,11 @@ struct Lower {
                      nd.inputs[0].c_str(), nd.inputs[1].c_str());
             return fail_null(buf);
         }
-        return ggml_mul_mat(g.ctx, b, a);
+        ggml_tensor* out = ggml_mul_mat(g.ctx, b, a);
+        // GPU tensor-core defaults round F32 operands to F16, changing
+        // low-confidence top-k/NMS membership in the source F32 exports.
+        ggml_mul_mat_set_hint(out, GGML_HINT_STRICT_F32);
+        return out;
     }
 
     ggml_tensor* gemm(const Node& nd) {
@@ -427,6 +456,7 @@ struct Lower {
             return fail_null(buf);
         }
         ggml_tensor* out = ggml_mul_mat(g.ctx, b, a);
+        ggml_mul_mat_set_hint(out, GGML_HINT_STRICT_F32);
         if (nd.inputs.size() > 2 && !nd.inputs[2].empty()) {
             ggml_tensor* c = get(nd.inputs[2]);
             if (!c) return nullptr;
@@ -484,7 +514,9 @@ struct Lower {
                                        feature->ne[0] * feature->ne[1],
                                        feature->ne[2]);
         pixels = ggml_cont(g.ctx, ggml_transpose(g.ctx, pixels));
-        return ggml_mul_mat(g.ctx, pixels, cont(g.ctx, query));
+        ggml_tensor* out = ggml_mul_mat(g.ctx, pixels, cont(g.ctx, query));
+        ggml_mul_mat_set_hint(out, GGML_HINT_STRICT_F32);
+        return out;
     }
 
     ggml_tensor* softmax(const Node& nd) {
@@ -534,14 +566,20 @@ struct Lower {
             if (floored != want)
                 return fail_null("MaxPool ceil_mode not representable");
         }
-        return ggml_pool_2d(g.ctx, cont(g.ctx, x), GGML_OP_POOL_MAX, (int)k[0],
-                            (int)k[1], (int)s[0], (int)s[1], (float)p[1],
-                            (float)p[0]);
+        const auto kind =
+                nd.op == "AveragePool" ? GGML_OP_POOL_AVG : GGML_OP_POOL_MAX;
+        if (nd.op == "AveragePool" &&
+            std::any_of(p.begin(), p.end(), [](int64_t v) { return v != 0; }))
+            return fail_null(
+                    "AveragePool padding requires explicit divisor semantics");
+        return ggml_pool_2d(g.ctx, cont(g.ctx, x), kind, (int)k[0], (int)k[1],
+                            (int)s[0], (int)s[1], (float)p[1], (float)p[0]);
     }
 
     ggml_tensor* resize(const Node& nd) {
         const auto mode = attr_str(nd, "mode", "nearest");
-        const auto coordinates = attr_str(nd, "coordinate_transformation_mode", "asymmetric");
+        const auto coordinates =
+                attr_str(nd, "coordinate_transformation_mode", "asymmetric");
         const bool nearest = mode == "nearest" && coordinates == "asymmetric";
         const bool linear = mode == "linear" && coordinates == "half_pixel";
         if ((!nearest && !linear) || attr_int(nd, "antialias", 0) != 0)
@@ -551,9 +589,10 @@ struct Lower {
         const TensorInfo* ti = info(nd.outputs[0]);
         const int r = (int)ti->shape.size();
         // ggml nearest maps i -> floor(i * in / out): ONNX asymmetric/floor.
-        return ggml_interpolate(g.ctx, cont(g.ctx, x), ti->shape[r - 1],
-                                ti->shape[r - 2], x->ne[2], x->ne[3],
-                                nearest ? GGML_SCALE_MODE_NEAREST : GGML_SCALE_MODE_BILINEAR);
+        return ggml_interpolate(
+                g.ctx, cont(g.ctx, x), ti->shape[r - 1], ti->shape[r - 2],
+                x->ne[2], x->ne[3],
+                nearest ? GGML_SCALE_MODE_NEAREST : GGML_SCALE_MODE_BILINEAR);
     }
 
     ggml_tensor* reduce_max(const Node& nd) {
@@ -580,6 +619,7 @@ struct Lower {
         ggml_tensor* eye = ggml_new_tensor_2d(g.ctx, GGML_TYPE_F32, c, c);
         SegmentGraph::Upload up;
         up.t = eye;
+        ggml_set_input(eye);
         up.data.assign(c * c, 0.f);
         for (int64_t i = 0; i < c; ++i) up.data[i * c + i] = 1.f;
         g.uploads.push_back(std::move(up));
@@ -655,9 +695,14 @@ struct Lower {
             if (!const_ints_of(m, nd.inputs[4], &steps))
                 return fail_null("Slice steps not constant");
             for (int64_t s : steps)
-                if (s != 1) return fail_null("Slice step != 1");
+                if (s <= 0) return fail_null("Slice step must be positive");
         }
+        if (steps.empty()) steps.assign(axes.size(), 1);
+        if (starts.size() != axes.size() || ends.size() != axes.size() ||
+            steps.size() != axes.size())
+            return fail_null("Slice parameter sizes");
         int64_t ne[4] = {x->ne[0], x->ne[1], x->ne[2], x->ne[3]};
+        size_t nb[4] = {x->nb[0], x->nb[1], x->nb[2], x->nb[3]};
         size_t offset = 0;
         for (size_t k = 0; k < axes.size(); ++k) {
             const int d = r - 1 - norm_axis(axes[k], r);
@@ -667,11 +712,21 @@ struct Lower {
             st = std::max<int64_t>(0, std::min(st, dim));
             en = std::max<int64_t>(0, std::min(en, dim));
             if (en < st) return fail_null("Slice negative range");
-            ne[d] = en - st;
+            ne[d] = (en - st + steps[k] - 1) / steps[k];
             offset += (size_t)st * x->nb[d];
+            nb[d] *= size_t(steps[k]);
         }
-        return ggml_view_4d(g.ctx, x, ne[0], ne[1], ne[2], ne[3], x->nb[1],
-                            x->nb[2], x->nb[3], offset);
+        if (nb[0] == x->nb[0])
+            return ggml_view_4d(g.ctx, x, ne[0], ne[1], ne[2], ne[3], nb[1],
+                                nb[2], nb[3], offset);
+        // A scalar leading axis lets the public view API express a stepped
+        // innermost run without modifying tensor strides behind ggml's back.
+        if (ne[3] != 1)
+            return fail_null("stepped innermost Slice needs unit batch");
+        ggml_tensor* view = ggml_view_4d(g.ctx, x, 1, ne[0], ne[1], ne[2],
+                                         nb[0], nb[1], nb[2], offset);
+        return ggml_reshape_4d(g.ctx, ggml_cont(g.ctx, view), ne[0], ne[1],
+                               ne[2], ne[3]);
     }
 
     ggml_tensor* split(const Node& nd, int out_idx) {
@@ -876,6 +931,8 @@ struct Lower {
             out = binop(nd, 3);
         else if (op == "Conv")
             out = conv(nd);
+        else if (op == "ConvTranspose")
+            out = conv_transpose(nd);
         else if (op == "MatMul")
             out = matmul(nd);
         else if (op == "Gemm")
@@ -890,7 +947,7 @@ struct Lower {
             out = softmax(nd);
         else if (op == "GridSample")
             out = grid_sample(nd);
-        else if (op == "MaxPool")
+        else if (op == "MaxPool" || op == "AveragePool")
             out = max_pool(nd);
         else if (op == "Resize")
             out = resize(nd);
@@ -910,7 +967,10 @@ struct Lower {
                 ggml_tensor* t = split(nd, (int)k);
                 if (!t) return false;
                 const TensorInfo* ti = info(nd.outputs[k]);
-                g.values[nd.outputs[k]] = reshape_to(g.ctx, t, ti->shape);
+                t = reshape_to(g.ctx, t, ti->shape);
+                if (!t)
+                    return fail("Split shape differs from its element count");
+                g.values[nd.outputs[k]] = t;
             }
             return true;
         } else if (op == "Concat")
@@ -919,7 +979,21 @@ struct Lower {
             out = transpose(nd);
         else if (op == "Pad")
             out = pad(nd);
-        else if (op == "Clip")
+        else if (op == "Expand" || op == "Tile") {
+            auto* input = get(nd.inputs[0]);
+            const auto* output = info(nd.outputs[0]);
+            int64_t ne[4];
+            if (!input || !output || !shape_ne(output->shape, ne, &err))
+                return false;
+            for (int i = 0; i < 4; ++i) {
+                if (ne[i] <= 0 || ne[i] % input->ne[i] != 0)
+                    return fail("repetition requires whole input axes");
+                if (op == "Expand" && input->ne[i] != 1 &&
+                    input->ne[i] != ne[i])
+                    return fail("Expand requires unit-axis broadcasting");
+            }
+            out = repeat_to(g.ctx, input, ne);
+        } else if (op == "Clip")
             out = clip(nd);
         else if (op == "Reshape" || op == "Squeeze" || op == "Unsqueeze" ||
                  op == "Flatten")
@@ -927,11 +1001,25 @@ struct Lower {
             out = get(nd.inputs[0]);
         else if (op == "Relu")
             out = ggml_relu(g.ctx, get(nd.inputs[0]));
+        else if (op == "Neg")
+            out = ggml_neg(g.ctx, get(nd.inputs[0]));
+        else if (op == "Cos")
+            out = ggml_cos(g.ctx, cont(g.ctx, get(nd.inputs[0])));
+        else if (op == "Sin")
+            out = ggml_sin(g.ctx, cont(g.ctx, get(nd.inputs[0])));
         else if (op == "Sigmoid")
-            out = ggml_sigmoid(g.ctx, get(nd.inputs[0]));
+            // A Transpose may leave the innermost row strided.
+            out = ggml_sigmoid(g.ctx, cont(g.ctx, get(nd.inputs[0])));
         else if (op == "Log")
             out = ggml_log(g.ctx, get(nd.inputs[0]));
-        else if (op == "Floor")
+        else if (op == "Sqrt")
+            out = ggml_sqrt(g.ctx, get(nd.inputs[0]));
+        else if (op == "Pow") {
+            float exponent = 0.f;
+            if (!const_scalar(m, nd.inputs[1], &exponent) || exponent != 2.f)
+                return fail("unsupported Pow exponent");
+            out = ggml_sqr(g.ctx, get(nd.inputs[0]));
+        } else if (op == "Floor")
             out = ggml_floor(g.ctx, get(nd.inputs[0]));
         else if (op == "Ceil")
             out = ggml_ceil(g.ctx, get(nd.inputs[0]));
@@ -1002,9 +1090,12 @@ bool build_segment_graph(const Model& m,
         // Mark every segment output so gallocr never reuses its buffer: the
         // host read-back feeds the next segment, so a reused (overwritten)
         // output would corrupt downstream inference (rfdetr/yolo contract).
-        ggml_set_output(it->second);
-        out->outputs.push_back(it->second);
-        ggml_build_forward_expand(out->gf, it->second);
+        // Host read-back consumes ONNX row-major bytes. A final Transpose
+        // may still be a strided view, so materialize it at this boundary.
+        auto* output = cont(out->ctx, it->second);
+        ggml_set_output(output);
+        out->outputs.push_back(output);
+        ggml_build_forward_expand(out->gf, output);
     }
     return true;
 }

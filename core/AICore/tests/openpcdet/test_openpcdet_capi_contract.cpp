@@ -12,6 +12,8 @@
 
 #include <gtest/gtest.h>
 
+#include <QFile>
+#include <QTemporaryDir>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -408,6 +410,63 @@ TEST(OpenPcdetCApiContract, ModelFreeAbiCatalogAndNullContracts) {
     stale.abi_version = AICORE_OPENPCDET_SCENE_ABI_VERSION + 1;
     EXPECT_EQ(aicore_openpcdet_detect_scene(stale_ctx, &stale), -1);
     aicore_openpcdet_free(stale_ctx);
+}
+
+TEST(OpenPCDetCApiContract,
+     SceneBuffersHaveOneReleaseOwnerAndAllMatricesAreChecked) {
+    QTemporaryDir temp;
+    ASSERT_TRUE(temp.isValid());
+    auto write = [&](const char* name, const QByteArray& bytes) {
+        QFile file(temp.filePath(QString::fromLatin1(name)));
+        return file.open(QIODevice::WriteOnly) &&
+               file.write(bytes) == bytes.size();
+    };
+    ASSERT_TRUE(write(
+            "scene.json",
+            R"({"num_cameras":1,"image_height":1,"image_width":1,"image_channels":3})"));
+    ASSERT_TRUE(write("images.bin", QByteArray(3 * sizeof(float), '\0')));
+    for (const char* name :
+         {"lidar_to_image.bin", "camera_to_lidar.bin", "camera_intrinsics.bin",
+          "image_aug.bin", "lidar_aug.bin"})
+        ASSERT_TRUE(write(name, QByteArray(16 * sizeof(float), '\0')));
+    const auto root = temp.path().toUtf8();
+    aicore_openpcdet_scene scene{};
+    char* error = nullptr;
+    for (int i = 0; i < 10; ++i) {
+        ASSERT_EQ(aicore_openpcdet_load_scene_dir(root.constData(), &scene,
+                                                  &error),
+                  0)
+                << (error ? error : "");
+        ASSERT_NE(scene.images, nullptr);
+        EXPECT_EQ(scene.num_cameras, 1);
+        EXPECT_EQ(scene.images[0], 0.0f);
+    }
+    aicore_openpcdet_free_scene(&scene);
+    EXPECT_EQ(scene.images, nullptr);
+    EXPECT_EQ(scene.abi_version, 0);
+    aicore_openpcdet_free_scene(&scene);
+    // These matrices were previously omitted from the size audit.
+    for (const char* name :
+         {"camera_intrinsics.bin", "image_aug.bin", "lidar_aug.bin"}) {
+        ASSERT_TRUE(write(name, QByteArray(sizeof(float), '\0')));
+        EXPECT_EQ(aicore_openpcdet_load_scene_dir(root.constData(), &scene,
+                                                  &error),
+                  -1);
+        ASSERT_NE(error, nullptr);
+        EXPECT_NE(std::strstr(error, "sizes inconsistent"), nullptr);
+        aicore_openpcdet_free_buffer(error);
+        error = nullptr;
+        ASSERT_TRUE(write(name, QByteArray(16 * sizeof(float), '\0')));
+    }
+    ASSERT_TRUE(write(
+            "scene.json",
+            R"({"num_cameras":2147483647,"image_height":2147483647,"image_width":2147483647,"image_channels":3})"));
+    EXPECT_EQ(aicore_openpcdet_load_scene_dir(root.constData(), &scene, &error),
+              -1);
+    ASSERT_NE(error, nullptr);
+    EXPECT_NE(std::strstr(error, "overflow"), nullptr);
+    aicore_openpcdet_free_buffer(error);
+    aicore_openpcdet_free_scene(&scene);
 }
 
 int main(int argc, char** argv) {

@@ -186,9 +186,14 @@ bool Model::load(const std::string& path, std::string* error) {
     if (gguf_find_key(gguf, "dfine.task") >= 0 &&
         !kv_str(gguf, "dfine.task", &task))
         return fail("invalid dfine.task");
-    if (task != "detect" && task != "segment")
+    if (task != "detect" && task != "segment" && task != "obb")
         return fail("unknown dfine.task");
     segmentation = task == "segment";
+    oriented_boxes = task == "obb";
+    if (oriented_boxes &&
+        (gguf_find_key(gguf, "dfine.preprocess.resize") < 0 ||
+         gguf_find_key(gguf, "dfine.postprocess.box_format") < 0))
+        return fail("oriented-box coordinate contract is missing");
     if (segmentation) {
         image_input = "input";
         if (!kv_f32(gguf, "dfine.postprocess.iou_threshold", &iou_threshold) ||
@@ -202,6 +207,68 @@ bool Model::load(const std::string& path, std::string* error) {
         static_cast<int>(class_names.size()) != num_classes)
         return fail("dfine.class_names missing or inconsistent");
 
+    if (gguf_find_key(gguf, "dfine.preprocess.resize") >= 0) {
+        std::string resize;
+        if (!kv_str(gguf, "dfine.preprocess.resize", &resize))
+            return fail("invalid dfine.preprocess.resize");
+        yolox = !segmentation && resize == "opencv_linear_top_left_pad_114";
+        yolo_nas = !segmentation &&
+                   resize == "opencv_linear_nas_center_pad_114_bgr";
+        top_left_raw_pixels =
+                yolox ||
+                (!segmentation && resize == "opencv_linear_top_left_pad_one");
+        cubic_resize =
+                !segmentation && resize == "opencv_cubic_stretch_original_size";
+        stretch_original_size =
+                cubic_resize ||
+                (!segmentation &&
+                 resize == "opencv_linear_stretch_original_size");
+        if (oriented_boxes &&
+            resize != "pil_bilinear_aspect_preserving_top_left_pad")
+            return fail("unsupported oriented-box preprocessing");
+        if (!oriented_boxes && !stretch_original_size && !top_left_raw_pixels &&
+            !yolo_nas &&
+            resize != (segmentation ? "bilinear_stretch"
+                                    : "bilinear_aspect_preserving_centred_pad"))
+            return fail("unsupported dfine.preprocess.resize");
+    }
+    if (gguf_find_key(gguf, "dfine.postprocess.score_comparison") >= 0) {
+        std::string comparison;
+        if (!kv_str(gguf, "dfine.postprocess.score_comparison", &comparison) ||
+            (comparison != "greater" && comparison != "greater_equal"))
+            return fail("unsupported score comparison");
+        inclusive_threshold = comparison == "greater_equal";
+    }
+    if (gguf_find_key(gguf, "dfine.postprocess.box_format") >= 0) {
+        std::string format;
+        if (!kv_str(gguf, "dfine.postprocess.box_format", &format) ||
+            (format != "xyxy" && format != "normalized_cxcywh" &&
+             format != "yolox_grid_cxcywh" &&
+             format != "cxcywhr_original_size"))
+            return fail("unsupported detection box format");
+        if ((format == "cxcywhr_original_size") != oriented_boxes)
+            return fail("oriented-box task and coordinate encoding differ");
+        if ((format == "yolox_grid_cxcywh") != yolox)
+            return fail("YOLOX pixel and box encodings differ");
+        normalized_cxcywh = format == "normalized_cxcywh";
+        if (normalized_cxcywh) {
+            std::string suppression;
+            if (!stretch_original_size || segmentation ||
+                !kv_str(gguf, "dfine.postprocess.nms", &suppression) ||
+                suppression != "none")
+                return fail("invalid normalized-box detection contract");
+        }
+    }
+    if (top_left_raw_pixels || yolo_nas) {
+        std::string suppression;
+        if (!kv_str(gguf, "dfine.postprocess.nms", &suppression) ||
+            suppression != (yolox      ? "numpy_class_agnostic_inclusive_pixel"
+                            : yolo_nas ? "opencv_class_agnostic_float_xywh"
+                                       : "opencv_class_agnostic_integer") ||
+            !kv_f32(gguf, "dfine.postprocess.iou_threshold", &iou_threshold) ||
+            !(iou_threshold > 0.f && iou_threshold <= 1.f))
+            return fail("invalid raw-pixel NMS contract");
+    }
     // Weight descriptors: ggml ne is the reverse of the ONNX dims.
     const int64_t nt = gguf_get_n_tensors(gguf);
     for (int64_t i = 0; i < nt; ++i) {
@@ -227,8 +294,22 @@ bool Model::load(const std::string& path, std::string* error) {
         info[name] = ti;
     }
     if (!info.count(image_input) ||
-        (!segmentation && !info.count("orig_target_sizes")))
+        (!segmentation && !top_left_raw_pixels && !normalized_cxcywh &&
+         !yolo_nas && !info.count("orig_target_sizes")))
         return fail("graph inputs do not match the D-FINE task");
+    if (gguf_find_key(gguf, "dfine.postprocess.score_transform") >= 0) {
+        std::string transform;
+        if (!normalized_cxcywh ||
+            !kv_str(gguf, "dfine.postprocess.score_transform", &transform) ||
+            transform != "sigmoid_if_any_outside_open_unit_interval")
+            return fail("unsupported detection score transform");
+        sigmoid_if_unbounded = true;
+    }
+    if (gguf_find_key(gguf, "dfine.postprocess.clip_min") >= 0 &&
+        (!normalized_cxcywh ||
+         !kv_f32(gguf, "dfine.postprocess.clip_min", &clip_min) ||
+         clip_min != 1.f))
+        return fail("unsupported detection lower coordinate bound");
     // Weight shapes/dtypes (ONNX logical order). ggml pads every tensor to 4
     // dims and drops the original rank (scalars vs [1]), so the converter
     // pins the exact ONNX shapes in dfine.graph.initializer_shapes.
@@ -251,6 +332,18 @@ bool Model::load(const std::string& path, std::string* error) {
     }
     if (info.size() < weights.size() + inputs_json.size())
         return fail("initializer shapes do not cover every weight");
+
+    std::vector<std::string> outputs_json;
+    if (!kv_str_array(gguf, "dfine.graph.outputs", &outputs_json) ||
+        outputs_json.empty())
+        return fail("missing dfine.graph.outputs");
+    for (const auto& text : outputs_json) {
+        Json::Value value;
+        if (!parse_json(text, &value, error) || !value["name"].isString() ||
+            value["name"].asString().empty())
+            return fail("invalid graph output");
+        graph_outputs.push_back(value["name"].asString());
+    }
 
     // Topology.
     std::vector<std::string> nodes_json;
@@ -291,7 +384,8 @@ bool Model::load(const std::string& path, std::string* error) {
         img->shape[1] != 3 || img->shape[2] != image_size ||
         img->shape[3] != image_size)
         return fail("images input is not [1,3,S,S]");
-    if (segments.size() != 3) return fail("expected three device segments");
+    if (segments.empty() || segments.size() > 3)
+        return fail("expected one to three device segments");
     AICORE_LOG_INFO("[dfine] ",
                     "loaded %s (%zu nodes, %zu weights, %d classes)",
                     variant.c_str(), nodes.size(), weights.size(), num_classes);

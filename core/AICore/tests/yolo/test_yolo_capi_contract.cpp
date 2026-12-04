@@ -17,6 +17,7 @@
 #include <cstring>
 #include <initializer_list>
 #include <limits>
+#include <string>
 
 #include "aicore/yolo_capi.h"
 
@@ -36,6 +37,7 @@ TEST(YoloCApiContract, AbiAndNullReleaseQueries) {
 
     EXPECT_EQ(aicore_yolo_load_opts(nullptr, nullptr), nullptr);
     EXPECT_EQ(aicore_yolo_is_ready(nullptr), 0);
+    EXPECT_EQ(aicore_yolo_set_class_filter(nullptr, nullptr, 0), -1);
     EXPECT_EQ(aicore_yolo_last_error(nullptr), nullptr);
 }
 
@@ -73,6 +75,8 @@ TEST(YoloCApiContract, ProbabilityThresholdsAcceptEndpointsAndRejectNonFinite) {
     aicore_yolo_options_set_iou_thres(opts, 0.6f);
     aicore_yolo_options_set_top_k(opts, 42);
     aicore_yolo_options_set_input_size(opts, 640, 480);
+    aicore_yolo_options_set_letterbox_auto(opts, 0);
+    aicore_yolo_options_set_letterbox_auto(opts, 1);
     aicore_yolo_options_set_log_level(opts, 1);
     aicore_yolo_options_set_keep_all_ops(opts, 1);
     aicore_yolo_options_set_profile_ops(opts, 1);
@@ -112,6 +116,7 @@ TEST(YoloCApiContract, NullSettersOpenVocabularyAndDefaultThresholds) {
     aicore_yolo_options_set_iou_thres(nullptr, 0.6f);
     aicore_yolo_options_set_top_k(nullptr, 42);
     aicore_yolo_options_set_input_size(nullptr, 640, 480);
+    aicore_yolo_options_set_letterbox_auto(nullptr, 0);
     aicore_yolo_options_set_log_level(nullptr, 1);
     aicore_yolo_options_set_keep_all_ops(nullptr, 1);
     aicore_yolo_options_set_profile_ops(nullptr, 1);
@@ -274,9 +279,10 @@ TEST(YoloCApiContract, CatalogRolePartitionAndTextConditioning) {
     // Model catalog contract: task-tagged entries over the full published
     // release (230 = 3 quant x 77 variants minus the bridge's unpublished
     // f32; the 77 include the 5 native reid encoders published 2026-09-19;
-    // counts must be stable).
+    // counts must be stable), plus one hundred and twenty-eight pinned source
+    // conversion recipes.
     const int n_total = aicore_yolo_model_count(AICORE_YOLO_ROLE_ANY);
-    EXPECT_GT(n_total, 0);
+    EXPECT_EQ(n_total, 358);
     EXPECT_EQ(aicore_yolo_model_at(-1, AICORE_YOLO_ROLE_ANY), nullptr);
     EXPECT_EQ(aicore_yolo_model_at(n_total, AICORE_YOLO_ROLE_ANY), nullptr);
     for (int i = 0; i < n_total; ++i) {
@@ -292,15 +298,17 @@ TEST(YoloCApiContract, CatalogRolePartitionAndTextConditioning) {
         int expected;
     };
     const RoleCount kRoleCounts[] = {
-            {AICORE_YOLO_ROLE_DETECTION, 30},  // 10 detect x 3
-            {AICORE_YOLO_ROLE_DEPTH, 15},      // 5 depth x 3
-            {AICORE_YOLO_ROLE_SEGMENT, 30},    // 10 closed-set seg x 3
-            {AICORE_YOLO_ROLE_POSE, 15},       // 5 pose x 3
-            {AICORE_YOLO_ROLE_OBB, 30},        // 10 obb (640 + 1024) x 3
-            {AICORE_YOLO_ROLE_CLASSIFY, 30},   // 5 cls + 5 native reid x 3
-            {AICORE_YOLO_ROLE_SEMANTIC, 30},   // 10 sem (640 + 1024) x 3
-            {AICORE_YOLO_ROLE_WORLD, 12},      // 4 world x 3
-            {AICORE_YOLO_ROLE_YOLOE, 30},      // 10 yoloe (incl. -pf) x 3
+            {AICORE_YOLO_ROLE_DETECTION,
+             120},  // 10 published + 23 x 3 + 5 x 2 + 11 F32 local
+            {AICORE_YOLO_ROLE_DEPTH, 15},    // 5 depth x 3
+            {AICORE_YOLO_ROLE_SEGMENT, 33},  // 10 published + 1 local x 3
+            {AICORE_YOLO_ROLE_POSE, 24},     // 5 published + 3 local x 3
+            {AICORE_YOLO_ROLE_OBB, 36},      // 10 published + 2 local x 3
+            {AICORE_YOLO_ROLE_CLASSIFY,
+             38},  // 5 cls + 5 reid + 2 local x 3 + YOLOv5s x 2
+            {AICORE_YOLO_ROLE_SEMANTIC, 30},  // 10 sem (640 + 1024) x 3
+            {AICORE_YOLO_ROLE_WORLD, 24},     // 4 published + 4 source x 3
+            {AICORE_YOLO_ROLE_YOLOE, 30},     // 10 yoloe (incl. -pf) x 3
             {AICORE_YOLO_ROLE_TEXT, 8},  // 2 text towers x 3 + mclip f16+q8_0
     };
     int role_sum = 0;
@@ -313,6 +321,179 @@ TEST(YoloCApiContract, CatalogRolePartitionAndTextConditioning) {
     }
     // The roles partition the catalog.
     EXPECT_EQ(role_sum, n_total);
+    for (const char* filename :
+         {"yolo11s-source-f32.gguf",
+          "yolo11s-source-f16.gguf",
+          "yolo11s-source-q8_0.gguf",
+          "yolo11s-seg-source-f32.gguf",
+          "yolo11s-seg-source-f16.gguf",
+          "yolo11s-seg-source-q8_0.gguf",
+          "yolo11s-pose-source-f32.gguf",
+          "yolo11s-pose-source-f16.gguf",
+          "yolo11s-pose-source-q8_0.gguf",
+          "yolo11s-obb-source-f32.gguf",
+          "yolo11s-obb-source-f16.gguf",
+          "yolo11s-obb-source-q8_0.gguf",
+          "yolov5s-cls-source-f32.gguf",
+          "yolov5s-cls-source-f16.gguf",
+          "yolo11s-cls-source-f32.gguf",
+          "yolo11s-cls-source-f16.gguf",
+          "yolo11s-cls-source-attention-f16-q8_0.gguf",
+          "yolov8s-cls-source-f32.gguf",
+          "yolov8s-cls-source-f16.gguf",
+          "yolov8s-cls-source-q8_0.gguf",
+          "yolov8n-pose-source-f32.gguf",
+          "yolov8n-pose-source-f16.gguf",
+          "yolov8n-pose-source-q8_0.gguf",
+          "yolov8s-obb-source-f32.gguf",
+          "yolov8s-obb-source-f16.gguf",
+          "yolov8s-obb-source-q8_0.gguf",
+          "yolov8s-worldv2-source-f32.gguf",
+          "yolov8s-worldv2-source-f16.gguf",
+          "yolov8s-worldv2-source-q8_0.gguf",
+          "yolov8m-worldv2-source-f32.gguf",
+          "yolov8m-worldv2-source-f16.gguf",
+          "yolov8m-worldv2-source-q8_0.gguf",
+          "yolov8l-worldv2-source-f32.gguf",
+          "yolov8l-worldv2-source-f16.gguf",
+          "yolov8l-worldv2-source-q8_0.gguf",
+          "yolov8x-worldv2-source-f32.gguf",
+          "yolov8x-worldv2-source-f16.gguf",
+          "yolov8x-worldv2-source-q8_0.gguf",
+          "yolov8n-oiv7-source-f32.gguf",
+          "yolov8n-oiv7-source-f16.gguf",
+          "yolov8n-oiv7-source-q8_0.gguf",
+          "yolov8s-oiv7-source-f32.gguf",
+          "yolov8s-oiv7-source-f16.gguf",
+          "yolov8s-oiv7-source-q8_0.gguf",
+          "yolov8m-oiv7-source-f32.gguf",
+          "yolov8m-oiv7-source-f16.gguf",
+          "yolov8m-oiv7-source-q8_0.gguf",
+          "yolov8l-oiv7-source-f32.gguf",
+          "yolov8l-oiv7-source-f16.gguf",
+          "yolov8l-oiv7-source-q8_0.gguf",
+          "yolov8x-oiv7-source-f32.gguf",
+          "yolov8x-oiv7-source-f16.gguf",
+          "yolov8x-oiv7-source-q8_0.gguf",
+          "yolov8x6-oiv7-source-f32.gguf",
+          "yolov8x6-oiv7-source-f16.gguf",
+          "yolov8x6-oiv7-source-q8_0.gguf",
+          "yolov8x-pose-p6-source-f32.gguf",
+          "yolov8x-pose-p6-source-f16.gguf",
+          "yolov8x-pose-p6-source-q8_0.gguf",
+          "yolov10n-source-f32.gguf",
+          "yolov10n-source-f16.gguf",
+          "yolov10n-source-q8_0.gguf",
+          "yolov10s-source-f32.gguf",
+          "yolov10s-source-f16.gguf",
+          "yolov10s-source-q8_0.gguf",
+          "yolov10m-source-f32.gguf",
+          "yolov10m-source-f16.gguf",
+          "yolov10m-source-q8_0.gguf",
+          "yolov10b-source-f32.gguf",
+          "yolov10b-source-f16.gguf",
+          "yolov10b-source-q8_0.gguf",
+          "yolov10l-source-f32.gguf",
+          "yolov10l-source-f16.gguf",
+          "yolov10l-source-q8_0.gguf",
+          "yolov10x-source-f32.gguf",
+          "yolov10x-source-f16.gguf",
+          "yolov10x-source-q8_0.gguf",
+          "yolov9c-source-f32.gguf",
+          "yolov9c-source-f16.gguf",
+          "yolov9c-source-q8_0.gguf",
+          "yolov9e-source-f32.gguf",
+          "yolov9e-source-f16.gguf",
+          "yolov9e-source-q8_0.gguf",
+          "gelan-c-source-f32.gguf",
+          "gelan-c-source-f16.gguf",
+          "gelan-c-source-f16-feature-regression-q8_0.gguf",
+          "gelan-e-source-f32.gguf",
+          "gelan-e-source-f16.gguf",
+          "gelan-e-source-q8_0.gguf",
+          "yolo12n-source-f32.gguf",
+          "yolo12n-source-backbone-f32-f16.gguf",
+          "yolo12n-source-backbone-f32-last-mlp-q8_0.gguf",
+          "yolo12s-source-f32.gguf",
+          "yolo12s-source-f16.gguf",
+          "yolo12s-source-mlp-q8_0.gguf",
+          "yolo12m-source-f32.gguf",
+          "yolo12m-source-f16.gguf",
+          "yolo12m-source-q8_0.gguf",
+          "yolo12l-source-f32.gguf",
+          "yolo12l-source-f16.gguf",
+          "yolo12l-source-q8_0.gguf",
+          "yolo12x-source-f32.gguf",
+          "yolo12x-source-backbone-head-f32-f16.gguf",
+          "yolo12x-source-q8_0.gguf",
+          "yolov7-source-f32.gguf",
+          "yolov7-source-f16.gguf",
+          "yolov7-source-small-path-f16-q8_0.gguf",
+          "yolov5n-source-f32.gguf",
+          "yolov5n-source-f16.gguf",
+          "yolov5s-source-f32.gguf",
+          "yolov5s-source-backbone-f32-f16.gguf",
+          "yolov5m-source-f32.gguf",
+          "yolov5m-source-f16.gguf",
+          "yolov5l-source-f32.gguf",
+          "yolov5l-source-f16.gguf",
+          "yolov5x-source-f32.gguf",
+          "yolov5x-source-f16.gguf",
+          "yolov6s-source-f32.gguf",
+          "yolov6s6-source-f32.gguf",
+          "yolov6s_mbla-source-f32.gguf",
+          "yolov6m_mbla-source-f32.gguf",
+          "yolov6l_mbla-source-f32.gguf",
+          "yolov6x_mbla-source-f32.gguf",
+          "gold_yolo_n-source-f32.gguf",
+          "gold_yolo_s-source-f32.gguf",
+          "gold_yolo_m-source-f32.gguf",
+          "gold_yolo_l-source-f32.gguf",
+          "doclayout_yolo-source-f32.gguf"}) {
+        const auto* entry = aicore_yolo_model_by_filename(filename);
+        ASSERT_NE(entry, nullptr);
+        const bool supplement =
+                std::strncmp(filename, "yolov5s-cls-", 12) == 0 ||
+                std::strncmp(filename, "yolov7-", 7) == 0 ||
+                std::strcmp(
+                        filename,
+                        "gelan-c-source-f16-feature-regression-q8_0.gguf") == 0;
+        const std::string expectedUrl =
+                std::string(
+                        "https://huggingface.co/Asher-1/AnyLabeling-GGUF/"
+                        "resolve/") +
+                (supplement ? "832d14445627a223324666ff8431b97428ff2e8f"
+                            : "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa") +
+                "/yolo_models/" + filename;
+        EXPECT_EQ(std::string(entry->download_url), expectedUrl);
+        const bool pose = std::strstr(filename, "-pose-") != nullptr;
+        const bool classify = std::strstr(filename, "-cls-") != nullptr;
+        EXPECT_STREQ(entry->task, classify                         ? "classify"
+                                  : pose                           ? "pose"
+                                  : std::strstr(filename, "-obb-") ? "obb"
+                                  : std::strstr(filename, "-seg-") ? "segment"
+                                                                   : "detect");
+        EXPECT_EQ(entry->end2end,
+                  (std::strncmp(filename, "yolov10", 7) == 0 ||
+                   std::strncmp(filename, "doclayout_yolo", 14) == 0)
+                          ? 1
+                          : 0);
+        const bool world = std::strstr(filename, "-worldv2-") != nullptr;
+        const bool sourceWorldMedium =
+                std::strstr(filename, "yolov8m-worldv2-") == filename;
+        EXPECT_EQ(entry->text_input, world ? 1 : 0);
+        EXPECT_FLOAT_EQ(entry->confidence_threshold, world && !sourceWorldMedium
+                                                             ? 0.1f
+                                                     : pose ? 0.5f
+                                                            : 0.25f);
+        EXPECT_FLOAT_EQ(entry->iou_threshold, world && !sourceWorldMedium ? 0.3f
+                                              : entry->end2end            ? 0.7f
+                                              : classify ? -1.0f
+                                              : pose     ? 0.6f
+                                              : std::strstr(filename, "-obb-")
+                                                      ? 0.7f
+                                                      : 0.45f);
+    }
     // World entries are text-conditioned detectors; YOLOE entries are
     // text-conditioned segmenters; text towers are their own task.
     const aicore_yolo_model_entry* world =

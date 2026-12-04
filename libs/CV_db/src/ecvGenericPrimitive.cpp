@@ -229,7 +229,7 @@ void ccGenericPrimitive::removeObjectFromDisplay(const ccHObject& object) {
 }
 
 void ccGenericPrimitive::hideShowObjectOnDisplay(const ccHObject& object,
-                                               bool visible) {
+                                                 bool visible) {
     const auto& views = ecvViewManager::instance();
     if (!views.activeWidget()) return;
     auto context = CC_DRAW_CONTEXT::ForVisibility();

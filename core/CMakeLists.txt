@@ -222,6 +222,12 @@ target_link_libraries(${PROJECT_NAME}
         ${QT_COMPAT_PLATFORM_LIBRARIES}
         )
 
+install(TARGETS ${PROJECT_NAME} EXPORT ACloudViewerTargets
+        RUNTIME DESTINATION ${CloudViewer_INSTALL_BIN_DIR}
+        LIBRARY DESTINATION ${CloudViewer_INSTALL_LIB_DIR}
+        ARCHIVE DESTINATION ${CloudViewer_INSTALL_LIB_DIR}
+        INCLUDES DESTINATION ${CloudViewer_INSTALL_INCLUDE_DIR}/CVCoreLib)
+
 # QT (optional)
 if (CVCORELIB_USE_QT_CONCURRENT)
     # Qt5/Qt6 compatibility
@@ -248,7 +254,7 @@ endif ()
 target_compile_definitions(${PROJECT_NAME} PUBLIC USE_EIGEN)
 cloudViewer_link_3rdparty_libraries(${PROJECT_NAME})
 
-target_compile_definitions(${PROJECT_NAME} PUBLIC CV_CORE_LIB_LIBRARY_BUILD)
+target_compile_definitions(${PROJECT_NAME} PRIVATE CV_CORE_LIB_LIBRARY_BUILD)
 
 if (NOT APPLE) # no need to copy targets on macos due to rpath
     cloudViewer_install_targets(${PROJECT_NAME})

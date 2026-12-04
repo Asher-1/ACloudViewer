@@ -98,6 +98,17 @@ bool encode_png(const aicore_image_view& view, std::vector<uint8_t>& out);
 void cv_resize_linear_u8(
         const Image& src, uint8_t* dst, int dw, int dh, int cn);
 
+// Cubic RGB uint8 resampling: a=-0.75, float intermediate, replicated
+// borders, and one final saturating round. Shared by depth and detection.
+// Preserve the existing depth arithmetic by default. The detector source's
+// cubic input uses explicit fused sums: rounding can change query selection.
+enum class CubicArithmetic { Separate, Fused };
+void cv_resize_cubic_u8(const Image& src,
+                        uint8_t* dst,
+                        int dw,
+                        int dh,
+                        CubicArithmetic arithmetic = CubicArithmetic::Separate);
+
 enum class ResampleFilter { Bilinear, Bicubic };
 enum class ResampleImpl { kPil, kTorch, kPil13 };
 

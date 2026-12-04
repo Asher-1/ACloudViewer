@@ -73,6 +73,7 @@ struct aicore_querysplat_options {
     int tto_steps = 0;  // options-level TTO default; run_tto takes steps
     double tto_lr = 5e-3;
     double tto_lpips_weight = 0.05;
+    std::string tto_lpips_path;
     float opacity_threshold = 0.05f;
     int log_level = 1;
     std::string dump_dir;
@@ -100,6 +101,7 @@ struct aicore_querysplat_ctx {
     float bg_color[3] = {0.5f, 0.5f, 0.5f};
     double tto_lr = 5e-3;
     double tto_lpips_weight = 0.05;
+    std::string tto_lpips_path;
     float opacity_threshold = 0.05f;
     int log_level = 1;
     std::string dump_dir;
@@ -291,7 +293,7 @@ int run_tto_loop(aicore_querysplat_ctx* ctx,
     ctx->tto_losses.clear();
     ctx->tto_losses.reserve(n_steps);
     // --tto_save_step parity: PLY checkpoints (0 = feed-forward seed,
-    // 1..n = the state evaluated at each step). Best-effort exports: a
+    // 1..n = the state after each AdamW update). Best-effort exports: a
     // write failure is logged, the optimization itself is unaffected.
     const bool snap_enabled =
             !ctx->tto_snapshot_steps.empty() && !ctx->tto_snapshot_dir.empty();
@@ -300,7 +302,14 @@ int run_tto_loop(aicore_querysplat_ctx* ctx,
                                          ctx->tto_snapshot_steps.end(),
                                          step) != ctx->tto_snapshot_steps.end();
     };
-    auto save_step_ply = [&](const qs::GaussianOutput& g, int step) {
+    auto save_step_ply = [&](const qs::DecoderOutputs& decoded, int step) {
+        qs::GaussianOutput g;
+        g.N = decoded.N;
+        g.color_dim = decoded.color_dim;
+        g.data = decoded.gaussians;
+        g.opacity.resize((size_t)g.N);
+        for (int64_t i = 0; i < g.N; i++)
+            g.opacity[(size_t)i] = g.data[(size_t)i * stride + 3];
         char name[64];
         std::snprintf(name, sizeof(name), "gaussians_tto_step%04d.ply", step);
         const std::string path = ctx->tto_snapshot_dir + "/" + name;
@@ -311,17 +320,7 @@ int run_tto_loop(aicore_querysplat_ctx* ctx,
         }
     };
     if (want_snapshot(0)) {
-        qs::GaussianOutput seed;
-        seed.N = ctx->dec_out.N;
-        seed.color_dim = ctx->dec_out.color_dim;
-        seed.data = ctx->dec_out.gaussians;
-        // save_gaussian_ply indexes g.opacity per element — the seed view
-        // must fill it exactly like the per-step path below (an empty
-        // vector is an out-of-bounds read).
-        seed.opacity.resize((size_t)seed.N);
-        for (int64_t i = 0; i < seed.N; i++)
-            seed.opacity[(size_t)i] = seed.data[(size_t)i * stride + 3];
-        save_step_ply(seed, 0);
+        save_step_ply(ctx->dec_out, 0);
     }
     for (int step = 1; step <= n_steps; step++) {
         if (aicore_cancel_requested()) {
@@ -342,7 +341,6 @@ int run_tto_loop(aicore_querysplat_ctx* ctx,
         g.opacity.resize((size_t)g.N);
         for (int64_t i = 0; i < g.N; i++)
             g.opacity[(size_t)i] = g.data[(size_t)i * stride + 3];
-        if (want_snapshot(step)) save_step_ply(g, step);
         qs::RenderedViews views =
                 qs::render_gaussians(g, ctx->r_cams.w2c.data(),
                                      ctx->r_cams.intrinsics.data(), S, rcfg);
@@ -397,6 +395,14 @@ int run_tto_loop(aicore_querysplat_ctx* ctx,
         if (!ctx->dec->tto_backward(dgeom.data(), dcol.data(), step - 1)) {
             ctx->last_error = "TTO backward failed";
             return -2;
+        }
+        if (want_snapshot(step)) {
+            qs::DecoderOutputs snapshot;
+            if (!ctx->dec->tto_gaussians(snapshot)) {
+                ctx->last_error = "TTO checkpoint decode failed";
+                return -2;
+            }
+            save_step_ply(snapshot, step);
         }
         aicore_querysplat_tto_step row{};
         row.l1 = lo.l1;
@@ -477,6 +483,13 @@ AICORE_CAPI void aicore_querysplat_options_set_tto_lpips_weight(
         ((aicore_querysplat_options*)opts)->tto_lpips_weight = weight;
 }
 
+AICORE_CAPI void aicore_querysplat_options_set_tto_lpips_model(
+        aicore_querysplat_options* opts, const char* model_path) {
+    if (opts)
+        ((aicore_querysplat_options*)opts)->tto_lpips_path =
+                model_path ? model_path : "";
+}
+
 AICORE_CAPI void aicore_querysplat_options_set_opacity_threshold(
         aicore_querysplat_options* opts, float threshold) {
     if (opts && threshold >= 0.f && threshold <= 1.f)
@@ -541,6 +554,7 @@ AICORE_CAPI aicore_querysplat_ctx* aicore_querysplat_load_opts(
     std::memcpy(ctx->bg_color, o.bg_color, sizeof(ctx->bg_color));
     ctx->tto_lr = o.tto_lr;
     ctx->tto_lpips_weight = o.tto_lpips_weight;
+    ctx->tto_lpips_path = o.tto_lpips_path;
     ctx->opacity_threshold = o.opacity_threshold;
     ctx->log_level = o.log_level;
     ctx->dump_dir = o.dump_dir;
@@ -555,19 +569,6 @@ AICORE_CAPI aicore_querysplat_ctx* aicore_querysplat_load_opts(
     if (!qs::read_decoder_config(dec_path, &ctx->meta_cfg)) {
         ctx->last_error = "failed to read the decoder GGUF metadata";
         return ctx;  // not ready; last_error carries the reason
-    }
-
-    // Vulkan f32-accuracy instance profile: applied through the shared env
-    // bridge BEFORE the backend exists (ggml snapshots instance knobs at
-    // creation). CUDA/CPU parity runs at graph level (exact attention +
-    // dequant casts); Vulkan's flash is F32-exact only with these knobs.
-    if (o.f32_accuracy) {
-        const std::string dev = o.common.device;
-        const bool vulkan =
-                dev.rfind("vulkan", 0) == 0 || dev == "auto" || dev.empty();
-        if (vulkan) {
-            aicore::apply_vulkan_f32_accuracy_profile();
-        }
     }
 
     map_anything::EncoderRuntime::Config ecfg;
@@ -856,8 +857,10 @@ AICORE_CAPI int aicore_querysplat_run_tto(
     // shared cache root exactly like the decoder/encoder weights.
     std::unique_ptr<qs::LpipsVgg> lpips;
     if (ctx->tto_lpips_weight > 0) {
-        std::string lp =
-                aicore::querysplat_model_cache_dir() + "/lpips-vgg-f32.gguf";
+        std::string lp = ctx->tto_lpips_path.empty()
+                                 ? aicore::querysplat_model_cache_dir() +
+                                           "/lpips-vgg-f32.gguf"
+                                 : ctx->tto_lpips_path;
         lpips.reset(new qs::LpipsVgg(lp, ctx->enc.backend()));
         if (!lpips->valid()) {
             ctx->last_error = "missing LPIPS metric weights " + lp +

@@ -59,10 +59,8 @@ struct aicore_yolo_ctx {
     float conf_thres = 0.25f;
     float iou_thres = 0.7f;
     uint32_t top_k = 0;
-    // Segment-mask upsampling: false = nearest proto-cell blocks (legacy),
-    // true = bilinear interpolation of the mixed logits. Seeded from
-    // aicore_yolo_options_set_mask_upsample.
-    bool mask_bilinear = false;
+    std::vector<int> detection_class_filter;
+    aicore_yolo_mask_policy mask_policy = AICORE_YOLO_MASK_NEAREST;
 
     // Open-vocabulary state: the user class list (empty = checkpoint
     // vocabulary) that overrides the GGUF class names in every result, so
@@ -110,12 +108,13 @@ struct aicore_yolo_options {
     float conf_thres = 0.25f;
     float iou_thres = 0.7f;
     uint32_t top_k = 0;
-    bool mask_bilinear = false;  // see aicore_yolo_options_set_mask_upsample
+    aicore_yolo_mask_policy mask_policy = AICORE_YOLO_MASK_NEAREST;
     // Mirrors the yolo::SessionOptions debug/tuning fields (complete bridge;
     // defaults equal the SessionOptions defaults).
     int log_level = 1;  // 0=DEBUG,1=INFO,2=WARN,3=ERROR
     int input_w = 0;    // 0: square imgsz from GGUF metadata
     int input_h = 0;
+    bool letterbox_auto = true;
     bool keep_all_ops = false;
     bool profile_ops = false;
     bool profile_gaps = false;
@@ -133,6 +132,7 @@ struct aicore_yolo_options {
 struct aicore_yolo_segment_result {
     std::vector<yolo::Detection> dets;
     std::vector<yolo::SegMask> masks;
+    std::vector<yolo::SegMask> canvas_masks;
     // Canvas-space mask data (absolute coordinates), also stored per-mask
     int canvas_w = 0;
     int canvas_h = 0;
@@ -450,12 +450,30 @@ AICORE_CAPI void aicore_yolo_options_set_top_k(aicore_yolo_options* opts,
 
 AICORE_CAPI void aicore_yolo_options_set_mask_upsample(
         aicore_yolo_options* opts, int bilinear) {
-    if (opts != nullptr) opts->mask_bilinear = bilinear != 0;
+    if (opts != nullptr)
+        opts->mask_policy = bilinear ? AICORE_YOLO_MASK_BILINEAR_LOGITS
+                                     : AICORE_YOLO_MASK_NEAREST;
 }
 
 AICORE_CAPI int aicore_yolo_options_get_mask_upsample(
         const aicore_yolo_options* opts) {
-    return opts != nullptr && opts->mask_bilinear ? 1 : 0;
+    return opts != nullptr && opts->mask_policy != AICORE_YOLO_MASK_NEAREST ? 1
+                                                                            : 0;
+}
+
+AICORE_CAPI int aicore_yolo_options_set_mask_policy(
+        aicore_yolo_options* opts, aicore_yolo_mask_policy policy) {
+    if (!opts || (policy != AICORE_YOLO_MASK_NEAREST &&
+                  policy != AICORE_YOLO_MASK_BILINEAR_LOGITS &&
+                  policy != AICORE_YOLO_MASK_BILINEAR_PROBABILITIES))
+        return -1;
+    opts->mask_policy = policy;
+    return 0;
+}
+
+AICORE_CAPI aicore_yolo_mask_policy
+aicore_yolo_options_get_mask_policy(const aicore_yolo_options* opts) {
+    return opts ? opts->mask_policy : AICORE_YOLO_MASK_NEAREST;
 }
 
 AICORE_CAPI void aicore_yolo_options_set_log_level(aicore_yolo_options* opts,
@@ -476,6 +494,11 @@ AICORE_CAPI void aicore_yolo_options_set_input_size(aicore_yolo_options* opts,
     }
     opts->input_w = width;
     opts->input_h = height;
+}
+
+AICORE_CAPI void aicore_yolo_options_set_letterbox_auto(
+        aicore_yolo_options* opts, int enabled) {
+    if (opts != nullptr && enabled >= 0) opts->letterbox_auto = enabled != 0;
 }
 
 AICORE_CAPI void aicore_yolo_options_set_keep_all_ops(aicore_yolo_options* opts,
@@ -588,7 +611,7 @@ AICORE_CAPI aicore_yolo_ctx* aicore_yolo_load_opts(
         ctx->conf_thres = opts->conf_thres;
         ctx->iou_thres = opts->iou_thres;
         ctx->top_k = opts->top_k;
-        ctx->mask_bilinear = opts->mask_bilinear;
+        ctx->mask_policy = opts->mask_policy;
     }
 
     try {
@@ -597,6 +620,7 @@ AICORE_CAPI aicore_yolo_ctx* aicore_yolo_load_opts(
             sopts.threads = opts->common.threads;
             sopts.input_w = opts->input_w;
             sopts.input_h = opts->input_h;
+            sopts.letterbox_auto = opts->letterbox_auto;
             sopts.log_level = opts->log_level;
             sopts.keep_all_ops = opts->keep_all_ops;
             sopts.profile_ops = opts->profile_ops;
@@ -897,7 +921,8 @@ char* run_detect(aicore_yolo_ctx* ctx,
         auto t0 = yolo::Clock::now();
         yolo::LetterboxInfo info;
         std::vector<float> canvas;
-        yolo::letterbox_image(image, s->model.meta.imgsz, info, canvas);
+        yolo::letterbox_image(image, s->model.meta.imgsz, info, canvas,
+                              s->opts.letterbox_auto);
         if (!yolo::session_ensure_canvas(s, info.imgsz_w, info.imgsz_h)) {
             ctx->last_error = "graph rebuild for the letterbox canvas failed";
             return nullptr;
@@ -926,6 +951,7 @@ char* run_detect(aicore_yolo_ctx* ctx,
         cfg.conf_thres = ctx->conf_thres;
         cfg.iou_thres = ctx->iou_thres;
         cfg.max_det = ctx->top_k > 0 ? (int)ctx->top_k : s->model.meta.max_det;
+        cfg.class_filter = ctx->detection_class_filter;
         std::vector<yolo::Detection> dets =
                 yolo::postprocess(raw, no, na, s->model.meta, s->anchors.data(),
                                   s->anchor_strides.data(), cfg);
@@ -1008,7 +1034,8 @@ float* run_depth(aicore_yolo_ctx* ctx,
         auto t0 = yolo::Clock::now();
         yolo::LetterboxInfo info;
         std::vector<float> canvas;
-        yolo::letterbox_image(image, s->model.meta.imgsz, info, canvas);
+        yolo::letterbox_image(image, s->model.meta.imgsz, info, canvas,
+                              s->opts.letterbox_auto);
         if (!yolo::session_ensure_canvas(s, info.imgsz_w, info.imgsz_h)) {
             ctx->last_error = "graph rebuild for the letterbox canvas failed";
             return nullptr;
@@ -1104,7 +1131,8 @@ aicore_yolo_pose_result* run_pose(aicore_yolo_ctx* ctx,
         auto t0 = yolo::Clock::now();
         yolo::LetterboxInfo info;
         std::vector<float> canvas;
-        yolo::letterbox_image(image, s->model.meta.imgsz, info, canvas);
+        yolo::letterbox_image(image, s->model.meta.imgsz, info, canvas,
+                              s->opts.letterbox_auto);
         if (!yolo::session_ensure_canvas(s, info.imgsz_w, info.imgsz_h)) {
             ctx->last_error = "graph rebuild for the letterbox canvas failed";
             return nullptr;
@@ -1132,7 +1160,7 @@ aicore_yolo_pose_result* run_pose(aicore_yolo_ctx* ctx,
         std::vector<yolo::PoseDetection> poses = yolo::postprocess_pose(
                 raw, no, na, s->model.meta, s->anchors.data(),
                 s->anchor_strides.data(), cfg);
-        yolo::unscale_pose(poses, info);
+        yolo::unscale_pose(poses, info, s->model.meta.kpt_ndim, width, height);
         compute_obj_feats(ctx, poses);
         const double postprocess_ms = yolo::ms_since(t0);
 
@@ -1171,7 +1199,8 @@ aicore_yolo_obb_result* run_obb(aicore_yolo_ctx* ctx,
         auto t0 = yolo::Clock::now();
         yolo::LetterboxInfo info;
         std::vector<float> canvas;
-        yolo::letterbox_image(image, s->model.meta.imgsz, info, canvas);
+        yolo::letterbox_image(image, s->model.meta.imgsz, info, canvas,
+                              s->opts.letterbox_auto);
         if (!yolo::session_ensure_canvas(s, info.imgsz_w, info.imgsz_h)) {
             ctx->last_error = "graph rebuild for the letterbox canvas failed";
             return nullptr;
@@ -1241,7 +1270,8 @@ aicore_yolo_semantic_result* run_semantic(aicore_yolo_ctx* ctx,
         auto t0 = yolo::Clock::now();
         yolo::LetterboxInfo info;
         std::vector<float> canvas;
-        yolo::letterbox_image(image, s->model.meta.imgsz, info, canvas);
+        yolo::letterbox_image(image, s->model.meta.imgsz, info, canvas,
+                              s->opts.letterbox_auto);
         if (!yolo::session_ensure_canvas(s, info.imgsz_w, info.imgsz_h)) {
             ctx->last_error = "graph rebuild for the letterbox canvas failed";
             return nullptr;
@@ -1305,7 +1335,8 @@ aicore_yolo_classify_result* run_classify(aicore_yolo_ctx* ctx,
         // letterbox), so the canvas is the fixed square imgsz and the graph
         // never rebuilds.
         std::vector<float> input;
-        yolo::classify_preprocess(image, s->model.meta.imgsz, input);
+        yolo::classify_preprocess(image, s->model.meta.imgsz, input,
+                                  s->model.meta.classify_crop_first);
         if (!yolo::session_ensure_canvas(s, s->model.meta.imgsz,
                                          s->model.meta.imgsz)) {
             ctx->last_error = "graph rebuild for the classify canvas failed";
@@ -1511,6 +1542,47 @@ AICORE_CAPI void aicore_yolo_set_detect_thresholds(aicore_yolo_ctx* ctx,
     ctx->top_k = top_k;
 }
 
+AICORE_CAPI int aicore_yolo_set_class_filter(aicore_yolo_ctx* ctx,
+                                             const char* const* classes,
+                                             size_t count) {
+    if (!ctx) return -1;
+    if (!ctx->engine ||
+        (ctx->engine->model.meta.task != "detect" &&
+         ctx->engine->model.meta.task != "segment") ||
+        ctx->engine->model.meta.has_text_input) {
+        ctx->last_error =
+                "class filtering requires closed-set detection or segmentation";
+        return -1;
+    }
+    const auto& names = effective_class_names(ctx);
+    if ((count && !classes) || count > names.size()) {
+        ctx->last_error = "invalid class filter";
+        return -1;
+    }
+    try {
+        std::vector<int> selected;
+        selected.reserve(count);
+        for (size_t i = 0; i < count; ++i) {
+            if (!classes[i]) {
+                ctx->last_error = "class filter contains a null name";
+                return -1;
+            }
+            const auto it = std::find(names.begin(), names.end(), classes[i]);
+            if (it == names.end()) {
+                ctx->last_error = "unknown class filter name";
+                return -1;
+            }
+            selected.push_back(int(it - names.begin()));
+        }
+        ctx->detection_class_filter = std::move(selected);
+        ctx->last_error.clear();
+        return 0;
+    } catch (const std::bad_alloc&) {
+        ctx->last_error = "cannot allocate class filter";
+        return -1;
+    }
+}
+
 AICORE_CAPI void aicore_yolo_set_track_recovery(aicore_yolo_ctx* ctx,
                                                 int enabled) {
     if (ctx == nullptr) return;
@@ -1628,7 +1700,8 @@ static aicore_yolo_segment_result* run_segment(aicore_yolo_ctx* ctx,
         auto t0 = yolo::Clock::now();
         yolo::LetterboxInfo info;
         std::vector<float> canvas;
-        yolo::letterbox_image(image, s->model.meta.imgsz, info, canvas);
+        yolo::letterbox_image(image, s->model.meta.imgsz, info, canvas,
+                              s->opts.letterbox_auto);
 
         // Canvas resize if needed
         if (!yolo::session_ensure_canvas(s, info.imgsz_w, info.imgsz_h)) {
@@ -1729,6 +1802,7 @@ static aicore_yolo_segment_result* run_segment(aicore_yolo_ctx* ctx,
         cfg.conf_thres = ctx->conf_thres;
         cfg.iou_thres = ctx->iou_thres;
         cfg.max_det = ctx->top_k > 0 ? (int)ctx->top_k : s->model.meta.max_det;
+        cfg.class_filter = ctx->detection_class_filter;
         std::vector<yolo::Detection> dets =
                 yolo::postprocess(raw, no, na, s->model.meta, s->anchors.data(),
                                   s->anchor_strides.data(), cfg);
@@ -1736,7 +1810,12 @@ static aicore_yolo_segment_result* run_segment(aicore_yolo_ctx* ctx,
         // Compose masks (before unscale_boxes — masks are in canvas coords)
         std::vector<yolo::SegMask> masks = yolo::compose_masks(
                 dets, raw, na, s->model.meta, proto, proto_w, proto_h,
-                info.imgsz_w, info.imgsz_h, ctx->mask_bilinear);
+                info.imgsz_w, info.imgsz_h, ctx->mask_policy);
+        // Keep only the cropped canvas windows needed by annotation callers.
+        // Existing consumers retain their source-image mask contract.
+        std::vector<yolo::SegMask> canvas_masks;
+        if (ctx->mask_policy == AICORE_YOLO_MASK_BILINEAR_PROBABILITIES)
+            canvas_masks = masks;
 
         // Unscale boxes to original image coordinates (clipped to the
         // source image — upstream clip_boxes).
@@ -1757,6 +1836,7 @@ static aicore_yolo_segment_result* run_segment(aicore_yolo_ctx* ctx,
         }
         res->dets = std::move(dets);
         res->masks = std::move(masks);
+        res->canvas_masks = std::move(canvas_masks);
         res->canvas_w = info.imgsz_w;
         res->canvas_h = info.imgsz_h;
         // Copy the model's class table (open-vocabulary override or model
@@ -1840,6 +1920,20 @@ aicore_yolo_seg_mask_at(const aicore_yolo_segment_result* res, int index) {
 
 AICORE_CAPI void aicore_yolo_seg_result_free(aicore_yolo_segment_result* res) {
     delete res;
+}
+
+AICORE_CAPI aicore_yolo_mask_window_view aicore_yolo_seg_canvas_mask_at(
+        const aicore_yolo_segment_result* res, int index) {
+    aicore_yolo_mask_window_view view{};
+    if (res && index >= 0 && index < (int)res->canvas_masks.size()) {
+        const auto& mask = res->canvas_masks[index];
+        view.plane = {mask.bits.data(), mask.w, mask.h, size_t(mask.w)};
+        view.x = mask.x;
+        view.y = mask.y;
+        view.canvas_width = res->canvas_w;
+        view.canvas_height = res->canvas_h;
+    }
+    return view;
 }
 
 // ---- Pose result (typed API) ----

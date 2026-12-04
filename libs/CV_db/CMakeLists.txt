@@ -33,10 +33,16 @@ if (MSVC)
     endif ()
 endif ()
 
-target_include_directories(${PROJECT_NAME} PUBLIC ${NANOFLANN_INCLUDE_DIRS})
+install(TARGETS ${PROJECT_NAME} EXPORT ACloudViewerTargets
+        RUNTIME DESTINATION ${CloudViewer_INSTALL_BIN_DIR}
+        LIBRARY DESTINATION ${CloudViewer_INSTALL_LIB_DIR}
+        ARCHIVE DESTINATION ${CloudViewer_INSTALL_LIB_DIR})
 
 # INTERNAL LIB
 target_link_libraries(${PROJECT_NAME} PUBLIC CVCoreLib)
+# ecvKDTreeFlann.h exposes nanoflann types, so consumers of the public CV_db
+# headers need the dependency's include and installed-header usage requirements.
+target_link_libraries(${PROJECT_NAME} PUBLIC 3rdparty_nanoflann)
 # Qt
 # Qt5/Qt6 compatibility - use unified Qt:: prefix
 target_link_libraries(${PROJECT_NAME} PUBLIC Qt::OpenGL Qt::Widgets)
@@ -52,6 +58,12 @@ if(AICore_ENABLED AND TARGET AICore)
     cloudViewer_link_3rdparty_libraries(${PROJECT_NAME} EXCLUDE_CUDA_STATIC)
     target_link_libraries(${PROJECT_NAME} PRIVATE AICore)
     target_compile_definitions(${PROJECT_NAME} PRIVATE AICore_ENABLED)
+    if(UNIX AND NOT APPLE)
+        # Python preloads CV_db before importing pybind. Resolve its private
+        # AICore dependency beside the deployed library before build paths.
+        set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY BUILD_RPATH "$ORIGIN")
+        set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY INSTALL_RPATH "$ORIGIN")
+    endif()
 else()
     cloudViewer_link_3rdparty_libraries(${PROJECT_NAME})
 endif()

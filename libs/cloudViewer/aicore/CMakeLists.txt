@@ -1,0 +1,42 @@
+add_library(aicore OBJECT
+    aliked/Aliked.cpp
+    anycalib/AnyCalib.cpp
+    assets/Assets.cpp
+    attribute/Attribute.cpp
+    common/Runtime.cpp
+    deeplsd/DeepLsd.cpp
+    depth/Depth.cpp
+    dfine/Dfine.cpp
+    facedetect/Face.cpp
+    florence2/VisionLanguage.cpp
+    gaussian/Gaussian.cpp
+    gkd/Gkd.cpp
+    grounding/Grounding.cpp
+    instantmesh/InstantMesh.cpp
+    lightglue/LightGlue.cpp
+    lingbot/Lingbot.cpp
+    llm/Llm.cpp
+    loma/Loma.cpp
+    map_anything/MapAnything.cpp
+    ocr/Ocr.cpp
+    openpcdet/OpenPCDet.cpp
+    querysplat/QuerySplat.cpp
+    reid/Reid.cpp
+    relation/Relation.cpp
+    rfdetr/Rfdetr.cpp
+    rmbg/Rmbg.cpp
+    sam3/Sam.cpp
+    sam3d/Sam3D.cpp
+    table/Table.cpp
+    tagging/Tagging.cpp
+    trellis/Trellis.cpp
+    vlx_seek/VlxSeek.cpp
+    wevisone/WeVisOne.cpp
+    yolo/Yolo.cpp
+    common/SessionUtils.cpp
+)
+target_include_directories(aicore PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../..)
+cloudViewer_show_and_abort_on_warning(aicore)
+cloudViewer_set_global_properties(aicore)
+cloudViewer_set_cloudViewer_lib_properties(aicore)
+target_link_libraries(aicore PRIVATE AICore CVCoreLib)

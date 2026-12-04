@@ -52,6 +52,8 @@ QColor annotationLabelColor(int labelId);
 struct AnnotationPrompt {
     // Catalog template identity remains independent of a custom file's name.
     QString catalogModelFilename;
+    // Model class names selected before the detector post-processing/NMS.
+    QStringList filterClasses;
     QVector<QPointF> positive;
     QVector<QPointF> negative;
     QRectF box;

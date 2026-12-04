@@ -120,6 +120,8 @@ namespace {
 
 const char* dtype_string(aicore_sam3d_dtype dtype) {
     switch (dtype) {
+        case AICORE_SAM3D_DTYPE_F32:
+            return "f32";
         case AICORE_SAM3D_DTYPE_F16:
             return "f16";
         case AICORE_SAM3D_DTYPE_Q8_0:
@@ -944,7 +946,7 @@ const char* aicore_sam3d_info_json(void) {
         std::string json = "{\"abi_version\":";
         json += std::to_string(kSam3dAbiVersion);
         json += ",\"task\":\"sam3d\"";
-        json += ",\"dtypes\":[\"f16\",\"q8_0\",\"q4_k\"]";
+        json += ",\"dtypes\":[\"f32\",\"f16\",\"q8_0\",\"q4_k\"]";
         json += ",\"model_count\":";
         json += std::to_string(aicore::sam3d_model_count());
         // Build capability (not a runtime device fact): the official PBR

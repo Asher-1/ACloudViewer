@@ -10,11 +10,14 @@
 // AICore task surface: opaque context, explicit options, typed results,
 // common timings, last_error, readiness, cache dir and shutdown.
 
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -508,6 +511,9 @@ namespace {
 struct SceneFileBuffer {
     std::vector<float> data;
 };
+std::mutex scene_registry_mutex;
+std::map<const aicore_openpcdet_scene*, std::unique_ptr<SceneFileBuffer[]>>
+        scene_registry;
 
 bool read_scene_bin(const std::string& path, std::vector<float>& out) {
     std::ifstream stream = cloudViewer::utility::filesystem::OpenInputStream(
@@ -515,7 +521,8 @@ bool read_scene_bin(const std::string& path, std::vector<float>& out) {
     if (!stream) return false;
     const std::streampos size = stream.tellg();
     stream.seekg(0);
-    if (size % static_cast<std::streampos>(sizeof(float)) != 0) return false;
+    if (size < 0 || size % static_cast<std::streampos>(sizeof(float)) != 0)
+        return false;
     out.resize(static_cast<size_t>(size / sizeof(float)));
     return static_cast<bool>(
             stream.read(reinterpret_cast<char*>(out.data()), size));
@@ -529,96 +536,114 @@ AICORE_CAPI int aicore_openpcdet_load_scene_dir(const char* scene_dir,
     if (scene_dir == nullptr || scene_dir[0] == '\0' || out == nullptr) {
         return -1;
     }
-    *out = {};
-    out->abi_version = AICORE_OPENPCDET_SCENE_ABI_VERSION;
-    std::string failure;
-    auto fail = [&](const char* reason) {
-        failure = reason;
-        return false;
-    };
-    const std::string prefix = std::string(scene_dir) + "/";
-    // The decoded buffers are caller-visible borrowed pointers owned by one
-    // heap block; a registry keyed on the scene struct address lets
-    // aicore_openpcdet_free_scene release it.
-    auto buffers = new SceneFileBuffer[6];
-    auto read_all = [&](const char* name, std::vector<float>& dst) {
-        return read_scene_bin(prefix + name, dst) ? true : fail(name);
-    };
-    if (!read_all("images.bin", buffers[0].data) ||
-        !read_all("lidar_to_image.bin", buffers[1].data) ||
-        !read_all("camera_to_lidar.bin", buffers[2].data) ||
-        !read_all("camera_intrinsics.bin", buffers[3].data) ||
-        !read_all("image_aug.bin", buffers[4].data) ||
-        !read_all("lidar_aug.bin", buffers[5].data)) {
-        delete[] buffers;
-        if (error != nullptr) *error = dup_cstr(failure);
-        return -1;
-    }
-    // scene.json: num_cameras / image_height / image_width / image_channels.
-    std::ifstream json = cloudViewer::utility::filesystem::OpenInputStream(
-            prefix + "scene.json");
-    if (!json) {
-        delete[] buffers;
-        if (error != nullptr) *error = dup_cstr("scene.json");
-        return -1;
-    }
-    std::string line;
-    while (std::getline(json, line)) {
-        auto grab = [&](const char* key, int32_t& value) {
-            const std::string needle = std::string("\"") + key + "\"";
-            const auto pos = line.find(needle);
-            if (pos != std::string::npos) {
-                value = std::atoi(line.c_str() + line.find(':', pos) + 1);
-            }
+    if (error) *error = nullptr;
+    try {
+        aicore_openpcdet_free_scene(out);
+        out->abi_version = AICORE_OPENPCDET_SCENE_ABI_VERSION;
+        std::string failure;
+        auto fail = [&](const char* reason) {
+            failure = reason;
+            return false;
         };
-        grab("num_cameras", out->num_cameras);
-        grab("image_height", out->image_height);
-        grab("image_width", out->image_width);
-        grab("image_channels", out->image_channels);
-    }
-    if (out->num_cameras <= 0 || out->image_height <= 0 ||
-        out->image_width <= 0 || out->image_channels <= 0) {
-        delete[] buffers;
-        if (error != nullptr) *error = dup_cstr("scene.json dimensions");
+        const std::string prefix = std::string(scene_dir) + "/";
+        // The decoded buffers are caller-visible borrowed pointers owned by one
+        // heap block; a registry keyed on the scene struct address lets
+        // aicore_openpcdet_free_scene release it.
+        auto buffers = std::make_unique<SceneFileBuffer[]>(6);
+        auto read_all = [&](const char* name, std::vector<float>& dst) {
+            return read_scene_bin(prefix + name, dst) ? true : fail(name);
+        };
+        if (!read_all("images.bin", buffers[0].data) ||
+            !read_all("lidar_to_image.bin", buffers[1].data) ||
+            !read_all("camera_to_lidar.bin", buffers[2].data) ||
+            !read_all("camera_intrinsics.bin", buffers[3].data) ||
+            !read_all("image_aug.bin", buffers[4].data) ||
+            !read_all("lidar_aug.bin", buffers[5].data)) {
+            if (error != nullptr) *error = dup_cstr(failure);
+            return -1;
+        }
+        // scene.json: num_cameras / image_height / image_width /
+        // image_channels.
+        std::ifstream json = cloudViewer::utility::filesystem::OpenInputStream(
+                prefix + "scene.json");
+        if (!json) {
+            if (error != nullptr) *error = dup_cstr("scene.json");
+            return -1;
+        }
+        std::string line;
+        while (std::getline(json, line)) {
+            auto grab = [&](const char* key, int32_t& value) {
+                const std::string needle = std::string("\"") + key + "\"";
+                const auto pos = line.find(needle);
+                if (pos != std::string::npos) {
+                    const auto colon = line.find(':', pos + needle.size());
+                    if (colon == std::string::npos) return;
+                    char* end = nullptr;
+                    errno = 0;
+                    const char* begin = line.c_str() + colon + 1;
+                    const long long parsed = std::strtoll(begin, &end, 10);
+                    if (errno || end == begin || parsed <= 0 ||
+                        parsed > std::numeric_limits<int32_t>::max())
+                        return;
+                    value = static_cast<int32_t>(parsed);
+                }
+            };
+            grab("num_cameras", out->num_cameras);
+            grab("image_height", out->image_height);
+            grab("image_width", out->image_width);
+            grab("image_channels", out->image_channels);
+        }
+        if (out->num_cameras <= 0 || out->image_height <= 0 ||
+            out->image_width <= 0 || out->image_channels <= 0) {
+            if (error != nullptr) *error = dup_cstr("scene.json dimensions");
+            return -1;
+        }
+        size_t image_values = 1;
+        for (const int32_t dimension :
+             {out->num_cameras, out->image_height, out->image_width,
+              out->image_channels}) {
+            if (image_values > std::numeric_limits<size_t>::max() /
+                                       static_cast<size_t>(dimension)) {
+                if (error) *error = dup_cstr("scene dimensions overflow");
+                return -1;
+            }
+            image_values *= static_cast<size_t>(dimension);
+        }
+        bool valid_sizes = buffers[0].data.size() == image_values &&
+                           buffers[5].data.size() == 16;
+        for (int i = 1; i < 5; ++i)
+            valid_sizes = valid_sizes &&
+                          buffers[i].data.size() / 16 ==
+                                  static_cast<size_t>(out->num_cameras) &&
+                          buffers[i].data.size() % 16 == 0;
+        if (!valid_sizes) {
+            if (error) *error = dup_cstr("scene sizes inconsistent");
+            return -1;
+        }
+        out->images = buffers[0].data.data();
+        out->lidar_to_image = buffers[1].data.data();
+        out->camera_to_lidar = buffers[2].data.data();
+        out->camera_intrinsics = buffers[3].data.data();
+        out->image_augmentation = buffers[4].data.data();
+        out->lidar_augmentation = buffers[5].data.data();
+        std::lock_guard<std::mutex> lock(scene_registry_mutex);
+        scene_registry[out] = std::move(buffers);
+        return 0;
+    } catch (const std::exception& exception) {
+        aicore_openpcdet_free_scene(out);
+        if (error) *error = dup_cstr(exception.what());
+        return -1;
+    } catch (...) {
+        aicore_openpcdet_free_scene(out);
+        if (error) *error = dup_cstr("scene loading failed");
         return -1;
     }
-    if (static_cast<int>(buffers[1].data.size()) != out->num_cameras * 16 ||
-        static_cast<int>(buffers[3].data.size()) != out->num_cameras * 16 ||
-        static_cast<size_t>(buffers[0].data.size()) !=
-                static_cast<size_t>(out->num_cameras) * out->image_height *
-                        out->image_width * out->image_channels) {
-        delete[] buffers;
-        if (error != nullptr) *error = dup_cstr("scene sizes inconsistent");
-        return -1;
-    }
-    out->images = buffers[0].data.data();
-    out->lidar_to_image = buffers[1].data.data();
-    out->camera_to_lidar = buffers[2].data.data();
-    out->camera_intrinsics = buffers[3].data.data();
-    out->image_augmentation = buffers[4].data.data();
-    out->lidar_augmentation = buffers[5].data.data();
-    // Keep the storage alive: stash the heap block pointer in reserved and
-    // let free_scene recover it. reserved is int32 x2, so store a compressed
-    // owner handle instead — a static registry is the portable option.
-    static std::mutex scene_registry_mutex;
-    static std::map<const aicore_openpcdet_scene*, SceneFileBuffer*>
-            scene_registry;
-    std::lock_guard<std::mutex> lock(scene_registry_mutex);
-    scene_registry[out] = buffers;
-    return 0;
 }
 
 AICORE_CAPI void aicore_openpcdet_free_scene(aicore_openpcdet_scene* scene) {
     if (scene == nullptr) return;
-    static std::mutex scene_registry_mutex;
-    static std::map<const aicore_openpcdet_scene*, SceneFileBuffer*>
-            scene_registry;
     std::lock_guard<std::mutex> lock(scene_registry_mutex);
-    const auto it = scene_registry.find(scene);
-    if (it != scene_registry.end()) {
-        delete[] it->second;
-        scene_registry.erase(it);
-    }
+    scene_registry.erase(scene);
     *scene = {};
 }
 

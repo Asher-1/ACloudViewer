@@ -60,17 +60,19 @@ ggml_tensor* convx(ggml_context* ctx,
                    ggml_tensor* norm_w,
                    ggml_tensor* norm_b,
                    bool full_precision,
-                   bool fused_norm) {
+                   bool fused_norm,
+                   bool source_math) {
     const int kw = (int)kernel->ne[0];
     const int kh = (int)kernel->ne[1];
     const int p0 = kw / 2;
     const int p1 = kh / 2;
-    ggml_tensor* y = ops::conv_2d(ctx, kernel, x,
-                                  /*s0*/ 1, /*s1*/ 1,
-                                  /*p0*/ p0, /*p1*/ p1,
-                                  /*d0*/ 1, /*d1*/ 1, full_precision);
+    ggml_tensor* y =
+            ops::conv_2d(ctx, kernel, x,
+                         /*s0*/ 1, /*s1*/ 1,
+                         /*p0*/ p0, /*p1*/ p1,
+                         /*d0*/ 1, /*d1*/ 1, full_precision, source_math);
     y = channel_layer_norm(ctx, y, norm_w, norm_b, fused_norm);
-    y = ops::silu(ctx, y, full_precision);
+    y = ops::silu(ctx, y, source_math);
     return y;
 }
 
@@ -88,10 +90,12 @@ ggml_tensor* bottleneck(ggml_context* ctx,
                         ggml_tensor* cv2_nw,
                         ggml_tensor* cv2_nb,
                         bool full_precision,
-                        bool fused_norm) {
-    ggml_tensor* y =
-            convx(ctx, x, cv1_k, cv1_nw, cv1_nb, full_precision, fused_norm);
-    y = convx(ctx, y, cv2_k, cv2_nw, cv2_nb, full_precision, fused_norm);
+                        bool fused_norm,
+                        bool source_math) {
+    ggml_tensor* y = convx(ctx, x, cv1_k, cv1_nw, cv1_nb, full_precision,
+                           fused_norm, source_math);
+    y = convx(ctx, y, cv2_k, cv2_nw, cv2_nb, full_precision, fused_norm,
+              source_math);
     return y;
 }
 
@@ -157,7 +161,8 @@ ggml_tensor* c2f(ggml_context* ctx,
     if (!cv1_k || !cv1_nw || !cv1_nb) return nullptr;
 
     ggml_tensor* h = convx(ctx, x, cv1_k, cv1_nw, cv1_nb, full_precision,
-                           m.config.projector.fused_norm);
+                           m.config.projector.fused_norm,
+                           m.config.uses_fused_source_math());
     /* h ne = (W, H, 2c, 1) where c = out_dim/2. */
     publish(prefix + "cv1.output", h);
 
@@ -200,7 +205,8 @@ ggml_tensor* c2f(ggml_context* ctx,
         }
         cur = bottleneck(ctx, cur, b_cv1_k, b_cv1_nw, b_cv1_nb, b_cv2_k,
                          b_cv2_nw, b_cv2_nb, full_precision,
-                         m.config.projector.fused_norm);
+                         m.config.projector.fused_norm,
+                         m.config.uses_fused_source_math());
         if ((int)j < 3) m_out[j] = cur;
         publish(prefix + "bottleneck." + std::to_string(j) + ".output", cur);
     }
@@ -219,7 +225,8 @@ ggml_tensor* c2f(ggml_context* ctx,
     if (!cv2_k || !cv2_nw || !cv2_nb) return nullptr;
 
     ggml_tensor* out = convx(ctx, cat, cv2_k, cv2_nw, cv2_nb, full_precision,
-                             m.config.projector.fused_norm);
+                             m.config.projector.fused_norm,
+                             m.config.uses_fused_source_math());
     /* out ne = (W, H, out_dim, 1) = (40, 40, 256, 1). */
     publish(prefix + "cv2.output", out);
 
@@ -272,7 +279,8 @@ std::vector<ggml_tensor*> projector_forward(ggml_context* ctx,
                 } else {
                     auto* norm = fetch(m, p + "norm.weight");
                     if (!norm) return {};
-                    x = ops::conv_2d(ctx, weight, x, 2, 2, 1, 1, 1, 1, true);
+                    x = ops::conv_2d(ctx, weight, x, 2, 2, 1, 1, 1, 1, true,
+                                     m.config.uses_fused_source_math());
                     x = ggml_relu(ctx, channel_layer_norm(
                                                ctx, x, norm, bias,
                                                m.config.projector.fused_norm));

@@ -37,9 +37,8 @@ ggml_tensor* class_head_forward(ggml_context* ctx,
     ggml_tensor* b = fetch(m, "heads.class_embed.bias");
     if (!W || !b) return nullptr;
 
-    ggml_tensor* logits = ops::linear(
-            ctx, W, decoder_out, b,
-            m.config.postprocess_mode == RfDetrPostprocessMode::XAnyLabeling);
+    ggml_tensor* logits = ops::linear(ctx, W, decoder_out, b,
+                                      m.config.uses_fused_source_math());
     publish("heads.class_logits", logits);
     return logits;
 }
@@ -55,17 +54,13 @@ ggml_tensor* bbox_head_forward(ggml_context* ctx,
     ggml_tensor* b2 = fetch(m, "heads.bbox_embed.layers.2.bias");
     if (!W0 || !b0 || !W1 || !b1 || !W2 || !b2) return nullptr;
 
-    ggml_tensor* h = ops::linear(
-            ctx, W0, decoder_out, b0,
-            m.config.postprocess_mode == RfDetrPostprocessMode::XAnyLabeling);
+    ggml_tensor* h = ops::linear(ctx, W0, decoder_out, b0,
+                                 m.config.uses_fused_source_math());
     h = ggml_relu(ctx, h);
-    h = ops::linear(
-            ctx, W1, h, b1,
-            m.config.postprocess_mode == RfDetrPostprocessMode::XAnyLabeling);
+    h = ops::linear(ctx, W1, h, b1, m.config.uses_fused_source_math());
     h = ggml_relu(ctx, h);
-    ggml_tensor* delta = ops::linear(
-            ctx, W2, h, b2,
-            m.config.postprocess_mode == RfDetrPostprocessMode::XAnyLabeling);
+    ggml_tensor* delta =
+            ops::linear(ctx, W2, h, b2, m.config.uses_fused_source_math());
     publish("heads.bbox_pred", delta);
     return delta;
 }

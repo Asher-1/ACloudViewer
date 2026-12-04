@@ -300,7 +300,8 @@ bool host_tile(const Node& nd,
     if (!x || !rep) return false;
     auto shape = x->shape;
     const bool expand = nd.op == "Expand";
-    if (expand && rep->shape.size() == 1 && rep->shape[0] > int64_t(shape.size()))
+    if (expand && rep->shape.size() == 1 &&
+        rep->shape[0] > int64_t(shape.size()))
         shape.insert(shape.begin(), size_t(rep->shape[0]) - shape.size(), 1);
     const int r = int(shape.size());
     if ((int)rep->shape.size() != 1 || rep->shape[0] != r) {
@@ -499,7 +500,9 @@ bool host_binop(const Node& nd,
                 }
                 v.i[k] = x % y;
                 if (v.i[k] && (v.i[k] < 0) != (y < 0)) v.i[k] += y;
-            } else if (nd.op == "Equal")
+            } else if (nd.op == "Min")
+                v.i[k] = std::min(x, y);
+            else if (nd.op == "Equal")
                 v.i[k] = x == y;
             else if (nd.op == "And")
                 v.i[k] = x != 0 && y != 0;
@@ -510,9 +513,10 @@ bool host_binop(const Node& nd,
                                 : (is_sub ? x - y : x * y);
         } else {
             const float x = a->at(oa), y = b->at(ob);
-            v.f[k] = nd.op == "Add" ? x + y
-                     : is_div       ? (y != 0.f ? x / y : 0.f)
-                                    : (is_sub ? x - y : x * y);
+            v.f[k] = nd.op == "Min"   ? std::min(x, y)
+                     : nd.op == "Add" ? x + y
+                     : is_div         ? (y != 0.f ? x / y : 0.f)
+                                      : (is_sub ? x - y : x * y);
         }
     }
     out[nd.outputs[0]] = std::move(v);
@@ -529,6 +533,32 @@ bool eval_host_node(const Model& m,
     if (nd.op == "Tile" || nd.op == "Expand") return host_tile(nd, hv, hv, err);
     if (nd.op == "Unsqueeze") return host_unsqueeze(nd, hv, hv, err);
     if (nd.op == "Cast") return host_cast(nd, hv, hv, err);
+    if (nd.op == "Gather") {
+        const auto* input = need(hv, nd.inputs[0], err);
+        const auto* indices = need(hv, nd.inputs[1], err);
+        // RiO's runtime size plumbing selects height/width from [1,2].
+        if (!input || !indices || input->shape != std::vector<int64_t>{1, 2} ||
+            !input->is_int || !indices->is_int || !indices->shape.empty() ||
+            norm_axis(attr_int(nd, "axis", 0), 2) != 1 || indices->i[0] < -2 ||
+            indices->i[0] >= 2) {
+            *err = "unsupported runtime size Gather";
+            return false;
+        }
+        HostVal result;
+        result.shape = {1};
+        result.is_int = true;
+        result.i = {input->i[(indices->i[0] + 2) % 2]};
+        hv[nd.outputs[0]] = std::move(result);
+        return true;
+    }
+    if (nd.op == "Reciprocal") {
+        const auto* input = need(hv, nd.inputs[0], err);
+        if (!input || input->is_int) return false;
+        HostVal result = *input;
+        for (auto& value : result.f) value = 1.f / value;
+        hv[nd.outputs[0]] = std::move(result);
+        return true;
+    }
     if (nd.op == "Concat") {
         const auto* info = m.find(nd.outputs[0]);
         if (!info) return false;
@@ -567,7 +597,7 @@ bool eval_host_node(const Model& m,
         return true;
     }
     if (nd.op == "Div" || nd.op == "Mul" || nd.op == "Sub" || nd.op == "Add" ||
-        nd.op == "Mod" || nd.op == "Equal" || nd.op == "And")
+        nd.op == "Mod" || nd.op == "Equal" || nd.op == "And" || nd.op == "Min")
         return host_binop(nd, hv, hv, err);
     if (nd.op == "Sign" || nd.op == "Not") {
         const auto* input = need(hv, nd.inputs[0], err);
@@ -614,11 +644,11 @@ bool Session::load(const std::string& gguf_path,
     if (!be.cpu) return false;
     if (!realize_weights(model, backend_ctx_weight_buft(be), &weights, &error))
         return false;
-    if (model.segments.size() != 3) {
-        error = "audited plan must have three device segments";
+    if (model.segments.empty() || model.segments.size() > 3) {
+        error = "audited plan must have one to three device segments";
         return false;
     }
-    for (int k = 0; k < 3; ++k) {
+    for (size_t k = 0; k < model.segments.size(); ++k) {
         if (!build_segment_graph(model, model.segments[k], weights, &graphs[k],
                                  &error))
             return false;
@@ -643,31 +673,67 @@ Status Session::detect(const aicore_image_view& image,
         return fail(*this, ERR_INVALID_ARG, "invalid image view");
     const int S = model.image_size;
     const int w = img.width, h = img.height;
-    const double ratio = std::min((double)S / w, (double)S / h);
-    const int nw = model.segmentation ? S : std::max(1, (int)(w * ratio));
-    const int nh = model.segmentation ? S : std::max(1, (int)(h * ratio));
-    const int pad_x = (S - nw) / 2, pad_y = (S - nh) / 2;
-    const auto resized = aicore::img::resize_u8_antialias(
-            img, nw, nh, aicore::img::ResampleFilter::Bilinear,
-            aicore::img::ResampleImpl::kPil13);
+    const double extent = model.yolo_nas ? S - 4 : S;
+    const double ratio = std::min(extent / w, extent / h);
+    const int nw =
+            (model.segmentation || model.stretch_original_size)
+                    ? S
+                    : std::max(1, (int)((model.yolo_nas || model.oriented_boxes)
+                                                ? std::nearbyint(w * ratio)
+                                                : w * ratio));
+    const int nh =
+            (model.segmentation || model.stretch_original_size)
+                    ? S
+                    : std::max(1, (int)((model.yolo_nas || model.oriented_boxes)
+                                                ? std::nearbyint(h * ratio)
+                                                : h * ratio));
+    const int pad_x = (model.top_left_raw_pixels || model.oriented_boxes)
+                              ? 0
+                              : (S - nw) / 2;
+    const int pad_y = (model.top_left_raw_pixels || model.oriented_boxes)
+                              ? 0
+                              : (S - nh) / 2;
+    aicore::img::Image resized;
+    if (model.stretch_original_size || model.top_left_raw_pixels ||
+        model.yolo_nas) {
+        resized.width = nw;
+        resized.height = nh;
+        resized.channels = 3;
+        resized.rgb.resize(size_t(nw) * nh * 3);
+        if (model.cubic_resize)
+            aicore::img::cv_resize_cubic_u8(
+                    img, resized.rgb.data(), nw, nh,
+                    aicore::img::CubicArithmetic::Fused);
+        else
+            aicore::img::cv_resize_linear_u8(img, resized.rgb.data(), nw, nh,
+                                             3);
+    } else {
+        resized = aicore::img::resize_u8_antialias(
+                img, nw, nh, aicore::img::ResampleFilter::Bilinear,
+                aicore::img::ResampleImpl::kPil13);
+    }
     HostVal images;
     images.shape = {1, 3, S, S};
-    images.f.assign((size_t)3 * S * S, 0.f);
+    images.f.assign((size_t)3 * S * S, model.top_left_raw_pixels
+                                               ? (model.yolox ? 114.f : 1.f)
+                                       : model.yolo_nas ? 114.f / 255.f
+                                                        : 0.f);
     for (int y = 0; y < nh; ++y) {
         const uint8_t* row = resized.row(y);
         for (int x = 0; x < nw; ++x) {
             const size_t dst = (size_t)(pad_y + y) * S + (pad_x + x);
             for (int c = 0; c < 3; ++c)
                 images.f[(size_t)c * S * S + dst] =
-                        model.segmentation
-                                ? row[(size_t)x * 3 + c] / 255.f
-                                : row[(size_t)x * 3 + c] * (1.f / 255.f);
+                        row[(size_t)x * 3 + (model.yolo_nas ? 2 - c : c)] /
+                        (model.top_left_raw_pixels ? 1.f : 255.f);
         }
     }
     HostVal sizes;
     sizes.shape = {1, 2};
     sizes.is_int = true;
-    sizes.i = {S, S};  // upstream: the padded canvas size, not the image
+    sizes.i = model.oriented_boxes          ? std::vector<int64_t>{h, w}
+              : model.stretch_original_size ? std::vector<int64_t>{w, h}
+                                            : std::vector<int64_t>{S, S};
     timings.preprocess_ms = ms_since(t0);
     timings.valid_fields |= AICORE_TIMING_PREPROCESS;
 
@@ -676,7 +742,9 @@ Status Session::detect(const aicore_image_view& image,
     HostStore hv;
     seed_host(model, hv);
     hv[model.image_input] = std::move(images);
-    if (!model.segmentation) hv["orig_target_sizes"] = std::move(sizes);
+    if (!model.segmentation && !model.top_left_raw_pixels &&
+        !model.normalized_cxcywh && !model.yolo_nas)
+        hv["orig_target_sizes"] = std::move(sizes);
     int next_seg = 0;
     auto seg_ready = [&](int k) {
         for (const auto& in : model.segments[k].inputs)
@@ -688,7 +756,7 @@ Status Session::detect(const aicore_image_view& image,
         // Host plumbing inside its index range (e.g. the box-scale Cast at
         // node 872 feeding SEG2) can produce an input after the segment's
         // first node index, so a fixed begin-index trigger would race it.
-        while (next_seg < 3 && seg_ready(next_seg)) {
+        while (next_seg < int(model.segments.size()) && seg_ready(next_seg)) {
             const Status st = run_segment(*this, next_seg, hv);
             if (st != OK) return st;
             ++next_seg;
@@ -722,13 +790,239 @@ Status Session::detect(const aicore_image_view& image,
     // -- postprocess: threshold + (box - pad) / ratio, clipped to the image.
     const auto t2 = Clock::now();
     std::string perr;
-    const HostVal* labels = need(hv, "labels", &perr);
+    if (model.yolox) {
+        const HostVal* raw = need(hv, "predictions", &perr);
+        const int channels = 5 + model.num_classes;
+        int64_t cells = 0;
+        for (int stride : {8, 16, 32}) cells += (S / stride) * (S / stride);
+        if (!raw || raw->shape != std::vector<int64_t>{1, cells, channels})
+            return fail(*this, ERR_INFERENCE, "invalid YOLOX prediction shape");
+        HostVal& decoded = hv["boxes"];
+        HostVal& probabilities = hv["scores"];
+        decoded.shape = {1, cells, 4};
+        probabilities.shape = {1, cells, model.num_classes};
+        decoded.f.resize(cells * 4);
+        probabilities.f.resize(cells * model.num_classes);
+        int64_t query = 0;
+        for (int stride : {8, 16, 32}) {
+            for (int y = 0; y < S / stride; ++y) {
+                for (int x = 0; x < S / stride; ++x, ++query) {
+                    const int64_t offset = query * channels;
+                    const float cx = (raw->at(offset) + x) * stride;
+                    const float cy = (raw->at(offset + 1) + y) * stride;
+                    const float width = std::exp(raw->at(offset + 2)) * stride;
+                    const float height = std::exp(raw->at(offset + 3)) * stride;
+                    decoded.f[query * 4] = cx - width / 2.f;
+                    decoded.f[query * 4 + 1] = cy - height / 2.f;
+                    decoded.f[query * 4 + 2] = cx + width / 2.f;
+                    decoded.f[query * 4 + 3] = cy + height / 2.f;
+                    for (int c = 0; c < model.num_classes; ++c)
+                        probabilities.f[query * model.num_classes + c] =
+                                raw->at(offset + 4) * raw->at(offset + 5 + c);
+                }
+            }
+        }
+    }
+    const bool raw_classes = model.top_left_raw_pixels ||
+                             model.normalized_cxcywh || model.yolo_nas;
+    const HostVal* labels = raw_classes ? nullptr : need(hv, "labels", &perr);
     const HostVal* boxes = need(hv, "boxes", &perr);
     const HostVal* scores = need(hv, "scores", &perr);
-    if (!labels || !boxes || !scores) return fail(*this, ERR_INFERENCE, perr);
+    if ((!labels && !raw_classes) || !boxes || !scores)
+        return fail(*this, ERR_INFERENCE, perr);
     const float thr = threshold > 0.f ? threshold : model.conf_threshold;
-    const int64_t nq = labels->numel();
-    if (model.segmentation) {
+    const int64_t nq = raw_classes ? boxes->numel() / 4 : labels->numel();
+    if (model.oriented_boxes) {
+        if (boxes->numel() != nq * 5 || scores->numel() != nq)
+            return fail(*this, ERR_INFERENCE, "invalid oriented-box outputs");
+        for (int64_t q = 0; q < nq; ++q) {
+            const auto cls = static_cast<uint32_t>(labels->at(q));
+            if (scores->at(q) <= thr || cls >= uint32_t(model.num_classes) ||
+                (!class_filter.empty() &&
+                 std::find(class_filter.begin(), class_filter.end(), cls) ==
+                         class_filter.end()))
+                continue;
+            Detection d;
+            d.class_id = cls;
+            d.score = scores->at(q);
+            for (int i = 0; i < 5; ++i)
+                d.oriented_box[i] = boxes->at(q * 5 + i);
+            const auto& b = d.oriented_box;
+            const float dx = (std::abs(std::cos(b[4]) * b[2]) +
+                              std::abs(std::sin(b[4]) * b[3])) /
+                             2.f;
+            const float dy = (std::abs(std::sin(b[4]) * b[2]) +
+                              std::abs(std::cos(b[4]) * b[3])) /
+                             2.f;
+            d.x1 = b[0] - dx;
+            d.y1 = b[1] - dy;
+            d.x2 = b[0] + dx;
+            d.y2 = b[1] + dy;
+            detections.push_back(std::move(d));
+            if (top_k && detections.size() >= top_k) break;
+        }
+    } else if (model.top_left_raw_pixels || model.yolo_nas) {
+        const bool filter_after_nms = model.yolox || model.yolo_nas;
+        if (boxes->numel() != nq * 4 ||
+            scores->numel() != nq * model.num_classes)
+            return fail(*this, ERR_INFERENCE,
+                        "invalid integer-box detection outputs");
+        std::vector<Detection> candidates;
+        for (int64_t q = 0; q < nq; ++q) {
+            uint32_t cls = 0;
+            float score = scores->at(q * model.num_classes);
+            for (int c = 1; c < model.num_classes; ++c) {
+                const float value = scores->at(q * model.num_classes + c);
+                if (value > score) {
+                    score = value;
+                    cls = c;
+                }
+            }
+            // OpenCV NMSBoxes retains only scores strictly above its threshold.
+            if (score <= thr ||
+                (!filter_after_nms && !class_filter.empty() &&
+                 std::find(class_filter.begin(), class_filter.end(), cls) ==
+                         class_filter.end()))
+                continue;
+            Detection d;
+            d.class_id = cls;
+            d.score = score;
+            // numpy's in-place float32 division precedes int32 truncation.
+            d.x1 = (boxes->at(q * 4) - (model.yolo_nas ? pad_x : 0)) /
+                   float(ratio);
+            if (!filter_after_nms) d.x1 = int(d.x1);
+            d.y1 = (boxes->at(q * 4 + 1) - (model.yolo_nas ? pad_y : 0)) /
+                   float(ratio);
+            if (!filter_after_nms) d.y1 = int(d.y1);
+            d.x2 = (boxes->at(q * 4 + 2) - (model.yolo_nas ? pad_x : 0)) /
+                   float(ratio);
+            if (!filter_after_nms) d.x2 = int(d.x2);
+            d.y2 = (boxes->at(q * 4 + 3) - (model.yolo_nas ? pad_y : 0)) /
+                   float(ratio);
+            if (!filter_after_nms) d.y2 = int(d.y2);
+            candidates.push_back(std::move(d));
+        }
+        std::stable_sort(
+                candidates.begin(), candidates.end(),
+                [](const auto& a, const auto& b) { return a.score > b.score; });
+        const float iou =
+                iou_threshold > 0.f ? iou_threshold : model.iou_threshold;
+        // O(K^2) greedy class-agnostic suppression matches cv::dnn::NMSBoxes.
+        for (const auto& d : candidates) {
+            bool suppressed = false;
+            for (const auto& p : detections) {
+                if (model.yolox) {
+                    // Source NMS uses float32 inclusive pixel areas after
+                    // rescaling.
+                    const float iw =
+                            std::max(0.f, std::min(d.x2, p.x2) -
+                                                  std::max(d.x1, p.x1) + 1);
+                    const float ih =
+                            std::max(0.f, std::min(d.y2, p.y2) -
+                                                  std::max(d.y1, p.y1) + 1);
+                    const float intersection = iw * ih;
+                    const float area = (d.x2 - d.x1 + 1) * (d.y2 - d.y1 + 1) +
+                                       (p.x2 - p.x1 + 1) * (p.y2 - p.y1 + 1);
+                    if (intersection / (area - intersection) > iou) {
+                        suppressed = true;
+                        break;
+                    }
+                    continue;
+                }
+                const double iw = std::max(0., double(std::min(d.x2, p.x2)) -
+                                                       std::max(d.x1, p.x1));
+                const double ih = std::max(0., double(std::min(d.y2, p.y2)) -
+                                                       std::max(d.y1, p.y1));
+                const double intersection = iw * ih;
+                const double area = double(d.x2 - d.x1) * (d.y2 - d.y1) +
+                                    double(p.x2 - p.x1) * (p.y2 - p.y1);
+                const double overlap =
+                        area <= 1e-5 ? 0.
+                                     : intersection / (area - intersection);
+                if (float(overlap) > iou) {
+                    suppressed = true;
+                    break;
+                }
+            }
+            if (!suppressed) detections.push_back(d);
+            if (!filter_after_nms && top_k && detections.size() >= top_k) break;
+        }
+        if (filter_after_nms) {
+            if (!class_filter.empty())
+                detections.erase(
+                        std::remove_if(detections.begin(), detections.end(),
+                                       [&](const Detection& d) {
+                                           return std::find(
+                                                          class_filter.begin(),
+                                                          class_filter.end(),
+                                                          d.class_id) ==
+                                                  class_filter.end();
+                                       }),
+                        detections.end());
+            if (top_k && detections.size() > top_k) detections.resize(top_k);
+            if (model.yolo_nas) {
+                // The source truncates xywh after float NMS, then adds x+w/y+h.
+                for (auto& d : detections) {
+                    const int width = int(d.x2 - d.x1),
+                              height = int(d.y2 - d.y1);
+                    d.x1 = int(d.x1);
+                    d.y1 = int(d.y1);
+                    d.x2 = d.x1 + width;
+                    d.y2 = d.y1 + height;
+                }
+            }
+        }
+    } else if (model.normalized_cxcywh) {
+        if (boxes->numel() != nq * 4 ||
+            scores->numel() != nq * model.num_classes)
+            return fail(*this, ERR_INFERENCE,
+                        "invalid normalized-box detection outputs");
+        HostVal transformed_scores;
+        if (model.sigmoid_if_unbounded &&
+            std::any_of(scores->f.begin(), scores->f.end(),
+                        [](float v) { return !(v > 0.f && v < 1.f); })) {
+            transformed_scores = *scores;
+            for (float& value : transformed_scores.f)
+                value = 1.f / (1.f + std::exp(-value));
+            scores = &transformed_scores;
+        }
+        // The upstream adapter preserves query order without suppression.
+        for (int64_t q = 0; q < nq; ++q) {
+            uint32_t cls = 0;
+            float score = scores->at(q * model.num_classes);
+            for (int c = 1; c < model.num_classes; ++c) {
+                const float value = scores->at(q * model.num_classes + c);
+                if (value > score) {
+                    score = value;
+                    cls = c;
+                }
+            }
+            if (score <= thr ||
+                (!class_filter.empty() &&
+                 std::find(class_filter.begin(), class_filter.end(), cls) ==
+                         class_filter.end()))
+                continue;
+            Detection d;
+            d.class_id = cls;
+            d.score = score;
+            const float cx = boxes->at(q * 4), cy = boxes->at(q * 4 + 1);
+            const float bw = boxes->at(q * 4 + 2), bh = boxes->at(q * 4 + 3);
+            d.x1 = std::floor(
+                    std::min(std::max(model.clip_min, (cx - bw / 2.f) * w),
+                             float(w - 1)));
+            d.y1 = std::floor(
+                    std::min(std::max(model.clip_min, (cy - bh / 2.f) * h),
+                             float(h - 1)));
+            d.x2 = std::ceil(
+                    std::min(std::max(model.clip_min, (cx + bw / 2.f) * w),
+                             float(w - 1)));
+            d.y2 = std::ceil(
+                    std::min(std::max(model.clip_min, (cy + bh / 2.f) * h),
+                             float(h - 1)));
+            detections.push_back(std::move(d));
+            if (top_k && detections.size() >= top_k) break;
+        }
+    } else if (model.segmentation) {
         const HostVal* masks = need(hv, "masks", &perr);
         if (!masks || masks->shape.size() != 4 || masks->shape[0] != 1 ||
             masks->shape[1] != nq || boxes->numel() != nq * 4 ||
@@ -824,7 +1118,8 @@ Status Session::detect(const aicore_image_view& image,
     } else {
         for (int64_t q = 0; q < nq; ++q) {
             const float score = scores->at(q);
-            if (score < thr) continue;  // sorted descending: could break, but
+            if (model.inclusive_threshold ? score < thr : score <= thr)
+                continue;
             const uint32_t cls = (uint32_t)labels->at(q);  // keep filter exact
             if (!class_filter.empty() &&
                 std::find(class_filter.begin(), class_filter.end(), cls) ==
@@ -845,6 +1140,17 @@ Status Session::detect(const aicore_image_view& image,
                             std::min((float)w, (bx2 - pad_x) / (float)ratio));
             d.y2 = std::max(0.f,
                             std::min((float)h, (by2 - pad_y) / (float)ratio));
+            if (model.stretch_original_size) {
+                d.x1 = bx1;
+                d.y1 = by1;
+                d.x2 = bx2;
+                d.y2 = by2;
+            } else {
+                d.x1 = int(d.x1);
+                d.y1 = int(d.y1);
+                d.x2 = int(d.x2);
+                d.y2 = int(d.y2);
+            }
             detections.push_back(d);
             if (top_k > 0 && detections.size() >= top_k) break;
         }

@@ -434,6 +434,8 @@ private:
     QSlider* m_maskFineness = nullptr;
     QLabel* m_maskFinenessLabel = nullptr;
     QPushButton* m_replaceToggle = nullptr;
+    QPushButton* m_classesFilterButton = nullptr;
+    QStringList m_filterClasses;
     QPushButton* m_gkdSupportButton = nullptr;
     // Upstream gd_select_combobox and button_set_api_token.
     QComboBox* m_gdMode = nullptr;

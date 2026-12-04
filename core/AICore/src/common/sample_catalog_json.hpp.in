@@ -1,0 +1,3 @@
+// Generated from the AICore-owned sample catalog; do not edit.
+#pragma once
+static constexpr const char kAICoreSampleCatalogJson[] = R"AICORECAT(@AICORE_SAMPLE_CATALOG_JSON@)AICORECAT";
