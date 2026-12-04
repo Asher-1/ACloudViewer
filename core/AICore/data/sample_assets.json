@@ -9411,12 +9411,42 @@
     {
       "id": "querysplat",
       "task": "querysplat",
-      "selector": "querysplat_models/querysplat-paper-(?<quant>f32|f16|q8_0)\\.gguf",
+      "selector": "querysplat_models/querysplat-paper-q8_0\\.gguf",
       "session": "QuerySplatSession",
       "method": "infer",
       "models": {
         "decoder_path": "{model}",
-        "encoder_path": "map_anything_models/vggt-omega-1b-512-{quant}.gguf"
+        "encoder_path": "map_anything_models/vggt-omega-1b-512-q8_0.gguf"
+      },
+      "inputs": [
+        {
+          "asset": "querysplat-fixture-courtyard",
+          "path": "courtyard/images/DSC_0286.png"
+        },
+        {
+          "asset": "querysplat-fixture-courtyard",
+          "path": "courtyard/images/DSC_0287.png"
+        },
+        {
+          "asset": "querysplat-fixture-courtyard",
+          "path": "courtyard/images/DSC_0288.png"
+        },
+        {
+          "asset": "querysplat-fixture-courtyard",
+          "path": "courtyard/images/DSC_0289.png"
+        }
+      ],
+      "call": {}
+    },
+    {
+      "id": "querysplat",
+      "task": "querysplat",
+      "selector": "querysplat_models/querysplat-paper-(?:f32|f16)\\.gguf",
+      "session": "QuerySplatSession",
+      "method": "infer",
+      "models": {
+        "decoder_path": "{model}",
+        "encoder_path": "map_anything_models/vggt-omega-1b-512-f16.gguf"
       },
       "inputs": [
         {
