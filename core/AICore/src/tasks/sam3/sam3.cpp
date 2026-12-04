@@ -878,11 +878,20 @@ struct sam3_masklet {
     struct ggml_tensor* obj_ptr = nullptr;      // [1, 256]
 };
 
+struct sam3_prop_output {
+    std::vector<float> mask_logits;
+    std::vector<float> iou_scores;
+    float obj_score;
+    std::vector<float> sam_token;
+    int n_masks, mask_h, mask_w;
+};
+
 struct sam3_memory_slot {
     struct ggml_tensor* spatial_feats = nullptr;  // [64, 72, 72]
     struct ggml_tensor* spatial_pe = nullptr;     // [64, 72, 72]
     int frame_index = -1;
     bool is_cond_frame = false;
+    sam3_prop_output conditioning_output = {};
     // Official eff_iou_score (cal_mem_score): sigmoid(obj_logit) rescaled to
     // [0,1] and multiplied by the selected mask IoU — drives the
     // memory-selection frame_filter. < 0 marks "not scored" (cond frames,
@@ -11513,14 +11522,6 @@ sam3_result sam3_segment_pvs(sam3_state& state,
 ** Video tracking (Phase 7)
 *****************************************************************************/
 
-struct sam3_prop_output {
-    std::vector<float> mask_logits;
-    std::vector<float> iou_scores;
-    float obj_score;
-    std::vector<float> sam_token;
-    int n_masks, mask_h, mask_w;
-};
-
 // Lazily compute and cache PE/RoPE data that is identical across all
 // propagation calls.
 static void sam3_ensure_tracker_pe_caches(sam3_tracker& tracker,
@@ -12245,16 +12246,18 @@ static void sam3_update_tracker(sam3_tracker& tracker,
     }
 }
 
-static bool sam3_encode_memory(sam3_tracker& tracker,
-                               sam3_state& state,
-                               const sam3_model& model,
-                               int inst_id,
-                               const float* mask_logits,
-                               int mask_h,
-                               int mask_w,
-                               int frame_idx,
-                               bool is_cond,
-                               float obj_score) {
+static bool sam3_encode_memory(
+        sam3_tracker& tracker,
+        sam3_state& state,
+        const sam3_model& model,
+        int inst_id,
+        const float* mask_logits,
+        int mask_h,
+        int mask_w,
+        int frame_idx,
+        bool is_cond,
+        float obj_score,
+        const sam3_prop_output* conditioning_output = nullptr) {
     if (!mask_logits || mask_h <= 0 || mask_w <= 0 || !sam3_finite(obj_score) ||
         !sam3_finite_values(mask_logits,
                             static_cast<size_t>(mask_h) * mask_w)) {
@@ -12481,6 +12484,7 @@ static bool sam3_encode_memory(sam3_tracker& tracker,
     slot.spatial_pe = spe;
     slot.frame_index = frame_idx;
     slot.is_cond_frame = is_cond;
+    if (conditioning_output) slot.conditioning_output = *conditioning_output;
     auto& bk = tracker.mem_banks[inst_id];
     bk.push_back(slot);
     while ((int)bk.size() > hp.num_maskmem) {
@@ -12517,12 +12521,7 @@ static void sam3_store_obj_ptr(sam3_tracker& tracker,
     tracker.owned_buffers.push_back(pb);
     ggml_backend_tensor_set(pt, pd, 0, D * sizeof(float));
     auto& bk = tracker.ptr_banks[inst_id];
-    // Same frame + same conditioning identity → replace (official per-dict
-    // one-output-per-frame, e.g. refine re-prompting the same frame).
-    // Same frame with the OTHER identity → keep both: the official flow
-    // stores the re-processed prompt frame in non_cond_frame_outputs while
-    // cond_frame_outputs[0] remains, and both pointers participate in the
-    // encoder selection.
+    // One stored pointer per frame and conditioning identity.
     for (auto& s : bk)
         if (s.frame_index == frame_idx && s.is_cond == is_cond) {
             s.ptr = pt;
@@ -12599,12 +12598,25 @@ sam3_result sam3_track_frame(sam3_tracker& tracker,
         int id = ml.instance_id;
         auto im = tracker.mem_banks.find(id);
         if (im == tracker.mem_banks.end() || im->second.empty()) continue;
-        po[id] = sam3_propagate_single(tracker, state, model, ml, im->second,
-                                       tracker.ptr_banks[id], fi, false);
-        if (po[id].mask_logits.empty()) continue;
+        // A conditioning frame owns its prediction and encoded memory.
+        // Replaying that frame returns the stored output without adding a
+        // second non-conditioning memory for the same image.
+        auto cached = std::find_if(
+                im->second.begin(), im->second.end(),
+                [fi](const sam3_memory_slot& slot) {
+                    return slot.is_cond_frame && slot.frame_index == fi &&
+                           !slot.conditioning_output.mask_logits.empty();
+                });
+        const auto& prediction =
+                cached != im->second.end()
+                        ? cached->conditioning_output
+                        : (po[id] = sam3_propagate_single(
+                                   tracker, state, model, ml, im->second,
+                                   tracker.ptr_banks[id], fi, false));
+        if (prediction.mask_logits.empty()) continue;
         auto rs = sam3_bilinear_interpolate(
-                po[id].mask_logits.data(), po[id].mask_w, po[id].mask_h,
-                state.orig_width, state.orig_height);
+                prediction.mask_logits.data(), prediction.mask_w,
+                prediction.mask_h, state.orig_width, state.orig_height);
         pm[id].width = state.orig_width;
         pm[id].height = state.orig_height;
         pm[id].data.resize(state.orig_width * state.orig_height);
@@ -12614,10 +12626,10 @@ sam3_result sam3_track_frame(sam3_tracker& tracker,
             pm[id].data[p] = f ? 255 : 0;
             if (f) fg++;
         }
-        ml.last_score = po[id].iou_scores[0];
+        ml.last_score = prediction.iou_scores[0];
         ml.last_seen = fi;
         float cov = (float)fg / (state.orig_width * state.orig_height);
-        ml.mds_sum += (cov > 0.001f && po[id].obj_score > 0.0f) ? 1 : -1;
+        ml.mds_sum += (cov > 0.001f && prediction.obj_score > 0.0f) ? 1 : -1;
     }
     for (auto& ml : tracker.pending) {
         int id = ml.instance_id;
@@ -12918,9 +12930,12 @@ int sam3_tracker_add_instance(sam3_tracker& tracker,
 
     // Encode into memory bank
     float obj_score = det.obj_score_logit;
+    sam3_prop_output seed{
+            det.mask_logits, {det.iou_score}, obj_score, det.sam_token, 1,
+            mask_hw,         mask_hw};
     if (!sam3_encode_memory(tracker, state, model, inst_id,
                             det.mask_logits.data(), mask_hw, mask_hw, fi, true,
-                            obj_score)) {
+                            obj_score, &seed)) {
         AICORE_LOG_ERROR("[sam3] ",
                          "%s: failed to encode memory for instance %d\n",
                          __func__, inst_id);
@@ -12947,9 +12962,8 @@ int sam3_tracker_add_instance(sam3_tracker& tracker,
     ml.mds_sum = 1;
     tracker.masklets.push_back(std::move(ml));
 
-    // Official propagate_in_video semantics: forward propagation re-processes
-    // the prompt frame first (range(start, end]); reverse starts at fi-1
-    // (range(start-1, ..., -1)).
+    // Forward propagation returns the stored conditioning output first;
+    // the caller can then advance to the following frame.
     tracker.frame_index = fi;
 
     return inst_id;
@@ -12986,11 +13000,8 @@ int sam3_tracker_add_instance_from_mask(sam3_tracker& tracker,
     int fi =
             (frame_idx >= 0) ? frame_idx : std::max(0, tracker.frame_index - 1);
 
-    // Resample the supplied binary mask to the memory resolution and turn it
-    // into synthetic logits. sam3_encode_memory applies sigmoid then
-    // scale/bias, so +6/-6 gives sigmoid ~0.9975/~0.0025 — practically
-    // identical to real mask-decoder logits. (Same scheme as
-    // sam3_tracker_add_instance.)
+    // This input is already binary. Preserve the existing finite +/-6 mask
+    // seed contract while resampling to the memory resolution.
     std::vector<float> synth_logits(mask_hw * mask_hw);
     {
         int mw = mask.width, mh = mask.height;
@@ -13164,12 +13175,25 @@ sam3_result sam3_propagate_frame(sam3_tracker& tracker,
         int id = ml.instance_id;
         auto im = tracker.mem_banks.find(id);
         if (im == tracker.mem_banks.end() || im->second.empty()) continue;
-        po[id] = sam3_propagate_single(tracker, state, model, ml, im->second,
-                                       tracker.ptr_banks[id], fi, false);
-        if (po[id].mask_logits.empty()) continue;
+        // A conditioning frame owns its prediction and encoded memory.
+        // Replaying that frame returns the stored output without adding a
+        // second non-conditioning memory for the same image.
+        auto cached = std::find_if(
+                im->second.begin(), im->second.end(),
+                [fi](const sam3_memory_slot& slot) {
+                    return slot.is_cond_frame && slot.frame_index == fi &&
+                           !slot.conditioning_output.mask_logits.empty();
+                });
+        const auto& prediction =
+                cached != im->second.end()
+                        ? cached->conditioning_output
+                        : (po[id] = sam3_propagate_single(
+                                   tracker, state, model, ml, im->second,
+                                   tracker.ptr_banks[id], fi, false));
+        if (prediction.mask_logits.empty()) continue;
         auto rs = sam3_bilinear_interpolate(
-                po[id].mask_logits.data(), po[id].mask_w, po[id].mask_h,
-                state.orig_width, state.orig_height);
+                prediction.mask_logits.data(), prediction.mask_w,
+                prediction.mask_h, state.orig_width, state.orig_height);
         pm[id].width = state.orig_width;
         pm[id].height = state.orig_height;
         pm[id].data.resize(state.orig_width * state.orig_height);
@@ -13179,10 +13203,10 @@ sam3_result sam3_propagate_frame(sam3_tracker& tracker,
             pm[id].data[p] = f ? 255 : 0;
             if (f) fg++;
         }
-        ml.last_score = po[id].iou_scores[0];
+        ml.last_score = prediction.iou_scores[0];
         ml.last_seen = fi;
         float cov = (float)fg / (state.orig_width * state.orig_height);
-        ml.mds_sum += (cov > 0.001f && po[id].obj_score > 0.0f) ? 1 : -1;
+        ml.mds_sum += (cov > 0.001f && prediction.obj_score > 0.0f) ? 1 : -1;
     }
 
     // ── Propagate pending masklets ───────────────────────────────────────

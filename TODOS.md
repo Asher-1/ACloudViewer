@@ -3217,3 +3217,30 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   checkpoint.json,contracts.xml,contracts-published-url.xml}. This is partial
   diagnosis, not SAM2 video or complete 204-task acceptance. Keep both TODOs
   and command-local concurrency <= 6; heavy work remains sequential.
+
+
+### Continuation v780: reuse frame-owned conditioning output
+
+- The existing tracker now returns its stored conditioning-frame prediction
+  when the worker replays that frame. It does not encode a second ordinary
+  memory or pointer for the same frame. The public frame-index protocol,
+  existing worker and model weights are retained; no second engine is added.
+- One complete native CPU worker diagnostic reproduces the prompt mask on
+  replay (IoU 0.9990051401094346). Subsequent memory token counts now match
+  upstream at 4100/8200. The next two mask IoUs improve to
+  0.8124022187455554 / 0.8353060046189377; video accuracy remains open.
+- The rebuilt AICore and existing C API contract pass all 11 checks. Frozen
+  libAICore SHA-256 is
+  160f29f3b72037308fe98b18f2132aaa1d1fb138c561692159d816648de30306.
+- A separate attribution-only experiment injects the exact pinned original
+  normalized inputs. Native next-frame IoUs remain
+  0.8040492708480815 / 0.8409421343413783. Existing strict image-profile
+  results are worse. This rules out resizing as the sole cause; injected
+  inputs are diagnostic evidence only, never production acceptance.
+- Evidence: sam2-v780-conditioning-owner/{source-pins.json,contracts.xml,
+  runtime-qt5/identity.json,candidate/existing-worker.json,checkpoint.json}
+  and sam2-v781-exact-input/receipt.json. Continue tracing memory attention
+  and decoder math. Static image, three-backend, dual-Qt, refinement and
+  full-video gates remain open. Keep both TODOs and commit production work
+  on users/dahailu/v3.9.5; command-local concurrency stays <= 6 with serial
+  heavy commands and no system-wide or other-session changes.
