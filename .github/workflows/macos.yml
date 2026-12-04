@@ -270,7 +270,9 @@ jobs:
 
       - name: qPythonRuntime installed binding contracts
         run: |
-          python -m pytest plugins/core/Standard/qPythonRuntime/tests/test_binding_contracts.py -q --acloudviewer_exe="$ACV_BINARY"
+          # A startup hang affects every binding case. Report its process
+          # stacks on the first failure instead of repeating the same timeout.
+          python -m pytest plugins/core/Standard/qPythonRuntime/tests/test_binding_contracts.py -qx --acloudviewer_exe="$ACV_BINARY"
 
       - name: Level 3 — Headless processing tests
         env:

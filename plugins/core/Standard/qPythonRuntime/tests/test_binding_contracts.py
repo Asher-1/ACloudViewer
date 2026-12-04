@@ -6,6 +6,7 @@ from pathlib import Path
 import signal
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -268,6 +269,38 @@ assert not isinstance(indices, list)
 }
 
 
+def _sample_macos_process_tree(group_id):
+    """Capture live stacks before the timed-out CLI and app are killed."""
+    processes = subprocess.run(
+        ["/bin/ps", "-A", "-o", "pid=", "-o", "pgid=", "-o", "comm="],
+        capture_output=True,
+        text=True,
+        errors="replace",
+        check=True,
+        timeout=3,
+    )
+    for line in processes.stdout.splitlines():
+        fields = line.split(maxsplit=2)
+        if len(fields) != 3 or fields[1] != str(group_id):
+            continue
+        pid, _, executable = fields
+        name = Path(executable).name
+        print(f"macOS CLI timeout: sampling {name} (PID {pid})", file=sys.stderr)
+        try:
+            result = subprocess.run(
+                ["/usr/bin/sample", pid, "1", "10"],
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=8,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            print(f"Could not sample {name}: {error}", file=sys.stderr)
+            continue
+        print(result.stderr, file=sys.stderr)
+        print(result.stdout.partition("\nBinary Images:")[0][:20000], file=sys.stderr)
+
+
 def _run_cli_with_process_tree(command, env, timeout):
     options = {
         "env": env,
@@ -283,6 +316,12 @@ def _run_cli_with_process_tree(command, env, timeout):
     try:
         stdout, stderr = process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired as error:
+        if sys.platform == "darwin":
+            try:
+                _sample_macos_process_tree(process.pid)
+            except (OSError, subprocess.SubprocessError) as sampling_error:
+                print(f"Could not list the macOS CLI processes: {sampling_error}",
+                      file=sys.stderr)
         if os.name == "nt":
             subprocess.run(
                 ["taskkill", "/PID", str(process.pid), "/T", "/F"],
