@@ -1762,3 +1762,20 @@ same cause. Receipt:
   Apple cctools' Mach-O editor. The embedded standard-library closure grew
   from 93 to 95 images and its unresolved load commands dropped from two to
   zero. Native process startup still requires the macOS runner.
+
+
+## macOS installed plugin loading hangs in an SDL dialog
+
+- **Symptom** — The installed headless app times out loading plugins. The
+  [runner's native sample](https://github.com/Asher-1/ACloudViewer/actions/runs/47286725823/job/144942996932)
+  shows `libSDL2-2.0.0.dylib` opening a modal `NSAlert` during `dlopen`.
+- **Essence** — FFmpeg pulls in `sdl2-compat`, which looks for
+  [`@loader_path/libSDL3.dylib`](https://github.com/libsdl-org/sdl2-compat/blob/release-2.32.56/src/sdl2_compat.c#L345-L391)
+  during initialization. The runtime dependency has no Mach-O load command,
+  so the installer omitted it.
+- **Fix** — Collect SDL3 from the same dependency prefix when the SDL2
+  binary contains the runtime load path. Copy it under the filename that
+  `sdl2-compat` opens and fail packaging if its provider is missing.
+- **Verification** — Replayed packaging against the arm64 installer payload
+  and the Conda SDL3 build used by CI. The resulting `libSDL3.dylib` sits
+  beside SDL2 and links only to system libraries.

@@ -68,6 +68,37 @@ class DeployQtAppTests(unittest.TestCase):
                 "@loader_path/libtinfo.6.dylib", str(bundled_curses),
             ], check=True)
 
+    def test_app_bundles_the_sdl3_library_loaded_by_sdl2_compat(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            conda = root / "conda" / "lib"
+            conda.mkdir(parents=True)
+            config = CCAppBundleConfig("ACloudViewer", root, conda, False, False)
+            config.cc_bin_path.parent.mkdir(parents=True)
+            config.frameworks_path.mkdir()
+            magic = b"\xcf\xfa\xed\xfe"
+            config.cc_bin_path.write_bytes(magic)
+            sdl2 = config.frameworks_path / "libSDL2-2.0.0.dylib"
+            sdl2.write_bytes(magic)
+            bundled_sdl3 = config.frameworks_path / "libSDL3.dylib"
+
+            with patch("lib_bundle_app.read_load_commands", return_value=("", [], [])), patch(
+                    "lib_bundle_app.subprocess.run"):
+                CCBundler(config).bundle()
+                self.assertFalse(bundled_sdl3.exists())
+
+                sdl2.write_bytes(magic + b"@loader_path/libSDL3.dylib\0")
+                with self.assertRaisesRegex(FileNotFoundError, r"libSDL3\.dylib"):
+                    CCBundler(config).bundle()
+
+                sdl3 = conda / "libSDL3.0.dylib"
+                sdl3.write_bytes(magic + b"sdl3")
+                (conda / "libSDL3.dylib").symlink_to(sdl3.name)
+                CCBundler(config).bundle()
+
+            self.assertEqual(bundled_sdl3.read_bytes(), sdl3.read_bytes())
+            self.assertFalse(bundled_sdl3.is_symlink())
+
 
 if __name__ == "__main__":
     unittest.main()

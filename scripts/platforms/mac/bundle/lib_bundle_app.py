@@ -279,7 +279,7 @@ class CCBundler:
     def _get_lib_dependencies(
             self, binary: Path,
     ) -> tuple[list[Path], list[tuple[str, Path]], list[str]]:
-        """Collect bundle dependencies from the binary's Mach-O load commands."""
+        """Collect Mach-O load commands and known runtime library dependencies."""
         _, install_names, rpaths = read_load_commands(binary)
         libs: list[Path] = []
         lib_ex: list[tuple[str, Path]] = []
@@ -303,6 +303,18 @@ class CCBundler:
             elif not is_system(name):
                 warnings.append(name)
                 logger.warning("%s depends on undeclared path: %s", binary, name)
+
+        # sdl2-compat opens SDL3 by filename during its library initializer.
+        if (binary.name == "libSDL2-2.0.0.dylib"
+                and b"@loader_path/libSDL3.dylib\0" in binary.read_bytes()):
+            for directory in (binary.parent, self.config.extra_pathlib):
+                sdl3 = directory / "libSDL3.dylib"
+                if is_mach_o(sdl3):
+                    libs.append(sdl3)
+                    break
+            else:
+                raise FileNotFoundError(f"{binary} requires libSDL3.dylib for sdl2-compat")
+
         self.warnings[str(binary)] = str(warnings)
         self.dependencies[binary.name] = str(libs)
         return libs, lib_ex, rpaths
