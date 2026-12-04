@@ -3120,3 +3120,43 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   Remaining video accuracy, backend and UI acceptance stays open. Evidence:
   sam2-v775-video-truth/compare_existing_tracker.py (--replay-conditioning),
   qSAM3/src/VideoWorker.cpp and qSAM3/tests/test_sam3_contract.cpp.
+
+
+### Continuation v777: publish original-export RMBG-2.0 conversions
+
+- Work remains on users/dahailu/v3.9.5. The existing implementation is in
+  97faf3c8f; this continuation changes its catalog metadata and existing
+  contracts, without adding an inference implementation or application ONNX.
+- Existing Qt5/Qt6 workflows pass 18/18, three repetitions of all three source
+  variants per Qt major. Existing real-GL workspace checks pass 6/6 under
+  xvfb/xcb, three repetitions per major, with zero skips. These supplement the
+  retained 24/24 independent original-export numerical comparisons.
+- Published Asher-1/RMBG-2.0-GGUF at immutable revision
+  c07bef99b3df6209ad84a4af8e0e12953dac07ec. Both GGUF sizes and remote LFS
+  SHA-256 values match retained conversion artifacts. The ten-file bundle
+  includes exact converter/helper snapshots, original BRIA notices/licenses,
+  reproduction commands and sanitized scoped acceptance. Publication reuses
+  the current AICore RMBG graph and carries no complete-release or speed claim.
+- The task-owned catalog now supplies both immutable download URLs. Existing
+  digests/cache ownership are reused; the six source scenarios are no longer
+  local_only. Both rebuilt Qt majors pass their two existing RMBG/helper
+  contracts, and the repository-wide strict plugin-boundary gate passes.
+- The first shared-runner attempt stopped before inference because local-only
+  models had no download-catalog rows. Preserve that failed preflight. A fresh
+  empty-model-cache run against the now-published catalog, followed by CPU,
+  CUDA and Vulkan source scenarios, is pending; do not claim it passed yet.
+- Complete SAM2 worker replay now reproduces the accuracy gap with existing
+  Tiny weights and original camera frames. Native profile seed/next IoUs:
+  0.9990051401094346 / 0.7315630505914926 / 0.7694547379565908; source-image
+  profile: 0.987221494102228 / 0.4627123262784994 / 0.3590902863405946.
+  No SAM2 production change is made at this checkpoint. Trace and fix the
+  existing tracker owner; retain the incomplete omitted-replay experiment.
+- Evidence: rmbg-v773-pool-final/{gui-matrix.json,gl-matrix.json},
+  rmbg-v776-publication/{bundle-review.json,publication.json,bundle/},
+  rmbg-v777-public-catalog/{build-contracts.json,source-pins.json} and
+  sam2-v775-video-truth/complete-worker-diagnostic.json under the retained
+  model-port-inspection directory. Keep both TODOs while the complete 204
+  migrations, remaining new-binary regressions and acceptance gates are open.
+- Continue sequential heavy commands with command-local concurrency <= 6;
+  builds use two jobs, CTest one job. Preserve all other desktop and agent
+  sessions and their unrelated working-tree changes.

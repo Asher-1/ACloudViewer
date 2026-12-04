@@ -103799,7 +103799,7 @@
       },
       "fingerprint_policy": "exact",
       "metric_parser": "generic",
-      "local_only": true
+      "local_only": false
     },
     {
       "id": "rmbg-v20-source-xanylabeling-zidane-f32",
@@ -103883,7 +103883,7 @@
       },
       "fingerprint_policy": "exact",
       "metric_parser": "generic",
-      "local_only": true
+      "local_only": false
     },
     {
       "id": "rmbg-v20-source-xanylabeling-black-f32",
@@ -103968,7 +103968,7 @@
       },
       "fingerprint_policy": "exact",
       "metric_parser": "generic",
-      "local_only": true
+      "local_only": false
     },
     {
       "id": "rmbg-v20-source-xanylabeling-bus-dynamic-u8",
@@ -104052,7 +104052,7 @@
       },
       "fingerprint_policy": "exact",
       "metric_parser": "generic",
-      "local_only": true
+      "local_only": false
     },
     {
       "id": "rmbg-v20-source-xanylabeling-zidane-dynamic-u8",
@@ -104136,7 +104136,7 @@
       },
       "fingerprint_policy": "exact",
       "metric_parser": "generic",
-      "local_only": true
+      "local_only": false
     },
     {
       "id": "rmbg-v20-source-xanylabeling-black-dynamic-u8",
@@ -104221,7 +104221,7 @@
       },
       "fingerprint_policy": "exact",
       "metric_parser": "generic",
-      "local_only": true
+      "local_only": false
     }
   ],
   "input_assets_catalog": "aicore_samples_v1"

@@ -184,15 +184,25 @@ TEST_F(RmbgCApiContract, PublishedCatalogHasThreeQuantizations) {
                     e->quant_note != nullptr && e->license_note != nullptr);
     }
     EXPECT_EQ(aicore_rmbg_model_at(-1), nullptr);
-    static const char* kLocalFilenames[] = {
+    static const char* kSourceFilenames[] = {
             "bria-rmbg-1.4-source-f32.gguf", "bria-rmbg-2.0-source-f32.gguf",
             "bria-rmbg-2.0-source-dynamic-u8.gguf"};
     for (int i = 0; i < 3; ++i) {
-        const auto* local = aicore_rmbg_model_at(3 + i);
-        ASSERT_NE(local, nullptr);
-        EXPECT_STREQ(local->filename, kLocalFilenames[i]);
-        EXPECT_EQ(local->download_url, nullptr);
-        EXPECT_NE(aicore_rmbg_model_by_filename(kLocalFilenames[i]), nullptr);
+        const auto* source = aicore_rmbg_model_at(3 + i);
+        ASSERT_NE(source, nullptr);
+        EXPECT_STREQ(source->filename, kSourceFilenames[i]);
+        if (i == 0) {
+            EXPECT_EQ(source->download_url, nullptr);
+        } else {
+            ASSERT_NE(source->download_url, nullptr);
+            EXPECT_NE(std::strstr(source->download_url,
+                                  "https://huggingface.co/Asher-1/"
+                                  "RMBG-2.0-GGUF/resolve/"),
+                      nullptr);
+            EXPECT_NE(std::strstr(source->download_url, kSourceFilenames[i]),
+                      nullptr);
+        }
+        EXPECT_NE(aicore_rmbg_model_by_filename(kSourceFilenames[i]), nullptr);
     }
     EXPECT_EQ(aicore_rmbg_model_at(6), nullptr);
     EXPECT_NE(aicore_rmbg_model_by_filename("rmbg_f16.gguf"), nullptr);
