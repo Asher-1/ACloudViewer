@@ -11,6 +11,7 @@ PyTorch and ONNX Runtime are offline references, never product inference paths.
 import argparse
 import ast
 from copy import deepcopy
+import gc
 import hashlib
 import importlib.util
 import json
@@ -38,6 +39,25 @@ SAM_HQ_SOURCE = "anylabeling/services/auto_labeling/grounding_sam.py"
 SAM_HQ_SOURCE_SHA256 = "7dd0ba6eba4fb6afd36a4242c9d5c3c96cbdac78dd9da21ce3619afd73088b37"
 SAM_HQ_ENCODER_SHA256 = "ffcdd1134e4078b30649a976a4ded694ffb13600bd390b8ac84f363e8d4591d8"
 SAM_HQ_DECODER_SHA256 = "77a3697b68d5ce4ae9a76218cff7cbc73aab5f8b01ea570ef8eb6b4380f3e1ac"
+SAM_SOURCE = "anylabeling/services/auto_labeling/sam_onnx.py"
+SAM_SOURCE_SHA256 = "3b179cbcdd2ffd0d8f3f2171aa8f63ff1c53df31360fbde4a27f34d633a6730a"
+SAM_SOURCE_VARIANTS = {
+    "vit-b":
+        ("04591a344ef042b4519ca98c6084ad14df8795d6d48be8d58e37966f47536aac",
+         "a49fff08496bc18faebd46e9268d483535feec50306c906a56a70ecf05ae4ac8"),
+    "vit-b-quant":
+        ("453b38c37763a0f615b9073c18da6d685fddae5734f81590933b8dc069a36d2e",
+         "40b02c2f694bb87b8360bb04ad8aaa84eab9673f4092b4911e0513890812b42e"),
+    "vit-l-quant":
+        ("8194c6e5a9d338014e5312f65e4b1ee9aa36f82c31357b26c74e44e029fc7037",
+         "c46fb524ef20d5c5eac95f79a883a089d2f7057ad44186fc2496cde934e2cc33"),
+    "vit-h-quant":
+        ("57a266917631ba12f1c9b7040af9e5bc0c8d346119899d936a5c28798984f5f9",
+         "4865d73355fca9b8a87a1d52f3b49163b158bc7c0c19b4e85762a771d4b38c3f"),
+    "mobile":
+        ("2961df55d9092ef6a804796b02a744923797772893fa3de2ad5d9fa26685fd21",
+         "22cf85e35d14182f4b4712364264c06b22edbef63f065189586f080ef4e2f325"),
+}
 VIDEO_SOURCE = "anylabeling/services/auto_labeling/segment_anything_2_video.py"
 VIDEO_SOURCE_SHA256 = "b20e4dbbc95114f4c8a6271a9fb301bf881101891851f44a8aee517a880cd069"
 VIDEO_IMAGE_SOURCE = "anylabeling/views/labeling/utils/opencv.py"
@@ -285,6 +305,10 @@ def pack_video_capture(args, prompt):
 
 
 def reference_digests(args):
+    if args.family == "sam":
+        if args.variant not in SAM_SOURCE_VARIANTS:
+            raise ValueError("original SAM requires a pinned source variant")
+        return (SAM_SOURCE_SHA256, *SAM_SOURCE_VARIANTS[args.variant])
     if args.family == "sam-hq":
         return (SAM_HQ_SOURCE_SHA256, SAM_HQ_ENCODER_SHA256,
                 SAM_HQ_DECODER_SHA256)
@@ -300,6 +324,9 @@ def reference_digests(args):
 
 def pack_captures(args, prompt):
     """Package authenticated source captures without rerunning inference."""
+    if args.family == "sam" and (args.crop or args.detector_reference):
+        raise ValueError(
+            "standalone original SAM has no detector or SAM2 crop mode")
     sam_hq = args.family == "sam-hq"
     source_digest, encoder_digest, decoder_digest = reference_digests(args)
     if sam_hq and args.crop:
@@ -428,10 +455,12 @@ def pack_captures(args, prompt):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--family",
-                        choices=("sam2", "sam-hq", "sam2-video"),
+                        choices=("sam2", "sam-hq", "sam2-video", "sam"),
                         default="sam2")
     parser.add_argument("--variant",
-                        choices=("tiny", "small", "base-plus", "large"),
+                        choices=("tiny", "small", "base-plus", "large", "vit-b",
+                                 "vit-b-quant", "vit-l-quant", "vit-h-quant",
+                                 "mobile"),
                         default="large")
     parser.add_argument("--source", type=Path)
     parser.add_argument("--encoder", type=Path)
@@ -484,8 +513,8 @@ def main():
             len(box) != 4 or not np.isfinite(box).all()
             for box in args.exemplar):
         raise ValueError("invalid visual exemplar")
-    if args.threads < 1:
-        parser.error("positive reference threads are required")
+    if not 1 <= args.threads <= 6:
+        parser.error("reference threads must be between one and six")
     if args.family == "sam2-video":
         if args.pack_captures:
             pack_video_capture(args, prompt)
@@ -503,9 +532,11 @@ def main():
     if args.threads < 1 or PIL.__version__ != "13.0.0":
         raise ValueError("positive threads and Pillow 13.0.0 are required")
     sam_hq = args.family == "sam-hq"
-    if sam_hq and args.crop:
-        raise ValueError("the pinned SAM-HQ pipeline has no SAM2 crop mode")
-    source_name = SAM_HQ_SOURCE if sam_hq else SOURCE
+    sam_image = sam_hq or args.family == "sam"
+    if sam_image and args.crop:
+        raise ValueError(
+            "the pinned SAM/SAM-HQ adapters have no SAM2 crop mode")
+    source_name = SAM_SOURCE if args.family == "sam" else SAM_HQ_SOURCE if sam_hq else SOURCE
     source_digest, encoder_digest, decoder_digest = reference_digests(args)
     for path, expected in ((args.source / source_name, source_digest),
                            (args.encoder, encoder_digest), (args.decoder,
@@ -526,7 +557,7 @@ def main():
                                        sess_options=options,
                                        providers=["CPUExecutionProvider"])
         sessions.append(session)
-        if sam_hq:
+        if sam_image:
 
             def capture(names, inputs):
                 outputs = session.run(names, inputs)
@@ -543,7 +574,7 @@ def main():
             return SimpleNamespace(run=capture, get_inputs=session.get_inputs)
         return session
 
-    if sam_hq:
+    if sam_image:
         source_path = args.source / source_name
         source = ast.parse(source_path.read_text(encoding="utf-8"))
         owner = next(node for node in source.body
@@ -552,6 +583,7 @@ def main():
         namespace = dict(
             np=np,
             cv2=cv2,
+            gc=gc,
             deepcopy=deepcopy,
             onnxruntime=SimpleNamespace(
                 get_available_providers=lambda: ["CPUExecutionProvider"],
@@ -572,7 +604,7 @@ def main():
     pixels = np.asarray(Image.open(args.image).convert("RGB"))
     if not prompt:
         raise ValueError("at least one point or box is required")
-    if not sam_hq:
+    if not sam_image:
         forward = model.decoder.forward_decoder
 
         def capture(inputs):
@@ -661,7 +693,7 @@ def main():
     arrays = args.output.with_suffix(".npz")
     np.savez(arrays,
              pixels=observed.pop("pixels")
-             if sam_hq else model.encoder.prepare_input(prepared_pixels),
+             if sam_image else model.encoder.prepare_input(prepared_pixels),
              **embedding,
              **observed,
              full_logits=masks,

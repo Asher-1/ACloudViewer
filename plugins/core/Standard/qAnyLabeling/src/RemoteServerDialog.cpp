@@ -39,7 +39,7 @@ RemoteServerDialog::RemoteServerDialog(QWidget* parent) : QDialog(parent) {
     m_timeout->setObjectName(QStringLiteral("RemoteServerTimeout"));
     m_timeout->setRange(5, 3600);
     m_timeout->setSuffix(tr(" s"));
-    m_timeout->setValue(30);
+    m_timeout->setValue(RemoteServerClient::Settings{}.timeoutSec);
     form->addRow(tr("Server URL"), m_url);
     form->addRow(tr("API key"), m_apiKey);
     form->addRow(tr("Timeout"), m_timeout);

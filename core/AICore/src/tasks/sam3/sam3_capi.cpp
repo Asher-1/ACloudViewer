@@ -260,9 +260,11 @@ AICORE_CAPI aicore_sam3_ctx* aicore_sam3_load_opts(
         return nullptr;
     }
 
-    if (sam3_get_model_type(*ctx->model) == SAM3_MODEL_SAM_HQ &&
+    const auto model_type = sam3_get_model_type(*ctx->model);
+    if ((model_type == SAM3_MODEL_SAM_HQ || model_type == SAM3_MODEL_SAM) &&
         params.encode_img_size != 0 && params.encode_img_size != 1024) {
-        g_last_load_error = "SAM-HQ requires its native 1024-pixel encoder";
+        g_last_load_error =
+                "SAM and SAM-HQ require their native 1024-pixel encoder";
         return nullptr;
     }
     ctx->state = sam3_create_state(*ctx->model, params);
@@ -712,8 +714,9 @@ AICORE_CAPI aicore_sam3_tracker_ctx* aicore_sam3_tracker_create(
     if (!ctx || !ctx->model) {
         return nullptr;
     }
-    if (ctx->model_type == AICORE_SAM3_MODEL_SAM_HQ) {
-        ctx->last_error = "SAM-HQ does not contain a video tracker";
+    if (ctx->model_type == AICORE_SAM3_MODEL_SAM_HQ ||
+        ctx->model_type == AICORE_SAM3_MODEL_SAM) {
+        ctx->last_error = "SAM and SAM-HQ do not contain a video tracker";
         return nullptr;
     }
     std::unique_ptr<aicore_sam3_tracker_ctx> t(

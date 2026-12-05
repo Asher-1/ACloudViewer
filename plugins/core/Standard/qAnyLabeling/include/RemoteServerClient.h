@@ -35,7 +35,7 @@ public:
     struct Settings {
         QString serverUrl;
         QString apiKey;
-        int timeoutSec = 30;
+        int timeoutSec = 180;
     };
 
     explicit RemoteServerClient(QObject* parent = nullptr);

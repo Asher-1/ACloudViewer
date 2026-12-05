@@ -4512,3 +4512,193 @@ continuation evidence root. These checks do not qualify inference accuracy.
   tracker-v839-original/{checks.json,landing.json,run_gate.py}. Synthetic
   association checks cannot establish model, real-video or UI acceptance.
   Declaration coverage remains 163/204; both TODO documents remain required.
+
+### v841: remote default timeout aligned; dual-Qt acceptance remains queued
+
+- Corrected the cold-start remote timeout from 30 to the pinned upstream
+  configuration's 180 seconds. The existing client Settings owns the default;
+  both workspace entry paths and the settings dialog reuse it. Explicit saved
+  timeouts remain unchanged.
+- Extended the existing cold-workspace probe and upstream comparison with the
+  actual dialog's default and saved values. Four positive/negative comparison
+  controls and syntax checks pass; compilation, mock transport CTest and three
+  Xvfb/xcb GUI runs per Qt major remain pending. Evidence is under
+  remote-v841-defaults/{checks.json,landing.json,run_gate.py}.
+- The single owned queue now contains 13 sequential gates after Grounding CPU,
+  including the exact nine-row Vulkan supplement first. Its previous waiter
+  was verified childless before replacement; original identities and queue
+  bytes are archived in remote-v841-defaults/queue-before. Compute concurrency
+  stays at six threads maximum, with build jobs limited to two.
+- The live Asher-1/sam3-gguf inventory contains SAM2/2.1 and SAM3 variants,
+  but no original SAM ViT-B/L/H GGUF. Exact original ViT-B source files are
+  being collected for offline conversion analysis in sam-v840-owner; this is
+  not a new SAM2 implementation or model acceptance. Declaration coverage
+  remains 163/204 and both TODO documents remain required.
+
+### v842: reject incomplete retained-gate receipts
+
+- Found that a retained gate could exit zero while its receipt still said
+  GAPS_RETAINED. The single serial queue now requires the gate's exact
+  successful terminal status, a completion timestamp and exit zero. Missing,
+  malformed and unfinished receipts remain failures; dependent gates also
+  require their predecessor's successful queue result.
+- The Vulkan supplement and its SAM3 parent now propagate retained gaps as
+  nonzero exits. The parent's successful result additionally requires the
+  supplement's complete 69-row scoped accuracy status. All model inputs,
+  numerical thresholds, source comparisons and sampling remain unchanged.
+- Seventeen tiny checks of the actual verdict statements pass. No native,
+  model or GUI run was launched for this review. The sole childless owned
+  waiter was replaced to load the correction; it still waits for Grounding
+  CPU before the same thirteen sequential gates. Evidence is under
+  gate-verdict-v842/{checks.json,queue-registration.json,before/}.
+- Original SAM ViT-B floating and quantized encoder/decoder files are now
+  downloaded with exact release asset sizes and recorded SHA-256 values in
+  sam-v840-owner/source-downloads.json. Static graph inspection confirms that
+  the quantized decoder retains dynamic activation quantization and that
+  the original decoder selects a mask using prompt-count-dependent scores.
+  Reusing SAM-HQ unchanged would not preserve those behaviors. Conversion,
+  native graph support, original-framework masks and backend/UI acceptance
+  remain open; downloaded ONNX files are offline source inputs only.
+
+### v843: original SAM reference path added to the existing producer
+
+- Extended run_sam2_reference.py with pinned original ViT-B floating and
+  dynamic-quantized source pairs. It executes the unchanged sam_onnx.py class
+  and reuses the existing CPU capture and authenticated mask packer; no
+  additional inference engine or product ONNX path was added. Reference
+  thread arguments are limited to one through six.
+- Fourteen source-digest and original-branch AST checks pass, including
+  unchanged SAM2 video/capture functions and the prior SAM-HQ paths. Twelve
+  tiny capture-pack controls pass, preserving exact synthetic mask bytes and
+  rejecting altered source/model/image identities, prompts and arrays.
+- Eight real original-source captures (two variants, four prompt forms) are
+  appended as gate fourteen after all earlier serial checks. Each reference
+  session uses three threads; at most one heavy command runs. These captures
+  remain pending and cannot establish native GGUF, backend, model catalog,
+  full UI or 204-configuration acceptance.
+- Root and Qt6 source copies and the pending SAM-HQ producer were rebased
+  additively with prior bytes retained. Evidence is under
+  sam-v843-source-reference/{checks.json,pack-checks.json,landing.json,
+  queue-registration.json,run_gate.py}. Grounding CPU has completed five
+  scenarios with both process repeats returning zero and is running the
+  sixth; CUDA remains 23/23 and the nine Vulkan resource skips remain queued.
+
+### v844: original SAM F32 shares the existing ViT and decoder owner
+
+- Added original SAM as an appended model-family value in the existing SAM
+  C ABI. Its image encoder, prompt embeddings, two-way transformer, model
+  state and backend leases reuse the SAM/SAM-HQ owner. Original exports use
+  plain upscaling and raw IoU predictions; prompt count including the padding
+  point selects one of four masks, matching the exact source export. Image
+  resolution stays 1024 and image-only models reject video tracker creation.
+- Extended the existing conversion tool for the exact original ViT-B F32
+  source pair; no product ONNX runtime, replacement SAM2 engine, private
+  shared library or model download table was added. Dynamic-quantized
+  original sources are explicitly rejected until their activation semantics
+  are implemented and numerically accepted.
+- Seventeen small source/mapping controls pass. The original decoder maps
+  133 tensors; the existing SAM-HQ decoder's 158 tensors remain byte-exact
+  against the retained converter. Synthetic encoder-prefix/normalization
+  controls, unchanged existing prompt/state/video function checks and syntax
+  checks pass. Full encoder conversion, compilation and inference have not
+  yet run; these controls are not model or backend acceptance.
+- The queued native gate uses four independently captured original prompts,
+  unchanged common-runner accuracy bounds, two process repeats and all three
+  local backends plus Qt6 CPU. Real-context checks cover model identity,
+  fixed resolution, video rejection and idempotent shutdown. It is gate fifteen
+  after original-source captures, with a required successful predecessor.
+- Changes are on users/dahailu/v3.9.5 and mirrored into the existing Qt6 source
+  tree. Prior source bytes and pending identity records are retained in
+  sam-v844-native/{before,queue-before,checks.json,landing.json,run_gate.py}.
+  Grounding CPU's sixth scenario has its first successful process result;
+  its second repeat remains active. No extra heavy task was launched.
+  Declaration coverage remains 163/204; native source support does not yet
+  establish catalog, complete UI/workflow or full migration acceptance.
+
+### v846: original SAM dynamic quantization stays in the existing owner
+
+- Extended the existing original ViT-B converter for its exact upstream
+  quantized encoder/decoder pair. The decoder preserves 48 centered integer
+  projections and source scales, the source dense positional table, and the
+  whole-prompt coordinate quantization range including the padding point.
+  The inactive mask-input branch is omitted because this public prompt path
+  supplies no mask input. No product ONNX runtime or second SAM engine was
+  introduced; MobileSAM and the remaining source variants stay open.
+- The existing SAM attention, MLP and prompt owner selects source quantization
+  from registered model tensors. Decoder callbacks use the leased CPU
+  backend while the existing scheduler routes supported operations to the
+  requested backend. Every exit releases the graph's actual allocator.
+  Shared quantization formulas were factored for array and graph consumers;
+  the existing floating and SAM2 paths retain their projection formulas.
+- Sixty-three small source/mapping controls pass: the original floating
+  decoder and existing SAM-HQ decoder retain their tensor names and bytes;
+  quantized kernels, scales, positional table layout and exact source pairs
+  are checked. All 47 quantized decoder linear kernels have worst-case
+  centered-u8 dot bounds below 2^24, so integer sums fit exact F32 values.
+  This bound does not establish encoder, scaling or end-to-end accuracy.
+- Gate sixteen is prepared after the floating original-SAM gate. Four prompt
+  forms each compare separately against the exact quantized source and its
+  independent floating source, with unchanged accuracy thresholds, two
+  process repeats, CPU/CUDA/Vulkan and Qt6 CPU. Full conversion, compilation
+  and all real numerical gates remain pending; source parity cannot replace
+  the independent floating accuracy rows or complete UI acceptance.
+- Source changes remain on users/dahailu/v3.9.5, with the Qt6 mirror and pending
+  SAM-HQ source pins rebased after retaining prior bytes. Evidence is under
+  sam-v846-quantized-owner/{before,queue-before,checks.json,
+  integer-bound-audit.json,landing.json,run_gate.py}. The serial queue still
+  waits for the active Grounding owner; no additional heavy command ran.
+- The separate v845 source fetch uses one network worker and no inference
+  sessions for the remaining four original-SAM configurations (eight files,
+  2,302,323,174 bytes planned). Its receipt distinguishes received bytes from
+  pending files and pins source configurations, release metadata and digests.
+  Downloading source assets does not raise declaration or acceptance coverage.
+
+
+### Continued exact SAM source alignment (v847/v848)
+
+- Added exact source-pair bindings for the original ViT-L and ViT-H
+  dynamic-quantized exports in the existing converter and reference producer.
+  The existing 24/32-layer encoder owner already derives these dimensions;
+  no new inference engine or projection formula is introduced. MobileSAM
+  has its exact TinyViT encoder and original H-decoder reference binding;
+  it remains excluded from the ordinary ViT converter and native acceptance.
+- Twenty-eight one-thread source/header and small decoder controls pass.
+  Source sizes and SHA-256 values, 99/131 encoder projection counts, decoder
+  integer values, source scales and F32 integer-dot bounds are checked.
+  Existing conversion and reference function ASTs are unchanged. These checks
+  do not establish full encoder conversion or end-to-end numerical parity.
+- Prepared twelve new original-adapter source captures and eight native
+  ViT-L/H prompt scenarios for CPU/CUDA/Vulkan and Qt6 CPU, with two process
+  repeats and unchanged donor accuracy bounds. Reference execution, full
+  conversion, dual-Qt builds, all model gates, publication and UI remain open.
+  Independent floating-H truth is not part of this scoped gate.
+- Source changes remain on users/dahailu/v3.9.5. Evidence is retained under
+  sam-v847-source-variants/{before,queue-before,source-inputs.json,checks.json,
+  landing.json,run_gate.py} and sam-v848-large-native/{landing.json,run_gate.py}.
+  Pending SAM-HQ/source pins and the Qt6 source mirror are rebased after
+  preserving prior bytes. All heavy work waits in the existing serial queue;
+  these additions do not increase completed declaration/acceptance coverage.
+
+### MobileSAM encoder reuse prepared (v849)
+
+- MobileSAM now has a private TinyViT encoder branch in the existing original
+  SAM owner. It reuses the same prompt encoder, two-way mask decoder,
+  preprocessing/postprocessing, backend leases and context lifecycle. The
+  exact upstream TinyViT encoder is paired with its configured original
+  floating H decoder; no public ABI or product ONNX runtime is added.
+- One hundred thirty one-thread offline controls pass for 190 encoder
+  tensors: all 29 convolutions, 40 projections, ten attention biases,
+  normalization constants, head layouts and native tensor shapes match the
+  source. Existing ordinary ViT and decoder conversion branches retain their
+  ASTs; existing floating and quantized H decoder tensor bytes are unchanged.
+  These controls do not establish model accuracy or successful compilation.
+- Prepared four original-adapter prompt scenarios, two independent process
+  repeats, CPU/CUDA/Vulkan and Qt6 CPU, unchanged source accuracy bounds and
+  strict context/resolution/video checks. Full conversion, dual-Qt builds,
+  numerical gates, publication/catalog and UI/workflow acceptance remain open.
+  This work does not increase the completed 204-configuration count.
+- Changes stay on users/dahailu/v3.9.5. Evidence is under
+  mobile-sam-v849-owner/{before,queue-before,checks.json,landing.json,
+  rebase.json,run_gate.py}. Pending source pins and the Qt6 mirror were
+  updated after retaining previous bytes. Heavy work remains serial behind
+  the active Grounding regression with at most six compute threads.

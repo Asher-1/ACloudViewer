@@ -76,8 +76,9 @@ using sam3_tracker_ptr = std::unique_ptr<sam3_tracker, sam3_tracker_deleter>;
 enum sam3_model_type {
     SAM3_MODEL_SAM3 = 0,         // Full SAM3 (ViT + detector + tracker)
     SAM3_MODEL_SAM3_VISUAL = 1,  // SAM3 visual-only (ViT + tracker, no text)
-    SAM3_MODEL_SAM_HQ = 3,       // SAM-HQ ViT-L, no text/tracking
+    SAM3_MODEL_SAM_HQ = 3,       // SAM-HQ ViT-B/L/H, no text/tracking
     SAM3_MODEL_SAM2 = 2,         // SAM2 (Hiera + tracker, no text/detector)
+    SAM3_MODEL_SAM = 4,          // Original SAM ViT, no text/tracking
 };
 
 /*****************************************************************************

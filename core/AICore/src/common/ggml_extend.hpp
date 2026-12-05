@@ -59,6 +59,19 @@ inline ggml_tensor* sigmoid(ggml_context* ctx, ggml_tensor* x) {
 // DynamicQuantizeLinear uses one scale and unsigned zero point for the whole
 // activation, including zero in its range. This CPU fallback preserves the
 // quantized source model while the scheduler can place matrix ops elsewhere.
+inline void quantization_parameters(const float* values,
+                                    int64_t length,
+                                    float* result) {
+    float low = 0.f, high = 0.f;
+    for (int64_t i = 0; i < length; ++i) {
+        low = std::min(low, values[i]);
+        high = std::max(high, values[i]);
+    }
+    const float scale = high == low ? 1.f : (high - low) / 255.f;
+    result[0] = scale;
+    result[1] = std::clamp(std::nearbyint(-low / scale), 0.f, 255.f);
+}
+
 inline void quantization_parameters(ggml_tensor* dst,
                                     const ggml_tensor*,
                                     const ggml_tensor* source,
@@ -66,16 +79,20 @@ inline void quantization_parameters(ggml_tensor* dst,
                                     int,
                                     void*) {
     if (ith) return;
-    const float* values = static_cast<const float*>(source->data);
-    float low = 0.f, high = 0.f;
-    for (int64_t i = 0; i < ggml_nelements(source); ++i) {
-        low = std::min(low, values[i]);
-        high = std::max(high, values[i]);
-    }
-    const float scale = high == low ? 1.f : (high - low) / 255.f;
-    float* result = static_cast<float*>(dst->data);
-    result[0] = scale;
-    result[1] = std::clamp(std::nearbyint(-low / scale), 0.f, 255.f);
+    quantization_parameters(static_cast<const float*>(source->data),
+                            ggml_nelements(source),
+                            static_cast<float*>(dst->data));
+}
+
+inline void quantize_activation(float* output,
+                                const float* input,
+                                const float* params,
+                                int64_t begin,
+                                int64_t end) {
+    for (int64_t i = begin; i < end; ++i)
+        output[i] = std::clamp(std::nearbyint(input[i] / params[0]) + params[1],
+                               0.f, 255.f) -
+                    params[1];
 }
 
 inline void quantize_activation(ggml_tensor* dst,
@@ -89,10 +106,7 @@ inline void quantize_activation(ggml_tensor* dst,
     float* output = static_cast<float*>(dst->data);
     const int64_t length = ggml_nelements(source);
     const int64_t begin = length * ith / nth, end = length * (ith + 1) / nth;
-    for (int64_t i = begin; i < end; ++i)
-        output[i] = std::clamp(std::nearbyint(input[i] / params[0]) + params[1],
-                               0.f, 255.f) -
-                    params[1];
+    quantize_activation(output, input, params, begin, end);
 }
 
 // Preserve the fused source LayerNormalization reduction before dynamic
