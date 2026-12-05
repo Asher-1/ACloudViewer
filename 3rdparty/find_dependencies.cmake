@@ -1387,6 +1387,8 @@ if(NOT USE_SYSTEM_CURL)
         LIBRARIES    ${CURL_LIBRARIES}
         DEPENDS      ext_zlib ext_curl 3rdparty_openssl
     )
+    # Preserve the usage requirements of upstream's static libcurl target.
+    target_compile_definitions(3rdparty_curl INTERFACE CURL_STATICLIB)
     if(APPLE)
         # Missing frameworks: https://stackoverflow.com/a/56157695/1255535
         # Link frameworks   : https://stackoverflow.com/a/18330634/1255535
@@ -1405,7 +1407,9 @@ if(NOT USE_SYSTEM_CURL)
         endif()
     endif()
     target_link_libraries(3rdparty_curl INTERFACE 3rdparty_openssl)
-    if (UNIX AND NOT APPLE) # fix undefined symbols for architecture x86_64: _ZSTD_createCStream, _ZSTD_createDStream
+    if(WIN32)
+        target_link_libraries(3rdparty_curl INTERFACE ws2_32 bcrypt advapi32 crypt32)
+    elseif(UNIX AND NOT APPLE) # fix undefined symbols for architecture x86_64: _ZSTD_createCStream, _ZSTD_createDStream
         target_link_libraries(3rdparty_curl INTERFACE zstd)
     endif()
 endif()
