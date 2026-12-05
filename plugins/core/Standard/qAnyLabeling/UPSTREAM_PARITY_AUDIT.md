@@ -6441,3 +6441,26 @@ also remain open. Keep both TODOs and the command-local six-thread resource cap.
   and 48 unmatched upstream configurations are not changed by this scoped
   result. Full current-binary GroundingDINO 23-scenario acceptance, the SAM3
   shared-owner regression and the remaining workflow aggregates stay open.
+
+
+### Continuation v817/v822: current-binary complete source selection started
+
+- The frozen runtime and probes are rebuilt after v821 acceptance. All 1,796
+  compiled-source identities match the copied execution sources; libAICore
+  remains 884eeba6cee1185bf2dcd7a900799242fe728990ab1d6a577d7b887ca0722817.
+- The common runner is executing the exact 23 retained original-source
+  scenarios in Vulkan, CUDA, CPU order, serially. Match the original capture's
+  four-thread profile; preserve every threshold, two process repeats, one
+  warmup and two measured forwards. This includes the formerly failing
+  Swin-B bus row. A RUNNING receipt is not final passing evidence.
+- Evidence: grounding-v817-reference-profile-23/{prepared-build/build-contracts.json,
+  freeze-source-consistency.json,receipt.json,vulkan.log,cuda.log,cpu.log}.
+  Per-backend logs and reports exist only after that backend starts.
+- The existing real-model bench_sam3_backend_acceptance is prepared for the
+  next serial step in sam3-v822-slot-owner/run_gate.py. It has not run yet;
+  its own guard requires the current 23-scenario queue to finish first.
+- A separate static consumer audit finds COCO-17 skeleton edges incorrectly
+  applied to five-point face results in qYOLO still/live previews. The
+  existing helper regression and a three-file owner candidate are prepared
+  under yolov6-face-v823-consumers; no display fix or acceptance is claimed.
+  The qAnyLabeling source-compatible import/save gate remains scoped PASS.
