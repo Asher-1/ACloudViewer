@@ -13617,7 +13617,7 @@ void AnnotationWindow::startRemoteInference() {
                     .toString();
     remote.timeoutSec =
             settings.value(QStringLiteral("qAnyLabeling/remoteServerTimeout"),
-                           30)
+                           remote.timeoutSec)
                     .toInt();
     m_remoteClient->applySettings(remote);
     if (remote.serverUrl.isEmpty() || m_remoteModelId.isEmpty()) {
@@ -13940,7 +13940,7 @@ void AnnotationWindow::openRemoteServerSettings() {
                     .toString();
     remote.timeoutSec =
             settings.value(QStringLiteral("qAnyLabeling/remoteServerTimeout"),
-                           30)
+                           remote.timeoutSec)
                     .toInt();
     m_remoteDialog->setSettings(remote);
     m_remoteDialog->setSelectedModelId(m_remoteModelId);

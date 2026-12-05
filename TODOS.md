@@ -3939,3 +3939,25 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   tracker-v839-original/{checks.json,landing.json,run_gate.py}. Synthetic
   association checks cannot establish model, real-video or UI acceptance.
   Declaration coverage remains 163/204; both TODO documents remain required.
+
+### v841: remote default timeout aligned; dual-Qt acceptance remains queued
+
+- Corrected the cold-start remote timeout from 30 to the pinned upstream
+  configuration's 180 seconds. The existing client Settings owns the default;
+  both workspace entry paths and the settings dialog reuse it. Explicit saved
+  timeouts remain unchanged.
+- Extended the existing cold-workspace probe and upstream comparison with the
+  actual dialog's default and saved values. Four positive/negative comparison
+  controls and syntax checks pass; compilation, mock transport CTest and three
+  Xvfb/xcb GUI runs per Qt major remain pending. Evidence is under
+  remote-v841-defaults/{checks.json,landing.json,run_gate.py}.
+- The single owned queue now contains 13 sequential gates after Grounding CPU,
+  including the exact nine-row Vulkan supplement first. Its previous waiter
+  was verified childless before replacement; original identities and queue
+  bytes are archived in remote-v841-defaults/queue-before. Compute concurrency
+  stays at six threads maximum, with build jobs limited to two.
+- The live Asher-1/sam3-gguf inventory contains SAM2/2.1 and SAM3 variants,
+  but no original SAM ViT-B/L/H GGUF. Exact original ViT-B source files are
+  being collected for offline conversion analysis in sam-v840-owner; this is
+  not a new SAM2 implementation or model acceptance. Declaration coverage
+  remains 163/204 and both TODO documents remain required.

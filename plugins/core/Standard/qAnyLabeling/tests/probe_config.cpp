@@ -15,6 +15,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCryptographicHash>
+#include <QDialog>
 #include <QDockWidget>
 #include <QDoubleSpinBox>
 #include <QFile>
@@ -26,7 +27,9 @@
 #include <QPlainTextEdit>
 #include <QPluginLoader>
 #include <QSettings>
+#include <QSpinBox>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <cstdio>
 
 #include "AnnotationClassifierPrompt.h"
@@ -66,6 +69,36 @@ TEST(AnnotationConfigContractTest, PluginDefaultsAndAppearance) {
             window = qobject_cast<QMainWindow*>(widget);
     if (!window) FAIL();
     QJsonObject report, shortcuts, checks;
+    ASSERT_GE(window->metaObject()->indexOfMethod("openRemoteServerSettings()"),
+              0);
+    QJsonObject remoteSettings;
+    for (const int savedTimeout : {0, 47}) {
+        QSettings settings;
+        if (savedTimeout)
+            settings.setValue(
+                    QStringLiteral("qAnyLabeling/remoteServerTimeout"),
+                    savedTimeout);
+        int actualTimeout = -1;
+        QTimer::singleShot(0, window, [&actualTimeout]() {
+            auto* dialog =
+                    qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            if (dialog->objectName() == QStringLiteral("RemoteServerDialog")) {
+                if (auto* timeout = dialog->findChild<QSpinBox*>(
+                            QStringLiteral("RemoteServerTimeout")))
+                    actualTimeout = timeout->value();
+            }
+            dialog->reject();
+        });
+        ASSERT_TRUE(QMetaObject::invokeMethod(
+                window, "openRemoteServerSettings", Qt::DirectConnection));
+        ASSERT_GT(actualTimeout, 0);
+        remoteSettings.insert(savedTimeout ? QStringLiteral("saved_timeout")
+                                           : QStringLiteral("default_timeout"),
+                              actualTimeout);
+    }
+    QSettings().remove(QStringLiteral("qAnyLabeling/remoteServerTimeout"));
+    report.insert(QStringLiteral("remote_server"), remoteSettings);
     // A proxy action (e.g. undo_last_point) clears its own key sequence and
     // shares the owning command's binding. Map each command id to its effective
     // sequences so a proxy reports the binding it actually triggers.

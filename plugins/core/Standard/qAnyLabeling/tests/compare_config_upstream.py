@@ -26,7 +26,8 @@ def main():
     args = parser.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     raw_output = args.output.with_suffix(".probe.json")
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+    env = dict(os.environ)
+    env.setdefault("QT_QPA_PLATFORM", "offscreen")
     subprocess.run([str(args.probe.resolve()), str(args.plugin.resolve()),
                     str(raw_output.resolve())], env=env, check=True)
     actual = json.loads(raw_output.read_text())
@@ -69,6 +70,13 @@ def main():
             errors.append(f"dock {name}: {actual['docks'].get(name)} != {wanted}")
     model_rows = []
     configs = args.upstream / "anylabeling/configs/auto_labeling"
+    remote_source = configs / "remote_server.yaml"
+    remote_config = yaml.safe_load(remote_source.read_text())
+    remote_settings = actual["remote_server"]
+    if remote_settings["default_timeout"] != remote_config["timeout"]:
+        errors.append("Remote service default timeout differs from upstream config")
+    if remote_settings["saved_timeout"] != 47:
+        errors.append("Remote service saved timeout was overridden by the default")
     for family, values in actual["models"].items():
         source_family = family.replace("-world", "-worldv2")
         path = configs / (source_family.replace("-", "_") + ".yaml")
@@ -158,6 +166,8 @@ def main():
         if actual_panels["canvas_background"] != panel_theme.get_theme()["background"]:
             errors.append(f"{mode} canvas background differs from source")
     report = {
+        "remote_server_settings": remote_settings,
+        "remote_server_source_sha256": hashlib.sha256(remote_source.read_bytes()).hexdigest(),
         "classifier_prompt_checks": len(prompt_checks),
         "panel_style_checks": panel_checks,
         "canvas_backgrounds": {mode: actual["panel_styles"][mode]["canvas_background"]
@@ -175,7 +185,7 @@ def main():
         "dark_stylesheet_sha256": actual["dark_stylesheet_sha256"],
         "light_stylesheet_empty": actual["light_stylesheet_empty"],
         "complete_window_visual_parity": False,
-        "scope": "defaults, shortcuts, dark window palette, light/dark panel QSS, canvas pixels and classifier prompts; not full screenshot parity",
+        "scope": "defaults, remote service timeout settings, shortcuts, dark window palette, light/dark panel QSS, canvas pixels and classifier prompts; not full screenshot parity",
         "errors": errors, "verdict": "PASS" if not errors else "FAIL",
     }
     args.output.write_text(json.dumps(report, indent=2) + "\n")
