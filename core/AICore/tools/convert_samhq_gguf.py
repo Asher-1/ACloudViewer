@@ -5,7 +5,8 @@ Floating encoder kernels retain their source values. Dynamic activation
 quantization remains part of inference for quantized source encoders.
 Integer kernels are stored as centered F32 integers with their source scales;
 relative-position lookup tables are dequantized exactly once, as in ONNX.
-The decoder retains its original F32 weights. ONNX is conversion-only.
+Decoder projections also retain their source activation arithmetic. ONNX is
+conversion-only.
 """
 
 import argparse
@@ -26,14 +27,15 @@ ENCODER_SHA256 = "ffcdd1134e4078b30649a976a4ded694ffb13600bd390b8ac84f363e8d4591
 DECODER_SHA256 = "77a3697b68d5ce4ae9a76218cff7cbc73aab5f8b01ea570ef8eb6b4380f3e1ac"
 SAM_ENCODER_SHA256 = "04591a344ef042b4519ca98c6084ad14df8795d6d48be8d58e37966f47536aac"
 SAM_DECODER_SHA256 = "a49fff08496bc18faebd46e9268d483535feec50306c906a56a70ecf05ae4ac8"
+SAM_SOURCE_PAIRS = {
+    (SAM_ENCODER_SHA256, SAM_DECODER_SHA256),
+    ("453b38c37763a0f615b9073c18da6d685fddae5734f81590933b8dc069a36d2e",
+     "40b02c2f694bb87b8360bb04ad8aaa84eab9673f4092b4911e0513890812b42e"),
+}
 
 
 def weights(path, encoder, family="sam-hq"):
     model = onnx.load(str(path))
-    if family == "sam" and any(node.op_type in ("ConvInteger", "MatMulInteger")
-                               for node in model.graph.node):
-        raise ValueError(
-            "original SAM dynamic activation quantization is not supported")
     values = {
         value.name: numpy_helper.to_array(value)
         for value in model.graph.initializer
@@ -162,7 +164,48 @@ def weights(path, encoder, family="sam-hq"):
             yield f"image_encoder.neck.{layer}.weight", weight
             yield f"image_encoder.neck.{layer}.bias", bias
     else:
+        quantized = any(
+            node.op_type == "MatMulInteger" for node in model.graph.node)
+        if quantized:
+            if family != "sam":
+                raise ValueError("unsupported quantized SAM-HQ decoder")
+            count = 0
+            gaussian = "model.prompt_encoder.pe_layer.positional_encoding_gaussian_matrix"
+            for node in model.graph.node:
+                if node.op_type != "MatMulInteger":
+                    continue
+                kernel = node.input[1]
+                base = kernel.removesuffix("_quantized")
+                scale, zero = values[base + "_scale"], values[node.input[3]]
+                if scale.size != 1 or zero.size != 1:
+                    raise ValueError(
+                        "the pinned decoder uses per-tensor scales")
+                value = values[kernel].astype(np.int32) - zero.astype(np.int32)
+                if base == gaussian:
+                    name = gaussian.removeprefix("model.")
+                else:
+                    name = bias_after(node) + ".weight"
+                    value = value.T
+                yield name, value
+                yield name.removesuffix(".weight") + ".scale", scale.reshape(1)
+                count += 1
+            if count != 48:
+                raise ValueError(
+                    "unexpected original SAM quantized decoder topology")
+            dense = [
+                value for value in values.values()
+                if value.shape == (1, 1, 256, 64, 64)
+            ]
+            if len(dense) != 1:
+                raise ValueError("ambiguous source dense positional embedding")
+            yield "prompt_encoder.dense_pe", dense[0].reshape(256, 64,
+                                                              64).transpose(
+                                                                  1, 2, 0)
         for name, value in values.items():
+            if quantized and (
+                    name.endswith(("_quantized", "_zero_point", "_scale")) or
+                    name.startswith("model.prompt_encoder.mask_downscaling.")):
+                continue
             if name.startswith(("mask_decoder.", "model.prompt_encoder.")):
                 yield name.removeprefix("model."), value
         for node in model.graph.node:
@@ -214,12 +257,10 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.family == "sam":
-        if (args.encoder_sha256 not in (None, SAM_ENCODER_SHA256) or
-                args.decoder_sha256 not in (None, SAM_DECODER_SHA256)):
-            raise ValueError(
-                "only the pinned original SAM ViT-B F32 pair is supported")
-        args.encoder_sha256 = SAM_ENCODER_SHA256
-        args.decoder_sha256 = SAM_DECODER_SHA256
+        args.encoder_sha256 = args.encoder_sha256 or SAM_ENCODER_SHA256
+        args.decoder_sha256 = args.decoder_sha256 or SAM_DECODER_SHA256
+        if (args.encoder_sha256, args.decoder_sha256) not in SAM_SOURCE_PAIRS:
+            raise ValueError("unsupported original SAM source pair")
     else:
         args.encoder_sha256 = args.encoder_sha256 or ENCODER_SHA256
         args.decoder_sha256 = args.decoder_sha256 or DECODER_SHA256
@@ -243,7 +284,7 @@ def main():
             if name in names:
                 raise ValueError("duplicate converted tensor: " + name)
             names.add(name)
-            quantized |= encoder and name.endswith(".scale")
+            quantized |= name.endswith(".scale")
             value = np.ascontiguousarray(value, dtype=np.float32)
             writer.add_tensor(name, value)
             tensors.append(dict(name=name, shape=list(value.shape)))

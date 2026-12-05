@@ -4614,3 +4614,41 @@ continuation evidence root. These checks do not qualify inference accuracy.
   its second repeat remains active. No extra heavy task was launched.
   Declaration coverage remains 163/204; native source support does not yet
   establish catalog, complete UI/workflow or full migration acceptance.
+
+### v846: original SAM dynamic quantization stays in the existing owner
+
+- Extended the existing original ViT-B converter for its exact upstream
+  quantized encoder/decoder pair. The decoder preserves 48 centered integer
+  projections and source scales, the source dense positional table, and the
+  whole-prompt coordinate quantization range including the padding point.
+  The inactive mask-input branch is omitted because this public prompt path
+  supplies no mask input. No product ONNX runtime or second SAM engine was
+  introduced; MobileSAM and the remaining source variants stay open.
+- The existing SAM attention, MLP and prompt owner selects source quantization
+  from registered model tensors. Decoder callbacks use the leased CPU
+  backend while the existing scheduler routes supported operations to the
+  requested backend. Every exit releases the graph's actual allocator.
+  Shared quantization formulas were factored for array and graph consumers;
+  the existing floating and SAM2 paths retain their projection formulas.
+- Sixty-three small source/mapping controls pass: the original floating
+  decoder and existing SAM-HQ decoder retain their tensor names and bytes;
+  quantized kernels, scales, positional table layout and exact source pairs
+  are checked. All 47 quantized decoder linear kernels have worst-case
+  centered-u8 dot bounds below 2^24, so integer sums fit exact F32 values.
+  This bound does not establish encoder, scaling or end-to-end accuracy.
+- Gate sixteen is prepared after the floating original-SAM gate. Four prompt
+  forms each compare separately against the exact quantized source and its
+  independent floating source, with unchanged accuracy thresholds, two
+  process repeats, CPU/CUDA/Vulkan and Qt6 CPU. Full conversion, compilation
+  and all real numerical gates remain pending; source parity cannot replace
+  the independent floating accuracy rows or complete UI acceptance.
+- Source changes remain on users/dahailu/v3.9.5, with the Qt6 mirror and pending
+  SAM-HQ source pins rebased after retaining prior bytes. Evidence is under
+  sam-v846-quantized-owner/{before,queue-before,checks.json,
+  integer-bound-audit.json,landing.json,run_gate.py}. The serial queue still
+  waits for the active Grounding owner; no additional heavy command ran.
+- The separate v845 source fetch uses one network worker and no inference
+  sessions for the remaining four original-SAM configurations (eight files,
+  2,302,323,174 bytes planned). Its receipt distinguishes received bytes from
+  pending files and pins source configurations, release metadata and digests.
+  Downloading source assets does not raise declaration or acceptance coverage.
