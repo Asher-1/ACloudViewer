@@ -42800,7 +42800,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -42878,7 +42886,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -42956,7 +42972,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -43034,7 +43058,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -43112,7 +43144,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -43190,7 +43230,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -43270,7 +43318,15 @@
         "bus"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -43350,7 +43406,15 @@
         "bus"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -43433,7 +43497,15 @@
         "714"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -43513,7 +43585,15 @@
         "bus"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -43596,7 +43676,15 @@
         "714"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -43679,7 +43767,15 @@
         "714"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -43757,7 +43853,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -43835,7 +43939,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -43913,7 +44025,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -43991,7 +44111,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -44069,7 +44197,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -44147,7 +44283,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -44225,7 +44369,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -44303,7 +44455,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -44383,7 +44543,15 @@
         "car"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -44463,7 +44631,15 @@
         "car"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -44546,7 +44722,15 @@
         "400"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -44626,7 +44810,15 @@
         "car"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -44709,7 +44901,15 @@
         "400"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -44792,7 +44992,15 @@
         "400"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -44870,7 +45078,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -44948,7 +45164,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -45026,7 +45250,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -45104,7 +45336,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -45182,7 +45422,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -45260,7 +45508,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -45338,7 +45594,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -45416,7 +45680,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -45496,7 +45768,15 @@
         "bus"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -45576,7 +45856,15 @@
         "bus"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -45659,7 +45947,15 @@
         "714"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -45739,7 +46035,15 @@
         "bus"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -45822,7 +46126,15 @@
         "714"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -45905,7 +46217,15 @@
         "714"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -45983,7 +46303,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -46061,7 +46389,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -46139,7 +46475,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -46217,7 +46561,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -46295,7 +46647,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -46373,7 +46733,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -46451,7 +46819,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -46529,7 +46905,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -46609,7 +46993,15 @@
         "car"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -46689,7 +47081,15 @@
         "car"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -46772,7 +47172,15 @@
         "400"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -46852,7 +47260,15 @@
         "car"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -46935,7 +47351,15 @@
         "400"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -47018,7 +47442,15 @@
         "400"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -47096,7 +47528,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -47174,7 +47614,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -104224,5 +104672,23 @@
       "local_only": false
     }
   ],
-  "input_assets_catalog": "aicore_samples_v1"
+  "input_assets_catalog": "aicore_samples_v1",
+  "source_snapshots": [
+    {
+      "kind": "huggingface",
+      "repository": "microsoft/Florence-2-large-ft",
+      "revision": "4a12a2b54b7016a48a22037fbd62da90cd566f2a",
+      "model_file": "model.safetensors",
+      "files": {
+        "configuration_florence2.py": "florence2-source-configuration-code",
+        "modeling_florence2.py": "florence2-source-model-code",
+        "processing_florence2.py": "florence2-source-processor-code",
+        "config.json": "florence2-source-config",
+        "preprocessor_config.json": "florence2-source-preprocessor",
+        "generation_config.json": "florence2-source-generation",
+        "tokenizer.json": "florence2-source-tokenizer",
+        "model.safetensors": "florence2-source-weights"
+      }
+    }
+  ]
 }

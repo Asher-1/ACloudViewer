@@ -989,3 +989,10 @@ the existing serial queue. F16/Q8_0 remain unqualified. Exact-source Hyper-YOLO
 and CC3M native candidates also await their numerical gates; acquisition and
 static graph inspection alone do not qualify either model. See the incremental
 v824-v828 audit in UPSTREAM_PARITY_AUDIT.md for evidence and remaining limits.
+
+The v829 source binding uses the existing inventory checker and shared sample
+catalog to bind the registered Florence repository id to one immutable eight-file
+snapshot. All 56 existing scenarios require that snapshot; 33 parser/unit checks
+and both manifest views pass. Evidence lives in florence-v829-source-binding.
+The resulting 157/204 count measures checkpoint-dependency declarations only;
+it does not promote historical numerical evidence to current workflow acceptance.

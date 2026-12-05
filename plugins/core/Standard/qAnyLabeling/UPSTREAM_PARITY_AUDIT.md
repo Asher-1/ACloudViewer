@@ -6501,3 +6501,28 @@ also remain open. Keep both TODOs and the command-local six-thread resource cap.
   actually land. Those counts never establish complete workflow acceptance.
   Both TODO documents remain necessary; the complete current-binary aggregates,
   other unmatched models/compositions and PDF/formula work remain open.
+
+### Continuation v829: bind the existing Florence-2 source snapshot
+
+- The existing native Florence-2 implementation is reused. Bound the exact
+  upstream `microsoft/Florence-2-large-ft` model id to revision
+  `4a12a2b54b7016a48a22037fbd62da90cd566f2a`, its original checkpoint,
+  configuration, generation settings, tokenizer, processor and model modules.
+  All eight local SHA-256 values agree with the existing independent CPU
+  captures; public pinned Hugging Face metadata verifies their source identity.
+- Eight inputs now belong to the shared sample catalog, and all 56 existing
+  Florence scenarios declare the entire snapshot alongside their original
+  image fixture. Both native and Qt6 manifest views pass input ownership and
+  numeric-contract parsing. The existing inventory checker rejects mutable
+  revisions, missing or substituted files, invalid digests, ambiguous snapshots,
+  unsafe paths and configuration files substituted for checkpoint weights.
+- The lightweight inventory suite passes 33/33. Evidence is retained under
+  `florence-v829-source-binding/`: `prepared.json`, `static-binding.json`,
+  `public-source-verification.json`, `applied.json` and `unit-inventory.json`.
+  No production ONNX runtime, inference owner or numeric threshold changes.
+- This closes a source-declaration binding gap, not a new model/runtime gate.
+  The fresh declaration audit is 157/204, with 47 unmatched declarations;
+  every executable consumer remains unverified by declaration matching alone.
+  Historical 56-row source results remain scoped to their recorded artifacts.
+  Current-binary aggregates, other ports/compositions, PDF and formula workflows
+  and the user-deferred vendor-service token acceptance remain open.
