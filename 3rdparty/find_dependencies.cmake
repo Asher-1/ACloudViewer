@@ -1365,6 +1365,7 @@ if(NOT USE_SYSTEM_OPENSSL)
     # BoringSSL
     include(${CloudViewer_3RDPARTY_DIR}/boringssl/boringssl.cmake)
     import_3rdparty_library(3rdparty_openssl
+        HIDDEN
         INCLUDE_DIRS ${BORINGSSL_INCLUDE_DIRS}
         INCLUDE_ALL
         LIB_DIR      ${BORINGSSL_LIB_DIR}
@@ -1379,6 +1380,7 @@ if(NOT USE_SYSTEM_CURL)
     endif()
     include(${CloudViewer_3RDPARTY_DIR}/curl/curl.cmake)
     import_3rdparty_library(3rdparty_curl
+        HIDDEN
         INCLUDE_DIRS ${CURL_INCLUDE_DIRS}
         INCLUDE_ALL
         LIB_DIR      ${CURL_LIB_DIR}
