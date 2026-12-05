@@ -2845,3 +2845,27 @@ does not establish those semantics. Static evidence is under
 `model-port-inspection/yolov6-face-v809-source/owner-compatibility.json` and is
 explicitly not conversion, inference or release qualification. Both TODOs remain
 required; complete acceptance of all 204 configurations is still open.
+
+
+### Continuation v820-v821: qualified local YOLOv6Face F32 variants
+
+The original Small/Medium/Large exports now use the existing YOLO pose engine.
+This closes the scoped conversion, rectangular-canvas, five-landmark and saved
+annotation gaps described in v809; it does not add a second inference engine.
+The original source spelling `nost_tip`, max_det=1000, continuous float32
+padding/rescale, round-to-even and annotation group order are preserved.
+
+| Evidence scope | Result | Receipt below model-port-inspection |
+|---|---|---|
+| Three F32 models, four source cases, CPU/CUDA/Vulkan | 36/36 PASS; exact ordered geometry; maximum score error 3.039836883544922e-06 | yolov6-face-v821-source-limit/numeric-receipt.json |
+| Real custom GGUF import and annotation save, both Qt majors, three repeats | 18/18 PASS against original source labels, geometry and groups | yolov6-face-v821-source-limit/gate-receipt.json |
+| Existing YOLOv8n COCO pose and YOLO11s detection, all three backends | 6/6 PASS against original source | yolov6-face-v821-source-limit/existing-models.json |
+| Affected targets, contracts, operators and existing workspace | Scoped dual-Qt gates PASS; workspace repeated three times per Qt major | yolov6-face-v820-native/gate-receipt.json |
+| F16/Q8_0 candidate sweep | Unqualified; the initial 81 rows retain 31 failed geometry/score gates | yolov6-face-v820-native/ |
+
+Final F32 identities and checkpoint/configuration hashes are in
+`yolov6-face-v821-source-limit/qualification-summary.json`. Only local custom
+import is qualified. Publication, catalog/digest registration and common-runner
+consumers remain pending. The 156/204 declaration count is unchanged. The full
+23-scenario new-binary gate and real SAM3 shared-tracker-owner regression are
+running or queued separately; both TODO documents remain required.
