@@ -63,14 +63,15 @@ Rgb decode(const char* path) {
 // ignored. Pair mode: two decoded images cycled/mirrored by the caller.
 std::vector<Rgb> load_inputs(const char* a, const char* b, bool* folder) {
     std::vector<Rgb> inputs;
-    *folder = std::filesystem::is_directory(a);
+    const auto input_path = std::filesystem::u8path(a);
+    *folder = std::filesystem::is_directory(input_path);
     if (!*folder) {
         inputs.push_back(decode(a));
         inputs.push_back(decode(b));
         return inputs;
     }
     std::vector<std::filesystem::path> members;
-    for (const auto& entry : std::filesystem::directory_iterator(a)) {
+    for (const auto& entry : std::filesystem::directory_iterator(input_path)) {
         if (!entry.is_regular_file()) continue;
         auto ext = entry.path().extension().string();
         std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
@@ -79,7 +80,8 @@ std::vector<Rgb> load_inputs(const char* a, const char* b, bool* folder) {
             members.push_back(entry.path());
     }
     std::sort(members.begin(), members.end());
-    for (const auto& path : members) inputs.push_back(decode(path.c_str()));
+    for (const auto& path : members)
+        inputs.push_back(decode(path.u8string().c_str()));
     return inputs;
 }
 
