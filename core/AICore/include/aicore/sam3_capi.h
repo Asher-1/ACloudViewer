@@ -43,8 +43,9 @@ typedef struct aicore_sam3_tracker_ctx aicore_sam3_tracker_ctx;
 enum aicore_sam3_model_type {
     AICORE_SAM3_MODEL_SAM3 = 0,        /**< full SAM3 (ViT + text detector) */
     AICORE_SAM3_MODEL_SAM3_VISUAL = 1, /**< SAM3 visual-only (no text) */
-    AICORE_SAM3_MODEL_SAM_HQ = 3,      /**< SAM-HQ ViT-L */
+    AICORE_SAM3_MODEL_SAM_HQ = 3,      /**< SAM-HQ ViT-B/L/H */
     AICORE_SAM3_MODEL_SAM2 = 2,        /**< SAM2 / SAM2.1 Hiera */
+    AICORE_SAM3_MODEL_SAM = 4,         /**< original SAM ViT */
 };
 
 /** Creates a default options struct (device "auto", threads 0 = backend

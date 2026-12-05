@@ -4009,3 +4009,35 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   queue-registration.json,run_gate.py}. Grounding CPU has completed five
   scenarios with both process repeats returning zero and is running the
   sixth; CUDA remains 23/23 and the nine Vulkan resource skips remain queued.
+
+### v844: original SAM F32 shares the existing ViT and decoder owner
+
+- Added original SAM as an appended model-family value in the existing SAM
+  C ABI. Its image encoder, prompt embeddings, two-way transformer, model
+  state and backend leases reuse the SAM/SAM-HQ owner. Original exports use
+  plain upscaling and raw IoU predictions; prompt count including the padding
+  point selects one of four masks, matching the exact source export. Image
+  resolution stays 1024 and image-only models reject video tracker creation.
+- Extended the existing conversion tool for the exact original ViT-B F32
+  source pair; no product ONNX runtime, replacement SAM2 engine, private
+  shared library or model download table was added. Dynamic-quantized
+  original sources are explicitly rejected until their activation semantics
+  are implemented and numerically accepted.
+- Seventeen small source/mapping controls pass. The original decoder maps
+  133 tensors; the existing SAM-HQ decoder's 158 tensors remain byte-exact
+  against the retained converter. Synthetic encoder-prefix/normalization
+  controls, unchanged existing prompt/state/video function checks and syntax
+  checks pass. Full encoder conversion, compilation and inference have not
+  yet run; these controls are not model or backend acceptance.
+- The queued native gate uses four independently captured original prompts,
+  unchanged common-runner accuracy bounds, two process repeats and all three
+  local backends plus Qt6 CPU. Real-context checks cover model identity,
+  fixed resolution, video rejection and idempotent shutdown. It is gate fifteen
+  after original-source captures, with a required successful predecessor.
+- Changes are on users/dahailu/v3.9.5 and mirrored into the existing Qt6 source
+  tree. Prior source bytes and pending identity records are retained in
+  sam-v844-native/{before,queue-before,checks.json,landing.json,run_gate.py}.
+  Grounding CPU's sixth scenario has its first successful process result;
+  its second repeat remains active. No extra heavy task was launched.
+  Declaration coverage remains 163/204; native source support does not yet
+  establish catalog, complete UI/workflow or full migration acceptance.
