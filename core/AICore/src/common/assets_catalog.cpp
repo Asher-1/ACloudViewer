@@ -252,7 +252,8 @@ struct CatalogBuilder {
             const aicore_yolo_model_entry* e =
                     aicore_yolo_model_at(i, AICORE_YOLO_ROLE_ANY);
             if (e)
-                emitAsset("yolo", "yolo_models", e->filename, e->download_url);
+                emitAsset("yolo", "yolo_models", e->filename, e->download_url,
+                          static_cast<long long>(e->size_bytes), e->sha256);
         }
         // ReID consumes the classify-task YOLO GGUFs (aicore/reid_capi.h wraps
         // them as appearance encoders). These rows declare the consumption
@@ -264,7 +265,8 @@ struct CatalogBuilder {
             const aicore_yolo_model_entry* e =
                     aicore_yolo_model_at(i, AICORE_YOLO_ROLE_CLASSIFY);
             if (e)
-                emitAsset("reid", "yolo_models", e->filename, e->download_url);
+                emitAsset("reid", "yolo_models", e->filename, e->download_url,
+                          static_cast<long long>(e->size_bytes), e->sha256);
         }
         for (int i = 0; i < aicore_gkd_model_count(); ++i) {
             const aicore_gkd_model_entry* e = aicore_gkd_model_at(i);
