@@ -107,9 +107,10 @@ def task_main(task, argv=None):
         if args.visualize:
             visualize([row])
         return int(row["status"] != "ok")
-    if args.inputs or args.session_options or args.call_options:
-        parser.error(
-            "local inputs and option overrides require an exact recipe")
+    if args.inputs:
+        parser.error("local inputs require an exact recipe")
+    if args.prepare and (args.session_options or args.call_options):
+        parser.error("option overrides require inference")
     models = args.models if args.models in (
         "all", "default") else args.models.split(",")
     selection = dict(tasks=task,
@@ -117,9 +118,17 @@ def task_main(task, argv=None):
                      data_root=args.data_root,
                      output_dir=args.output_dir,
                      on_error="continue" if args.keep_going else "raise")
-    rows = cv.aicore.prepare_examples(
-        **selection) if args.prepare else cv.aicore.run_examples(
-            **selection, device=args.device)
+    if args.prepare:
+        rows = cv.aicore.prepare_examples(**selection)
+    else:
+        options = {}
+        if args.session_options:
+            options["session_options"] = args.session_options
+        if args.call_options:
+            options["call_options"] = args.call_options
+        rows = cv.aicore.run_examples(**selection,
+                                      device=args.device,
+                                      **options)
     print(json.dumps(rows, indent=2))
     if args.visualize:
         visualize(rows)

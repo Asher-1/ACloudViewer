@@ -39,8 +39,13 @@ def segment_frames(images,
     with cv.aicore.SamSession(weights, device=device,
                               threads=threads) as session:
         for index, path in enumerate(images):
-            image = np.ascontiguousarray(
-                np.asarray(cv.io.read_image(str(path)))[:, :, :3])
+            image = np.asarray(cv.io.read_image(str(path)))
+            # Normalize decoded grayscale/RGBA to SAM's required RGB format.
+            if image.ndim == 2:
+                image = image[:, :, None]
+            if image.shape[-1] == 1:
+                image = np.repeat(image, 3, axis=-1)
+            image = np.ascontiguousarray(image[:, :, :3])
             result = (session.track(image, text=text, propagate=index > 0)
                       if track else session.segment(
                           image, text=text, positive_points=points,

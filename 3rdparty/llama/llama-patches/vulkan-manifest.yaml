@@ -68,3 +68,8 @@ patches:
 
   - file: 0056-acv-pi4-refiner-headers.patch
     note: "Install the CUDA and Vulkan PI4 refiner C ABI declarations with ggml on every backend. MapAnything builds its dispatch tables in all configurations and resolves optional implementations from the selected backend registry at runtime."
+
+  - file: 0039-acv-cpu-f32-vector-dot-hint.patch
+    note: "Per-node CPU F32 vector-dot reduction intent. QuerySplat strict TTO annotates non-aligned F32 reductions to retain pinned-reference arithmetic; unannotated nodes and GPU dispatch are unchanged. Registered everywhere because task graph construction references the shared hint enum."
+  - file: 0040-acv-cpu-f32-attention-fma.patch
+    note: "Explicit F32 CPU online attention uses rounded FMA for its softmax sum across compilers. Default precision keeps existing arithmetic; QuerySplat's strict encoder annotates its own graph. Require real-image encoder and complete TTO numerical gates."

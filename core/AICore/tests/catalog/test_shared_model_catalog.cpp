@@ -111,6 +111,7 @@ TEST(AICoreAssetsCAPI,
     std::set<std::string> tasks, recipe_ids;
     std::map<std::string, std::set<std::string>> consumed;
     std::map<std::string, std::set<std::string>> sample_tasks;
+    std::map<std::string, int> default_recipes;
     for (int i = 0; i < aicore_sample_catalog_count(); ++i) {
         const auto* sample = aicore_sample_catalog_at(i);
         ASSERT_NE(sample, nullptr);
@@ -133,6 +134,10 @@ TEST(AICoreAssetsCAPI,
                         .second);
         const auto task = recipe.value("task").toString().toStdString();
         tasks.insert(task);
+        const auto identity = recipe.value("id").toString().toStdString();
+        if (recipe.value("default").toBool())
+            ++default_recipes[identity.substr(0, identity.find('/'))];
+        EXPECT_FALSE(recipe.contains("default_enabled"));
         collect(collect, recipe.value("models").toObject(), consumed[task]);
         EXPECT_FALSE(recipe.value("models").toObject().isEmpty());
         EXPECT_FALSE(recipe.contains("selector"));
@@ -151,6 +156,34 @@ TEST(AICoreAssetsCAPI,
         EXPECT_TRUE(tasks.count(model->task));
         EXPECT_TRUE(consumed[model->task].count(model->asset_id))
                 << model->task << ": " << model->asset_id;
+    }
+    for (const auto& [template_id, count] : default_recipes)
+        EXPECT_EQ(count, 1) << template_id;
+    for (const auto value : recipes) {
+        const auto recipe = value.toObject();
+        const auto id = recipe.value("id").toString();
+        if (id.startsWith(QStringLiteral("querysplat-tto/"))) {
+            EXPECT_FALSE(recipe.value("default").toBool());
+            EXPECT_EQ(recipe.value("vram_estimate_mib").toInt(), 24600);
+        }
+        if (id.startsWith(
+                    QStringLiteral("deeplsd/deeplsd_wireframe-q8_0.gguf")) ||
+            id.startsWith(QStringLiteral("loma-b128-q8/")) ||
+            id.startsWith(
+                    QStringLiteral("loma-g/loma_matcher_G.q8_0.gguf"))) {
+            EXPECT_TRUE(recipe.value("default").toBool());
+        }
+        if (id.startsWith(QStringLiteral("vlx_seek/"))) {
+            EXPECT_FALSE(recipe.value("default").toBool());
+        }
+        if (id.startsWith(QStringLiteral("instantmesh/"))) {
+            EXPECT_FALSE(recipe.value("default").toBool());
+        }
+        if (id.startsWith(QStringLiteral("loma-b128/")) ||
+            id.startsWith(QStringLiteral("instantmesh-f32-diffusion/")) ||
+            id.startsWith(QStringLiteral("trellis-f32-decoder/"))) {
+            EXPECT_FALSE(recipe.value("default").toBool());
+        }
     }
 }
 

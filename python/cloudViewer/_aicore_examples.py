@@ -77,9 +77,6 @@ def _selection(ai, tasks, models):
                 (task, item["id"])
                 for item in catalog
                 if item["task"] == task and item["id"] not in consumed)
-    covered_tasks = {r["task"] for r in recipes}
-    missing.extend(
-        (task, "") for task in sorted(selected_tasks - covered_tasks))
     return recipes, sorted(set(missing))
 
 
@@ -92,7 +89,9 @@ def _read_image(path):
         raise ValueError("Example image must decode as nonempty uint8: " +
                          str(path))
     if image.ndim == 2:
-        image = np.repeat(image[:, :, None], 3, axis=2)
+        image = image[:, :, None]
+    if image.ndim == 3 and image.shape[2] == 1:
+        image = np.repeat(image, 3, axis=2)
     if image.ndim != 3 or image.shape[2] not in (3, 4):
         raise ValueError("Example image must decode as RGB or RGBA")
     return np.ascontiguousarray(image[:, :, :3])
@@ -141,8 +140,11 @@ def _execute(ai, recipe, model_paths, input_paths, device, timings):
 
     started = time.perf_counter()
     with ExitStack() as stack:
+        options = dict(recipe.get("options", {}))
 
         def session(name, **paths):
+            if "threads" in options:
+                paths.setdefault("threads", options["threads"])
             return stack.enter_context(
                 getattr(ai, name)(device=device, **paths))
 
@@ -172,7 +174,6 @@ def _execute(ai, recipe, model_paths, input_paths, device, timings):
                 raise RuntimeError(
                     "SAM3D bundle must share its native model directory")
             paths["models_dir"] = directories.pop()
-        options = dict(recipe.get("options", {}))
         active = session(kind, **paths, **options)
         timings["load_ms"] = (time.perf_counter() - started) * 1000
         started = time.perf_counter()
@@ -371,7 +372,9 @@ def _install(ai):
               output_dir,
               on_error,
               run_inference,
-              custom=None):
+              custom=None,
+              session_options=None,
+              call_options=None):
         if on_error not in ("raise", "continue"):
             raise ValueError("on_error must be 'raise' or 'continue'")
         recipes, missing = _selection(ai, tasks, models)
@@ -415,11 +418,12 @@ def _install(ai):
                 "error": "No registered inference recipe covers this selection"
             })
         for index, recipe in enumerate(recipes):
-            if custom is not None:
+            if custom is not None or session_options or call_options:
                 recipe = dict(recipe)
-                for name in ("options", "call"):
-                    recipe[name] = {**recipe.get(name, {}), **custom[name]}
-                if custom["input_paths"] is not None:
+                for name, overrides in (("options", session_options),
+                                        ("call", call_options)):
+                    recipe[name] = {**recipe.get(name, {}), **(overrides or {})}
+                if custom is not None and custom["input_paths"] is not None:
                     recipe["inputs"] = []
             started = time.perf_counter()
             row = {
@@ -497,7 +501,10 @@ def _install(ai):
                      device="auto",
                      data_root=None,
                      output_dir=None,
-                     on_error="raise"):
+                     on_error="raise",
+                     *,
+                     session_options=None,
+                     call_options=None):
         """Prepare and run native recipes, returning one status per batch item.
 
         ``models`` selects ``default``, ``all``, or model/recipe ID patterns.
@@ -520,6 +527,14 @@ def _install(ai):
                 run directory; defaults to a temporary parent directory.
             on_error (str): "raise" stops and raises ExampleRunError;
                 "continue" returns both successful and failed receipts.
+            session_options (dict, optional): Public constructor overrides
+                applied to every selected recipe. For example, {"threads": 4}
+                also sets auxiliary session threads. Select compatible tasks
+                when passing task-specific options; catalog defaults remain
+                unchanged.
+            call_options (dict, optional): Public method keyword overrides
+                applied to every selected recipe. Unsupported keywords fail
+                that item under the selected on_error policy.
 
         Returns:
             list[dict]: Per-recipe receipts as in prepare_examples(), with
@@ -535,10 +550,17 @@ def _install(ai):
         Example:
             >>> rows = cloudViewer.aicore.run_examples(
             ...     tasks="rmbg", models="default", device="cpu",
-            ...     output_dir="results")
+            ...     output_dir="results", session_options={"threads": 4})
         """
-        return batch(tasks, models, device, data_root, output_dir, on_error,
-                     True)
+        return batch(tasks,
+                     models,
+                     device,
+                     data_root,
+                     output_dir,
+                     on_error,
+                     True,
+                     session_options=dict(session_options or {}),
+                     call_options=dict(call_options or {}))
 
     def run_recipe(recipe_id,
                    input_paths=None,
@@ -568,8 +590,10 @@ def _install(ai):
             output_dir (str or pathlib.Path, optional): Parent for a fresh
                 run directory; defaults to a temporary parent directory.
             session_options (dict, optional): Public constructor overrides,
-                for example {"threads": 4}. Model paths and device are
-                resolved separately; inspect the session's help for keywords.
+                for example {"threads": 4}. An explicit thread count also
+                applies to the recipe's auxiliary sessions. Model paths and
+                device are resolved separately; inspect the session's help
+                for keywords.
             call_options (dict, optional): Public method keyword overrides,
                 for example confidence thresholds or segmentation prompts.
 
@@ -586,12 +610,10 @@ def _install(ai):
             input_paths = [input_paths]
         elif input_paths is not None:
             input_paths = list(input_paths)
-        custom = dict(id=recipe_id,
-                      input_paths=input_paths,
-                      options=dict(session_options or {}),
-                      call=dict(call_options or {}))
+        custom = dict(id=recipe_id, input_paths=input_paths)
         return batch("all", recipe_id, device, data_root, output_dir, "raise",
-                     True, custom)[0]
+                     True, custom, dict(session_options or {}),
+                     dict(call_options or {}))[0]
 
     ai.prepare_examples = prepare_examples
     ai.run_examples = run_examples

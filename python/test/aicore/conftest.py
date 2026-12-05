@@ -193,7 +193,7 @@ def pytest_sessionfinish(session, exitstatus):
         artifact=artifact,
         scope={
             name: session.config.getoption("--aicore-" + name)
-            for name in ("tasks", "models", "device")
+            for name in ("tasks", "models", "device", "scenarios")
         },
         cases=rows),
                                indent=2) + "\n",

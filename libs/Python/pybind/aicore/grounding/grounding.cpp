@@ -38,12 +38,16 @@ void pybind_aicore_grounding_Grounding(pybind11::module& ai) {
                                           r.token_ids.size());
                     });
 
-    auto groundingsession =
-            py::class_<aicore::GroundingSession>(ai, "GroundingSession");
+    auto groundingsession = py::class_<aicore::GroundingSession>(
+            ai, "GroundingSession",
+            "Reusable text-conditioned object grounding session.");
 
     groundingsession.def(
             py::init<const std::string&, const std::string&, int>(),
             "model_path"_a, "device"_a = "auto", "threads"_a = 0,
+            "Load a local text-conditioned grounding GGUF without "
+            "downloading. device='auto' permits fallback; explicit unavailable "
+            "devices raise. threads=0 uses the native default.",
             py::call_guard<py::gil_scoped_release>());
 
     bindSessionLifetime(groundingsession);
@@ -61,7 +65,11 @@ void pybind_aicore_grounding_Grounding(pybind11::module& ai) {
             },
             "image"_a, "text"_a, "keywords"_a = "", "box_threshold"_a = 0.3f,
             "text_threshold"_a = 0.25f,
-            "exemplars"_a = std::vector<std::array<float, 4>>{});
+            "exemplars"_a = std::vector<std::array<float, 4>>{},
+            "Ground text in a uint8 gray/RGB/RGBA image using box/text "
+            "score thresholds and optional exemplar rectangles. Return an "
+            "owned GroundingResult containing labeled detections, raw model "
+            "boxes, token IDs/logits and timings.");
 }
 
 }  // namespace cloudViewer

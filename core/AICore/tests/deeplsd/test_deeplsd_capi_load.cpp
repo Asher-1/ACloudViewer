@@ -6,9 +6,12 @@
 // ----------------------------------------------------------------------------
 
 #include <QImage>
+#include <QThreadPool>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <vector>
 
 #include "aicore/deeplsd_capi.h"
@@ -24,6 +27,10 @@ int main() {
     if (!image_path || image_path[0] == '\0') return 77;
     const char* device = std::getenv("AICORE_TEST_DEVICE");
     if (!device || device[0] == '\0') device = "cpu";
+    const char* thread_text = std::getenv("AICORE_TEST_THREADS");
+    const int threads = thread_text ? std::atoi(thread_text) : 4;
+    if (threads <= 0) return 1;
+    QThreadPool::globalInstance()->setMaxThreadCount(1);
 
     QImage img(QString::fromUtf8(image_path));
     if (img.isNull()) {
@@ -31,11 +38,12 @@ int main() {
         return 1;
     }
     QImage gray = img.convertToFormat(QImage::Format_Grayscale8);
+    QThreadPool::globalInstance()->waitForDone();
 
     aicore_deeplsd_options* opts = aicore_deeplsd_options_new();
     AICORE_CHECK(opts != nullptr);
     aicore_deeplsd_options_set_device(opts, device);
-    aicore_deeplsd_options_set_threads(opts, 0);
+    aicore_deeplsd_options_set_threads(opts, threads);
     aicore_deeplsd_ctx* ctx = aicore_deeplsd_load_opts(gguf, opts);
     aicore_deeplsd_options_free(opts);
     AICORE_CHECK(ctx != nullptr);
@@ -97,6 +105,26 @@ int main() {
 
     aicore::test::printValidationResult("deeplsd", device, output_hash,
                                         &timings);
+
+    // Preserve the exact decoded input and both unmodified native fields for
+    // the independent PyTorch comparator. No reference inference runs here.
+    const char* dump = std::getenv("AICORE_TEST_DEEPLSD_DUMP");
+    if (dump && dump[0] && df && ang && ow == gray.width() &&
+        oh == gray.height()) {
+        std::ofstream stream(std::filesystem::u8path(dump), std::ios::binary);
+        const uint32_t header[] = {1, static_cast<uint32_t>(ow),
+                                   static_cast<uint32_t>(oh)};
+        stream.write("DLSDREF1", 8);
+        stream.write(reinterpret_cast<const char*>(header), sizeof(header));
+        for (int y = 0; y < oh; ++y)
+            stream.write(reinterpret_cast<const char*>(gray.constScanLine(y)),
+                         ow);
+        const size_t bytes = static_cast<size_t>(ow) * oh * sizeof(float);
+        stream.write(reinterpret_cast<const char*>(df), bytes);
+        stream.write(reinterpret_cast<const char*>(ang), bytes);
+        stream.close();
+        AICORE_CHECK(!stream.fail());
+    }
 
     std::free(df);
     std::free(ang);

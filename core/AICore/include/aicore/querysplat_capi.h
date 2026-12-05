@@ -64,10 +64,11 @@ AICORE_CAPI void aicore_querysplat_options_set_device(
 /** CPU thread count; <= 0 picks the backend default. */
 AICORE_CAPI void aicore_querysplat_options_set_threads(
         aicore_querysplat_options* opts, int n_threads);
-/** GPU f32-accuracy profile (default 1, torch parity): exact-F32 attention
- *  on CUDA, dequantized legacy-quant Linear weights on CPU/CUDA, and the
- *  Vulkan f32-accuracy instance profile. 0 opts into the fast (drift-prone)
- *  kernels; the choice is reported through the info JSON. */
+/** Session-local f32-accuracy profile (default 1): exact-F32 GPU attention,
+ *  dequantized legacy-quant Linear weights on CPU/CUDA, and CPU vector-dot
+ *  reductions for non-aligned TTO contractions. Does not change shared
+ *  backend policy. 0 permits faster kernels with different rounding;
+ *  the choice is reported through the info JSON. */
 AICORE_CAPI void aicore_querysplat_options_set_f32_accuracy(
         aicore_querysplat_options* opts, int enable);
 /** Preprocess target resolution before inference. 0,0 (the default) uses

@@ -57,7 +57,9 @@ void pybind_aicore_relation_Relation(pybind11::module& ai) {
                                           1);
                     });
 
-    auto relation = py::class_<aicore::RelationSession>(ai, "RelationSession");
+    auto relation = py::class_<aicore::RelationSession>(
+            ai, "RelationSession",
+            "Reusable object-relation and text embedding session.");
 
     relation.def(
             py::init<const std::string&, const std::string&, int,
@@ -69,11 +71,22 @@ void pybind_aicore_relation_Relation(pybind11::module& ai) {
             "text_student_path"_a = "", "tokenizer_path"_a = "",
             "predicates"_a = std::vector<std::string>{}, "text_only"_a = false,
             "top_k"_a = 100, "decompose"_a = true,
+            "Load local relation/text assets without downloading. "
+            "device='auto' permits fallback; explicit unavailable devices "
+            "raise. threads=0 uses the native default. vocabulary_path and "
+            "names_path supply an optional precomputed predicate vocabulary. "
+            "text_student_path and tokenizer_path enable direct encoding of "
+            "predicates. For text_only=True, model_path names the text "
+            "student. top_k limits returned relations; decompose enables "
+            "the native decomposed relation path.",
             py::call_guard<py::gil_scoped_release>());
 
     bindSessionLifetime(relation);
 
     relation.def("encode_text", &aicore::RelationSession::EncodeText, "texts"_a,
+                 "Encode a sequence of strings with the loaded text student "
+                 "and tokenizer. Return an owned EmbeddingResult; the "
+                 "constructor must provide the required local text assets.",
                  py::call_guard<py::gil_scoped_release>());
 
     relation.def(
@@ -102,7 +115,12 @@ void pybind_aicore_relation_Relation(pybind11::module& ai) {
                 return session.Infer(input.view(), boxes, scores, storage);
             },
             "image"_a, "boxes"_a, "scores"_a = ScalarList<float>{},
-            "masks"_a = py::none());
+            "masks"_a = py::none(),
+            "Infer relations between supplied object boxes in a uint8 image. "
+            "Optional scores correspond to boxes; masks must be uint8 "
+            "(N,H,W) at input resolution. Return a RelationResult with typed "
+            "edges, predicate vocabulary and raw predicate/pair logits. "
+            "This method does not detect the objects itself.");
 }
 
 }  // namespace cloudViewer

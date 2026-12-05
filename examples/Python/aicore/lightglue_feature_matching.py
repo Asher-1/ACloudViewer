@@ -34,8 +34,13 @@ def match_sequence(images,
         previous = None
         previous_image = None
         for index, path in enumerate(images):
-            image = np.ascontiguousarray(
-                np.asarray(cv.io.read_image(str(path)))[:, :, :3])
+            image = np.asarray(cv.io.read_image(str(path)))
+            # Normalize decoded grayscale/RGBA to ALIKED's required RGB format.
+            if image.ndim == 2:
+                image = image[:, :, None]
+            if image.shape[-1] == 1:
+                image = np.repeat(image, 3, axis=-1)
+            image = np.ascontiguousarray(image[:, :, :3])
             features = detector.extract(image)
             if previous is not None:
                 result = matcher.match(previous, features)

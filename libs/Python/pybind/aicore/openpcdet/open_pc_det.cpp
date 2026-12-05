@@ -24,12 +24,17 @@ void pybind_aicore_openpcdet_OpenPCDet(pybind11::module& ai) {
                                    })
             .def_readonly("timings", &aicore::PointDetectionResult::timings);
 
-    auto openpcdetsession =
-            py::class_<aicore::OpenPCDetSession>(ai, "OpenPCDetSession");
+    auto openpcdetsession = py::class_<aicore::OpenPCDetSession>(
+            ai, "OpenPCDetSession",
+            "Reusable LiDAR or camera/LiDAR detection session.");
 
     openpcdetsession.def(
             py::init<const std::string&, const std::string&, int>(),
             "model_path"_a, "device"_a = "auto", "threads"_a = 0,
+            "Load a local OpenPCDet GGUF without downloading. "
+            "device='auto' permits fallback; explicit unavailable devices "
+            "raise. threads=0 uses the native default. The loaded model "
+            "selects the LiDAR or camera/LiDAR input contract.",
             py::call_guard<py::gil_scoped_release>());
 
     bindSessionLifetime(openpcdetsession);
@@ -45,7 +50,11 @@ void pybind_aicore_openpcdet_OpenPCDet(pybind11::module& ai) {
                 return session.Detect(points.data(), points.shape(0),
                                       points.shape(1));
             },
-            "points"_a.noconvert());
+            "points"_a.noconvert(),
+            "Detect 3D boxes from a C-contiguous float32 (N,D) point array. "
+            "D and feature order must match the selected model. Return an "
+            "owned PointDetectionResult in the model's LiDAR coordinates; "
+            "camera-fusion models require detect_scene instead.");
 
     openpcdetsession.def(
             "detect_scene",
@@ -101,7 +110,13 @@ void pybind_aicore_openpcdet_OpenPCDet(pybind11::module& ai) {
             "lidar_to_image"_a.noconvert(), "camera_to_lidar"_a.noconvert(),
             "camera_intrinsics"_a.noconvert(),
             "image_augmentation"_a.noconvert(),
-            "lidar_augmentation"_a.noconvert());
+            "lidar_augmentation"_a.noconvert(),
+            "Run a camera/LiDAR model with preprocessed C-contiguous float32 "
+            "arrays: points (N,D), images (C,H,W,channels), four camera matrix "
+            "arrays (C,4,4), and lidar_augmentation (4,4). Inputs must use the "
+            "selected model's feature, image normalization and calibration "
+            "conventions; this method does not prepare a dataset scene. "
+            "Return an owned PointDetectionResult.");
 }
 
 }  // namespace cloudViewer

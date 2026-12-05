@@ -19,9 +19,9 @@
 #include "aicore/runtime_capi.h"
 #include "common/capi_utils.hpp"
 #include "common/ggml_backend_utils.hpp"
-#include "common/gguf_weight_quantize.hpp"
 #include "common/image_utils.hpp"
 #include "common/model_cache.hpp"
+#include "common/simple_gguf_io.hpp"
 #include "tasks/deeplsd/deeplsd.hpp"
 
 namespace {
@@ -377,8 +377,10 @@ AICORE_CAPI int aicore_deeplsd_quantize(const char* input_gguf,
         return -1;
     }
     std::string err;
-    if (!aicore::common::quantize_gguf_weights(input_gguf, output_gguf, type,
-                                               &err)) {
+    // Q8 error in the first encoder block propagates into both dense heads.
+    // Keep this block in F32; other weights retain the quantization policy.
+    if (!aicore::common::quantize_simple_gguf_weights(
+                input_gguf, output_gguf, type, &err, {"backbone_block1_"})) {
         return -1;
     }
     return 0;

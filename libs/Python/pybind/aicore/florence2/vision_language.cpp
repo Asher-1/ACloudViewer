@@ -33,11 +33,16 @@ void pybind_aicore_florence2_VisionLanguage(pybind11::module& ai) {
             .def_readonly("timings", &aicore::VisionLanguageResult::timings);
 
     auto visionlanguagesession = py::class_<aicore::VisionLanguageSession>(
-            ai, "VisionLanguageSession");
+            ai, "VisionLanguageSession",
+            "Reusable Florence2 image/text task session.");
 
     visionlanguagesession.def(
             py::init<const std::string&, const std::string&, int>(),
             "model_path"_a, "device"_a = "auto", "threads"_a = 0,
+            "Load a local Florence2 GGUF without downloading. "
+            "device='auto' permits fallback; explicit unavailable devices "
+            "raise. threads=0 uses the native default. Select the image/text "
+            "task and generation options on each infer() call.",
             py::call_guard<py::gil_scoped_release>());
 
     bindSessionLifetime(visionlanguagesession);
@@ -54,7 +59,12 @@ void pybind_aicore_florence2_VisionLanguage(pybind11::module& ai) {
             },
             "image"_a, "task"_a = "<CAPTION>", "text"_a = "",
             "maximum_tokens"_a = 1024, "beams"_a = 3,
-            "region"_a = ScalarList<float>{});
+            "region"_a = ScalarList<float>{},
+            "Run a Florence2 task token on a uint8 gray/RGB/RGBA image. "
+            "text supplies any task-specific phrase; a nonempty region must "
+            "contain four coordinates. Return a VisionLanguageResult with "
+            "decoded text, raw text/tokens and any parsed regions. Select "
+            "task tokens supported by the loaded model.");
 }
 
 }  // namespace cloudViewer

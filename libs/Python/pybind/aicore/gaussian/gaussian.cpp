@@ -35,14 +35,19 @@ void pybind_aicore_gaussian_Gaussian(pybind11::module& ai) {
             .def_readonly("timings", &aicore::GaussianResult::timings)
             .def("export_ply", &aicore::GaussianResult::ExportPly, "path"_a,
                  "opacity_threshold"_a = 0.01f,
+                 "Write Gaussian parameters to a PLY file, filtering by "
+                 "opacity_threshold. Existing result arrays remain valid.",
                  py::call_guard<py::gil_scoped_release>());
 
-    auto gaussiansession =
-            py::class_<aicore::GaussianSession>(ai, "GaussianSession");
+    auto gaussiansession = py::class_<aicore::GaussianSession>(
+            ai, "GaussianSession",
+            "Reusable FreeSplatter Gaussian prediction session.");
 
-    gaussiansession.def(py::init<const std::string&, const std::string&, int>(),
-                        "model_path"_a, "device"_a = "auto", "threads"_a = 0,
-                        py::call_guard<py::gil_scoped_release>());
+    gaussiansession.def(
+            py::init<const std::string&, const std::string&, int>(),
+            "model_path"_a, "device"_a = "auto", "threads"_a = 0,
+            "Load existing local GGUF weights without downloading assets.",
+            py::call_guard<py::gil_scoped_release>());
 
     bindSessionLifetime(gaussiansession);
 
@@ -59,7 +64,12 @@ void pybind_aicore_gaussian_Gaussian(pybind11::module& ai) {
                 py::gil_scoped_release release;
                 return session.Infer(views);
             },
-            "images"_a);
+            "images"_a,
+            "Infer from an ordered nonempty sequence of uint8 gray/RGB/RGBA "
+            "images compatible with the selected model. Return an owned "
+            "GaussianResult; values is a NumPy array shaped "
+            "(views,height,width,channels). Use result.export_ply() to save "
+            "the Gaussian parameters.");
 }
 
 }  // namespace cloudViewer

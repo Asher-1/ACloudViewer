@@ -30,10 +30,15 @@ void pybind_aicore_gkd_Gkd(pybind11::module& ai) {
             .def_readonly("regions", &aicore::GkdResult::regions)
             .def_readonly("timings", &aicore::GkdResult::timings);
 
-    auto gkdsession = py::class_<aicore::GkdSession>(ai, "GkdSession");
+    auto gkdsession = py::class_<aicore::GkdSession>(
+            ai, "GkdSession", "Reusable text/visual-prompt keypoint session.");
 
     gkdsession.def(py::init<const std::string&, const std::string&, int>(),
                    "model_path"_a, "device"_a = "auto", "threads"_a = 0,
+                   "Load a local GKD GGUF without downloading. "
+                   "device='auto' permits fallback; explicit unavailable "
+                   "devices raise. threads=0 uses the native default. "
+                   "Supply text or visual prompts to detect().",
                    py::call_guard<py::gil_scoped_release>());
 
     bindSessionLifetime(gkdsession);
@@ -60,7 +65,12 @@ void pybind_aicore_gkd_Gkd(pybind11::module& ai) {
             "boxes"_a = std::vector<std::array<float, 4>>{},
             "support_image"_a = py::none(),
             "support_points"_a = std::vector<std::array<float, 2>>{},
-            "support_visibility"_a = ScalarList<uint8_t>{});
+            "support_visibility"_a = ScalarList<uint8_t>{},
+            "Detect prompted keypoints in a uint8 gray/RGB/RGBA image. "
+            "Optional boxes select regions; a support image and points "
+            "supply visual prompts. A nonempty support_visibility sequence "
+            "must match support_points. Return a GkdResult with per-region "
+            "keypoints, both normalized and pixel coordinates, and scores.");
 }
 
 }  // namespace cloudViewer

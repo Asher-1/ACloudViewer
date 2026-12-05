@@ -514,6 +514,9 @@ extern "C" AICORE_CAPI const char* aicore_example_catalog_json(void) {
                     throw std::runtime_error("invalid example model selector");
                 const auto groups = selector.namedCaptureGroups();
                 int default_index = -1;
+                bool explicit_default_found = false;
+                const bool default_enabled =
+                        source.value("default_enabled").toBool(true);
                 const QString explicit_default =
                         source.value("default_model").toString();
                 QJsonArray expanded;
@@ -534,6 +537,7 @@ extern "C" AICORE_CAPI const char* aicore_example_catalog_json(void) {
                             resolveExampleValue(source, variables).toObject();
                     recipe.remove("selector");
                     recipe.remove("default_model");
+                    recipe.remove("default_enabled");
                     recipe.insert("primary_model", model);
                     recipe.insert("id", QString(source.value("id").toString() +
                                                 "/" + model.section('/', -1)));
@@ -556,17 +560,22 @@ extern "C" AICORE_CAPI const char* aicore_example_catalog_json(void) {
                     }
                     recipe.insert("default", false);
                     expanded.append(recipe);
-                    if (model == explicit_default)
-                        default_index = expanded.size() - 1;
+                    if (model == explicit_default) {
+                        explicit_default_found = true;
+                        if (default_enabled)
+                            default_index = expanded.size() - 1;
+                    }
                 }
                 if (expanded.isEmpty())
                     throw std::runtime_error(
                             "example selector has no native model");
-                if (!explicit_default.isEmpty() && default_index < 0)
+                if (!explicit_default.isEmpty() &&
+                    !explicit_default_found)
                     throw std::runtime_error("unknown default example model");
                 // Select the first catalog row unless the recipe names a
                 // default.
-                if (explicit_default.isEmpty() && !expanded.isEmpty())
+                if (default_enabled && explicit_default.isEmpty() &&
+                    !expanded.isEmpty())
                     default_index = 0;
                 for (int i = 0; i < expanded.size(); ++i) {
                     auto recipe = expanded[i].toObject();

@@ -16,10 +16,16 @@ using namespace py::literals;
 using namespace aicore_binding;
 
 void pybind_aicore_reid_Reid(pybind11::module& ai) {
-    auto reid = py::class_<aicore::ReidSession>(ai, "ReidSession");
+    auto reid = py::class_<aicore::ReidSession>(
+            ai, "ReidSession",
+            "Reusable region re-identification embedding session.");
 
     reid.def(py::init<const std::string&, const std::string&, int>(),
              "model_path"_a, "device"_a = "auto", "threads"_a = 0,
+             "Load a local re-identification GGUF without downloading. "
+             "device='auto' permits fallback; explicit unavailable devices "
+             "raise. threads=0 uses the native default. Reuse this session "
+             "to embed regions from multiple images.",
              py::call_guard<py::gil_scoped_release>());
 
     reid.def(
@@ -30,7 +36,10 @@ void pybind_aicore_reid_Reid(pybind11::module& ai) {
                 py::gil_scoped_release release;
                 return session.Embed(input.view(), boxes);
             },
-            "image"_a, "boxes"_a);
+            "image"_a, "boxes"_a,
+            "Embed supplied image regions. image is uint8 gray/RGB/RGBA; "
+            "boxes are (x1,y1,x2,y2) pixel rectangles. Return an owned "
+            "EmbeddingResult whose rows correspond to the supplied regions.");
 
     bindSessionLifetime(reid);
 }

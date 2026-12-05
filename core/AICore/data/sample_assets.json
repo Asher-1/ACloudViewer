@@ -2,6 +2,50 @@
   "schema": 1,
   "assets": [
     {
+      "id": "deeplsd-source-model",
+      "tasks": ["deeplsd"],
+      "relative_path": "deeplsd_reference_models/deeplsd.py",
+      "url": "https://raw.githubusercontent.com/cvg/DeepLSD/f7d9d6258c0cd25d4f6eea882853565403d289be/deeplsd/models/deeplsd.py",
+      "sha256": "00e71f0aa9c5ad1216364f91798f5a5012c8d5dd0c803e2bd726724a5ef55c94",
+      "size_bytes": 10100,
+      "description": "Independent original DeepLSD forward at pinned upstream revision f7d9d6258c0cd25d4f6eea882853565403d289be; MIT license. Reference validation only."
+    },
+    {
+      "id": "deeplsd-source-backbone",
+      "tasks": ["deeplsd"],
+      "relative_path": "deeplsd_reference_models/vgg_unet.py",
+      "url": "https://raw.githubusercontent.com/cvg/DeepLSD/f7d9d6258c0cd25d4f6eea882853565403d289be/deeplsd/models/backbones/vgg_unet.py",
+      "sha256": "5fa2c31284ad8effbd50c8e872a9388103aab9245b91ebf9d525e8bed36b5094",
+      "size_bytes": 3587,
+      "description": "Independent original DeepLSD VGGUNet at pinned upstream revision f7d9d6258c0cd25d4f6eea882853565403d289be; MIT license. Reference validation only."
+    },
+    {
+      "id": "deeplsd-source-license",
+      "tasks": ["deeplsd"],
+      "relative_path": "deeplsd_reference_models/LICENSE",
+      "url": "https://raw.githubusercontent.com/cvg/DeepLSD/f7d9d6258c0cd25d4f6eea882853565403d289be/LICENSE",
+      "sha256": "a4c9a412881d1c14d94239776960572ba0d922a6567a33f97315820ebf4b8ae6",
+      "size_bytes": 1070
+    },
+    {
+      "id": "deeplsd-source-wireframe",
+      "tasks": ["deeplsd"],
+      "relative_path": "deeplsd_reference_models/deeplsd_wireframe.tar",
+      "url": "https://cvg-data.inf.ethz.ch/DeepLSD/deeplsd_wireframe.tar",
+      "sha256": "6d0c1bc78f79eb9e564404e4fef797d12ab18f30ba596208cca16116c2429406",
+      "size_bytes": 102898321,
+      "description": "Original official wireframe PyTorch checkpoint; an opaque torch serialization, not an archive to extract. Reference validation only."
+    },
+    {
+      "id": "deeplsd-source-md",
+      "tasks": ["deeplsd"],
+      "relative_path": "deeplsd_reference_models/deeplsd_md.tar",
+      "url": "https://cvg-data.inf.ethz.ch/DeepLSD/deeplsd_md.tar",
+      "sha256": "56e9bae263977caa289ae49802987a67d4f00f376ae7e542176c8ae0a6cc2083",
+      "size_bytes": 102898193,
+      "description": "Original official MegaDepth PyTorch checkpoint; an opaque torch serialization, not an archive to extract. Reference validation only."
+    },
+    {
       "id": "image2mesh-samples",
       "tasks": [
         "instantmesh"
@@ -8809,6 +8853,86 @@
       ]
     },
     {
+      "id": "loma-onnx-detector-b",
+      "tasks": [
+        "loma"
+      ],
+      "relative_path": "loma_reference_models/loma_detector.onnx",
+      "url": "https://github.com/davnords/storage/releases/download/loma/loma_detector.onnx",
+      "sha256": "b6af99c5e730034ac9b675d1ebe05d0679af4569a3c26f10a6a50f91e02dc512",
+      "size_bytes": 26187830
+    },
+    {
+      "id": "loma-onnx-descriptor-dedode-g",
+      "tasks": [
+        "loma"
+      ],
+      "relative_path": "loma_reference_models/loma_descriptor_dedode_g.onnx",
+      "url": "https://github.com/davnords/storage/releases/download/loma/loma_descriptor_dedode_g.onnx",
+      "sha256": "5a7b9eaf7425d4513c5d7feae86080bae7ed3aceae7fb1b9f059d0752e2ad564",
+      "size_bytes": 1294905349
+    },
+    {
+      "id": "loma-onnx-descriptor-dedode-b",
+      "tasks": [
+        "loma"
+      ],
+      "relative_path": "loma_reference_models/loma_descriptor_dedode_b.onnx",
+      "url": "https://github.com/davnords/storage/releases/download/loma/loma_descriptor_dedode_b.onnx",
+      "sha256": "82660a364299013618fe649092ebc4f617559f6a77e1ab5a3412be62a47ddc2d",
+      "size_bytes": 53782693
+    },
+    {
+      "id": "loma-onnx-matcher-b",
+      "tasks": [
+        "loma"
+      ],
+      "relative_path": "loma_reference_models/loma_matcher_B.onnx",
+      "url": "https://github.com/davnords/storage/releases/download/loma/loma_matcher_B.onnx",
+      "sha256": "ba5a2773b29cace19f1240e14e5a080cca3eaf9f69a7adb829a1d470557001c7",
+      "size_bytes": 48361254
+    },
+    {
+      "id": "loma-onnx-matcher-b128",
+      "tasks": [
+        "loma"
+      ],
+      "relative_path": "loma_reference_models/loma_matcher_B128.onnx",
+      "url": "https://github.com/davnords/storage/releases/download/loma/loma_matcher_B128.onnx",
+      "sha256": "e71ad490d13713374433a7ef99a7b4f4877d09338e40f347b7e64cc90150ee16",
+      "size_bytes": 48430237
+    },
+    {
+      "id": "loma-onnx-matcher-r",
+      "tasks": [
+        "loma"
+      ],
+      "relative_path": "loma_reference_models/loma_matcher_R.onnx",
+      "url": "https://github.com/davnords/storage/releases/download/loma/loma_matcher_R.onnx",
+      "sha256": "6c55247068568861d983b6005d9c401a4c62b8f8ea75d1a6925f13b0211407b5",
+      "size_bytes": 48361254
+    },
+    {
+      "id": "loma-onnx-matcher-l",
+      "tasks": [
+        "loma"
+      ],
+      "relative_path": "loma_reference_models/loma_matcher_L.onnx",
+      "url": "https://github.com/davnords/storage/releases/download/loma/loma_matcher_L.onnx",
+      "sha256": "918da5427f37c3d9e05264a58a4d05729f87d459c3d5d69add7ce72eeacea66d",
+      "size_bytes": 184354635
+    },
+    {
+      "id": "loma-onnx-matcher-g",
+      "tasks": [
+        "loma"
+      ],
+      "relative_path": "loma_reference_models/loma_matcher_G.onnx",
+      "url": "https://github.com/davnords/storage/releases/download/loma/loma_matcher_G.onnx",
+      "sha256": "62134cde779ed1031982c13c2c1952ed14856d715e97072364821a91f6276cf9",
+      "size_bytes": 726335554
+    },
+    {
       "id": "florence2-source-configuration-code",
       "tasks": [
         "florence2"
@@ -9000,7 +9124,8 @@
           "path": "lightglue_test_images/sacre_coeur1.jpg"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "da3_models/depth-anything-base-q4_k.gguf"
     },
     {
       "id": "rmbg",
@@ -9017,7 +9142,8 @@
           "path": "lightglue_test_images/sacre_coeur1.jpg"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "rmbg_models/rmbg_q8.gguf"
     },
     {
       "id": "aliked",
@@ -9034,7 +9160,8 @@
           "path": "lightglue_test_images/sacre_coeur1.jpg"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "lightglue_models/aliked-n16rot-q8_0.gguf"
     },
     {
       "id": "deeplsd",
@@ -9051,7 +9178,8 @@
           "path": "lightglue_test_images/sacre_coeur1.jpg"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "deeplsd_models/deeplsd_wireframe-q8_0.gguf"
     },
     {
       "id": "gaussian",
@@ -9072,7 +9200,8 @@
           "path": "lightglue_test_images/sacre_coeur2.jpg"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "freesplatter_models/freesplatter-scene-q8_0.gguf"
     },
     {
       "id": "map_anything",
@@ -9093,7 +9222,8 @@
           "path": "lightglue_test_images/sacre_coeur2.jpg"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "map_anything_models/dust3r-q6_K.gguf"
     },
     {
       "id": "gkd",
@@ -9115,7 +9245,8 @@
           "top",
           "bottom"
         ]
-      }
+      },
+      "default_model": "gkd_models/gkd_fullset-q4_K.gguf"
     },
     {
       "id": "attribute",
@@ -9132,7 +9263,8 @@
           "path": "objects_detection_data/images/bus.jpg"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "attribute_models/pulc-person-f32.gguf"
     },
     {
       "id": "tagging",
@@ -9149,7 +9281,8 @@
           "path": "lightglue_test_images/sacre_coeur1.jpg"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "ram_models/ram_plus_swin_large_14m-q8_0.gguf"
     },
     {
       "id": "dfine",
@@ -9166,7 +9299,8 @@
           "path": "dfine_models/dfine_gate_image.png"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "dfine_models/dfine_s_obj2coco.gguf"
     },
     {
       "id": "dfine-obb",
@@ -9183,7 +9317,8 @@
           "path": "framework_references/xanylabeling/demo_obb.png"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "dfine_models/rio_detr_n_diorr-source-f32.gguf"
     },
     {
       "id": "rfdetr",
@@ -9200,7 +9335,8 @@
           "path": "objects_detection_data/images/bus.jpg"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "rfdetr_models/rfdetr-nano-q4_K.gguf"
     },
     {
       "id": "facedetect",
@@ -9217,7 +9353,8 @@
           "path": "friends_faces/query/friends1.jpg"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "facedetect_models/buffalo_sc.gguf"
     },
     {
       "id": "anycalib",
@@ -9234,7 +9371,8 @@
           "path": "anycalib_models/anycalib_gen_v1.0.0_322x322.ref.npz"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "anycalib_models/anycalib_gen_v1.0.0_322x322.q8_0.gguf"
     },
     {
       "id": "sam3",
@@ -9258,7 +9396,8 @@
           0.8,
           0.8
         ]
-      }
+      },
+      "default_model": "sam3_models/sam3-q4_0.gguf"
     },
     {
       "id": "lingbot",
@@ -9303,7 +9442,8 @@
           "path": "lingbot_parity/00000007.png"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "lingbot_models/lingbot-map-q4.gguf"
     },
     {
       "id": "lingbot-skyseg",
@@ -9350,7 +9490,7 @@
         }
       ],
       "call": {},
-      "default_model": "lingbot_models/lingbot-map-skyseg-f16.gguf"
+      "default_model": "lingbot_models/lingbot-map-skyseg-q8_0.gguf"
     },
     {
       "id": "florence2",
@@ -9369,7 +9509,8 @@
       ],
       "call": {
         "task": "<CAPTION>"
-      }
+      },
+      "default_model": "florence2_models/florence2-large-ft-f16.gguf"
     },
     {
       "id": "grounding",
@@ -9388,7 +9529,8 @@
       ],
       "call": {
         "text": "person . bus . car ."
-      }
+      },
+      "default_model": "grounding_models/groundingdino-swint-source-q8-f32.gguf"
     },
     {
       "id": "openpcdet",
@@ -9405,7 +9547,8 @@
           "path": "openpcdet_inputs/kitti_000008.bin"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "openpcdet_models/kitti_pointpillar.q8_0.gguf"
     },
     {
       "id": "reid",
@@ -9429,7 +9572,8 @@
           1.0,
           1.0
         ]
-      }
+      },
+      "default_model": "yolo_models/yolo26n-cls-q8_0.gguf"
     },
     {
       "id": "lightglue",
@@ -9439,7 +9583,7 @@
       "method": "match",
       "models": {
         "model_path": "{model}",
-        "detector": "lightglue_models/aliked-n16rot-f16.gguf"
+        "detector": "lightglue_models/aliked-n16rot-q8_0.gguf"
       },
       "inputs": [
         {
@@ -9451,7 +9595,8 @@
           "path": "lightglue_test_images/sacre_coeur2.jpg"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "lightglue_models/aliked-lightglue-q8_0.gguf"
     },
     {
       "id": "loma-b128",
@@ -9474,7 +9619,9 @@
           "path": "lightglue_test_images/sacre_coeur2.jpg"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "loma_models/loma_matcher_B128.f32.gguf",
+      "default_enabled": false
     },
     {
       "id": "loma-g",
@@ -9497,7 +9644,8 @@
           "path": "lightglue_test_images/sacre_coeur2.jpg"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "loma_models/loma_matcher_G.q8_0.gguf"
     },
     {
       "id": "llm",
@@ -9523,7 +9671,8 @@
           ]
         ],
         "max_tokens": 128
-      }
+      },
+      "default_model": "llm_models/SmolVLM-256M-Instruct-Q8_0.gguf"
     },
     {
       "id": "llm-text",
@@ -9543,7 +9692,8 @@
           ]
         ],
         "max_tokens": 32
-      }
+      },
+      "default_model": "llm_models/qwen2.5-0.5b-instruct-q8_0.gguf"
     },
     {
       "id": "ocr",
@@ -9565,7 +9715,8 @@
       "options": {
         "maximum_side": 960,
         "limit_type": 1
-      }
+      },
+      "default_model": "ocr_models/ppocr-rec-ch-q8_0.gguf"
     },
     {
       "id": "ocr-detectors",
@@ -9575,7 +9726,7 @@
       "method": "infer",
       "models": {
         "detector_path": "{model}",
-        "recognizer_path": "ocr_models/ppocrv5-mobile-rec-f32.gguf"
+        "recognizer_path": "ocr_models/ppocrv5-mobile-rec-q8_0.gguf"
       },
       "inputs": [
         {
@@ -9587,7 +9738,8 @@
       "options": {
         "maximum_side": 960,
         "limit_type": 1
-      }
+      },
+      "default_model": "ocr_models/ppocr-det-ch-q8_0.gguf"
     },
     {
       "id": "table",
@@ -9598,7 +9750,7 @@
       "models": {
         "model_path": "{model}",
         "detector": "ocr_models/ppocrv5-mobile-det-q8_0.gguf",
-        "recognizer": "ocr_models/ppocrv5-mobile-rec-f32.gguf"
+        "recognizer": "ocr_models/ppocrv5-mobile-rec-q8_0.gguf"
       },
       "inputs": [
         {
@@ -9606,7 +9758,8 @@
           "path": "ppocr_testdata/tables/ppstructure_table.jpg"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "ocr_models/slanet-plus-table-q8_0.gguf"
     },
     {
       "id": "querysplat",
@@ -9636,7 +9789,8 @@
           "path": "courtyard/images/DSC_0289.png"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "querysplat_models/querysplat-paper-q8_0.gguf"
     },
     {
       "id": "querysplat-tto",
@@ -9669,7 +9823,10 @@
       ],
       "call": {
         "tto_steps": 2
-      }
+      },
+      "default_model": "querysplat_models/querysplat-paper-q8_0.gguf",
+      "default_enabled": false,
+      "vram_estimate_mib": 24600
     },
     {
       "id": "vlx_seek",
@@ -9680,7 +9837,7 @@
       "models": {
         "vision_path": "{model}",
         "llm_path": "vlx_seek_models/vlx-10b-llm-{quant}.gguf",
-        "detector_path": "vlx_seek_models/wedetect-base-uni-f32.gguf"
+        "detector_path": "vlx_seek_models/wedetect-base-uni-q8_0.gguf"
       },
       "inputs": [
         {
@@ -9691,7 +9848,9 @@
       "call": {
         "task": "detection",
         "text": "person riding electric bike"
-      }
+      },
+      "default_model": "vlx_seek_models/vlx-vision-10b-q8_0.gguf",
+      "default_enabled": false
     },
     {
       "id": "wevisone",
@@ -9713,7 +9872,8 @@
       "call": {
         "task": "detection",
         "query": "sofa\npillow\nlamp"
-      }
+      },
+      "default_model": "wevisone_models/wevisone-vlm-2b-q4_K_M.gguf"
     },
     {
       "id": "trellis-coarse",
@@ -9736,7 +9896,8 @@
       ],
       "call": {
         "pipeline": 1
-      }
+      },
+      "default_model": "trellis_models/dino_q8.gguf"
     },
     {
       "id": "trellis-fine",
@@ -9761,7 +9922,8 @@
       ],
       "call": {
         "pipeline": 2
-      }
+      },
+      "default_model": "trellis_models/dino_q8.gguf"
     },
     {
       "id": "instantmesh",
@@ -9785,7 +9947,9 @@
           "path": "image_to_mesh_data/examples_images/T.png"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "instantmesh_models/dino_q8.gguf",
+      "default_enabled": false
     },
     {
       "id": "sam3d",
@@ -9812,7 +9976,8 @@
       "call": {},
       "options": {
         "precision": "{quant}"
-      }
+      },
+      "default_model": "sam3d_models/ss_generator-q4_k.gguf"
     },
     {
       "id": "relation",
@@ -9853,7 +10018,8 @@
           "above",
           "below"
         ]
-      }
+      },
+      "default_model": "relation_models/relsgg-vits16-q8_0.gguf"
     },
     {
       "id": "yolo-detect",
@@ -9870,7 +10036,8 @@
           "path": "objects_detection_data/images/bus.jpg"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "yolo_models/yolo26n-q8_0.gguf"
     },
     {
       "id": "yolo-seg",
@@ -9887,7 +10054,8 @@
           "path": "objects_detection_data/images/bus.jpg"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "yolo_models/yolo26n-seg-q8_0.gguf"
     },
     {
       "id": "yolo-pose",
@@ -9904,7 +10072,8 @@
           "path": "objects_detection_data/images/bus.jpg"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "yolo_models/yolo26n-pose-q8_0.gguf"
     },
     {
       "id": "yolo-obb",
@@ -9921,7 +10090,8 @@
           "path": "objects_detection_data/images/bus.jpg"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "yolo_models/yolo26n-obb-q8_0.gguf"
     },
     {
       "id": "yolo-cls",
@@ -9938,7 +10108,8 @@
           "path": "objects_detection_data/images/bus.jpg"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "yolo_models/yolo26n-cls-q8_0.gguf"
     },
     {
       "id": "yolo-depth",
@@ -9955,7 +10126,8 @@
           "path": "objects_detection_data/images/bus.jpg"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "yolo_models/yolo26n-depth-q8_0.gguf"
     },
     {
       "id": "loma-b128-q8",
@@ -9978,7 +10150,9 @@
           "path": "lightglue_test_images/sacre_coeur2.jpg"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "loma_models/loma_matcher_B128.q8_0.gguf",
+      "default_enabled": true
     },
     {
       "id": "yolo-source",
@@ -9998,7 +10172,8 @@
       "call": {},
       "options": {
         "letterbox_auto": false
-      }
+      },
+      "default_model": "yolo_models/yolov10n-source-q8_0.gguf"
     },
     {
       "id": "yolo-semantic",
@@ -10015,7 +10190,8 @@
           "path": "objects_detection_data/images/bus.jpg"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "yolo_models/yolo26n-sem-q8_0.gguf"
     },
     {
       "id": "yolo-reid",
@@ -10039,7 +10215,8 @@
           1.0,
           1.0
         ]
-      }
+      },
+      "default_model": "yolo_models/reid-yolo26n-q8_0.gguf"
     },
     {
       "id": "yoloe-prompt-free",
@@ -10056,7 +10233,8 @@
           "path": "objects_detection_data/images/bus.jpg"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "yolo_models/yoloe-26n-seg-pf-q8_0.gguf"
     },
     {
       "id": "yolo-world",
@@ -10081,7 +10259,8 @@
           "bus",
           "car"
         ]
-      }
+      },
+      "default_model": "yolo_models/yolov8s-world-q8_0.gguf"
     },
     {
       "id": "yoloe-text",
@@ -10106,7 +10285,8 @@
           "bus",
           "car"
         ]
-      }
+      },
+      "default_model": "yolo_models/yoloe-26n-seg-q8_0.gguf"
     },
     {
       "id": "yolo-world-multilingual",
@@ -10131,7 +10311,8 @@
           "bus",
           "car"
         ]
-      }
+      },
+      "default_model": "yolo_models/mclip-labse-vitb32-q8_0.gguf"
     },
     {
       "id": "ocr-layout",
@@ -10141,7 +10322,7 @@
       "method": "infer",
       "models": {
         "detector_path": "ocr_models/ppocrv5-mobile-det-q8_0.gguf",
-        "recognizer_path": "ocr_models/ppocrv5-mobile-rec-f32.gguf",
+        "recognizer_path": "ocr_models/ppocrv5-mobile-rec-q8_0.gguf",
         "layout_path": "{model}"
       },
       "inputs": [
@@ -10154,7 +10335,8 @@
       "options": {
         "maximum_side": 960,
         "limit_type": 1
-      }
+      },
+      "default_model": "ocr_models/pplcnet-layout-q8_0.gguf"
     },
     {
       "id": "ocr-orientation",
@@ -10164,7 +10346,7 @@
       "method": "infer",
       "models": {
         "detector_path": "ocr_models/ppocrv5-mobile-det-q8_0.gguf",
-        "recognizer_path": "ocr_models/ppocrv5-mobile-rec-f32.gguf",
+        "recognizer_path": "ocr_models/ppocrv5-mobile-rec-q8_0.gguf",
         "classifier_path": "{model}"
       },
       "inputs": [
@@ -10177,7 +10359,8 @@
       "options": {
         "maximum_side": 960,
         "limit_type": 1
-      }
+      },
+      "default_model": "ocr_models/ppocr-cls-q8_0.gguf"
     },
     {
       "id": "facedetect-scrfd",
@@ -10194,7 +10377,8 @@
           "path": "friends_faces/query/friends1.jpg"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "facedetect_models/scrfd_10g_bnkps-f16.gguf"
     },
     {
       "id": "facedetect-landmarks",
@@ -10203,7 +10387,7 @@
       "session": "FaceSession",
       "method": "landmarks",
       "models": {
-        "model_path": "facedetect_models/scrfd_10g_bnkps-f32.gguf",
+        "model_path": "facedetect_models/scrfd_10g_bnkps-f16.gguf",
         "landmark_model": "{model}"
       },
       "inputs": [
@@ -10212,7 +10396,8 @@
           "path": "friends_faces/query/friends1.jpg"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "facedetect_models/landmarks-2d106-1k3d68.gguf"
     },
     {
       "id": "relation-convnext",
@@ -10253,7 +10438,8 @@
           "above",
           "below"
         ]
-      }
+      },
+      "default_model": "relation_models/relsgg-convnext-tiny-q8_0.gguf"
     },
     {
       "id": "vlx-seek-detector",
@@ -10262,8 +10448,8 @@
       "session": "VlxSeekSession",
       "method": "infer",
       "models": {
-        "vision_path": "vlx_seek_models/vlx-vision-10b-f16.gguf",
-        "llm_path": "vlx_seek_models/vlx-10b-llm-f16.gguf",
+        "vision_path": "vlx_seek_models/vlx-vision-10b-q8_0.gguf",
+        "llm_path": "vlx_seek_models/vlx-10b-llm-q8_0.gguf",
         "detector_path": "{model}"
       },
       "inputs": [
@@ -10275,7 +10461,9 @@
       "call": {
         "task": "detection",
         "text": "person riding electric bike"
-      }
+      },
+      "default_model": "vlx_seek_models/wedetect-base-uni-q8_0.gguf",
+      "default_enabled": false
     },
     {
       "id": "wevisone-mask",
@@ -10284,7 +10472,7 @@
       "session": "WeVisOneSession",
       "method": "infer",
       "models": {
-        "vlm_path": "wevisone_models/wevisone-vlm-{size}-f16.gguf",
+        "vlm_path": "wevisone_models/wevisone-vlm-{size}-q4_K_M.gguf",
         "projector_path": "wevisone_models/mmproj-wevisone-vlm-{size}-f16.gguf",
         "decoder_path": "{model}"
       },
@@ -10297,7 +10485,8 @@
       "call": {
         "task": "segmentation",
         "query": "sofa\npillow\nlamp"
-      }
+      },
+      "default_model": "wevisone_models/wevisone-mask-decoder-2b-f16.gguf"
     },
     {
       "id": "instantmesh-f32-diffusion",
@@ -10321,7 +10510,9 @@
           "path": "image_to_mesh_data/examples_images/T.png"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "instantmesh_models/zero123pp_unet_f32.gguf",
+      "default_enabled": false
     },
     {
       "id": "trellis-f32-decoder",
@@ -10346,7 +10537,9 @@
       ],
       "call": {
         "pipeline": 2
-      }
+      },
+      "default_model": "trellis_models/shape_dec_f32.gguf",
+      "default_enabled": false
     },
     {
       "id": "trellis-cascade",
@@ -10372,7 +10565,9 @@
       ],
       "call": {
         "pipeline": 3
-      }
+      },
+      "default_model": "trellis_models/slat_flow_1024_q8.gguf",
+      "default_enabled": false
     },
     {
       "id": "trellis-texture-512",
@@ -10400,7 +10595,8 @@
       ],
       "call": {
         "pipeline": 2
-      }
+      },
+      "default_model": "trellis_models/tex_slat_flow_512_q8.gguf"
     },
     {
       "id": "trellis-texture-1024",
@@ -10430,7 +10626,9 @@
       ],
       "call": {
         "pipeline": 3
-      }
+      },
+      "default_model": "trellis_models/tex_slat_flow_1024_q8.gguf",
+      "default_enabled": false
     },
     {
       "id": "openpcdet-nuscenes",
@@ -10449,7 +10647,8 @@
       ],
       "call": {
         "point_dimension": 5
-      }
+      },
+      "default_model": "openpcdet_models/nuscenes_pointpillar_multihead.q8_0.gguf"
     },
     {
       "id": "openpcdet-pointrcnn",
@@ -10466,7 +10665,8 @@
           "path": "openpcdet_inputs/kitti_000008_sampled16384.bin"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "openpcdet_models/kitti_pointrcnn.q8_0.gguf"
     },
     {
       "id": "openpcdet-caddn",
@@ -10489,7 +10689,8 @@
       ],
       "call": {
         "point_dimension": 4
-      }
+      },
+      "default_model": "openpcdet_models/kitti_caddn.q8_0.gguf"
     },
     {
       "id": "openpcdet-bevfusion",
@@ -10512,7 +10713,8 @@
       ],
       "call": {
         "point_dimension": 5
-      }
+      },
+      "default_model": "openpcdet_models/nuscenes_bevfusion.q8_0.gguf"
     },
     {
       "id": "lightglue-sift",
@@ -10534,7 +10736,8 @@
         }
       ],
       "call": {},
-      "feature_extractor": "sift"
+      "feature_extractor": "sift",
+      "default_model": "lightglue_models/sift-lightglue-q8_0.gguf"
     },
     {
       "id": "yolo-source-seg",
@@ -10555,7 +10758,8 @@
       "options": {
         "letterbox_auto": false,
         "mask_policy": 2
-      }
+      },
+      "default_model": "yolo_models/yolo11s-seg-source-q8_0.gguf"
     },
     {
       "id": "yolo-source-pose",
@@ -10575,7 +10779,8 @@
       "call": {},
       "options": {
         "letterbox_auto": false
-      }
+      },
+      "default_model": "yolo_models/yolo11s-pose-source-q8_0.gguf"
     },
     {
       "id": "yolo-source-face",
@@ -10616,7 +10821,8 @@
       "call": {},
       "options": {
         "letterbox_auto": false
-      }
+      },
+      "default_model": "yolo_models/yolo11s-obb-source-q8_0.gguf"
     },
     {
       "id": "yolo-source-classify",
@@ -10633,7 +10839,8 @@
           "path": "objects_detection_data/images/bus.jpg"
         }
       ],
-      "call": {}
+      "call": {},
+      "default_model": "yolo_models/yolov8s-cls-source-q8_0.gguf"
     },
     {
       "id": "doclayout-source",
@@ -10653,7 +10860,8 @@
       "call": {},
       "options": {
         "letterbox_auto": false
-      }
+      },
+      "default_model": "yolo_models/doclayout_yolo-source-f32.gguf"
     }
   ]
 }

@@ -10,28 +10,38 @@ preparation/execution, using the native AICore catalog and cache service.
 # Inspect every native task, model, composition, method and default option.
 python examples/Python/aicore/model_zoo.py list --tasks all > catalog.json
 
-# Prepare a composed batch once; use the same selection later without network.
+# Prepare a composed low-weight batch once; use the same selection later without network.
 python examples/Python/aicore/model_zoo.py prepare --tasks aliked,lightglue \
-  --models aliked/aliked-n16rot-f16.gguf,lightglue/aliked-lightglue-f16.gguf \
+  --models default \
   --data-root ./ai-cache --output-dir ./prepared
 python examples/Python/aicore/model_zoo.py run --tasks aliked,lightglue \
-  --models aliked/aliked-n16rot-f16.gguf,lightglue/aliked-lightglue-f16.gguf \
-  --data-root ./ai-cache --output-dir ./results --device cpu
+  --models default \
+  --data-root ./ai-cache --output-dir ./results --device cpu \
+  --session-options '{"threads":4}'
 
 # Any task/model: exact recipe IDs and its options come from catalog.json.
-python examples/Python/aicore/task.py aliked/aliked-n16rot-f16.gguf \
+python examples/Python/aicore/task.py aliked/aliked-n16rot-q8_0.gguf \
   --input photo.jpg --device cpu --output-dir ./local-results \
   --session-options '{"threads":4}'
 
-# Full registered model matrix. Failures are retained and exit status is nonzero.
-python examples/Python/aicore/model_zoo.py run --tasks all --models all \
-  --keep-going --device vulkan --data-root ./ai-cache --output-dir ./all-results
+# Small-weight recipes across task families; failures return a nonzero exit status.
+python examples/Python/aicore/model_zoo.py run --tasks all --models default \
+  --keep-going --device vulkan --data-root ./ai-cache --output-dir ./all-results \
+  --session-options '{"threads":4}'
 ```
 
 `list` prints all model/recipe metadata for the selected tasks; `--models`
 controls preparation/execution. Start with a small selection: the complete
 model zoo can require hundreds of GB. Missing pins or published assets are
 errors, not an invitation to accept local unverified weights.
+`--models default` is the curated low-weight profile: it prefers a quantized
+variant and a small model family when the native catalog provides one. Known
+high-memory diagnostics, VLX Seek's paired 10B vision/LLM models, and
+InstantMesh full generation (estimated at 10,240 MiB for Q8), and numerically
+unqualified variants are excluded from that profile and remain selectable by
+exact recipe/model ID. Weight size does not predict every runtime
+allocation, which also depends on input shape, task options and backend. Use
+`--models all` when the full registered model matrix is intended.
 
 `task.py` can run **every registered task** with its original input fixtures or
 your own ordered `--input` group. `--session-options` overrides public session
@@ -47,6 +57,15 @@ unused test data is not downloaded. Point-scene recipes need the declared
 binary/calibration scene layout, not arbitrary image files. Explicit overrides
 do not modify native defaults or qualify as fixed numerical acceptance.
 
+`run_examples()` and the task/model-zoo batch commands accept the same
+`session_options` and `call_options` overrides as `run_recipe()`. For example,
+`cv.aicore.run_examples(tasks="all", models="default",
+session_options={"threads": 4})` bounds each primary and auxiliary session to
+four inference threads. Batch recipes run sequentially. Task-specific keywords
+must be compatible with every selected session/method; unsupported keywords
+produce an item error under the selected error policy. Preparation does not
+accept inference options.
+
 ## Choosing an interface
 
 The naming and data conventions follow the local Open3D Python bindings:
@@ -54,6 +73,14 @@ PascalCase classes, snake_case methods, named constructor/method arguments,
 NumPy inputs and typed results. AICore adds explicit preparation and stateful
 inference sessions. Import and catalog enumeration have no download side
 effects; constructing a session loads existing local weights only.
+
+Open3D's `data.DownloadDataset` performs preparation during construction.
+AICore instead makes preparation explicit with `prepare_model()`,
+`prepare_sample()` or `prepare_examples()` so session creation has predictable
+local-file behavior. `run_examples()` combines preparation, inference and
+export for a one-call workflow. Its dictionaries are batch receipts; direct
+session methods return typed results. These inference-specific operations are
+extensions to the Open3D-style bindings, rather than upstream Open3D APIs.
 
 | Need | Interface | Lifetime and output |
 | --- | --- | --- |
@@ -108,8 +135,14 @@ with ai.RmbgSession(model_path=model_path, device="cpu", threads=4) as session:
 print(alpha.shape)
 ```
 
-For image-view methods, supply nonempty `uint8` arrays with shape `(H,W)`,
-`(H,W,1)`, `(H,W,3)` or `(H,W,4)`. Three/four channels mean RGB/RGBA. Convert
+The common image adapter represents nonempty `uint8` arrays with shape `(H,W)`,
+`(H,W,1)`, `(H,W,3)` or `(H,W,4)`; each task keeps its native format contract.
+`AlikedSession.extract()`, `LomaDetectorSession.detect()`,
+`SamSession.segment()/track()` and `TrellisSession.generate()` require
+`(H,W,3)` RGB. Repeat grayscale channels and strip RGBA alpha for those calls;
+the SAM and LightGlue persistent tools do so explicitly. TRELLIS's decoded
+image entry cannot preserve the source alpha channel. For the adapter,
+three/four channels mean RGB/RGBA. Convert
 OpenCV BGR input explicitly. Positive padded row strides are borrowed during
 the synchronous call; unsupported column/channel strides are made contiguous
 while retaining the Python owner. The binding releases the GIL for inference.
@@ -129,9 +162,43 @@ the corresponding task example rather than guessing shapes or normalization.
 The context manager closes on both normal return and exceptions. Tracking,
 streaming and cached image prompts belong to that session. In particular,
 QuerySplat `render()` and `run_tto()` require a preceding successful `infer()`;
-LPIPS TTO also requires its metric model at construction. `render(view)`
+positive-weight LPIPS TTO also requires its metric model at construction.
+`QuerySplatSession(..., tto_lr=0.005, tto_lpips_weight=0.05)` exposes the
+native AdamW learning rate and loss weight. Both must be finite; the rate
+must be positive and the weight nonnegative. `tto_lpips_weight=0` skips
+LPIPS and does not require its weights. These are keyword-only Python
+arguments and are also accepted through recipe `session_options`.
+`querysplat_reconstruction.py` exposes `--tto-lr` and `--tto-lpips-weight`;
+the defaults preserve the registered numerical gate configuration.
+The registered QuerySplat TTO recipe is estimated at 24,600 MiB and is
+excluded from `models="default"`; select its exact recipe explicitly only on
+a device with enough memory. The Q8 QuerySplat forward recipe remains in the
+low-weight profile. VLX Seek recipes are also excluded from the default
+profile because each composed run loads its paired 10B vision and LLM weights;
+select them explicitly on a device with sufficient memory.
+`render(view)`
 returns flat RGB planes, reshaped as `(3,result.height,result.width)` for
 display. Do not reinterpret them as interleaved `(H,W,3)` bytes.
+
+### Stateful operations beyond the batch recipes
+
+Batch recipes demonstrate the registered inference operation. Use a direct
+session for methods that depend on an earlier frame, prompts or reconstruction:
+
+| Session methods | Call order and state |
+| --- | --- |
+| `DfineSession.set_class_filter(ids)`, `set_iou_threshold(value)` | Affect subsequent `detect()` calls; `[]` and `0` restore all classes and the model's IoU default. `detect_oriented()` instead sets these values from its own arguments on each call |
+| `SamSession.track(image)`, `add_instance(positive_points=...)`, `track(next_image, propagate=True)` | Track a frame before adding a pixel-coordinate prompted instance, then propagate on subsequent frames. `reset_tracker()` starts an unrelated sequence without reloading weights; tracking support depends on the checkpoint |
+| `LingbotSession.infer(images)`, `reset()` | Retain streaming reconstruction state between calls; reset before processing an unrelated sequence |
+| `RelationSession.encode_text(texts)` | Requires the local text-student and tokenizer assets at construction; returns owned embeddings independently of image inference |
+| `QuerySplatSession.infer(images)`, `run_tto(steps)`, `render(view)`, `export_ply(path)` | Infer first; refinement updates the session's current reconstruction. Render/export use that current state while earlier returned result arrays stay unchanged |
+
+The recipe metadata lists constructor assets and the primary inference call;
+it is not a list of every session method. Inspect `help(cv.aicore.SamSession)`
+or the installed API reference for all public methods and their model-specific
+requirements. Signature and lifecycle tests do not establish that every
+checkpoint supports every operation; explicit unsupported capabilities raise
+native errors.
 
 ### Batch receipts and failures
 
@@ -170,6 +237,11 @@ For repeated local processing with persistent sessions:
 | `lightglue_feature_matching.py` | One ALIKED detector and LightGlue matcher for a sequence, adjacent matches/keypoints/scores as NPZ |
 | `sam3_prompt_segmentation.py` | SAM text/point/box segmentation or text-initialized frame tracking, masks/boxes/scores as NPZ |
 | `querysplat_reconstruction.py` | Ordered multiview prediction, optional LPIPS/TTO refinement, Gaussian PLY and per-view float renders |
+
+The QuerySplat tool writes `refinement.npz` losses as a numeric `(steps, 3)`
+matrix with columns `l1`, `ssim`, `lpips`; load it with
+`numpy.load(path, allow_pickle=False)`. The reported losses precede each
+optimizer update, while exported Gaussians and renders use the final update.
 
 Each accepts explicit native model IDs from `model_zoo.py list`; its `--help`
 describes arguments. Select compatible detector/matcher models and a SAM model
@@ -215,6 +287,10 @@ context; batch execution without `--visualize` remains suitable for headless
 environments. Text arrays and embeddings are visual diagnostics, not accuracy
 metrics; Gaussian center previews do not implement Gaussian splatting.
 
+Dense face 3D landmarks use the same finite, sampled point-cloud preview in
+their native coordinates; no world calibration is inferred. Depth-only results
+are image panels unless the task also returns 3D points and camera geometry.
+
 Typed results from an existing session can use the same display functions:
 
 ```python
@@ -248,6 +324,8 @@ for path in row["outputs"]:
 directory with `report.json`, per-recipe result JSON and optional `arrays.npz`.
 Errors carry partial results through `ExampleRunError.results`; batch
 `--keep-going` continues but still returns nonzero if any item failed.
+An explicit `session_options={"threads": 4}` also applies to auxiliary
+detector, descriptor and OCR sessions in the selected recipe.
 This is functional demonstration, not release accuracy certification. Use
 [`python/test/aicore`](../../../python/test/aicore/README.md) for independently
 visible pytest cases and the existing numerical acceptance gate.
@@ -271,7 +349,7 @@ Registered task demonstrations (snapshot of the tested wheel; `list` is authorit
 | [`lightglue`](./lightglue_inference.py) | `LightGlueSession.match()` |
 | [`lingbot`](./lingbot_inference.py) | `LingbotSession.infer()` |
 | [`llm`](./llm_inference.py) | `LlmSession.generate()` |
-| [`loma`](./loma_inference.py) | `LomaMatcherSession.match()` |
+| [`loma`](./loma_inference.py) | `LomaDetectorSession.detect()`, `LomaDescriptorSession.describe()`, `LomaMatcherSession.match()`; composed recipes retain compatible detector/descriptor dependencies |
 | [`map_anything`](./map_anything_inference.py) | `MapAnythingSession.infer()` |
 | [`ocr`](./ocr_inference.py) | `OcrSession.infer()` |
 | [`openpcdet`](./openpcdet_inference.py) | `OpenPCDetSession.detect()`, `OpenPCDetSession.detect_scene()` |

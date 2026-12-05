@@ -16,6 +16,8 @@ def color_image(array, categorical=False):
     """Map scalar outputs to RGB; retain RGB/RGBA colors and composite alpha."""
     import numpy as np
     array = np.asarray(array)
+    if array.ndim == 3 and array.shape[-1] == 1:
+        array = array[..., 0]
     if array.ndim == 3 and array.shape[-1] in (3, 4):
         rgb = array.astype(np.float32)
         if array.dtype != np.uint8:
@@ -232,6 +234,15 @@ def image_panels(result, images=()):
                       width=1)
         yield "matches", np.asarray(canvas)
     for index, render in enumerate(field(result, "renders", ())):
+        render = np.asarray(render)
+        if render.ndim == 1:
+            prediction = field(result, "prediction", result)
+            height = field(prediction, "height", 0)
+            width = field(prediction, "width", 0)
+            if height <= 0 or width <= 0:
+                raise ValueError(
+                    "Flat render planes require prediction height and width")
+            render = render.reshape(3, height, width).transpose(1, 2, 0)
         yield f"render-{index}", color_image(render)
     # Text, classes, attributes, embeddings and relations remain visible even
     # when a task has no image or geometric prediction.

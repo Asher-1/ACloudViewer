@@ -16,7 +16,10 @@ using namespace py::literals;
 using namespace aicore_binding;
 
 void pybind_aicore_yolo_Yolo(pybind11::module& ai) {
-    auto yolo = py::class_<aicore::YoloSession>(ai, "YoloSession");
+    auto yolo = py::class_<aicore::YoloSession>(
+            ai, "YoloSession",
+            "Reusable YOLO session. Select the method matching the loaded "
+            "model's task head; unsupported heads raise RuntimeError.");
 
     yolo.def(py::init<const std::string&, const std::string&, int, float, float,
                       const std::string&, const std::vector<std::string>&,
@@ -37,7 +40,9 @@ void pybind_aicore_yolo_Yolo(pybind11::module& ai) {
                         py::gil_scoped_release release;
                         return session.Detect(input.view());
                     },
-                    "image"_a);
+                    "image"_a,
+                    "Detect objects in a uint8 gray/RGB/RGBA image. Return "
+                    "a YoloResult with original-image pixel boxes.");
 
     yolo.def(
             "segment",
@@ -46,7 +51,9 @@ void pybind_aicore_yolo_Yolo(pybind11::module& ai) {
                 py::gil_scoped_release release;
                 return session.Segment(input.view());
             },
-            "image"_a);
+            "image"_a,
+            "Run an instance-segmentation model on a uint8 image. Return "
+            "a SegmentationResult with original-image boxes and masks.");
 
     yolo.def(
             "pose",
@@ -55,7 +62,9 @@ void pybind_aicore_yolo_Yolo(pybind11::module& ai) {
                 py::gil_scoped_release release;
                 return session.Pose(input.view());
             },
-            "image"_a);
+            "image"_a,
+            "Run a pose model on a uint8 image. Return a PoseResult with "
+            "detections and model-defined keypoints in original-image pixels.");
 
     yolo.def(
             "detect_oriented",
@@ -64,7 +73,9 @@ void pybind_aicore_yolo_Yolo(pybind11::module& ai) {
                 py::gil_scoped_release release;
                 return session.DetectOriented(input.view());
             },
-            "image"_a);
+            "image"_a,
+            "Run an oriented-box model on a uint8 image. Return an "
+            "OrientedDetectionResult with pixel geometry and radian angles.");
 
     yolo.def(
             "semantic",
@@ -73,7 +84,9 @@ void pybind_aicore_yolo_Yolo(pybind11::module& ai) {
                 py::gil_scoped_release release;
                 return session.Semantic(input.view());
             },
-            "image"_a);
+            "image"_a,
+            "Run a semantic model on a uint8 image. Return a SemanticResult "
+            "containing the label map and model class names.");
 
     yolo.def(
             "classify",
@@ -82,7 +95,9 @@ void pybind_aicore_yolo_Yolo(pybind11::module& ai) {
                 py::gil_scoped_release release;
                 return session.Classify(input.view());
             },
-            "image"_a);
+            "image"_a,
+            "Run a classification model on a uint8 image. Return a "
+            "ClassificationResult with class scores and labels.");
 
     yolo.def(
             "depth",
@@ -91,7 +106,9 @@ void pybind_aicore_yolo_Yolo(pybind11::module& ai) {
                 py::gil_scoped_release release;
                 return session.Depth(input.view());
             },
-            "image"_a);
+            "image"_a,
+            "Run a depth-head model on a uint8 image. Return an owned "
+            "DepthResult; consult its metric flag before interpreting units.");
 
     bindSessionLifetime(yolo);
 }

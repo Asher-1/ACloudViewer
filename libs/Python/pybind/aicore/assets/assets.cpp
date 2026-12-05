@@ -76,17 +76,28 @@ void pybind_aicore_assets_Assets(pybind11::module& ai, pybind11::module& m) {
         return result;
     };
 
-    ai.def("sample_catalog", sample_catalog, "task"_a = "");
+    ai.def("sample_catalog", sample_catalog, "task"_a = "",
+           "Return copied sample IDs, owning tasks and consumed relative "
+           "paths. An empty task selects all registered samples. Enumeration "
+           "does not create cache directories or download files.");
 
     ai.def("prepare_sample", &data::PrepareAICoreSample, "asset_id"_a,
-           "data_root"_a = "", py::call_guard<py::gil_scoped_release>());
+           "data_root"_a = "",
+           "Prepare one registered sample asset and return its verified "
+           "local file paths. Uses the native download, integrity, lock and "
+           "extraction service; an empty data_root uses the shared default.",
+           py::call_guard<py::gil_scoped_release>());
 
     auto data_module = m.attr("data").cast<py::module>();
 
-    data_module.def("aicore_samples", sample_catalog, "task"_a = "");
+    data_module.def("aicore_samples", sample_catalog, "task"_a = "",
+                    "List the native AICore sample records without downloads; "
+                    "equivalent to aicore.sample_catalog(task).");
 
     data_module.def("prepare_aicore_sample", &data::PrepareAICoreSample,
                     "asset_id"_a, "data_root"_a = "",
+                    "Prepare a verified native AICore sample and return its "
+                    "local paths; equivalent to aicore.prepare_sample().",
                     py::call_guard<py::gil_scoped_release>());
 
     py::module data = m.attr("data").cast<py::module>();

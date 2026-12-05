@@ -115,6 +115,13 @@ Release defaults are 3 repeats, 2 warmups, and 10 timed forwards; release
 requires `--baseline` or `--baseline-build`, rejects `--allow-incomplete`,
 rejects every selected row whose accuracy is still legacy prose, and rejects
 weaker sampling overrides.
+
+Release and full-matrix accuracy also require an independent `upstream` or
+pinned `golden` numeric reference for every selected scenario. Backend-only
+`cpu_reference`/`backend_parity`, structural `probe_invariant`, and finite-only
+checks cannot qualify. The runner rejects these contracts before preparation
+or inference and records `execution_started=false`; a failed preflight is not
+an executed numerical matrix.
 Baseline comparison requires identical backend, profile, tier, input/model
 digests, host identity, and sampling protocol. It compares p50/p95 and other
 timing fields with both relative and absolute noise floors.

@@ -68,6 +68,58 @@ def test_model_zoo_preserves_selection_and_error_exit(monkeypatch, tmp_path,
     assert calls[0]["on_error"] == "continue"
 
 
+def test_selection_default_uses_native_defaults_and_all_keeps_full_matrix():
+    from cloudViewer._aicore_examples import _selection
+
+    ai = SimpleNamespace(
+        model_catalog=lambda: [
+            {"task": "demo", "id": "model-q8.gguf"},
+            {"task": "demo", "id": "model-f32.gguf"},
+            {"task": "large", "id": "model-q8.gguf"},
+            {"task": "unused", "id": "unused-model.gguf"}
+        ],
+        example_catalog=lambda: [
+            {
+                "task": "demo",
+                "id": "demo/model-q8.gguf",
+                "primary_model": "model-q8.gguf",
+                "models": {"model_path": "model-q8.gguf"},
+                "inputs": [],
+                "default": True
+            },
+            {
+                "task": "demo",
+                "id": "demo/model-f32.gguf",
+                "primary_model": "model-f32.gguf",
+                "models": {"model_path": "model-f32.gguf"},
+                "inputs": [],
+                "default": False
+            },
+            {
+                "task": "large",
+                "id": "large/model-q8.gguf",
+                "primary_model": "model-q8.gguf",
+                "models": {
+                    "vision_path": "model-q8.gguf",
+                    "llm_path": "large-llm-q8.gguf"
+                },
+                "inputs": [],
+                "default": False
+            }
+        ])
+
+    defaults, missing = _selection(ai, "all", "default")
+    assert [row["primary_model"] for row in defaults] == ["model-q8.gguf"]
+    assert missing == []
+    complete, missing = _selection(ai, "all", "all")
+    assert {row["primary_model"] for row in complete} == {
+        "model-q8.gguf", "model-f32.gguf"
+    }
+    assert all(row["task"] != "large" for row in defaults)
+    assert any(row["task"] == "large" for row in complete)
+    assert missing == [("unused", "unused-model.gguf")]
+
+
 def test_local_task_passes_ordered_inputs_and_options(monkeypatch):
     calls = []
 
@@ -87,6 +139,51 @@ def test_local_task_passes_ordered_inputs_and_options(monkeypatch):
     assert calls[0][1]["input_paths"] == ["first.png", "second.png"]
     assert calls[0][1]["session_options"] == dict(threads=4)
     assert calls[0][1]["call_options"] == dict(tto_steps=2)
+
+
+@pytest.mark.parametrize("tool", ["task", "model_zoo"])
+def test_batch_tools_forward_public_options(monkeypatch, tool):
+    calls = []
+
+    def execute(**kwargs):
+        calls.append(kwargs)
+        return [dict(status="ok")]
+
+    ai = SimpleNamespace(
+        run_examples=execute,
+        example_catalog=lambda: [dict(task="depth", id="selected")],
+        ExampleRunError=RuntimeError)
+    monkeypatch.setitem(sys.modules, "cloudViewer", SimpleNamespace(aicore=ai))
+    args = [
+        "--models", "all", "--session-options", '{"threads":4}',
+        "--call-options", '{"threshold":0.5}'
+    ]
+    module = load_example(tool)
+    code = (module.task_main("depth", args) if tool == "task" else module.main(
+        ["run", "--tasks", "depth", *args]))
+    assert code == 0
+    assert calls[0]["session_options"] == {"threads": 4}
+    assert calls[0]["call_options"] == {"threshold": 0.5}
+
+
+@pytest.mark.parametrize("tool", ["task", "model_zoo"])
+def test_preparation_rejects_unused_session_options(monkeypatch, tool):
+
+    def unexpected(**kwargs):
+        pytest.fail("Invalid options must fail before preparing assets")
+
+    ai = SimpleNamespace(
+        prepare_examples=unexpected,
+        example_catalog=lambda: [dict(task="depth", id="selected")])
+    monkeypatch.setitem(sys.modules, "cloudViewer", SimpleNamespace(aicore=ai))
+    args = ["--session-options", '{"threads":4}']
+    module = load_example(tool)
+    with pytest.raises(SystemExit) as error:
+        if tool == "task":
+            module.task_main("depth", ["--prepare", *args])
+        else:
+            module.main(["prepare", *args])
+    assert error.value.code == 2
 
 
 @pytest.mark.parametrize("path",
@@ -185,3 +282,157 @@ def test_each_task_tool_lists_only_its_native_recipes(ai, capsys):
         assert rows == [
             row for row in ai.example_catalog() if row["task"] == task
         ]
+
+
+@pytest.mark.parametrize(
+    "tool", ["lightglue_feature_matching", "sam3_prompt_segmentation"])
+@pytest.mark.parametrize("shape", [(2, 2), (2, 2, 1), (2, 2, 3), (2, 2, 4)])
+def test_rgb_session_tools_convert_decoded_image_formats(
+        monkeypatch, tmp_path, tool, shape):
+    from contextlib import nullcontext
+    import numpy as np
+
+    image = np.arange(np.prod(shape), dtype=np.uint8).reshape(shape)
+    gray = image if image.ndim == 2 else image[..., 0]
+    expected = (np.stack([gray] * 3, axis=-1)
+                if len(shape) == 2 or shape[-1] == 1 else image[..., :3])
+    seen = []
+
+    def extract(value, **kwargs):
+        seen.append(value.copy())
+        return SimpleNamespace(keypoints=np.zeros((0, 4), np.float32),
+                               boxes=[],
+                               scores=[],
+                               masks=[])
+
+    session = SimpleNamespace(
+        extract=extract,
+        segment=extract,
+        match=lambda first, second: SimpleNamespace(
+            indices=np.zeros((0, 2), np.int32), scores=np.zeros(0, np.float32)))
+    constructor = lambda *args, **kwargs: nullcontext(session)
+    ai = SimpleNamespace(is_device_available=lambda device: True,
+                         prepare_model=lambda asset, root: asset,
+                         AlikedSession=constructor,
+                         LightGlueSession=constructor,
+                         SamSession=constructor)
+    monkeypatch.setitem(
+        sys.modules, "cloudViewer",
+        SimpleNamespace(aicore=ai,
+                        io=SimpleNamespace(read_image=lambda path: image)))
+    paths = [tmp_path / name for name in ("first.png", "second.png")]
+    for path in paths:
+        path.touch()
+    module = load_example(tool)
+    if tool == "lightglue_feature_matching":
+        outputs = module.match_sequence(paths,
+                                        "detector",
+                                        "matcher",
+                                        tmp_path / "output",
+                                        threads=4)
+        assert len(outputs) == 1
+    else:
+        outputs = module.segment_frames(paths,
+                                        "sam",
+                                        tmp_path / "output",
+                                        threads=4)
+        assert len(outputs) == 2
+    assert len(seen) == 2
+    for value in seen:
+        assert value.flags.c_contiguous
+        np.testing.assert_array_equal(value, expected)
+    assert all(Path(path).is_file() for path in outputs)
+
+
+@pytest.mark.parametrize("shape", [(2, 2), (2, 2, 1), (2, 2, 3), (2, 2, 4)])
+@pytest.mark.parametrize("lpips,weight", [("lpips", 0.05), ("", 0.0)])
+@pytest.mark.parametrize("visualize", [False, True])
+def test_querysplat_refinement_archive_needs_no_pickle(monkeypatch, tmp_path,
+                                                       lpips, weight, shape,
+                                                       visualize):
+    import numpy as np
+
+    image_path = tmp_path / "view.png"
+    image_path.touch()
+    image = np.arange(np.prod(shape), dtype=np.uint8).reshape(shape)
+    output_dir = tmp_path / "output"
+    gaussians = np.arange(28, dtype=np.float32).reshape(2, 14)
+    result = SimpleNamespace(gaussians=gaussians,
+                             intrinsics=np.eye(3),
+                             cam2world=np.eye(4),
+                             height=2,
+                             width=2,
+                             views=1)
+    render = np.arange(12, dtype=np.float32) / 16
+    displayed = []
+    monkeypatch.setitem(
+        sys.modules, "visualize_results",
+        SimpleNamespace(
+            show_result=lambda value, *a, **kw: displayed.append(value)))
+
+    class Session:
+
+        def __init__(self, *args, **kwargs):
+            assert kwargs["tto_lr"] == 0.001
+            assert kwargs["tto_lpips_weight"] == weight
+            assert kwargs["lpips_path"] == lpips
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def infer(self, images):
+            assert len(images) == 1
+            np.testing.assert_array_equal(images[0], image)
+            return result
+
+        def run_tto(self, steps):
+            assert steps == 2
+            return SimpleNamespace(gaussians=gaussians,
+                                   losses=[
+                                       SimpleNamespace(l1=0.1,
+                                                       ssim=0.8,
+                                                       lpips=0.3),
+                                       SimpleNamespace(l1=0.05,
+                                                       ssim=0.9,
+                                                       lpips=0.2)
+                                   ])
+
+        def export_ply(self, path):
+            pass
+
+        def render(self, view):
+            return render.copy()
+
+    ai = SimpleNamespace(is_device_available=lambda device: True,
+                         prepare_model=lambda asset, data_root: asset,
+                         QuerySplatSession=Session)
+    monkeypatch.setitem(
+        sys.modules, "cloudViewer",
+        SimpleNamespace(aicore=ai,
+                        io=SimpleNamespace(read_image=lambda path: image)))
+    load_example("querysplat_reconstruction").reconstruct(
+        [image_path],
+        "encoder",
+        "decoder",
+        output_dir,
+        lpips=lpips,
+        steps=2,
+        threads=4,
+        visualize=visualize,
+        tto_lr=0.001,
+        tto_lpips_weight=weight)
+    np.testing.assert_array_equal(np.load(output_dir / "render-000.npy"),
+                                  render)
+    if visualize:
+        assert len(displayed) == 3
+        assert displayed[-1]["height"] == 2 and displayed[-1]["width"] == 2
+        np.testing.assert_array_equal(displayed[-1]["renders"][0], render)
+    else:
+        assert not displayed
+    with np.load(output_dir / "refinement.npz", allow_pickle=False) as saved:
+        np.testing.assert_array_equal(saved["gaussians"], gaussians)
+        np.testing.assert_array_equal(saved["losses"],
+                                      [[0.1, 0.8, 0.3], [0.05, 0.9, 0.2]])

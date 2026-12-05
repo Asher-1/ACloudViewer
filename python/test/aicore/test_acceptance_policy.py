@@ -9,6 +9,20 @@
 from pathlib import Path
 import subprocess
 import sys
+import pytest
+
+
+@pytest.mark.parametrize("timeout", [0, -1])
+def test_native_timeout_rejects_nonpositive_values(tmp_path, timeout):
+    result = subprocess.run([
+        sys.executable, "-m", "pytest",
+        str(Path(__file__).with_name("test_catalog.py")), "--collect-only",
+        "-q", "--aicore-native-timeout=" + str(timeout)
+    ],
+                            capture_output=True,
+                            text=True)
+    assert result.returncode == 4
+    assert "--aicore-native-timeout must be positive" in result.stderr
 
 
 def test_flat_suite_registers_aicore_options_before_collection():

@@ -41,6 +41,14 @@ def result_geometries(result, images=(), max_points=200000):
         mesh.compute_vertex_normals()
         geometries.append(mesh)
     points = np.asarray(field(result, "points", field(result, "centers", ())))
+    if not points.size:
+        face_points = []
+        for face in field(result, "faces", ()):
+            dense = np.asarray(field(face, "dense_points_3d", ()))
+            if dense.size:
+                face_points.append(dense.reshape(-1, 3))
+        if face_points:
+            points = np.concatenate(face_points)
     colors = np.asarray(field(result, "rgb", ()))
     gaussians = np.asarray(
         field(result, "gaussians", field(result, "values", ())))

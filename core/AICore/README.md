@@ -194,11 +194,114 @@ skips the row with exit 77 instead of failing the gate.
 Release/full runs reject that exit-77 outcome and any unexecuted selected row;
 an optional local CTest skip is never release acceptance.
 
+### LoMa independent numerical references
+
+The LoMa matrix uses the existing detector, descriptor, matcher and real-image
+pipeline reference gates. `run_loma_reference.py` connects their ONNX exporters
+to the common runner; it does not implement inference or downloads. The eight
+original ONNX models are pinned in `tools/loma_sources.json` and registered as
+native sample assets in `data/sample_assets.json`. Preparation uses the normal
+asset service and `extract/loma_reference_models` cache. These reference models
+are development inputs, not wheel dependencies or inference-recipe downloads.
+
+Use the existing NumPy, Pillow and ONNX Runtime development environment:
+
+```bash
+cmake --build build_app --parallel 4 --target \
+  test_loma_detector_reference_gate test_loma_descriptor_reference_gate \
+  test_loma_matcher_reference_gate test_loma_b128_e2e_reference_gate
+python3 core/AICore/scripts/validate_all.py --build build_app \
+  --backend cpu --tasks loma --full --threads 4 --jobs 1 --download-jobs 1 \
+  --output build_app/Testing/loma-reference-cpu.json
+```
+
+Run Vulkan separately with `--backend vulkan`. The full selection covers every
+published LoMa artifact plus the declared 128D and 256D real-image pipelines;
+the historical B128 fixture/probe name now accepts both descriptor dimensions.
+Thresholds remain in the existing probes and structured manifest checks.
+Each scenario retains source and input SHA-256 values, exporter identity,
+reference binaries, native logs and repeat fingerprints beside its report.
+Generated truth stays in the build tree. Missing source inputs, non-finite
+values, native skips, unstable output or failed accuracy checks fail the gate.
+Context recreation is sampled sequentially; native pipeline wall time excludes
+model loading and is not a persistent-session throughput measurement.
+
 The frozen three-backend 11-image common margin remains 48/66 and FAIL on each
 backend, and the numeric/attribute gates together with the Q8 failures are kept
 in full; only an isolated candidate has been accepted so far, and the official
 build and complete release status are in the
 [llama validation receipts](../../3rdparty/llama/README.md#current-gate-status).
+
+### DeepLSD independent dense-field reference
+
+`run_deeplsd_reference.py` compares every native distance/angle value with
+the original wireframe or MegaDepth PyTorch checkpoint. The sample catalog
+pins both official checkpoints, their MIT license and the original forward
+and VGGUNet source at revision `f7d9d6258c0cd25d4f6eea882853565403d289be`.
+The adapter executes those upstream methods unchanged on the exact grayscale
+bytes captured by the existing native probe. It does not download assets,
+reimplement the network or add an inference dependency to the wheel.
+
+Use the existing PyTorch, NumPy and OmegaConf development environment:
+
+```bash
+cmake --build build_app --parallel 4 --target test_deeplsd_capi_load
+python3 core/AICore/scripts/validate_all.py --build build_app \
+  --backend cpu --tasks deeplsd --full --threads 4 --jobs 1 --download-jobs 1 \
+  --output build_app/Testing/deeplsd-reference-cpu.json
+```
+
+Run Vulkan separately with `--backend vulkan`. The manifest enforces normalized
+distance relative L2 <= 0.01, physical distance MAE <= 0.05 pixels and angle
+MAE <= 0.01 radians for every selected quantization. Orientation errors use
+the shorter distance modulo pi, matching the original training loss.
+The existing native RGB/grayscale equivalence and invalid-stride checks remain
+active. Raw native
+captures, reference fields, source/input/runtime identities and repeated
+output fingerprints remain beside the scenario report. A registered gate is
+not passing evidence until those real executions succeed; dense-field parity
+does not establish labelled line-segment accuracy or release performance.
+
+### QuerySplat independent TTO reference
+
+The registered comparator pins QuerySplat revision
+`6b6f5b42763bb2e7195fcbb9db8e09f1825c83f8`, its recursive submodules, decoder
+configuration and reference executable. It rejects stale binaries, extra source
+changes, missing views and non-finite reference outputs. Gaussian Pearson must
+remain at least 0.9995 and every selected render view must reach 20 dB PSNR.
+
+That upstream revision's linear backward directly transposes block-quantized
+weights. Its Q8 TTO can therefore produce invalid memory accesses or non-finite
+gradients. The reviewed
+[`reference-tto-linear-vjp.patch`](tests/querysplat/reference-tto-linear-vjp.patch)
+casts the effective weights to F32 before transposing, as required by the
+linear VJP. Apply it only to a separate pinned reference checkout and rebuild
+the upstream CLI there; preserve the original source, binary and failed report.
+The comparator accepts exactly this full-index source-diff SHA-256:
+`9ec253768bdabec04afa015a39fa67ee57dbe76bd561a476fd8c459bb79ae5ac`.
+It records the correction and diff digest in every report. This does not allow
+other edits, alter checkpoints, losses or thresholds, or turn an old failed
+reference run into a pass. The corrected reference still requires real-model
+execution and numerical validation.
+
+CPU TTO can exceed the runner's default 3,600-second scenario deadline. Set
+`--timeout` explicitly for this selected scope; the deadline includes both
+the candidate and its independent reference. For example, use
+`--tasks querysplat --scenarios querysplat-tto --timeout 172800 --threads 4
+--jobs 1` with the existing `validate_all.py` command and both `--reference`
+paths. Keep the release profile's repeats, warmups and forwards when collecting
+release evidence. Increasing the deadline does not change numerical gates.
+The probe reports `querysplat_tto_sampling` with actual warmup/measured counts,
+median and nearest-rank p95 around complete native refinement calls, separately
+from forward inference and reference execution. Every TTO sample resets the
+inferred KV state; refined fingerprints must agree within and across process
+repeats. The comparator rejects missing or mismatched sampling receipts.
+
+`test_querysplat_tto_matmul` checks the graph-local CPU reduction hint against
+the existing vector-dot path and independent double-precision products,
+including batched, broadcast and strided inputs. It also checks that a hinted
+operation leaves subsequent unannotated dispatch unchanged. This operator
+regression does not replace full-resolution encoder, decoder and TTO gates.
 
 ## Runtime Artifacts
 
@@ -260,6 +363,13 @@ python3 core/AICore/scripts/validate_all.py \
 Missing assets use exit 77 only in tests configured to skip. A complete
 validation claim must reject missing task/model/quantization/backend rows. See
 [`tests/TESTING.md`](tests/TESTING.md) for the evidence and benchmark protocol.
+
+The model matrix must run without plugin targets. qRelateAnything's model-free
+temporal tracker and replay comparisons remain in that plugin's existing
+`test_relate_temporal` and `test_relate_temporal_upstream` CTest entries; they
+are not AICore inference capabilities or Python-wheel numeric scenarios.
+Relation model coverage and its independent upstream checks remain in the
+native manifest.
 
 ## Unified C++ CI
 

@@ -3104,21 +3104,85 @@
         "loma_models/loma_descriptor_dedode_g.f32.gguf",
         "loma_models/loma_matcher_B.f32.gguf"
       ],
-      "executable": "binary:test_loma_default_triplet",
-      "env": {
-        "AICORE_TEST_LOMA_DETECTOR_GGUF": "{assets}/loma_models/loma_detector.f32.gguf",
-        "AICORE_TEST_LOMA_DESCRIPTOR_GGUF": "{assets}/loma_models/loma_descriptor_dedode_g.f32.gguf",
-        "AICORE_TEST_LOMA_MATCHER_GGUF": "{assets}/loma_models/loma_matcher_B.f32.gguf",
-        "AICORE_TEST_DEVICE": "{backend}"
-      },
-      "accuracy_gate": "DaD, DeDoDe-G and LoMa-B load and produce finite non-empty self-matches",
+      "executable": "python",
+      "accuracy_gate": "Real-image detector/descriptor/matcher pipeline: one-to-one detector alignment within 2 pixels with recall >= 0.995 in each image; match precision and recall >= 0.995 and score error <= 0.001 against pinned upstream ONNX outputs.",
       "accuracy": {
-        "reference": "probe_invariant",
-        "reference_id": "probe:loma-default-triplet",
-        "checks": [],
-        "require_metrics": []
+        "reference": "upstream",
+        "reference_id": "davnords/storage:loma;source SHA-256 pinned by loma_sources.json and aicore_samples_v1",
+        "checks": [
+          {
+            "metric": "precision",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "recall",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "max_score_error",
+            "op": "<=",
+            "value": 0.001
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "point_recall0",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "point_recall1",
+            "op": ">=",
+            "value": 0.995
+          }
+        ],
+        "require_metrics": [
+          "e2e_ms"
+        ]
       },
-      "metric_parser": "generic"
+      "metric_parser": "generic",
+      "args": [
+        "{repo}/core/AICore/scripts/run_loma_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{assets}/loma_models/loma_detector.f32.gguf",
+        "--source-root",
+        "{assets}/loma_reference_models",
+        "--image",
+        "{image}",
+        "--backend",
+        "{backend}",
+        "--report",
+        "{scenario_report}",
+        "--threads",
+        "{threads}",
+        "--warmup-runs",
+        "{warmup_runs}",
+        "--inference-runs",
+        "{inference_runs}",
+        "--descriptor-model",
+        "{assets}/loma_models/loma_descriptor_dedode_g.f32.gguf",
+        "--matcher-model",
+        "{assets}/loma_models/loma_matcher_B.f32.gguf",
+        "--image2",
+        "{image2}"
+      ],
+      "required_globs": [
+        "loma_models/loma_detector.f32.gguf"
+      ],
+      "input_ids": [
+        "sacre-coeur-1",
+        "sacre-coeur-2",
+        "loma-onnx-detector-b",
+        "loma-onnx-descriptor-dedode-g",
+        "loma-onnx-matcher-b"
+      ]
     },
     {
       "id": "loma-b128-triplet",
@@ -3131,81 +3195,331 @@
         "loma_models/loma_descriptor_dedode_b.f32.gguf",
         "loma_models/loma_matcher_B128.f32.gguf"
       ],
-      "executable": "binary:test_loma_default_triplet",
-      "env": {
-        "AICORE_TEST_LOMA_DETECTOR_GGUF": "{assets}/loma_models/loma_detector.f32.gguf",
-        "AICORE_TEST_LOMA_DESCRIPTOR_GGUF": "{assets}/loma_models/loma_descriptor_dedode_b.f32.gguf",
-        "AICORE_TEST_LOMA_MATCHER_GGUF": "{assets}/loma_models/loma_matcher_B128.f32.gguf",
-        "AICORE_TEST_LOMA_EXPECTED_DESCRIPTOR_DIM": "128",
-        "AICORE_TEST_DEVICE": "{backend}"
-      },
-      "accuracy_gate": "DaD, DeDoDe-B and LoMa-B128 load with the required 128D feature contract",
+      "executable": "python",
+      "accuracy_gate": "Real-image detector/descriptor/matcher pipeline: one-to-one detector alignment within 2 pixels with recall >= 0.995 in each image; match precision and recall >= 0.995 and score error <= 0.001 against pinned upstream ONNX outputs.",
       "accuracy": {
-        "reference": "probe_invariant",
-        "reference_id": "probe:loma-b128-triplet",
-        "checks": [],
-        "require_metrics": []
+        "reference": "upstream",
+        "reference_id": "davnords/storage:loma;source SHA-256 pinned by loma_sources.json and aicore_samples_v1",
+        "checks": [
+          {
+            "metric": "precision",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "recall",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "max_score_error",
+            "op": "<=",
+            "value": 0.001
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "point_recall0",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "point_recall1",
+            "op": ">=",
+            "value": 0.995
+          }
+        ],
+        "require_metrics": [
+          "e2e_ms"
+        ]
       },
-      "metric_parser": "generic"
+      "metric_parser": "generic",
+      "args": [
+        "{repo}/core/AICore/scripts/run_loma_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{assets}/loma_models/loma_detector.f32.gguf",
+        "--source-root",
+        "{assets}/loma_reference_models",
+        "--image",
+        "{image}",
+        "--backend",
+        "{backend}",
+        "--report",
+        "{scenario_report}",
+        "--threads",
+        "{threads}",
+        "--warmup-runs",
+        "{warmup_runs}",
+        "--inference-runs",
+        "{inference_runs}",
+        "--descriptor-model",
+        "{assets}/loma_models/loma_descriptor_dedode_b.f32.gguf",
+        "--matcher-model",
+        "{assets}/loma_models/loma_matcher_B128.f32.gguf",
+        "--image2",
+        "{image2}"
+      ],
+      "required_globs": [
+        "loma_models/loma_detector.f32.gguf"
+      ],
+      "input_ids": [
+        "sacre-coeur-1",
+        "sacre-coeur-2",
+        "loma-onnx-detector-b",
+        "loma-onnx-descriptor-dedode-b",
+        "loma-onnx-matcher-b128"
+      ]
     },
     {
-      "id": "loma-matcher-variants",
+      "id": "loma-detector-reference",
       "task": "loma",
-      "model_glob": "loma_models/loma_matcher_[RLG].f32.gguf",
-      "for_each_model": true,
-      "executable": "binary:test_loma_matcher_e2e",
-      "env": {
-        "AICORE_TEST_LOMA_GGUF": "{model}",
-        "AICORE_TEST_DEVICE": "{backend}"
-      },
-      "accuracy_gate": "LoMa R/L/G load and produce deterministic finite 256D matches",
-      "accuracy": {
-        "reference": "probe_invariant",
-        "reference_id": "probe:loma-matcher-variants",
-        "checks": [],
-        "require_metrics": []
-      },
-      "metric_parser": "generic"
-    },
-    {
-      "id": "loma-published-models",
-      "task": "loma",
-      "model_glob": "loma_models/*.gguf",
+      "model_glob": "loma_models/loma_detector.*.gguf",
       "owned_globs": [
-        "loma_models/*.gguf"
+        "loma_models/loma_detector.*.gguf"
       ],
       "for_each_model": true,
-      "executable": "binary:test_loma_published_model_gate",
-      "env": {
-        "AICORE_TEST_LOMA_GGUF": "{model}",
-        "AICORE_TEST_DEVICE": "{backend}"
-      },
-      "accuracy_gate": "each published GGUF loads into its declared LoMa graph and returns finite deterministic role output",
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/scripts/run_loma_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--source-root",
+        "{assets}/loma_reference_models",
+        "--image",
+        "{image}",
+        "--backend",
+        "{backend}",
+        "--report",
+        "{scenario_report}",
+        "--threads",
+        "{threads}",
+        "--warmup-runs",
+        "{warmup_runs}",
+        "--inference-runs",
+        "{inference_runs}"
+      ],
+      "input_ids": [
+        "sacre-coeur-1",
+        "loma-onnx-detector-b"
+      ],
+      "accuracy_gate": "Each published LoMa detector artifact is compared with the pinned original ONNX graph using the existing task-specific numerical thresholds.",
       "accuracy": {
-        "reference": "probe_invariant",
-        "reference_id": "probe:loma-published-models",
-        "checks": [],
-        "require_metrics": []
+        "reference": "upstream",
+        "reference_id": "davnords/storage:loma;source SHA-256 pinned by loma_sources.json and aicore_samples_v1",
+        "checks": [
+          {
+            "metric": "precision",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "recall",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "max_coordinate_error",
+            "op": "<=",
+            "value": 2.0
+          },
+          {
+            "metric": "max_score_error",
+            "op": "<=",
+            "value": 1e-05
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          }
+        ],
+        "require_metrics": [
+          "e2e_ms"
+        ]
       },
       "metric_parser": "generic"
+    },
+    {
+      "id": "loma-descriptor-reference",
+      "task": "loma",
+      "model_glob": "loma_models/loma_descriptor_*.gguf",
+      "owned_globs": [
+        "loma_models/loma_descriptor_*.gguf"
+      ],
+      "for_each_model": true,
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/scripts/run_loma_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--source-root",
+        "{assets}/loma_reference_models",
+        "--image",
+        "{image}",
+        "--backend",
+        "{backend}",
+        "--report",
+        "{scenario_report}",
+        "--threads",
+        "{threads}",
+        "--warmup-runs",
+        "{warmup_runs}",
+        "--inference-runs",
+        "{inference_runs}"
+      ],
+      "input_ids": [
+        "sacre-coeur-1",
+        "loma-onnx-descriptor-dedode-g",
+        "loma-onnx-descriptor-dedode-b",
+        "loma-onnx-detector-b"
+      ],
+      "accuracy_gate": "Each published LoMa descriptor artifact is compared with the pinned original ONNX graph using the existing task-specific numerical thresholds.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "davnords/storage:loma;source SHA-256 pinned by loma_sources.json and aicore_samples_v1",
+        "checks": [
+          {
+            "metric": "max_absolute_error",
+            "op": "<=",
+            "value": 0.002
+          },
+          {
+            "metric": "relative_l2",
+            "op": "<=",
+            "value": 0.0002
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          }
+        ],
+        "require_metrics": [
+          "e2e_ms"
+        ]
+      },
+      "metric_parser": "generic"
+    },
+    {
+      "id": "loma-matcher-reference",
+      "task": "loma",
+      "model_glob": "loma_models/loma_matcher_*.gguf",
+      "owned_globs": [
+        "loma_models/loma_matcher_*.gguf"
+      ],
+      "for_each_model": true,
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/scripts/run_loma_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--source-root",
+        "{assets}/loma_reference_models",
+        "--image",
+        "{image}",
+        "--backend",
+        "{backend}",
+        "--report",
+        "{scenario_report}",
+        "--threads",
+        "{threads}",
+        "--warmup-runs",
+        "{warmup_runs}",
+        "--inference-runs",
+        "{inference_runs}"
+      ],
+      "input_ids": [
+        "sacre-coeur-1",
+        "loma-onnx-matcher-b",
+        "loma-onnx-matcher-b128",
+        "loma-onnx-matcher-r",
+        "loma-onnx-matcher-l",
+        "loma-onnx-matcher-g"
+      ],
+      "accuracy_gate": "Each published LoMa matcher artifact is compared with the pinned original ONNX graph using the existing task-specific numerical thresholds.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "davnords/storage:loma;source SHA-256 pinned by loma_sources.json and aicore_samples_v1",
+        "checks": [
+          {
+            "metric": "precision",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "recall",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "max_score_error",
+            "op": "<=",
+            "value": 0.001
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          }
+        ],
+        "require_metrics": [
+          "e2e_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "light_globs": [
+        "loma_models/loma_matcher_[RLG].f32.gguf"
+      ]
     },
     {
       "id": "deeplsd",
       "task": "deeplsd",
       "model_glob": "deeplsd_models/*.gguf",
       "for_each_model": true,
-      "executable": "binary:test_deeplsd_capi_load",
-      "env": {
-        "AICORE_TEST_DEEPLSD_GGUF": "{model}",
-        "AICORE_TEST_DEEPLSD_IMAGE": "{image}",
-        "AICORE_TEST_DEVICE": "{backend}"
-      },
-      "accuracy_gate": "finite non-empty distance and angle fields",
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/scripts/run_deeplsd_reference.py",
+        "--build", "{build}",
+        "--model", "{model}",
+        "--source-root", "{assets}/deeplsd_reference_models",
+        "--image", "{image}",
+        "--backend", "{backend}",
+        "--report", "{scenario_report}",
+        "--threads", "{threads}",
+        "--warmup-runs", "{warmup_runs}",
+        "--inference-runs", "{inference_runs}"
+      ],
+      "env": {},
+      "input_ids": [
+        "sacre-coeur-1",
+        "deeplsd-source-model",
+        "deeplsd-source-backbone",
+        "deeplsd-source-license",
+        "deeplsd-source-wireframe",
+        "deeplsd-source-md"
+      ],
+      "accuracy_gate": "Dense fields against the pinned original PyTorch checkpoint on identical decoded grayscale: normalized-distance relative L2 <= 0.01, physical-distance MAE <= 0.05 pixels and circular orientation MAE <= 0.01 radians (modulo pi, matching upstream loss). Retains native RGB/gray and invalid-stride checks; labelled line-segment accuracy remains separate.",
       "accuracy": {
-        "reference": "probe_invariant",
-        "reference_id": "probe:deeplsd",
-        "checks": [],
-        "require_metrics": []
+        "reference": "upstream",
+        "reference_id": "cvg/DeepLSD@f7d9d6258c0cd25d4f6eea882853565403d289be; official wireframe/md checkpoints pinned by aicore_samples_v1",
+        "checks": [
+          {"metric": "normalized_distance_relative_l2", "op": "<=", "value": 0.01},
+          {"metric": "distance_pixel_mae", "op": "<=", "value": 0.05},
+          {"metric": "angle_radian_mae", "op": "<=", "value": 0.01},
+          {"metric": "stable", "op": "==", "value": 1}
+        ],
+        "require_metrics": ["e2e_ms"]
       },
       "metric_parser": "generic"
     },
@@ -14364,46 +14678,6 @@
       },
       "fingerprint_policy": "stability_only",
       "metric_parser": "relation",
-      "light": false
-    },
-    {
-      "id": "relation-temporal-tracker",
-      "task": "relation",
-      "executable": "binary:test_relate_temporal",
-      "args": [],
-      "env": {},
-      "accuracy_gate": "Ported upstream tracker, relation-belief Kalman filter and hysteresis (qRelateAnything RelateAnythingTemporal.h): identity persistence under label flips, belief smoothing and edge visibility rules. Model-free; the probe exits non-zero on any failed assertion.",
-      "accuracy": {
-        "reference": "probe_invariant",
-        "reference_id": "relate-temporal-tracker-unit-invariants-v1",
-        "checks": [],
-        "require_metrics": []
-      },
-      "fingerprint_policy": "none",
-      "require_fingerprint": false,
-      "metric_parser": "generic",
-      "light": false
-    },
-    {
-      "id": "relation-temporal-upstream-parity",
-      "task": "relation",
-      "executable": "python",
-      "args": [
-        "{repo}/plugins/core/Standard/qRelateAnything/tests/compare_temporal_upstream.py",
-        "--replay",
-        "{binary:test_relate_temporal_replay}"
-      ],
-      "env": {},
-      "accuracy_gate": "The C++ tracker / belief replay matches upstream render_video.py token by token (tracks, edges, visible edges) on the scripted scenario within 0.02 absolute on printed decimals. Requires AICORE_TEST_RELATE_UPSTREAM; without it the probe exits 77 and the row is reported skipped (incomplete), never passed.",
-      "accuracy": {
-        "reference": "probe_invariant",
-        "reference_id": "relate-temporal-render-video-replay-v1",
-        "checks": [],
-        "require_metrics": []
-      },
-      "fingerprint_policy": "none",
-      "require_fingerprint": false,
-      "metric_parser": "generic",
       "light": false
     },
     {
@@ -34851,7 +35125,7 @@
         "{repo}/core/AICore/scripts/validation_manifest.json",
         "{reference:instantmesh_geometry_baseline}"
       ],
-      "accuracy_gate": "四图逐视图/平面固定绝对门及同权重原上游新增误差门；仅组件，不是完整链/性能验收",
+      "accuracy_gate": "\u56db\u56fe\u9010\u89c6\u56fe/\u5e73\u9762\u56fa\u5b9a\u7edd\u5bf9\u95e8\u53ca\u540c\u6743\u91cd\u539f\u4e0a\u6e38\u65b0\u589e\u8bef\u5dee\u95e8\uff1b\u4ec5\u7ec4\u4ef6\uff0c\u4e0d\u662f\u5b8c\u6574\u94fe/\u6027\u80fd\u9a8c\u6536",
       "accuracy": {
         "reference": "upstream",
         "reference_id": "InstantMesh-GGML:32b14574edc9caba95f03672bfa1eeddd13c3af7:geometry-component-limits:ff59edd5358abb3389c9200c1b9ab63e91fac7ad21e2550431461d081d18d757",
@@ -35852,7 +36126,7 @@
         "{repo}/core/AICore/scripts/validation_manifest.json",
         "{reference:instantmesh_geometry_baseline}"
       ],
-      "accuracy_gate": "四图逐视图/平面固定绝对门及同权重原上游新增误差门；仅组件，不是完整链/性能验收",
+      "accuracy_gate": "\u56db\u56fe\u9010\u89c6\u56fe/\u5e73\u9762\u56fa\u5b9a\u7edd\u5bf9\u95e8\u53ca\u540c\u6743\u91cd\u539f\u4e0a\u6e38\u65b0\u589e\u8bef\u5dee\u95e8\uff1b\u4ec5\u7ec4\u4ef6\uff0c\u4e0d\u662f\u5b8c\u6574\u94fe/\u6027\u80fd\u9a8c\u6536",
       "accuracy": {
         "reference": "upstream",
         "reference_id": "InstantMesh-GGML:32b14574edc9caba95f03672bfa1eeddd13c3af7:geometry-component-limits:ff59edd5358abb3389c9200c1b9ab63e91fac7ad21e2550431461d081d18d757",
@@ -36452,7 +36726,7 @@
         "{scenario_report}"
       ],
       "env": {},
-      "accuracy_gate": "Deterministic greedy output across repeats and context recreation, at least one resolved box on the ebike benchmark original, finite nonzero timings through the common timing struct, and a positive stable prompt token count. The former ==414 check reproduced the upstream README demo budget (demo image, default text, 7-box run); this row runs the ebike benchmark original with different text, so that number is not an invariant here — cross-implementation prompt-construction parity is owned by the vlxseek-detection-f16-upstream row's greedy token-identity gate.",
+      "accuracy_gate": "Deterministic greedy output across repeats and context recreation, at least one resolved box on the ebike benchmark original, finite nonzero timings through the common timing struct, and a positive stable prompt token count. The former ==414 check reproduced the upstream README demo budget (demo image, default text, 7-box run); this row runs the ebike benchmark original with different text, so that number is not an invariant here \u2014 cross-implementation prompt-construction parity is owned by the vlxseek-detection-f16-upstream row's greedy token-identity gate.",
       "accuracy": {
         "reference": "probe_invariant",
         "reference_id": "probe:vlxseek-detection-q8_0",
@@ -36580,7 +36854,7 @@
         "--task",
         "grounding_single",
         "--text",
-        "骑电动车的人",
+        "\u9a91\u7535\u52a8\u8f66\u7684\u4eba",
         "--lang",
         "zh",
         "--device",

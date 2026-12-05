@@ -489,7 +489,23 @@ aicore_add_capi_test(test_gkd_capi_load gkd LABELS capi;model)
 aicore_add_capi_test(test_anycalib_capi_contract anycalib)
 aicore_add_capi_test(test_map_anything_capi_contract map_anything)
 aicore_add_capi_test(test_map_anything_capi_load map_anything LABELS capi;model)
-aicore_add_capi_test(test_querysplat_capi querysplat LABELS capi;model)
+aicore_add_capi_test(test_querysplat_capi querysplat
+    LIBS Qt::Core LABELS capi;model)
+aicore_add_capi_test(test_querysplat_tto_matmul querysplat
+    LIBS ${GGML_DEPENDENCY_TARGET} LABELS "fast;querysplat;accuracy")
+target_include_directories(test_querysplat_tto_matmul PRIVATE ${GGML_INCLUDE_DIRS})
+aicore_add_capi_test(test_querysplat_attention querysplat
+    LIBS ${GGML_DEPENDENCY_TARGET} LABELS "fast;querysplat;accuracy")
+target_include_directories(test_querysplat_attention PRIVATE ${GGML_INCLUDE_DIRS})
+if(TARGET AICore_test)
+    aicore_add_whitebox_test(test_querysplat_lpips querysplat LABELS "whitebox;fast")
+    # These task sources are not part of the shared white-box library.
+    target_sources(test_querysplat_lpips PRIVATE
+        ../src/tasks/querysplat/querysplat_lpips_graph.cpp
+        ../src/tasks/map_anything/map_anything_backend.cpp
+        ../src/tasks/map_anything/map_anything_common.cpp
+        ../src/tasks/map_anything/map_anything_gguf_loader.cpp)
+endif()
 aicore_add_capi_test(test_querysplat_preprocess querysplat LIBS gtest_main)
 target_sources(test_querysplat_preprocess PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/tasks/querysplat/querysplat_preprocess.cpp)
@@ -1392,11 +1408,17 @@ function(aicore_configure_model_test_assets)
     if(AICORE_TEST_AUTO_DOWNLOAD)
         # This fixture is only selected by asset-dependent CTests. It is not a
         # build dependency, so compiling ACloudViewer cannot trigger I/O.
+        if(NOT Python3_EXECUTABLE)
+            message(FATAL_ERROR
+                "AICORE_TEST_AUTO_DOWNLOAD requires a Python3 interpreter")
+        endif()
         aicore_add_registered_test(
             NAME aicore_fetch_test_assets
-            COMMAND ${CMAKE_COMMAND}
-                    -DAICORE_TEST_ASSET_ROOT=${AICORE_TEST_ASSET_ROOT}
-                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/FetchAICoreTestAssets.cmake)
+            COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/fetch_test_assets.py
+                    --build ${CMAKE_BINARY_DIR}
+                    --assets ${AICORE_TEST_ASSET_ROOT}
+                    --catalog-binary $<TARGET_FILE:test_catalog_dump_urls>)
         set_tests_properties(aicore_fetch_test_assets PROPERTIES
             FIXTURES_SETUP aicore_model_assets
             LABELS "asset")
@@ -1845,6 +1867,18 @@ set_tests_properties(test_instantmesh_synth_reference_contract PROPERTIES
                 ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/test_run_map_anything_upstream_parity.py)
     set_tests_properties(test_map_anything_upstream_parity_runner PROPERTIES
         LABELS "fast;validation" SKIP_RETURN_CODE 77)
+
+    aicore_add_registered_test(NAME test_querysplat_comparator_contract
+        COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/querysplat/test_compare_upstream_bins.py)
+    set_tests_properties(test_querysplat_comparator_contract PROPERTIES
+        LABELS "fast;querysplat;validation")
+
+    aicore_add_registered_test(NAME test_deeplsd_reference_contract
+        COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/test_deeplsd_reference.py)
+    set_tests_properties(test_deeplsd_reference_contract PROPERTIES
+        LABELS "fast;deeplsd;validation")
 
     aicore_add_registered_test(NAME test_ocr_gt_eval
         COMMAND ${Python3_EXECUTABLE}

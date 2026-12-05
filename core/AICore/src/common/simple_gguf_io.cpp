@@ -269,10 +269,12 @@ bool load_simple_gguf_f32(const std::string& path,
     return true;
 }
 
-bool quantize_simple_gguf_weights(const std::string& input_gguf,
-                                  const std::string& output_gguf,
-                                  const std::string& type_name,
-                                  std::string* error) {
+bool quantize_simple_gguf_weights(
+        const std::string& input_gguf,
+        const std::string& output_gguf,
+        const std::string& type_name,
+        std::string* error,
+        const std::vector<std::string>& q8_f32_prefixes) {
     uint32_t out_dtype = 0;
     ggml_type ggml_target = GGML_TYPE_F32;
     if (!ParseType(type_name, &out_dtype, &ggml_target)) {
@@ -406,7 +408,14 @@ bool quantize_simple_gguf_weights(const std::string& input_gguf,
                 reinterpret_cast<const uint8_t*>(st.floats.data()) +
                         st.floats.size() * sizeof(float));
 
-        if (EndsWithWeight(st.name) && st.dims.size() >= 2) {
+        const bool keep_f32 =
+                out_dtype == kDtypeQ8 &&
+                std::any_of(q8_f32_prefixes.begin(), q8_f32_prefixes.end(),
+                            [&](const std::string& prefix) {
+                                return st.name.compare(0, prefix.size(),
+                                                       prefix) == 0;
+                            });
+        if (!keep_f32 && EndsWithWeight(st.name) && st.dims.size() >= 2) {
             const int64_t row = st.dims[0];
             const int64_t rows = static_cast<int64_t>(st.floats.size()) / row;
             if (out_dtype == kDtypeF16) {

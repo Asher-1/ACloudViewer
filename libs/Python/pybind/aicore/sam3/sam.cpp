@@ -37,11 +37,19 @@ void pybind_aicore_sam3_Sam(pybind11::module& ai) {
             .def_readonly("timings",
                           &aicore::PromptSegmentationResult::timings);
 
-    auto sam = py::class_<aicore::SamSession>(ai, "SamSession");
+    auto sam = py::class_<aicore::SamSession>(
+            ai, "SamSession",
+            "Reusable prompt segmentation and stateful tracking session.");
 
     sam.def(py::init<const std::string&, const std::string&, int, int, int>(),
             "model_path"_a, "device"_a = "auto", "threads"_a = 0,
             "image_size"_a = 0, "sam2_profile"_a = 0,
+            "Load a local model without downloads. image_size=0 keeps its "
+            "native encoder resolution. sam2_profile=0 preserves the native "
+            "SAM2 preprocessing/attention contract; 1 selects X-AnyLabeling "
+            "float Pillow bilinear resizing and F32 matrix operations. "
+            "device='auto' permits fallback; explicit unavailable devices "
+            "raise. threads=0 uses the native default.",
             py::call_guard<py::gil_scoped_release>());
 
     bindSessionLifetime(sam);
@@ -67,7 +75,13 @@ void pybind_aicore_sam3_Sam(pybind11::module& ai) {
             "boxes"_a = std::vector<std::array<float, 4>>{},
             "negative_boxes"_a = std::vector<std::array<float, 4>>{},
             "multimask"_a = false, "score_threshold"_a = 0,
-            "nms_threshold"_a = 0);
+            "nms_threshold"_a = 0,
+            "Segment a uint8 RGB (H,W,3) image with original-image pixel "
+            "points or xyxy boxes. Text/positive/negative exemplar prompts "
+            "use the concept path and cannot be combined with point prompts. "
+            "A single box without text uses the visual-prompt path. Return "
+            "an owned PromptSegmentationResult with masks, scores, boxes "
+            "and instance IDs. Prompt support depends on the loaded model.");
 
     sam.def(
             "track",
@@ -77,7 +91,12 @@ void pybind_aicore_sam3_Sam(pybind11::module& ai) {
                 py::gil_scoped_release release;
                 return session.Track(input.view(), text, propagate);
             },
-            "image"_a, "text"_a = "", "propagate"_a = false);
+            "image"_a, "text"_a = "", "propagate"_a = false,
+            "Process the next uint8 RGB frame in the session's tracker. "
+            "propagate=True selects native propagation; otherwise use the "
+            "tracking/detection path. text replaces the tracker's text prompt "
+            "on this call. Return an owned PromptSegmentationResult; call "
+            "reset_tracker() before an unrelated sequence.");
 
     sam.def(
             "add_instance",
@@ -90,9 +109,15 @@ void pybind_aicore_sam3_Sam(pybind11::module& ai) {
             },
             "positive_points"_a,
             "negative_points"_a = std::vector<std::array<float, 2>>{},
-            "box"_a = ScalarList<float>{});
+            "box"_a = ScalarList<float>{},
+            "Add a prompted instance to the most recently tracked frame and "
+            "return its instance ID. Requires track() first. Points and the "
+            "optional four-value xyxy box use original-image pixel "
+            "coordinates.");
 
     sam.def("reset_tracker", &aicore::SamSession::ResetTracker,
+            "Clear tracking state while retaining the loaded model. Safe "
+            "before tracking has started; the session must remain open.",
             py::call_guard<py::gil_scoped_release>());
 }
 

@@ -61,12 +61,36 @@ def test_matching_scales_export_canvas_and_keeps_input_keypoints(visual):
 def test_multiview_maps_empty_outputs_and_nonfinite_pixels(visual):
     from image_visualization import color_image, image_panels
     assert not color_image(np.full((3, 4), np.nan)).any()
+    gray = np.arange(12, dtype=np.uint8).reshape(3, 4)
+    np.testing.assert_array_equal(color_image(gray[:, :, None]),
+                                  color_image(gray))
     panels = dict(
         image_panels(
             dict(depth=np.ones((2, 4, 5)),
                  renders=[np.zeros((4, 5, 3))],
                  alpha=np.empty((0, 0)))))
     assert {"depth-0", "depth-1", "render-0", "summary"} <= panels.keys()
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_flat_querysplat_render_uses_declared_chw_layout(visual, nested):
+    from image_visualization import image_panels
+    from types import SimpleNamespace
+    planes = np.arange(24, dtype=np.float32).reshape(3, 2, 4) / 32
+    prediction = SimpleNamespace(height=2, width=4)
+    result = (dict(
+        prediction=prediction) if nested else dict(height=2, width=4))
+    result["renders"] = [planes.ravel()]
+    panel = dict(image_panels(result))["render-0"]
+    expected = (planes.transpose(1, 2, 0) * 255).astype(np.uint8)
+    np.testing.assert_array_equal(panel, expected)
+    np.testing.assert_array_equal(result["renders"][0], planes.ravel())
+
+
+def test_flat_querysplat_render_rejects_missing_dimensions(visual):
+    from image_visualization import image_panels
+    with pytest.raises(ValueError, match="prediction height and width"):
+        list(image_panels(dict(renders=[np.zeros(24)])))
 
 
 def test_empty_matches_face_landmarks_and_calibration_maps(visual):
@@ -97,6 +121,28 @@ def test_native_mesh_point_sampling_and_cameras(visual):
     mesh, = visual.result_geometries(
         dict(vertices=np.eye(3), triangles=[[0, 1, 2]]))
     assert len(np.asarray(mesh.triangles())) == 1
+
+
+@pytest.mark.parametrize("typed", [False, True])
+def test_dense_face_3d_points_reuse_bounded_point_preview(visual, typed):
+    from types import SimpleNamespace
+    points = np.arange(60, dtype=np.float32).reshape(20, 3)
+    points[0] = np.nan
+    saved = points.copy()
+    faces = [dict(dense_points_3d=points), dict(dense_points_3d=[])]
+    result = dict(faces=faces)
+    if typed:
+        result = SimpleNamespace(
+            faces=[SimpleNamespace(**face) for face in faces])
+    cloud, = visual.result_geometries(result, max_points=7)
+    displayed = np.asarray(cloud.get_points())
+    assert 0 < len(displayed) <= 7
+    assert np.isfinite(displayed).all()
+    assert all(
+        any(np.array_equal(p, original)
+            for original in points[1:])
+        for p in displayed)
+    np.testing.assert_array_equal(points, saved)
 
 
 def test_native_lidar_boxes_are_wireframes(visual):

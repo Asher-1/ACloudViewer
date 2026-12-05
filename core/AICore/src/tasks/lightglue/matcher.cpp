@@ -741,6 +741,18 @@ public:
             ggml_build_forward_expand(graph, device_mutual1);
             ggml_build_forward_expand(graph, device_best_score0);
         }
+        if (file_.hp.is_loma && backend_.is_vulkan()) {
+            // RealizeWeights supplies F32 operands on Vulkan. F32 accumulation
+            // alone still permits F16 operand conversion, perturbing LoMa's
+            // assignment scores even when the matched indices agree.
+            for (int i = 0; i < ggml_graph_n_nodes(graph); ++i) {
+                ggml_tensor *node = ggml_graph_node(graph, i);
+                if (node->op == GGML_OP_MUL_MAT) {
+                    ggml_mul_mat_set_prec(node, GGML_PREC_F32);
+                    ggml_mul_mat_set_hint(node, GGML_HINT_STRICT_F32);
+                }
+            }
+        }
         if (!ggml_gallocr_alloc_graph(backend_.galloc, graph)) {
             error_ = "failed to allocate the LightGlue compute graph";
             ggml_free(context);

@@ -16,12 +16,19 @@ using namespace py::literals;
 using namespace aicore_binding;
 
 void pybind_aicore_trellis_Trellis(pybind11::module& ai) {
-    auto trellis = py::class_<aicore::TrellisSession>(ai, "TrellisSession");
+    auto trellis = py::class_<aicore::TrellisSession>(
+            ai, "TrellisSession",
+            "Reusable TRELLIS coarse/fine/textured mesh pipeline.");
 
     trellis.def(py::init<const std::map<std::string, std::string>&,
                          const std::string&, int, const std::string&>(),
                 "paths"_a, "device"_a = "auto", "threads"_a = 0,
-                "rmbg_path"_a = "", py::call_guard<py::gil_scoped_release>());
+                "rmbg_path"_a = "",
+                "Load local role-to-path weights. dino, ss_flow and ss_dec "
+                "are required; fine/cascade/texture stages require their "
+                "corresponding weights. rmbg_path optionally loads shared "
+                "background-removal weights. No assets are downloaded.",
+                py::call_guard<py::gil_scoped_release>());
 
     bindSessionLifetime(trellis);
 
@@ -36,7 +43,14 @@ void pybind_aicore_trellis_Trellis(pybind11::module& ai) {
                                         seed, steps, guidance, texture_steps);
             },
             "image"_a, "pipeline"_a = 0, "background"_a = 0, "seed"_a = 42,
-            "steps"_a = 12, "guidance"_a = 7.5, "texture_steps"_a = 12);
+            "steps"_a = 12, "guidance"_a = 7.5, "texture_steps"_a = 12,
+            "Generate an owned MeshResult from a uint8 RGB image (H,W,3). "
+            "Convert grayscale/RGBA inputs to RGB before calling. "
+            "pipeline selects 0 auto, 1 coarse, 2 fine 512 or 3 cascade 1024 "
+            "according to loaded capabilities. background selects 0 auto, "
+            "1 keep the opaque RGB input, 2 remove near-black or 3 remove "
+            "near-white. Source alpha is not accepted by this image API. "
+            "seed and step counts control the native sampling stages.");
 }
 
 }  // namespace cloudViewer

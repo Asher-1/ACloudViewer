@@ -21,6 +21,7 @@ Verdict thresholds (the registered integration-parity gates):
 import argparse
 import json
 import hashlib
+import math
 import os
 from pathlib import Path
 import shlex
@@ -31,7 +32,6 @@ import tempfile
 
 import numpy as np
 
-
 # This is the independent source revision ported by the native task. A new
 # reference revision requires an explicit audit rather than accepting HEAD.
 REFERENCE_REVISION = "6b6f5b42763bb2e7195fcbb9db8e09f1825c83f8"
@@ -39,6 +39,34 @@ REFERENCE_REVISION = "6b6f5b42763bb2e7195fcbb9db8e09f1825c83f8"
 # Accept exactly that diff, including on CPU, rather than any dirty submodule.
 # Complete object IDs keep clone history and core.abbrev out of its identity.
 REFERENCE_GGML_DIFF = "2c2f5bce062c8596aa5e36c974f31861fad9a569d1db17f6f1032370cbde17f2"
+# The original TTO linear VJP transposes block-quantized storage directly.
+# Permit only this reviewed correction, tracked beside this comparator. It
+# dequantizes before transposing; inputs, losses and numeric gates stay fixed.
+REFERENCE_TTO_VJP_DIFF = "9ec253768bdabec04afa015a39fa67ee57dbe76bd561a476fd8c459bb79ae5ac"
+
+
+def validate_tto_sampling(log, runs, warmup):
+    """Reject a probe that sampled forward inference but refined only once."""
+    rows = []
+    for line in log.splitlines():
+        if line.startswith('{"querysplat_tto_sampling":'):
+            rows.append(json.loads(line)["querysplat_tto_sampling"])
+    if len(rows) != 1:
+        raise ValueError("QuerySplat requires one native TTO sampling receipt")
+    row = rows[0]
+    if (not isinstance(row, dict) or
+            type(row.get("measured_runs")) is not int or
+            type(row.get("warmup_runs")) is not int or runs < 1 or warmup < 0 or
+            row["measured_runs"] != runs or row["warmup_runs"] != warmup):
+        raise ValueError(
+            "QuerySplat native TTO sampling does not match request")
+    timings = [row.get(key) for key in ("median_ms", "p95_ms")]
+    if (any(
+            type(value) not in (int,
+                                float) or not math.isfinite(value) or value <= 0
+            for value in timings) or timings[0] > timings[1]):
+        raise ValueError("QuerySplat requires finite positive TTO median/p95")
+    return row
 
 
 def compare(ours_gaussians, ref_gaussians, ours_renders, ref_renders):
@@ -72,22 +100,25 @@ def compare(ours_gaussians, ref_gaussians, ours_renders, ref_renders):
         ok = False
     else:
 
-        fields = ["pos_x", "pos_y", "pos_z", "opacity", "scale_x", "scale_y",
-                  "scale_z", "rot_0", "rot_1", "rot_2", "rot_3", "col_r",
-                  "col_g", "col_b"]
+        fields = [
+            "pos_x", "pos_y", "pos_z", "opacity", "scale_x", "scale_y",
+            "scale_z", "rot_0", "rot_1", "rot_2", "rot_3", "col_r", "col_g",
+            "col_b"
+        ]
         per_field = {}
         for j, name in enumerate(fields):
             a = ours[:, j].astype(np.float64)
             b = ref[:, j].astype(np.float64)
             va, vb = a.var(), b.var()
-            corr = (float(np.corrcoef(a, b)[0, 1]) if va > 0 and vb > 0
-                    else 1.0 if np.array_equal(a, b) else 0.0)
+            corr = (float(np.corrcoef(a, b)[0, 1]) if va > 0 and vb > 0 else
+                    1.0 if np.array_equal(a, b) else 0.0)
             per_field[name] = {
                 "pearson": corr,
                 "max_abs_diff": float(np.abs(a - b).max()),
                 "mean_abs_diff": float(np.abs(a - b).mean()),
             }
-        flat_a, flat_b = ours.ravel().astype(np.float64), ref.ravel().astype(np.float64)
+        flat_a, flat_b = ours.ravel().astype(np.float64), ref.ravel().astype(
+            np.float64)
         flat_corr = (float(np.corrcoef(flat_a, flat_b)[0, 1])
                      if flat_a.var() > 0 and flat_b.var() > 0 else
                      1.0 if np.array_equal(flat_a, flat_b) else 0.0)
@@ -132,7 +163,7 @@ def compare(ours_gaussians, ref_gaussians, ours_renders, ref_renders):
             per_view = []
             failed_view_threshold = False
             for v in range(views):
-                mse = float(((o[v] - r[v]) ** 2).mean())
+                mse = float(((o[v] - r[v])**2).mean())
                 psnr = (10.0 * np.log10(1.0 / mse) if mse > 0 else 99.0)
                 per_view.append({"view": v, "psnr_db": round(psnr, 3)})
                 if not np.isfinite(psnr) or psnr < 20.0:
@@ -182,18 +213,22 @@ def run_probe(args):
     source = Path(args.reference_root).resolve()
     binary = Path(args.reference_binary).resolve()
     if not (source / ".git").exists() or not binary.is_file():
-        print("SKIP: QuerySplat reference checkout or executable is unavailable",
-              file=sys.stderr)
+        print(
+            "SKIP: QuerySplat reference checkout or executable is unavailable",
+            file=sys.stderr)
         return None
     build = binary.parent.parent if binary.parent.name == "bin" else None
     cache = build / "CMakeCache.txt" if build else None
     if not cache or not cache.is_file():
-        raise ValueError("QuerySplat reference binary must come from a CMake build")
+        raise ValueError(
+            "QuerySplat reference binary must come from a CMake build")
     configured_source = next(
-        (line.partition("=")[2] for line in cache.read_text().splitlines()
+        (line.partition("=")[2]
+         for line in cache.read_text().splitlines()
          if line.startswith("CMAKE_HOME_DIRECTORY:INTERNAL=")), "")
     if Path(configured_source).resolve() != (source / "cpp_ggml").resolve():
-        raise ValueError("QuerySplat reference binary was built from another source tree")
+        raise ValueError(
+            "QuerySplat reference binary was built from another source tree")
     required_decode_defines = set()
     for path in (getattr(args, "images", None) or [])[:args.views]:
         with Path(path).open("rb") as image:
@@ -205,89 +240,139 @@ def run_probe(args):
     decode_defines = set()
     if required_decode_defines:
         for entry in json.loads((build / "compile_commands.json").read_text()):
-            if Path(entry["file"]).resolve() == source / "cpp_ggml/src/image_io.cpp":
+            if Path(entry["file"]).resolve(
+            ) == source / "cpp_ggml/src/image_io.cpp":
                 tokens = entry.get("arguments") or shlex.split(entry["command"])
-                decode_defines.update(token[2:].split("=", 1)[0] for token in tokens
+                decode_defines.update(token[2:].split("=", 1)[0]
+                                      for token in tokens
                                       if token.startswith(("-D", "/D")))
         if not required_decode_defines.issubset(decode_defines):
-            raise ValueError("QuerySplat truth requires upstream JPEG/WebP decoding: " +
-                             ", ".join(sorted(required_decode_defines)))
+            raise ValueError(
+                "QuerySplat truth requires upstream JPEG/WebP decoding: " +
+                ", ".join(sorted(required_decode_defines)))
     revision = subprocess.check_output(
         ["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
-    dirty = subprocess.check_output(
-        ["git", "-C", str(source), "status", "--porcelain",
-         "--untracked-files=all", "--ignore-submodules=all"], text=True).strip()
+    dirty = subprocess.check_output([
+        "git", "-C",
+        str(source), "status", "--porcelain", "--untracked-files=all",
+        "--ignore-submodules=all"
+    ],
+                                    text=True).strip()
     submodules = subprocess.check_output(
-        ["git", "-C", str(source), "submodule", "status", "--recursive"], text=True)
-    if revision != REFERENCE_REVISION or dirty or any(
+        ["git", "-C",
+         str(source), "submodule", "status", "--recursive"],
+        text=True)
+    if revision != REFERENCE_REVISION or any(
             line and line[0] != " " for line in submodules.splitlines()):
-        raise ValueError("QuerySplat truth requires the clean pinned source and submodules")
+        raise ValueError(
+            "QuerySplat truth requires the pinned source and submodules")
+    source_diff = ""
+    if dirty:
+        difference = subprocess.check_output([
+            "git", "-C",
+            str(source), "diff", "HEAD", "--binary", "--full-index",
+            "--ignore-submodules=all"
+        ])
+        source_diff = hashlib.sha256(difference).hexdigest()
+        if (any(line.startswith("??") for line in dirty.splitlines()) or
+                source_diff != REFERENCE_TTO_VJP_DIFF):
+            raise ValueError("QuerySplat reference has unpinned source changes")
     ggml = source / "cpp_ggml/third_party/map-anything-ggml/cpp_ggml/third_party/ggml"
     ggml_diff = ""
     for line in submodules.splitlines():
         submodule = source / line.split()[1]
-        difference = subprocess.check_output(
-            ["git", "-C", str(submodule), "diff", "HEAD", "--binary", "--full-index",
-             "--ignore-submodules=all"])
-        status = subprocess.check_output(
-            ["git", "-C", str(submodule), "status", "--porcelain",
-             "--untracked-files=all", "--ignore-submodules=all"], text=True)
+        difference = subprocess.check_output([
+            "git", "-C",
+            str(submodule), "diff", "HEAD", "--binary", "--full-index",
+            "--ignore-submodules=all"
+        ])
+        status = subprocess.check_output([
+            "git", "-C",
+            str(submodule), "status", "--porcelain", "--untracked-files=all",
+            "--ignore-submodules=all"
+        ],
+                                         text=True)
         if any(line.startswith("??") for line in status.splitlines()):
-            raise ValueError("QuerySplat reference submodule contains untracked files")
+            raise ValueError(
+                "QuerySplat reference submodule contains untracked files")
         if submodule == ggml:
             ggml_diff = hashlib.sha256(difference).hexdigest()
             if ggml_diff != REFERENCE_GGML_DIFF:
-                raise ValueError("QuerySplat reference ggml patch identity differs")
+                raise ValueError(
+                    "QuerySplat reference ggml patch identity differs")
         elif difference:
-            raise ValueError("QuerySplat reference submodule has unpinned changes")
+            raise ValueError(
+                "QuerySplat reference submodule has unpinned changes")
     if not ggml_diff:
         raise ValueError("QuerySplat reference ggml submodule is uninitialized")
     # Cover all compiled source/headers and the pinned CMake patch inputs.
     # Build outputs live outside the source checkout; checking is O(files).
     built = binary.stat().st_mtime_ns
     for path in (source / "cpp_ggml").rglob("*"):
-        if path.is_file() and (path.suffix in (".cpp", ".cc", ".cxx", ".c",
-                                               ".h", ".hpp", ".hxx", ".inl",
-                                               ".inc", ".cuh", ".cu", ".cmake",
-                                               ".patch")
-                               or path.name == "CMakeLists.txt") and path.stat().st_mtime_ns > built:
-            raise ValueError("QuerySplat reference binary is older than source: " + str(path))
+        if path.is_file() and (
+                path.suffix
+                in (".cpp", ".cc", ".cxx", ".c", ".h", ".hpp", ".hxx", ".inl",
+                    ".inc", ".cuh", ".cu", ".cmake", ".patch") or path.name
+                == "CMakeLists.txt") and path.stat().st_mtime_ns > built:
+            raise ValueError(
+                "QuerySplat reference binary is older than source: " +
+                str(path))
     if not args.encoder or not args.decoder or not args.images:
-        raise ValueError("The registered gate requires models and four pinned images")
+        raise ValueError(
+            "The registered gate requires models and four pinned images")
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
     from runtime_environment import reference_runtime_environment
 
     report_path = Path(args.json).resolve()
     report_path.parent.mkdir(parents=True, exist_ok=True)
     # Fresh outputs prevent stale successful dumps from satisfying a failed run.
-    work = Path(tempfile.mkdtemp(prefix=report_path.stem + "-", dir=report_path.parent))
+    work = Path(
+        tempfile.mkdtemp(prefix=report_path.stem + "-", dir=report_path.parent))
     ours_g, ours_r = work / "ours-gaussians.bin", work / "ours-renders.bin"
-    candidate = [args.probe, args.decoder, args.encoder, *args.images,
-                 args.backend, str(args.runs), str(args.warmup),
-                 "--views", str(args.views)]
+    candidate = [
+        args.probe, args.decoder, args.encoder, *args.images, args.backend,
+        str(args.runs),
+        str(args.warmup), "--views",
+        str(args.views)
+    ]
     if threads:
         candidate += ["--threads", str(threads)]
     if args.tto_steps:
-        candidate += ["--tto-steps", str(args.tto_steps),
-                      "--tto-lpips-model", args.lpips_model,
-                      "--tto-lr", "0.005",
-                      "--tto-lpips-weight", "0.05",
-                      "--dump-tto-gaussians", str(ours_g),
-                      "--dump-tto-renders", str(ours_r)]
+        candidate += [
+            "--tto-steps",
+            str(args.tto_steps), "--tto-lpips-model", args.lpips_model,
+            "--tto-lr", "0.005", "--tto-lpips-weight", "0.05",
+            "--dump-tto-gaussians",
+            str(ours_g), "--dump-tto-renders",
+            str(ours_r)
+        ]
     else:
-        candidate += ["--dump-gaussians", str(ours_g),
-                      "--dump-renders", str(ours_r)]
+        candidate += [
+            "--dump-gaussians",
+            str(ours_g), "--dump-renders",
+            str(ours_r)
+        ]
     candidate_log = work / "candidate.log"
     with candidate_log.open("w", encoding="utf-8") as log:
-        completed = subprocess.run(candidate, text=True, stdout=log,
-                                   stderr=subprocess.STDOUT, check=False)
-    print(candidate_log.read_text(encoding="utf-8"), end="", flush=True)
+        completed = subprocess.run(candidate,
+                                   text=True,
+                                   stdout=log,
+                                   stderr=subprocess.STDOUT,
+                                   check=False)
+    candidate_stdout = candidate_log.read_text(encoding="utf-8")
+    print(candidate_stdout, end="", flush=True)
     if completed.returncode:
-        raise RuntimeError("QuerySplat native probe failed: " + str(completed.returncode))
+        raise RuntimeError("QuerySplat native probe failed: " +
+                           str(completed.returncode))
+    tto_sampling = (validate_tto_sampling(
+        candidate_stdout, args.runs, args.warmup) if args.tto_steps else None)
     prefix = work / "reference"
-    command = [str(binary), "--encoder", args.encoder, "--decoder", args.decoder,
-               "--images", ",".join(args.images[:args.views]), "--device", args.backend,
-               "--out-prefix", str(prefix), "--render"]
+    command = [
+        str(binary), "--encoder", args.encoder, "--decoder", args.decoder,
+        "--images", ",".join(args.images[:args.views]), "--device",
+        args.backend, "--out-prefix",
+        str(prefix), "--render"
+    ]
     if threads:
         command += ["--threads", str(threads)]
     if args.tto_steps:
@@ -299,28 +384,38 @@ def run_probe(args):
         shutil.copyfile(args.lpips_model, metric)
         # Keep the defaults explicit on both implementations. They currently
         # agree, but the parity gate must not silently drift with either API.
-        command += ["--use_tto", "--tto_n_steps", str(args.tto_steps),
-                    "--tto_lr", "0.005",
-                    "--tto_lpips_weight", "0.05"]
+        command += [
+            "--use_tto", "--tto_n_steps",
+            str(args.tto_steps), "--tto_lr", "0.005", "--tto_lpips_weight",
+            "0.05"
+        ]
     reference_log = work / "reference.log"
     with reference_log.open("w", encoding="utf-8") as log:
-        completed = subprocess.run(command, text=True, stdout=log,
-                                   stderr=subprocess.STDOUT, check=False,
+        completed = subprocess.run(command,
+                                   text=True,
+                                   stdout=log,
+                                   stderr=subprocess.STDOUT,
+                                   check=False,
                                    cwd=work,
-                                   env=reference_runtime_environment(os.environ))
+                                   env=reference_runtime_environment(
+                                       os.environ))
     if completed.returncode:
         print(reference_log.read_text(encoding="utf-8")[-8000:],
               file=sys.stderr)
-        raise RuntimeError("QuerySplat independent reference failed: " + str(completed.returncode))
-    report = compare(ours_g, str(prefix) + "_gaussians.bin",
-                     ours_r, str(prefix) + "_render_images.bin")
+        raise RuntimeError("QuerySplat independent reference failed: " +
+                           str(completed.returncode))
+    report = compare(ours_g,
+                     str(prefix) + "_gaussians.bin", ours_r,
+                     str(prefix) + "_render_images.bin")
     if report["renders"]["views"] != args.views:
-        raise ValueError("The registered scene requires every selected render view")
+        raise ValueError(
+            "The registered scene requires every selected render view")
     report["tto_steps"] = args.tto_steps
     report["threads"] = threads
     if args.tto_steps:
         report["tto_lr"] = 0.005
         report["tto_lpips_weight"] = 0.05
+        report["candidate_tto_sampling"] = tto_sampling
     # Fingerprint the outputs being accepted, including the refined TTO result.
     # A constant reference executable digest cannot establish repeat stability.
     output_hasher = hashlib.sha256()
@@ -334,17 +429,24 @@ def run_probe(args):
         for block in iter(lambda: executable.read(1024 * 1024), b""):
             hasher.update(block)
         digest = hasher.hexdigest()
-    report["reference"] = {"source_revision": revision, "binary_sha256": digest,
-                           "source": str(source), "binary": str(binary),
-                           "submodules": submodules.splitlines(),
-                           "image_decode_defines": sorted(required_decode_defines),
-                           "ggml_diff_sha256": ggml_diff}
+    report["reference"] = {
+        "source_revision": revision,
+        "binary_sha256": digest,
+        "source": str(source),
+        "binary": str(binary),
+        "submodules": submodules.splitlines(),
+        "image_decode_defines": sorted(required_decode_defines),
+        "source_diff_sha256": source_diff,
+        "tto_linear_vjp_correction": bool(source_diff),
+        "ggml_diff_sha256": ggml_diff
+    }
     return report
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("ours-gaussians", "ref-gaussians", "ours-renders", "ref-renders"):
+    for name in ("ours-gaussians", "ref-gaussians", "ours-renders",
+                 "ref-renders"):
         parser.add_argument("--" + name)
     parser.add_argument("--json", required=True)
     parser.add_argument("--probe")
@@ -371,26 +473,32 @@ def main() -> int:
                     "failures": ["independent_reference_unavailable"],
                 }
         else:
-            paths = (args.ours_gaussians, args.ref_gaussians,
-                     args.ours_renders, args.ref_renders)
+            paths = (args.ours_gaussians, args.ref_gaussians, args.ours_renders,
+                     args.ref_renders)
             if not all(paths):
                 raise ValueError("all four parity buffers are required")
             report = compare(*paths)
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-        print("FAIL: QuerySplat upstream comparison: " + str(error), file=sys.stderr)
+    except (OSError, ValueError, RuntimeError,
+            subprocess.SubprocessError) as error:
+        print("FAIL: QuerySplat upstream comparison: " + str(error),
+              file=sys.stderr)
         report = {
             "schema": "querysplat.parity/1",
             "verdict": "FAIL",
             "failures": [str(error)],
         }
-    report.update(backend=args.backend, views=args.views,
-                  tto_steps=args.tto_steps, threads=args.threads)
+    report.update(backend=args.backend,
+                  views=args.views,
+                  tto_steps=args.tto_steps,
+                  threads=args.threads)
     output = Path(args.json)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(report, indent=1, allow_nan=False) + "\n",
                       encoding="utf-8")
-    print(json.dumps({key: report[key] for key in ("gaussians", "verdict")
-                      if key in report}))
+    print(
+        json.dumps({
+            key: report[key] for key in ("gaussians", "verdict") if key in report
+        }))
     if report["verdict"] == "INCOMPLETE":
         return 77
     return 0 if report["verdict"] == "PASS" else 1

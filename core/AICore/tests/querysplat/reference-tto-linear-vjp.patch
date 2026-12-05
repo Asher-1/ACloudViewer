@@ -1,0 +1,14 @@
+diff --git a/cpp_ggml/src/querysplat_graph.cpp b/cpp_ggml/src/querysplat_graph.cpp
+index b60adae18cfd7d73013eabe4c456c95957fea9e9..da5976755efd719a8220fc111dba00d59b4d14e1 100644
+--- a/cpp_ggml/src/querysplat_graph.cpp
++++ b/cpp_ggml/src/querysplat_graph.cpp
+@@ -923,6 +923,9 @@ ggml_tensor* tto_gelu_deriv(ggml_context* ctx, ggml_tensor* x,
+ // sides: A = cont(transpose(w)) {Cout,Cin} (cont clears the transposed flag
+ // — mul_mat asserts on it), B = dy {Cout,T} -> {Cin,T}.
+ ggml_tensor* tto_lin_bwd(ggml_context* ctx, ggml_tensor* w, ggml_tensor* dy) {
++    // Transpose the effective F32 weights, never a block-quantized layout.
++    // This is the VJP of dequant(W) * x used by the strict forward path.
++    if (w->type != GGML_TYPE_F32) w = ggml_cast(ctx, w, GGML_TYPE_F32);
+     return ggml_mul_mat(ctx, ggml_cont(ctx, ggml_transpose(ctx, w)), dy);
+ }
+ 

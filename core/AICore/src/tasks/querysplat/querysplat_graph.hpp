@@ -84,10 +84,10 @@ struct DecoderRuntimeOptions {
     // RuntimeOptions::dump_dir). When non-empty, run() writes the decoder
     // seam tensors as raw f32 bins for scripts/cmp_querysplat.py. "" = off.
     std::string dump_dir;
-    // F32-accuracy attention intent: on the CUDA backend the flash kernels
-    // convert F32 K/V to F16 (~5e-4 relative per call x 18 blocks), so the
-    // decoder builds attention from explicit F32 softmax/matmul ops instead.
-    // No-op on CPU/Vulkan (their flash path is F32-exact). Off by default.
+    // F32-accuracy intent: CUDA/Vulkan use explicit F32 attention instead
+    // of flash kernels with reduced-precision intermediates. CPU TTO uses
+    // vector-dot reductions for non-aligned F32 contractions to preserve
+    // the pinned reference's arithmetic. Off by default.
     bool f32_accuracy = false;
     // TTO: also fetch the four KV memories (geom K/V + post_rgb K/V) into
     // DecoderOutputs::seams ("cpp_geom_kv_k/v", "cpp_post_kv_k/v") without

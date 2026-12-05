@@ -18,6 +18,7 @@ import os
 import platform
 import re
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -849,15 +850,31 @@ def ensure_input_assets(assets: list[InputAsset], root: Path, *, offline: bool,
                         jobs: int) -> tuple[dict[str, Any], list[str]]:
     files = [asset for asset in assets if not asset.archive]
     archives = [asset for asset in assets if asset.archive]
-    file_summary, failures = ensure_assets(
-        files, root, label="input", offline=offline, timeout=timeout,
-        retries=retries, jobs=jobs)
+    file_summary, failures = ensure_assets(files,
+                                           root,
+                                           label="input",
+                                           offline=offline,
+                                           timeout=timeout,
+                                           retries=retries,
+                                           jobs=jobs)
     archive_root = root.parent / "download"
-    archive_summary, archive_failures = ensure_assets(
-        archives, archive_root, label="input", offline=offline, timeout=timeout,
-        retries=retries, jobs=jobs)
-    failures.extend(archive_failures)
+    extracted_cached = []
+    archives_to_prepare = []
     for asset in archives:
+        extracted, _ = verify_extracted_input(asset, root)
+        if extracted:
+            extracted_cached.append(asset)
+        else:
+            archives_to_prepare.append(asset)
+    archive_summary, archive_failures = ensure_assets(archives_to_prepare,
+                                                      archive_root,
+                                                      label="input",
+                                                      offline=offline,
+                                                      timeout=timeout,
+                                                      retries=retries,
+                                                      jobs=jobs)
+    failures.extend(archive_failures)
+    for asset in archives_to_prepare:
         valid, reason = verify_asset(asset, archive_root)
         if not valid:
             continue
@@ -873,14 +890,21 @@ def ensure_input_assets(assets: list[InputAsset], root: Path, *, offline: bool,
             failures.append(f"{asset.relative_path}: {error}")
             archive_summary["unavailable"].append(str(asset.relative_path))
     summary = {
-        "root": str(root), "expected": len(assets),
-        "verified_cached": (file_summary["verified_cached"] +
-                            archive_summary["verified_cached"]),
-        "downloaded": file_summary["downloaded"] + archive_summary["downloaded"],
+        "root":
+            str(root),
+        "expected":
+            len(assets),
+        "verified_cached":
+            (file_summary["verified_cached"] +
+             archive_summary["verified_cached"] + len(extracted_cached)),
+        "downloaded":
+            file_summary["downloaded"] + archive_summary["downloaded"],
         "downloaded_bytes": (file_summary["downloaded_bytes"] +
                              archive_summary["downloaded_bytes"]),
-        "unavailable": sorted(set(file_summary["unavailable"] +
-                                  archive_summary["unavailable"])),
+        "unavailable":
+            sorted(
+                set(file_summary["unavailable"] +
+                    archive_summary["unavailable"])),
     }
     return summary, sorted(set(failures))
 
@@ -1101,6 +1125,12 @@ def release_accuracy_contract_failures(specs: list[RunSpec]) -> list[str]:
                 "migrate accuracy_gate prose to accuracy.reference/reference_id "
                 "and numeric checks")
             continue
+        if accuracy.get("reference") in ("cpu_reference", "backend_parity"):
+            failures.append(
+                f"{spec.key}: strict validation requires an independent "
+                "upstream or golden accuracy reference; backend parity "
+                "does not establish semantic accuracy")
+            continue
         checks = accuracy.get("checks", [])
         if accuracy.get("reference") == "probe_invariant" or not any(
                 check.get("op") != "finite" and
@@ -1192,6 +1222,12 @@ def release_manifest_accuracy_contract_failures(
                        for path in catalog_paths for pattern in patterns):
                 continue
         gate = normalize_accuracy_gate(scenario)
+        if gate.get("reference") in ("cpu_reference", "backend_parity"):
+            failures.append(
+                f"{task}/{scenario['id']}: release profile requires an "
+                "independent upstream or golden accuracy reference; "
+                "backend parity does not establish semantic accuracy")
+            continue
         checks = gate.get("checks", [])
         has_numeric_threshold = any(
             check.get("op") != "finite" and
@@ -1850,23 +1886,35 @@ def run_attempt(spec: RunSpec, args: argparse.Namespace) -> Attempt:
     except FileNotFoundError:
         pass
     try:
-        completed = subprocess.run(
+        with subprocess.Popen(
             spec.command, env=runtime_env(spec, args), cwd=args.repo,
             text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            timeout=args.timeout, check=False,
-        )
-        output = completed.stdout
-        returncode = completed.returncode
+            start_new_session=not is_windows(),
+        ) as process:
+            try:
+                output, _ = process.communicate(timeout=args.timeout)
+                returncode = process.returncode
+            except subprocess.TimeoutExpired:
+                # Python adapters launch native/reference children. Killing
+                # only the adapter leaves inference running into the next row.
+                if is_windows():
+                    subprocess.run(
+                        ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                        timeout=15, check=True)
+                else:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                output, _ = process.communicate()
+                output += f"\nTIMEOUT after {args.timeout}s"
+                returncode = 124
     except OSError as error:
         # A missing or non-executable probe (for example a plugin test that
         # was not built) is a row failure, not a runner crash.
         output = f"cannot execute probe {spec.command[0]}: {error}"
         returncode = 127
-    except subprocess.TimeoutExpired as error:
-        raw = error.stdout or ""
-        output = raw.decode(errors="replace") if isinstance(raw, bytes) else raw
-        output += f"\nTIMEOUT after {args.timeout}s"
-        returncode = 124
     duration_ms = (time.perf_counter() - started) * 1000.0
     metrics, fingerprints = parse_output(output, spec.metric_parser,
                                          spec.report_path,
@@ -2700,9 +2748,9 @@ def parse_args() -> argparse.Namespace:
             parser.error("--profile release requires --baseline or --baseline-build")
         if args.allow_incomplete:
             parser.error("--profile release is incompatible with --allow-incomplete")
-        if args.repeats < 3 or args.warmup_runs < 2 or args.inference_runs < 5:
+        if args.repeats < 3 or args.warmup_runs < 2 or args.inference_runs < 10:
             parser.error("release profile requires repeats >= 3, warmup-runs >= 2, "
-                         "and inference-runs >= 5")
+                         "and inference-runs >= 10")
     default_images = args.assets / "lightglue_test_images"
     if not args.image:
         args.image = str(default_images / "sacre_coeur1.jpg")
@@ -2721,6 +2769,8 @@ def parse_args() -> argparse.Namespace:
                      "must be non-negative")
     if args.gpu_idle_timeout <= 0:
         parser.error("--gpu-idle-timeout must be positive")
+    if args.timeout < 1:
+        parser.error("--timeout must be positive")
     return args
 
 

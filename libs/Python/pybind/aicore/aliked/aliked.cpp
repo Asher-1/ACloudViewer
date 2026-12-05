@@ -16,10 +16,16 @@ using namespace py::literals;
 using namespace aicore_binding;
 
 void pybind_aicore_aliked_Aliked(pybind11::module& ai) {
-    auto aliked = py::class_<aicore::AlikedSession>(ai, "AlikedSession");
+    auto aliked = py::class_<aicore::AlikedSession>(
+            ai, "AlikedSession",
+            "Reusable ALIKED local feature extractor. Results own their "
+            "keypoints and descriptors independently of the session.");
 
     aliked.def(py::init<const std::string&, const std::string&, int>(),
                "model_path"_a, "device"_a = "auto", "threads"_a = 0,
+               "Load an existing local GGUF without downloading. "
+               "device='auto' permits fallback; explicit unavailable devices "
+               "raise. threads=0 uses the native default.",
                py::call_guard<py::gil_scoped_release>());
 
     aliked.def(
@@ -29,7 +35,12 @@ void pybind_aicore_aliked_Aliked(pybind11::module& ai) {
                 py::gil_scoped_release release;
                 return session.Extract(input.view());
             },
-            "image"_a);
+            "image"_a,
+            "Extract features from one uint8 RGB NumPy image (H,W,3). "
+            "Convert grayscale/RGBA inputs to RGB before calling. "
+            "Returns a FeatureResult with image dimensions, keypoint "
+            "rows x,y,score,angle, an owned (N,D) descriptor array and stage "
+            "timings. Use a compatible LightGlue model to match features.");
 
     bindSessionLifetime(aliked);
 }

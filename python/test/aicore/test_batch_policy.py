@@ -9,6 +9,7 @@
 import importlib.util
 import json
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -87,6 +88,20 @@ def test_import_and_install_do_not_prepare_assets():
     module._install(ai)
     assert ai.tasks() == ["depth"]
     assert models == samples == []
+
+
+@pytest.mark.parametrize("channels", [None, 1, 3, 4])
+def test_recipe_image_adapter_normalizes_rgb(monkeypatch, channels):
+    shape = (2, 3) if channels is None else (2, 3, channels)
+    pixels = np.arange(np.prod(shape), dtype=np.uint8).reshape(shape)
+    monkeypatch.setitem(
+        sys.modules, "cloudViewer",
+        SimpleNamespace(io=SimpleNamespace(read_image=lambda path: pixels)))
+    rgb = load_orchestrator()._read_image("local.png")
+    assert rgb.shape == (2, 3, 3) and rgb.flags.c_contiguous
+    expected = pixels[..., :3] if channels in (3, 4) else np.stack(
+        [pixels.reshape(2, 3)] * 3, axis=-1)
+    np.testing.assert_array_equal(rgb, expected)
 
 
 @pytest.mark.parametrize("prepare_only", [False, True])
@@ -318,3 +333,93 @@ def test_custom_recipe_requires_exact_identity(tmp_path):
     with pytest.raises(ValueError):
         ai.run_recipe("depth/*", output_dir=tmp_path)
     assert models == samples == []
+
+
+def test_batch_options_apply_to_each_recipe_without_changing_defaults(tmp_path):
+    module = load_orchestrator()
+    ai, models, samples, closed = make_api()
+    recipes = ai.example_catalog()
+    for recipe in recipes:
+        recipe["options"] = {"threads": 1}
+        recipe["call"] = {"threshold": 0.2}
+    calls = []
+    base = ai.DepthSession
+
+    class Session(base):
+
+        def infer(self, image, threshold):
+            calls.append((dict(self.options), threshold))
+            return super().infer(image)
+
+    ai.DepthSession = Session
+    module._install(ai)
+    with patch.object(module,
+                      "_read_image",
+                      return_value=np.zeros((2, 3, 3), np.uint8)):
+        rows = ai.run_examples(models="all",
+                               device="cpu",
+                               output_dir=tmp_path,
+                               session_options={"threads": 4},
+                               call_options={"threshold": 0.7})
+    assert all(row["status"] == "ok" for row in rows)
+    assert len(calls) == 2
+    assert all(options["threads"] == 4 and threshold == 0.7
+               for options, threshold in calls)
+    assert [options["model_path"] for options, _ in calls] == closed
+    assert models == ["one", "shared", "two"] and samples == ["scene"]
+    assert all(recipe["options"] == {"threads": 1} and
+               recipe["call"] == {"threshold": 0.2} for recipe in recipes)
+
+
+def test_batch_rejects_unsupported_method_options_under_error_policy(tmp_path):
+    module = load_orchestrator()
+    ai, _, _, closed = make_api()
+    module._install(ai)
+    with patch.object(module,
+                      "_read_image",
+                      return_value=np.zeros((2, 3, 3), np.uint8)):
+        rows = ai.run_examples(output_dir=tmp_path,
+                               on_error="continue",
+                               call_options={"unsupported_keyword": True})
+    assert len(rows) == 2 and len(closed) == 2
+    assert all(
+        row["status"] == "error" and "unsupported_keyword" in row["error"]
+        for row in rows)
+
+
+@pytest.mark.parametrize("kind,paths,auxiliary", [
+    ("LightGlueSession", dict(model_path="matcher",
+                              detector="detector"), ["AlikedSession"]),
+    ("LomaMatcherSession",
+     dict(model_path="matcher", detector="detector", descriptor="descriptor"),
+     ["LomaDetectorSession", "LomaDescriptorSession"]),
+    ("TableSession",
+     dict(model_path="table", detector="detector",
+          recognizer="recognizer"), ["OcrSession"]),
+    ("FaceSession", dict(model_path="face",
+                         landmark_model="landmarks"), ["FaceSession"]),
+])
+def test_explicit_threads_apply_to_all_composed_sessions(
+        kind, paths, auxiliary):
+    from contextlib import nullcontext
+    module = load_orchestrator()
+    calls = []
+
+    def constructor(name):
+
+        def create(**options):
+            calls.append((name, options))
+            if len(calls) == len(auxiliary) + 1:
+                raise RuntimeError("all sessions constructed")
+            return nullcontext(SimpleNamespace())
+
+        return create
+
+    ai = SimpleNamespace(
+        **{name: constructor(name) for name in [*auxiliary, kind]})
+    recipe = dict(session=kind, options=dict(threads=4))
+    with pytest.raises(RuntimeError, match="all sessions constructed"):
+        module._execute(ai, recipe, paths, [], "cpu", {})
+    assert [name for name, _ in calls] == [*auxiliary, kind]
+    assert all(options["threads"] == 4 and options["device"] == "cpu"
+               for _, options in calls)

@@ -28,11 +28,17 @@ void pybind_aicore_anycalib_AnyCalib(pybind11::module& ai) {
                                    })
             .def_readonly("timings", &aicore::CalibrationResult::timings);
 
-    auto anycalibsession =
-            py::class_<aicore::AnyCalibSession>(ai, "AnyCalibSession");
+    auto anycalibsession = py::class_<aicore::AnyCalibSession>(
+            ai, "AnyCalibSession",
+            "Reusable AnyCalib ray/tangent prediction session. "
+            "Unlike image-view methods, run() takes a preprocessed "
+            "floating-point tensor.");
 
     anycalibsession.def(py::init<const std::string&, const std::string&, int>(),
                         "model_path"_a, "device"_a = "auto", "threads"_a = 0,
+                        "Load a local GGUF without downloads. "
+                        "device='auto' permits fallback; explicit unavailable "
+                        "devices raise. threads=0 uses the native default.",
                         py::call_guard<py::gil_scoped_release>());
 
     bindSessionLifetime(anycalibsession);
@@ -48,7 +54,13 @@ void pybind_aicore_anycalib_AnyCalib(pybind11::module& ai) {
                 py::gil_scoped_release release;
                 return session.Run(input.data(), input.size());
             },
-            "input"_a.noconvert());
+            "input"_a.noconvert(),
+            "Run an already preprocessed C-contiguous float32 RGB CHW "
+            "tensor with shape (3,322,322), finite values in [0,1]. No dtype "
+            "conversion, resizing or "
+            "normalization is performed here. Returns an owned "
+            "CalibrationResult with rays (322*322,3), tangent (322*322,2) "
+            "and native timings. See the registered recipe for preprocessing.");
 }
 
 }  // namespace cloudViewer

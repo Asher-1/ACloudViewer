@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "aicore/loma_capi.h"
+#include "tests/common/validation_probe.hpp"
 
 namespace {
 
@@ -51,6 +52,7 @@ bool LoadReference(const char* path, Reference* reference) {
         !Read(stream, &reference->descriptor_dim) ||
         !Read(stream, &rgb_bytes) || version != 1 || reference->width != 784 ||
         reference->height != 784 || reference->count == 0 ||
+        reference->count > 2048 ||
         (reference->descriptor_dim != 128 &&
          reference->descriptor_dim != 256) ||
         rgb_bytes != reference->width * reference->height * 3) {
@@ -85,6 +87,14 @@ int main() {
                      "AICORE_TEST_LOMA_DESCRIPTOR_REFERENCE\n");
         return 77;
     }
+    const char* device = std::getenv("AICORE_TEST_DEVICE");
+    if (device == nullptr || device[0] == '\0') device = "cpu";
+    const char* thread_text = std::getenv("AICORE_TEST_THREADS");
+    const int threads = thread_text ? std::atoi(thread_text) : 4;
+    if (threads <= 0) {
+        std::fprintf(stderr, "AICORE_TEST_THREADS must be positive\n");
+        return 1;
+    }
     Reference reference;
     if (!LoadReference(fixture, &reference)) {
         std::fprintf(stderr, "invalid DeDoDe ONNX-reference fixture\n");
@@ -92,7 +102,8 @@ int main() {
     }
     aicore_loma_descriptor_options* options =
             aicore_loma_descriptor_options_new();
-    aicore_loma_descriptor_options_set_device(options, "cpu");
+    aicore_loma_descriptor_options_set_device(options, device);
+    aicore_loma_descriptor_options_set_threads(options, threads);
     aicore_loma_descriptor_ctx* descriptor =
             aicore_loma_descriptor_load(model, options);
     aicore_loma_descriptor_options_free(options);
@@ -112,7 +123,8 @@ int main() {
             static_cast<int32_t>(reference.count),
             static_cast<int32_t>(reference.width),
             static_cast<int32_t>(reference.height), &output);
-    if (rc != 0 || output.count != static_cast<int32_t>(reference.count) ||
+    if (rc != 0 || !output.descriptors ||
+        output.count != static_cast<int32_t>(reference.count) ||
         output.descriptor_dim !=
                 static_cast<int32_t>(reference.descriptor_dim)) {
         std::fprintf(stderr, "DeDoDe run failed: count=%d dim=%d error=%s\n",
@@ -126,6 +138,13 @@ int main() {
     double squared_error = 0.0;
     double reference_squared = 0.0;
     for (size_t index = 0; index < reference.descriptors.size(); ++index) {
+        if (!std::isfinite(output.descriptors[index]) ||
+            !std::isfinite(reference.descriptors[index])) {
+            std::fprintf(stderr, "non-finite LoMa descriptor/reference\n");
+            aicore_loma_described_features_free(&output);
+            aicore_loma_descriptor_free(descriptor);
+            return 1;
+        }
         const float diff =
                 output.descriptors[index] - reference.descriptors[index];
         max_absolute_error = std::max(max_absolute_error, std::abs(diff));
@@ -141,9 +160,18 @@ int main() {
             "\"relative_l2\":%.8g}\n",
             reference.count, reference.descriptor_dim, max_absolute_error,
             relative_l2);
+    uint64_t hash = aicore::test::fnv1a(
+            output.descriptors,
+            (static_cast<size_t>(output.count) * output.descriptor_dim) *
+                    sizeof(*output.descriptors));
+    aicore_pipeline_timings timing{};
+    aicore_loma_descriptor_last_pipeline_timings(descriptor, &timing);
+    aicore::test::printValidationResult("loma-descriptor-reference", device,
+                                        hash, &timing);
     aicore_loma_described_features_free(&output);
     aicore_loma_descriptor_free(descriptor);
-    if (max_absolute_error > 2e-3f || relative_l2 > 2e-4) {
+    if (!std::isfinite(relative_l2) || max_absolute_error > 2e-3f ||
+        relative_l2 > 2e-4) {
         std::fprintf(stderr, "DeDoDe real-image numerical gate failed\n");
         return 1;
     }

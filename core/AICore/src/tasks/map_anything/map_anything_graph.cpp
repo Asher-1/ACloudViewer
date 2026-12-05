@@ -1739,6 +1739,16 @@ struct VGGTRuntime::Impl : IGraphBuilder {
     // Every builder allocates its graph through here: a failed gallocr
     // reservation on a GPU is a capacity fact, not a malformed graph.
     bool alloc_graph(const char* tag) {
+        // Keep strict CPU attention rounding local to this session. The
+        // shared encoder's default MapAnything graph retains its policy.
+        if (opts.f32_accuracy && be.name == "CPU") {
+            for (int i = 0; i < ggml_graph_n_nodes(graph); ++i) {
+                ggml_tensor* node = ggml_graph_node(graph, i);
+                if (node->op == GGML_OP_FLASH_ATTN_EXT) {
+                    ggml_flash_attn_ext_set_prec(node, GGML_PREC_F32);
+                }
+            }
+        }
         if (ggml_gallocr_alloc_graph(galloc, graph)) return true;
         out_of_memory = true;
         char buf[192];

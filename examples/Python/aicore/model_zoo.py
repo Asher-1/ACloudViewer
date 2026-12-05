@@ -23,6 +23,8 @@ def main(argv=None):
     parser.add_argument("--device", default="auto")
     parser.add_argument("--data-root")
     parser.add_argument("--output-dir")
+    parser.add_argument("--session-options", type=json.loads)
+    parser.add_argument("--call-options", type=json.loads)
     parser.add_argument("--keep-going", action="store_true")
     parser.add_argument("--visualize",
                         action="store_true",
@@ -30,6 +32,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.visualize and args.action != "run":
         parser.error("--visualize requires the run action")
+    if args.action != "run" and (args.session_options or args.call_options):
+        parser.error("option overrides require the run action")
     import cloudViewer as cv
     ai = cv.aicore
     if args.action == "list":
@@ -50,8 +54,15 @@ def main(argv=None):
         output_dir=args.output_dir,
         on_error="continue" if args.keep_going else "raise")
     try:
-        rows = (ai.prepare_examples(**selection) if args.action == "prepare"
-                else ai.run_examples(**selection, device=args.device))
+        if args.action == "prepare":
+            rows = ai.prepare_examples(**selection)
+        else:
+            options = {}
+            if args.session_options:
+                options["session_options"] = args.session_options
+            if args.call_options:
+                options["call_options"] = args.call_options
+            rows = ai.run_examples(**selection, device=args.device, **options)
     except ai.ExampleRunError as error:
         print(json.dumps(error.results, indent=2))
         return 1

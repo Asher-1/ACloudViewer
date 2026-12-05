@@ -7,6 +7,7 @@
 """Shared runtime, lifetime and owned array contracts."""
 
 import ast
+import inspect
 import numpy as np
 import pytest
 
@@ -14,6 +15,19 @@ import pytest
 def test_session_lifetime_surface(session_type):
     for name in ("close", "__enter__", "__exit__"):
         assert callable(getattr(session_type, name)), (session_type, name)
+
+
+def test_session_help(session_type):
+    assert inspect.getdoc(session_type), session_type.__name__
+    methods = {"__init__": session_type.__init__}
+    methods.update((name, value)
+                   for name, value in inspect.getmembers(session_type)
+                   if not name.startswith("_") and callable(value))
+    for name, method in methods.items():
+        signature, separator, description = (inspect.getdoc(method) or
+                                             "").partition("\n\n")
+        assert signature and separator and description.strip(), (
+            session_type.__name__, name, "signature-only or missing help")
 
 
 def test_missing_local_model_fails_without_download(session_type, tmp_path,

@@ -16,13 +16,18 @@ using namespace py::literals;
 using namespace aicore_binding;
 
 void pybind_aicore_instantmesh_InstantMesh(pybind11::module& ai) {
-    auto instantmesh =
-            py::class_<aicore::InstantMeshSession>(ai, "InstantMeshSession");
+    auto instantmesh = py::class_<aicore::InstantMeshSession>(
+            ai, "InstantMeshSession",
+            "Reusable InstantMesh image-to-mesh pipeline.");
 
     instantmesh.def(py::init<const std::map<std::string, std::string>&,
                              const std::string&, int, const std::string&>(),
                     "paths"_a, "device"_a = "auto", "threads"_a = 0,
                     "rmbg_path"_a = "",
+                    "Load a mapping of local model roles to paths. Required "
+                    "roles are dino, transformer and synthesizer; cond, unet "
+                    "and vae provide optional view generation. rmbg_path "
+                    "enables the existing background-removal stage.",
                     py::call_guard<py::gil_scoped_release>());
 
     bindSessionLifetime(instantmesh);
@@ -40,7 +45,11 @@ void pybind_aicore_instantmesh_InstantMesh(pybind11::module& ai) {
             },
             "image"_a, "steps"_a = 0, "seed"_a = 42, "guidance"_a = 0,
             "grid_resolution"_a = 0, "texture_resolution"_a = 0,
-            "bake_texture"_a = false);
+            "bake_texture"_a = false,
+            "Generate an owned MeshResult from a uint8 gray/RGB/RGBA image. "
+            "Zero steps/guidance/resolution values select native defaults. "
+            "seed controls sampling; bake_texture requests texture baking "
+            "when supported by the loaded pipeline.");
 }
 
 }  // namespace cloudViewer

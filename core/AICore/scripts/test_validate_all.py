@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import zipfile
 import tarfile
@@ -2028,6 +2029,32 @@ class ValidateAllTests(unittest.TestCase):
                 VALIDATE_ALL.parse_args()
         self.assertEqual(error.exception.code, 2)
 
+    def test_release_sampling_cannot_be_weaker_than_declared_protocol(self):
+        command = [
+            "validate_all.py", "--profile", "release", "--baseline-build",
+            "baseline"
+        ]
+        with mock.patch.object(sys, "argv", command):
+            args = VALIDATE_ALL.parse_args()
+        self.assertEqual((args.repeats, args.warmup_runs, args.inference_runs),
+                         (3, 2, 10))
+        for option, value in (("--repeats", "2"), ("--warmup-runs", "1"),
+                              ("--inference-runs", "5"), ("--inference-runs",
+                                                          "9")):
+            with self.subTest(option=option, value=value):
+                with mock.patch.object(sys, "argv", command + [option, value]):
+                    with self.assertRaises(SystemExit) as error:
+                        VALIDATE_ALL.parse_args()
+                self.assertEqual(error.exception.code, 2)
+
+    def test_scenario_timeout_must_be_positive(self):
+        for value in ("0", "-1"):
+            with self.subTest(value=value), mock.patch.object(
+                    sys, "argv", ["validate_all.py", "--timeout", value]):
+                with self.assertRaises(SystemExit) as error:
+                    VALIDATE_ALL.parse_args()
+                self.assertEqual(error.exception.code, 2)
+
     def test_gpu_idle_timeout_defaults_and_positive_validation(self):
         with mock.patch.object(sys, "argv", ["validate_all.py"]):
             args = VALIDATE_ALL.parse_args()
@@ -2156,6 +2183,15 @@ class ValidateAllTests(unittest.TestCase):
         self.assertEqual(len(failures), 2)
         self.assertTrue(
             all("numeric threshold" in failure for failure in failures))
+        for reference in ("cpu_reference", "backend_parity"):
+            with self.subTest(reference=reference):
+                parity = dataclasses.replace(
+                    numeric, accuracy={**numeric.accuracy,
+                                       "reference": reference})
+                failures = VALIDATE_ALL.release_accuracy_contract_failures(
+                    [parity])
+                self.assertEqual(len(failures), 1)
+                self.assertIn("independent", failures[0])
         # A numeric shape/count assertion is still only an invariant. A
         # threshold for another backend cannot certify the selected backend.
         invariant.accuracy["checks"] = [
@@ -2278,6 +2314,8 @@ class ValidateAllTests(unittest.TestCase):
         selected_args.backend = "vulkan"
         gate = manifest["scenarios"][1]["accuracy"]
         for reference, backends in (("probe_invariant", ["vulkan"]),
+                                    ("cpu_reference", ["vulkan"]),
+                                    ("backend_parity", ["vulkan"]),
                                     ("golden", ["cpu"])):
             with self.subTest(reference=reference, backends=backends):
                 gate["reference"] = reference
@@ -2514,6 +2552,40 @@ class ValidateAllTests(unittest.TestCase):
             self.assertEqual(summary["downloaded"], 1)
             self.assertEqual((root / "extract/images/input.jpg").read_bytes(),
                              payload)
+
+    def test_verified_extraction_does_not_require_retained_archive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            payload = b"verified extracted input"
+            target = root / "extract/images/input.jpg"
+            target.parent.mkdir(parents=True)
+            target.write_bytes(payload)
+            asset = VALIDATE_ALL.InputAsset(
+                "fixture", frozenset({"ocr"}),
+                VALIDATE_ALL.PurePosixPath("fixture.zip"),
+                "https://invalid.example/no-download-needed.zip",
+                hashlib.sha256(b"archive").hexdigest(), 7, True,
+                ((VALIDATE_ALL.PurePosixPath("images/input.jpg"),
+                  hashlib.sha256(payload).hexdigest(), len(payload)),))
+            native_service = mock.Mock()
+            native_service.verified.return_value = True
+            with mock.patch.object(VALIDATE_ALL,
+                                   "asset_service",
+                                   return_value=native_service):
+                summary, failures = VALIDATE_ALL.ensure_input_assets(
+                    [asset],
+                    root / "extract",
+                    offline=True,
+                    timeout=1,
+                    retries=1,
+                    jobs=1)
+            self.assertEqual(failures, [])
+            self.assertEqual(summary["verified_cached"], 1)
+            self.assertEqual(summary["downloaded"], 0)
+            self.assertFalse((root / "download/fixture.zip").exists())
+            native_service.verified.assert_called_once_with(
+                target,
+                hashlib.sha256(payload).hexdigest(), len(payload))
 
     def test_offline_retained_archive_restores_missing_or_corrupt_members(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -4500,22 +4572,21 @@ class ValidateAllTests(unittest.TestCase):
                 s.scenario_id.endswith("-default")
                 for s in specs
                 if s.scenario_id.startswith("relation-convnext-")))
-        # Plugin-level temporal rows are full-matrix only.
+        # Plugin-only tracker tests belong to the plugin's own CTest gate.
         self.assertFalse(
             [s for s in specs if s.scenario_id.startswith("relation-temporal")])
 
-    def test_relation_temporal_rows_are_model_free_full_matrix_probes(self):
-        _, specs, _ = self.expand_relation(full=True)
-        by_id = {s.scenario_id: s for s in specs}
-        tracker = by_id["relation-temporal-tracker"]
-        self.assertEqual(Path(tracker.command[0]).stem, "test_relate_temporal")
-        self.assertEqual(tracker.model_paths, ())
-        self.assertEqual(tracker.accuracy["reference"], "probe_invariant")
-        self.assertFalse(tracker.require_fingerprint)
-        parity = by_id["relation-temporal-upstream-parity"]
-        self.assertIn("compare_temporal_upstream.py", parity.command[1])
-        self.assertEqual(
-            Path(parity.command[-1]).stem, "test_relate_temporal_replay")
+    def test_relation_numeric_matrix_does_not_depend_on_plugin_tests(self):
+        _, specs, diagnostics = self.expand_relation(full=True)
+        self.assertEqual(diagnostics["missing_assets"], [])
+        self.assertEqual(diagnostics["uncovered_assets"], [])
+        for spec in specs:
+            self.assertFalse(spec.scenario_id.startswith("relation-temporal"))
+            self.assertTrue(spec.model_paths, spec.key)
+            self.assertFalse(
+                any("test_relate_temporal" in str(arg) or
+                    "qRelateAnything" in str(arg)
+                    for arg in spec.command), spec.key)
 
     def test_find_binary_searches_plugin_test_directory(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -4526,6 +4597,62 @@ class ValidateAllTests(unittest.TestCase):
             self.assertEqual(
                 VALIDATE_ALL.find_binary(build, "test_relate_temporal"),
                 (folder / "test_relate_temporal").resolve())
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux descendant-state audit")
+    def test_timeout_stops_native_children_before_the_next_attempt(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            child_pid = root / "child.pid"
+            child = ("import os,time; from pathlib import Path; "
+                     f"Path({str(child_pid)!r}).write_text(str(os.getpid())); "
+                     "time.sleep(30)")
+            adapter = ("import subprocess,sys; "
+                       f"p=subprocess.Popen([sys.executable,'-c',{child!r}]); "
+                       "print('native child started',flush=True); p.wait()")
+            spec = self.make_spec(
+                temp, command=(sys.executable, "-c", adapter),
+                report_path=root / "probe.json")
+            args = SimpleNamespace(repo=root, build=root, timeout=2)
+            started = time.monotonic()
+            attempt = VALIDATE_ALL.run_attempt(spec, args)
+            self.assertEqual(attempt.returncode, 124)
+            self.assertIn("native child started", attempt.output_tail)
+            self.assertIn("TIMEOUT", attempt.output_tail)
+            self.assertLess(time.monotonic() - started, 10)
+            pid = int(child_pid.read_text())
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            # Some container PID-1 implementations leave terminated orphans
+            # as zombies; those cannot perform inference or hold resources.
+            status = Path(f"/proc/{pid}/stat")
+            if status.is_file():
+                self.assertEqual(status.read_text().rsplit(")", 1)[1].split()[0],
+                                 "Z")
+            else:
+                self.fail("native child survived its scenario timeout")
+
+    def test_timeout_uses_windows_owned_process_tree_cleanup(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            spec = self.make_spec(temp, command=("adapter.exe",),
+                                  report_path=root / "probe.json")
+            args = SimpleNamespace(repo=root, build=root, timeout=2)
+            process = mock.MagicMock(pid=1234)
+            process.__enter__.return_value = process
+            process.communicate.side_effect = [
+                subprocess.TimeoutExpired("adapter.exe", 2), ("partial log", None)
+            ]
+            with mock.patch.object(VALIDATE_ALL, "is_windows", return_value=True), \
+                    mock.patch.object(VALIDATE_ALL, "runtime_env", return_value={}), \
+                    mock.patch.object(VALIDATE_ALL.subprocess, "Popen", return_value=process), \
+                    mock.patch.object(VALIDATE_ALL.subprocess, "run") as cleanup:
+                attempt = VALIDATE_ALL.run_attempt(spec, args)
+            self.assertEqual(attempt.returncode, 124)
+            self.assertEqual(cleanup.call_args.args[0],
+                             ["taskkill", "/PID", "1234", "/T", "/F"])
+            self.assertTrue(cleanup.call_args.kwargs["check"])
 
     def test_missing_probe_executable_is_a_row_failure_not_a_crash(self):
         with tempfile.TemporaryDirectory() as temp:

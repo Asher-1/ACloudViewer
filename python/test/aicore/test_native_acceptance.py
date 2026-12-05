@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import pytest
 
 
@@ -141,16 +142,30 @@ def test_native_numeric_acceptance(request, tmp_path):
         "release" if release else "developer", "--output",
         str(report), "--threads",
         str(config.getoption("--aicore-threads")), "--jobs", "1",
-        "--download-jobs", "1"
+        "--download-jobs", "1", "--timeout",
+        str(config.getoption("--aicore-native-timeout"))
     ]
     for option in ("tasks", "models"):
         value = config.getoption("--aicore-" + option)
-        if value != "all":
-            if option == "models" and value == "default":
-                pytest.fail(
-                    "The numeric gate needs 'all' or explicit native model patterns, not 'default'"
-                )
+        if option == "models" and value == "default":
+            import cloudViewer as cv
+            tasks = config.getoption("--aicore-tasks")
+            selected_tasks = (None if tasks == "all" else set(tasks.split(",")))
+            recipes = [
+                row for row in cv.aicore.example_catalog()
+                if row["default"] and
+                (selected_tasks is None or row["task"] in selected_tasks)
+            ]
+            value = ",".join(
+                sorted({row["primary_model"] for row in recipes}))
+            if not value:
+                pytest.fail("The selected low-memory profile has no models")
+            command += ["--models", value]
+        elif value != "all":
             command += ["--" + option, value]
+    scenarios = config.getoption("--aicore-scenarios")
+    if scenarios:
+        command += ["--scenarios", scenarios]
     baseline = config.getoption("--aicore-baseline-build")
     if baseline:
         command += ["--baseline-build", str(Path(baseline).resolve())]
@@ -172,3 +187,43 @@ def test_native_numeric_acceptance(request, tmp_path):
     assert payload["verdict"] == "PASS", payload
     assert payload["results"], "No selected numeric scenarios executed"
     assert not payload["failures"], payload["failures"]
+
+
+@pytest.mark.parametrize("timeout", [3600, 172800])
+@pytest.mark.parametrize("scenarios", ["", "querysplat"])
+def test_native_gate_forwards_timeout_and_scenario_scope(monkeypatch, tmp_path,
+                                                       timeout, scenarios):
+    options = {
+        "--aicore-native-build": str(tmp_path / "build"),
+        "--aicore-native-timeout": timeout,
+        "--aicore-acceptance": False,
+        "--aicore-device": "cpu",
+        "--aicore-threads": 4,
+        "--aicore-tasks": "querysplat",
+        "--aicore-models": "all",
+        "--aicore-scenarios": scenarios,
+        "--aicore-baseline-build": None,
+        "--aicore-reference": [],
+        "--aicore-data-root": None,
+    }
+    monkeypatch.setattr(sys.modules[__name__], "_check_runtime_identity",
+                        lambda installed, build: None)
+    monkeypatch.setitem(sys.modules, "cloudViewer",
+                        SimpleNamespace(__file__=str(tmp_path / "__init__.py")))
+
+    def execute(command, **kwargs):
+        assert command[command.index("--timeout") + 1] == str(timeout)
+        assert command[command.index("--threads") + 1] == "4"
+        assert command[command.index("--jobs") + 1] == "1"
+        if scenarios:
+            assert command[command.index("--scenarios") + 1] == scenarios
+        else:
+            assert "--scenarios" not in command
+        Path(command[command.index("--output") + 1]).write_text(
+            json.dumps(dict(verdict="PASS", results=[{}], failures=[])))
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(subprocess, "run", execute)
+    request = SimpleNamespace(config=SimpleNamespace(
+        getoption=options.__getitem__))
+    test_native_numeric_acceptance(request, tmp_path)

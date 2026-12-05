@@ -37,7 +37,7 @@ constexpr float kEpsLN = 1e-5f;  // torch nn.LayerNorm default
 
 // Exact (non-flash) attention over contiguous {dh, T, nh, B} q/k/v: identical
 // math to ggml_flash_attn_ext but F32 softmax/matmul throughout. Needed on
-// CUDA and Vulkan strict-accuracy sessions. CPU flash remains F32-exact.
+// CUDA strict-accuracy sessions; CPU and Vulkan retain their F32 flash path.
 // Returns head-major {dim, T, B} — drop-in for fa + reshape.
 ggml_tensor* exact_attention_core(ggml_context* ctx,
                                   ggml_tensor* q,
@@ -153,12 +153,12 @@ struct QuerySplatDecoder::Impl {
     std::unique_ptr<map_anything::GGUFModel> model;
     DecoderConfig* cfg = nullptr;
 
-    // Strict-accuracy CUDA/Vulkan sessions use explicit F32 attention.
+    // CUDA flash attention narrows F32 K/V internally. Vulkan flash attention
+    // preserves F32, so match the reference graph there.
     bool f32_accuracy = false;
     bool f32_attn() const {
         return f32_accuracy &&
-               (ggml_common::to_lower(be.name).rfind("cuda", 0) == 0 ||
-                ggml_common::to_lower(be.name).rfind("vulkan", 0) == 0);
+               ggml_common::to_lower(be.name).rfind("cuda", 0) == 0;
     }
 
     // staged weights
@@ -685,6 +685,17 @@ struct QuerySplatDecoder::Impl {
             ggml_build_forward_expand(graph, out_post_k);
             ggml_build_forward_expand(graph, out_post_v);
             ggml_build_forward_expand(graph, out_geom);
+        }
+        // Match the encoder's session-local F32 attention policy. The CPU
+        // kernel selects its reference FMA rounding through this node option;
+        // F32 tensor storage alone does not select that arithmetic.
+        if (f32_accuracy && be.name == "CPU") {
+            for (int i = 0; i < ggml_graph_n_nodes(graph); ++i) {
+                ggml_tensor* node = ggml_graph_node(graph, i);
+                if (node->op == GGML_OP_FLASH_ATTN_EXT) {
+                    ggml_flash_attn_ext_set_prec(node, GGML_PREC_F32);
+                }
+            }
         }
         galloc = ggml_gallocr_new(
                 ggml_backend_get_default_buffer_type(be.handle));
@@ -1509,6 +1520,23 @@ bool QuerySplatDecoder::tto_begin(int S,
         *out_color = m.lin(ctx, ctok, m.w("dh.weight"), m.w("dh.bias"));
     };
 
+    // The pinned reference uses vector-dot reductions for non-aligned F32
+    // contractions. SGEMM tail kernels change their summation order enough
+    // to alter TTO gradients. Annotate these nodes locally; shared backend
+    // policy and the encoder's inference graph remain untouched.
+    const auto annotate_tto_reductions = [&](ggml_cgraph* graph) {
+        if (!m.f32_accuracy || m.be.name != "CPU") return;
+        for (int i = 0; i < ggml_graph_n_nodes(graph); ++i) {
+            ggml_tensor* node = ggml_graph_node(graph, i);
+            if (node->op == GGML_OP_MUL_MAT &&
+                node->src[0]->type == GGML_TYPE_F32 &&
+                node->src[1]->type == GGML_TYPE_F32 &&
+                node->src[0]->ne[0] % 16 != 0) {
+                ggml_mul_mat_set_hint(node, GGML_HINT_CPU_F32_VEC_DOT);
+            }
+        }
+    };
+
     // ---- graph F ----
     {
         std::vector<BlockActs> acts;
@@ -1521,6 +1549,7 @@ bool QuerySplatDecoder::tto_begin(int S,
         m.tf_graph = ggml_new_graph_custom(ctx, kTtoNodes, false);
         ggml_build_forward_expand(m.tf_graph, od);
         ggml_build_forward_expand(m.tf_graph, oc);
+        annotate_tto_reductions(m.tf_graph);
         m.tf_galloc = ggml_gallocr_new(
                 ggml_backend_get_default_buffer_type(m.be.handle));
         if (!ggml_gallocr_alloc_graph(m.tf_galloc, m.tf_graph)) {
@@ -1592,6 +1621,7 @@ bool QuerySplatDecoder::tto_begin(int S,
             ggml_build_forward_expand(m.tb_graph, m.probe_dmem[i]);
             ggml_build_forward_expand(m.tb_graph, m.tb_out[i]);
         }
+        annotate_tto_reductions(m.tb_graph);
         m.tb_galloc = ggml_gallocr_new(
                 ggml_backend_get_default_buffer_type(m.be.handle));
         if (!ggml_gallocr_alloc_graph(m.tb_galloc, m.tb_graph)) {

@@ -50,12 +50,15 @@ PERSON_GROUPS = [
 ]
 
 VEHICLE_GROUPS = [
-    ("Color", ["yellow", "orange", "green", "gray", "red", "blue", "white",
-               "golden", "brown", "black"], -1.0),
-    ("Type", ["sedan", "suv", "van", "hatchback", "mpv", "pickup", "bus",
-              "truck", "estate"], -1.0),
+    ("Color", [
+        "yellow", "orange", "green", "gray", "red", "blue", "white", "golden",
+        "brown", "black"
+    ], -1.0),
+    ("Type", [
+        "sedan", "suv", "van", "hatchback", "mpv", "pickup", "bus", "truck",
+        "estate"
+    ], -1.0),
 ]
-
 
 
 def decode(probabilities, groups):
@@ -79,8 +82,8 @@ def decode(probabilities, groups):
     return attributes
 
 
-def independent_reference(source: Path, image: Path, family: str,
-                          work: Path):
+def independent_reference(source: Path, image: Path, family: str, work: Path,
+                          threads: int):
     """Run the pinned source ONNX in onnxruntime and decode its output.
 
     Preprocessing mirrors the upstream X-AnyLabeling PULC contract and the
@@ -95,7 +98,12 @@ def independent_reference(source: Path, image: Path, family: str,
         print(f"independent reference environment unavailable: {error}",
               file=sys.stderr)
         sys.exit(77)
+    cv2.setNumThreads(threads)
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = threads
+    options.inter_op_num_threads = 1
     session = ort.InferenceSession(str(source),
+                                   sess_options=options,
                                    providers=["CPUExecutionProvider"])
     input_info = session.get_inputs()[0]
     _, _, height, width = input_info.shape
@@ -107,10 +115,8 @@ def independent_reference(source: Path, image: Path, family: str,
     resized = cv2.resize(pixels, (width, height),
                          interpolation=cv2.INTER_LINEAR)
     normalized = resized.astype(np.float32) * np.float32(1.0 / 255.0)
-    normalized = (normalized - np.array([0.485, 0.456, 0.406],
-                                        dtype=np.float32)) / np.array(
-                                            [0.229, 0.224, 0.225],
-                                            dtype=np.float32)
+    normalized = (normalized - np.array([0.485, 0.456, 0.406], dtype=np.float32)
+                 ) / np.array([0.229, 0.224, 0.225], dtype=np.float32)
     blob = normalized.transpose(2, 0, 1)[np.newaxis, ...].astype(np.float32)
     (raw,) = session.run(None, {input_info.name: blob})
     probabilities = np.asarray(raw, dtype=np.float32).squeeze()
@@ -122,13 +128,16 @@ def independent_reference(source: Path, image: Path, family: str,
     reference = work / f"pulc-{family}-probabilities.npy"
     np.save(reference, probabilities)
     identity = work / f"pulc-{family}-reference.json"
-    identity.write_text(json.dumps({
-        "source_sha256": sha256_file(source),
-        "source_revision": "r20231111",
-        "family": family,
-        "probabilities": probabilities.tolist(),
-        "attributes": decode(probabilities.tolist(), groups),
-    }, indent=1) + "\n")
+    identity.write_text(
+        json.dumps(
+            {
+                "source_sha256": sha256_file(source),
+                "source_revision": "r20231111",
+                "family": family,
+                "probabilities": probabilities.tolist(),
+                "attributes": decode(probabilities.tolist(), groups),
+            },
+            indent=1) + "\n")
     return reference, identity
 
 
@@ -139,7 +148,8 @@ def main():
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--image", type=Path, required=True)
     parser.add_argument("--image-sha256", required=True)
-    parser.add_argument("--family", choices=("person", "vehicle"),
+    parser.add_argument("--family",
+                        choices=("person", "vehicle"),
                         required=True)
     parser.add_argument("--library", type=Path, required=True)
     parser.add_argument("--backend", required=True)
@@ -147,13 +157,20 @@ def main():
     parser.add_argument("--warmups", type=int, default=1)
     parser.add_argument("--repeats", type=int, default=2)
     parser.add_argument("--threads", type=int, default=4)
-    parser.add_argument("--max-diff", type=float, default=0.001,
-                        help="f32 source probability tolerance, owned by the manifest")
-    parser.add_argument("--keep-reference", type=Path,
-                        help="also store pulc-{family}-reference.json here so the "
-                             "ctest e2e row (AICORE_TEST_ATTRIBUTE_*_REFERENCE) "
-                             "can bind it")
+    parser.add_argument(
+        "--max-diff",
+        type=float,
+        default=0.001,
+        help="f32 source probability tolerance, owned by the manifest")
+    parser.add_argument(
+        "--keep-reference",
+        type=Path,
+        help="also store pulc-{family}-reference.json here so the "
+        "ctest e2e row (AICORE_TEST_ATTRIBUTE_*_REFERENCE) "
+        "can bind it")
     args = parser.parse_args()
+    if args.threads <= 0:
+        parser.error("--threads must be positive")
     # The public probe imports cv2 in this same interpreter; a missing
     # environment capability is a skip (77), never a gate failure.
     try:
@@ -170,28 +187,43 @@ def main():
         raise SystemExit("pinned input image SHA-256 mismatch")
 
     args.report.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(
-            dir=args.report.parent, prefix="pulc-reference-") as folder:
-        reference, identity = independent_reference(
-            args.source, args.image, args.family, Path(folder))
+    with tempfile.TemporaryDirectory(dir=args.report.parent,
+                                     prefix="pulc-reference-") as folder:
+        reference, identity = independent_reference(args.source,
+                                                    args.image, args.family,
+                                                    Path(folder), args.threads)
         if args.keep_reference:
             args.keep_reference.mkdir(parents=True, exist_ok=True)
             shutil.copy2(identity, args.keep_reference / identity.name)
         command = [
-            sys.executable, str(PROBE),
-            "--library", str(args.library.resolve()),
-            "--model", str(args.model),
-            "--image", str(args.image),
-            "--reference", str(reference),
-            "--reference-sha256", sha256_file(reference),
-            "--source-identity", str(identity),
-            "--source-identity-sha256", sha256_file(identity),
-            "--backend", args.backend,
-            "--quant", "f32",
-            "--warmups", str(args.warmups),
-            "--repeats", str(args.repeats),
-            "--threads", str(args.threads),
-            "--json-out", str(args.report),
+            sys.executable,
+            str(PROBE),
+            "--library",
+            str(args.library.resolve()),
+            "--model",
+            str(args.model),
+            "--image",
+            str(args.image),
+            "--reference",
+            str(reference),
+            "--reference-sha256",
+            sha256_file(reference),
+            "--source-identity",
+            str(identity),
+            "--source-identity-sha256",
+            sha256_file(identity),
+            "--backend",
+            args.backend,
+            "--quant",
+            "f32",
+            "--warmups",
+            str(args.warmups),
+            "--repeats",
+            str(args.repeats),
+            "--threads",
+            str(args.threads),
+            "--json-out",
+            str(args.report),
         ]
         completed = subprocess.run(command, capture_output=True, text=True)
         sys.stderr.write(completed.stderr)
@@ -209,12 +241,11 @@ def main():
     wrapped["source_sha256"] = args.source_sha256
     wrapped["source_onnx_sha256"] = args.source_sha256
     wrapped["family"] = args.family
-    args.report.write_text(json.dumps(wrapped, ensure_ascii=False, indent=2)
-                           + "\n")
+    args.report.write_text(
+        json.dumps(wrapped, ensure_ascii=False, indent=2) + "\n")
     # The tolerance belongs to the manifest; surface a mismatch in the exit
     # code even when the probe's own threshold happens to agree.
-    if (report["maximum_output_error"] >= args.max_diff
-            or not report["pass"]):
+    if (report["maximum_output_error"] >= args.max_diff or not report["pass"]):
         return 1
     return 0
 
