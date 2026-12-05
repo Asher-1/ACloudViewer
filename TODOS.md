@@ -4389,3 +4389,74 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   producer-checks.json,capture_source.py,run_gate.py,queue-registration.json};
   landing-v864-recovery/{preparation.json,mapping-checks.json,ui-selection.json,
   run_gate.py,queue-registration.json}. Both TODO documents remain required.
+
+### Qualified Hyper/CC3M owners and retained acceptance gaps (v865-v871)
+
+- Hyper-YOLO now passes its original-source gate: 24 scenarios across two
+  models, four inputs and CPU/CUDA/Vulkan, plus both Qt-major builds and
+  contracts. Commit 171bb7ea7 preserves complete source-parameter accounting
+  and the existing strict-F32 Vulkan operand policy. Its scoped receipt is
+  hyper-v825-native/receipt.json (SHA-256
+  311b5ba0ce790876d71fd6bc1de0b10ce31533ce774397aedb34838831abfae3).
+- CC3M now passes twelve original-source scenarios across CPU/CUDA/Vulkan
+  and six regular World-L regression scenarios. Commit f23d00b7a accepts the
+  original inferred reshape dimension and preserves strict-F32 guide dot
+  products on Vulkan. Both Qt builds and operator controls pass; original
+  numeric bounds are unchanged. world-cc3m-v826-native/receipt.json has SHA-256
+  ac6031a2902ed6c1448c66377e1bc7242c3d2431c938c62f709fee395cdb0679.
+- RAM's original description field may be an empty string. Commit 97da4307c
+  corrects the worker test to require a string while preserving ordered
+  geometry, labels, replacement and repeat assertions. Twelve original-method
+  controls pass; the complete component/worker rerun remains pending.
+- Face catalog recovery exposed incomplete URL/task assertions for the
+  three published five-landmark models, followed by a QStringBuilder test
+  compilation error. v871 retains both failures and reruns the unchanged
+  cold-cache, numerical and dual-Qt UI gates after materializing each URL
+  branch as QString. No fresh face-catalog completion is claimed yet.
+- SAM single-point camera captures still fail the original 0.99 mask-IoU
+  requirement; the mixed-point capture passes its tested Vulkan case. The
+  automatic multimask selection and matching object token need diagnosis.
+  The two-class OBB exports also retain original-source numerical failures.
+  Neither failure is a backend-parity pass or an accepted limitation.
+- Evidence above is under build_app/Testing/parity-continuation/
+  model-port-inspection. Fresh aggregate regression, remaining source models,
+  real UI workflows and native platform acceptance are still required.
+  Historical 163/204 declaration coverage is not a fresh completion count.
+  Keep both TODO documents until the complete acceptance surface passes.
+- Fresh v873 extraction supersedes the historical declaration count:
+  166/204 configurations have complete dependency declarations; 38 remain
+  unmatched across 25 adapter types. This is structural coverage only.
+  upstream-v873-current/receipt.json pins the current manifest and source
+  files. The v872 frozen-runtime diagnostic reproduces positive-point IoU
+  0.465096999 for the default mask and 0.999830422 for the highest-scored
+  multimask candidate. Original negative-point truth is empty, while current
+  candidates retain foreground pixels; the original camera implementation
+  explicitly clears masks when the object-presence logit is nonpositive.
+  Product correction and complete three-frame/backend regression are pending.
+
+### Qualified face catalog and source-topology diagnosis (v874-v878)
+
+- Commits 737fa6224 and 2afb24d83 qualify the three published YOLOv6Face
+  entries and preserve their exact byte counts and SHA-256 values through
+  the existing shared asset catalog. The unchanged cold-cache preparation,
+  twelve original-source scenarios per CPU/CUDA/Vulkan backend with two
+  process repeats, and three actual catalog-UI repetitions per Qt major pass.
+  yolov6-face-v828-catalog/receipt.json has SHA-256
+  d4eea55436978c13ade694244af8a53c05fb501be100636dbde745309ffadf0b.
+- SAM-HQ's B/L floating and H dynamic-quantized original exports have twelve
+  independent reference captures. Both Qt builds and C API contracts pass;
+  repeated numerical acceptance is running and remains unqualified until
+  every selected scenario finishes. The camera point fix is prepared in the
+  existing SAM owner; its original 0.99 per-frame IoU gate remains unchanged.
+- The v877 static comparison isolates a missing SPPF.cv1 SiLU in both exact
+  car/bus OBB conversions. The new topology constructor emits no activation,
+  whereas each original ONNX has Conv/Sigmoid/Mul edges. All mapped
+  convolution inputs, strides, pads, dilations and groups match. The v878
+  candidate restores source activation at the existing parameter mapper;
+  controls on 96 and 72 real convolution groups change exactly one activation
+  per model and preserve every parameter. This is conversion diagnosis only;
+  the candidate is not yet landed or inference-qualified.
+- Retain RAM, tracker/remote workflow recovery, remaining source families,
+  fresh aggregate regression, actual UI and native platform gaps. Structural
+  coverage remains 166/204 dependency declarations, with 38 unmatched rows.
+  Neither TODO document is complete or eligible for deletion.
