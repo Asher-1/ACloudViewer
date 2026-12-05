@@ -4319,3 +4319,33 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   Declaration coverage remains 163/204. Complete UI/workflow, catalog and
   publication qualification, fresh aggregate regression and the remaining
   configurations are still required; both TODO documents remain open.
+
+### ResNet50 source component continuation (v861/v862)
+
+- The exact configured official ResNet50 export is pinned locally at
+  102,155,795 bytes, SHA-256
+  `0892020811f9ff566426b4a3e1e77b83619147e6cdaedfdf8d9fd064474e17d0`.
+  An initial GitHub metadata API rejection is retained; two existing official
+  release inventories agree on the asset identity and size. This is source
+  acquisition, not inference acceptance.
+- Delayed candidates extend the existing YOLO classifier, converter and
+  original-source probe. All 108 learned parameters map unchanged to existing
+  operators. Controls pass 223 parameter/topology checks, 100 exact original
+  preprocessing comparisons and 44 deterministic producer checks. Preprocessing
+  directly resizes the complete crop to 224x224 and normalizes in double
+  precision before storing float32; it does not use the other classifiers'
+  center-crop profile.
+- The strict real F32 conversion and original-source component gate is
+  registered after CSL recovery and before the fresh aggregate snapshot in
+  the sole serial queue. CPU/CUDA/Vulkan and Qt6 CPU each require three
+  scenarios and two independent process attempts with unchanged donor numeric
+  checks. Source landing, real conversion and learned-model execution remain
+  pending. Build jobs remain two, inference threads at most six, one heavy
+  command at a time.
+- Evidence: resnet-v861-source/{source-download.json,
+  source-download-attempt-1.json,graph.json}; resnet-v862-owner/{landing.json,
+  mapping-checks.json,preprocess-checks.json,producer-checks.json,
+  queue-registration.json,run_gate.py}, under model-port-inspection.
+  The complete YOLOv5 detection/crop/ResNet labeling workflow, its run-only UI,
+  catalog/publication and native platform gates remain open. Declaration
+  coverage remains 163/204; both TODO documents must be retained.
