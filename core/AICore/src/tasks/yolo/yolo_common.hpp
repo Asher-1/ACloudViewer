@@ -119,11 +119,15 @@ struct ModelMeta {
     int nk = 0;         // pose: keypoint values (kpt_shape[0]*kpt_shape[1])
     int kpt_ndim = 0;   // pose: dims per keypoint (2 = xy, 3 = xy+visible)
     int kpt_scale = 1;  // pose raw coordinates: 1 for Pose26, 2 for Pose
-    int ne = 0;         // obb: angle channels (1)
+    std::vector<std::string> keypoint_names;
+    std::string pose_annotation_style;
+    int ne = 0;                 // obb: angle channels (1)
     bool angle_logits = false;  // OBB sigmoid/pi encoding; OBB26 uses radians
     bool classify_crop_first = false;
     int nl = 3;
     int imgsz = 640;
+    int input_width = 640;
+    int input_height = 640;
     int reg_max = 16;
     int anchors_per_cell = 1;
     std::vector<int64_t> anchor_wh;

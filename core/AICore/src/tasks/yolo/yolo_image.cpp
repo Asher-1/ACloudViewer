@@ -170,24 +170,35 @@ void unscale_pose(std::vector<PoseDetection>& poses,
                   const LetterboxInfo& info,
                   int kpt_ndim,
                   int image_w,
-                  int image_h) {
+                  int image_h,
+                  bool face_landmarks) {
+    // X-AnyLabeling's face adapter uses continuous padding, then NumPy's
+    // round-to-even. Its shape groups follow reversed NMS order.
+    const double ratio = std::min(double(info.imgsz_w) / image_w,
+                                  double(info.imgsz_h) / image_h);
+    const float pad_x = face_landmarks
+                                ? float((info.imgsz_w - image_w * ratio) / 2)
+                                : float(info.pad_w);
+    const float pad_y = face_landmarks
+                                ? float((info.imgsz_h - image_h * ratio) / 2)
+                                : float(info.pad_h);
+    const float scale = face_landmarks ? float(ratio) : info.scale;
+    auto unscale = [&](float value, float pad, int limit) {
+        const float pixel =
+                std::clamp((value - pad) / scale, 0.0f, float(limit));
+        return face_landmarks ? std::nearbyint(pixel) : pixel;
+    };
     for (auto& p : poses) {
-        p.det.x1 = std::clamp((p.det.x1 - info.pad_w) / info.scale, 0.0f,
-                              static_cast<float>(image_w));
-        p.det.y1 = std::clamp((p.det.y1 - info.pad_h) / info.scale, 0.0f,
-                              static_cast<float>(image_h));
-        p.det.x2 = std::clamp((p.det.x2 - info.pad_w) / info.scale, 0.0f,
-                              static_cast<float>(image_w));
-        p.det.y2 = std::clamp((p.det.y2 - info.pad_h) / info.scale, 0.0f,
-                              static_cast<float>(image_h));
+        p.det.x1 = unscale(p.det.x1, pad_x, image_w);
+        p.det.y1 = unscale(p.det.y1, pad_y, image_h);
+        p.det.x2 = unscale(p.det.x2, pad_x, image_w);
+        p.det.y2 = unscale(p.det.y2, pad_y, image_h);
         for (size_t k = 0; k + 1 < p.kpts.size(); k += kpt_ndim) {
-            p.kpts[k] = std::clamp((p.kpts[k] - info.pad_w) / info.scale, 0.0f,
-                                   static_cast<float>(image_w));
-            p.kpts[k + 1] =
-                    std::clamp((p.kpts[k + 1] - info.pad_h) / info.scale, 0.0f,
-                               static_cast<float>(image_h));
+            p.kpts[k] = unscale(p.kpts[k], pad_x, image_w);
+            p.kpts[k + 1] = unscale(p.kpts[k + 1], pad_y, image_h);
         }
     }
+    if (face_landmarks) std::reverse(poses.begin(), poses.end());
 }
 
 void unscale_obb(std::vector<OBBDetection>& obbs, const LetterboxInfo& info) {

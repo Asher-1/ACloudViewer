@@ -70,7 +70,8 @@ void unscale_pose(std::vector<PoseDetection>& poses,
                   const LetterboxInfo& info,
                   int kpt_ndim,
                   int image_w,
-                  int image_h);
+                  int image_h,
+                  bool face_landmarks = false);
 
 // Map OBB centers/extents back to original image pixels (angle unchanged).
 void unscale_obb(std::vector<OBBDetection>& obbs, const LetterboxInfo& info);

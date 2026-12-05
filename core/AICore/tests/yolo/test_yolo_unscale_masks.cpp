@@ -173,6 +173,27 @@ TEST(YoloPoseGeometry, UsesTwoDimensionalKeypointsWithoutVisibility) {
     EXPECT_EQ(poses[0].kpts, (std::vector<float>{10.0f, 15.0f, 90.0f, 35.0f}));
 }
 
+TEST(YoloPoseGeometry, FaceUsesContinuousPaddingEvenRoundingAndSourceOrder) {
+    // Upstream 192x320 canvas over a 200x101 image: continuous y pad is
+    // 15.2, while the resized raster has 15 integer top-padding pixels.
+    yolo::PoseDetection first, second;
+    first.det = {4.0f, 19.2f, 400.0f, 190.0f, 0.9f, 0};
+    first.kpts = {4.0f, 19.2f, -1.0f, 400.0f};
+    second.det = {12.0f, 27.2f, 20.0f, 35.2f, 0.8f, 0};
+    second.kpts = {12.0f, 27.2f};
+    std::vector<yolo::PoseDetection> poses{first, second};
+    const yolo::LetterboxInfo info{1.6f, 0, 15, 320, 162, 320, 192};
+    yolo::unscale_pose(poses, info, 2, 200, 101, true);
+    EXPECT_FLOAT_EQ(poses[0].det.score, 0.8f);
+    EXPECT_FLOAT_EQ(poses[0].det.x1, 8.0f);
+    EXPECT_FLOAT_EQ(poses[0].det.x2, 12.0f);
+    // The float32 representation of 19.2 yields 2.5000005 after unscaling,
+    // so the pinned NumPy function rounds its y coordinate upward.
+    EXPECT_EQ(poses[1].kpts, (std::vector<float>{2, 3, 0, 101}));
+    EXPECT_FLOAT_EQ(poses[1].det.x2, 200.0f);
+    EXPECT_FLOAT_EQ(poses[1].det.y2, 101.0f);
+}
+
 // Source pixel (x, y) -> canvas window coordinate, mirroring the sampling
 // convention of unscale_masks (nearest, floor((p + 0.5) * scale - 0.5) + pad
 // minus the window origin).

@@ -122,8 +122,8 @@ aicore_yolo_options_get_mask_policy(const aicore_yolo_options* opts);
  * back to the default. log_level: 0=DEBUG,1=INFO,2=WARN,3=ERROR. */
 AICORE_CAPI void aicore_yolo_options_set_log_level(aicore_yolo_options* opts,
                                                    int log_level);
-/* Override the inference input size (0 = use the square imgsz from the GGUF
- * metadata; both dimensions must be > 0 once set). */
+/* Override the inference input size (0 = use the declared GGUF input canvas;
+ * both dimensions must be > 0 once set). */
 AICORE_CAPI void aicore_yolo_options_set_input_size(aicore_yolo_options* opts,
                                                     int width,
                                                     int height);
@@ -596,7 +596,7 @@ typedef struct aicore_yolo_keypoint {
 
 typedef struct aicore_yolo_pose_result aicore_yolo_pose_result;
 
-/** Run pose estimation on a borrowed RGB buffer (person boxes + COCO-17
+/** Run pose estimation on a borrowed RGB buffer (boxes and model-defined
  *  keypoints). Thresholds come from the context (see
  *  aicore_yolo_set_detect_thresholds). Returns NULL on failure; inspect
  *  aicore_yolo_last_error(). Valid until aicore_yolo_pose_result_free. */
@@ -614,6 +614,16 @@ AICORE_CAPI aicore_yolo_detection
 aicore_yolo_pose_det_at(const aicore_yolo_pose_result* res, int index);
 /** Keypoint count per detection (17 for the shipped COCO models). */
 AICORE_CAPI int aicore_yolo_pose_kpt_count(const aicore_yolo_pose_result* res);
+/** Model-declared keypoint name, owned by the result; NULL when absent or
+ *  out of range. Older COCO models may omit names. */
+AICORE_CAPI const char* aicore_yolo_pose_kpt_name(
+        const aicore_yolo_pose_result* res, int kpt);
+/** Model-declared annotation convention, owned by the result. NULL means
+ *  standard pose; "face_landmarks" keeps every named point without a
+ *  visibility score, using rounded source coordinates and source group order.
+ */
+AICORE_CAPI const char* aicore_yolo_pose_annotation_style(
+        const aicore_yolo_pose_result* res);
 /** Get the k-th keypoint of the i-th detection (zeroed when out of
  *  range). */
 AICORE_CAPI aicore_yolo_keypoint
