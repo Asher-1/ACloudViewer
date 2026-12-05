@@ -2671,6 +2671,9 @@ void AnnotationWorker::infer(const QString& modelPath,
                     "left_wrist",     "right_wrist", "left_hip",
                     "right_hip",      "left_knee",   "right_knee",
                     "left_ankle",     "right_ankle"};
+            const bool faceLandmarks =
+                    qstrcmp(aicore_yolo_pose_annotation_style(pose),
+                            "face_landmarks") == 0;
             for (int i = 0; i < aicore_yolo_pose_det_count(pose); ++i) {
                 const aicore_yolo_detection box =
                         aicore_yolo_pose_det_at(pose, i);
@@ -2683,19 +2686,23 @@ void AnnotationWorker::infer(const QString& modelPath,
                     const aicore_yolo_keypoint keypoint =
                             aicore_yolo_pose_kpt_at(pose, i, k);
                     // The upstream COCO pose adapters use kpt_threshold=0.25.
-                    if (keypoint.visibility < 0.25f ||
-                        (keypoint.x == 0 && keypoint.y == 0) ||
-                        keypoint.x < box.x1 || keypoint.x > box.x2 ||
-                        keypoint.y < box.y1 || keypoint.y > box.y2)
+                    if (!faceLandmarks &&
+                        (keypoint.visibility < 0.25f ||
+                         (keypoint.x == 0 && keypoint.y == 0) ||
+                         keypoint.x < box.x1 || keypoint.x > box.x2 ||
+                         keypoint.y < box.y1 || keypoint.y > box.y2))
                         continue;
                     AnnotationShape point;
                     point.type = QStringLiteral("point");
+                    const char* name = aicore_yolo_pose_kpt_name(pose, k);
                     point.label =
-                            k < 17 ? QString::fromLatin1(kCocoKeypoints[k])
-                                   : tr("keypoint %1").arg(k);
+                            name     ? QString::fromUtf8(name)
+                            : k < 17 ? QString::fromLatin1(kCocoKeypoints[k])
+                                     : tr("keypoint %1").arg(k);
                     point.points = {QPointF(int(keypoint.x), int(keypoint.y))};
-                    point.extra.insert(QStringLiteral("score"),
-                                       double(keypoint.visibility));
+                    if (!faceLandmarks)
+                        point.extra.insert(QStringLiteral("score"),
+                                           double(keypoint.visibility));
                     point.extra.insert(QStringLiteral("group_id"), i);
                     result.shapes.append(point);
                 }

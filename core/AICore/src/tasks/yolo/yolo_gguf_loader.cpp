@@ -52,6 +52,13 @@ static void parse_meta(const gguf_context* g, ModelMeta& meta) {
     meta.ne = (int)key_or(g, "yolo.ne", 0);
     meta.nl = (int)key_or(g, "yolo.nl", 3);
     meta.imgsz = (int)key_or(g, "yolo.imgsz", 640);
+    meta.input_width = (int)key_or(g, "yolo.input_width", meta.imgsz);
+    meta.input_height = (int)key_or(g, "yolo.input_height", meta.imgsz);
+    meta.pose_annotation_style = str_or(g, "yolo.pose_annotation_style", "");
+    if (int64_t id = gguf_find_key(g, "yolo.keypoint_names"); id >= 0) {
+        for (size_t i = 0; i < gguf_get_arr_n(g, id); ++i)
+            meta.keypoint_names.emplace_back(gguf_get_arr_str(g, id, i));
+    }
 
     if (int64_t id = gguf_find_key(g, "yolo.kpt_shape");
         id >= 0 && gguf_get_arr_n(g, id) >= 2) {
@@ -280,6 +287,22 @@ std::unique_ptr<ModelDef> load_gguf(const std::string& path) {
          (model->meta.kpt_ndim != 2 && model->meta.kpt_ndim != 3) ||
          (model->meta.kpt_scale != 1 && model->meta.kpt_scale != 2))) {
         YOLO_LOG_ERROR("pose model without valid yolo.nk/kpt_shape");
+        gguf_free(g);
+        ggml_free(weight_ctx);
+        return nullptr;
+    }
+    const auto& meta = model->meta;
+    if (meta.input_width <= 0 || meta.input_height <= 0 ||
+        (!meta.keypoint_names.empty() &&
+         (meta.task != "pose" ||
+          meta.nk / meta.kpt_ndim != (int)meta.keypoint_names.size() ||
+          std::any_of(meta.keypoint_names.begin(), meta.keypoint_names.end(),
+                      [](const std::string& name) { return name.empty(); }))) ||
+        (!meta.pose_annotation_style.empty() &&
+         (meta.pose_annotation_style != "face_landmarks" ||
+          meta.task != "pose" || meta.nk != 10 || meta.kpt_ndim != 2 ||
+          meta.keypoint_names.size() != 5))) {
+        YOLO_LOG_ERROR("invalid input canvas or pose annotation metadata");
         gguf_free(g);
         ggml_free(weight_ctx);
         return nullptr;

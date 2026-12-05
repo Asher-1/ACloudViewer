@@ -215,6 +215,9 @@ TEST(YoloCApiContract, FailedLoadIntrospectionInferenceAndRecovery) {
     EXPECT_EQ(aicore_yolo_pose_det_count(nullptr), 0);
     EXPECT_EQ(aicore_yolo_pose_det_at(nullptr, 0).score, 0.0f);
     EXPECT_EQ(aicore_yolo_pose_kpt_count(nullptr), 0);
+    EXPECT_EQ(aicore_yolo_pose_kpt_name(nullptr, -1), nullptr);
+    EXPECT_EQ(aicore_yolo_pose_kpt_name(nullptr, 0), nullptr);
+    EXPECT_EQ(aicore_yolo_pose_annotation_style(nullptr), nullptr);
     EXPECT_EQ(aicore_yolo_pose_kpt_at(nullptr, 0, 0).x, 0.0f);
     EXPECT_EQ(aicore_yolo_pose_det_class_name(nullptr, 0), nullptr);
     EXPECT_EQ(aicore_yolo_obb_count(nullptr), 0);

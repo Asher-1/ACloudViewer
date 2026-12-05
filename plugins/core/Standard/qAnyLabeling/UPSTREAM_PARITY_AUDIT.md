@@ -6401,3 +6401,43 @@ five-point UI/coordinate semantics, catalog and three-backend numeric gates
 remain open. PDF rendering, formula preview, the remaining exact model/workflow
 bindings, complete current-artifact aggregates and native platform acceptance
 also remain open. Keep both TODOs and the command-local six-thread resource cap.
+
+
+### Continuation v820-v821: original YOLOv6Face exports through the existing engine
+
+- The Small, Medium and Large original exports now convert to the existing
+  AICore YOLO pose engine. No production ONNX or TensorRT runtime is added.
+  Preserve the original four strides, the Small 320x192 input canvas, five
+  two-coordinate landmarks and original max_det=1000. Task metadata owns
+  landmark names and the face annotation style; the public typed result
+  exposes them to the existing qAnyLabeling worker and custom GGUF importer.
+- Match the original float32 rescaling, round-to-even, clipping and output
+  order. Preserve all five points, the original `nost_tip` label and source
+  grouping order when saving annotations. Standard COCO pose behavior stays
+  on its existing path.
+- Final F32 acceptance passes 36/36 original-source comparisons across
+  CPU/CUDA/Vulkan: three models, two images, a low-confidence case and a
+  zero-output image, with one warmup and two measured forwards per row.
+  Ordered boxes and landmarks match exactly; maximum score error is
+  3.039836883544922e-06. Existing YOLOv8n COCO pose and YOLO11s detection pass
+  six additional original-source rows across all three backends.
+- Both Qt majors build the affected runtime/plugin/test targets and pass
+  three focused CTests each. Eighteen real-GL custom-model imports and saved
+  annotation comparisons pass (three models, two Qt majors, three repeats).
+  The existing workspace gate also passes three repeats per Qt major.
+  Native CUDA and CPU/Vulkan operator gates pass; the latter retains its
+  declared CUDA-only operator skip. The strict qAnyLabeling ABI check passes.
+- F16 and Q8_0 remain unqualified: the initial 81-row candidate sweep has
+  50 passes and 31 failures, including integer geometry differences and
+  Q8_0 score errors. Raw failed receipts are retained. The corrected source
+  max_det and final acceptance above qualify only the three local F32 files.
+- Evidence below the established model-port-inspection root:
+  yolov6-face-v820-native/{gate-receipt.json,landing.json};
+  yolov6-face-v821-source-limit/{qualification-summary.json,numeric-receipt.json,
+  gate-receipt.json,existing-models.json}. The final numeric/UI receipts pin
+  libAICore SHA-256 884eeba6cee1185bf2dcd7a900799242fe728990ab1d6a577d7b887ca0722817.
+- These files are local-only. Stable publication URLs, task catalog/digests
+  and common-manifest consumers remain pending; the 156 declaration matches
+  and 48 unmatched upstream configurations are not changed by this scoped
+  result. Full current-binary GroundingDINO 23-scenario acceptance, the SAM3
+  shared-owner regression and the remaining workflow aggregates stay open.

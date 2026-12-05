@@ -2699,6 +2699,72 @@ int runRmbg(QMainWindow* window,
     return 0;
 }
 
+int runYoloFace(QMainWindow* window,
+                QTemporaryDir& work,
+                const QStringList& inputs,
+                const QString& capture) {
+    qputenv("CLOUDVIEWER_DATA_ROOT", work.path().toUtf8());
+    const QString image = work.filePath("friends.jpg");
+    if (!check(QFile::copy(inputs[1], image), "Stage the real face image"))
+        return 1;
+    QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
+    for (auto* action : window->findChildren<QAction*>())
+        if (action->property("qAnyToolbarId").toString() == "auto_label")
+            action->setChecked(true);
+    if (!check(importCustomModel(window, "yolov8n-pose-source-f32.gguf",
+                                 inputs[0]),
+               "Import the face GGUF using the existing pose executor"))
+        return 1;
+    auto* backend = window->findChild<QComboBox*>("AnnotationBackend");
+    auto* confidence =
+            window->findChild<QDoubleSpinBox*>("AnnotationConfidence");
+    auto* iou = window->findChild<QDoubleSpinBox*>("AnnotationIou");
+    if (!check(backend && confidence && iou, "Face inference controls"))
+        return 1;
+    backend->setCurrentIndex(backend->findData("cpu"));
+    confidence->setValue(.25);
+    iou->setValue(.45);
+    QString status;
+    if (!check(runAndWait(window, &status, nullptr),
+               "Run the imported face model"))
+        return 1;
+    const auto document = readJson(work.filePath("friends.json"));
+    const auto shapes = document["shapes"].toArray();
+    const QStringList names{
+            "face",     "left_eye",          "right_eye",
+            "nost_tip", "left_mouth_corner", "right_mouth_corner"};
+    if (!check(!shapes.isEmpty() && shapes.size() % 6 == 0,
+               "Every face retains its five landmarks"))
+        return 1;
+    for (int i = 0; i < shapes.size(); ++i) {
+        const auto shape = shapes[i].toObject();
+        const bool box = i % 6 == 0;
+        if (!check(shape["label"] == names[i % 6] &&
+                           shape["group_id"].toInt(-1) == i / 6 &&
+                           shape["shape_type"] ==
+                                   (box ? "rectangle" : "point") &&
+                           (box ? shape["score"].toDouble() >= .25
+                                : shape["score"].isNull() ||
+                                            shape["score"].isUndefined()),
+                   "Face labels, groups and absent landmark scores match the "
+                   "source"))
+            return 1;
+    }
+    QFile output(capture);
+    const auto bytes = QJsonDocument(document).toJson();
+    if (!check(output.open(QIODevice::WriteOnly) &&
+                       output.write(bytes) == bytes.size(),
+               "Retain the actual face sidecar for original-source comparison"))
+        return 1;
+    if (!check(runAndWait(window, &status, nullptr) &&
+                       readJson(work.filePath("friends.json"))["shapes"] ==
+                               shapes,
+               "Repeated face replacement is stable"))
+        return 1;
+    std::fprintf(stderr, "YOLOv6 Face custom GGUF run path PASS\n");
+    return 0;
+}
+
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
     QTemporaryDir settingsDir;
@@ -2707,6 +2773,7 @@ int main(int argc, char** argv) {
         (argc == 5 && QByteArray(argv[2]) != "--yolov8-seg" &&
          QByteArray(argv[2]) != "--yolo-seg" &&
          QByteArray(argv[2]) != "--yolo-pose" &&
+         QByteArray(argv[2]) != "--yolo-face" &&
          QByteArray(argv[2]) != "--yolo-obb" &&
          QByteArray(argv[2]) != "--yolo-world" &&
          QByteArray(argv[2]) != "--yolo-detect" &&
@@ -2732,6 +2799,7 @@ int main(int argc, char** argv) {
             argc == 3 && QByteArray(argv[2]) == "--grounding-hq";
     const bool yolov8Seg = argc >= 3 && QByteArray(argv[2]) == "--yolov8-seg";
     const bool yoloPoseOnly = argc == 5 && QByteArray(argv[2]) == "--yolo-pose";
+    const bool yoloFaceOnly = argc == 5 && QByteArray(argv[2]) == "--yolo-face";
     const bool yoloObbOnly = argc == 5 && QByteArray(argv[2]) == "--yolo-obb";
     const bool yoloDetectOnly =
             argc == 5 && QByteArray(argv[2]) == "--yolo-detect";
@@ -2752,12 +2820,12 @@ int main(int argc, char** argv) {
     const QByteArray rmbgFilename =
             rmbgOnly && argc == 4 ? QByteArray(argv[3])
                                   : QByteArray("bria-rmbg-1.4-source-f32.gguf");
-    const bool explicitMode = taggedOnly || classifierOnly || ocrOnly ||
-                              attributeOnly || wevisoneOnly || florenceOnly ||
-                              groundingOnly || groundingHQOnly ||
-                              dfineSegOnly || rtdetrOnly || scrfdOnly ||
-                              rmbgOnly || yoloSegOnly || yoloPoseOnly ||
-                              yoloObbOnly || yoloWorldOnly || yoloDetectOnly;
+    const bool explicitMode =
+            taggedOnly || classifierOnly || ocrOnly || attributeOnly ||
+            wevisoneOnly || florenceOnly || groundingOnly || groundingHQOnly ||
+            dfineSegOnly || rtdetrOnly || scrfdOnly || rmbgOnly ||
+            yoloSegOnly || yoloPoseOnly || yoloFaceOnly || yoloObbOnly ||
+            yoloWorldOnly || yoloDetectOnly;
     if (argc >= 3 && !explicitMode) return 2;
     QCoreApplication::setOrganizationName(QStringLiteral("ACloudViewerTests"));
     QCoreApplication::setApplicationName(QStringLiteral("qAnyLabelingRunPath"));
@@ -2783,6 +2851,9 @@ int main(int argc, char** argv) {
                                               aicore_facedetect_model_cache_dir,
                                               aicore_facedetect_free_buffer),
                                       root + "friends_faces/query/friends1.jpg"}
+            : yoloFaceOnly
+                    ? QStringList{QString::fromLocal8Bit(argv[4]),
+                                  root + "friends_faces/query/friends1.jpg"}
             : yoloSegOnly || yoloPoseOnly || yoloObbOnly || yoloWorldOnly ||
                             yoloDetectOnly
                     ? QStringList{catalogWeight((yoloSegFamily + "-f32.gguf")
@@ -2901,16 +2972,18 @@ int main(int argc, char** argv) {
                                          attributeOnly || wevisoneOnly ||
                                          dfineSegOnly || rtdetrOnly ||
                                          scrfdOnly || rmbgOnly || yoloSegOnly ||
-                                         yoloPoseOnly || yoloObbOnly ||
-                                         yoloWorldOnly || yoloDetectOnly
+                                         yoloPoseOnly || yoloFaceOnly ||
+                                         yoloObbOnly || yoloWorldOnly ||
+                                         yoloDetectOnly
                                  ? "FAIL"
                                  : "SKIP",
                          needed.toLocal8Bit().constData());
             return taggedOnly || classifierOnly || ocrOnly || attributeOnly ||
                                    wevisoneOnly || dfineSegOnly || rtdetrOnly ||
                                    scrfdOnly || rmbgOnly || yoloSegOnly ||
-                                   yoloPoseOnly || yoloObbOnly ||
-                                   yoloWorldOnly || yoloDetectOnly
+                                   yoloPoseOnly || yoloFaceOnly ||
+                                   yoloObbOnly || yoloWorldOnly ||
+                                   yoloDetectOnly
                            ? 1
                            : 77;
         }
@@ -2965,6 +3038,9 @@ int main(int argc, char** argv) {
         return runFlorence(window, workDir, required[0], required[1]);
     if (groundingOnly) return runGrounding(window, workDir, required);
     if (groundingHQOnly) return runGroundingHQ(window, workDir, required);
+    if (yoloFaceOnly)
+        return runYoloFace(window, workDir, required,
+                           QString::fromLocal8Bit(argv[3]));
     if (yoloSegOnly || yoloPoseOnly || yoloObbOnly || yoloWorldOnly ||
         yoloDetectOnly)
         return runYoloAnnotation(

@@ -593,7 +593,8 @@ def bind(library):
         "free": (None, [c.c_void_p]),
         "last_error": (c.c_char_p, [c.c_void_p]),
         "context_device": (c.c_char_p, [c.c_void_p]),
-        "detect_image": (c.c_int, [c.c_void_p, c.POINTER(ImageView)]),
+        "detect_image": (c.c_int, [c.c_void_p,
+                                   c.POINTER(ImageView)]),
         "detection_count": (c.c_int, [c.c_void_p]),
         "detection_at": (Detection, [c.c_void_p, c.c_int]),
         "pose_image": (c.c_void_p, [c.c_void_p,
@@ -601,17 +602,21 @@ def bind(library):
         "pose_det_count": (c.c_int, [c.c_void_p]),
         "pose_det_at": (Detection, [c.c_void_p, c.c_int]),
         "pose_kpt_count": (c.c_int, [c.c_void_p]),
+        "pose_kpt_name": (c.c_char_p, [c.c_void_p, c.c_int]),
+        "pose_annotation_style": (c.c_char_p, [c.c_void_p]),
         "pose_kpt_at": (Keypoint, [c.c_void_p, c.c_int, c.c_int]),
         "pose_result_free": (None, [c.c_void_p]),
         "options_set_mask_policy": (c.c_int, [c.c_void_p, c.c_int]),
         "options_get_mask_policy": (c.c_int, [c.c_void_p]),
-        "seg_image": (c.c_void_p, [c.c_void_p, c.POINTER(ImageView)]),
+        "seg_image": (c.c_void_p, [c.c_void_p,
+                                   c.POINTER(ImageView)]),
         "seg_det_count": (c.c_int, [c.c_void_p]),
         "seg_det_at": (Detection, [c.c_void_p, c.c_int]),
         "seg_mask_at": (Plane, [c.c_void_p, c.c_int]),
         "seg_canvas_mask_at": (MaskWindow, [c.c_void_p, c.c_int]),
         "seg_result_free": (None, [c.c_void_p]),
-        "obb_image": (c.c_void_p, [c.c_void_p, c.POINTER(ImageView)]),
+        "obb_image": (c.c_void_p, [c.c_void_p,
+                                   c.POINTER(ImageView)]),
         "obb_count": (c.c_int, [c.c_void_p]),
         "obb_at": (OrientedBox, [c.c_void_p, c.c_int]),
         "obb_result_free": (None, [c.c_void_p]),
@@ -787,6 +792,22 @@ def infer(lib, args, rgb):
                         raise RuntimeError(
                             "native pose keypoint count differs from the source"
                         )
+                    if getattr(args, 'source_pose_profile',
+                               '') == 'yolov6_face':
+                        expected_names = args.source_keypoint_names
+                        names = [
+                            lib.aicore_yolo_pose_kpt_name(result, k)
+                            for k in range(count)
+                        ]
+                        if names != [name.encode() for name in expected_names] or \
+                                lib.aicore_yolo_pose_annotation_style(result) != b'face_landmarks':
+                            raise RuntimeError(
+                                'native face annotation metadata differs from the source'
+                            )
+                        if lib.aicore_yolo_pose_kpt_name(result, -1) or \
+                                lib.aicore_yolo_pose_kpt_name(result, count):
+                            raise RuntimeError(
+                                'out-of-range keypoint name is not null')
                     for index in range(lib.aicore_yolo_pose_det_count(result)):
                         row = lib.aicore_yolo_pose_det_at(result, index)
                         values = [
@@ -1047,6 +1068,8 @@ def main():
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
     from runtime_environment import load_shared_library
     lib = bind(load_shared_library(args.library))
+    args.source_pose_profile = identity.get('pose_profile', '')
+    args.source_keypoint_names = identity.get('keypoint_names', [])
     candidate, device, hashes, times, configured_mode = infer(lib, args, rgb)
     quant = next((q for q in ("f32", "f16", "q8_0")
                   if f"-{q}." in args.model.name.lower()), None)

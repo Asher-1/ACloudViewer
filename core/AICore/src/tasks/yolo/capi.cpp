@@ -112,7 +112,7 @@ struct aicore_yolo_options {
     // Mirrors the yolo::SessionOptions debug/tuning fields (complete bridge;
     // defaults equal the SessionOptions defaults).
     int log_level = 1;  // 0=DEBUG,1=INFO,2=WARN,3=ERROR
-    int input_w = 0;    // 0: square imgsz from GGUF metadata
+    int input_w = 0;    // 0: model canvas from GGUF metadata
     int input_h = 0;
     bool letterbox_auto = true;
     bool keep_all_ops = false;
@@ -147,6 +147,8 @@ struct aicore_yolo_pose_result {
     std::vector<yolo::PoseDetection> poses;
     int kpt_count = 0;  // keypoints per detection (17 for the COCO models)
     std::vector<std::string> class_names;
+    std::vector<std::string> keypoint_names;
+    std::string annotation_style;
 };
 
 struct aicore_yolo_obb_result {
@@ -1160,7 +1162,9 @@ aicore_yolo_pose_result* run_pose(aicore_yolo_ctx* ctx,
         std::vector<yolo::PoseDetection> poses = yolo::postprocess_pose(
                 raw, no, na, s->model.meta, s->anchors.data(),
                 s->anchor_strides.data(), cfg);
-        yolo::unscale_pose(poses, info, s->model.meta.kpt_ndim, width, height);
+        yolo::unscale_pose(
+                poses, info, s->model.meta.kpt_ndim, width, height,
+                s->model.meta.pose_annotation_style == "face_landmarks");
         compute_obj_feats(ctx, poses);
         const double postprocess_ms = yolo::ms_since(t0);
 
@@ -1174,6 +1178,8 @@ aicore_yolo_pose_result* run_pose(aicore_yolo_ctx* ctx,
                                  ? s->model.meta.nk / s->model.meta.kpt_ndim
                                  : 0;
         res->class_names = effective_class_names(ctx);
+        res->keypoint_names = s->model.meta.keypoint_names;
+        res->annotation_style = s->model.meta.pose_annotation_style;
         ctx->timings =
                 aicore_yolo_timings{preprocess_ms, inference_ms, postprocess_ms,
                                     0.0, yolo::ms_since(t_e2e)};
@@ -1991,6 +1997,19 @@ aicore_yolo_pose_det_at(const aicore_yolo_pose_result* res, int index) {
 
 AICORE_CAPI int aicore_yolo_pose_kpt_count(const aicore_yolo_pose_result* res) {
     return res != nullptr ? res->kpt_count : 0;
+}
+
+AICORE_CAPI const char* aicore_yolo_pose_kpt_name(
+        const aicore_yolo_pose_result* res, int kpt) {
+    if (!res || kpt < 0 || kpt >= (int)res->keypoint_names.size())
+        return nullptr;
+    return res->keypoint_names[kpt].c_str();
+}
+
+AICORE_CAPI const char* aicore_yolo_pose_annotation_style(
+        const aicore_yolo_pose_result* res) {
+    return res && !res->annotation_style.empty() ? res->annotation_style.c_str()
+                                                 : nullptr;
 }
 
 AICORE_CAPI aicore_yolo_keypoint aicore_yolo_pose_kpt_at(

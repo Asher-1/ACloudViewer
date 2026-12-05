@@ -83,6 +83,39 @@ NATIVE_CLASSIFY_PINS = {
     }
 }
 
+YOLOV6_FACE_PINS = {
+    "yolov6lite-s-face": {
+        "source":
+            "1eb824269128649a75a7e8925e10a13424453b1bfae6f643438b77c24d438d07",
+        "config":
+            "e9171685580cb4f293f3d37b5d4e31057d41379b42ac80a06dd9697a536c6927",
+        "converter":
+            PINS["converter"],
+        "config_name":
+            "yolov6lite_s_face",
+    },
+    "yolov6lite-m-face": {
+        "source":
+            "e1e2272534225d6e38f1a7fcb69a8d86d9250b768124d310219c45fbde31aacd",
+        "config":
+            "e2842660b5aa99a211dc66d29d42086578b21feec253f484f58064424de10aca",
+        "converter":
+            PINS["converter"],
+        "config_name":
+            "yolov6lite_m_face",
+    },
+    "yolov6lite-l-face": {
+        "source":
+            "f451229ee3218704cf8ffbb6333c33cbc4ebd348bf824aef291c7aa4091af8c8",
+        "config":
+            "0f9a40ae112f1f42b582d9e6aa8b7e4e2007446ccb0c47c960b2fb538902709a",
+        "converter":
+            PINS["converter"],
+        "config_name":
+            "yolov6lite_l_face",
+    },
+}
+
 YOLOV6_PINS = {
     'yolov6l_mbla': {
         'source':
@@ -1096,6 +1129,7 @@ def build_selected_source_graph(converter,
     config = yaml.safe_load(config_path.read_text())
     classify = config["type"] == "yolov5_cls"
     segment = config["type"] == "yolov5_seg"
+    face = config["type"] == "yolov6_face"
     if segment and not anchor_based:
         raise ValueError("source segmentation requires the anchor head")
     nc = len(config["classes"])
@@ -1123,12 +1157,18 @@ def build_selected_source_graph(converter,
     input_dims = [
         d.dim_value for d in model.graph.input[0].type.tensor_type.shape.dim
     ]
+    if len(input_dims) != 4:
+        raise ValueError("source must have a four-dimensional RGB input")
     side = input_dims[2] or 640
-    if len(input_dims) != 4 or input_dims[0] not in (
-            0, 1) or input_dims[1] != 3 or input_dims[3] not in (0, side):
+    input_h, input_w = side, input_dims[3] or side
+    if input_dims[0] not in (0,
+                             1) or input_dims[1] != 3 or (not face and
+                                                          input_w != input_h):
         raise ValueError("source must have a square RGB image input")
+    if face and (input_h, input_w) not in ((192, 320), (320, 320)):
+        raise ValueError("pinned face input dimensions differ")
     for dim, value in zip(model.graph.input[0].type.tensor_type.shape.dim,
-                          [1, 3, side, side]):
+                          [1, 3, input_h, input_w]):
         dim.ClearField("dim_param")
         dim.dim_value = value
     original_parents = {o: n for n in model.graph.node for o in n.output}
@@ -1161,12 +1201,24 @@ def build_selected_source_graph(converter,
             key=lambda n: n.input[1])
         if len(reg) not in (3, 4) or len(reg) != len(cls):
             raise ValueError("source distance/class prediction branches differ")
-        distance_bins = {source_weights[n.input[1]].shape[0] // 4 for n in reg}
-        if len(distance_bins) != 1 or any(
-                source_weights[n.input[1]].shape[0] % 4 for n in reg) or any(
-                    source_weights[n.input[1]].shape[0] != 80 for n in cls):
-            raise ValueError("source distance/class dimensions differ")
-        distance_bins = distance_bins.pop()
+        if face:
+            if nc != 1 or len(reg) != 4 or any(
+                    source_weights[n.input[1]].shape[0] != 14
+                    for n in reg) or any(
+                        source_weights[n.input[1]].shape[0] != 1 for n in cls):
+                raise ValueError(
+                    "source face distance/landmark/class dimensions differ")
+            distance_bins = 1
+        else:
+            distance_bins = {
+                source_weights[n.input[1]].shape[0] // 4 for n in reg
+            }
+            if len(distance_bins) != 1 or any(
+                    source_weights[n.input[1]].shape[0] % 4
+                    for n in reg) or any(
+                        source_weights[n.input[1]].shape[0] != 80 for n in cls):
+                raise ValueError("source distance/class dimensions differ")
+            distance_bins = distance_bins.pop()
         fixed_distance = {
             n.input[1]
             for n in model.graph.node
@@ -1395,7 +1447,7 @@ def build_selected_source_graph(converter,
             users[name].append(node)
     builder = converter.GraphBuilder()
     values = {graph.input[0].name: -1}
-    shapes = {graph.input[0].name: [1, 3, side, side]}
+    shapes = {graph.input[0].name: [1, 3, input_h, input_w]}
     consumed, activation_targets, rows = set(), {}, []
 
     def attr(node):
@@ -1887,16 +1939,30 @@ def build_selected_source_graph(converter,
         heads = []
         for reg, cls in zip(graph.output[::2], graph.output[1::2]):
             assert shapes[reg.name][2:] == shapes[cls.name][2:]
-            heads.append(
-                builder.add(
-                    converter.Op('concat',
-                                 [values[reg.name], values[cls.name]])))
-        head = converter.Op('detect',
+            inputs = [values[reg.name], values[cls.name]]
+            if face:
+                # The source packs box distances then five xy landmarks;
+                # the existing pose decoder expects distances, class, xy.
+                inputs = [
+                    builder.add(
+                        converter.Op('slice', [values[reg.name]],
+                                     start=0,
+                                     end=4)),
+                    values[cls.name],
+                    builder.add(
+                        converter.Op('slice', [values[reg.name]],
+                                     start=4,
+                                     end=14)),
+                ]
+            heads.append(builder.add(converter.Op('concat', inputs)))
+        head = converter.Op('pose' if face else 'detect',
                             heads,
                             reg_max=distance_bins,
                             nc=nc,
                             end2end=int(end2end),
                             max_det=300)
+        if face:
+            head.params.update(nk=10, kpt_ndim=2, kpt_scale=1, max_det=1000)
         dfl_name = 'detect.proj_conv.weight' if distance_bins > 1 else None
         if dfl_name is not None:
             head.tensors['dfl_w'] = source_weights[dfl_name].copy()
@@ -1936,15 +2002,25 @@ def build_selected_source_graph(converter,
     consumed |= consumed_scalars
     config = yaml.safe_load(config_path.read_text())
     metadata = dict(
-        task="classify" if classify else "segment" if segment else "detect",
+        task="classify"
+        if classify else "segment" if segment else "pose" if face else "detect",
         nm=nm if segment else 0,
         nc=nc,
         nl=1 if classify else len(heads) if distance_based else 3,
-        imgsz=side,
+        imgsz=max(input_h, input_w),
         strides=[1.] if classify else
-        [float(side // shapes[reg.name][2]) for reg in graph.output[::2]]
+        [float(input_h // shapes[reg.name][2]) for reg in graph.output[::2]]
         if distance_based else [8., 16., 32.],
         names=dict(enumerate(config["classes"])))
+    if face:
+        keypoints = list(config["classes"].values())[0]
+        if len(keypoints) != 5 or len(set(keypoints)) != 5:
+            raise ValueError("source face keypoint schema differs")
+        metadata.update(nk=10,
+                        kpt_shape=[5, 2],
+                        input_width=input_w,
+                        input_height=input_h,
+                        keypoint_names=keypoints)
     provenance = dict(
         source_output=original.graph.output[0].name,
         ignored_outputs=[]
@@ -1989,20 +2065,22 @@ def main():
                         required=True,
                         help="Pinned ultralytics-ggml checkout")
     parser.add_argument("--threads", type=int, default=4)
-    parser.add_argument(
-        "--variant",
-        choices=("yolo11s", "yolo11s-seg", "yolo11s-pose", "yolo11s-obb",
-                 "yolo11s-cls", *YOLOV8_PINS, *WORLD_PINS, *YOLOV10_PINS,
-                 *YOLOV9_PINS, *ANCHOR_PINS, *YOLO12_PINS, *YOLOV6_PINS,
-                 *GOLD_PINS, *DOCLAYOUT_PINS, *NATIVE_CLASSIFY_PINS),
-        default="yolo11s")
+    parser.add_argument("--variant",
+                        choices=("yolo11s", "yolo11s-seg", "yolo11s-pose",
+                                 "yolo11s-obb", "yolo11s-cls", *YOLOV8_PINS,
+                                 *WORLD_PINS, *YOLOV10_PINS, *YOLOV9_PINS,
+                                 *ANCHOR_PINS, *YOLO12_PINS, *YOLOV6_PINS,
+                                 *GOLD_PINS, *DOCLAYOUT_PINS,
+                                 *NATIVE_CLASSIFY_PINS, *YOLOV6_FACE_PINS),
+                        default="yolo11s")
     args = parser.parse_args()
     if args.threads < 1:
         parser.error("threads must be positive")
     anchor_based = args.variant in ANCHOR_PINS
     doclayout = args.variant in DOCLAYOUT_PINS
     gold = args.variant in GOLD_PINS
-    distance_based = args.variant in YOLOV6_PINS or gold
+    face = args.variant in YOLOV6_FACE_PINS
+    distance_based = args.variant in YOLOV6_PINS or gold or face
     native_classify = args.variant in NATIVE_CLASSIFY_PINS
     native = args.variant in YOLOV9_PINS or anchor_based or distance_based or doclayout or native_classify
     world = args.variant in WORLD_PINS
@@ -2016,9 +2094,9 @@ def main():
         args.variant,
         WORLD_PINS.get(args.variant, YOLOV8_PINS.get(args.variant, pins)))
     if native:
-        pins = (NATIVE_CLASSIFY_PINS
-                if native_classify else DOCLAYOUT_PINS if doclayout else
-                GOLD_PINS if gold else YOLOV6_PINS if distance_based else
+        pins = (NATIVE_CLASSIFY_PINS if native_classify else
+                DOCLAYOUT_PINS if doclayout else GOLD_PINS if gold else
+                YOLOV6_FACE_PINS if face else YOLOV6_PINS if distance_based else
                 ANCHOR_PINS if anchor_based else YOLOV9_PINS)[args.variant]
     elif area:
         pins = YOLO12_PINS[args.variant]
@@ -2380,7 +2458,7 @@ def main():
                              metadata, quantization)
         full_precision = (f16_f32_parameters if quantization == "f16" else
                           q8_f32_parameters if quantization == "q8_0" else {})
-        if full_precision:
+        if full_precision or face:
             import gguf
             import numpy as np
             temporary = path.with_suffix(".mixed.gguf")
@@ -2392,6 +2470,13 @@ def main():
                 writer.add_key_value(
                     key, field.contents(), field.types[0],
                     field.types[-1] if len(field.types) > 1 else None)
+            if face:
+                writer.add_uint32("yolo.input_width", metadata["input_width"])
+                writer.add_uint32("yolo.input_height", metadata["input_height"])
+                writer.add_array("yolo.keypoint_names",
+                                 metadata["keypoint_names"])
+                writer.add_string("yolo.pose_annotation_style",
+                                  "face_landmarks")
             for tensor in reader.tensors:
                 if tensor.name in full_precision:
                     writer.add_tensor(tensor.name,
