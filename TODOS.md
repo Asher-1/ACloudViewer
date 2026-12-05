@@ -4221,3 +4221,30 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   resume_gate.py}, sam-cnn-v854-source/source-downloads.json.
   All source changes remain on users/dahailu/v3.9.5. Both TODO documents
   remain until complete 204-configuration migration and acceptance pass.
+
+### EdgeSAM shared-owner candidate and exact source controls (v856)
+
+- The existing SAM owner has a prepared RepViT-m1 encoder candidate, with
+  the shared prompt encoder, two-way mask decoder, context and backend lease.
+  Exact source behavior requires longest-side resize, no extra dummy point,
+  stability-based selection across four masks and original-size restoration.
+  No runtime ONNX engine, public task clone or plugin model table is added.
+- Offline controls: 287 exact tensor/original-method checks and 37 tiny
+  reference-producer/packer checks pass. Two new graph helpers also pass a
+  one-compiler syntax check against the installed GGML header. These are
+  preparation evidence, not full compilation or real-model numeric evidence.
+- The existing serial aggregate now schedules this candidate after the
+  retained original-SAM/MobileSAM gates, then the strict CSL recovery and
+  fresh aggregate. Candidate source pins must match before a path-scoped
+  commit on users/dahailu/v3.9.5; foreign staged changes must remain intact.
+  Six independent real-source prompt/image scenarios, native CPU/CUDA/Vulkan,
+  Qt6 CPU, two process repeats and both-major context/build gates are pending.
+  Numeric donor bounds are unchanged. A failed prerequisite remains a gap
+  while independent aggregate checks continue where their builds succeed.
+- EdgeSAM is not yet catalog-qualified or published. CLIP-EdgeSAM,
+  EfficientViT and MedSAM2D remain distinct unfinished model work. The complete
+  204-configuration migration and all acceptance requirements are still open.
+- Evidence: edge-sam-v856-owner/{base-identity.json,landing.json,checks.json,
+  producer-checks.json,graph-header-checks.json,preparation-checks.json,
+  run_gate.py,queue-registration.json}. Active source/model artifacts must be
+  retained until their gates finish. Grounding Vulkan supplementation continues.
