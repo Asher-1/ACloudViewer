@@ -506,17 +506,22 @@ int runOcr(QMainWindow* window,
 int runTagged(QMainWindow* window,
               const QTemporaryDir& work,
               const QString& root,
-              const QString& device) {
+              const QString& device,
+              bool v5) {
     const QString path = work.filePath(QStringLiteral("horse.jpg"));
     if (!check(QFile::copy(
-                       root + QStringLiteral(
-                                      "relate_datasets/demo_images/horse.jpg"),
+                       root + (v5 ? QStringLiteral("objects_detection_data/"
+                                                   "images/bus.jpg")
+                                  : QStringLiteral("relate_datasets/"
+                                                   "demo_images/horse.jpg")),
                        path),
                "copy tagged detector fixture"))
         return 1;
     QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, path));
-    if (!check(selectModel(window, "yolov8s-world", "yolov8s-world-f16.gguf"),
-               "select YOLO-World"))
+    if (!check(selectModel(window, v5 ? "yolov5m-source" : "yolov8s-world",
+                           v5 ? "yolov5m-source-f32.gguf"
+                              : "yolov8s-world-f16.gguf"),
+               "select the existing detector catalog entry"))
         return 1;
     auto* backend = window->findChild<QComboBox*>("AnnotationBackend");
     int deviceIndex = -1;
@@ -533,19 +538,52 @@ int runTagged(QMainWindow* window,
     if (!check(tagger && !tagger->isHidden(), "object descriptions selector"))
         return 1;
     const int tagIndex = tagger->findData(
-            QStringLiteral("ram_plus_swin_large_14m-q8_0.gguf"));
-    if (!check(tagIndex > 0, "RAM++ catalog dependency")) return 1;
+            v5 ? QStringLiteral("ram_swin_large_14m-f32.gguf")
+               : QStringLiteral("ram_plus_swin_large_14m-q8_0.gguf"));
+    if (!check(tagIndex > 0, "RAM catalog dependency")) return 1;
     tagger->setCurrentIndex(tagIndex);
-    auto* text = window->findChild<QLineEdit*>("SamTextPrompt");
-    if (!check(text, "world vocabulary field")) return 1;
-    text->setText(QStringLiteral("person, horse"));
-    auto* encoder = window->findChild<QComboBox*>("AnnotationTextEncoder");
-    if (!check(encoder && encoder->findData(QStringLiteral(
-                                  "clip-ViT-B-32-f16.gguf")) >= 0,
-               "World text encoder"))
-        return 1;
-    encoder->setCurrentIndex(
-            encoder->findData(QStringLiteral("clip-ViT-B-32-f16.gguf")));
+    if (v5) {
+        auto* confidence =
+                window->findChild<QDoubleSpinBox*>("AnnotationConfidence");
+        auto* iou = window->findChild<QDoubleSpinBox*>("AnnotationIou");
+        auto* filter =
+                window->findChild<QPushButton*>("AnnotationClassesFilter");
+        if (!check(confidence && iou && filter && !filter->isHidden(),
+                   "YOLOv5-RAM source threshold and class controls"))
+            return 1;
+        confidence->setValue(.25);
+        iou->setValue(.45);
+        bool accepted = false;
+        QTimer::singleShot(0, window, [&]() {
+            auto* dialog = window->findChild<QDialog*>(
+                    "AnnotationClassesFilterDialog");
+            auto* names = dialog ? dialog->findChild<QPlainTextEdit*>(
+                                           "AnnotationFilterClasses")
+                                 : nullptr;
+            auto* buttons =
+                    dialog ? dialog->findChild<QDialogButtonBox*>() : nullptr;
+            if (!names || !buttons) {
+                if (dialog) dialog->reject();
+                return;
+            }
+            names->setPlainText(QStringLiteral("person\ncar"));
+            buttons->button(QDialogButtonBox::Ok)->click();
+            accepted = true;
+        });
+        filter->click();
+        if (!check(accepted, "Apply original person/car filter")) return 1;
+    } else {
+        auto* text = window->findChild<QLineEdit*>("SamTextPrompt");
+        if (!check(text, "world vocabulary field")) return 1;
+        text->setText(QStringLiteral("person, horse"));
+        auto* encoder = window->findChild<QComboBox*>("AnnotationTextEncoder");
+        if (!check(encoder && encoder->findData(QStringLiteral(
+                                      "clip-ViT-B-32-f16.gguf")) >= 0,
+                   "World text encoder"))
+            return 1;
+        encoder->setCurrentIndex(
+                encoder->findData(QStringLiteral("clip-ViT-B-32-f16.gguf")));
+    }
     QString status;
     qint64 elapsed = 0;
     QTimer::singleShot(5, window, [tagger]() { tagger->setCurrentIndex(0); });
@@ -569,12 +607,15 @@ int runTagged(QMainWindow* window,
     const QString sidecar = work.filePath(QStringLiteral("horse.json"));
     const auto document = readJson(sidecar);
     const auto shapes = document["shapes"].toArray();
-    if (!check(!shapes.isEmpty() && document["tags"].toArray().isEmpty(),
+    if (!check(!shapes.isEmpty() && (!v5 || shapes.size() == 4) &&
+                       document["tags"].toArray().isEmpty(),
                "object tags stay out of image-level tags"))
         return 1;
     for (const auto& value : shapes) {
         const auto shape = value.toObject();
         if (!check(!shape["description"].toString().isEmpty() &&
+                           (!v5 || shape["label"] == "person" ||
+                            shape["label"] == "car") &&
                            shape["shape_type"] == QStringLiteral("rectangle"),
                    "object description saved"))
             return 1;
@@ -656,7 +697,7 @@ int runTagged(QMainWindow* window,
         return 1;
     auto* confidence =
             window->findChild<QDoubleSpinBox*>("AnnotationConfidence");
-    if (!check(confidence, "World confidence is exposed")) return 1;
+    if (!check(confidence, "Detector confidence is exposed")) return 1;
     const double originalConfidence = confidence->value();
     confidence->setValue(1.0);
     if (!check(runAndWait(window, &status, &elapsed) &&
@@ -2876,7 +2917,9 @@ int main(int argc, char** argv) {
          QByteArray(argv[2]) != "--rtdetrv2" &&
          QByteArray(argv[2]) != "--classifier"))
         return 2;
-    const bool taggedOnly = argc >= 3 && QByteArray(argv[2]) == "--tagged";
+    const bool taggedV5 = argc >= 3 && QByteArray(argv[2]) == "--tagged-v5";
+    const bool taggedOnly =
+            taggedV5 || (argc >= 3 && QByteArray(argv[2]) == "--tagged");
     const bool classifierOnly =
             (argc == 3 || argc == 5) && QByteArray(argv[2]) == "--classifier";
     const QString classifierFamily = argc == 5 && classifierOnly
@@ -3059,6 +3102,12 @@ int main(int argc, char** argv) {
                     ? QStringList{root + "yolo_models/" + classifierModel,
                                   root + "objects_detection_data/images/"
                                          "bus.jpg"}
+            : taggedV5
+                    ? QStringList{root + "ram_models/"
+                                         "ram_swin_large_14m-f32.gguf",
+                                  root + "yolo_models/yolov5m-source-f32.gguf",
+                                  root + "objects_detection_data/images/"
+                                         "bus.jpg"}
             : taggedOnly
                     ? QStringList{root + "ram_models/" + ramModel, horse,
                                   root + "yolo_models/yolov8s-world-f16.gguf",
@@ -3137,7 +3186,8 @@ int main(int argc, char** argv) {
     if (taggedOnly)
         return runTagged(window, workDir, root,
                          argc == 4 ? QString::fromLocal8Bit(argv[3])
-                                   : QStringLiteral("cpu"));
+                                   : QStringLiteral("cpu"),
+                         taggedV5);
     if (florenceOnly)
         return runFlorence(window, workDir, required[0], required[1]);
     if (groundingOnly) return runGrounding(window, workDir, required);

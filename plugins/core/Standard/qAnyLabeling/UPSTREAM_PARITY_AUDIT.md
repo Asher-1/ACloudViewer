@@ -6629,3 +6629,38 @@ also remain open. Keep both TODOs and the command-local six-thread resource cap.
   queued-face-rebase.json,serial-queue.json}; samhq-v833-source/
   {source-downloads.json,vit-l-weight-mapping.json,vit-h-weight-mapping.json}.
   Declaration coverage remains 161/204, with 43 unmatched; both TODOs remain.
+
+### Continuation v835: expose existing detector and RAM composition
+
+- Ordinary detection hid the existing object-description worker. The shared
+  detector controls now expose the same catalog-backed RAM selector and tag
+  options as YOLO-World, including shared dependency preparation. The existing
+  worker remains the inference owner and uses four compute threads for its
+  RAM session; no second model catalog, downloader, or inference graph is added.
+- The existing real-plugin Run test now accepts a YOLOv5 source-catalog mode
+  with the original person/car filter and thresholds. It retains stale-result,
+  per-object description, integer geometry, undo/redo, reload, language/filter
+  options, and empty-result checks. The existing worker probe covers the same
+  ordinary-detector composition without replacing the YOLO-World path.
+- The existing YOLO source-reference probe can compare both original component
+  checkpoints on every exactly matched half-open integer crop, with complete
+  RAM vocabulary/selected-tag checks and a combined output fingerprint. Any
+  crop, count, tag, stability, checkpoint pin, or required-metric error fails.
+  Twenty tiny synthetic failure-path checks, Python syntax/HELP, and the strict
+  plugin boundary audit pass; these checks do not execute a model.
+- Original YOLOv5-RAM preprocessing was reproduced failing uint8 in-place
+  division on two input sizes. Original YOLO-World-RAM correctly joins a list
+  of labels; the earlier character-join suspicion was disproved. The proposed
+  joint reference is explicitly component truth, not repaired original-wrapper
+  acceptance. Both original source files remain unchanged.
+- The six owned source files are retained on users/dahailu/v3.9.5. Exact
+  three-way rebases preserve the waiting face-catalog and negative-point tests;
+  their assertions and numerical gates are unchanged. Other staged bytes stay
+  identical. Native CPU/CUDA/Vulkan model gates, dual-Qt builds and three real
+  UI process repeats per Qt major remain pending in the serial queue.
+- Evidence: yolo-ram-v835-source/{source-before.json,landing.json,
+  original-preprocess-failure.json,world-original-return-contract.json,
+  static-checks.json,candidate-identity.json,queue-before/}. Dependency
+  declarations remain 161/204 with 43 unmatched until the joint scenarios are
+  actually registered. No complete workflow, release, speed or cross-platform
+  acceptance is claimed; both TODOs remain.

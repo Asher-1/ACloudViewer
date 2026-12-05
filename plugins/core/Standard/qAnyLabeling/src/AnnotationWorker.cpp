@@ -2774,7 +2774,7 @@ void AnnotationWorker::infer(const QString& modelPath,
                        requested = device.toUtf8();
             options.model_path = path.constData();
             options.device = requested.constData();
-            options.threads = 8;
+            options.threads = 4;
             m_objectTagger = aicore_tagging_create(&options);
             m_objectTaggerPath = prompt.objectTaggingModelPath;
             m_objectTaggerDevice = device;

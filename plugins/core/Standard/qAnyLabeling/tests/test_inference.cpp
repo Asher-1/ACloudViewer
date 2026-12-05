@@ -81,8 +81,16 @@ int main(int argc, char** argv) {
             prompt.rois.append(QPolygonF(points).boundingRect());
         prompt.roiSourceIndices = {17, 3, 42};
     }
-    if (task == QStringLiteral("world") && !landmarkModel.isEmpty())
+    if ((task == QStringLiteral("world") || task == QStringLiteral("detect")) &&
+        !landmarkModel.isEmpty()) {
         prompt.objectTaggingModelPath = landmarkModel;
+        if (task == QStringLiteral("detect")) {
+            prompt.filterClasses = {QStringLiteral("person"),
+                                    QStringLiteral("car")};
+            prompt.iouThreshold = 0.45;
+        } else
+            prompt.iouThreshold = 0.3;
+    }
     QJsonArray firstTaggedObjects;
     QJsonObject firstAttributes;
     const bool nmsCheck = task == QStringLiteral("detect") &&
@@ -175,6 +183,9 @@ int main(int argc, char** argv) {
     }
     const double confidence =
             task == QStringLiteral("yoloe") ? 0.02
+            : task == QStringLiteral("world") &&
+                            !prompt.objectTaggingModelPath.isEmpty()
+                    ? 0.1
             : task == QStringLiteral("gkd") ? 0.0
             : task == QStringLiteral("groundingdino") ||
                             task == QStringLiteral("openvision")

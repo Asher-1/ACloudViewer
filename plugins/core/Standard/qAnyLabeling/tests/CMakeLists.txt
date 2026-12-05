@@ -660,6 +660,18 @@ cloudviewer_add_test(NAME test_qanylabeling_tagged_run_path COMMAND test_qanylab
 set_property(TEST test_qanylabeling_tagged_run_path APPEND PROPERTY LABELS "model;e2e")
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_tagged_run_path)
 set_tests_properties(test_qanylabeling_tagged_run_path PROPERTIES TIMEOUT 600)
+cloudviewer_add_test(NAME test_qanylabeling_tagged_v5_run_path
+    COMMAND ${_qal_workspace_test_prefix}
+        $<TARGET_FILE:test_qanylabeling_run_path>
+        $<TARGET_FILE:QANYLABELING_PLUGIN> --tagged-v5)
+set_property(TEST test_qanylabeling_tagged_v5_run_path APPEND PROPERTY LABELS
+    "model;e2e;graphics")
+cloudviewer_set_plugin_test_env(test_qanylabeling_tagged_v5_run_path)
+if(QANYLABELING_XVFB_RUN)
+    set_property(TEST test_qanylabeling_tagged_v5_run_path APPEND PROPERTY
+        ENVIRONMENT "QT_QPA_PLATFORM=xcb")
+endif()
+set_tests_properties(test_qanylabeling_tagged_v5_run_path PROPERTIES TIMEOUT 1800)
 cloudviewer_add_test(NAME test_qanylabeling_classifier_run_path COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN> --classifier)
 set_property(TEST test_qanylabeling_classifier_run_path APPEND PROPERTY LABELS "model;e2e")
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_classifier_run_path)
