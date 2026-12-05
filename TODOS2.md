@@ -4534,3 +4534,28 @@ continuation evidence root. These checks do not qualify inference accuracy.
   being collected for offline conversion analysis in sam-v840-owner; this is
   not a new SAM2 implementation or model acceptance. Declaration coverage
   remains 163/204 and both TODO documents remain required.
+
+### v842: reject incomplete retained-gate receipts
+
+- Found that a retained gate could exit zero while its receipt still said
+  GAPS_RETAINED. The single serial queue now requires the gate's exact
+  successful terminal status, a completion timestamp and exit zero. Missing,
+  malformed and unfinished receipts remain failures; dependent gates also
+  require their predecessor's successful queue result.
+- The Vulkan supplement and its SAM3 parent now propagate retained gaps as
+  nonzero exits. The parent's successful result additionally requires the
+  supplement's complete 69-row scoped accuracy status. All model inputs,
+  numerical thresholds, source comparisons and sampling remain unchanged.
+- Seventeen tiny checks of the actual verdict statements pass. No native,
+  model or GUI run was launched for this review. The sole childless owned
+  waiter was replaced to load the correction; it still waits for Grounding
+  CPU before the same thirteen sequential gates. Evidence is under
+  gate-verdict-v842/{checks.json,queue-registration.json,before/}.
+- Original SAM ViT-B floating and quantized encoder/decoder files are now
+  downloaded with exact release asset sizes and recorded SHA-256 values in
+  sam-v840-owner/source-downloads.json. Static graph inspection confirms that
+  the quantized decoder retains dynamic activation quantization and that
+  the original decoder selects a mask using prompt-count-dependent scores.
+  Reusing SAM-HQ unchanged would not preserve those behaviors. Conversion,
+  native graph support, original-framework masks and backend/UI acceptance
+  remain open; downloaded ONNX files are offline source inputs only.
