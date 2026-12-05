@@ -167,7 +167,8 @@ a same-cause follow-up stays a `###` sub-entry under its parent.
 - **Follow-up (2026-12-05)**: the newly added YOLOv6 Face repeat-run assertion
   reintroduced this comparison in `runYoloFace`. Both
   [cpu-resolute](https://github.com/Asher-1/ACloudViewer/actions/runs/47530259300/job/145706588785)
-  and [cuda-resolute](https://github.com/Asher-1/ACloudViewer/actions/runs/47530259352/job/145706538608)
+  and [cuda-resolute](https://github.com/Asher-1/ACloudViewer/actions/runs/47530259352/job/145706538608),
+  plus [macOS](https://github.com/Asher-1/ACloudViewer/actions/runs/47530259380/job/145705762585),
   failed compiling it. Apply the same `.toArray()` conversion, retaining the
   complete sidecar equality assertion. The original full translation unit
   reproduces the ambiguity in Ubuntu 26.04 / Qt 6.10.2; the repaired unit passes

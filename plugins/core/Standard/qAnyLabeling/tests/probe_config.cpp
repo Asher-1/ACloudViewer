@@ -21,11 +21,13 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFrame>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QMainWindow>
 #include <QPlainTextEdit>
 #include <QPluginLoader>
+#include <QPushButton>
 #include <QSettings>
 #include <QSpinBox>
 #include <QTemporaryDir>
@@ -34,6 +36,7 @@
 
 #include "AnnotationClassifierPrompt.h"
 #include "AnnotationConfig.h"
+#include "RemoteServerClient.h"
 
 namespace {
 int probeArgc = 0;
@@ -69,36 +72,6 @@ TEST(AnnotationConfigContractTest, PluginDefaultsAndAppearance) {
             window = qobject_cast<QMainWindow*>(widget);
     if (!window) FAIL();
     QJsonObject report, shortcuts, checks;
-    ASSERT_GE(window->metaObject()->indexOfMethod("openRemoteServerSettings()"),
-              0);
-    QJsonObject remoteSettings;
-    for (const int savedTimeout : {0, 47}) {
-        QSettings settings;
-        if (savedTimeout)
-            settings.setValue(
-                    QStringLiteral("qAnyLabeling/remoteServerTimeout"),
-                    savedTimeout);
-        int actualTimeout = -1;
-        QTimer::singleShot(0, window, [&actualTimeout]() {
-            auto* dialog =
-                    qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!dialog) return;
-            if (dialog->objectName() == QStringLiteral("RemoteServerDialog")) {
-                if (auto* timeout = dialog->findChild<QSpinBox*>(
-                            QStringLiteral("RemoteServerTimeout")))
-                    actualTimeout = timeout->value();
-            }
-            dialog->reject();
-        });
-        ASSERT_TRUE(QMetaObject::invokeMethod(
-                window, "openRemoteServerSettings", Qt::DirectConnection));
-        ASSERT_GT(actualTimeout, 0);
-        remoteSettings.insert(savedTimeout ? QStringLiteral("saved_timeout")
-                                           : QStringLiteral("default_timeout"),
-                              actualTimeout);
-    }
-    QSettings().remove(QStringLiteral("qAnyLabeling/remoteServerTimeout"));
-    report.insert(QStringLiteral("remote_server"), remoteSettings);
     // A proxy action (e.g. undo_last_point) clears its own key sequence and
     // shares the owning command's binding. Map each command id to its effective
     // sequences so a proxy reports the binding it actually triggers.
@@ -280,6 +253,51 @@ TEST(AnnotationConfigContractTest, PluginDefaultsAndAppearance) {
                      "Cold-start workspace configuration is incomplete\n");
         FAIL();
     }
+    // Reach settings through the same model/run controls as a user. The
+    // settings handler is a private C++ method, not a Qt meta-object slot.
+    const QString imagePath = settingsDir.filePath("remote-settings.png");
+    QImage image(16, 16, QImage::Format_RGB888);
+    image.fill(Qt::white);
+    ASSERT_TRUE(image.save(imagePath));
+    ASSERT_TRUE(QMetaObject::invokeMethod(window, "openImage",
+                                          Qt::DirectConnection,
+                                          Q_ARG(QString, imagePath)));
+    const int remoteIndex = model->findText(QStringLiteral("Remote Server"));
+    ASSERT_GE(remoteIndex, 0);
+    model->setCurrentIndex(remoteIndex);
+    auto* runButton = window->findChild<QPushButton*>(
+            QStringLiteral("AnnotationRunModel"));
+    ASSERT_NE(runButton, nullptr);
+    ASSERT_TRUE(runButton->isEnabled());
+    QJsonObject remoteSettings;
+    for (const int savedTimeout : {0, 47}) {
+        QSettings settings;
+        if (savedTimeout)
+            settings.setValue(
+                    QStringLiteral("qAnyLabeling/remoteServerTimeout"),
+                    savedTimeout);
+        int actualTimeout = -1;
+        QTimer::singleShot(0, window, [&actualTimeout]() {
+            auto* dialog =
+                    qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            if (dialog->objectName() == QStringLiteral("RemoteServerDialog")) {
+                if (auto* timeout = dialog->findChild<QSpinBox*>(
+                            QStringLiteral("RemoteServerTimeout")))
+                    actualTimeout = timeout->value();
+            }
+            dialog->reject();
+        });
+        runButton->click();
+        ASSERT_EQ(actualTimeout,
+                  savedTimeout ? savedTimeout
+                               : RemoteServerClient::Settings{}.timeoutSec);
+        remoteSettings.insert(savedTimeout ? QStringLiteral("saved_timeout")
+                                           : QStringLiteral("default_timeout"),
+                              actualTimeout);
+    }
+    QSettings().remove(QStringLiteral("qAnyLabeling/remoteServerTimeout"));
+    report.insert(QStringLiteral("remote_server"), remoteSettings);
     const QByteArray data = QJsonDocument(report).toJson();
     if (argc >= 3) {
         QFile file(QString::fromLocal8Bit(argv[2]));
