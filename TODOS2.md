@@ -4702,3 +4702,74 @@ continuation evidence root. These checks do not qualify inference accuracy.
   rebase.json,run_gate.py}. Pending source pins and the Qt6 mirror were
   updated after retaining previous bytes. Heavy work remains serial behind
   the active Grounding regression with at most six compute threads.
+
+### Independent ViT-L truth and full fresh aggregate prepared (v851/v852)
+
+- Exact floating ViT-L source bytes are now acquired and SHA-256 pinned in
+  the existing original-SAM converter and reference producer. No inference
+  arithmetic, public ABI or product ONNX runtime is added. Thirty-two small
+  source-binding/AST/scenario controls pass; they do not establish model
+  accuracy, complete conversion or successful compilation.
+- The retained source gate expands to sixteen prompt captures. The native
+  large-SAM gate now includes twelve direct floating/quantized source rows
+  and four quantized ViT-L comparisons against independent floating truth.
+  Count, label, mask IoU and score limits are unchanged. Independent floating-H
+  truth, publication/catalog and complete UI acceptance remain outstanding.
+- The current generated qAnyLabeling catalog registers 142 tests, including
+  all 96 run-path tests. Gate v851 builds the generated target closure and
+  validates the resulting catalog after any CMake regeneration, executes all
+  registrations on Qt5 and Qt6, repeats configured graphics checks three
+  times, then checks all 23 retained Grounding scenarios on CPU/CUDA/Vulkan
+  using fresh binaries and two process repeats. Skips, missing rows, failures
+  and source differences retain gaps. This aggregate has not run yet.
+- The sole childless waiting queue now contains twenty serial gates behind
+  the active Grounding owner. Heavy commands remain sequential, with at most
+  six compute threads, two build jobs and one CTest worker. No system,
+  service, affinity, desktop or foreign-agent changes were made.
+- Four exact upstream YOLOv5 CSL OBB source assets are acquired under v850.
+  Their 180 angle bins and source rotated-NMS behavior still require native
+  implementation and numeric acceptance; ordinary OBB support is not proof.
+  No declaration/acceptance completion count is increased by this work.
+- Evidence: sam-v852-independent-large/{before,queue-before,checks.json,
+  rebase.json}, aggregate-v851-current/{run_gate.py,controls.json,
+  queue-registration.json}, yolov5-obb-v850-source/source-downloads.json.
+  Source changes remain on users/dahailu/v3.9.5. Both TODO documents remain
+  because complete 204-configuration migration and acceptance are unfinished.
+
+
+### Exact YOLOv5 CSL OBB owner prepared (v853)
+
+- Four original configured exports (DOTA v1.0/v1.5/v2.0 and DroneVehicle)
+  now have pinned offline import routes into the existing YOLO GGML graph.
+  Production inference remains GGML. Only F32 is selected for this first
+  independent qualification; no converted file is yet a published catalog row.
+- The existing postprocess owner decodes the 180 angle bins, retains the
+  source adapter's class-agnostic greedy rotated suppression, score-as-angle
+  quirk, strict confidence comparison, stable ties, reverse output order,
+  fixed canvas and unrounded polygon scaling. The additive public polygon
+  accessor preserves ordered vertices and the first-edge direction through
+  the existing qAnyLabeling worker. Ordinary OBB vertices retain their prior
+  order and precision; no parallel inference engine or plugin model table.
+- Tiny synthetic original-method controls: 52 PASS. Pending gate/source-order
+  and actual scenario-builder controls: 49 PASS, including a C11 public-header
+  check. These controls do not establish native or real-model correctness.
+- The v853 serial gate covers 20 configured/alternate-IoU/image scenarios on
+  native CPU/CUDA/Vulkan and Qt6 CPU, two process repeats with unchanged
+  per-box numeric bounds, exact class/order, ordered vertices and full
+  direction. Each model/backend needs a positive original-source capture.
+  Both Qt worker exports require two stable forwards matching positive
+  original captures at the existing worker default IoU. Native builds,
+  model comparisons and worker exports are still pending; full GUI,
+  download/import, publication and complete 204-config acceptance remain open.
+- The original v817 23-scenario Grounding source gate has now finished:
+  CPU 23/23 PASS and CUDA 23/23 PASS. Vulkan retains 14 PASS plus nine
+  memory-related skips; the exact supplement and fresh aggregate remain
+  required. The vendor-token remote service stays explicitly user-deferred.
+- Pending candidates and their executable source pins were rebased with
+  archived preimages. Foreign staged changes remain byte-identical.
+- Evidence (under build_app/Testing/parity-continuation/model-port-inspection):
+  yolov5-obb-v853-native/{source-semantics.json,orchestration-controls.json,
+  landing.json,queue-rebase-pass3.json,run_gate.py},
+  yolov5-obb-v850-source/source-downloads.json,
+  grounding-v817-reference-profile-23/{receipt.json,cpu/report.json,
+  cuda/report.json,vulkan/report.json}.

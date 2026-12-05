@@ -48,6 +48,9 @@ SAM_SOURCE_VARIANTS = {
     "vit-b-quant":
         ("453b38c37763a0f615b9073c18da6d685fddae5734f81590933b8dc069a36d2e",
          "40b02c2f694bb87b8360bb04ad8aaa84eab9673f4092b4911e0513890812b42e"),
+    "vit-l":
+        ("2f74af6001586a13ab1a855f5db512b710a94504d00be1e3f858da9537c467d9",
+         "1a81769535ccf1d8f45f28018d84a4e7b3aa99d64468aa3cf6941af6dcee6f5e"),
     "vit-l-quant":
         ("8194c6e5a9d338014e5312f65e4b1ee9aa36f82c31357b26c74e44e029fc7037",
          "c46fb524ef20d5c5eac95f79a883a089d2f7057ad44186fc2496cde934e2cc33"),
@@ -459,8 +462,8 @@ def main():
                         default="sam2")
     parser.add_argument("--variant",
                         choices=("tiny", "small", "base-plus", "large", "vit-b",
-                                 "vit-b-quant", "vit-l-quant", "vit-h-quant",
-                                 "mobile"),
+                                 "vit-b-quant", "vit-l", "vit-l-quant",
+                                 "vit-h-quant", "mobile"),
                         default="large")
     parser.add_argument("--source", type=Path)
     parser.add_argument("--encoder", type=Path)

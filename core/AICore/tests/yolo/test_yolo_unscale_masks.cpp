@@ -123,6 +123,67 @@ TEST(YoloObbGeometry, RotatedSuppressionIncludesSuppressedHigherScoreBoxes) {
     }
 }
 
+TEST(YoloObbGeometry, CslUsesOriginalGreedyNmsAndPolygonOrder) {
+    yolo::ModelMeta meta;
+    meta.task = "obb";
+    meta.nc = 2;
+    meta.ne = 180;
+    meta.reg_max = 1;
+    meta.anchors_per_cell = meta.nl = 3;
+    meta.strides = {8, 16, 32};
+    meta.anchor_wh = {10, 6,  10, 6,  10, 6,  10, 6,  10,
+                      6,  10, 6,  10, 6,  10, 6,  10, 6};
+    constexpr int na = 9, no = 187;
+    std::vector<float> raw(no * na, -30);
+    float anchors[na * 2]{}, strides[na]{8, 8, 8, 16, 16, 16, 32, 32, 32};
+    for (int i = 0; i < 3; ++i) {
+        for (int c = 0; c < 4; ++c) raw[c * na + i] = 0;
+        raw[4 * na + i] = 30;
+        raw[(5 + (i == 1)) * na + i] = 3.0f - i;
+        const int bin = i == 0 ? 0 : i == 1 ? 90 : 179;
+        raw[(7 + bin) * na + i] = 30;
+        anchors[2 * i] = (100.0f + 5 * i) / 8;
+        anchors[2 * i + 1] = 100.0f / 8;
+    }
+    yolo::PostprocConfig cfg;
+    cfg.max_det = 9;
+    cfg.iou_thres = .3f;
+    const auto boxes =
+            yolo::postprocess_obb(raw, no, na, meta, anchors, strides, cfg);
+    // Pinned YOLOv5OBB + OpenCV: B is suppressed even across classes;
+    // suppressed B cannot suppress C. predict_shapes reverses retained rows.
+    ASSERT_EQ(boxes.size(), 2u);
+    EXPECT_EQ(boxes[0].anchor, 2);
+    EXPECT_EQ(boxes[1].anchor, 0);
+    EXPECT_FLOAT_EQ(boxes[0].cx, 110);
+    EXPECT_FLOAT_EQ(boxes[1].cx, 100);
+    EXPECT_FLOAT_EQ(boxes[0].w, 6);
+    EXPECT_FLOAT_EQ(boxes[0].h, 10);
+    EXPECT_NEAR(boxes[0].angle, 0.01745329252f, 1e-6f);
+    EXPECT_NEAR(boxes[1].angle, 3.14159265359f, 1e-6f);
+
+    // Source NMS treats full containment as overlap one, rather than .04.
+    meta.anchor_wh = {10, 10, 2, 2,  10, 6,  10, 6,  10,
+                      6,  10, 6, 10, 6,  10, 6,  10, 6};
+    anchors[2] = anchors[0];
+    raw[4 * na + 2] = -30;
+    const auto contained =
+            yolo::postprocess_obb(raw, no, na, meta, anchors, strides, cfg);
+    ASSERT_EQ(contained.size(), 1u);
+    EXPECT_EQ(contained[0].anchor, 0);
+
+    // F32 sigmoid saturation makes classes and angle bins tie. The source
+    // argmax chooses the first probability even when its logit is smaller.
+    raw[5 * na] = raw[7 * na] = 20;
+    raw[6 * na] = raw[8 * na] = 30;
+    raw[4 * na + 1] = -30;
+    const auto tied =
+            yolo::postprocess_obb(raw, no, na, meta, anchors, strides, cfg);
+    ASSERT_EQ(tied.size(), 1u);
+    EXPECT_EQ(tied[0].class_id, 0);
+    EXPECT_NEAR(tied[0].angle, 3.14159265359f, 1e-6f);
+}
+
 TEST(YoloPoseGeometry, DecodesDeclaredCoordinateScaleIndependentlyOfNms) {
     yolo::ModelMeta meta;
     meta.nc = 1;

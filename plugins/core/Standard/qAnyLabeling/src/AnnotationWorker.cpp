@@ -2720,8 +2720,15 @@ void AnnotationWorker::infer(const QString& modelPath,
                 AnnotationShape shape;
                 shape.label = className(aicore_yolo_obb_class_name(obb, i),
                                         box.class_id);
-                applyOrientedBox(shape, box.cx, box.cy, box.w, box.h,
-                                 box.angle);
+                aicore_yolo_obb_polygon polygon{};
+                if (aicore_yolo_obb_polygon_at(obb, i, &polygon) != 0) {
+                    result.error = tr("Invalid oriented-box polygon");
+                    break;
+                }
+                shape.type = QStringLiteral("rotation");
+                for (int point = 0; point < 4; ++point)
+                    shape.points.append(QPointF(polygon.xy[2 * point],
+                                                polygon.xy[2 * point + 1]));
                 shape.extra.insert(QStringLiteral("score"), double(box.score));
                 result.shapes.append(shape);
             }

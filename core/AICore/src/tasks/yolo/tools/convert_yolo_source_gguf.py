@@ -215,6 +215,46 @@ YOLOV6_PINS = {
 }
 
 ANCHOR_PINS = {
+    'yolov5m-obb-csl-dotav15': {
+        'source':
+            'fee4bf3bfa4a4c6187462ffa1a57e3d53f24fee2938c3b7e43bfe4e247a1147f',
+        'config':
+            '54d810b0fce80b5822de5dc77bf79652daff2afe8caa633eb3bb48ef29a88505',
+        'converter':
+            PINS['converter'],
+        'config_name':
+            'yolov5m_obb_csl_dotav15'
+    },
+    'yolov5m-obb-csl-dotav20': {
+        'source':
+            'c964985b56ab05bcb679718f3fe5261246fd41f8cf0e4e620ba5b1c68092a81a',
+        'config':
+            '6ebb78de7afcd1df642a2ae5b250e7026ec6db725f4b370946c85242ae7facb4',
+        'converter':
+            PINS['converter'],
+        'config_name':
+            'yolov5m_obb_csl_dotav20'
+    },
+    'yolov5n-obb-drone-vehicle': {
+        'source':
+            '1ce4cb3991d016843c05c22220c7f30c300fb08e6c55777c1bf18257eef7bef6',
+        'config':
+            'f73d63c02c07ba34e5d8c36925ba919fa63948177962d1572e64545429c59f62',
+        'converter':
+            PINS['converter'],
+        'config_name':
+            'yolov5n_obb_drone_vehicle'
+    },
+    'yolov5s-obb-csl-dotav10': {
+        'source':
+            '953114150b83c06fbc9e61d55a238fe357f5bb41229ec006e5dc2f8afd0bda4d',
+        'config':
+            '69b3026a62fb9a1b9e8d37092bd1cb684c196adbe3542a94b058fbbb943bef82',
+        'converter':
+            PINS['converter'],
+        'config_name':
+            'yolov5s_obb_csl_dotav10'
+    },
     'yolov5s-seg': {
         'source':
             'dd0c2a7f06ad029008017451ab6c9946063ab65fceae2bc58d1089fa056ce734',
@@ -1165,6 +1205,9 @@ def build_selected_source_graph(converter,
     classify = config["type"] == "yolov5_cls"
     segment = config["type"] == "yolov5_seg"
     face = config["type"] == "yolov6_face"
+    csl = config["type"] == "yolov5_obb"
+    if csl and not anchor_based:
+        raise ValueError("CSL source requires its anchor head")
     if segment and not anchor_based:
         raise ValueError("source segmentation requires the anchor head")
     nc = len(config["classes"])
@@ -2004,18 +2047,22 @@ def build_selected_source_graph(converter,
 
     elif anchor_based:
         nm = shapes[graph.output[-1].name][1] if segment else 0
-        if segment and any(shapes[o.name][1] != 3 * (5 + nc + nm)
-                           for o in graph.output[:-1]):
-            raise ValueError("source segmentation prediction channels differ")
-        head = converter.Op("segment" if segment else "detect",
-                            [values[o.name] for o in graph.output],
-                            reg_max=1,
-                            nm=nm,
-                            nc=nc,
-                            end2end=int(end2end),
-                            max_det=300,
-                            anchors_per_cell=3,
-                            anchor_wh=anchor_wh)
+        predictions = graph.output[:-1] if segment else graph.output
+        ne = 180 if csl else 0
+        if any(shapes[o.name][1] != 3 * (5 + nc + nm + ne)
+               for o in predictions):
+            raise ValueError("source anchor prediction channels differ")
+        head = converter.Op(
+            "segment" if segment else "obb" if csl else "detect",
+            [values[o.name] for o in graph.output],
+            reg_max=1,
+            nm=nm,
+            nc=nc,
+            end2end=int(end2end),
+            max_det=3 * sum(
+                (side // s)**2 for s in (8, 16, 32)) if csl else 300,
+            anchors_per_cell=3,
+            anchor_wh=anchor_wh)
         dfl_name = None
     else:
         head = converter.Op("detect", [values[o.name] for o in graph.output],
@@ -2037,8 +2084,9 @@ def build_selected_source_graph(converter,
     consumed |= consumed_scalars
     config = yaml.safe_load(config_path.read_text())
     metadata = dict(
-        task="classify"
-        if classify else "segment" if segment else "pose" if face else "detect",
+        task="classify" if classify else "segment"
+        if segment else "pose" if face else "obb" if csl else "detect",
+        ne=180 if csl else 0,
         nm=nm if segment else 0,
         nc=nc,
         nl=1 if classify else len(heads) if distance_based else 3,
@@ -2112,6 +2160,7 @@ def main():
     if args.threads < 1:
         parser.error("threads must be positive")
     anchor_based = args.variant in ANCHOR_PINS
+    csl = anchor_based and '_obb_' in ANCHOR_PINS[args.variant]['config_name']
     doclayout = args.variant in DOCLAYOUT_PINS
     gold = args.variant in GOLD_PINS
     face = args.variant in YOLOV6_FACE_PINS
@@ -2123,7 +2172,7 @@ def main():
     segment = args.variant == "yolo11s-seg"
     pose = "-pose" in args.variant
     trained_obb = args.variant in TRAINED_OBB_PINS
-    obb = args.variant.endswith("-obb")
+    obb = args.variant.endswith("-obb") or csl
     classify = args.variant.endswith("-cls")
     pins = CLASSIFY_PINS if classify else SEGMENT_PINS if segment else POSE_PINS if pose else OBB_PINS if obb else PINS
     pins = YOLOV10_PINS.get(
@@ -2170,7 +2219,7 @@ def main():
             parser.error(f"pinned input differs: {path}")
     # Full Q8 and a final-convolution F16 recipe both change the source's
     # top label on Zidane. Register only independently qualified precisions.
-    quantizations = (("f32",) if trained_obb else
+    quantizations = (("f32",) if trained_obb or csl else
                      ("f32", "f16") if native_classify else
                      ("f32",) if doclayout else ("f32", "f16", "q8_0"))
     outputs = [

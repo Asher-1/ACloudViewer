@@ -62,6 +62,75 @@ float rotated_iou(const OBBDetection& a,
     return 1 - std::sqrt(1 - std::exp(-bd) + eps);
 }
 
+float csl_overlap(const OBBDetection& a, const OBBDetection& b) {
+    // The pinned YOLOv5OBB adapter passes score as RotatedRect's angle in
+    // degrees. Keep that source behavior independent of the predicted angle.
+    using Point = std::array<double, 2>;
+    const float mx = (a.cx + b.cx) * 0.5f;
+    const float my = (a.cy + b.cy) * 0.5f;
+    const auto corners = [&](const OBBDetection& box) {
+        const double angle = box.score * 3.14159265358979323846 / 180;
+        const double c = std::cos(angle), s = std::sin(angle);
+        std::array<Point, 4> points;
+        for (int i = 0; i < 4; ++i) {
+            const double x = (i == 0 || i == 3 ? -0.5 : 0.5) * box.w;
+            const double y = (i < 2 ? -0.5 : 0.5) * box.h;
+            points[i] = {float(box.cx - mx + c * x - s * y),
+                         float(box.cy - my + s * x + c * y)};
+        }
+        return points;
+    };
+    const auto left = corners(a), right = corners(b);
+    const double eps = 1e-6 * std::max(a.w * a.h, b.w * b.h);
+    bool identical = true;
+    for (int i = 0; i < 4; ++i)
+        identical &= std::abs(left[i][0] - right[i][0]) <= eps &&
+                     std::abs(left[i][1] - right[i][1]) <= eps;
+    if (identical) return 1;
+    const auto side = [](const Point& p, const Point& q, const Point& r) {
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+    };
+    const auto contains = [&](const auto& outer, const auto& inner) {
+        for (const auto& p : inner)
+            for (int i = 0; i < 4; ++i)
+                if (side(outer[i], outer[(i + 1) % 4], p) <= 0) return false;
+        return true;
+    };
+    // OpenCV NMS treats INTERSECT_FULL as overlap one, including strict
+    // containment. Its score filtering and greedy order are applied below.
+    if (contains(left, right) || contains(right, left)) return 1;
+    std::vector<Point> polygon(left.begin(), left.end());
+    for (int edge = 0; edge < 4 && !polygon.empty(); ++edge) {
+        std::vector<Point> clipped;
+        const auto& p = right[edge];
+        const auto& q = right[(edge + 1) % 4];
+        Point previous = polygon.back();
+        double before = side(p, q, previous);
+        for (const auto& current : polygon) {
+            const double after = side(p, q, current);
+            if ((before >= 0) != (after >= 0)) {
+                const double fraction = before / (before - after);
+                clipped.push_back(
+                        {previous[0] + fraction * (current[0] - previous[0]),
+                         previous[1] + fraction * (current[1] - previous[1])});
+            }
+            if (after >= 0) clipped.push_back(current);
+            previous = current;
+            before = after;
+        }
+        polygon = std::move(clipped);
+    }
+    double area = 0;
+    for (size_t i = 0; i < polygon.size(); ++i) {
+        const auto& p = polygon[i];
+        const auto& q = polygon[(i + 1) % polygon.size()];
+        area += p[0] * q[1] - p[1] * q[0];
+    }
+    const float intersection = float(std::abs(area) * 0.5);
+    const float total = a.w * a.h + b.w * b.h - intersection;
+    return total > 0 ? intersection / total : 0;
+}
+
 struct Cand {
     int a;
     float score;
@@ -121,6 +190,7 @@ std::vector<Detection> postprocess(const std::vector<float>& raw,
     const int nc = meta.nc;
     const int rm = meta.reg_max;
     const bool anchored = meta.anchors_per_cell > 1;
+    const bool csl = anchored && meta.task == "obb" && meta.ne == 180;
     const int box_ch = anchored ? 5 : 4 * rm;
     if (no < box_ch + nc) {
         YOLO_LOG_ERROR("output channels %d < 4*reg_max + nc (%d)", no,
@@ -138,14 +208,16 @@ std::vector<Detection> postprocess(const std::vector<float>& raw,
             const float objectness = sigmoid(raw[(size_t)4 * na + a]);
             if (objectness <= cfg.conf_thres) continue;
             int cls = 0;
-            float best = cls_base[a];
+            float best = csl ? sigmoid(cls_base[a]) : cls_base[a];
             for (int c = 1; c < nc; ++c) {
-                if (cls_base[(size_t)c * na + a] > best) {
-                    best = cls_base[(size_t)c * na + a];
+                const float value = cls_base[(size_t)c * na + a];
+                const float probability = csl ? sigmoid(value) : value;
+                if (probability > best) {
+                    best = probability;
                     cls = c;
                 }
             }
-            const float score = objectness * sigmoid(best);
+            const float score = objectness * (csl ? best : sigmoid(best));
             if (score > cfg.conf_thres) cands.push_back({a, score, cls});
         }
     } else if (nc > 1) {
@@ -589,6 +661,53 @@ std::vector<OBBDetection> postprocess_obb(const std::vector<float>& raw,
                                           const float* anchors,
                                           const float* strides,
                                           const PostprocConfig& cfg) {
+    if (meta.anchors_per_cell > 1 && meta.ne == 180) {
+        PostprocConfig source_cfg = cfg;
+        source_cfg.max_nms = na;  // This adapter has no max_nms truncation.
+        const auto candidates =
+                postprocess(raw, no, na, meta, anchors, strides, source_cfg);
+        std::vector<OBBDetection> boxes;
+        for (const auto& d : candidates) {
+            int bin = 0;
+            float best = sigmoid(raw[(size_t)(5 + meta.nc) * na + d.anchor]);
+            for (int i = 1; i < 180; ++i) {
+                const float value =
+                        sigmoid(raw[(size_t)(5 + meta.nc + i) * na + d.anchor]);
+                if (value > best) {
+                    best = value;
+                    bin = i;
+                }
+            }
+            boxes.push_back({(d.x1 + d.x2) * 0.5f, (d.y1 + d.y2) * 0.5f,
+                             d.x2 - d.x1, d.y2 - d.y1,
+                             float((90 - bin) * 3.14159265358979323846 / 180),
+                             d.score, d.class_id, d.anchor});
+        }
+        std::stable_sort(
+                boxes.begin(), boxes.end(),
+                [](const auto& a, const auto& b) { return a.score > b.score; });
+        std::vector<OBBDetection> kept;
+        // O(k^2) matches source greedy, class-agnostic rotated NMS. Only
+        // retained boxes suppress later candidates; no pair matrix is needed.
+        for (const auto& box : boxes) {
+            bool suppressed = false;
+            for (const auto& previous : kept)
+                if (csl_overlap(box, previous) > cfg.iou_thres) {
+                    suppressed = true;
+                    break;
+                }
+            if (!suppressed) kept.push_back(box);
+            if ((int)kept.size() == cfg.max_det) break;
+        }
+        // rbox2poly's first edge follows its height axis. Preserve the source
+        // polygon vertex order and direction through the existing typed OBB.
+        for (auto& box : kept) {
+            std::swap(box.w, box.h);
+            box.angle += 1.57079632679489661923f;
+        }
+        std::reverse(kept.begin(), kept.end());
+        return kept;
+    }
     // Reuse class selection and DFL projection. Non-end-to-end OBB candidates
     // reach this owner before suppression; OBB26 retains its existing TopK.
     std::vector<Detection> dets =
