@@ -359,7 +359,8 @@ TEST(AICoreAssetsCAPI, ExplicitProxyCarriesPinnedTransfer) {
     char error[512] = {};
     ASSERT_EQ(aicore_asset_prepare_file(&request, nullptr, nullptr, nullptr,
                                         error, sizeof(error)),
-              AICORE_ASSET_OK) << error;
+              AICORE_ASSET_OK)
+            << error;
     QFile downloaded(QString::fromUtf8(path));
     ASSERT_TRUE(downloaded.open(QIODevice::ReadOnly));
     EXPECT_EQ(downloaded.readAll(), payload);

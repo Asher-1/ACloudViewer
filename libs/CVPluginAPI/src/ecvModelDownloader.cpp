@@ -308,8 +308,7 @@ bool ecvModelDownloader::startNativeRequest(const Request& request) {
             completion->ok =
                     aicore_asset_is_verified(
                             path.constData(),
-                            request.contentAnchor.digestHex.constData(),
-                            0,
+                            request.contentAnchor.digestHex.constData(), 0,
                             qMax<qint64>(0, request.minBytes),
                             request.requireGgufMagic) != 0;
             if (!completion->ok)

@@ -1284,10 +1284,10 @@ aicore_asset_status aicore_asset_prepare_file(
                 request->log(request->log_user_data, bytes.constData());
             }
         };
-        const char* proxy_url = request->struct_size >=
-                                        sizeof(aicore_asset_request)
-                                ? request->proxy_url
-                                : nullptr;
+        const char* proxy_url =
+                request->struct_size >= sizeof(aicore_asset_request)
+                        ? request->proxy_url
+                        : nullptr;
         QElapsedTimer elapsed;
         elapsed.start();
         const uint32_t timeout =
