@@ -977,3 +977,15 @@ custom GGUF/file management and original-export RMBG-2.0 have scoped passing
 evidence; they must not be described as unstarted ports. Complete current
 204-config qualification, retained grounding numeric failures and repeated
 current-artifact aggregates remain open. Both root TODO documents are needed.
+
+
+The original YOLOv6Lite Face F32 models are now published at
+[Asher-1/YOLOv6Face-GGUF](https://huggingface.co/Asher-1/YOLOv6Face-GGUF/tree/cf23001e6d98efd3c715dbb11631086a07f10b5e).
+All 18 reviewed files passed anonymous full-download hash verification.
+Built-in catalog/digest entries and twelve common source scenarios are still
+prepared candidates: schema and prior-receipt checks pass, while current
+builds, cold preparation, process repeats and catalog UI acceptance wait for
+the existing serial queue. F16/Q8_0 remain unqualified. Exact-source Hyper-YOLO
+and CC3M native candidates also await their numerical gates; acquisition and
+static graph inspection alone do not qualify either model. See the incremental
+v824-v828 audit in UPSTREAM_PARITY_AUDIT.md for evidence and remaining limits.

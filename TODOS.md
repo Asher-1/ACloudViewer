@@ -3623,3 +3623,40 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   existing helper regression and a three-file owner candidate are prepared
   under yolov6-face-v823-consumers; no display fix or acceptance is claimed.
   The qAnyLabeling source-compatible import/save gate remains scoped PASS.
+
+
+### Continuation v824-v828: exact remaining sources and published face assets
+
+- Acquired and SHA-256 pinned the original Hyper-YOLO detection and
+  segmentation exports and YOLOv8L-WorldV2-CC3M export from the registered
+  upstream configurations. Source protobuf inspection establishes distinct
+  learned CC3M weights; ordinary World-L weights cannot substitute for them.
+- Native candidates extend the existing YOLO converter, graph and operator
+  gate. Hyper-YOLO retains the original distance exponent, threshold,
+  hyperedge normalization and residual/BN/SiLU sequence. CC3M retains the
+  original frozen guides, divisors, biases and classifier vocabulary. Neither
+  candidate adds production ONNX inference or a second inference owner.
+- These candidates have not been built or numerically qualified. The serial
+  gates under hyper-v825-native and world-cc3m-v826-native follow the retained
+  grounding/SAM3/qYOLO queue; they must retain every original-source failure.
+- Published the three previously qualified YOLOv6Lite Face F32 files at
+  Asher-1/YOLOv6Face-GGUF revision
+  cf23001e6d98efd3c715dbb11631086a07f10b5e. All 18 reviewed repository files,
+  including 9,606,016 model bytes, passed full anonymous SHA-256 readback.
+  The model card includes source/conversion identities, GPL-3.0 provenance,
+  scoped source/UI evidence and the unqualified F16/Q8_0 and platform limits.
+- Evidence: yolov6-face-v827-publication/{publication.json,bundle-review.json}.
+  Six candidate edits in existing catalog/digest/contract/GUI-test owners and
+  twelve additive common-runner scenarios are prepared under
+  yolov6-face-v828-catalog. Both Qt manifest views pass schema/input ownership
+  checks; the proposed accuracy gates accept twelve prior CPU truth receipts.
+  The demo fixture URL returns the exact pinned original bytes.
+- This is declaration validation only: published-catalog builds, a previously
+  absent shared cache, two independent processes per scenario on CPU/CUDA/
+  Vulkan, and three catalog GUI repetitions per model and Qt major are queued
+  after the existing model work. No additional heavy job is running. The
+  queue checks predecessor identities, source hashes and the required branch.
+- The current declaration audit remains 156/204 until the owning declarations
+  actually land. Those counts never establish complete workflow acceptance.
+  Both TODO documents remain necessary; the complete current-binary aggregates,
+  other unmatched models/compositions and PDF/formula work remain open.
