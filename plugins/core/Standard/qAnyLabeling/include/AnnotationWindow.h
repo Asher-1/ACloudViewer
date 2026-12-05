@@ -206,6 +206,7 @@ private:
     void importSam3Archive();
     void openSam3ArchiveWorkspace();
     void importOdvgLabels();
+    void importMmgdLabels();
     void importVlmLabels();
     void importPpocrLabels(PpocrMode mode);
     void importImageFlags();

@@ -40,6 +40,11 @@ struct AnnotationImport {
     int count = 0;
 };
 
+AnnotationImport importMmgd(const QByteArray& json,
+                            const QStringList& classes,
+                            const QHash<QString, double>& thresholds,
+                            const QString& imageName,
+                            const QSize& size);
 AnnotationImport importVoc(const QByteArray& xml,
                            const QString& imageName,
                            bool polygons);

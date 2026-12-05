@@ -6367,3 +6367,37 @@ dual-Qt GL, four-variant video/lifetime and face operator/source gates. Keep
 both root TODO documents. All owned changes remain on the required branch,
 other sessions' staged work is preserved, and command-local heavy concurrency
 stays serial with compute threads <=6, build jobs 2 and CTest jobs 1.
+
+
+### Continuation v814-v819: qualified owner fixes
+
+This follow-up supersedes the corresponding source findings above only within
+these measured scopes. The 204-config declaration count remains 156 matches
+and 48 unmatched declarations; it is not a model or workflow completion count.
+
+| Earlier finding | Current result | Evidence under model-port inspection |
+|---|---|---|
+| Tracker allocations survive history eviction | Per-slot context/buffer ownership and same-frame reuse; all 160 CUDA masks equal before/after, steady allocation span 224 MiB to zero | sam2-v814-slot-owner/lifetime-ab.json |
+| Long tracker lifetime unmeasured | CPU/CUDA/Vulkan each pass 160 frames and reset/reuse; independent original-mask comparison covers the first 20 frames only, all minimum IoU above 0.9973 | sam2-v814-slot-owner/after-{cpu,cuda,vulkan}-160.json |
+| Public YOLO input dimensions ignored | Existing inference paths now consume resolved width/height; rectangular fixed/auto-padding analytic gate passes both Qt majors | alignment-v816-gates/{qt5-contracts.xml,receipt.json} |
+| New face-related YOLO operators unqualified | Seven CUDA operator cases pass; six pass on CPU and Vulkan, each with exactly one declared CUDA-only skip | alignment-v816-gates/operator-{cpu,cuda,vulkan}.xml |
+| MM-Grounding-DINO file import disabled | Existing importer/writer handles selected category thresholds, cancel, rejected replacement, invalid data and successful replacement; real-GL workspace passes three times per Qt major | alignment-v819-ui-gates/receipt.json |
+| MMGD output lacks original-format comparison | Six real UI exports match the unmodified pinned converter/reset/template annotation fields; native/upstream writer versions are reported separately | alignment-v819-ui-gates/qt5-workspace-{1,2,3}/original-comparison.json; Qt6 counterparts under qt6-noble/v819-qt6-workspace-{1,2,3}/ |
+
+The initial v816 UI failure remains recorded: its build queue omitted
+QANYLABELING_PLUGIN and loaded the old shared object. v819 explicitly builds
+both actual plugin targets before repeating every UI case; no assertions or
+product behavior were relaxed. Both Qt builds and all ten focused CTests pass.
+
+The v806 grounding CPU run also finishes 22 PASS / 1 FAIL. v808 confirms that
+four-thread source output matches the original reference and six-thread source
+output matches the prior six-thread candidate, on every backend. The complete
+23-scenario new-runtime rerun at the fixed original thread profile remains
+required; the isolated attribution PASS is not stitched into v806.
+
+YOLOv6Face original source capture is complete for three exports, two face
+images and a zero-image negative, each twice. Native model conversion,
+five-point UI/coordinate semantics, catalog and three-backend numeric gates
+remain open. PDF rendering, formula preview, the remaining exact model/workflow
+bindings, complete current-artifact aggregates and native platform acceptance
+also remain open. Keep both TODOs and the command-local six-thread resource cap.

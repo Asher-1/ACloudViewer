@@ -32,13 +32,14 @@ struct Image {
 };
 
 // LetterBox(stride=32): resize keeping aspect, then pad to a stride-multiple
-// rectangle (auto_pad=true) or the full imgsz x imgsz export canvas.
+// rectangle (auto_pad=true) or the full target_w x target_h export canvas.
 // Bilinear resampling matches cv2.INTER_LINEAR bit-for-bit. `out` receives
 // the CHW float canvas [3, canvas_h, canvas_w] in [0, 1]; the canvas dims
 // are reported through info.imgsz_w / info.imgsz_h (they vary with the image
 // aspect ratio — the session rebuilds its graph when they change).
 void letterbox_image(const Image& img,
-                     int imgsz,
+                     int target_w,
+                     int target_h,
                      LetterboxInfo& info,
                      std::vector<float>& out,
                      bool auto_pad = true);

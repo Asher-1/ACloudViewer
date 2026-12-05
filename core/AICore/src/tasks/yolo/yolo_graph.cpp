@@ -1735,8 +1735,10 @@ Session* create_session(const std::string& gguf_path,
     }
 
     // Determine canvas size: explicit opts override GGUF metadata.
-    s->input_w = opts.input_w > 0 ? opts.input_w : s->model.meta.imgsz;
-    s->input_h = opts.input_h > 0 ? opts.input_h : s->model.meta.imgsz;
+    s->opts.input_w = opts.input_w > 0 ? opts.input_w : s->model.meta.imgsz;
+    s->opts.input_h = opts.input_h > 0 ? opts.input_h : s->model.meta.imgsz;
+    s->input_w = s->opts.input_w;
+    s->input_h = s->opts.input_h;
 
     const ModelMeta& meta = s->model.meta;
 

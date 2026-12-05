@@ -6690,18 +6690,6 @@ void AnnotationWindow::createActions() {
             &AnnotationWindow::openSettings);
 
     QMenu* importMenu = menuBar()->addMenu(tr("Upload"));
-    const auto addUnsupportedImport = [importMenu, this](const QString& text,
-                                                         const QString& tip) {
-        auto* action = importMenu->addAction(text);
-        action->setEnabled(false);
-        action->setToolTip(tip);
-        action->setStatusTip(tip);
-        action->setObjectName(
-                QStringLiteral("AnnotationTODOImport_%1")
-                        .arg(text.simplified().replace(QLatin1Char(' '),
-                                                       QLatin1Char('_'))));
-        return action;
-    };
     QAction* imageFlags = importMenu->addAction(
             tr("Image Flags"), this, &AnnotationWindow::importImageFlags);
     imageFlags->setObjectName(QStringLiteral("AnnotationImportImageFlags"));
@@ -6749,8 +6737,10 @@ void AnnotationWindow::createActions() {
     importMenu->addAction(tr("MOT"), this, &AnnotationWindow::importMotLabels);
     importMenu->addAction(tr("ODVG"), this,
                           &AnnotationWindow::importOdvgLabels);
-    addUnsupportedImport(tr("MM-Grounding-DINO"),
-                         tr("TODO: AICore grounding text result contract"));
+    QAction* mmgd = importMenu->addAction(tr("MM-Grounding-DINO"), this,
+                                          &AnnotationWindow::importMmgdLabels);
+    mmgd->setObjectName(QStringLiteral("AnnotationImportMmgd"));
+    mmgd->setToolTip(tr("Upload MM-Grounding-DINO annotations"));
     importMenu->addSeparator();
     importMenu->addAction(tr("PPOCR Rec"), this,
                           [this]() { importPpocrLabels(PpocrMode::Rec); });
@@ -10559,6 +10549,95 @@ void AnnotationWindow::importOdvgLabels() {
         return;
     }
     importNamedDocuments(title, parsed.documents, path);
+}
+
+void AnnotationWindow::importMmgdLabels() {
+    if (m_imagePath.isEmpty() || !confirmSave()) return;
+    const QString title = tr("Import MM-Grounding-DINO");
+    const QString classesPath =
+            QFileDialog::getOpenFileName(this, tr("Select classes file"),
+                                         m_directory, tr("Text files (*.txt)"));
+    if (classesPath.isEmpty()) return;
+    QFile classesFile(classesPath);
+    if (!classesFile.open(QIODevice::ReadOnly)) {
+        QMessageBox::warning(this, title, classesFile.errorString());
+        return;
+    }
+    QStringList classes = splitLabelTextLines(classesFile.readAll());
+    while (!classes.isEmpty() && classes.last().trimmed().isEmpty())
+        classes.removeLast();
+    QSet<QString> unique;
+    for (QString& name : classes) {
+        name = name.trimmed();
+        if (name.isEmpty() || unique.contains(name)) {
+            QMessageBox::warning(this, title,
+                                 tr("Class names must be nonempty and unique"));
+            return;
+        }
+        unique.insert(name);
+    }
+    if (classes.isEmpty()) {
+        QMessageBox::warning(this, title, tr("The classes file is empty"));
+        return;
+    }
+    QDialog options(this);
+    options.setObjectName(QStringLiteral("AnnotationMmgdOptions"));
+    options.setWindowTitle(tr("Category Settings"));
+    options.resize(500, 300);
+    auto* layout = new QVBoxLayout(&options);
+    auto* scroll = new QScrollArea(&options);
+    scroll->setWidgetResizable(true);
+    auto* rows = new QWidget(scroll);
+    auto* form = new QFormLayout(rows);
+    QVector<QCheckBox*> selected;
+    QVector<QDoubleSpinBox*> thresholds;
+    for (const QString& label : classes) {
+        auto* check = new QCheckBox(label, rows);
+        check->setObjectName(QStringLiteral("MmgdCategory"));
+        check->setChecked(true);
+        auto* threshold = new QDoubleSpinBox(rows);
+        threshold->setObjectName(QStringLiteral("MmgdThreshold"));
+        threshold->setAccessibleName(tr("Threshold for %1").arg(label));
+        threshold->setRange(0.0, 1.0);
+        threshold->setDecimals(2);
+        threshold->setSingleStep(0.01);
+        threshold->setValue(0.20);
+        connect(check, &QCheckBox::toggled, threshold, &QWidget::setEnabled);
+        form->addRow(check, threshold);
+        selected.append(check);
+        thresholds.append(threshold);
+    }
+    scroll->setWidget(rows);
+    layout->addWidget(scroll);
+    auto* buttons = new QDialogButtonBox(
+            QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &options);
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, &options, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, &options, [&]() {
+        if (std::none_of(selected.cbegin(), selected.cend(),
+                         [](QCheckBox* check) { return check->isChecked(); })) {
+            QMessageBox::warning(&options, title,
+                                 tr("Please select at least one category"));
+            return;
+        }
+        options.accept();
+    });
+    if (options.exec() != QDialog::Accepted) return;
+    QHash<QString, double> chosen;
+    for (int i = 0; i < classes.size(); ++i)
+        if (selected[i]->isChecked())
+            chosen.insert(classes[i], thresholds[i]->value());
+    importLabelFolder(
+            title, {QStringLiteral(".json")},
+            [classes, chosen](const QByteArray& json, const QFileInfo& image) {
+                QImageReader reader(image.absoluteFilePath());
+                const QSize size = reader.size().isValid()
+                                           ? reader.size()
+                                           : reader.read().size();
+                return importMmgd(json, classes, chosen, image.fileName(),
+                                  size);
+            },
+            classesPath);
 }
 
 void AnnotationWindow::importVlmLabels() {

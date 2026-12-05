@@ -4096,3 +4096,40 @@ continuation evidence root. These checks do not qualify inference accuracy.
   No additional heavy jobs or production changes were introduced by the audit.
   Retain both TODOs, required-branch commits, others' staged work, serial heavy
   commands and local concurrency <=6. Remote vendor acceptance stays deferred.
+
+
+### Continuation v814-v819: bounded tracker storage and working file import
+
+- Tracker memory and pointer slots now own their tensor contexts and backend
+  buffers. Eviction and pending-object expiry release storage; same-frame
+  pointer replacement reuses its allocation. The existing SAM2/SAM3 engine,
+  weights, memory selection and inference math are reused.
+- Matched 160-frame CUDA before/after runs preserve every output mask exactly.
+  Steady GPU samples span 224 MiB before and zero after (1654 MiB throughout
+  the candidate window). Candidate CPU/CUDA/Vulkan 160-frame lifetime and
+  reset/reuse checks pass; independent-source truth applies only to the first
+  20 frames, with minimum IoU 0.997538 / 0.997333 / 0.997334 respectively.
+  This is bounded-lifetime evidence, not complete video or release performance.
+- Public YOLO input width/height now control all letterbox inference paths.
+  A 320x192 analytical case covers fixed and stride-reduced padding. Both Qt
+  majors pass five focused CTests; analytical YOLO operators pass all seven
+  CUDA cases and six CPU/Vulkan cases each, with exactly the named CUDA-only
+  case skipped on those two backends.
+- MM-Grounding-DINO annotation-file import is enabled through the existing
+  folder importer and safe writer. Category thresholds, cancellation, declined
+  replacement, malformed input and successful replacement pass three real-GL
+  workspace repetitions per Qt major. All six files match the pinned original
+  converter/reset/template annotation fields; writer versions are explicitly
+  reported (native 4.2.1, upstream 4.3.4).
+- Evidence: sam2-v814-slot-owner/lifetime-ab.json, alignment-v816-gates/receipt.json
+  (contracts/operators PASS; initial UI failure loaded an old plugin because
+  the queue omitted its build target), and alignment-v819-ui-gates/receipt.json
+  (both actual plugin builds and all six UI/original comparisons PASS).
+- The prior 23-scenario grounding selection finishes at 22 PASS / 1 FAIL on
+  every backend. The fixed four-thread reference profile is now experimentally
+  confirmed by grounding-v808-reference-thread-profile/receipt.json; it does
+  not replace a complete new-artifact 23-scenario rerun. YOLOv6Face native
+  heads, model metadata, five-point UI, catalog and numeric acceptance remain
+  open. Both TODOs stay required. Keep users/dahailu/v3.9.5, preserve others'
+  staged work, and run heavy commands serially with compute threads <=6,
+  build jobs 2 and CTest jobs 1. Live vendor-token acceptance stays deferred.

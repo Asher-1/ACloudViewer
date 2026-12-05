@@ -872,10 +872,6 @@ struct sam3_masklet {
     float last_score = 0.0f;
     bool confirmed = false;
     int mds_sum = 0;
-
-    // last predicted mask logits (owned by tracker ctx)
-    struct ggml_tensor* mask_logits = nullptr;  // [1, 1, 288, 288]
-    struct ggml_tensor* obj_ptr = nullptr;      // [1, 256]
 };
 
 struct sam3_prop_output {
@@ -888,7 +884,6 @@ struct sam3_prop_output {
 
 struct sam3_memory_slot {
     struct ggml_tensor* spatial_feats = nullptr;  // [64, 72, 72]
-    struct ggml_tensor* spatial_pe = nullptr;     // [64, 72, 72]
     int frame_index = -1;
     bool is_cond_frame = false;
     sam3_prop_output conditioning_output = {};
@@ -897,6 +892,9 @@ struct sam3_memory_slot {
     // memory-selection frame_filter. < 0 marks "not scored" (cond frames,
     // mask-pinned seeds) so frame_filter skips them.
     float eff_iou_score = -1.0f;
+    std::unique_ptr<ggml_context, decltype(&ggml_free)> ctx{nullptr, ggml_free};
+    std::unique_ptr<ggml_backend_buffer, decltype(&ggml_backend_buffer_free)>
+            buffer{nullptr, ggml_backend_buffer_free};
 };
 
 // One stored object pointer. `is_cond` mirrors the official
@@ -906,6 +904,9 @@ struct sam3_ptr_slot {
     int frame_index = -1;
     struct ggml_tensor* ptr = nullptr;  // [256]
     bool is_cond = false;
+    std::unique_ptr<ggml_context, decltype(&ggml_free)> ctx{nullptr, ggml_free};
+    std::unique_ptr<ggml_backend_buffer, decltype(&ggml_backend_buffer_free)>
+            buffer{nullptr, ggml_backend_buffer_free};
 };
 
 struct sam3_tracker {
@@ -925,13 +926,6 @@ struct sam3_tracker {
     // source of the official frame_filter (the memory bank is a sliding
     // window and would forget old frames).
     std::map<int, std::map<int, float>> eff_history;
-
-    struct ggml_context* ctx = nullptr;
-    ggml_backend_buffer_t buffer = nullptr;
-
-    // Per-tensor backend buffers allocated by sam3_encode_memory /
-    // sam3_store_obj_ptr. Tracked here so they can be freed on tracker reset.
-    std::vector<ggml_backend_buffer_t> owned_buffers;
 
     // Cached PE / RoPE data — pure functions of fixed hyperparameters, computed
     // once.
@@ -11793,8 +11787,7 @@ static sam3_prop_output sam3_propagate_single(
         ggml_backend_tensor_get(mem_bank[sel[s]].spatial_feats,
                                 slot_feats[s].data(), 0,
                                 MD * N_per_slot * sizeof(float));
-        // The stored spatial PE is the same sinusoidal grid, so reuse the CPU
-        // cache instead of downloading it from the GPU for every memory slot.
+        // Spatial PE is frame-invariant and belongs in the shared CPU cache.
         slot_pes[s] = tracker.cached_sinpe_64;
         // Official temporal position: cond -> 0; non-cond slot j (0-based,
         // earliest first) -> num_maskmem - (L - j), i.e. POSITIONAL, not the
@@ -12294,6 +12287,9 @@ static void sam3_update_tracker(sam3_tracker& tracker,
             tracker.masklets.push_back(std::move(*it));
             it = tracker.pending.erase(it);
         } else if (age >= tracker.params.hotstart_delay) {
+            tracker.mem_banks.erase(it->instance_id);
+            tracker.ptr_banks.erase(it->instance_id);
+            tracker.eff_history.erase(it->instance_id);
             it = tracker.pending.erase(it);
         } else
             ++it;
@@ -12517,20 +12513,13 @@ static bool sam3_encode_memory(
         }
     }
 
-    if (!tracker.ctx) {
-        struct ggml_init_params tp = {ggml_tensor_overhead() * 4096, nullptr,
-                                      true};
-        tracker.ctx = ggml_init(tp);
-    }
-
-    // Store raw [MD, H, H] features for SAM2/SAM3.
-    // Store spatial features
-    auto* st = ggml_new_tensor_4d(tracker.ctx, GGML_TYPE_F32, MD, H, H, 1);
-    auto* sb = ggml_backend_alloc_buffer(model.backend,
-                                         MD * H * H * sizeof(float));
-    struct ggml_tallocr ta = ggml_tallocr_new(sb);
-    ggml_tallocr_alloc(&ta, st);
-    tracker.owned_buffers.push_back(sb);
+    // The bank slot owns its tensor and buffer; eviction releases both.
+    sam3_memory_slot slot;
+    const ggml_init_params tp = {ggml_tensor_overhead(), nullptr, true};
+    slot.ctx.reset(ggml_init(tp));
+    auto* st = ggml_new_tensor_4d(slot.ctx.get(), GGML_TYPE_F32, MD, H, H, 1);
+    slot.buffer.reset(
+            ggml_backend_alloc_ctx_tensors(slot.ctx.get(), model.backend));
     if (need_noobj) {
         // Occluded (SAM2.1): blend on CPU and upload the modified copy.
         ggml_backend_tensor_set(st, md.data(), 0, md.size() * sizeof(float));
@@ -12540,26 +12529,12 @@ static bool sam3_encode_memory(
         ggml_backend_tensor_copy(mem_out, st);
     }
 
-    // Compute and store sinusoidal spatial PE
-    sam3_ensure_tracker_pe_caches(tracker, hp, H);
-    const auto& pe_data = tracker.cached_sinpe_64;
-    auto* spe = ggml_new_tensor_4d(tracker.ctx, GGML_TYPE_F32, MD, H, H, 1);
-    auto* speb = ggml_backend_alloc_buffer(model.backend,
-                                           MD * H * H * sizeof(float));
-    struct ggml_tallocr ta2 = ggml_tallocr_new(speb);
-    ggml_tallocr_alloc(&ta2, spe);
-    tracker.owned_buffers.push_back(speb);
-    ggml_backend_tensor_set(spe, pe_data.data(), 0,
-                            pe_data.size() * sizeof(float));
-
-    sam3_memory_slot slot;
     slot.spatial_feats = st;
-    slot.spatial_pe = spe;
     slot.frame_index = frame_idx;
     slot.is_cond_frame = is_cond;
     if (conditioning_output) slot.conditioning_output = *conditioning_output;
     auto& bk = tracker.mem_banks[inst_id];
-    bk.push_back(slot);
+    bk.push_back(std::move(slot));
     while ((int)bk.size() > hp.num_maskmem) {
         bool removed = false;
         for (auto it = bk.begin(); it != bk.end(); ++it)
@@ -12582,25 +12557,23 @@ static void sam3_store_obj_ptr(sam3_tracker& tracker,
                                int frame_idx,
                                bool is_cond) {
     const int D = model.hparams.neck_dim;
-    if (!tracker.ctx) {
-        struct ggml_init_params tp = {ggml_tensor_overhead() * 4096, nullptr,
-                                      true};
-        tracker.ctx = ggml_init(tp);
-    }
-    auto* pt = ggml_new_tensor_2d(tracker.ctx, GGML_TYPE_F32, D, 1);
-    auto* pb = ggml_backend_alloc_buffer(model.backend, D * sizeof(float));
-    struct ggml_tallocr ta = ggml_tallocr_new(pb);
-    ggml_tallocr_alloc(&ta, pt);
-    tracker.owned_buffers.push_back(pb);
-    ggml_backend_tensor_set(pt, pd, 0, D * sizeof(float));
     auto& bk = tracker.ptr_banks[inst_id];
     // One stored pointer per frame and conditioning identity.
     for (auto& s : bk)
         if (s.frame_index == frame_idx && s.is_cond == is_cond) {
-            s.ptr = pt;
+            ggml_backend_tensor_set(s.ptr, pd, 0, D * sizeof(float));
             return;
         }
-    bk.push_back({frame_idx, pt, is_cond});
+    sam3_ptr_slot slot;
+    const ggml_init_params tp = {ggml_tensor_overhead(), nullptr, true};
+    slot.ctx.reset(ggml_init(tp));
+    slot.ptr = ggml_new_tensor_2d(slot.ctx.get(), GGML_TYPE_F32, D, 1);
+    slot.buffer.reset(
+            ggml_backend_alloc_ctx_tensors(slot.ctx.get(), model.backend));
+    ggml_backend_tensor_set(slot.ptr, pd, 0, D * sizeof(float));
+    slot.frame_index = frame_idx;
+    slot.is_cond = is_cond;
+    bk.push_back(std::move(slot));
     // The SAM2 camera predictor retains num_maskmem non-conditioning outputs;
     // pointer attention reads that same bounded history. Full-video tracking
     // retains the model's longer pointer window. Keep every camera prompt
@@ -13171,17 +13144,6 @@ void sam3_tracker_reset(sam3_tracker& tracker) {
     tracker.mem_banks.clear();
     tracker.ptr_banks.clear();
     tracker.eff_history.clear();
-    for (auto* b : tracker.owned_buffers)
-        if (b) ggml_backend_buffer_free(b);
-    tracker.owned_buffers.clear();
-    if (tracker.ctx) {
-        ggml_free(tracker.ctx);
-        tracker.ctx = nullptr;
-    }
-    if (tracker.buffer) {
-        ggml_backend_buffer_free(tracker.buffer);
-        tracker.buffer = nullptr;
-    }
     // Free cached memory-encoder graph
     if (tracker.mem_galloc) {
         ggml_gallocr_free(tracker.mem_galloc);

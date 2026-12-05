@@ -128,7 +128,7 @@ AICORE_CAPI void aicore_yolo_options_set_input_size(aicore_yolo_options* opts,
                                                     int width,
                                                     int height);
 /** LetterBox padding: nonzero keeps the default stride-reduced rectangle;
- *  zero pads to the model's full square canvas (X-AnyLabeling ONNX exports).
+ *  zero pads to the full configured width and height (square by default).
  *  Takes effect at load and preserves the image aspect ratio in either mode. */
 AICORE_CAPI void aicore_yolo_options_set_letterbox_auto(
         aicore_yolo_options* opts, int enabled);
