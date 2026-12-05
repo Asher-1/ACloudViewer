@@ -85,8 +85,8 @@ int main(int argc, char** argv) {
         !landmarkModel.isEmpty()) {
         prompt.objectTaggingModelPath = landmarkModel;
         if (task == QStringLiteral("detect")) {
-            prompt.filterClasses = {QStringLiteral("person"),
-                                    QStringLiteral("car")};
+            prompt.filterClasses = QStringList{QStringLiteral("person"),
+                                               QStringLiteral("car")};
             prompt.iouThreshold = 0.45;
         } else
             prompt.iouThreshold = 0.3;

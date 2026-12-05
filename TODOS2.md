@@ -4773,3 +4773,24 @@ continuation evidence root. These checks do not qualify inference accuracy.
   yolov5-obb-v850-source/source-downloads.json,
   grounding-v817-reference-profile-23/{receipt.json,cpu/report.json,
   cuda/report.json,vulkan/report.json}.
+
+### Qt5 inference-test build failure and strict recovery (v855)
+
+- All four exact CSL source exports converted successfully through the
+  existing YOLO owner. The native gate then failed while compiling the
+  existing qAnyLabeling test: Qt5 rejects direct brace-list assignment to
+  `QStringList`. Explicit value construction fixes the owner expression.
+  Minimal one-thread probes reproduce the original Qt5/Qt6 difference and
+  pass the replacement on both majors. Full native acceptance is pending.
+- The original failed receipt is retained. A strict CSL rerun is required
+  before the fresh v851 aggregate; it must still pass all source/backend
+  rows and eight real worker comparisons. No threshold or assertion changed.
+  The active Grounding Vulkan supplement continues before further builds.
+- Exact EdgeSAM source headers confirm a distinct RepViT encoder and
+  stability-based mask selection. EfficientViT and MedSAM2D source acquisition
+  and topology inspection are in progress; these are not completed ports.
+- Evidence: qt5-list-v855-fix/{landing.json,syntax-receipt.json,
+  recovery-registration.json}, yolov5-obb-v853-native/{receipt.json,
+  resume_gate.py}, sam-cnn-v854-source/source-downloads.json.
+  All source changes remain on users/dahailu/v3.9.5. Both TODO documents
+  remain until complete 204-configuration migration and acceptance pass.

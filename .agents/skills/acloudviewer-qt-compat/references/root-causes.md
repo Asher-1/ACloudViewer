@@ -786,3 +786,18 @@ same cause. Receipt:
   isolated Qt6 CPU/Vulkan model CTests pass. Evidence is retained in
   `build_aicore_wheel_cpu/Testing/integration-audit/no-new-dependencies/`.
 
+## 50. QStringList brace assignment is ambiguous on Qt5 (2026-12-05)
+
+- **Symptom**: the real qAnyLabeling inference-test target fails to compile
+  on Qt5 at the detector class-filter assignment.
+- **Essence**: assigning a brace list directly to an existing `QStringList`
+  leaves multiple Qt5 assignment overloads viable. The same minimal expression
+  compiles on Qt6; this is a Qt-major overload difference.
+- **Fix owner**: explicitly construct the `QStringList` value at the existing
+  test assignment. No Qt-version branch or change to inference assertions.
+- **Verification**: sequential one-thread syntax probes reproduce the original
+  failure on Qt5 and success on Qt6; explicit construction passes both.
+  Evidence: `build_app/Testing/parity-continuation/model-port-inspection/qt5-list-v855-fix/syntax-receipt.json`.
+  Full target builds and the real CSL worker/source gate remain queued; the
+  syntax result does not establish complete Qt or model acceptance.
+
