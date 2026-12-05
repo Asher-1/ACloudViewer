@@ -249,8 +249,10 @@ std::unique_ptr<ModelDef> load_gguf(const std::string& path) {
             model->meta.classify_crop_first =
                     key_or(g, (prefix + ".crop_first").c_str(), 0) != 0;
         }
-        if (op.type == "max_sigmoid_attn" || op.type == "image_pooling_attn" ||
-            op.type == "world_detect" || op.type == "world_segment") {
+        if ((op.type == "max_sigmoid_attn" &&
+             gguf_find_tensor(g, (prefix + ".guide").c_str()) < 0) ||
+            op.type == "image_pooling_attn" || op.type == "world_detect" ||
+            op.type == "world_segment") {
             model->has_text_input = true;
         }
     }

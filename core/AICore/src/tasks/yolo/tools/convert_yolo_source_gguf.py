@@ -83,6 +83,19 @@ NATIVE_CLASSIFY_PINS = {
     }
 }
 
+FROZEN_WORLD_PINS = {
+    "yolov8l-worldv2-cc3m": {
+        "source":
+            "5eab689e16955225a1f96660f44afaf5d886656fb8839319ba60620778acb8df",
+        "config":
+            "a36e0164df510931d106ebe9a0f88172cf8aa1ba4bac984e174da69c00f94bdf",
+        "converter":
+            PINS["converter"],
+        "config_name":
+            "yolov8l_worldv2_cc3m",
+    },
+}
+
 HYPER_PINS = {
     "hyper-yolos": {
         "source":
@@ -1216,7 +1229,8 @@ def build_selected_source_graph(converter,
                                 distance_based=False,
                                 gold=False,
                                 end2end=False,
-                                hyper=False):
+                                hyper=False,
+                                frozen_world=False):
     """Lower source predictions/prototypes; ONNX runs only during conversion."""
     import collections
     import tempfile
@@ -1457,6 +1471,17 @@ def build_selected_source_graph(converter,
                         for name in n.input
                     ] == parameters
             ]
+            if frozen_world:
+                matches = [
+                    n for n in model.graph.node if n.name in ancestors and
+                    n.op_type == 'Concat' and len(n.input) == 2 and all(
+                        name in original_parents for name in n.input) and
+                    original_parents[n.input[0]].op_type == 'Conv' and
+                    original_parents[n.input[0]].input[1] == parameters[0] and
+                    original_parents[n.input[1]].op_type == 'Add' and
+                    head_prefix +
+                    f'.cv4.{scale}.bias' in original_parents[n.input[1]].input
+                ]
             if len(matches) != 1:
                 raise ValueError(
                     "first source output must contain three raw box/class heads"
@@ -1481,6 +1506,8 @@ def build_selected_source_graph(converter,
     parameter_ops = {"Conv", "ConvTranspose", "Gemm"}
     if hyper:
         parameter_ops.update(["MatMul", "BatchNormalization"])
+    if frozen_world:
+        parameter_ops.add('Einsum')
     initializers = {t.name for t in original.graph.initializer}
     parameter_nodes = {
         node.name: {name for name in node.input[1:] if name in initializers}
@@ -1500,16 +1527,16 @@ def build_selected_source_graph(converter,
                     parameter_nodes[node.name] = biases
     required = set().union(
         *(names for name, names in parameter_nodes.items() if name in selected))
-    if anchor_based or distance_based or classify or hyper:
+    if anchor_based or distance_based or classify or hyper or frozen_world:
         all_learned = set().union(*parameter_nodes.values())
         if distance_based:
             all_learned -= fixed_distance
-        if hyper:
+        if hyper or frozen_world:
             all_learned.remove(dfl_nodes[0].input[1])
         if required != all_learned:
             raise ValueError(
                 "selected graph must consume every source parameter")
-    if hyper:
+    if hyper or frozen_world:
         # The pinned exports already contain static constants. Preserve the
         # explicit hypergraph and BN arithmetic instead of refolding them.
         graph = extracted.graph
@@ -1539,6 +1566,14 @@ def build_selected_source_graph(converter,
         name for name, value in source_weights.items()
         if gold and name.endswith('.alpha') and value.size == 1
     }
+    if frozen_world:
+        scalar_parameters = {
+            name for node in graph.node if node.op_type in ('Add', 'Mul')
+            for name in node.input
+            if name in source_weights and source_weights[name].dtype.kind == 'f'
+        }
+        if len(scalar_parameters) != 10:
+            raise ValueError('pinned frozen World scalar set differs')
     if gold:
         floating = {
             name for name, value in source_weights.items()
@@ -1597,7 +1632,63 @@ def build_selected_source_graph(converter,
         rows.append(dict(node=node.name, op=index, type=kind))
         return builder.ops[index]
 
-    attention, skip = {}, set()
+    attention, fixed_attention, skip = {}, {}, set()
+    if frozen_world:
+
+        def following(node, kind):
+            matches = users[node.output[0]]
+            assert len(matches) == 1 and matches[0].op_type == kind
+            return matches[0]
+
+        equations = [n for n in graph.node if n.op_type == 'Einsum']
+        guides = [
+            n for n in equations if attr(n)['equation'] == b'bmchw,bnmc->bmhwn'
+        ]
+        assert len(equations) == 7 and len(guides) == 4
+        for einsum in guides:
+            reshape = parents[einsum.input[0]]
+            assert reshape.op_type == 'Reshape'
+            dimensions = weights[reshape.input[1]].tolist()
+            assert len(dimensions) == 5 and dimensions[0] == 1
+            _, nh, hc, height, width = dimensions
+            guide = weights[einsum.input[1]]
+            assert guide.shape == (1, nc, nh, hc)
+            maximum = following(einsum, 'ReduceMax')
+            assert attr(maximum) == dict(axes=[-1], keepdims=0)
+            division = following(maximum, 'Div')
+            divisor = weights[division.input[1]]
+            assert divisor.size == 1 and float(divisor) > 0
+            addition = following(division, 'Add')
+            bias_name = next(n for n in addition.input if n in weights)
+            assert weights[bias_name].shape == (1, nh, 1, 1)
+            sigmoid = following(addition, 'Sigmoid')
+            unsqueeze = following(sigmoid, 'Unsqueeze')
+            assert weights[unsqueeze.input[1]].tolist() == [2]
+            product = following(unsqueeze, 'Mul')
+            projection = parents[next(
+                n for n in product.input if n != unsqueeze.output[0])]
+            assert projection.op_type == 'Reshape'
+            assert weights[projection.input[1]].tolist() == [
+                1, nh, -1, height, width
+            ]
+            restore = following(product, 'Reshape')
+            restore_shape = weights[restore.input[1]].tolist()
+            assert restore_shape in ([1, nh * hc, height, width],
+                                     [1, -1, height, width])
+            op = converter.Op('max_sigmoid_attn', [],
+                              nh=nh,
+                              hc=hc,
+                              guide_divisor=float(divisor))
+            op.tensors['guide'] = np.ascontiguousarray(
+                guide.reshape(nc, nh * hc))
+            op.tensors['bias'] = weights[bias_name].reshape(-1).copy()
+            fixed_attention[restore.name] = (op, [
+                reshape.input[0], projection.input[0]
+            ], [1, nh * hc, height, width], einsum.input[1], bias_name)
+            skip.update(n.name for n in [
+                reshape, einsum, maximum, division, addition, sigmoid,
+                unsqueeze, projection, product
+            ])
     if hyper:
         nodes = [n for n in graph.node if n.name.startswith('/model.16/')]
         expected = [
@@ -1773,6 +1864,16 @@ def build_selected_source_graph(converter,
         assert attention and len(attention) == sum(
             n.op_type == 'Softmax' for n in graph.node)
     for node in graph.node:
+        if node.name in fixed_attention:
+            op, input_names, shape, guide, bias = fixed_attention[node.name]
+            op.inputs = [values[name] for name in input_names]
+            assert all(shapes[name] == shape for name in input_names)
+            index = builder.add(op)
+            values[node.output[0]], shapes[node.output[0]] = index, shape
+            consumed.add(guide)
+            consumed_scalars.add(bias)
+            rows.append(dict(node=node.name, op=index, type=op.type))
+            continue
         if node.name in attention:
             op, input_name, output_name, parameters = attention[node.name]
             op.inputs = [values[input_name]]
@@ -1789,7 +1890,26 @@ def build_selected_source_graph(converter,
         a = attr(node)
         ins = [values[n] for n in node.input if n in values]
         shape = next((list(shapes[n]) for n in node.input if n in shapes), None)
-        if node.op_type == 'Conv':
+        if frozen_world and node.op_type == 'Einsum':
+            assert a['equation'] == b'bchw,bkc->bkhw' and len(ins) == 1
+            vocabulary = weights[node.input[1]]
+            assert vocabulary.shape == (1, nc, 512) and shape[1] == 512
+            output_shape = [shape[0], nc, *shape[2:]]
+            op = emit(node,
+                      'conv',
+                      ins,
+                      output_shape,
+                      act='none',
+                      s=[1, 1],
+                      p=[0, 0],
+                      d=[1, 1],
+                      k=[1, 1],
+                      g=1)
+            op.tensors['w'] = np.ascontiguousarray(
+                vocabulary.reshape(nc, 512, 1, 1))
+            op.tensors['b'] = np.zeros(nc, dtype=np.float32)
+            consumed.add(node.input[1])
+        elif node.op_type == 'Conv':
             assert len(ins) == 1 and len(
                 node.input) in (2, 3), (node.name, list(node.input), ins)
             w = weights[node.input[1]]
@@ -1986,6 +2106,8 @@ def build_selected_source_graph(converter,
                  shape,
                  gain=1.0 / scalar if node.op_type == 'Div' else 1.0,
                  bias=scalar if node.op_type == 'Add' else 0.0)
+            if constant in scalar_parameters:
+                consumed_scalars.add(constant)
         elif node.op_type == 'Clip':
             lo, hi = [float(weights[n]) for n in node.input[1:]]
             assert lo == 0.0 and hi == 6.0
@@ -2274,7 +2396,7 @@ def main():
                  "yolo11s-cls", *YOLOV8_PINS, *WORLD_PINS, *YOLOV10_PINS,
                  *YOLOV9_PINS, *ANCHOR_PINS, *YOLO12_PINS, *YOLOV6_PINS,
                  *GOLD_PINS, *DOCLAYOUT_PINS, *NATIVE_CLASSIFY_PINS,
-                 *YOLOV6_FACE_PINS, *HYPER_PINS, *TRAINED_OBB_PINS),
+                 *YOLOV6_FACE_PINS, *HYPER_PINS, *FROZEN_WORLD_PINS, *TRAINED_OBB_PINS),
         default="yolo11s")
     args = parser.parse_args()
     if args.threads < 1:
@@ -2287,7 +2409,8 @@ def main():
     distance_based = args.variant in YOLOV6_PINS or gold or face
     native_classify = args.variant in NATIVE_CLASSIFY_PINS
     hyper = args.variant in HYPER_PINS
-    native = args.variant in YOLOV9_PINS or anchor_based or distance_based or doclayout or native_classify or hyper
+    frozen_world = args.variant in FROZEN_WORLD_PINS
+    native = args.variant in YOLOV9_PINS or anchor_based or distance_based or doclayout or native_classify or hyper or frozen_world
     world = args.variant in WORLD_PINS
     area = args.variant in YOLO12_PINS
     segment = args.variant == "yolo11s-seg"
@@ -2300,7 +2423,8 @@ def main():
         args.variant,
         WORLD_PINS.get(args.variant, YOLOV8_PINS.get(args.variant, pins)))
     if native:
-        pins = (HYPER_PINS if hyper else NATIVE_CLASSIFY_PINS if native_classify
+        pins = (FROZEN_WORLD_PINS if frozen_world else
+                HYPER_PINS if hyper else NATIVE_CLASSIFY_PINS if native_classify
                 else DOCLAYOUT_PINS if doclayout else GOLD_PINS if gold else
                 YOLOV6_FACE_PINS if face else YOLOV6_PINS if distance_based else
                 ANCHOR_PINS if anchor_based else YOLOV9_PINS)[args.variant]
@@ -2340,7 +2464,7 @@ def main():
             parser.error(f"pinned input differs: {path}")
     # Full Q8 and a final-convolution F16 recipe both change the source's
     # top label on Zidane. Register only independently qualified precisions.
-    quantizations = (("f32",) if trained_obb or csl or hyper else
+    quantizations = (("f32",) if trained_obb or csl or hyper or frozen_world else
                      ("f32", "f16") if native_classify else
                      ("f32",) if doclayout else ("f32", "f16", "q8_0"))
     outputs = [
@@ -2387,7 +2511,8 @@ def main():
             distance_based,
             gold,
             end2end=doclayout,
-            hyper=hyper)
+            hyper=hyper,
+            frozen_world=frozen_world)
         folds = []
     else:
         import onnx
@@ -2746,7 +2871,7 @@ def main():
             fixed,
         "all_source_parameters_consumed":
             source_selection is None or anchor_based or distance_based
-            or native_classify or hyper,
+            or native_classify or hyper or frozen_world,
         "all_selected_source_parameters_consumed":
             True,
         "source_selection":

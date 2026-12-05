@@ -7,6 +7,7 @@
 
 #include "tasks/yolo/yolo_graph.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -650,21 +651,28 @@ struct GraphBuilder {
                                   ggml_tensor* text) {
         const int64_t nh = op.ip("nh"), hc = op.ip("hc");
         const int64_t W = embed->ne[0], H = embed->ne[1];
-        const int64_t HW = W * H, c2 = proj->ne[2], nc = text->ne[1];
-
-        ggml_tensor* gl_w = w(prefix, "gl_w");
-        if (!gl_w) {
-            YOLO_LOG_ERROR("max_sigmoid_attn '%s' has no gl_w", prefix.c_str());
-            return nullptr;
+        const int64_t HW = W * H, c2 = proj->ne[2];
+        // Original fixed-vocabulary exports already contain the projected
+        // guide. Its payload is the source of truth; no external text leaf
+        // or reconstructed projection is needed for that graph.
+        ggml_tensor* guide = w(prefix, "guide");
+        if (!guide) {
+            ggml_tensor* gl_w = w(prefix, "gl_w");
+            if (!gl_w || !text) {
+                YOLO_LOG_ERROR("max_sigmoid_attn '%s' lacks text projection",
+                               prefix.c_str());
+                return nullptr;
+            }
+            guide = ggml_mul_mat(gctx, gl_w, text);  // [ec, nc]
+            // F16 deployment graphs retain their native GEMM contract.
+            if (text->type == GGML_TYPE_F16)
+                guide = ggml_cast(gctx, guide, GGML_TYPE_F16);
+            if (ggml_tensor* b = w(prefix, "gl_b"))
+                guide = ggml_add(gctx, guide,
+                                 ggml_reshape_2d(gctx, b, b->ne[0], 1));
         }
-        ggml_tensor* guide = ggml_mul_mat(gctx, gl_w, text);  // [ec, nc]
-        // mul_mat returns F32. Keep F32 reference graphs in F32, while F16
-        // deployment graphs use the native F16 CUDA GEMM contract.
-        if (text->type == GGML_TYPE_F16)
-            guide = ggml_cast(gctx, guide, GGML_TYPE_F16);
-        if (ggml_tensor* b = w(prefix, "gl_b"))
-            guide = ggml_add(gctx, guide,
-                             ggml_reshape_2d(gctx, b, b->ne[0], 1));
+        const int64_t nc = guide->ne[1];
+        GGML_ASSERT(guide->ne[0] == nh * hc && nc > 0 && c2 == nh * hc);
 
         // embed -> [ec, HW] with the channel axis on ne0 (mul_mat weight
         // side). permute(1,2,0,3): [W, H, ec] -> [ec, W, H]. The 2D is a
@@ -703,6 +711,11 @@ struct GraphBuilder {
             if (e_m->type != guide->type)
                 e_m = ggml_cast(gctx, e_m, guide->type);
             ggml_tensor* aw = ggml_mul_mat(gctx, g_m, e_m);  // [nc, HW]
+            if (guide->type == GGML_TYPE_F32) {
+                ggml_mul_mat_set_prec(aw, GGML_PREC_F32);
+                if (use_direct_conv && !cuda_backend)
+                    ggml_mul_mat_set_hint(aw, GGML_HINT_STRICT_F32);
+            }
             // Tree-max over the nc rows (torch aw.max(dim=-1)). Transpose
             // once to [HW, nc] so each class row is a CONTIGUOUS 1 x HW
             // view (a column view of aw would be strided — see the note
@@ -726,10 +739,17 @@ struct GraphBuilder {
                                        m * hc * ggml_element_size(p2)));
             // torch: aw / sqrt(hc) + bias[m] -> sigmoid (scale_bias fold).
             // ggml scale_bias is F32-only on CPU: cast up and back for F16.
-            ggml_tensor* aw1 = ggml_scale_bias(
-                    gctx, ggml_cast(gctx, rows[0], GGML_TYPE_F32),
-                    1.0f / std::sqrt((float)hc),
-                    bias_data ? bias_data[m] : 0.0f);
+            ggml_tensor* aw1 = ggml_cast(gctx, rows[0], GGML_TYPE_F32);
+            if (op.fparams.count("guide_divisor")) {
+                const float divisor = (float)op.fparams.at("guide_divisor");
+                GGML_ASSERT(divisor > 0);
+                aw1 = ggml_div(gctx, aw1, ggml_fill(gctx, aw1, divisor));
+                aw1 = ggml_scale_bias(gctx, aw1, 1.f,
+                                      bias_data ? bias_data[m] : 0.f);
+            } else {
+                aw1 = ggml_scale_bias(gctx, aw1, 1.0f / std::sqrt((float)hc),
+                                      bias_data ? bias_data[m] : 0.0f);
+            }
             aw1 = ggml_sigmoid(gctx, aw1);
             if (p_m->type != GGML_TYPE_F32)
                 aw1 = ggml_cast(gctx, aw1, p_m->type);
@@ -1168,9 +1188,14 @@ bool build_run_plan(Session* s, int input_w, int input_h) {
     // upstream yolov8-world family, so 256 bounds the shipped models). The
     // savpe branch adds ~60 base nodes plus ~15 per prompt and ~3 per
     // channel group (bounded by the 4096 slab + per-prompt allowance).
+    const bool class_attention = std::any_of(
+            s->model.ops.begin(), s->model.ops.end(),
+            [](const OpDef& op) { return op.type == "max_sigmoid_attn"; });
     const size_t node_budget =
             s->model.ops.size() * 12 + 512 +
-            (s->model.has_text_input ? (size_t)s->world_nc * 256 : 0) +
+            (s->model.has_text_input || class_attention
+                     ? (size_t)s->world_nc * 256
+                     : 0) +
             (visual ? 4096 + (size_t)s->opts.visual_count * 256 : 0);
 
     // Graph context: intermediate tensor structs (data lives in galloc/sched).
