@@ -365,6 +365,98 @@ struct GraphBuilder {
         return out;
     }
 
+    ggml_tensor* hypergraph(const OpDef& op,
+                            const std::string& prefix,
+                            ggml_tensor* input) {
+        const int64_t width = input->ne[0], height = input->ne[1];
+        const int64_t channels = input->ne[2], tokens = width * height;
+        GGML_ASSERT(input->ne[3] == 1);
+        ggml_tensor* x = input;
+        if (x->type != GGML_TYPE_F32) x = ggml_cast(gctx, x, GGML_TYPE_F32);
+        x = ggml_cont(gctx,
+                      ggml_transpose(gctx, ggml_reshape_2d(gctx, x, tokens,
+                                                           channels)));
+        const float exponent = (float)op.fparams.at("distance_power");
+        const float threshold = (float)op.fparams.at("threshold");
+        ggml_tensor* incidence = nullptr;
+        // The original pairwise difference costs O(N^2 C). Keep its exact
+        // arithmetic, but build 32 query rows at a time: a 1600x1600x256
+        // F32 temporary is 2.44 GiB; each block is only 50 MiB. The graph
+        // allocator reuses block storage after retaining its incidence rows.
+        for (int64_t begin = 0; begin < tokens; begin += 32) {
+            const int64_t count = std::min<int64_t>(32, tokens - begin);
+            ggml_tensor* queries =
+                    ggml_cont(gctx, ggml_view_2d(gctx, x, channels, count,
+                                                 x->nb[1], begin * x->nb[1]));
+            queries = ggml_repeat_4d(
+                    gctx, ggml_reshape_3d(gctx, queries, channels, 1, count),
+                    channels, tokens, count, 1);
+            ggml_tensor* delta =
+                    ggml_sub(gctx, queries,
+                             ggml_reshape_3d(gctx, x, channels, tokens, 1));
+            ggml_tensor* square_sum = ggml_reshape_2d(
+                    gctx, ggml_sum_rows(gctx, ggml_sqr(gctx, delta)), tokens,
+                    count);
+            // The export uses 0.4999997615814209, not sqrt. Preserve pow
+            // and strict Less, including the threshold's rounding boundary.
+            ggml_tensor* distance = ggml_pow(
+                    gctx, square_sum, ggml_fill(gctx, square_sum, exponent));
+            ggml_tensor* rows = ggml_step(
+                    gctx, ggml_scale_bias(gctx, distance, -1.f, threshold));
+            incidence =
+                    incidence ? ggml_concat(gctx, incidence, rows, 1) : rows;
+        }
+        ggml_tensor* fc_w = w(prefix, "fc_w");
+        if (fc_w->type != GGML_TYPE_F32)
+            fc_w = ggml_cast(gctx, fc_w, GGML_TYPE_F32);
+        GGML_ASSERT(fc_w->ne[0] == channels && fc_w->ne[1] == channels);
+        ggml_tensor* linear = ggml_mul_mat(gctx, fc_w, x);
+        ggml_mul_mat_set_prec(linear, GGML_PREC_F32);
+        if (use_direct_conv && !cuda_backend)
+            ggml_mul_mat_set_hint(linear, GGML_HINT_STRICT_F32);
+        ggml_tensor* features =
+                ggml_add(gctx, linear,
+                         ggml_reshape_2d(gctx, w(prefix, "fc_b"), channels, 1));
+        auto aggregate = [&](ggml_tensor* path, ggml_tensor* values) {
+            ggml_tensor* sum = ggml_mul_mat(
+                    gctx, ggml_cont(gctx, ggml_transpose(gctx, values)), path);
+            // These are original F32 messages; Vulkan accumulator precision
+            // alone still permits operand narrowing on cooperative matrices.
+            ggml_mul_mat_set_prec(sum, GGML_PREC_F32);
+            if (use_direct_conv && !cuda_backend)
+                ggml_mul_mat_set_hint(sum, GGML_HINT_STRICT_F32);
+            ggml_tensor* degree = ggml_sum_rows(gctx, path);
+            ggml_tensor* inverse =
+                    ggml_div(gctx, ggml_fill(gctx, degree, 1.f),
+                             ggml_clamp(gctx, degree, 1.f, 3.4e38f));
+            // ONNX replaces infinite reciprocal degrees with zero. Compute
+            // the same finite reciprocal before multiplying the messages.
+            inverse = ggml_mul(gctx, inverse, ggml_step(gctx, degree));
+            return ggml_mul(gctx, sum, inverse);
+        };
+        features = aggregate(ggml_cont(gctx, ggml_transpose(gctx, incidence)),
+                             features);
+        features = aggregate(incidence, features);
+        ggml_tensor* out = ggml_reshape_4d(
+                gctx,
+                ggml_cont(gctx,
+                          ggml_transpose(gctx, ggml_add(gctx, features, x))),
+                width, height, channels, 1);
+        auto channel = [&](const char* suffix) {
+            ggml_tensor* value = w(prefix, suffix);
+            GGML_ASSERT(value && ggml_nelements(value) == channels);
+            return ggml_reshape_4d(gctx, value, 1, 1, channels, 1);
+        };
+        const float epsilon = (float)op.fparams.at("epsilon");
+        out = ggml_sub(gctx, out, channel("bn_mean"));
+        out = ggml_div(gctx, out,
+                       ggml_sqrt(gctx, ggml_scale_bias(gctx, channel("bn_var"),
+                                                       1.f, epsilon)));
+        out = ggml_add(gctx, ggml_mul(gctx, out, channel("bn_w")),
+                       channel("bn_b"));
+        return ggml_silu(gctx, out);
+    }
+
     ggml_tensor* psa_attention(const OpDef& op,
                                const std::string& prefix,
                                ggml_tensor* x) {
@@ -1207,6 +1299,8 @@ bool build_run_plan(Session* s, int input_w, int input_h) {
                 feats.push_back(values[op.inputs[j]]);
             if (has_masks) output_proto = values[op.inputs.back()];
             out = gb.world_detect(op, prefix, feats, in_text(), meta.nc);
+        } else if (op.type == "hypergraph") {
+            out = gb.hypergraph(op, prefix, in0(op));
         } else if (op.type == "conv" || op.type == "dwconv") {
             out = gb.conv2d(op, prefix, in0(op));
         } else if (op.type == "maxpool") {

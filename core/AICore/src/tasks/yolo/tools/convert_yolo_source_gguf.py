@@ -83,6 +83,29 @@ NATIVE_CLASSIFY_PINS = {
     }
 }
 
+HYPER_PINS = {
+    "hyper-yolos": {
+        "source":
+            "2c4aff568ab4e4a13d4808d1ebc8df39b91a956a1295d4021e883d2c67f2029c",
+        "config":
+            "7da20551d6bed8677b5ff21d045748d607114bc20c57c36a7e50fa94be67d837",
+        "converter":
+            PINS["converter"],
+        "config_name":
+            "hyper_yolos",
+    },
+    "hyper-yolos-seg": {
+        "source":
+            "598d5b5fc0ab5ad50c2e9e0e5c3d149d7cbc8ab76d6c2ccaf3184a776a1e0ca7",
+        "config":
+            "ea1d8720f337162c93ac4163588eb2a5cb56511dc56a13d305e0a78901d7e0ec",
+        "converter":
+            PINS["converter"],
+        "config_name":
+            "hyper_yolos_seg",
+    },
+}
+
 TRAINED_OBB_PINS = {
     'yolo11s-car-bus-obb': {
         'source':
@@ -1192,7 +1215,8 @@ def build_selected_source_graph(converter,
                                 anchor_based=False,
                                 distance_based=False,
                                 gold=False,
-                                end2end=False):
+                                end2end=False,
+                                hyper=False):
     """Lower source predictions/prototypes; ONNX runs only during conversion."""
     import collections
     import tempfile
@@ -1203,12 +1227,13 @@ def build_selected_source_graph(converter,
 
     config = yaml.safe_load(config_path.read_text())
     classify = config["type"] == "yolov5_cls"
-    segment = config["type"] == "yolov5_seg"
+    segment = config["type"] == "yolov5_seg" or (hyper and
+                                                 config["type"] == "yolov8_seg")
     face = config["type"] == "yolov6_face"
     csl = config["type"] == "yolov5_obb"
     if csl and not anchor_based:
         raise ValueError("CSL source requires its anchor head")
-    if segment and not anchor_based:
+    if segment and not (anchor_based or hyper):
         raise ValueError("source segmentation requires the anchor head")
     nc = len(config["classes"])
     original = onnx.load(source)
@@ -1437,39 +1462,71 @@ def build_selected_source_graph(converter,
                     "first source output must contain three raw box/class heads"
                 )
             targets.append(matches[0].output[0])
+            if segment:
+                coefficients = [
+                    n for n in model.graph.node
+                    if n.op_type == "Conv" and n.input[1] == head_prefix +
+                    f".cv4.{scale}.2.weight"
+                ]
+                if len(coefficients) != 1:
+                    raise ValueError("source mask coefficient branch differs")
+                targets.append(coefficients[0].output[0])
+        if segment:
+            if len(model.graph.output) != 2:
+                raise ValueError("source mask prototype output differs")
+            targets.append(model.graph.output[1].name)
     extracted = onnx.utils.Extractor(model).extract_model(
         [model.graph.input[0].name], targets)
     selected = {n.name for n in extracted.graph.node}
-    required = {
-        name for node in original.graph.node
-        if node.name in selected and node.op_type in ("Conv", "ConvTranspose",
-                                                      "Gemm")
-        for name in node.input[1:]
+    parameter_ops = {"Conv", "ConvTranspose", "Gemm"}
+    if hyper:
+        parameter_ops.update(["MatMul", "BatchNormalization"])
+    initializers = {t.name for t in original.graph.initializer}
+    parameter_nodes = {
+        node.name: {name for name in node.input[1:] if name in initializers}
+        for node in original.graph.node
+        if node.op_type in parameter_ops
     }
-    if anchor_based or distance_based or classify:
-        all_learned = {
-            name for node in original.graph.node
-            if node.op_type in ("Conv", "ConvTranspose", "Gemm")
-            for name in node.input[1:]
-        }
+    if hyper:
+        # Linear biases in the pinned export are separate Add initializers.
+        # Decoder constants are not learned parameters.
+        for node in original.graph.node:
+            if node.op_type == 'Add':
+                biases = {
+                    name for name in node.input
+                    if name in initializers and name.endswith('.bias')
+                }
+                if biases:
+                    parameter_nodes[node.name] = biases
+    required = set().union(
+        *(names for name, names in parameter_nodes.items() if name in selected))
+    if anchor_based or distance_based or classify or hyper:
+        all_learned = set().union(*parameter_nodes.values())
         if distance_based:
             all_learned -= fixed_distance
+        if hyper:
+            all_learned.remove(dfl_nodes[0].input[1])
         if required != all_learned:
             raise ValueError(
                 "selected graph must consume every source parameter")
-    with tempfile.TemporaryDirectory(prefix="yolo-source-") as folder:
-        folder = Path(folder)
-        before, after = folder / "selected.onnx", folder / "folded.onnx"
-        onnx.save(extracted, before)
-        options = ort.SessionOptions()
-        options.intra_op_num_threads = threads
-        options.inter_op_num_threads = 1
-        options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
-        options.optimized_model_filepath = str(after)
-        ort.InferenceSession(str(before),
-                             sess_options=options,
-                             providers=["CPUExecutionProvider"])
-        graph = onnx.load(after).graph
+    if hyper:
+        # The pinned exports already contain static constants. Preserve the
+        # explicit hypergraph and BN arithmetic instead of refolding them.
+        graph = extracted.graph
+    else:
+        with tempfile.TemporaryDirectory(prefix="yolo-source-") as folder:
+            folder = Path(folder)
+            before, after = folder / "selected.onnx", folder / "folded.onnx"
+            onnx.save(extracted, before)
+            options = ort.SessionOptions()
+            options.intra_op_num_threads = threads
+            options.inter_op_num_threads = 1
+            options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
+            options.optimized_model_filepath = str(after)
+            ort.InferenceSession(str(before),
+                                 sess_options=options,
+                                 providers=["CPUExecutionProvider"])
+            graph = onnx.load(after).graph
     weights = {i.name: onnx.numpy_helper.to_array(i) for i in graph.initializer}
     source_weights = {
         i.name: onnx.numpy_helper.to_array(i) for i in original.graph.initializer
@@ -1541,6 +1598,46 @@ def build_selected_source_graph(converter,
         return builder.ops[index]
 
     attention, skip = {}, set()
+    if hyper:
+        nodes = [n for n in graph.node if n.name.startswith('/model.16/')]
+        expected = [
+            'Reshape', 'Transpose', 'Unsqueeze', 'Unsqueeze', 'Sub', 'Pow',
+            'ReduceSum', 'Pow', 'Less', 'Cast', 'MatMul', 'Add', 'Transpose',
+            'MatMul', 'ReduceSum', 'Reciprocal', 'Cast', 'IsInf', 'Where',
+            'Mul', 'MatMul', 'ReduceSum', 'Reciprocal', 'Cast', 'IsInf',
+            'Where', 'Mul', 'Add', 'Transpose', 'Reshape', 'BatchNormalization',
+            'Sigmoid', 'Mul'
+        ]
+        if [n.op_type for n in nodes] != expected:
+            raise ValueError('pinned hypergraph structure differs')
+        reshape, fc, bias, bn = (nodes[i] for i in [0, 10, 11, 30])
+        assert weights[reshape.input[1]].tolist() == [1, 256, -1]
+        assert weights[nodes[29].input[1]].tolist() == [1, 256, 40, 40]
+        assert float(weights[nodes[5].input[1]]) == 2.0
+        assert weights[nodes[6].input[1]].tolist() == [-1]
+        exponent = float(weights[nodes[7].input[1]].reshape(-1)[0])
+        threshold = float(weights[nodes[8].input[1]])
+        assert exponent == 0.4999997615814209 and threshold == 8.0
+        assert attr(bn).get('training_mode', 0) == 0
+        assert nodes[32].input[0] == nodes[30].output[0]
+        assert list(nodes[31].input) == [nodes[30].output[0]]
+        assert list(
+            nodes[32].input) == [nodes[30].output[0], nodes[31].output[0]]
+        op = converter.Op('hypergraph', [],
+                          distance_power=exponent,
+                          threshold=threshold,
+                          epsilon=attr(bn)['epsilon'])
+        fc_bias = next(n for n in bias.input if n in weights)
+        assert weights[fc.input[1]].shape == (256, 256)
+        op.tensors['fc_w'] = np.ascontiguousarray(weights[fc.input[1]].T)
+        op.tensors['fc_b'] = weights[fc_bias].copy()
+        for suffix, name in zip(['w', 'b', 'mean', 'var'], bn.input[1:]):
+            assert weights[name].shape == (256,)
+            op.tensors['bn_' + suffix] = weights[name].copy()
+        parameters = [fc.input[1], fc_bias, *bn.input[1:]]
+        attention[reshape.name] = (op, reshape.input[0], nodes[-1].output[0],
+                                   parameters)
+        skip.update(n.name for n in nodes[1:])
     if end2end:
         # A standard QKV attention block is one existing GGML PSA operator.
         graph_shapes = {
@@ -1681,7 +1778,9 @@ def build_selected_source_graph(converter,
             op.inputs = [values[input_name]]
             index = builder.add(op)
             values[output_name] = index
-            shapes[output_name] = graph_shapes[output_name]
+            shapes[output_name] = (list(shapes[input_name])
+                                   if op.type == 'hypergraph' else
+                                   graph_shapes[output_name])
             consumed.update(parameters)
             rows.append(dict(node=node.name, op=index, type=op.type))
             continue
@@ -2065,11 +2164,32 @@ def build_selected_source_graph(converter,
             anchor_wh=anchor_wh)
         dfl_name = None
     else:
-        head = converter.Op("detect", [values[o.name] for o in graph.output],
+        if segment:
+            heads = []
+            for raw, coefficients in zip(graph.output[:-1:2],
+                                         graph.output[1:-1:2]):
+                assert shapes[raw.name][1] == 64 + nc
+                assert shapes[raw.name][2:] == shapes[coefficients.name][2:]
+                assert shapes[coefficients.name][1] == 32
+                heads.append(
+                    builder.add(
+                        converter.Op(
+                            'concat',
+                            [values[raw.name], values[coefficients.name]])))
+            assert len(heads) == 3
+            nm = shapes[graph.output[-1].name][1]
+            assert nm == 32
+            inputs = heads + [values[graph.output[-1].name]]
+        else:
+            inputs = [values[o.name] for o in graph.output]
+        head = converter.Op("segment" if segment else "detect",
+                            inputs,
                             reg_max=16,
                             nc=nc,
                             end2end=int(end2end),
                             max_det=300)
+        if segment:
+            head.params['nm'] = nm
         dfl_name = dfl_nodes[0].input[1]
         head.tensors["dfl_w"] = source_weights[dfl_name].copy()
         if not np.array_equal(head.tensors["dfl_w"].reshape(-1),
@@ -2154,7 +2274,7 @@ def main():
                  "yolo11s-cls", *YOLOV8_PINS, *WORLD_PINS, *YOLOV10_PINS,
                  *YOLOV9_PINS, *ANCHOR_PINS, *YOLO12_PINS, *YOLOV6_PINS,
                  *GOLD_PINS, *DOCLAYOUT_PINS, *NATIVE_CLASSIFY_PINS,
-                 *YOLOV6_FACE_PINS, *TRAINED_OBB_PINS),
+                 *YOLOV6_FACE_PINS, *HYPER_PINS, *TRAINED_OBB_PINS),
         default="yolo11s")
     args = parser.parse_args()
     if args.threads < 1:
@@ -2166,7 +2286,8 @@ def main():
     face = args.variant in YOLOV6_FACE_PINS
     distance_based = args.variant in YOLOV6_PINS or gold or face
     native_classify = args.variant in NATIVE_CLASSIFY_PINS
-    native = args.variant in YOLOV9_PINS or anchor_based or distance_based or doclayout or native_classify
+    hyper = args.variant in HYPER_PINS
+    native = args.variant in YOLOV9_PINS or anchor_based or distance_based or doclayout or native_classify or hyper
     world = args.variant in WORLD_PINS
     area = args.variant in YOLO12_PINS
     segment = args.variant == "yolo11s-seg"
@@ -2179,8 +2300,8 @@ def main():
         args.variant,
         WORLD_PINS.get(args.variant, YOLOV8_PINS.get(args.variant, pins)))
     if native:
-        pins = (NATIVE_CLASSIFY_PINS if native_classify else
-                DOCLAYOUT_PINS if doclayout else GOLD_PINS if gold else
+        pins = (HYPER_PINS if hyper else NATIVE_CLASSIFY_PINS if native_classify
+                else DOCLAYOUT_PINS if doclayout else GOLD_PINS if gold else
                 YOLOV6_FACE_PINS if face else YOLOV6_PINS if distance_based else
                 ANCHOR_PINS if anchor_based else YOLOV9_PINS)[args.variant]
     elif area:
@@ -2219,7 +2340,7 @@ def main():
             parser.error(f"pinned input differs: {path}")
     # Full Q8 and a final-convolution F16 recipe both change the source's
     # top label on Zidane. Register only independently qualified precisions.
-    quantizations = (("f32",) if trained_obb or csl else
+    quantizations = (("f32",) if trained_obb or csl or hyper else
                      ("f32", "f16") if native_classify else
                      ("f32",) if doclayout else ("f32", "f16", "q8_0"))
     outputs = [
@@ -2265,7 +2386,8 @@ def main():
             anchor_based,
             distance_based,
             gold,
-            end2end=doclayout)
+            end2end=doclayout,
+            hyper=hyper)
         folds = []
     else:
         import onnx
@@ -2624,7 +2746,7 @@ def main():
             fixed,
         "all_source_parameters_consumed":
             source_selection is None or anchor_based or distance_based
-            or native_classify,
+            or native_classify or hyper,
         "all_selected_source_parameters_consumed":
             True,
         "source_selection":
