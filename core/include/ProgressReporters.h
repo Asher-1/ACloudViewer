@@ -16,7 +16,7 @@ namespace utility {
 /// If you have a set number of items to process (or bytes to load),
 /// CountingProgressReporter will convert that to percentages (you still have to
 /// specify how many items you have, of course)
-class CV_CORE_LIB_API CountingProgressReporter {
+class CountingProgressReporter {
 public:
     CountingProgressReporter(std::function<bool(double)> f) {
         update_progress_ = f;
