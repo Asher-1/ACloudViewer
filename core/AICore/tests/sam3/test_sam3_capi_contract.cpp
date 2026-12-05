@@ -193,6 +193,14 @@ TEST(Sam3CApiContract, CatalogUrlsRemainStableAcrossQueries) {
     EXPECT_EQ(aicore_sam3_model_by_filename(e0->filename), e0);
     EXPECT_EQ(aicore_sam3_model_by_filename("no-such-model.gguf"), nullptr);
     EXPECT_EQ(aicore_sam3_model_by_filename(nullptr), nullptr);
+    const auto* small =
+            aicore_sam3_model_by_filename("sam2_hiera_small_f32.gguf");
+    ASSERT_NE(small, nullptr);
+    EXPECT_STREQ(small->model_family, "sam2");
+    EXPECT_EQ(small->size_bytes, 184212864LL);
+    EXPECT_EQ(small->visual_only, 1);
+    EXPECT_NE(aicore_sam3_model_by_filename("sam2.1_hiera_small_f32.gguf"),
+              small);
     const char* base = aicore_sam3_model_download_base();
     EXPECT_TRUE(base != nullptr && base[0] != '\0');
     std::vector<std::string> catalogUrls;

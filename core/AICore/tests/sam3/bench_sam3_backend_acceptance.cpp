@@ -10,14 +10,23 @@
 // Usage:
 //   bench_sam3_backend_acceptance <sam3-visual-f16.gguf> <image> [runs=10]
 //                                 [backend=all|cpu|cuda|vulkan|metal]
+//   bench_sam3_backend_acceptance --video-reference <model> <model-sha256>
+//       <capture> <capture-sha256> <backend> <warmups> <runs> <threads>
 //
 // The probe uses a fixed box prompt and requires every run to return a finite,
 // non-empty PVS mask. It executes load -> encode -> PVS -> tracker setup /
 // propagation per run, records stage latency, and compares Vulkan to the CPU
 // reference: mask IoU >= 0.98, max box error <= 1 px, score error <= 5e-3.
 
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QImage>
 #include <QImageReader>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QProcess>
 #include <algorithm>
 #include <array>
@@ -27,7 +36,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <numeric>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -347,9 +358,321 @@ void print_report(const char *device, const Timings &t) {
     std::printf("}");
 }
 
+int run_video_reference(int argc, char **argv) {
+    // This mode consumes lossless original-camera captures, never another
+    // AICore backend as truth. The image-only parity mode remains separate.
+    auto require = [](bool condition, const char *message) {
+        if (!condition) throw std::runtime_error(message);
+    };
+    auto file_hash = [&](const QString &path) {
+        QFile file(path);
+        require(file.open(QIODevice::ReadOnly), "cannot open pinned asset");
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        require(hash.addData(&file), "cannot hash pinned asset");
+        return QString::fromLatin1(hash.result().toHex());
+    };
+    auto bytes_hash = [](const std::vector<uint8_t> &bytes) {
+        return QString::fromLatin1(
+                QCryptographicHash::hash(
+                        QByteArray(reinterpret_cast<const char *>(bytes.data()),
+                                   static_cast<int>(bytes.size())),
+                        QCryptographicHash::Sha256)
+                        .toHex());
+    };
+    try {
+        require(argc == 10,
+                "usage: --video-reference <model> <model-sha256> <capture> "
+                "<capture-sha256> <backend> <warmups> <runs> <threads>");
+        const QString model = QString::fromUtf8(argv[2]);
+        const QString capture = QString::fromUtf8(argv[4]);
+        const QString device = QString::fromUtf8(argv[6]);
+        require(device == "cpu" || device == "cuda" || device == "vulkan" ||
+                        device == "metal",
+                "an explicit supported backend is required");
+        int counts[3];
+        for (int i = 0; i < 3; ++i) {
+            bool ok = false;
+            counts[i] = QString::fromUtf8(argv[7 + i]).toInt(&ok);
+            require(ok && counts[i] >= (i == 0 ? 0 : 1) &&
+                            counts[i] <= (i == 2 ? 6 : 100),
+                    "invalid warmup, run or thread count");
+        }
+        require(file_hash(model) == QString::fromUtf8(argv[3]),
+                "model SHA-256 mismatch");
+        require(file_hash(capture) == QString::fromUtf8(argv[5]),
+                "camera capture SHA-256 mismatch");
+        QFile source(capture);
+        require(source.open(QIODevice::ReadOnly), "cannot read capture");
+        const auto document = QJsonDocument::fromJson(source.readAll());
+        const auto reference = document.object();
+        require(!document.isNull() &&
+                        reference["schema"].toString() ==
+                                "aicore.sam2.camera-source.v1" &&
+                        reference["model_sha256"].toString() ==
+                                QString::fromUtf8(argv[3]),
+                "invalid camera capture or checkpoint binding");
+        const auto box = reference["prompt_box"].toArray();
+        require(box.size() == 4, "camera capture requires one box prompt");
+        aicore_sam3_pvs_prompt prompt{};
+        prompt.use_box = 1;
+        float coordinates[4];
+        for (int i = 0; i < 4; ++i) {
+            coordinates[i] = static_cast<float>(box[i].toDouble(NAN));
+            require(std::isfinite(coordinates[i]), "invalid prompt coordinate");
+        }
+        prompt.box = {coordinates[0], coordinates[1], coordinates[2],
+                      coordinates[3]};
+        require(prompt.box.x0 < prompt.box.x1 && prompt.box.y0 < prompt.box.y1,
+                "empty camera prompt");
+        const auto frames = reference["frames"].toArray();
+        require(frames.size() >= 2, "camera capture has no propagation frames");
+        std::vector<Image> images;
+        std::vector<MaskResult> truth;
+        const QDir folder = QFileInfo(capture).absoluteDir();
+        for (const auto &value : frames) {
+            const auto frame = value.toObject();
+            const auto ids = frame["source_object_ids"].toArray();
+            require(ids.size() == 1 && ids[0].toInt(-1) == 1 &&
+                            frame["source_replace"].isBool() &&
+                            frame["source_replace"].toBool() == !images.empty(),
+                    "unsupported source object identity or frame order");
+            const QString name = QDir::cleanPath(frame["image"].toString());
+            require(!name.isEmpty() && name != "." && name != ".." &&
+                            !QDir::isAbsolutePath(name) &&
+                            !name.startsWith("../"),
+                    "camera image must be relative to its capture");
+            const QString path = folder.filePath(name);
+            require(file_hash(path) == frame["file_sha256"].toString(),
+                    "camera image file SHA-256 mismatch");
+            Image image;
+            require(load_image(path.toUtf8().constData(), &image) &&
+                            image.width == frame["width"].toInt() &&
+                            image.height == frame["height"].toInt() &&
+                            bytes_hash(image.rgb) ==
+                                    frame["pixels_sha256"].toString(),
+                    "camera image pixels differ from the original capture");
+            MaskResult mask;
+            mask.mask.reserve(static_cast<size_t>(image.width) * image.height);
+            const size_t pixel_count =
+                    static_cast<size_t>(image.width) * image.height;
+            bool foreground = false;
+            const auto runs = frame["mask_rle"].toArray();
+            require(!runs.isEmpty(), "missing original camera mask");
+            for (const auto &run : runs) {
+                const double count = run.toDouble(-1);
+                require(count >= 0 && count == std::floor(count) &&
+                                count <= pixel_count - mask.mask.size(),
+                        "invalid original camera mask run");
+                mask.mask.insert(mask.mask.end(), static_cast<size_t>(count),
+                                 foreground ? 255 : 0);
+                foreground = !foreground;
+            }
+            require(mask.mask.size() == pixel_count &&
+                            bytes_hash(mask.mask) ==
+                                    frame["mask_sha256"].toString(),
+                    "original camera mask SHA-256 mismatch");
+            mask.valid = true;
+            images.push_back(std::move(image));
+            truth.push_back(std::move(mask));
+        }
+        const auto seed_hash = bytes_hash(images.front().rgb);
+        std::vector<double> elapsed;
+        QJsonArray outputs;
+        QString stable_hash, resolved;
+        double minimum_iou = 1.0;
+        for (int run = -counts[0]; run < counts[1]; ++run) {
+            using Options =
+                    std::unique_ptr<aicore_sam3_options,
+                                    decltype(&aicore_sam3_options_free)>;
+            using Context = std::unique_ptr<aicore_sam3_ctx,
+                                            decltype(&aicore_sam3_free)>;
+            using Tracker =
+                    std::unique_ptr<aicore_sam3_tracker_ctx,
+                                    decltype(&aicore_sam3_tracker_free)>;
+            using Result =
+                    std::unique_ptr<aicore_sam3_seg_result,
+                                    decltype(&aicore_sam3_seg_result_free)>;
+            Options options(aicore_sam3_options_new(),
+                            aicore_sam3_options_free);
+            require(bool(options), "cannot allocate SAM options");
+            aicore_sam3_options_set_device(options.get(), argv[6]);
+            aicore_sam3_options_set_threads(options.get(), counts[2]);
+            require(aicore_sam3_options_set_sam2_profile(
+                            options.get(), AICORE_SAM2_PROFILE_CAMERA) == 0,
+                    "cannot select the camera profile");
+            Context context(aicore_sam3_load_opts(argv[2], options.get()),
+                            aicore_sam3_free);
+            require(bool(context), aicore_sam3_last_load_error());
+            require(aicore_sam3_context_model_type(context.get()) ==
+                                    AICORE_SAM3_MODEL_SAM2 &&
+                            aicore_sam3_context_threads(context.get()) ==
+                                    counts[2] &&
+                            aicore_sam3_context_sam2_profile(context.get()) ==
+                                    AICORE_SAM2_PROFILE_CAMERA,
+                    "incorrect camera context or compute-thread count");
+            resolved = QString::fromUtf8(
+                    aicore_sam3_context_backend_name(context.get()));
+            require(!device.isEmpty() && device != "auto" &&
+                            resolved.startsWith(device.section(':', 0, 0),
+                                                Qt::CaseInsensitive),
+                    "requested backend was not selected");
+            Tracker tracker(aicore_sam3_tracker_create(context.get()),
+                            aicore_sam3_tracker_free);
+            require(bool(tracker), "cannot allocate camera tracker");
+            QCryptographicHash sequence(QCryptographicHash::Sha256);
+            QString initial_mask;
+            int instance = -1, initial_proposal_id = -1;
+            for (size_t index = 0; index < images.size(); ++index) {
+                const auto &image = images[index];
+                auto propagate = [&]() {
+                    return Result(aicore_sam3_propagate_frame(
+                                          tracker.get(), image.rgb.data(),
+                                          image.width, image.height,
+                                          static_cast<size_t>(image.width) * 3),
+                                  aicore_sam3_seg_result_free);
+                };
+                const auto begin = std::chrono::steady_clock::now();
+                Result result = propagate();
+                require(bool(result),
+                        aicore_sam3_tracker_last_error(tracker.get()));
+                if (index == 0) {
+                    require(aicore_sam3_seg_det_count(result.get()) == 0,
+                            "unseeded tracker retained an object");
+                    result.reset();
+                    instance = aicore_sam3_tracker_add_instance(tracker.get(),
+                                                                &prompt);
+                    require(instance == 1,
+                            "camera prompt registration changed source "
+                            "identity");
+                    result.reset(aicore_sam3_tracker_segment_pvs(tracker.get(),
+                                                                 &prompt));
+                }
+                MaskResult actual;
+                const auto plane = aicore_sam3_seg_mask_at(result.get(), 0);
+                // PVS identifies a mask proposal; VideoWorker associates that
+                // seed mask with the id returned by add_instance. Subsequent
+                // propagation results must carry the actual tracker id.
+                const int proposal_id =
+                        aicore_sam3_seg_det_instance_id_at(result.get(), 0);
+                const int output_id = index == 0 ? instance : proposal_id;
+                require(aicore_sam3_seg_det_count(result.get()) == 1 &&
+                                output_id == instance &&
+                                copy_result(result.get(), &actual) &&
+                                plane.width == image.width &&
+                                plane.height == image.height &&
+                                actual.mask.size() == truth[index].mask.size(),
+                        "camera output count, identity or mask is invalid");
+                for (uint8_t pixel : actual.mask)
+                    require(pixel == 0 || pixel == 255,
+                            "camera mask is not binary");
+                const double iou = mask_iou(actual, truth[index]);
+                minimum_iou = std::min(minimum_iou, iou);
+                require(iou >= .99, "camera source mask IoU is below 0.99");
+                const QString digest = bytes_hash(actual.mask);
+                sequence.addData(
+                        reinterpret_cast<const char *>(actual.mask.data()),
+                        static_cast<int>(actual.mask.size()));
+                result.reset();
+                if (index == 0) {
+                    initial_mask = digest;
+                    initial_proposal_id = proposal_id;
+                    // Match the existing VideoWorker conditioning-frame
+                    // replay before the next source frame.
+                    Result replay = propagate();
+                    require(bool(replay) &&
+                                    aicore_sam3_seg_det_count(replay.get()) ==
+                                            1 &&
+                                    aicore_sam3_seg_det_instance_id_at(
+                                            replay.get(), 0) == instance,
+                            "conditioning-frame replay failed");
+                }
+                const double ms =
+                        std::chrono::duration<double, std::milli>(
+                                std::chrono::steady_clock::now() - begin)
+                                .count();
+                require(bytes_hash(image.rgb) ==
+                                frames[int(index)]
+                                        .toObject()["pixels_sha256"]
+                                        .toString(),
+                        "camera inference modified borrowed pixels");
+                if (run >= 0) {
+                    elapsed.push_back(ms);
+                    outputs.append(QJsonObject{{"run", run},
+                                               {"frame", int(index)},
+                                               {"instance_id", output_id},
+                                               {"proposal_id", proposal_id},
+                                               {"source_mask_iou", iou},
+                                               {"mask_sha256", digest}});
+                }
+            }
+            aicore_sam3_tracker_reset(tracker.get());
+            require(aicore_sam3_tracker_frame_index(tracker.get()) == 0,
+                    "tracker reset retained its frame index");
+            const auto &seed = images.front();
+            Result empty(
+                    aicore_sam3_propagate_frame(
+                            tracker.get(), seed.rgb.data(), seed.width,
+                            seed.height, static_cast<size_t>(seed.width) * 3),
+                    aicore_sam3_seg_result_free);
+            require(bool(empty) && aicore_sam3_seg_det_count(empty.get()) == 0,
+                    "tracker reset retained an old object");
+            empty.reset();
+            require(aicore_sam3_tracker_add_instance(tracker.get(), &prompt) ==
+                            instance,
+                    "tracker reset changed the first instance identity");
+            Result reseeded(
+                    aicore_sam3_tracker_segment_pvs(tracker.get(), &prompt),
+                    aicore_sam3_seg_result_free);
+            MaskResult reset_mask;
+            require(bool(reseeded) &&
+                            aicore_sam3_seg_det_count(reseeded.get()) == 1 &&
+                            aicore_sam3_seg_det_instance_id_at(
+                                    reseeded.get(), 0) == initial_proposal_id &&
+                            copy_result(reseeded.get(), &reset_mask) &&
+                            bytes_hash(reset_mask.mask) == initial_mask &&
+                            bytes_hash(seed.rgb) == seed_hash,
+                    "reset and reseed changed the initial mask or input");
+            const QString digest =
+                    QString::fromLatin1(sequence.result().toHex());
+            if (run == 0) stable_hash = digest;
+            if (run > 0)
+                require(digest == stable_hash,
+                        "video forward repeats changed masks");
+        }
+        require(file_hash(model) == QString::fromUtf8(argv[3]) &&
+                        file_hash(capture) == QString::fromUtf8(argv[5]),
+                "model or reference changed during video inference");
+        const QJsonObject report{
+                {"backend", resolved},
+                {"frames_compared", int(images.size())},
+                {"forward_frame_evaluations", int(outputs.size())},
+                {"min_source_mask_iou", minimum_iou},
+                {"count_delta", 0},
+                {"ordered_instance_ids_equal", 1},
+                {"reset_reuse_exact", 1},
+                {"input_unchanged", 1},
+                {"gates_passed", true},
+                {"output_sha256", stable_hash},
+                {"frames", outputs},
+                {"e2e_p50_ms", percentile(elapsed, .5)},
+                {"e2e_p95_ms", percentile(elapsed, .95)}};
+        const auto encoded =
+                QJsonDocument(report).toJson(QJsonDocument::Compact);
+        std::fwrite(encoded.constData(), 1, size_t(encoded.size()), stdout);
+        std::printf("\n");
+        return 0;
+    } catch (const std::exception &error) {
+        std::fprintf(stderr, "SAM2 video source gate: %s\n", error.what());
+        std::printf("{\"gates_passed\":false}\n");
+        return 1;
+    }
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
+    if (argc >= 2 && std::strcmp(argv[1], "--video-reference") == 0)
+        return run_video_reference(argc, argv);
     if (argc < 3) {
         std::fprintf(stderr,
                      "usage: %s <sam3-visual-f16.gguf> <image> [runs=10] "

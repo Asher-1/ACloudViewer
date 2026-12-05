@@ -6526,3 +6526,51 @@ also remain open. Keep both TODOs and the command-local six-thread resource cap.
   Historical 56-row source results remain scoped to their recorded artifacts.
   Current-binary aggregates, other ports/compositions, PDF and formula workflows
   and the user-deferred vendor-service token acceptance remain open.
+
+
+### Continuation v830-v831: reuse the published original SAM2 Small model
+
+- Added the previously missing original SAM2 Small F32 file to the existing
+  `Asher-1/sam3-gguf` repository at immutable revision
+  `d5db0183b167e6e3df1588c5484c534b59de8ef9`. All ten added/updated files
+  passed anonymous full-download SHA-256 verification. The model is
+  184,212,864 bytes, SHA-256
+  `fdec5a28dae221f4915de587039bc6a555897cbb5385e5f9d31fe114beb4d8a9`.
+  Existing model/provenance bytes are unchanged. The publication command's
+  initial post-commit assertion rejected the service's automatic single LFS
+  rule; the separate readback receipt records and checks that exact delta.
+- Extended the existing SAM catalog, digest, catalog contract, reference
+  packer and public-ABI acceptance probe on `users/dahailu/v3.9.5`. Reuse
+  the current AICore tracker and upstream converter; no second SAM engine
+  or production ONNX inference is introduced. PVS seed proposal identity is
+  associated with the registered tracker id, as in the existing VideoWorker;
+  propagation results must preserve the actual source object identity.
+- Sixteen tiny lossless-format and invalid-capture checks pass. The proposed
+  common scenarios bind all four exact original checkpoints to twenty
+  independent CPU camera masks, IoU >= 0.99, exact count/instance identity,
+  unchanged borrowed pixels, reset/reseed equivalence and exact hashes across
+  two process repeats. These new common scenarios, dual-Qt builds and native
+  CPU/CUDA/Vulkan runs are pending in the existing serial queue. The sampler
+  is diagnostic (zero warmups, one forward), never performance evidence.
+- Evidence: `sam2-v830-small-publication/{publication.json,readback.json}` and
+  `sam2-v831-common-video/{landing.json,pack-checks.json,serial-queue.json}`
+  under the retained model-port inspection directory. No new compiled or
+  model acceptance is claimed by these code/format results.
+- Current v817 Vulkan regression has fourteen passing source scenarios and
+  nine VRAM skips while another session retains GPU compute allocations.
+  The latter remain unverified; CUDA and CPU continue serially with the
+  frozen current runtime. Foreign sessions and desktop processes are retained,
+  and the VRAM gate is unchanged. This does not close the complete 23-scene
+  three-backend regression, the remaining 204 workflows, PDF/formula support,
+  or the user-deferred vendor-service acceptance. Both TODO files remain.
+
+- v831 preparation follow-up: four common camera-source scenarios and four
+  exact official checkpoint inputs are now appended in both source views.
+  Each scenario also consumes the existing pinned `objects-detection-samples`
+  archive, including `people-walking.mp4`; no parallel video asset is added.
+  Twenty lossless RGB PNGs are shared by the four pinned source captures.
+  Shared-parser/inventory checks pass at 161/204 dependency declarations
+  (43 unmatched). See `sam2-v831-common-video/{preparation.json,static-binding.json}`.
+  This is source/format evidence; current compiled and workflow gates remain
+  pending. Shared-GPU occupancy is recorded for numeric runs; their elapsed
+  times are diagnostic, with the common VRAM guard unchanged.

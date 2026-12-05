@@ -189,6 +189,92 @@ def run_video_reference(args, prompt):
     args.output.write_text(json.dumps(report, indent=2) + "\n")
 
 
+def pack_video_capture(args, prompt):
+    """Repack pinned CPU arrays losslessly for the public C ABI video probe."""
+    if (len(args.pack_captures) != 1 or not args.checkpoint_sha256 or
+            not args.candidate_model_sha256 or len(prompt) != 1 or
+            prompt[0]["type"] != "rectangle"):
+        raise ValueError("video packing requires one capture, checkpoint and "
+                         "candidate digests, and one box")
+    for digest in (args.checkpoint_sha256, args.candidate_model_sha256):
+        if len(digest) != 64 or any(
+                c not in "0123456789abcdef" for c in digest):
+            raise ValueError("invalid video binding SHA-256")
+    source = args.pack_captures[0]
+    capture = json.loads(source.read_text())
+    suffix = dict(tiny="t", small="s", **{"base-plus": "b+"}, large="l")
+    expected = dict(status="CAPTURE_COMPLETE_PENDING_CANDIDATE_COMPARISON",
+                    family="sam2-video",
+                    upstream_revision=REVISION,
+                    source_sha256=VIDEO_SOURCE_SHA256,
+                    image_decoder_sha256=VIDEO_IMAGE_SHA256,
+                    predictor_revision=CAMERA_REVISION,
+                    predictor_source_sha256=CAMERA_SOURCE_SHA256,
+                    checkpoint_sha256=args.checkpoint_sha256,
+                    config="sam2_hiera_" + suffix[args.variant] + ".yaml",
+                    backend="cpu",
+                    prompt=prompt)
+    if any(capture.get(key) != value for key, value in expected.items()):
+        raise ValueError("incompatible original camera capture")
+    frames = capture["frames"]
+    if len(frames) < 2 or frames[0]["image_sha256"] != sha256(args.image):
+        raise ValueError("missing camera propagation frames or wrong seed")
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    images = args.output.parent / "frames"
+    images.mkdir(exist_ok=True)
+    report = dict(schema="aicore.sam2.camera-source.v1",
+                  model_sha256=args.candidate_model_sha256,
+                  checkpoint_sha256=args.checkpoint_sha256,
+                  prompt_box=prompt[0]["data"],
+                  provenance=expected,
+                  source_capture_sha256=sha256(source),
+                  frames=[])
+    for index, frame in enumerate(frames):
+        name = Path(frame["arrays"]["path"])
+        if (name.name != str(name) or frame["index"] != index or
+                frame["object_ids"] != [1] or
+                frame["replace"] is not (index != 0) or
+                frame["seed_frame"] is not (index == 0)):
+            raise ValueError("invalid camera capture array path, frame order "
+                             "or source object identity")
+        arrays = source.parent / name
+        if sha256(arrays) != frame["arrays"]["sha256"]:
+            raise ValueError("camera capture array SHA-256 mismatch")
+        with np.load(arrays, allow_pickle=False) as values:
+            pixels = values["pixels"]
+            mask = values["mask"].reshape(pixels.shape[:2])
+            if (pixels.dtype != np.uint8 or pixels.ndim != 3 or
+                    pixels.shape[2] != 3 or
+                    not np.isin(mask, [0, 1]).all() or not np.array_equal(
+                        mask, (values["logits"] > 0).reshape(mask.shape))):
+                raise ValueError("invalid original camera pixels or mask")
+            pixels_digest = hashlib.sha256(pixels.tobytes()).hexdigest()
+            image = images / f"camera-{index:02}.png"
+            if not image.exists():
+                Image.fromarray(pixels).save(image)
+            restored = np.asarray(Image.open(image).convert("RGB"))
+            if not np.array_equal(restored, pixels):
+                raise ValueError("lossless camera pixel repacking failed")
+            binary = (mask.reshape(-1) * 255).astype(np.uint8)
+        edges = np.flatnonzero(binary[1:] != binary[:-1]) + 1
+        runs = np.diff(np.r_[0, edges, binary.size]).tolist()
+        if binary[0]:
+            runs.insert(0, 0)
+        report["frames"].append(
+            dict(image=str(image.relative_to(args.output.parent)),
+                 file_sha256=sha256(image),
+                 pixels_sha256=pixels_digest,
+                 width=int(pixels.shape[1]),
+                 height=int(pixels.shape[0]),
+                 mask_rle=runs,
+                 mask_sha256=hashlib.sha256(binary.tobytes()).hexdigest(),
+                 source_arrays_sha256=frame["arrays"]["sha256"],
+                 source_image_sha256=frame["image_sha256"],
+                 source_object_ids=frame["object_ids"],
+                 source_replace=frame["replace"]))
+    args.output.write_text(json.dumps(report, indent=2) + "\n")
+
+
 def reference_digests(args):
     if args.family == "sam-hq":
         return (SAM_HQ_SOURCE_SHA256, SAM_HQ_ENCODER_SHA256,
@@ -347,6 +433,8 @@ def main():
     parser.add_argument("--predictor-source", type=Path)
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--checkpoint-sha256")
+    parser.add_argument("--candidate-model-sha256",
+                        help="Bind a packed camera source capture to one GGUF")
     parser.add_argument("--video-frame", type=Path, action="append", default=[])
     parser.add_argument("--pack-captures", nargs="+", type=Path)
     parser.add_argument("--detector-reference", type=Path)
@@ -390,7 +478,10 @@ def main():
     if args.threads < 1:
         parser.error("positive reference threads are required")
     if args.family == "sam2-video":
-        run_video_reference(args, prompt)
+        if args.pack_captures:
+            pack_video_capture(args, prompt)
+        else:
+            run_video_reference(args, prompt)
         return
     if args.pack_captures:
         pack_captures(args, prompt)

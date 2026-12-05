@@ -104670,6 +104670,298 @@
       "fingerprint_policy": "exact",
       "metric_parser": "generic",
       "local_only": false
+    },
+    {
+      "id": "sam3-sam2-tiny-camera-source",
+      "task": "sam3",
+      "covered_globs": [
+        "sam3_models/sam2_hiera_tiny_f32.gguf"
+      ],
+      "executable": "binary:bench_sam3_backend_acceptance",
+      "args": [
+        "--video-reference",
+        "{assets}/sam3_models/sam2_hiera_tiny_f32.gguf",
+        "d0bd14ced34b2eed68e4ae22a59b0c5b6a3e96ff23ed6ffcaa4f6b1400c1401e",
+        "{reference:sam2_video_goldens}/tiny.json",
+        "369a9e7ab5f9e61af94cbab5e276676e760904692b2aa8751bf904c95672c511",
+        "{backend}",
+        "{warmup_runs}",
+        "{inference_runs}",
+        "{threads}"
+      ],
+      "input_ids": [
+        "sam2-original-tiny-video-checkpoint",
+        "objects-detection-samples"
+      ],
+      "accuracy_gate": "Twenty lossless CPU camera-source masks at the pinned original checkpoint; IoU >= 0.99 for every frame, exact count and stable instance identity, unchanged borrowed pixels and reset/reseed equivalence. Independent source truth, no complete video workflow or performance claim.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "369a9e7ab5f9e61af94cbab5e276676e760904692b2aa8751bf904c95672c511:tiny",
+        "checks": [
+          {
+            "metric": "min_source_mask_iou",
+            "op": ">=",
+            "value": 0.99
+          },
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "ordered_instance_ids_equal",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "reset_reuse_exact",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "input_unchanged",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "frames_compared",
+            "op": "==",
+            "value": 20
+          }
+        ],
+        "require_metrics": [
+          "min_source_mask_iou",
+          "count_delta",
+          "ordered_instance_ids_equal",
+          "reset_reuse_exact",
+          "input_unchanged",
+          "frames_compared",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "fingerprint_policy": "exact",
+      "vram_overhead_mib": 2560
+    },
+    {
+      "id": "sam3-sam2-small-camera-source",
+      "task": "sam3",
+      "covered_globs": [
+        "sam3_models/sam2_hiera_small_f32.gguf"
+      ],
+      "executable": "binary:bench_sam3_backend_acceptance",
+      "args": [
+        "--video-reference",
+        "{assets}/sam3_models/sam2_hiera_small_f32.gguf",
+        "fdec5a28dae221f4915de587039bc6a555897cbb5385e5f9d31fe114beb4d8a9",
+        "{reference:sam2_video_goldens}/small.json",
+        "d927df88738c374d53f6bd5e2e67b81a4489fba688aa476fcf7b42d8a9826aad",
+        "{backend}",
+        "{warmup_runs}",
+        "{inference_runs}",
+        "{threads}"
+      ],
+      "input_ids": [
+        "sam2-original-small-video-checkpoint",
+        "objects-detection-samples"
+      ],
+      "accuracy_gate": "Twenty lossless CPU camera-source masks at the pinned original checkpoint; IoU >= 0.99 for every frame, exact count and stable instance identity, unchanged borrowed pixels and reset/reseed equivalence. Independent source truth, no complete video workflow or performance claim.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "d927df88738c374d53f6bd5e2e67b81a4489fba688aa476fcf7b42d8a9826aad:small",
+        "checks": [
+          {
+            "metric": "min_source_mask_iou",
+            "op": ">=",
+            "value": 0.99
+          },
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "ordered_instance_ids_equal",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "reset_reuse_exact",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "input_unchanged",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "frames_compared",
+            "op": "==",
+            "value": 20
+          }
+        ],
+        "require_metrics": [
+          "min_source_mask_iou",
+          "count_delta",
+          "ordered_instance_ids_equal",
+          "reset_reuse_exact",
+          "input_unchanged",
+          "frames_compared",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "fingerprint_policy": "exact",
+      "vram_overhead_mib": 2560
+    },
+    {
+      "id": "sam3-sam2-base-plus-camera-source",
+      "task": "sam3",
+      "covered_globs": [
+        "sam3_models/sam2_hiera_base_plus_f32.gguf"
+      ],
+      "executable": "binary:bench_sam3_backend_acceptance",
+      "args": [
+        "--video-reference",
+        "{assets}/sam3_models/sam2_hiera_base_plus_f32.gguf",
+        "99309b84f2d938973cc1ed1b86ea1213509e667dbb1d93e876c32b11e0f57f70",
+        "{reference:sam2_video_goldens}/base-plus.json",
+        "a18a12cfa67ac829a69320e6f8e555c15253ebb5d5c6e730a47b801d936a8dbc",
+        "{backend}",
+        "{warmup_runs}",
+        "{inference_runs}",
+        "{threads}"
+      ],
+      "input_ids": [
+        "sam2-original-base-plus-video-checkpoint",
+        "objects-detection-samples"
+      ],
+      "accuracy_gate": "Twenty lossless CPU camera-source masks at the pinned original checkpoint; IoU >= 0.99 for every frame, exact count and stable instance identity, unchanged borrowed pixels and reset/reseed equivalence. Independent source truth, no complete video workflow or performance claim.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "a18a12cfa67ac829a69320e6f8e555c15253ebb5d5c6e730a47b801d936a8dbc:base-plus",
+        "checks": [
+          {
+            "metric": "min_source_mask_iou",
+            "op": ">=",
+            "value": 0.99
+          },
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "ordered_instance_ids_equal",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "reset_reuse_exact",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "input_unchanged",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "frames_compared",
+            "op": "==",
+            "value": 20
+          }
+        ],
+        "require_metrics": [
+          "min_source_mask_iou",
+          "count_delta",
+          "ordered_instance_ids_equal",
+          "reset_reuse_exact",
+          "input_unchanged",
+          "frames_compared",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "fingerprint_policy": "exact",
+      "vram_overhead_mib": 2560
+    },
+    {
+      "id": "sam3-sam2-large-camera-source",
+      "task": "sam3",
+      "covered_globs": [
+        "sam3_models/sam2_hiera_large_f16.gguf"
+      ],
+      "executable": "binary:bench_sam3_backend_acceptance",
+      "args": [
+        "--video-reference",
+        "{assets}/sam3_models/sam2_hiera_large_f16.gguf",
+        "ab805c5f20f7f11e313f5e8b5bc875b9692c7f5933c2479093f50062b60d7232",
+        "{reference:sam2_video_goldens}/large.json",
+        "f9e44faa87697a783c8884e04b61d533f1e7f6c7f6a1050e807127150ba91349",
+        "{backend}",
+        "{warmup_runs}",
+        "{inference_runs}",
+        "{threads}"
+      ],
+      "input_ids": [
+        "sam2-original-large-video-checkpoint",
+        "objects-detection-samples"
+      ],
+      "accuracy_gate": "Twenty lossless CPU camera-source masks at the pinned original checkpoint; IoU >= 0.99 for every frame, exact count and stable instance identity, unchanged borrowed pixels and reset/reseed equivalence. Independent source truth, no complete video workflow or performance claim.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "f9e44faa87697a783c8884e04b61d533f1e7f6c7f6a1050e807127150ba91349:large",
+        "checks": [
+          {
+            "metric": "min_source_mask_iou",
+            "op": ">=",
+            "value": 0.99
+          },
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "ordered_instance_ids_equal",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "reset_reuse_exact",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "input_unchanged",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "frames_compared",
+            "op": "==",
+            "value": 20
+          }
+        ],
+        "require_metrics": [
+          "min_source_mask_iou",
+          "count_delta",
+          "ordered_instance_ids_equal",
+          "reset_reuse_exact",
+          "input_unchanged",
+          "frames_compared",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "fingerprint_policy": "exact",
+      "vram_overhead_mib": 2560
     }
   ],
   "input_assets_catalog": "aicore_samples_v1",

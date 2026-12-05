@@ -1090,10 +1090,9 @@ struct ModelEntry {
     bool published = true;
 };
 
-// Published assets of the Hugging Face mirror Asher-1/sam3-gguf (39 models;
-// sam3-f32 is published on the mirror but intentionally absent from the
-// catalog — too large for the default download path).
-// The additional local SAM-HQ conversion has no download URL.
+// Published assets of the Hugging Face mirror Asher-1/sam3-gguf.
+// sam3-f32 is published but intentionally absent from the catalog because
+// it is too large for the default download path. SAM-HQ has its own mirror.
 constexpr const char* kSamDownloadBase =
         "https://huggingface.co/Asher-1/sam3-gguf/resolve/main/";
 
@@ -1170,6 +1169,8 @@ constexpr ModelEntry kModels[] = {
          "Q4_1 \xe2\x80\x94 4-bit quant with bias"},
         {"sam2_hiera_base_plus_q4_0.gguf", "sam2", 48010688LL,
          "Q4_0 \xe2\x80\x94 smallest base-plus quant"},
+        {"sam2_hiera_small_f32.gguf", "sam2", 184212864LL,
+         "F32 \xe2\x80\x94 original SAM2 Small checkpoint"},
         {"sam2_hiera_tiny_f16.gguf", "sam2", 79256672LL,
          "F16 \xe2\x80\x94 half precision (recommended)"},
         {"sam2_hiera_tiny_f32.gguf", "sam2", 155818336LL,

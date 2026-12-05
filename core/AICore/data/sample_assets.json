@@ -8835,6 +8835,50 @@
       "sha256": "8b4e610c952eef90a836c56cda0f398a672a3a6ca7b4d96b0e09a86dee42e2c3",
       "size_bytes": 1540980506,
       "description": "Pinned official Florence-2-large-ft input for offline conversion and independent source validation."
+    },
+    {
+      "id": "sam2-original-tiny-video-checkpoint",
+      "tasks": [
+        "sam3"
+      ],
+      "relative_path": "framework_references/sam2_hiera_tiny.pt",
+      "url": "https://dl.fbaipublicfiles.com/segment_anything_2/072824/sam2_hiera_tiny.pt",
+      "sha256": "65b50056e05bcb13694174f51bb6da89c894b57b75ccdf0ba6352c597c5d1125",
+      "size_bytes": 155906050,
+      "description": "Exact original July 2024 SAM2 camera checkpoint, bound to independent CPU masks and the existing native tracker; reference validation only."
+    },
+    {
+      "id": "sam2-original-small-video-checkpoint",
+      "tasks": [
+        "sam3"
+      ],
+      "relative_path": "framework_references/sam2_hiera_small.pt",
+      "url": "https://dl.fbaipublicfiles.com/segment_anything_2/072824/sam2_hiera_small.pt",
+      "sha256": "95949964d4e548409021d47b22712d5f1abf2564cc0c3c765ba599a24ac7dce3",
+      "size_bytes": 184309650,
+      "description": "Exact original July 2024 SAM2 camera checkpoint, bound to independent CPU masks and the existing native tracker; reference validation only."
+    },
+    {
+      "id": "sam2-original-base-plus-video-checkpoint",
+      "tasks": [
+        "sam3"
+      ],
+      "relative_path": "framework_references/sam2_hiera_base_plus.pt",
+      "url": "https://dl.fbaipublicfiles.com/segment_anything_2/072824/sam2_hiera_base_plus.pt",
+      "sha256": "d0bb7f236400a49669ffdd1be617959a8b1d1065081789d7bbff88eded3a8071",
+      "size_bytes": 323493298,
+      "description": "Exact original July 2024 SAM2 camera checkpoint, bound to independent CPU masks and the existing native tracker; reference validation only."
+    },
+    {
+      "id": "sam2-original-large-video-checkpoint",
+      "tasks": [
+        "sam3"
+      ],
+      "relative_path": "framework_references/sam2_hiera_large.pt",
+      "url": "https://dl.fbaipublicfiles.com/segment_anything_2/072824/sam2_hiera_large.pt",
+      "sha256": "7442e4e9b732a508f80e141e7c2913437a3610ee0c77381a66658c3a445df87b",
+      "size_bytes": 897952466,
+      "description": "Exact original July 2024 SAM2 camera checkpoint, bound to independent CPU masks and the existing native tracker; reference validation only."
     }
   ],
   "examples": [
