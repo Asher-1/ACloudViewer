@@ -4922,3 +4922,43 @@ continuation evidence root. These checks do not qualify inference accuracy.
   The complete YOLOv5 detection/crop/ResNet labeling workflow, its run-only UI,
   catalog/publication and native platform gates remain open. Declaration
   coverage remains 163/204; both TODO documents must be retained.
+
+### Serial recovery and complete ResNet worker continuation (v863/v864)
+
+- SAM2's retained four-variant video gate now reports
+  SCOPED_GATES_PASS on CPU/CUDA/Vulkan and Qt6 CPU, with two independent
+  process attempts. Its receipt is sam2-v831-common-video/receipt.json,
+  SHA-256 c474a3e1fc3cdb05f1ce75cc217e2f4756beeaf8b863695f3489f3b2917b3d1f.
+  This is scoped original-video evidence, not full SAM UI or 204-task closure.
+- The stale qYOLO objects were rebuilt from exact fresh source copies. Both
+  Qt-major builds and three helper repetitions per major pass; the owner fix
+  is preserved in commit 72321cd65. v860 subsequently stopped at Hyper-YOLO
+  conversion and retains FAIL. Its successful consumer checks do not turn
+  that interrupted dependent recovery into a full pass.
+- Hyper-YOLO conversion exposed an omitted standalone linear Add bias in
+  the parameter inventory. Delayed converter candidates now account for
+  those biases in both original and selected inventories, retaining strict
+  equality. 892 graph-only controls reproduce both original failures and
+  verify exact source values/digests across 208 detection and 234 segmentation
+  parameters. The ResNet mapping controls still pass all 223 checks after
+  this additive inventory correction. No learned sessions ran in these controls.
+- The negative-point UI test requested a catalog display name while the
+  existing UI groups weights by file stem. Its delayed one-line correction
+  selects sam2.1_hiera_tiny and retains every prompt, annotation and repeat
+  assertion. v864 is registered before original SAM reference captures in
+  the same serial queue. It archives the failed attempts and requires fresh
+  Hyper/CC3M/face-catalog/SAM-HQ/negative-point gates; v860's historical failure
+  is preserved. Fresh native and dual-Qt acceptance remain pending.
+- The delayed ResNet workflow extends the existing detected-object crop
+  owner and existing public YOLO classifier API. The original full prediction
+  method supplies the independent oracle. Thirteen synthetic controls cover
+  ordered integer boxes, half-open crops, source labels and empty-result
+  replacement. The queued worker gate requires exact source geometry/labels
+  on bus, portrait and zero inputs, repeated native CPU/CUDA/Vulkan and Qt6
+  CPU processes, and both Qt builds. Two reference sessions receive three
+  threads each. Actual conversion/inference, run-only UI, catalog/publication,
+  full native platforms and complete 204-task acceptance remain open.
+- Evidence under model-port-inspection: resnet-v863-workflow/{landing.json,
+  producer-checks.json,capture_source.py,run_gate.py,queue-registration.json};
+  landing-v864-recovery/{preparation.json,mapping-checks.json,ui-selection.json,
+  run_gate.py,queue-registration.json}. Both TODO documents remain required.
