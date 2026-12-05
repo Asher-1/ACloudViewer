@@ -19,7 +19,42 @@
 #include <limits>
 #include <string>
 
+#include "aicore/assets_capi.h"
 #include "aicore/yolo_capi.h"
+
+TEST(YoloCApiContract, SharedCatalogPreservesTaskIntegrityMetadata) {
+    int yolo_count = 0;
+    int reid_count = 0;
+    int face_count = 0;
+    for (int i = 0; i < aicore_asset_catalog_count(); ++i) {
+        const auto* asset = aicore_asset_catalog_at(i);
+        ASSERT_NE(asset, nullptr);
+        const bool reid = std::strcmp(asset->task, "reid") == 0;
+        if (!reid && std::strcmp(asset->task, "yolo") != 0) continue;
+        const char* filename = std::strrchr(asset->relative_path, '/');
+        ASSERT_NE(filename, nullptr);
+        const auto* model = aicore_yolo_model_by_filename(filename + 1);
+        ASSERT_NE(model, nullptr);
+        EXPECT_EQ(asset->size_bytes, model->size_bytes);
+        if (model->sha256) EXPECT_STREQ(asset->sha256, model->sha256);
+        EXPECT_STREQ(asset->download_url, model->download_url);
+        if (reid) {
+            ++reid_count;
+            EXPECT_STREQ(model->task, "classify");
+        } else {
+            ++yolo_count;
+        }
+        if (std::strstr(filename, "-face-source-f32.gguf")) {
+            ++face_count;
+            EXPECT_GT(asset->size_bytes, 0u);
+            ASSERT_NE(model->sha256, nullptr);
+            EXPECT_EQ(std::strlen(model->sha256), 64u);
+        }
+    }
+    EXPECT_EQ(yolo_count, aicore_yolo_model_count(AICORE_YOLO_ROLE_ANY));
+    EXPECT_EQ(reid_count, aicore_yolo_model_count(AICORE_YOLO_ROLE_CLASSIFY));
+    EXPECT_EQ(face_count, 3);
+}
 
 TEST(YoloCApiContract, AbiAndNullReleaseQueries) {
     EXPECT_GE(aicore_yolo_abi_version(), 5);
@@ -286,10 +321,10 @@ TEST(YoloCApiContract, CatalogRolePartitionAndTextConditioning) {
     // Model catalog contract: task-tagged entries over the full published
     // release (230 = 3 quant x 77 variants minus the bridge's unpublished
     // f32; the 77 include the 5 native reid encoders published 2026-09-19;
-    // counts must be stable), plus one hundred and twenty-eight pinned source
+    // counts must be stable), plus one hundred and thirty-one pinned source
     // conversion recipes.
     const int n_total = aicore_yolo_model_count(AICORE_YOLO_ROLE_ANY);
-    EXPECT_EQ(n_total, 358);
+    EXPECT_EQ(n_total, 361);
     EXPECT_EQ(aicore_yolo_model_at(-1, AICORE_YOLO_ROLE_ANY), nullptr);
     EXPECT_EQ(aicore_yolo_model_at(n_total, AICORE_YOLO_ROLE_ANY), nullptr);
     for (int i = 0; i < n_total; ++i) {
@@ -309,8 +344,9 @@ TEST(YoloCApiContract, CatalogRolePartitionAndTextConditioning) {
              120},  // 10 published + 23 x 3 + 5 x 2 + 11 F32 local
             {AICORE_YOLO_ROLE_DEPTH, 15},    // 5 depth x 3
             {AICORE_YOLO_ROLE_SEGMENT, 33},  // 10 published + 1 local x 3
-            {AICORE_YOLO_ROLE_POSE, 24},     // 5 published + 3 local x 3
-            {AICORE_YOLO_ROLE_OBB, 36},      // 10 published + 2 local x 3
+            {AICORE_YOLO_ROLE_POSE,
+             27},  // 5 published + 3 local x 3 + 3 face F32
+            {AICORE_YOLO_ROLE_OBB, 36},  // 10 published + 2 local x 3
             {AICORE_YOLO_ROLE_CLASSIFY,
              38},  // 5 cls + 5 reid + 2 local x 3 + YOLOv5s x 2
             {AICORE_YOLO_ROLE_SEMANTIC, 30},  // 10 sem (640 + 1024) x 3
@@ -329,7 +365,10 @@ TEST(YoloCApiContract, CatalogRolePartitionAndTextConditioning) {
     // The roles partition the catalog.
     EXPECT_EQ(role_sum, n_total);
     for (const char* filename :
-         {"yolo11s-source-f32.gguf",
+         {"yolov6lite-l-face-source-f32.gguf",
+          "yolov6lite-m-face-source-f32.gguf",
+          "yolov6lite-s-face-source-f32.gguf",
+          "yolo11s-source-f32.gguf",
           "yolo11s-source-f16.gguf",
           "yolo11s-source-q8_0.gguf",
           "yolo11s-seg-source-f32.gguf",
@@ -465,15 +504,25 @@ TEST(YoloCApiContract, CatalogRolePartitionAndTextConditioning) {
                 std::strcmp(
                         filename,
                         "gelan-c-source-f16-feature-regression-q8_0.gguf") == 0;
+        const bool face =
+                std::strstr(filename, "-face-source-f32.gguf") != nullptr;
         const std::string expectedUrl =
-                std::string(
-                        "https://huggingface.co/Asher-1/AnyLabeling-GGUF/"
-                        "resolve/") +
-                (supplement ? "832d14445627a223324666ff8431b97428ff2e8f"
-                            : "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa") +
-                "/yolo_models/" + filename;
+                face ? std::string(
+                               "https://huggingface.co/Asher-1/YOLOv6Face-GGUF/"
+                               "resolve/"
+                               "cf23001e6d98efd3c715dbb11631086a07f10b5e/") +
+                                filename
+                     : std::string(
+                               "https://huggingface.co/Asher-1/"
+                               "AnyLabeling-GGUF/"
+                               "resolve/") +
+                                (supplement ? "832d14445627a223324666ff8431b974"
+                                              "28ff2e8f"
+                                            : "7d5471e6ce4781d4c21a116ec999e184"
+                                              "f9b2e6fa") +
+                                "/yolo_models/" + filename;
         EXPECT_EQ(std::string(entry->download_url), expectedUrl);
-        const bool pose = std::strstr(filename, "-pose-") != nullptr;
+        const bool pose = face || std::strstr(filename, "-pose-") != nullptr;
         const bool classify = std::strstr(filename, "-cls-") != nullptr;
         EXPECT_STREQ(entry->task, classify                         ? "classify"
                                   : pose                           ? "pose"

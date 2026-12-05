@@ -434,6 +434,8 @@ typedef struct aicore_yolo_model_entry {
     // Suggested annotation thresholds. Negative means not applicable.
     float confidence_threshold;
     float iou_threshold;
+    uint64_t size_bytes; /**< Exact published size; 0 when unavailable. */
+    const char* sha256;  /**< Published digest; NULL when unavailable. */
 } aicore_yolo_model_entry;
 
 /** Catalog role filter for the unified query entry points. */

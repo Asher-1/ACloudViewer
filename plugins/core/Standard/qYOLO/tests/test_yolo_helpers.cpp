@@ -184,15 +184,15 @@ TEST(YOLOHelpers, CatalogMirror) {
     // 230 models = 77 variants x 3 quants - 1 (mclip bridge ships f16 +
     // q8_0 only) (10 detect + 10 seg + 5 depth + 5 pose + 10 obb + 10 sem
     // + 5 cls + 5 native reid + 4 world + 10 yoloe + 2 text + 1 mclip x
-    // f16), plus one hundred and twenty-eight pinned source conversion recipes.
+    // f16), plus one hundred and thirty-one pinned source conversion recipes.
     const QVector<YOLOModelEntry> all = YOLOHelpers::catalogModels();
-    ASSERT_EQ(all.size(), 358);
+    ASSERT_EQ(all.size(), 361);
     // Each task tab filters on its catalog role: pure detect / segment /
     // depth, the new batch families, and the text-conditioned families.
     EXPECT_EQ(YOLOHelpers::detectionModels().size(), 120);
     EXPECT_EQ(YOLOHelpers::segmentModels().size(), 33);
     EXPECT_EQ(YOLOHelpers::depthModels().size(), 15);
-    EXPECT_EQ(YOLOHelpers::poseModels().size(), 24);
+    EXPECT_EQ(YOLOHelpers::poseModels().size(), 27);
     EXPECT_EQ(YOLOHelpers::obbModels().size(), 36);
     EXPECT_EQ(YOLOHelpers::classifyModels().size(), 38);
     EXPECT_EQ(YOLOHelpers::semanticModels().size(), 30);
@@ -202,7 +202,7 @@ TEST(YOLOHelpers, CatalogMirror) {
     EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("detect")).size(), 120);
     EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("segment")).size(), 33);
     EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("depth")).size(), 15);
-    EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("pose")).size(), 24);
+    EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("pose")).size(), 27);
     EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("obb")).size(), 36);
     EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("classify")).size(), 38);
     EXPECT_EQ(YOLOHelpers::taskModels(QStringLiteral("semantic")).size(), 30);
@@ -264,18 +264,37 @@ TEST(YOLOHelpers, CatalogMirror) {
                     e.filename == QStringLiteral(
                                           "gelan-c-source-f16-feature-"
                                           "regression-q8_0.gguf");
-            const QString expectedUrl =
-                    QStringLiteral(
-                            "https://huggingface.co/Asher-1/"
-                            "AnyLabeling-GGUF/resolve/") +
-                    (supplement ? QStringLiteral("832d14445627a223324666ff8431b"
-                                                 "97428ff2e8f")
-                                : QStringLiteral("7d5471e6ce4781d4c21a116ec999e"
-                                                 "184f9b2e6fa")) +
-                    QStringLiteral("/yolo_models/") + e.filename;
+            const bool face =
+                    e.filename.startsWith(QStringLiteral("yolov6lite-")) &&
+                    e.filename.endsWith(
+                            QStringLiteral("-face-source-f32.gguf"));
+            QString expectedUrl;
+            if (face) {
+                expectedUrl =
+                        QStringLiteral(
+                                "https://huggingface.co/Asher-1/"
+                                "YOLOv6Face-GGUF/resolve/"
+                                "cf23001e6d98efd3c715dbb11631086a07f10b5e/") +
+                        e.filename;
+            } else {
+                expectedUrl =
+                        QStringLiteral(
+                                "https://huggingface.co/Asher-1/"
+                                "AnyLabeling-GGUF/resolve/") +
+                        (supplement ? QStringLiteral("832d14445627a223324666ff"
+                                                     "8431b97428ff2e8f")
+                                    : QStringLiteral("7d5471e6ce4781d4c21a116e"
+                                                     "c999e184f9b2e6fa")) +
+                        QStringLiteral("/yolo_models/") + e.filename;
+            }
             EXPECT_EQ(e.downloadUrl, expectedUrl);
-            EXPECT_TRUE(
-                    e.quantNote.contains(QStringLiteral("acceptance pending")));
+            if (face) {
+                EXPECT_EQ(e.quantNote, QStringLiteral("F32 - full precision"));
+                EXPECT_EQ(e.task, QStringLiteral("pose"));
+            } else {
+                EXPECT_TRUE(e.quantNote.contains(
+                        QStringLiteral("acceptance pending")));
+            }
         } else {
             EXPECT_TRUE(e.downloadUrl.startsWith(QStringLiteral("https://")));
             EXPECT_TRUE(e.downloadUrl.contains(
@@ -326,7 +345,7 @@ TEST(YOLOHelpers, CatalogMirror) {
     EXPECT_TRUE(foundWorld);
     EXPECT_TRUE(foundYoloe);
     EXPECT_TRUE(foundText);
-    EXPECT_EQ(sourceRecipes, 128);
+    EXPECT_EQ(sourceRecipes, 131);
 
     YOLOModelEntry entry;
     EXPECT_TRUE(YOLOHelpers::findModelByFilename(
