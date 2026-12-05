@@ -39,6 +39,8 @@ SAM_HQ_SOURCE = "anylabeling/services/auto_labeling/grounding_sam.py"
 SAM_HQ_SOURCE_SHA256 = "7dd0ba6eba4fb6afd36a4242c9d5c3c96cbdac78dd9da21ce3619afd73088b37"
 SAM_HQ_ENCODER_SHA256 = "ffcdd1134e4078b30649a976a4ded694ffb13600bd390b8ac84f363e8d4591d8"
 SAM_HQ_DECODER_SHA256 = "77a3697b68d5ce4ae9a76218cff7cbc73aab5f8b01ea570ef8eb6b4380f3e1ac"
+SAM_HQ_STANDALONE_SOURCE = "anylabeling/services/auto_labeling/sam_hq.py"
+SAM_HQ_STANDALONE_SHA256 = "5f9ebc99e1af3b2e8b9ce0832e5405b51080da775737b521c665463cbd200b0f"
 SAM_SOURCE = "anylabeling/services/auto_labeling/sam_onnx.py"
 SAM_SOURCE_SHA256 = "3b179cbcdd2ffd0d8f3f2171aa8f63ff1c53df31360fbde4a27f34d633a6730a"
 SAM_SOURCE_VARIANTS = {
@@ -313,8 +315,19 @@ def reference_digests(args):
             raise ValueError("original SAM requires a pinned source variant")
         return (SAM_SOURCE_SHA256, *SAM_SOURCE_VARIANTS[args.variant])
     if args.family == "sam-hq":
-        return (SAM_HQ_SOURCE_SHA256, SAM_HQ_ENCODER_SHA256,
-                SAM_HQ_DECODER_SHA256)
+        if bool(args.encoder_sha256) != bool(args.decoder_sha256):
+            raise ValueError("both SAM-HQ source digests must be provided")
+        digests = (args.encoder_sha256 or
+                   SAM_HQ_ENCODER_SHA256, args.decoder_sha256 or
+                   SAM_HQ_DECODER_SHA256)
+        if any(
+                len(value) != 64 or any(c not in "0123456789abcdef"
+                                        for c in value)
+                for value in digests):
+            raise ValueError("invalid SAM-HQ source SHA-256")
+        source = (SAM_HQ_STANDALONE_SHA256 if args.sam_hq_adapter
+                  == "standalone" else SAM_HQ_SOURCE_SHA256)
+        return (source, *digests)
     catalog = Path(__file__).resolve().parents[1] / "data/sample_assets.json"
     assets = {
         asset["id"]: asset
@@ -339,6 +352,8 @@ def pack_captures(args, prompt):
     ]
     detector = None
     if args.detector_reference:
+        if sam_hq and args.sam_hq_adapter == "standalone":
+            raise ValueError("standalone SAM-HQ does not consume a detector")
         if (not args.detector_reference_sha256 or sha256(
                 args.detector_reference) != args.detector_reference_sha256):
             raise ValueError("detector reference SHA-256 mismatch")
@@ -462,8 +477,8 @@ def main():
                         default="sam2")
     parser.add_argument("--variant",
                         choices=("tiny", "small", "base-plus", "large", "vit-b",
-                                 "vit-b-quant", "vit-l", "vit-l-quant",
-                                 "vit-h-quant", "mobile"),
+                                 "vit-b-quant", "vit-l", "vit-l-quant", "vit-h-quant",
+                                 "mobile"),
                         default="large")
     parser.add_argument("--source", type=Path)
     parser.add_argument("--encoder", type=Path)
@@ -474,6 +489,11 @@ def main():
     parser.add_argument("--predictor-source", type=Path)
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--checkpoint-sha256")
+    parser.add_argument("--encoder-sha256")
+    parser.add_argument("--decoder-sha256")
+    parser.add_argument("--sam-hq-adapter",
+                        choices=("grounding", "standalone"),
+                        default="grounding")
     parser.add_argument("--candidate-model-sha256",
                         help="Bind a packed camera source capture to one GGUF")
     parser.add_argument("--video-frame", type=Path, action="append", default=[])
@@ -539,7 +559,9 @@ def main():
     if sam_image and args.crop:
         raise ValueError(
             "the pinned SAM/SAM-HQ adapters have no SAM2 crop mode")
-    source_name = SAM_SOURCE if args.family == "sam" else SAM_HQ_SOURCE if sam_hq else SOURCE
+    source_name = (SAM_SOURCE if args.family == "sam" else
+                   (SAM_HQ_STANDALONE_SOURCE if args.sam_hq_adapter ==
+                    "standalone" else SAM_HQ_SOURCE) if sam_hq else SOURCE)
     source_digest, encoder_digest, decoder_digest = reference_digests(args)
     for path, expected in ((args.source / source_name, source_digest),
                            (args.encoder, encoder_digest), (args.decoder,
@@ -590,6 +612,7 @@ def main():
             deepcopy=deepcopy,
             onnxruntime=SimpleNamespace(
                 get_available_providers=lambda: ["CPUExecutionProvider"],
+                SessionOptions=ort.SessionOptions,
                 InferenceSession=cpu_session))
         exec(
             compile(ast.Module(body=[owner], type_ignores=[]), str(source_path),
@@ -677,7 +700,7 @@ def main():
         prepared_pixels = encoded["pixels"]
     else:
         embedding = model.encode(pixels)
-        if sam_hq:
+        if sam_hq and args.sam_hq_adapter == "grounding":
             points, labels = [], []
             for mark in prompt:
                 if mark["type"] == "point":
