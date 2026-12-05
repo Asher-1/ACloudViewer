@@ -2908,8 +2908,8 @@ int runYoloFace(QMainWindow* window,
                "Retain the actual face sidecar for original-source comparison"))
         return 1;
     if (!check(runAndWait(window, &status, nullptr) &&
-                       readJson(work.filePath("friends.json"))["shapes"] ==
-                               shapes,
+                       readJson(work.filePath("friends.json"))["shapes"]
+                                       .toArray() == shapes,
                "Repeated face replacement is stable"))
         return 1;
     std::fprintf(stderr, "YOLOv6 Face GGUF run path PASS\n");
