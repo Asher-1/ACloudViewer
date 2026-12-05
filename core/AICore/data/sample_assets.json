@@ -8575,7 +8575,8 @@
     {
       "id": "ram_swin_large_14m-xanylabeling-checkpoint",
       "tasks": [
-        "tagging"
+        "tagging",
+        "yolo"
       ],
       "relative_path": "framework_references/ram_swin_large_14m-xanylabeling.onnx",
       "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v1.0.0/ram_swin_large_14m.onnx",
@@ -8597,7 +8598,8 @@
     {
       "id": "ram_plus_swin_large_14m-xanylabeling-checkpoint",
       "tasks": [
-        "tagging"
+        "tagging",
+        "yolo"
       ],
       "relative_path": "framework_references/ram_plus_swin_large_14m-xanylabeling.onnx",
       "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.4.0/ram_plus_swin_large_14m.onnx",
@@ -8804,6 +8806,138 @@
           "size_bytes": 847150
         }
       ]
+    },
+    {
+      "id": "florence2-source-configuration-code",
+      "tasks": [
+        "florence2"
+      ],
+      "relative_path": "framework_references/florence2-large-ft/configuration_florence2.py",
+      "url": "https://huggingface.co/microsoft/Florence-2-large-ft/resolve/4a12a2b54b7016a48a22037fbd62da90cd566f2a/configuration_florence2.py",
+      "sha256": "653bafddc9651eaff1583a16db4a2bb27d33ec7d541dfab7201aaa4ecaa1cfbf",
+      "size_bytes": 15125,
+      "description": "Pinned official Florence-2-large-ft input for offline conversion and independent source validation."
+    },
+    {
+      "id": "florence2-source-model-code",
+      "tasks": [
+        "florence2"
+      ],
+      "relative_path": "framework_references/florence2-large-ft/modeling_florence2.py",
+      "url": "https://huggingface.co/microsoft/Florence-2-large-ft/resolve/4a12a2b54b7016a48a22037fbd62da90cd566f2a/modeling_florence2.py",
+      "sha256": "5bb7aa72c6ba62e96e1bbae6bc1aaf7b4e8e28cdfc62e670de3d5b67eeab1fdf",
+      "size_bytes": 127415,
+      "description": "Pinned official Florence-2-large-ft input for offline conversion and independent source validation."
+    },
+    {
+      "id": "florence2-source-processor-code",
+      "tasks": [
+        "florence2"
+      ],
+      "relative_path": "framework_references/florence2-large-ft/processing_florence2.py",
+      "url": "https://huggingface.co/microsoft/Florence-2-large-ft/resolve/4a12a2b54b7016a48a22037fbd62da90cd566f2a/processing_florence2.py",
+      "sha256": "4bd7158536cbf1c7891fc8efd94437d79fd09f07f539c7398fab8a885d7d8bca",
+      "size_bytes": 46372,
+      "description": "Pinned official Florence-2-large-ft input for offline conversion and independent source validation."
+    },
+    {
+      "id": "florence2-source-config",
+      "tasks": [
+        "florence2"
+      ],
+      "relative_path": "framework_references/florence2-large-ft/config.json",
+      "url": "https://huggingface.co/microsoft/Florence-2-large-ft/resolve/4a12a2b54b7016a48a22037fbd62da90cd566f2a/config.json",
+      "sha256": "fa081841369aa9c6e42faf5c52368d673b561e2c5f8fa03d1256e7408cb4130e",
+      "size_bytes": 2445,
+      "description": "Pinned official Florence-2-large-ft input for offline conversion and independent source validation."
+    },
+    {
+      "id": "florence2-source-preprocessor",
+      "tasks": [
+        "florence2"
+      ],
+      "relative_path": "framework_references/florence2-large-ft/preprocessor_config.json",
+      "url": "https://huggingface.co/microsoft/Florence-2-large-ft/resolve/4a12a2b54b7016a48a22037fbd62da90cd566f2a/preprocessor_config.json",
+      "sha256": "2f5921bbc53c7cc04251e1027b45b1cec726276be6db23d1bb40641bfbe2cf29",
+      "size_bytes": 806,
+      "description": "Pinned official Florence-2-large-ft input for offline conversion and independent source validation."
+    },
+    {
+      "id": "florence2-source-generation",
+      "tasks": [
+        "florence2"
+      ],
+      "relative_path": "framework_references/florence2-large-ft/generation_config.json",
+      "url": "https://huggingface.co/microsoft/Florence-2-large-ft/resolve/4a12a2b54b7016a48a22037fbd62da90cd566f2a/generation_config.json",
+      "sha256": "30e9865458ecc8ee931eeeb43f44f1d169c5ab95be39e0072142a7a6b8f31990",
+      "size_bytes": 51,
+      "description": "Pinned official Florence-2-large-ft input for offline conversion and independent source validation."
+    },
+    {
+      "id": "florence2-source-tokenizer",
+      "tasks": [
+        "florence2"
+      ],
+      "relative_path": "framework_references/florence2-large-ft/tokenizer.json",
+      "url": "https://huggingface.co/microsoft/Florence-2-large-ft/resolve/4a12a2b54b7016a48a22037fbd62da90cd566f2a/tokenizer.json",
+      "sha256": "847bbeab6174d66a88898f729d52fa8d355fafe1bea101cf960dd404581df70e",
+      "size_bytes": 1355863,
+      "description": "Pinned official Florence-2-large-ft input for offline conversion and independent source validation."
+    },
+    {
+      "id": "florence2-source-weights",
+      "tasks": [
+        "florence2"
+      ],
+      "relative_path": "framework_references/florence2-large-ft/model.safetensors",
+      "url": "https://huggingface.co/microsoft/Florence-2-large-ft/resolve/4a12a2b54b7016a48a22037fbd62da90cd566f2a/model.safetensors",
+      "sha256": "8b4e610c952eef90a836c56cda0f398a672a3a6ca7b4d96b0e09a86dee42e2c3",
+      "size_bytes": 1540980506,
+      "description": "Pinned official Florence-2-large-ft input for offline conversion and independent source validation."
+    },
+    {
+      "id": "sam2-original-tiny-video-checkpoint",
+      "tasks": [
+        "sam3"
+      ],
+      "relative_path": "framework_references/sam2_hiera_tiny.pt",
+      "url": "https://dl.fbaipublicfiles.com/segment_anything_2/072824/sam2_hiera_tiny.pt",
+      "sha256": "65b50056e05bcb13694174f51bb6da89c894b57b75ccdf0ba6352c597c5d1125",
+      "size_bytes": 155906050,
+      "description": "Exact original July 2024 SAM2 camera checkpoint, bound to independent CPU masks and the existing native tracker; reference validation only."
+    },
+    {
+      "id": "sam2-original-small-video-checkpoint",
+      "tasks": [
+        "sam3"
+      ],
+      "relative_path": "framework_references/sam2_hiera_small.pt",
+      "url": "https://dl.fbaipublicfiles.com/segment_anything_2/072824/sam2_hiera_small.pt",
+      "sha256": "95949964d4e548409021d47b22712d5f1abf2564cc0c3c765ba599a24ac7dce3",
+      "size_bytes": 184309650,
+      "description": "Exact original July 2024 SAM2 camera checkpoint, bound to independent CPU masks and the existing native tracker; reference validation only."
+    },
+    {
+      "id": "sam2-original-base-plus-video-checkpoint",
+      "tasks": [
+        "sam3"
+      ],
+      "relative_path": "framework_references/sam2_hiera_base_plus.pt",
+      "url": "https://dl.fbaipublicfiles.com/segment_anything_2/072824/sam2_hiera_base_plus.pt",
+      "sha256": "d0bb7f236400a49669ffdd1be617959a8b1d1065081789d7bbff88eded3a8071",
+      "size_bytes": 323493298,
+      "description": "Exact original July 2024 SAM2 camera checkpoint, bound to independent CPU masks and the existing native tracker; reference validation only."
+    },
+    {
+      "id": "sam2-original-large-video-checkpoint",
+      "tasks": [
+        "sam3"
+      ],
+      "relative_path": "framework_references/sam2_hiera_large.pt",
+      "url": "https://dl.fbaipublicfiles.com/segment_anything_2/072824/sam2_hiera_large.pt",
+      "sha256": "7442e4e9b732a508f80e141e7c2913437a3610ee0c77381a66658c3a445df87b",
+      "size_bytes": 897952466,
+      "description": "Exact original July 2024 SAM2 camera checkpoint, bound to independent CPU masks and the existing native tracker; reference validation only."
     }
   ],
   "examples": [

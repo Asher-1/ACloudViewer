@@ -8891,7 +8891,8 @@ void AnnotationWindow::refreshQuantizations() {
     m_gkdSupportButton->setVisible(gkd);
     m_faceLandmark->setVisible(face);
     m_objectTagger->setVisible(selected != m_models.cend() &&
-                               selected->task == QStringLiteral("world"));
+                               (selected->task == QStringLiteral("world") ||
+                                selected->task == QStringLiteral("detect")));
     const bool ocr = selected != m_models.cend() &&
                      selected->task == QStringLiteral("ocr");
     m_ocrLayout->setVisible(ocr);
@@ -8901,7 +8902,8 @@ void AnnotationWindow::refreshQuantizations() {
             selected != m_models.cend() &&
             (selected->task == QStringLiteral("ram") ||
              selected->task == QStringLiteral("ram-caption") ||
-             selected->task == QStringLiteral("world")));
+             selected->task == QStringLiteral("world") ||
+             selected->task == QStringLiteral("detect")));
     // RAM selects tags with each GGUF's embedded per-class thresholds (as
     // the upstream adapter does) and RelateAnything takes its objects from
     // the selected rectangles, so neither consumes the confidence value.
@@ -13987,10 +13989,12 @@ void AnnotationWindow::runDetection() {
                             !m_samText->text().trimmed().isEmpty();
     const bool samSelectedBoxes = sam && !m_batchRunning && !textPrompt &&
                                   m_canvas->prompt().positive.isEmpty() &&
+                                  m_canvas->prompt().negative.isEmpty() &&
                                   !m_canvas->prompt().useBox &&
                                   !m_canvas->selectedIndices().isEmpty();
     if (sam && !textPrompt && !samSelectedBoxes &&
-        m_canvas->prompt().positive.isEmpty() && !m_canvas->prompt().useBox) {
+        m_canvas->prompt().positive.isEmpty() &&
+        m_canvas->prompt().negative.isEmpty() && !m_canvas->prompt().useBox) {
         m_status->setText(
                 tr("Add a SAM point or box, or select detection boxes"));
         return;
@@ -14218,7 +14222,8 @@ void AnnotationWindow::runDetection() {
             return;
         }
     }
-    if (found->task == QStringLiteral("world") &&
+    if ((found->task == QStringLiteral("world") ||
+         found->task == QStringLiteral("detect")) &&
         !m_objectTagger->currentData().toString().isEmpty()) {
         const QString tagFile = m_objectTagger->currentData().toString();
         const auto tag = std::find_if(
@@ -14426,11 +14431,12 @@ void AnnotationWindow::startInference(const QString& modelPath) {
     const bool samSelectedBoxes = model->task == QStringLiteral("sam3-pvs") &&
                                   !m_batchRunning && !textPrompt &&
                                   m_canvas->prompt().positive.isEmpty() &&
+                                  m_canvas->prompt().negative.isEmpty() &&
                                   !m_canvas->prompt().useBox &&
                                   !m_canvas->selectedIndices().isEmpty();
     if (model->task == QStringLiteral("sam3-pvs") && !textPrompt &&
         !samSelectedBoxes && m_canvas->prompt().positive.isEmpty() &&
-        !m_canvas->prompt().useBox) {
+        m_canvas->prompt().negative.isEmpty() && !m_canvas->prompt().useBox) {
         m_status->setText(
                 tr("Add a SAM point or box, or select detection boxes"));
         return;
@@ -14761,7 +14767,8 @@ void AnnotationWindow::startInference(const QString& modelPath) {
         if (filename.isEmpty()) return;
         prompt.textModelPath = QDir(directory).filePath(filename);
     }
-    if (model->task == QStringLiteral("world") &&
+    if ((model->task == QStringLiteral("world") ||
+         model->task == QStringLiteral("detect")) &&
         !m_objectTagger->currentData().toString().isEmpty()) {
         std::unique_ptr<char, decltype(&aicore_tagging_free_buffer)> directory(
                 aicore_tagging_model_cache_dir(), aicore_tagging_free_buffer);

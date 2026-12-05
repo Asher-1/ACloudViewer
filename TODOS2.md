@@ -4196,3 +4196,301 @@ continuation evidence root. These checks do not qualify inference accuracy.
   existing helper regression and a three-file owner candidate are prepared
   under yolov6-face-v823-consumers; no display fix or acceptance is claimed.
   The qAnyLabeling source-compatible import/save gate remains scoped PASS.
+
+
+### Continuation v824-v828: exact remaining sources and published face assets
+
+- Acquired and SHA-256 pinned the original Hyper-YOLO detection and
+  segmentation exports and YOLOv8L-WorldV2-CC3M export from the registered
+  upstream configurations. Source protobuf inspection establishes distinct
+  learned CC3M weights; ordinary World-L weights cannot substitute for them.
+- Native candidates extend the existing YOLO converter, graph and operator
+  gate. Hyper-YOLO retains the original distance exponent, threshold,
+  hyperedge normalization and residual/BN/SiLU sequence. CC3M retains the
+  original frozen guides, divisors, biases and classifier vocabulary. Neither
+  candidate adds production ONNX inference or a second inference owner.
+- These candidates have not been built or numerically qualified. The serial
+  gates under hyper-v825-native and world-cc3m-v826-native follow the retained
+  grounding/SAM3/qYOLO queue; they must retain every original-source failure.
+- Published the three previously qualified YOLOv6Lite Face F32 files at
+  Asher-1/YOLOv6Face-GGUF revision
+  cf23001e6d98efd3c715dbb11631086a07f10b5e. All 18 reviewed repository files,
+  including 9,606,016 model bytes, passed full anonymous SHA-256 readback.
+  The model card includes source/conversion identities, GPL-3.0 provenance,
+  scoped source/UI evidence and the unqualified F16/Q8_0 and platform limits.
+- Evidence: yolov6-face-v827-publication/{publication.json,bundle-review.json}.
+  Six candidate edits in existing catalog/digest/contract/GUI-test owners and
+  twelve additive common-runner scenarios are prepared under
+  yolov6-face-v828-catalog. Both Qt manifest views pass schema/input ownership
+  checks; the proposed accuracy gates accept twelve prior CPU truth receipts.
+  The demo fixture URL returns the exact pinned original bytes.
+- This is declaration validation only: published-catalog builds, a previously
+  absent shared cache, two independent processes per scenario on CPU/CUDA/
+  Vulkan, and three catalog GUI repetitions per model and Qt major are queued
+  after the existing model work. No additional heavy job is running. The
+  queue checks predecessor identities, source hashes and the required branch.
+- The current declaration audit remains 156/204 until the owning declarations
+  actually land. Those counts never establish complete workflow acceptance.
+  Both TODO documents remain necessary; the complete current-binary aggregates,
+  other unmatched models/compositions and PDF/formula work remain open.
+
+### Continuation v829: bind the existing Florence-2 source snapshot
+
+- The existing native Florence-2 implementation is reused. Bound the exact
+  upstream `microsoft/Florence-2-large-ft` model id to revision
+  `4a12a2b54b7016a48a22037fbd62da90cd566f2a`, its original checkpoint,
+  configuration, generation settings, tokenizer, processor and model modules.
+  All eight local SHA-256 values agree with the existing independent CPU
+  captures; public pinned Hugging Face metadata verifies their source identity.
+- Eight inputs now belong to the shared sample catalog, and all 56 existing
+  Florence scenarios declare the entire snapshot alongside their original
+  image fixture. Both native and Qt6 manifest views pass input ownership and
+  numeric-contract parsing. The existing inventory checker rejects mutable
+  revisions, missing or substituted files, invalid digests, ambiguous snapshots,
+  unsafe paths and configuration files substituted for checkpoint weights.
+- The lightweight inventory suite passes 33/33. Evidence is retained under
+  `florence-v829-source-binding/`: `prepared.json`, `static-binding.json`,
+  `public-source-verification.json`, `applied.json` and `unit-inventory.json`.
+  No production ONNX runtime, inference owner or numeric threshold changes.
+- This closes a source-declaration binding gap, not a new model/runtime gate.
+  The fresh declaration audit is 157/204, with 47 unmatched declarations;
+  every executable consumer remains unverified by declaration matching alone.
+  Historical 56-row source results remain scoped to their recorded artifacts.
+  Current-binary aggregates, other ports/compositions, PDF and formula workflows
+  and the user-deferred vendor-service token acceptance remain open.
+
+
+### Continuation v830-v831: reuse the published original SAM2 Small model
+
+- Added the previously missing original SAM2 Small F32 file to the existing
+  `Asher-1/sam3-gguf` repository at immutable revision
+  `d5db0183b167e6e3df1588c5484c534b59de8ef9`. All ten added/updated files
+  passed anonymous full-download SHA-256 verification. The model is
+  184,212,864 bytes, SHA-256
+  `fdec5a28dae221f4915de587039bc6a555897cbb5385e5f9d31fe114beb4d8a9`.
+  Existing model/provenance bytes are unchanged. The publication command's
+  initial post-commit assertion rejected the service's automatic single LFS
+  rule; the separate readback receipt records and checks that exact delta.
+- Extended the existing SAM catalog, digest, catalog contract, reference
+  packer and public-ABI acceptance probe on `users/dahailu/v3.9.5`. Reuse
+  the current AICore tracker and upstream converter; no second SAM engine
+  or production ONNX inference is introduced. PVS seed proposal identity is
+  associated with the registered tracker id, as in the existing VideoWorker;
+  propagation results must preserve the actual source object identity.
+- Sixteen tiny lossless-format and invalid-capture checks pass. The proposed
+  common scenarios bind all four exact original checkpoints to twenty
+  independent CPU camera masks, IoU >= 0.99, exact count/instance identity,
+  unchanged borrowed pixels, reset/reseed equivalence and exact hashes across
+  two process repeats. These new common scenarios, dual-Qt builds and native
+  CPU/CUDA/Vulkan runs are pending in the existing serial queue. The sampler
+  is diagnostic (zero warmups, one forward), never performance evidence.
+- Evidence: `sam2-v830-small-publication/{publication.json,readback.json}` and
+  `sam2-v831-common-video/{landing.json,pack-checks.json,serial-queue.json}`
+  under the retained model-port inspection directory. No new compiled or
+  model acceptance is claimed by these code/format results.
+- Current v817 Vulkan regression has fourteen passing source scenarios and
+  nine VRAM skips while another session retains GPU compute allocations.
+  The latter remain unverified; CUDA and CPU continue serially with the
+  frozen current runtime. Foreign sessions and desktop processes are retained,
+  and the VRAM gate is unchanged. This does not close the complete 23-scene
+  three-backend regression, the remaining 204 workflows, PDF/formula support,
+  or the user-deferred vendor-service acceptance. Both TODO files remain.
+
+- v831 preparation follow-up: four common camera-source scenarios and four
+  exact official checkpoint inputs are now appended in both source views.
+  Each scenario also consumes the existing pinned `objects-detection-samples`
+  archive, including `people-walking.mp4`; no parallel video asset is added.
+  Twenty lossless RGB PNGs are shared by the four pinned source captures.
+  Shared-parser/inventory checks pass at 161/204 dependency declarations
+  (43 unmatched). See `sam2-v831-common-video/{preparation.json,static-binding.json}`.
+  This is source/format evidence; current compiled and workflow gates remain
+  pending. Shared-GPU occupancy is recorded for numeric runs; their elapsed
+  times are diagnostic, with the common VRAM guard unchanged.
+
+
+### Continuation v832-v833: complete the retained Grounding and SAM-HQ gates
+
+- Prepared a serial Vulkan supplement for the nine v817 VRAM skips. It retains
+  the frozen runtime, exact independent references, source identities, original
+  sampling profile and unchanged 8192 MiB guard. The fourteen passing Vulkan
+  rows and original skipped/failed receipts remain intact. CUDA and CPU finish
+  before the supplement; no complete 23-scene backend verdict is claimed yet.
+- The original standalone SAM-HQ configurations require B/L floating encoders
+  and an H dynamic-quantized encoder. The isolated candidate generalizes the
+  existing SAM graph, decoder and offline converter from validated source
+  dimensions; it adds no inference engine, public ABI or production ONNX path.
+  The legacy L encoder's 444 tensors and decoder's 158 tensors retain exact
+  names, shapes, types and bytes. Eleven source-binding format/rejection checks
+  and the sixteen-scenario common-runner declaration dry run pass.
+- Original exports are downloading one at a time for offline conversion and
+  independent original-adapter CPU masks. The serial v833 gate follows SAM2
+  video acceptance: three new variants plus legacy L-quant regression, each
+  with point, box, mixed and negative prompts, native CPU/CUDA/Vulkan and Qt6
+  CPU, two processes per scenario. Builds use two jobs; compute threads stay
+  at most six, including two source sessions with three threads each.
+- The three candidate source files remain isolated and uncompiled. Source
+  changes land on users/dahailu/v3.9.5 only after older source-pinned gates
+  release them. Publication, catalog/GUI integration and numerical acceptance
+  remain required. Dependency declarations remain 161/204, with 43 unmatched;
+  declaration matching does not establish complete workflow acceptance.
+- Evidence under the retained model-port inspection root:
+  grounding-v832-vulkan-completion/run_gate.py and
+  samhq-v833-source/{preparation.json,existing-encoder-mapping.json,
+  existing-decoder-mapping.json,reference-binding.json,manifest-format.json,
+  serial-queue.json}. Both root TODO files remain necessary.
+
+
+### Continuation v834: retain negative-only SAM prompts
+
+- Fixed the existing qAnyLabeling Run/download dispatch and worker guards to
+  recognize negative points. Explicit negative prompts also take precedence
+  over selected detection boxes, as positive points and drawn boxes already do.
+- Extended the existing worker probe with a negative-only mode and the existing
+  real-plugin Run test with empty-prompt rejection, negative-only inference,
+  manual-shape preservation and identical masks with/without a selected box.
+  The new CTest uses the existing virtual-display prefix and xcb environment.
+- These source changes are on users/dahailu/v3.9.5; the serial v834 gate follows
+  the existing SAM-HQ queue. Two-job builds, three GUI processes on each Qt
+  major and CPU/CUDA/Vulkan worker runs remain pending. The strict plugin
+  boundary audit passes; source checks do not establish runtime acceptance.
+- All original SAM-HQ B/L/H inputs are downloaded. Static mapping passes for
+  the L floating encoder (345 tensors), H quantized encoder (588 tensors) and
+  H floating decoder (158 tensors). The v833 candidate is still isolated;
+  inference, publication and catalog/UI integration remain required.
+- Retained evidence: sam-negative-v834-ui/{landing.json,preparation.json,
+  queued-face-rebase.json,serial-queue.json}; samhq-v833-source/
+  {source-downloads.json,vit-l-weight-mapping.json,vit-h-weight-mapping.json}.
+  Declaration coverage remains 161/204, with 43 unmatched; both TODOs remain.
+
+### Continuation v835: expose existing detector and RAM composition
+
+- Ordinary detection hid the existing object-description worker. The shared
+  detector controls now expose the same catalog-backed RAM selector and tag
+  options as YOLO-World, including shared dependency preparation. The existing
+  worker remains the inference owner and uses four compute threads for its
+  RAM session; no second model catalog, downloader, or inference graph is added.
+- The existing real-plugin Run test now accepts a YOLOv5 source-catalog mode
+  with the original person/car filter and thresholds. It retains stale-result,
+  per-object description, integer geometry, undo/redo, reload, language/filter
+  options, and empty-result checks. The existing worker probe covers the same
+  ordinary-detector composition without replacing the YOLO-World path.
+- The existing YOLO source-reference probe can compare both original component
+  checkpoints on every exactly matched half-open integer crop, with complete
+  RAM vocabulary/selected-tag checks and a combined output fingerprint. Any
+  crop, count, tag, stability, checkpoint pin, or required-metric error fails.
+  Twenty tiny synthetic failure-path checks, Python syntax/HELP, and the strict
+  plugin boundary audit pass; these checks do not execute a model.
+- Original YOLOv5-RAM preprocessing was reproduced failing uint8 in-place
+  division on two input sizes. Original YOLO-World-RAM correctly joins a list
+  of labels; the earlier character-join suspicion was disproved. The proposed
+  joint reference is explicitly component truth, not repaired original-wrapper
+  acceptance. Both original source files remain unchanged.
+- The six owned source files are retained on users/dahailu/v3.9.5. Exact
+  three-way rebases preserve the waiting face-catalog and negative-point tests;
+  their assertions and numerical gates are unchanged. Other staged bytes stay
+  identical. Native CPU/CUDA/Vulkan model gates, dual-Qt builds and three real
+  UI process repeats per Qt major remain pending in the serial queue.
+- Evidence: yolo-ram-v835-source/{source-before.json,landing.json,
+  original-preprocess-failure.json,world-original-return-contract.json,
+  static-checks.json,candidate-identity.json,queue-before/}. Dependency
+  declarations remain 161/204 with 43 unmatched until the joint scenarios are
+  actually registered. No complete workflow, release, speed or cross-platform
+  acceptance is claimed; both TODOs remain.
+
+### Continuation v836: preserve negative-only camera prompts
+
+- Fixed the existing SAM tracker C ABI empty-prompt predicate: a label-zero
+  point is valid input, matching both the native PVS owner and the pinned
+  upstream camera adapter. No graph, model, public ABI or plugin is added.
+- Extended the existing camera capture packer and backend probe to preserve
+  point coordinates and labels. Negative-only source cases can represent an
+  empty mask; empty/empty IoU is exact equality, while existing box and
+  positive-only non-empty checks remain in force. Mask IoU stays >= 0.99,
+  with exact identity, input ownership and reset/reseed checks.
+- Twenty-eight tiny transport/original-prompt checks and the strict plugin
+  boundary audit pass. The additive SAM-HQ producer rebase retains all
+  standalone-source binding checks; old queue metadata is preserved.
+- The serial v836 gate follows detector/RAM validation. It will capture
+  negative, positive and mixed original Tiny camera prompts on three frames,
+  build and run contract checks on both Qt majors, then use the common runner
+  on CPU/CUDA/Vulkan and Qt6 CPU with two process repeats and two measured
+  forwards. These model gates remain unverified; no complete video UI,
+  performance, release or complete 204-config claim is made.
+- Evidence: sam-negative-v836-tracker/{source-before.json,landing.json,
+  static-checks.json,run_gate.py,serial-queue.json}; later receipts must be
+  reviewed before closing this item. Both root TODO documents remain required.
+
+### Continuation v837: exact trained car/bus OBB source variants
+
+- Added two pinned offline variants to the existing YOLO converter. These
+  original trackers use custom two-class car/bus weights, not the generic
+  fifteen-class OBB checkpoint. Every learned parameter and shared bias must
+  match the official export by name, shape and value; the fixed DFL projection
+  and complete convolution inventory remain mandatory. Existing GGML graph,
+  C ABI and runtime owners are reused. Only F32 is proposed for qualification.
+- The existing original-source probe accepts the unchanged tracking adapters
+  for detector-component comparison and explicitly reports tracking acceptance
+  as false. Twenty-seven tiny parameter rejection/preservation checks pass;
+  185 existing conversion routes remain unchanged across pending variants.
+- Both official release files and their SHA-256 values are retained. The
+  original YOLO11 configuration has a broken filename URL; the actual official
+  release attachment was resolved without inventing a replacement model.
+- The queued isolated local manifest uses the common validator on native CPU,
+  CUDA and Vulkan. It requires a positive original input for each model and
+  preserves existing per-box geometry, score and repeatability thresholds.
+  Conversion, numerical gates, published catalog entries, tracker ID/GMC and
+  actual video/UI integration remain unverified. No complete model or tracking
+  migration is claimed. Evidence: obb-track-v837-source/{source-downloads.json,
+  trained-pins.json,static-checks.json,route-checks.json,landing.json,
+  inputs.json,run_gate.py}. Both TODO documents remain required.
+
+### Continuation v838: recover interrupted serial gates honestly
+
+- An existing SAM2 waiting process exited with SIGTERM (143), leaving a
+  nonterminal receipt. Its successors incorrectly treated later failed
+  wrappers as permission to start while Grounding was still active. Only
+  this session's premature successor tree was stopped; unrelated sessions,
+  desktop services and the frozen Grounding gate were preserved. Failed Qt5
+  builds and partial original captures remain under interrupted-attempts.
+  Overlapping samples are not controlled performance evidence.
+- Replaced the remaining chained waiters with one queue owner that waits for
+  all five retained earlier owners, verifies terminal completion records,
+  checks process identities and remaining child groups, and halts on an
+  unexplained process loss. Commands remain serial, model threads <= 6,
+  build jobs 2 and CTest jobs 1. No machine-wide controls are used.
+- Fixed the existing negative-point UI test's JSON filename value: materialize
+  the filename with QFileInfo before QJsonValue construction. QStringBuilder
+  plus an implicit QJsonValue conversion caused the Qt5 build failure. All
+  existing assertions remain intact. This generic test construction issue is
+  recorded here; dual-Qt compilation and real UI repeats remain pending.
+- The detector/RAM declaration commit completed before its failed build. The
+  retry verifies and reuses that exact ancestor commit rather than appending
+  duplicate scenarios. A fresh inventory finds 163/204 dependency declarations
+  and 41 unmatched; component declarations do not establish complete wrapper
+  or model acceptance. Thirteen static recovery checks pass.
+- Evidence: serial-recovery-v838/{repair.json,checks.json,anchors.json,
+  run_queue.py,queue.json,interrupted-attempts/}; the exact stopped process
+  identities are in obb-track-v837-source/serial-recovery-stop.json. The
+  six retained gates restart only after all earlier owners finish. Both TODO
+  documents remain required; complete migration and regression are unfinished.
+
+### v838 continuation: Grounding CUDA and the consolidated queue
+
+- The frozen new runtime passes all 23 Grounding CUDA accuracy scenarios,
+  each with two process repeats against pinned independent source captures.
+  The report SHA-256 is
+  `25c171cae8ad44f44c4652fe1ec8b0dd2a3741cee9846ceaf97633cb15de3446`;
+  serial-recovery-v838/grounding-cuda-23-review.json verifies backend identity
+  and unchanged runtime bytes. This developer-profile result is not controlled
+  performance or complete release evidence. CPU is running; Vulkan still has
+  14 passing rows and nine VRAM-guard skips awaiting the exact supplement.
+- The initial five-owner recovery plan above was further consolidated before
+  any waiting successor started. One owner now waits only for Grounding's
+  terminal receipt, then runs all 11 retained gates sequentially. The first
+  gate includes the unchanged Vulkan supplement. Exact stopped, childless
+  waiter identities are in serial-recovery-v838/replace-owned-waiters.json;
+  anchors.json and run_queue.py describe the active plan. Compilation, model
+  runs and CTest remain serial with at most six compute threads.
+- Declaration coverage remains 163/204, with 41 unmatched configurations.
+  Both TODO documents remain necessary until model, workflow and UI evidence
+  closes the remaining gaps.

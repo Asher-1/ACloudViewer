@@ -876,10 +876,11 @@ void AnnotationWorker::infer(const QString& modelPath,
     if (kind == ModelKind::SAM3) {
         auto* context = static_cast<aicore_sam3_ctx*>(m_context);
         const bool textPrompt = task == QStringLiteral("sam3-pcs");
-        if (textPrompt ? prompt.text.isEmpty()
-                       : (prompt.positive.isEmpty() && !prompt.useBox &&
-                          prompt.rois.isEmpty())) {
-            result.error = tr("Add a positive point or box prompt");
+        if (textPrompt
+                    ? prompt.text.isEmpty()
+                    : (prompt.positive.isEmpty() && prompt.negative.isEmpty() &&
+                       !prompt.useBox && prompt.rois.isEmpty())) {
+            result.error = tr("Add a point or box prompt");
         } else {
             const QImage rgb = image.convertToFormat(QImage::Format_RGB888);
             std::vector<aicore_sam3_point> positive, negative;
@@ -2773,7 +2774,7 @@ void AnnotationWorker::infer(const QString& modelPath,
                        requested = device.toUtf8();
             options.model_path = path.constData();
             options.device = requested.constData();
-            options.threads = 8;
+            options.threads = 4;
             m_objectTagger = aicore_tagging_create(&options);
             m_objectTaggerPath = prompt.objectTaggingModelPath;
             m_objectTaggerDevice = device;

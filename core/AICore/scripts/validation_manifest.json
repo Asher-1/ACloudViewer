@@ -42873,7 +42873,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -42951,7 +42959,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -43029,7 +43045,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -43107,7 +43131,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -43185,7 +43217,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -43263,7 +43303,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -43343,7 +43391,15 @@
         "bus"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -43423,7 +43479,15 @@
         "bus"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -43506,7 +43570,15 @@
         "714"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -43586,7 +43658,15 @@
         "bus"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -43669,7 +43749,15 @@
         "714"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -43752,7 +43840,15 @@
         "714"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -43830,7 +43926,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -43908,7 +44012,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -43986,7 +44098,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -44064,7 +44184,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -44142,7 +44270,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -44220,7 +44356,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -44298,7 +44442,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -44376,7 +44528,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -44456,7 +44616,15 @@
         "car"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -44536,7 +44704,15 @@
         "car"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -44619,7 +44795,15 @@
         "400"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -44699,7 +44883,15 @@
         "car"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -44782,7 +44974,15 @@
         "400"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -44865,7 +45065,15 @@
         "400"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -44943,7 +45151,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -45021,7 +45237,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -45099,7 +45323,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -45177,7 +45409,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -45255,7 +45495,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -45333,7 +45581,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -45411,7 +45667,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -45489,7 +45753,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -45569,7 +45841,15 @@
         "bus"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -45649,7 +45929,15 @@
         "bus"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -45732,7 +46020,15 @@
         "714"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -45812,7 +46108,15 @@
         "bus"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -45895,7 +46199,15 @@
         "714"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -45978,7 +46290,15 @@
         "714"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -46056,7 +46376,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -46134,7 +46462,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "objects-detection-samples"
+        "objects-detection-samples",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -46212,7 +46548,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -46290,7 +46634,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -46368,7 +46720,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -46446,7 +46806,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -46524,7 +46892,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -46602,7 +46978,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -46682,7 +47066,15 @@
         "car"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -46762,7 +47154,15 @@
         "car"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -46845,7 +47245,15 @@
         "400"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -46925,7 +47333,15 @@
         "car"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -47008,7 +47424,15 @@
         "400"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -47091,7 +47515,15 @@
         "400"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -47169,7 +47601,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -47247,7 +47687,15 @@
         "{scenario_report}"
       ],
       "input_ids": [
-        "florence2-upstream-car"
+        "florence2-upstream-car",
+        "florence2-source-configuration-code",
+        "florence2-source-model-code",
+        "florence2-source-processor-code",
+        "florence2-source-config",
+        "florence2-source-preprocessor",
+        "florence2-source-generation",
+        "florence2-source-tokenizer",
+        "florence2-source-weights"
       ],
       "accuracy_gate": "Exact generated tokens, raw text, decoded text and ordered typed regions against the pinned original CPU float32 Florence-2-large-ft source, with 1024 new tokens and three beams. Local converted assets; publication and controlled release performance remain separate gates.",
       "accuracy": {
@@ -104295,7 +104743,1017 @@
       "fingerprint_policy": "exact",
       "metric_parser": "generic",
       "local_only": false
+    },
+    {
+      "id": "sam3-sam2-tiny-camera-source",
+      "task": "sam3",
+      "covered_globs": [
+        "sam3_models/sam2_hiera_tiny_f32.gguf"
+      ],
+      "executable": "binary:bench_sam3_backend_acceptance",
+      "args": [
+        "--video-reference",
+        "{assets}/sam3_models/sam2_hiera_tiny_f32.gguf",
+        "d0bd14ced34b2eed68e4ae22a59b0c5b6a3e96ff23ed6ffcaa4f6b1400c1401e",
+        "{reference:sam2_video_goldens}/tiny.json",
+        "369a9e7ab5f9e61af94cbab5e276676e760904692b2aa8751bf904c95672c511",
+        "{backend}",
+        "{warmup_runs}",
+        "{inference_runs}",
+        "{threads}"
+      ],
+      "input_ids": [
+        "sam2-original-tiny-video-checkpoint",
+        "objects-detection-samples"
+      ],
+      "accuracy_gate": "Twenty lossless CPU camera-source masks at the pinned original checkpoint; IoU >= 0.99 for every frame, exact count and stable instance identity, unchanged borrowed pixels and reset/reseed equivalence. Independent source truth, no complete video workflow or performance claim.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "369a9e7ab5f9e61af94cbab5e276676e760904692b2aa8751bf904c95672c511:tiny",
+        "checks": [
+          {
+            "metric": "min_source_mask_iou",
+            "op": ">=",
+            "value": 0.99
+          },
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "ordered_instance_ids_equal",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "reset_reuse_exact",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "input_unchanged",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "frames_compared",
+            "op": "==",
+            "value": 20
+          }
+        ],
+        "require_metrics": [
+          "min_source_mask_iou",
+          "count_delta",
+          "ordered_instance_ids_equal",
+          "reset_reuse_exact",
+          "input_unchanged",
+          "frames_compared",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "fingerprint_policy": "exact",
+      "vram_overhead_mib": 2560
+    },
+    {
+      "id": "sam3-sam2-small-camera-source",
+      "task": "sam3",
+      "covered_globs": [
+        "sam3_models/sam2_hiera_small_f32.gguf"
+      ],
+      "executable": "binary:bench_sam3_backend_acceptance",
+      "args": [
+        "--video-reference",
+        "{assets}/sam3_models/sam2_hiera_small_f32.gguf",
+        "fdec5a28dae221f4915de587039bc6a555897cbb5385e5f9d31fe114beb4d8a9",
+        "{reference:sam2_video_goldens}/small.json",
+        "d927df88738c374d53f6bd5e2e67b81a4489fba688aa476fcf7b42d8a9826aad",
+        "{backend}",
+        "{warmup_runs}",
+        "{inference_runs}",
+        "{threads}"
+      ],
+      "input_ids": [
+        "sam2-original-small-video-checkpoint",
+        "objects-detection-samples"
+      ],
+      "accuracy_gate": "Twenty lossless CPU camera-source masks at the pinned original checkpoint; IoU >= 0.99 for every frame, exact count and stable instance identity, unchanged borrowed pixels and reset/reseed equivalence. Independent source truth, no complete video workflow or performance claim.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "d927df88738c374d53f6bd5e2e67b81a4489fba688aa476fcf7b42d8a9826aad:small",
+        "checks": [
+          {
+            "metric": "min_source_mask_iou",
+            "op": ">=",
+            "value": 0.99
+          },
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "ordered_instance_ids_equal",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "reset_reuse_exact",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "input_unchanged",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "frames_compared",
+            "op": "==",
+            "value": 20
+          }
+        ],
+        "require_metrics": [
+          "min_source_mask_iou",
+          "count_delta",
+          "ordered_instance_ids_equal",
+          "reset_reuse_exact",
+          "input_unchanged",
+          "frames_compared",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "fingerprint_policy": "exact",
+      "vram_overhead_mib": 2560
+    },
+    {
+      "id": "sam3-sam2-base-plus-camera-source",
+      "task": "sam3",
+      "covered_globs": [
+        "sam3_models/sam2_hiera_base_plus_f32.gguf"
+      ],
+      "executable": "binary:bench_sam3_backend_acceptance",
+      "args": [
+        "--video-reference",
+        "{assets}/sam3_models/sam2_hiera_base_plus_f32.gguf",
+        "99309b84f2d938973cc1ed1b86ea1213509e667dbb1d93e876c32b11e0f57f70",
+        "{reference:sam2_video_goldens}/base-plus.json",
+        "a18a12cfa67ac829a69320e6f8e555c15253ebb5d5c6e730a47b801d936a8dbc",
+        "{backend}",
+        "{warmup_runs}",
+        "{inference_runs}",
+        "{threads}"
+      ],
+      "input_ids": [
+        "sam2-original-base-plus-video-checkpoint",
+        "objects-detection-samples"
+      ],
+      "accuracy_gate": "Twenty lossless CPU camera-source masks at the pinned original checkpoint; IoU >= 0.99 for every frame, exact count and stable instance identity, unchanged borrowed pixels and reset/reseed equivalence. Independent source truth, no complete video workflow or performance claim.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "a18a12cfa67ac829a69320e6f8e555c15253ebb5d5c6e730a47b801d936a8dbc:base-plus",
+        "checks": [
+          {
+            "metric": "min_source_mask_iou",
+            "op": ">=",
+            "value": 0.99
+          },
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "ordered_instance_ids_equal",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "reset_reuse_exact",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "input_unchanged",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "frames_compared",
+            "op": "==",
+            "value": 20
+          }
+        ],
+        "require_metrics": [
+          "min_source_mask_iou",
+          "count_delta",
+          "ordered_instance_ids_equal",
+          "reset_reuse_exact",
+          "input_unchanged",
+          "frames_compared",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "fingerprint_policy": "exact",
+      "vram_overhead_mib": 2560
+    },
+    {
+      "id": "sam3-sam2-large-camera-source",
+      "task": "sam3",
+      "covered_globs": [
+        "sam3_models/sam2_hiera_large_f16.gguf"
+      ],
+      "executable": "binary:bench_sam3_backend_acceptance",
+      "args": [
+        "--video-reference",
+        "{assets}/sam3_models/sam2_hiera_large_f16.gguf",
+        "ab805c5f20f7f11e313f5e8b5bc875b9692c7f5933c2479093f50062b60d7232",
+        "{reference:sam2_video_goldens}/large.json",
+        "f9e44faa87697a783c8884e04b61d533f1e7f6c7f6a1050e807127150ba91349",
+        "{backend}",
+        "{warmup_runs}",
+        "{inference_runs}",
+        "{threads}"
+      ],
+      "input_ids": [
+        "sam2-original-large-video-checkpoint",
+        "objects-detection-samples"
+      ],
+      "accuracy_gate": "Twenty lossless CPU camera-source masks at the pinned original checkpoint; IoU >= 0.99 for every frame, exact count and stable instance identity, unchanged borrowed pixels and reset/reseed equivalence. Independent source truth, no complete video workflow or performance claim.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "f9e44faa87697a783c8884e04b61d533f1e7f6c7f6a1050e807127150ba91349:large",
+        "checks": [
+          {
+            "metric": "min_source_mask_iou",
+            "op": ">=",
+            "value": 0.99
+          },
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "ordered_instance_ids_equal",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "reset_reuse_exact",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "input_unchanged",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "frames_compared",
+            "op": "==",
+            "value": 20
+          }
+        ],
+        "require_metrics": [
+          "min_source_mask_iou",
+          "count_delta",
+          "ordered_instance_ids_equal",
+          "reset_reuse_exact",
+          "input_unchanged",
+          "frames_compared",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "fingerprint_policy": "exact",
+      "vram_overhead_mib": 2560
+    },
+    {
+      "id": "yolov5m-ram-source-components-bus-f32",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov5m-source-f32.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "objects-detection-samples",
+        "yolov5m-xanylabeling-checkpoint",
+        "ram_swin_large_14m-xanylabeling-checkpoint"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{yolo_image}",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov5m_ram.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov5m-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "dc911e1c45d916deb6eff38c16cd1b7f34acb2f79393cdb97fef285745938799",
+        "--confidence",
+        ".25",
+        "--iou",
+        "0.45",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--tagging-model",
+        "{assets}/ram_models/ram_swin_large_14m-f32.gguf",
+        "--tagging-checkpoint",
+        "{assets}/framework_references/ram_swin_large_14m-xanylabeling.onnx",
+        "--tagging-checkpoint-sha256",
+        "5ebbb4fba2e69aff5f787d78e53bf40d1355657deed766e94b8ab83f912c2efd",
+        "--tagging-probe",
+        "{binary:test_tagging_probe}"
+      ],
+      "accuracy_gate": "Pinned original detector and RAM component checkpoints: retain every original detection count/IoU/score/center bound, require identical half-open integer RGB crops, all vocabulary entries and exact selected tags, and repeat stability. Original YOLOv5-RAM uint8 wrapper failure remains separate; no repaired-wrapper or UI acceptance.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:yolov5m-r20230520:dc911e1c45d916deb6eff38c16cd1b7f34acb2f79393cdb97fef285745938799:components:yolov5m_ram.yaml:5ebbb4fba2e69aff5f787d78e53bf40d1355657deed766e94b8ab83f912c2efd",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": ">",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "minimum_iou",
+            "op": ">=",
+            "value": 0.9
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "<=",
+            "value": 1.0
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "joint_component_pass",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "integer_crop_mismatch_count",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "selected_tag_mismatch_count",
+            "op": "==",
+            "value": 0
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": false,
+      "required_globs": [
+        "ram_models/ram_swin_large_14m-f32.gguf"
+      ]
+    },
+    {
+      "id": "yolov5m-ram-source-components-zidane-f32",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov5m-source-f32.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "yolov5m-xanylabeling-checkpoint",
+        "ram_swin_large_14m-xanylabeling-checkpoint",
+        "ultralytics-zidane-image"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{assets}/framework_references/ultralytics/zidane.jpg",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov5m_ram.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov5m-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "dc911e1c45d916deb6eff38c16cd1b7f34acb2f79393cdb97fef285745938799",
+        "--confidence",
+        ".25",
+        "--iou",
+        "0.45",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--tagging-model",
+        "{assets}/ram_models/ram_swin_large_14m-f32.gguf",
+        "--tagging-checkpoint",
+        "{assets}/framework_references/ram_swin_large_14m-xanylabeling.onnx",
+        "--tagging-checkpoint-sha256",
+        "5ebbb4fba2e69aff5f787d78e53bf40d1355657deed766e94b8ab83f912c2efd",
+        "--tagging-probe",
+        "{binary:test_tagging_probe}"
+      ],
+      "accuracy_gate": "Pinned original detector and RAM component checkpoints: retain every original detection count/IoU/score/center bound, require identical half-open integer RGB crops, all vocabulary entries and exact selected tags, and repeat stability. Original YOLOv5-RAM uint8 wrapper failure remains separate; no repaired-wrapper or UI acceptance.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:yolov5m-r20230520:dc911e1c45d916deb6eff38c16cd1b7f34acb2f79393cdb97fef285745938799:components:yolov5m_ram.yaml:5ebbb4fba2e69aff5f787d78e53bf40d1355657deed766e94b8ab83f912c2efd",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": ">",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "minimum_iou",
+            "op": ">=",
+            "value": 0.9
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "<=",
+            "value": 1.0
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "joint_component_pass",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "integer_crop_mismatch_count",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "selected_tag_mismatch_count",
+            "op": "==",
+            "value": 0
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": false,
+      "required_globs": [
+        "ram_models/ram_swin_large_14m-f32.gguf"
+      ]
+    },
+    {
+      "id": "yolov5m-ram-source-components-empty-f32",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov5m-source-f32.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "objects-detection-samples",
+        "yolov5m-xanylabeling-checkpoint",
+        "ram_swin_large_14m-xanylabeling-checkpoint"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{yolo_image}",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov5m_ram.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov5m-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "dc911e1c45d916deb6eff38c16cd1b7f34acb2f79393cdb97fef285745938799",
+        "--confidence",
+        ".25",
+        "--iou",
+        "0.45",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--synthetic-negative",
+        "--tagging-model",
+        "{assets}/ram_models/ram_swin_large_14m-f32.gguf",
+        "--tagging-checkpoint",
+        "{assets}/framework_references/ram_swin_large_14m-xanylabeling.onnx",
+        "--tagging-checkpoint-sha256",
+        "5ebbb4fba2e69aff5f787d78e53bf40d1355657deed766e94b8ab83f912c2efd",
+        "--tagging-probe",
+        "{binary:test_tagging_probe}"
+      ],
+      "accuracy_gate": "Pinned original detector and RAM component checkpoints: retain every original detection count/IoU/score/center bound, require identical half-open integer RGB crops, all vocabulary entries and exact selected tags, and repeat stability. Original YOLOv5-RAM uint8 wrapper failure remains separate; no repaired-wrapper or UI acceptance.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:yolov5m-r20230520:dc911e1c45d916deb6eff38c16cd1b7f34acb2f79393cdb97fef285745938799:components:yolov5m_ram.yaml:5ebbb4fba2e69aff5f787d78e53bf40d1355657deed766e94b8ab83f912c2efd",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "<=",
+            "value": 1.0
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "joint_component_pass",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "integer_crop_mismatch_count",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "selected_tag_mismatch_count",
+            "op": "==",
+            "value": 0
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": false,
+      "required_globs": [
+        "ram_models/ram_swin_large_14m-f32.gguf"
+      ]
+    },
+    {
+      "id": "yolov8s-worldv2-ram-plus-source-components-bus-f32",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov8s-worldv2-source-f32.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "objects-detection-samples",
+        "yolov8s-worldv2-xanylabeling-checkpoint",
+        "ram_plus_swin_large_14m-xanylabeling-checkpoint"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{yolo_image}",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov8s_worldv2_ram_plus.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov8s-worldv2-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "5e9dc432a92ea0ab823fc9d22f67b6468b93f9a7e48801158389d61451282d5d",
+        "--confidence",
+        ".1",
+        "--iou",
+        "0.3",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--tagging-model",
+        "{assets}/ram_models/ram_plus_swin_large_14m-f32.gguf",
+        "--tagging-checkpoint",
+        "{assets}/framework_references/ram_plus_swin_large_14m-xanylabeling.onnx",
+        "--tagging-checkpoint-sha256",
+        "d383aa5212619dc0dbb838ac8eab92f791c1734a5ec5beeafa9beeceafabb8ec",
+        "--tagging-probe",
+        "{binary:test_tagging_probe}"
+      ],
+      "accuracy_gate": "Pinned original detector and RAM component checkpoints: retain every original detection count/IoU/score/center bound, require identical half-open integer RGB crops, all vocabulary entries and exact selected tags, and repeat stability. Original YOLOv5-RAM uint8 wrapper failure remains separate; no repaired-wrapper or UI acceptance.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:yolov8s_worldv2-r20240529:5e9dc432a92ea0ab823fc9d22f67b6468b93f9a7e48801158389d61451282d5d:components:yolov8s_worldv2_ram_plus.yaml:d383aa5212619dc0dbb838ac8eab92f791c1734a5ec5beeafa9beeceafabb8ec",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": ">",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "minimum_iou",
+            "op": ">=",
+            "value": 0.9
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "<=",
+            "value": 1.0
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "joint_component_pass",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "integer_crop_mismatch_count",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "selected_tag_mismatch_count",
+            "op": "==",
+            "value": 0
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": false,
+      "required_globs": [
+        "ram_models/ram_plus_swin_large_14m-f32.gguf"
+      ]
+    },
+    {
+      "id": "yolov8s-worldv2-ram-plus-source-components-zidane-f32",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov8s-worldv2-source-f32.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "yolov8s-worldv2-xanylabeling-checkpoint",
+        "ram_plus_swin_large_14m-xanylabeling-checkpoint",
+        "ultralytics-zidane-image"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{assets}/framework_references/ultralytics/zidane.jpg",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov8s_worldv2_ram_plus.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov8s-worldv2-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "5e9dc432a92ea0ab823fc9d22f67b6468b93f9a7e48801158389d61451282d5d",
+        "--confidence",
+        ".1",
+        "--iou",
+        "0.3",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--tagging-model",
+        "{assets}/ram_models/ram_plus_swin_large_14m-f32.gguf",
+        "--tagging-checkpoint",
+        "{assets}/framework_references/ram_plus_swin_large_14m-xanylabeling.onnx",
+        "--tagging-checkpoint-sha256",
+        "d383aa5212619dc0dbb838ac8eab92f791c1734a5ec5beeafa9beeceafabb8ec",
+        "--tagging-probe",
+        "{binary:test_tagging_probe}"
+      ],
+      "accuracy_gate": "Pinned original detector and RAM component checkpoints: retain every original detection count/IoU/score/center bound, require identical half-open integer RGB crops, all vocabulary entries and exact selected tags, and repeat stability. Original YOLOv5-RAM uint8 wrapper failure remains separate; no repaired-wrapper or UI acceptance.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:yolov8s_worldv2-r20240529:5e9dc432a92ea0ab823fc9d22f67b6468b93f9a7e48801158389d61451282d5d:components:yolov8s_worldv2_ram_plus.yaml:d383aa5212619dc0dbb838ac8eab92f791c1734a5ec5beeafa9beeceafabb8ec",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": ">",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "minimum_iou",
+            "op": ">=",
+            "value": 0.9
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "<=",
+            "value": 1.0
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "joint_component_pass",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "integer_crop_mismatch_count",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "selected_tag_mismatch_count",
+            "op": "==",
+            "value": 0
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": false,
+      "required_globs": [
+        "ram_models/ram_plus_swin_large_14m-f32.gguf"
+      ]
+    },
+    {
+      "id": "yolov8s-worldv2-ram-plus-source-components-empty-f32",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov8s-worldv2-source-f32.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "objects-detection-samples",
+        "yolov8s-worldv2-xanylabeling-checkpoint",
+        "ram_plus_swin_large_14m-xanylabeling-checkpoint"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{yolo_image}",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov8s_worldv2_ram_plus.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov8s-worldv2-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "5e9dc432a92ea0ab823fc9d22f67b6468b93f9a7e48801158389d61451282d5d",
+        "--confidence",
+        ".1",
+        "--iou",
+        "0.3",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--synthetic-negative",
+        "--tagging-model",
+        "{assets}/ram_models/ram_plus_swin_large_14m-f32.gguf",
+        "--tagging-checkpoint",
+        "{assets}/framework_references/ram_plus_swin_large_14m-xanylabeling.onnx",
+        "--tagging-checkpoint-sha256",
+        "d383aa5212619dc0dbb838ac8eab92f791c1734a5ec5beeafa9beeceafabb8ec",
+        "--tagging-probe",
+        "{binary:test_tagging_probe}"
+      ],
+      "accuracy_gate": "Pinned original detector and RAM component checkpoints: retain every original detection count/IoU/score/center bound, require identical half-open integer RGB crops, all vocabulary entries and exact selected tags, and repeat stability. Original YOLOv5-RAM uint8 wrapper failure remains separate; no repaired-wrapper or UI acceptance.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:yolov8s_worldv2-r20240529:5e9dc432a92ea0ab823fc9d22f67b6468b93f9a7e48801158389d61451282d5d:components:yolov8s_worldv2_ram_plus.yaml:d383aa5212619dc0dbb838ac8eab92f791c1734a5ec5beeafa9beeceafabb8ec",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "<=",
+            "value": 1.0
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "joint_component_pass",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "integer_crop_mismatch_count",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "selected_tag_mismatch_count",
+            "op": "==",
+            "value": 0
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": false,
+      "required_globs": [
+        "ram_models/ram_plus_swin_large_14m-f32.gguf"
+      ]
     }
   ],
-  "input_assets_catalog": "aicore_samples_v1"
+  "input_assets_catalog": "aicore_samples_v1",
+  "source_snapshots": [
+    {
+      "kind": "huggingface",
+      "repository": "microsoft/Florence-2-large-ft",
+      "revision": "4a12a2b54b7016a48a22037fbd62da90cd566f2a",
+      "model_file": "model.safetensors",
+      "files": {
+        "configuration_florence2.py": "florence2-source-configuration-code",
+        "modeling_florence2.py": "florence2-source-model-code",
+        "processing_florence2.py": "florence2-source-processor-code",
+        "config.json": "florence2-source-config",
+        "preprocessor_config.json": "florence2-source-preprocessor",
+        "generation_config.json": "florence2-source-generation",
+        "tokenizer.json": "florence2-source-tokenizer",
+        "model.safetensors": "florence2-source-weights"
+      }
+    }
+  ]
 }

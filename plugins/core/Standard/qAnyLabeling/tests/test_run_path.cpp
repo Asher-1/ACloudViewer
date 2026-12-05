@@ -506,17 +506,22 @@ int runOcr(QMainWindow* window,
 int runTagged(QMainWindow* window,
               const QTemporaryDir& work,
               const QString& root,
-              const QString& device) {
+              const QString& device,
+              bool v5) {
     const QString path = work.filePath(QStringLiteral("horse.jpg"));
     if (!check(QFile::copy(
-                       root + QStringLiteral(
-                                      "relate_datasets/demo_images/horse.jpg"),
+                       root + (v5 ? QStringLiteral("objects_detection_data/"
+                                                   "images/bus.jpg")
+                                  : QStringLiteral("relate_datasets/"
+                                                   "demo_images/horse.jpg")),
                        path),
                "copy tagged detector fixture"))
         return 1;
     QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, path));
-    if (!check(selectModel(window, "yolov8s-world", "yolov8s-world-f16.gguf"),
-               "select YOLO-World"))
+    if (!check(selectModel(window, v5 ? "yolov5m-source" : "yolov8s-world",
+                           v5 ? "yolov5m-source-f32.gguf"
+                              : "yolov8s-world-f16.gguf"),
+               "select the existing detector catalog entry"))
         return 1;
     auto* backend = window->findChild<QComboBox*>("AnnotationBackend");
     int deviceIndex = -1;
@@ -533,19 +538,52 @@ int runTagged(QMainWindow* window,
     if (!check(tagger && !tagger->isHidden(), "object descriptions selector"))
         return 1;
     const int tagIndex = tagger->findData(
-            QStringLiteral("ram_plus_swin_large_14m-q8_0.gguf"));
-    if (!check(tagIndex > 0, "RAM++ catalog dependency")) return 1;
+            v5 ? QStringLiteral("ram_swin_large_14m-f32.gguf")
+               : QStringLiteral("ram_plus_swin_large_14m-q8_0.gguf"));
+    if (!check(tagIndex > 0, "RAM catalog dependency")) return 1;
     tagger->setCurrentIndex(tagIndex);
-    auto* text = window->findChild<QLineEdit*>("SamTextPrompt");
-    if (!check(text, "world vocabulary field")) return 1;
-    text->setText(QStringLiteral("person, horse"));
-    auto* encoder = window->findChild<QComboBox*>("AnnotationTextEncoder");
-    if (!check(encoder && encoder->findData(QStringLiteral(
-                                  "clip-ViT-B-32-f16.gguf")) >= 0,
-               "World text encoder"))
-        return 1;
-    encoder->setCurrentIndex(
-            encoder->findData(QStringLiteral("clip-ViT-B-32-f16.gguf")));
+    if (v5) {
+        auto* confidence =
+                window->findChild<QDoubleSpinBox*>("AnnotationConfidence");
+        auto* iou = window->findChild<QDoubleSpinBox*>("AnnotationIou");
+        auto* filter =
+                window->findChild<QPushButton*>("AnnotationClassesFilter");
+        if (!check(confidence && iou && filter && !filter->isHidden(),
+                   "YOLOv5-RAM source threshold and class controls"))
+            return 1;
+        confidence->setValue(.25);
+        iou->setValue(.45);
+        bool accepted = false;
+        QTimer::singleShot(0, window, [&]() {
+            auto* dialog = window->findChild<QDialog*>(
+                    "AnnotationClassesFilterDialog");
+            auto* names = dialog ? dialog->findChild<QPlainTextEdit*>(
+                                           "AnnotationFilterClasses")
+                                 : nullptr;
+            auto* buttons =
+                    dialog ? dialog->findChild<QDialogButtonBox*>() : nullptr;
+            if (!names || !buttons) {
+                if (dialog) dialog->reject();
+                return;
+            }
+            names->setPlainText(QStringLiteral("person\ncar"));
+            buttons->button(QDialogButtonBox::Ok)->click();
+            accepted = true;
+        });
+        filter->click();
+        if (!check(accepted, "Apply original person/car filter")) return 1;
+    } else {
+        auto* text = window->findChild<QLineEdit*>("SamTextPrompt");
+        if (!check(text, "world vocabulary field")) return 1;
+        text->setText(QStringLiteral("person, horse"));
+        auto* encoder = window->findChild<QComboBox*>("AnnotationTextEncoder");
+        if (!check(encoder && encoder->findData(QStringLiteral(
+                                      "clip-ViT-B-32-f16.gguf")) >= 0,
+                   "World text encoder"))
+            return 1;
+        encoder->setCurrentIndex(
+                encoder->findData(QStringLiteral("clip-ViT-B-32-f16.gguf")));
+    }
     QString status;
     qint64 elapsed = 0;
     QTimer::singleShot(5, window, [tagger]() { tagger->setCurrentIndex(0); });
@@ -569,12 +607,15 @@ int runTagged(QMainWindow* window,
     const QString sidecar = work.filePath(QStringLiteral("horse.json"));
     const auto document = readJson(sidecar);
     const auto shapes = document["shapes"].toArray();
-    if (!check(!shapes.isEmpty() && document["tags"].toArray().isEmpty(),
+    if (!check(!shapes.isEmpty() && (!v5 || shapes.size() == 4) &&
+                       document["tags"].toArray().isEmpty(),
                "object tags stay out of image-level tags"))
         return 1;
     for (const auto& value : shapes) {
         const auto shape = value.toObject();
         if (!check(!shape["description"].toString().isEmpty() &&
+                           (!v5 || shape["label"] == "person" ||
+                            shape["label"] == "car") &&
                            shape["shape_type"] == QStringLiteral("rectangle"),
                    "object description saved"))
             return 1;
@@ -656,7 +697,7 @@ int runTagged(QMainWindow* window,
         return 1;
     auto* confidence =
             window->findChild<QDoubleSpinBox*>("AnnotationConfidence");
-    if (!check(confidence, "World confidence is exposed")) return 1;
+    if (!check(confidence, "Detector confidence is exposed")) return 1;
     const double originalConfidence = confidence->value();
     confidence->setValue(1.0);
     if (!check(runAndWait(window, &status, &elapsed) &&
@@ -1068,6 +1109,102 @@ int runGrounding(QMainWindow* window,
             "Grounding real Run: five detections, OpenVision polygon, "
             "GroundingSAM2 text, box and cropped rotation, existing objects "
             "preserved\n");
+    return 0;
+}
+
+int runSamNegative(QMainWindow* window,
+                   const QTemporaryDir& work,
+                   const QStringList& inputs) {
+    const QString filename = QStringLiteral("sam2.1_hiera_tiny_q8_0.gguf");
+    if (!check(selectModel(window, "SAM 2.1 Hiera", filename),
+               "Select the existing SAM2 catalog entry"))
+        return 1;
+    for (auto* action : window->findChildren<QAction*>())
+        if (action->property("qAnyToolbarId").toString() == "auto_label")
+            action->setChecked(true);
+    auto* canvas = findCanvas(window);
+    auto* objects = window->findChild<QListWidget*>("AnnotationObjects");
+    if (!check(canvas && objects, "SAM prompt canvas and object list"))
+        return 1;
+    const QJsonObject manual{
+            {"label", "manual"},
+            {"shape_type", "rectangle"},
+            {"points", QJsonArray{QJsonArray{10, 10}, QJsonArray{100, 100}}},
+            {"flags", QJsonObject{}}};
+    QJsonArray originalMasks;
+    for (int selected = 0; selected < 2; ++selected) {
+        const QString name = QStringLiteral("negative-%1").arg(selected);
+        const QString image = work.filePath(name + ".jpg");
+        const QString sidecar = work.filePath(name + ".json");
+        if (!check(QFile::copy(inputs[1], image), "Copy the SAM input"))
+            return 1;
+        QFile file(sidecar);
+        if (!file.open(QIODevice::WriteOnly)) return 1;
+        const QByteArray bytes =
+                QJsonDocument(QJsonObject{{"version", "4.1.3"},
+                                          {"imagePath", QFileInfo(image).fileName()},
+                                          {"imageData", QJsonValue::Null},
+                                          {"flags", QJsonObject{}},
+                                          {"shapes", QJsonArray{manual}}})
+                        .toJson();
+        if (file.write(bytes) != bytes.size()) return 1;
+        file.close();
+        QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
+        objects->clearSelection();
+        QString status;
+        if (!selected &&
+            !check(runAndWait(window, &status, nullptr) &&
+                           status.contains("Add a SAM point or box") &&
+                           objects->count() == 1,
+                   "An empty SAM prompt is still refused"))
+            return 1;
+        bool pointTool = false;
+        for (auto* action : window->findChildren<QAction*>())
+            if (action->data() == "sam_point") {
+                action->trigger();
+                pointTool = action->isChecked();
+                break;
+            }
+        if (!check(pointTool, "Activate SAM points")) return 1;
+        if (selected) objects->setCurrentRow(0);
+        const QPointF point = canvas->rect().center();
+        QMouseEvent press(QEvent::MouseButtonPress, point,
+                          canvas->mapToGlobal(point.toPoint()), Qt::RightButton,
+                          Qt::RightButton, Qt::NoModifier);
+        QApplication::sendEvent(canvas, &press);
+        QMouseEvent release(QEvent::MouseButtonRelease, point,
+                            canvas->mapToGlobal(point.toPoint()),
+                            Qt::RightButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(canvas, &release);
+        if (!check(objects->selectedItems().size() == selected,
+                   "SAM prompting preserves the requested box selection"))
+            return 1;
+        if (!check(runAndWait(window, &status, nullptr) && objects->count() > 1,
+                   "A negative point reaches SAM inference"))
+            return 1;
+        const QJsonArray saved = readJson(sidecar)["shapes"].toArray();
+        if (!check(saved.size() == objects->count() &&
+                           saved.first().toObject()["label"] == "manual",
+                   "SAM prompting preserves the manual rectangle"))
+            return 1;
+        QJsonArray masks;
+        for (int i = 1; i < saved.size(); ++i) {
+            const QJsonObject shape = saved.at(i).toObject();
+            if (!check(shape["shape_type"] == "polygon" &&
+                               shape["points"].toArray().size() >= 3 &&
+                               !shape.contains("source_roi"),
+                       "Negative points are not replaced by selected boxes"))
+                return 1;
+            masks.append(QJsonObject{{"points", shape["points"]},
+                                     {"score", shape["score"]}});
+        }
+        if (!selected)
+            originalMasks = masks;
+        else if (!check(masks == originalMasks,
+                        "Box selection cannot change a negative-point mask"))
+            return 1;
+    }
+    std::fprintf(stderr, "SAM negative-point Run path PASS\n");
     return 0;
 }
 
@@ -2780,7 +2917,9 @@ int main(int argc, char** argv) {
          QByteArray(argv[2]) != "--rtdetrv2" &&
          QByteArray(argv[2]) != "--classifier"))
         return 2;
-    const bool taggedOnly = argc >= 3 && QByteArray(argv[2]) == "--tagged";
+    const bool taggedV5 = argc >= 3 && QByteArray(argv[2]) == "--tagged-v5";
+    const bool taggedOnly =
+            taggedV5 || (argc >= 3 && QByteArray(argv[2]) == "--tagged");
     const bool classifierOnly =
             (argc == 3 || argc == 5) && QByteArray(argv[2]) == "--classifier";
     const QString classifierFamily = argc == 5 && classifierOnly
@@ -2797,6 +2936,8 @@ int main(int argc, char** argv) {
             argc == 3 && QByteArray(argv[2]) == "--grounding";
     const bool groundingHQOnly =
             argc == 3 && QByteArray(argv[2]) == "--grounding-hq";
+    const bool samNegativeOnly =
+            argc == 3 && QByteArray(argv[2]) == "--sam-negative";
     const bool yolov8Seg = argc >= 3 && QByteArray(argv[2]) == "--yolov8-seg";
     const bool yoloPoseOnly = argc == 5 && QByteArray(argv[2]) == "--yolo-pose";
     const bool yoloFaceOnly = argc == 5 && QByteArray(argv[2]) == "--yolo-face";
@@ -2823,9 +2964,9 @@ int main(int argc, char** argv) {
     const bool explicitMode =
             taggedOnly || classifierOnly || ocrOnly || attributeOnly ||
             wevisoneOnly || florenceOnly || groundingOnly || groundingHQOnly ||
-            dfineSegOnly || rtdetrOnly || scrfdOnly || rmbgOnly ||
-            yoloSegOnly || yoloPoseOnly || yoloFaceOnly || yoloObbOnly ||
-            yoloWorldOnly || yoloDetectOnly;
+            samNegativeOnly || dfineSegOnly || rtdetrOnly || scrfdOnly ||
+            rmbgOnly || yoloSegOnly || yoloPoseOnly || yoloFaceOnly ||
+            yoloObbOnly || yoloWorldOnly || yoloDetectOnly;
     if (argc >= 3 && !explicitMode) return 2;
     QCoreApplication::setOrganizationName(QStringLiteral("ACloudViewerTests"));
     QCoreApplication::setApplicationName(QStringLiteral("qAnyLabelingRunPath"));
@@ -2889,6 +3030,12 @@ int main(int argc, char** argv) {
                                                     ecvTestDataRepository::Dataset::
                                                             ObjectsDetection,
                                                     QStringLiteral("bus.jpg"))}
+            : samNegativeOnly
+                    ? QStringList{catalogWeight("sam2.1_hiera_tiny_q8_0.gguf",
+                                                aicore_sam3_model_cache_dir,
+                                                aicore_sam3_free_buffer),
+                                  root + "objects_detection_data/images/"
+                                         "bus.jpg"}
             : groundingHQOnly
                     ? QStringList{catalogWeight(
                                           "groundingdino-fused-f32.gguf",
@@ -2955,6 +3102,12 @@ int main(int argc, char** argv) {
                     ? QStringList{root + "yolo_models/" + classifierModel,
                                   root + "objects_detection_data/images/"
                                          "bus.jpg"}
+            : taggedV5
+                    ? QStringList{root + "ram_models/"
+                                         "ram_swin_large_14m-f32.gguf",
+                                  root + "yolo_models/yolov5m-source-f32.gguf",
+                                  root + "objects_detection_data/images/"
+                                         "bus.jpg"}
             : taggedOnly
                     ? QStringList{root + "ram_models/" + ramModel, horse,
                                   root + "yolo_models/yolov8s-world-f16.gguf",
@@ -2974,7 +3127,7 @@ int main(int argc, char** argv) {
                                          scrfdOnly || rmbgOnly || yoloSegOnly ||
                                          yoloPoseOnly || yoloFaceOnly ||
                                          yoloObbOnly || yoloWorldOnly ||
-                                         yoloDetectOnly
+                                         yoloDetectOnly || samNegativeOnly
                                  ? "FAIL"
                                  : "SKIP",
                          needed.toLocal8Bit().constData());
@@ -2983,7 +3136,7 @@ int main(int argc, char** argv) {
                                    scrfdOnly || rmbgOnly || yoloSegOnly ||
                                    yoloPoseOnly || yoloFaceOnly ||
                                    yoloObbOnly || yoloWorldOnly ||
-                                   yoloDetectOnly
+                                   yoloDetectOnly || samNegativeOnly
                            ? 1
                            : 77;
         }
@@ -3033,11 +3186,13 @@ int main(int argc, char** argv) {
     if (taggedOnly)
         return runTagged(window, workDir, root,
                          argc == 4 ? QString::fromLocal8Bit(argv[3])
-                                   : QStringLiteral("cpu"));
+                                   : QStringLiteral("cpu"),
+                         taggedV5);
     if (florenceOnly)
         return runFlorence(window, workDir, required[0], required[1]);
     if (groundingOnly) return runGrounding(window, workDir, required);
     if (groundingHQOnly) return runGroundingHQ(window, workDir, required);
+    if (samNegativeOnly) return runSamNegative(window, workDir, required);
     if (yoloFaceOnly)
         return runYoloFace(window, workDir, required,
                            QString::fromLocal8Bit(argv[3]));

@@ -394,6 +394,7 @@ inline constexpr AssetDigestEntry kAssetDigests[] = {
         {"sam2_hiera_base_plus_q4_1.gguf", "c6890e48769c7d913ca742b758dab2b74dd945426ef7cf54262ced970d7a8298" },
         {"sam2_hiera_base_plus_q8_0.gguf", "02949bb98ca4807661c425df31f02d270892e4a644a42a96cc34f1741e3cb054" },
         {"sam2_hiera_large_f16.gguf", "ab805c5f20f7f11e313f5e8b5bc875b9692c7f5933c2479093f50062b60d7232" },
+        {"sam2_hiera_small_f32.gguf", "fdec5a28dae221f4915de587039bc6a555897cbb5385e5f9d31fe114beb4d8a9" },
         {"sam2_hiera_tiny_f16.gguf", "a7b0b6a4014736d496acf743c3ac96056196ccc7311eec12dd8a3d2341a8c787" },
         {"sam2_hiera_tiny_f32.gguf", "d0bd14ced34b2eed68e4ae22a59b0c5b6a3e96ff23ed6ffcaa4f6b1400c1401e" },
         {"sam2_hiera_tiny_q4_0.gguf", "b237a69ef8aef77bfce178d0564ecdeab2671313acd58dff22efa37dd1970ccb" },

@@ -167,14 +167,15 @@ def xanylabeling_reference(args, rgb):
     allowed = {
         "detect": ("yolov8", "yolo11", "yolo26", "yolow", "yolov10", "yolov9",
                    "yolo12", "yolov5", "yolov6", "yolov7", "gold_yolo",
-                   "doclayout_yolo"),
+                   "doclayout_yolo", "yolov5_ram", "yolow_ram"),
         "classify": (
             "yolov5_cls",
             "yolov8_cls",
             "yolo11_cls",
         ),
         "pose": ("yolov8_pose", "yolo11_pose", "yolo26_pose", "yolov6_face"),
-        "obb": ("yolov8_obb", "yolo11_obb", "yolo26_obb"),
+        "obb": ("yolov8_obb", "yolo11_obb", "yolo26_obb", "yolov8_obb_track",
+                "yolo11_obb_track"),
         "seg": ("yolov5_seg", "yolov8_seg", "yolo11_seg", "yolo26_seg")
     }[task]
     if config["type"] not in allowed:
@@ -199,7 +200,8 @@ def xanylabeling_reference(args, rgb):
             compile(ast.Module(body=[adapter], type_ignores=[]), relative,
                     "exec"), scope)
     if config["type"] in ("yolow", "yolov9", "yolo12", "yolov5", "yolov6",
-                          "yolov7", "gold_yolo", "yolov5_seg"):
+                          "yolov7", "gold_yolo", "yolov5_seg",
+                          "yolov8_obb_track", "yolo11_obb_track"):
         adapter = next(
             n for n in ast.parse(read(prefix + config["type"] + ".py")).body
             if isinstance(n, ast.ClassDef) and n.name == ({
@@ -210,7 +212,9 @@ def xanylabeling_reference(args, rgb):
                 "yolov5_seg": "YOLOv5_Seg",
                 "yolov6": "YOLOv6",
                 "yolov7": "YOLOv7",
-                "gold_yolo": "Gold_YOLO"
+                "gold_yolo": "Gold_YOLO",
+                "yolov8_obb_track": "YOLOv8_Obb_Tracker",
+                "yolo11_obb_track": "YOLO11_Obb_Tracker"
             }[config["type"]]))
         if (len(adapter.bases) != 1 or
                 not isinstance(adapter.bases[0], ast.Name) or
@@ -248,6 +252,15 @@ def xanylabeling_reference(args, rgb):
     source.end2end = config.get("end2end", False)
     source.anchors = config.get("anchors", [])
     source.conf_thres, source.iou_thres = args.confidence, args.iou
+    if config["type"] in ("yolov5_ram", "yolow_ram"):
+        if not getattr(args, "tagging_model", None):
+            raise RuntimeError("composite source requires its tagging consumer")
+        # These wrappers inherit detector preprocessing/NMS unchanged. Their
+        # separate crop/text wrappers need workflow acceptance; component truth
+        # below does not claim full wrapper equivalence.
+        read(prefix + config["type"] + ".py")
+        args.filter_class = args.filter_class or config.get(
+            "filter_classes", [])
     source.filter_classes = args.filter_class if face else (
         [config["classes"].index(name) for name in args.filter_class]
         if args.filter_class else None)
@@ -432,18 +445,34 @@ def xanylabeling_reference(args, rgb):
         ]
     reference = reference.tolist()
     return reference, list(blob.shape[2:]), {
-        "consumed_files_sha256": files,
-        "config_name": config["name"],
-        "checkpoint_url": config["model_path"],
-        "reference_runtime": ort.__version__,
+        "consumed_files_sha256":
+            files,
+        "config_name":
+            config["name"],
+        "checkpoint_url":
+            config["model_path"],
+        "reference_runtime":
+            ort.__version__,
         # The pinned constructor ignores historical threshold aliases.
-        "config_confidence": config.get("conf_threshold", 0.25),
-        "config_iou": config.get("iou_threshold", 0.45),
-        "config_end2end": source.end2end,
-        "config_max_det": source.max_det,
-        "postprocess_box_space": "canvas" if canvas_boxes else "source_image",
-        "comparison_box_space": "source_image",
-        "postprocess_boxes": postprocess_boxes.tolist()
+        "config_confidence":
+            config.get("conf_threshold", 0.25),
+        "config_iou":
+            config.get("iou_threshold", 0.45),
+        "config_end2end":
+            source.end2end,
+        "config_max_det":
+            source.max_det,
+        "postprocess_box_space":
+            "canvas" if canvas_boxes else "source_image",
+        "comparison_box_space":
+            "source_image",
+        "postprocess_boxes":
+            postprocess_boxes.tolist(),
+        **({
+            "component_scope": "obb_detector_before_tracking",
+            "tracking_acceptance": False,
+            "tracker_configuration": config["tracker"]
+        } if config["type"] in ("yolov8_obb_track", "yolo11_obb_track") else {})
     }
 
 
@@ -593,8 +622,7 @@ def bind(library):
         "free": (None, [c.c_void_p]),
         "last_error": (c.c_char_p, [c.c_void_p]),
         "context_device": (c.c_char_p, [c.c_void_p]),
-        "detect_image": (c.c_int, [c.c_void_p,
-                                   c.POINTER(ImageView)]),
+        "detect_image": (c.c_int, [c.c_void_p, c.POINTER(ImageView)]),
         "detection_count": (c.c_int, [c.c_void_p]),
         "detection_at": (Detection, [c.c_void_p, c.c_int]),
         "pose_image": (c.c_void_p, [c.c_void_p,
@@ -608,15 +636,13 @@ def bind(library):
         "pose_result_free": (None, [c.c_void_p]),
         "options_set_mask_policy": (c.c_int, [c.c_void_p, c.c_int]),
         "options_get_mask_policy": (c.c_int, [c.c_void_p]),
-        "seg_image": (c.c_void_p, [c.c_void_p,
-                                   c.POINTER(ImageView)]),
+        "seg_image": (c.c_void_p, [c.c_void_p, c.POINTER(ImageView)]),
         "seg_det_count": (c.c_int, [c.c_void_p]),
         "seg_det_at": (Detection, [c.c_void_p, c.c_int]),
         "seg_mask_at": (Plane, [c.c_void_p, c.c_int]),
         "seg_canvas_mask_at": (MaskWindow, [c.c_void_p, c.c_int]),
         "seg_result_free": (None, [c.c_void_p]),
-        "obb_image": (c.c_void_p, [c.c_void_p,
-                                   c.POINTER(ImageView)]),
+        "obb_image": (c.c_void_p, [c.c_void_p, c.POINTER(ImageView)]),
         "obb_count": (c.c_int, [c.c_void_p]),
         "obb_at": (OrientedBox, [c.c_void_p, c.c_int]),
         "obb_result_free": (None, [c.c_void_p]),
@@ -946,6 +972,119 @@ def compare_segment(args, report, rgb):
                   mask_fixture_sha256=digest(fixture))
 
 
+def compare_tagging_components(args, report, rgb):
+    """Compare original RAM weights on every exactly matched integer crop.
+
+    This is joint component truth, not a repaired-wrapper reference. Original
+    YOLOv5-RAM fails uint8 in-place division. Its component truth uses the
+    pinned base RAM preprocessor, and never repairs or executes that wrapper.
+    """
+    from PIL import Image
+    import yaml
+    config_path = args.source / "anylabeling/configs/auto_labeling" / args.source_config
+    config = yaml.safe_load(config_path.read_text())
+    if config["type"] not in ("yolov5_ram", "yolow_ram"):
+        raise RuntimeError(
+            "tagging consumer requires an original composite config")
+    probe = args.tagging_probe
+    for path in (args.tagging_model, args.tagging_checkpoint, probe):
+        if not path or not path.is_file():
+            raise FileNotFoundError(f"missing composite tagging input: {path}")
+    if digest(args.tagging_checkpoint) != args.tagging_checkpoint_sha256:
+        raise RuntimeError("composite tagging checkpoint pin mismatch")
+    directory = args.json_out.with_suffix(".tagging")
+    directory.mkdir(parents=True, exist_ok=True)
+    rows, mismatch = [], 0
+    wrapper_gap = "uint8_inplace_divide" if config[
+        "type"] == "yolov5_ram" else None
+    for match in report["per_detection"]:
+        if not match["matched"]:
+            mismatch += 1
+            continue
+        expected = report["official_detections"][match["reference_index"]]
+        candidate = report["candidate_detections"][match["candidate_index"]]
+        original_box, native_box = list(map(int, expected[:4])), list(
+            map(int, candidate[:4]))
+        if original_box != native_box:
+            mismatch += 1
+            rows.append(
+                dict(reference_index=match["reference_index"],
+                     source_box=original_box,
+                     candidate_box=native_box,
+                     error="integer crop endpoints differ"))
+            continue
+        x1, y1, x2, y2 = native_box
+        if not (0 <= x1 < x2 <= rgb.shape[1] and 0 <= y1 < y2 <= rgb.shape[0]):
+            raise RuntimeError("invalid source half-open integer crop")
+        image = directory / f"crop-{match['reference_index']}.png"
+        Image.fromarray(rgb[y1:y2, x1:x2]).save(image)
+        command = [
+            sys.executable,
+            str(
+                Path(__file__).resolve().parents[1] /
+                "tagging/demo_reference_probe.py"), "--probe",
+            str(probe), "--model",
+            str(args.tagging_model), "--backend", args.backend, "--image",
+            str(image), "--threads",
+            str(args.threads), "--resize-mode", "1", "--annotation-upstream",
+            str(args.source), "--annotation-checkpoint",
+            str(args.tagging_checkpoint), "--annotation-checkpoint-sha256",
+            args.tagging_checkpoint_sha256, "--warmup",
+            str(args.warmups), "--repeat",
+            str(args.repeats)
+        ]
+        result = subprocess.run(command, capture_output=True, text=True)
+        log = image.with_suffix(".log")
+        log.write_text(result.stdout + "\n" + result.stderr)
+        if result.returncode not in (0, 1) or not result.stdout.strip():
+            raise RuntimeError(f"tagging reference failed: {log}")
+        value = json.loads(result.stdout.strip().splitlines()[-1])
+        if any(key not in value
+               for key in ("selected_tag_mismatch_count", "original_tag_match",
+                           "stable", "pass", "token_hash")):
+            raise RuntimeError(
+                f"missing original selected-tag comparison: {log}")
+        rows.append(
+            dict(reference_index=match["reference_index"],
+                 source_box=original_box,
+                 candidate_box=native_box,
+                 crop_sha256=digest(image),
+                 report=value,
+                 exit_code=result.returncode))
+    selected_mismatch = sum(
+        row.get("report", {}).get("selected_tag_mismatch_count", 0)
+        for row in rows)
+    stable = all(row.get("report", {}).get("stable", False) for row in rows)
+    passing = (
+        mismatch == 0 and selected_mismatch == 0 and stable and
+        len(rows) == report["reference_count"] and
+        report["unmatched_candidate"] == 0 and all(
+            row.get("exit_code") == 0 and row.get("report", {}).get("pass") and
+            row.get("report", {}).get("original_tag_match") == 1
+            for row in rows))
+    report.update(
+        tagging_component_scope=
+        "Original detector and RAM component weights on identical crops; original wrapper failure retained separately",
+        source_wrapper_gap=wrapper_gap,
+        full_source_wrapper_acceptance=False,
+        tagging_model_sha256=digest(args.tagging_model),
+        tagging_checkpoint_sha256=args.tagging_checkpoint_sha256,
+        tagging_checkpoint_url=config["tag_model_path"],
+        tagging_probe_sha256=digest(probe),
+        integer_crop_mismatch_count=mismatch,
+        selected_tag_mismatch_count=selected_mismatch,
+        joint_component_pass=passing,
+        tagging_components=rows)
+    report["token_hash"] = hashlib.sha256(
+        json.dumps([
+            report["token_hash"],
+            [row.get("report", {}).get("token_hash") for row in rows]
+        ],
+                   separators=(",", ":")).encode()).hexdigest()
+    report["stable"] = report["stable"] and stable
+    report["pass"] = report["pass"] and passing and stable
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     runtime = parser.add_mutually_exclusive_group(required=True)
@@ -966,6 +1105,10 @@ def main():
         "--polygon-probe",
         type=Path,
         help="Built qAnyLabeling mask-contour probe, required for segmentation")
+    parser.add_argument("--tagging-model", type=Path)
+    parser.add_argument("--tagging-checkpoint", type=Path)
+    parser.add_argument("--tagging-checkpoint-sha256")
+    parser.add_argument("--tagging-probe", type=Path)
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--checkpoint-sha256", required=True)
     parser.add_argument("--backend",
@@ -999,6 +1142,14 @@ def main():
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--json-out", type=Path, required=True)
     args = parser.parse_args()
+    if args.tagging_model and (args.task != "detect" or
+                               args.reference_kind != "xanylabeling" or
+                               not args.tagging_checkpoint or
+                               not args.tagging_checkpoint_sha256 or
+                               not args.tagging_probe):
+        parser.error(
+            "composite tagging requires source detection, checkpoint pin and probe"
+        )
     if not args.source:
         print(
             "official source unavailable: configure --reference ultralytics=PATH",
@@ -1210,6 +1361,8 @@ def main():
                           report["maximum_polygon_distance_px"]
                           <= (2 if quant == "f32" else 5) and
                           report["unmatched_polygons"] == 0)
+    if args.tagging_model:
+        compare_tagging_components(args, report, rgb)
     args.json_out.parent.mkdir(parents=True, exist_ok=True)
     args.json_out.write_text(json.dumps(report, indent=2) + "\n")
     return 0 if report["pass"] else 1
