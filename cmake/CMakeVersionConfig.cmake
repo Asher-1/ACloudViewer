@@ -6,6 +6,18 @@ set(CLOUDVIEWER_CMAKE_MINIMUM_VERSION "3.24" CACHE STRING "Minimum CMake version
 
 # Subproject minimum version
 set(CLOUDVIEWER_SUBPROJECT_CMAKE_MINIMUM_VERSION "3.24" CACHE STRING "Minimum CMake version for subprojects")
+# cmake_minimum_required() in a subdirectory resets that directory's policy
+# baseline, so a cached value below the top-level minimum silently reverts the
+# policies the root established (CMP0076/CMP0079 then reject cross-directory
+# target_sources()/target_link_libraries()). Never let the baseline drop.
+if(CLOUDVIEWER_SUBPROJECT_CMAKE_MINIMUM_VERSION VERSION_LESS CMAKE_MINIMUM_REQUIRED_VERSION)
+    message(STATUS
+            "CLOUDVIEWER_SUBPROJECT_CMAKE_MINIMUM_VERSION "
+            "${CLOUDVIEWER_SUBPROJECT_CMAKE_MINIMUM_VERSION} is below the project "
+            "minimum ${CMAKE_MINIMUM_REQUIRED_VERSION}; raising it.")
+    set(CLOUDVIEWER_SUBPROJECT_CMAKE_MINIMUM_VERSION "${CMAKE_MINIMUM_REQUIRED_VERSION}"
+        CACHE STRING "Minimum CMake version for subprojects" FORCE)
+endif()
 
 # Plugin minimum version
 set(CLOUDVIEWER_PLUGIN_CMAKE_MINIMUM_VERSION "3.24" CACHE STRING "Minimum CMake version for plugins")
