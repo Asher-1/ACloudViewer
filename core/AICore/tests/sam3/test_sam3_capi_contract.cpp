@@ -57,7 +57,8 @@ TEST(Sam3CApiContract, OptionsLifecycleAndNullSetters) {
     EXPECT_EQ(aicore_sam3_options_set_sam2_profile(opts, 1), 0);
     EXPECT_EQ(aicore_sam3_options_set_sam2_profile(opts, 0), 0);
     EXPECT_EQ(aicore_sam3_options_set_sam2_profile(opts, -1), -1);
-    EXPECT_EQ(aicore_sam3_options_set_sam2_profile(opts, 2), -1);
+    EXPECT_EQ(aicore_sam3_options_set_sam2_profile(opts, 2), 0);
+    EXPECT_EQ(aicore_sam3_options_set_sam2_profile(opts, 3), -1);
     EXPECT_EQ(aicore_sam3_options_set_sam2_profile(nullptr, 1), -1);
     aicore_sam3_options_set_score_threshold(opts, 0.5f);
     aicore_sam3_options_set_nms_threshold(opts, 0.1f);

@@ -1705,9 +1705,9 @@ class TestLevel3_HeadlessProcessing:
     These tests do NOT require the CLI harness — they invoke the binary
     directly via subprocess so they work with both installed binaries and
     build-directory binaries.
-    
-    Note: On macOS, -SILENT mode uses the cocoa platform plugin (the only
-    plugin included in .app bundles) which works in headless mode.
+
+    Note: On macOS, -SILENT selects the bundled offscreen platform plugin
+    when QT_QPA_PLATFORM is unset; GUI sessions continue to use Cocoa.
     """
 
     @pytest.fixture

@@ -847,8 +847,10 @@ inline constexpr AssetDigestEntry kAssetDigests[] = {
         {"relsgg-vits16plus-q8_0.gguf", "c19c25acae196e3a762fcbb4032ba450e716847bc66540988d730e4c75572177"},
         {"relsgg-vits16plus-text-student-f32.gguf", "8cd368fa8692a987a4d8739fcc642dc74fd2902d73ac5544a65f24018656475b"},
         {"relateanything-tokenizer.json", "6d9109cc838977f3ca94a379eec36aecc7c807e1785cd729660ca2fc0171fb35"},
-        // MapAnything-family GGUF fleet: canonical Hugging Face LFS oids
-        // (Asher-1/map_anything_vggt), same rows as the task catalog.
+        // MapAnything-family GGUFs use canonical Hugging Face LFS oids
+        // (Asher-1/map_anything_vggt). QuerySplat also consumes the pinned F32
+        // VGGT encoder below through the shared asset catalog.
+        {"vggt-omega-1b-512-f32.gguf", "e4ea47089fc2765f32b0a728e71b171158dff3c81d7893b95db7c828ac4a8854"},
         {"vggt-omega-1b-512-f16.gguf", "e6b074a823e59bf2902982ec9ad643580e66320be247f85dcfb7cd13e1fe9ea8"},
         {"vggt-omega-1b-512-q8_0.gguf", "ba2080acca9ddc28f96fe2ba58c08116c34696672d23f4cdab74dc4623f5fc80"},
         {"vggt-omega-1b-512-q6_K.gguf", "b405ff4f0ed5c2852e73811c7a8641dbe52ade7ef96577733a28c79867517306"},

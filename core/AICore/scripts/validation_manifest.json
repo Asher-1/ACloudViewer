@@ -42699,7 +42699,7 @@
       "light": false,
       "covered_globs": [
         "querysplat_models/querysplat-paper-f32.gguf",
-        "map_anything_models/vggt-omega-1b-512-f16.gguf"
+        "map_anything_models/vggt-omega-1b-512-f32.gguf"
       ],
       "executable": "python:tests/querysplat/compare_upstream_bins.py",
       "args": [
@@ -42712,7 +42712,7 @@
         "--decoder",
         "{assets}/querysplat_models/querysplat-paper-f32.gguf",
         "--encoder",
-        "{assets}/map_anything_models/vggt-omega-1b-512-f16.gguf",
+        "{assets}/map_anything_models/vggt-omega-1b-512-f32.gguf",
         "--images",
         "{assets}/courtyard/images/DSC_0286.png",
         "{assets}/courtyard/images/DSC_0287.png",

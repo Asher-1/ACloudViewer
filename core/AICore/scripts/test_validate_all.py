@@ -76,11 +76,13 @@ class SamFamilyCapabilityTests(unittest.TestCase):
                 full=True,
                 models="",
                 references={"grounding_goldens": str(root / "reference")})
+            probe_manifest = dict(manifest)
+            probe_manifest["scenarios"] = [native, hq]
             specs, diagnostics = VALIDATE_ALL.expand_specs(
-                manifest, args, root / "reports")
+                probe_manifest, args, root / "reports")
             args.full = False
             light_specs, light_diagnostics = VALIDATE_ALL.expand_specs(
-                manifest, args, root / "light-reports")
+                probe_manifest, args, root / "light-reports")
         self.assertEqual(diagnostics["missing_assets"], [])
         self.assertEqual(diagnostics["uncovered_assets"], [])
         self.assertEqual({spec.scenario_id for spec in specs},

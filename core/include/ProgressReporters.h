@@ -53,7 +53,7 @@ private:
 
 using utility::ConsoleProgressBar;
 /// update_progress(double percent) functor for ConsoleProgressBar
-struct CV_CORE_LIB_API ConsoleProgressUpdater {
+struct ConsoleProgressUpdater {
     ConsoleProgressUpdater(const std::string &progress_info,
                            bool active = false)
         : progress_bar_(100, progress_info, active) {}

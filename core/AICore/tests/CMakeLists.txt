@@ -765,6 +765,8 @@ add_library(AICore_sam3_diagnostics STATIC
     # so its executables do not depend on private shared-library symbols.
     ${AICORE_COMMON_SRC_DIR}/source_math.cpp
     ${AICORE_COMMON_SRC_DIR}/image_resample.cpp
+    ${AICORE_COMMON_SRC_DIR}/image_utils.cpp
+    ${AICORE_COMMON_SRC_DIR}/capi_utils.cpp
     # sam3.cpp discovers backends via ggml_common::load_backends_once() (same
     # mechanism as every other task), whose implementation calls into the
     # env-bridge TU — it must be part of this archive's closure.
