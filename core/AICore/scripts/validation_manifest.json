@@ -104962,6 +104962,706 @@
       "metric_parser": "generic",
       "fingerprint_policy": "exact",
       "vram_overhead_mib": 2560
+    },
+    {
+      "id": "yolov5m-ram-source-components-bus-f32",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov5m-source-f32.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "objects-detection-samples",
+        "yolov5m-xanylabeling-checkpoint",
+        "ram_swin_large_14m-xanylabeling-checkpoint"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{yolo_image}",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov5m_ram.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov5m-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "dc911e1c45d916deb6eff38c16cd1b7f34acb2f79393cdb97fef285745938799",
+        "--confidence",
+        ".25",
+        "--iou",
+        "0.45",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--tagging-model",
+        "{assets}/ram_models/ram_swin_large_14m-f32.gguf",
+        "--tagging-checkpoint",
+        "{assets}/framework_references/ram_swin_large_14m-xanylabeling.onnx",
+        "--tagging-checkpoint-sha256",
+        "5ebbb4fba2e69aff5f787d78e53bf40d1355657deed766e94b8ab83f912c2efd",
+        "--tagging-probe",
+        "{binary:test_tagging_probe}"
+      ],
+      "accuracy_gate": "Pinned original detector and RAM component checkpoints: retain every original detection count/IoU/score/center bound, require identical half-open integer RGB crops, all vocabulary entries and exact selected tags, and repeat stability. Original YOLOv5-RAM uint8 wrapper failure remains separate; no repaired-wrapper or UI acceptance.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:yolov5m-r20230520:dc911e1c45d916deb6eff38c16cd1b7f34acb2f79393cdb97fef285745938799:components:yolov5m_ram.yaml:5ebbb4fba2e69aff5f787d78e53bf40d1355657deed766e94b8ab83f912c2efd",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": ">",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "minimum_iou",
+            "op": ">=",
+            "value": 0.9
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "<=",
+            "value": 1.0
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "joint_component_pass",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "integer_crop_mismatch_count",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "selected_tag_mismatch_count",
+            "op": "==",
+            "value": 0
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": false,
+      "required_globs": [
+        "ram_models/ram_swin_large_14m-f32.gguf"
+      ]
+    },
+    {
+      "id": "yolov5m-ram-source-components-zidane-f32",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov5m-source-f32.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "yolov5m-xanylabeling-checkpoint",
+        "ram_swin_large_14m-xanylabeling-checkpoint",
+        "ultralytics-zidane-image"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{assets}/framework_references/ultralytics/zidane.jpg",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov5m_ram.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov5m-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "dc911e1c45d916deb6eff38c16cd1b7f34acb2f79393cdb97fef285745938799",
+        "--confidence",
+        ".25",
+        "--iou",
+        "0.45",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--tagging-model",
+        "{assets}/ram_models/ram_swin_large_14m-f32.gguf",
+        "--tagging-checkpoint",
+        "{assets}/framework_references/ram_swin_large_14m-xanylabeling.onnx",
+        "--tagging-checkpoint-sha256",
+        "5ebbb4fba2e69aff5f787d78e53bf40d1355657deed766e94b8ab83f912c2efd",
+        "--tagging-probe",
+        "{binary:test_tagging_probe}"
+      ],
+      "accuracy_gate": "Pinned original detector and RAM component checkpoints: retain every original detection count/IoU/score/center bound, require identical half-open integer RGB crops, all vocabulary entries and exact selected tags, and repeat stability. Original YOLOv5-RAM uint8 wrapper failure remains separate; no repaired-wrapper or UI acceptance.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:yolov5m-r20230520:dc911e1c45d916deb6eff38c16cd1b7f34acb2f79393cdb97fef285745938799:components:yolov5m_ram.yaml:5ebbb4fba2e69aff5f787d78e53bf40d1355657deed766e94b8ab83f912c2efd",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": ">",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "minimum_iou",
+            "op": ">=",
+            "value": 0.9
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "<=",
+            "value": 1.0
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "joint_component_pass",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "integer_crop_mismatch_count",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "selected_tag_mismatch_count",
+            "op": "==",
+            "value": 0
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": false,
+      "required_globs": [
+        "ram_models/ram_swin_large_14m-f32.gguf"
+      ]
+    },
+    {
+      "id": "yolov5m-ram-source-components-empty-f32",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov5m-source-f32.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "objects-detection-samples",
+        "yolov5m-xanylabeling-checkpoint",
+        "ram_swin_large_14m-xanylabeling-checkpoint"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{yolo_image}",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov5m_ram.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov5m-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "dc911e1c45d916deb6eff38c16cd1b7f34acb2f79393cdb97fef285745938799",
+        "--confidence",
+        ".25",
+        "--iou",
+        "0.45",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--synthetic-negative",
+        "--tagging-model",
+        "{assets}/ram_models/ram_swin_large_14m-f32.gguf",
+        "--tagging-checkpoint",
+        "{assets}/framework_references/ram_swin_large_14m-xanylabeling.onnx",
+        "--tagging-checkpoint-sha256",
+        "5ebbb4fba2e69aff5f787d78e53bf40d1355657deed766e94b8ab83f912c2efd",
+        "--tagging-probe",
+        "{binary:test_tagging_probe}"
+      ],
+      "accuracy_gate": "Pinned original detector and RAM component checkpoints: retain every original detection count/IoU/score/center bound, require identical half-open integer RGB crops, all vocabulary entries and exact selected tags, and repeat stability. Original YOLOv5-RAM uint8 wrapper failure remains separate; no repaired-wrapper or UI acceptance.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:yolov5m-r20230520:dc911e1c45d916deb6eff38c16cd1b7f34acb2f79393cdb97fef285745938799:components:yolov5m_ram.yaml:5ebbb4fba2e69aff5f787d78e53bf40d1355657deed766e94b8ab83f912c2efd",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "<=",
+            "value": 1.0
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "joint_component_pass",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "integer_crop_mismatch_count",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "selected_tag_mismatch_count",
+            "op": "==",
+            "value": 0
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": false,
+      "required_globs": [
+        "ram_models/ram_swin_large_14m-f32.gguf"
+      ]
+    },
+    {
+      "id": "yolov8s-worldv2-ram-plus-source-components-bus-f32",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov8s-worldv2-source-f32.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "objects-detection-samples",
+        "yolov8s-worldv2-xanylabeling-checkpoint",
+        "ram_plus_swin_large_14m-xanylabeling-checkpoint"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{yolo_image}",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov8s_worldv2_ram_plus.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov8s-worldv2-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "5e9dc432a92ea0ab823fc9d22f67b6468b93f9a7e48801158389d61451282d5d",
+        "--confidence",
+        ".1",
+        "--iou",
+        "0.3",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--tagging-model",
+        "{assets}/ram_models/ram_plus_swin_large_14m-f32.gguf",
+        "--tagging-checkpoint",
+        "{assets}/framework_references/ram_plus_swin_large_14m-xanylabeling.onnx",
+        "--tagging-checkpoint-sha256",
+        "d383aa5212619dc0dbb838ac8eab92f791c1734a5ec5beeafa9beeceafabb8ec",
+        "--tagging-probe",
+        "{binary:test_tagging_probe}"
+      ],
+      "accuracy_gate": "Pinned original detector and RAM component checkpoints: retain every original detection count/IoU/score/center bound, require identical half-open integer RGB crops, all vocabulary entries and exact selected tags, and repeat stability. Original YOLOv5-RAM uint8 wrapper failure remains separate; no repaired-wrapper or UI acceptance.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:yolov8s_worldv2-r20240529:5e9dc432a92ea0ab823fc9d22f67b6468b93f9a7e48801158389d61451282d5d:components:yolov8s_worldv2_ram_plus.yaml:d383aa5212619dc0dbb838ac8eab92f791c1734a5ec5beeafa9beeceafabb8ec",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": ">",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "minimum_iou",
+            "op": ">=",
+            "value": 0.9
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "<=",
+            "value": 1.0
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "joint_component_pass",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "integer_crop_mismatch_count",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "selected_tag_mismatch_count",
+            "op": "==",
+            "value": 0
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": false,
+      "required_globs": [
+        "ram_models/ram_plus_swin_large_14m-f32.gguf"
+      ]
+    },
+    {
+      "id": "yolov8s-worldv2-ram-plus-source-components-zidane-f32",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov8s-worldv2-source-f32.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "yolov8s-worldv2-xanylabeling-checkpoint",
+        "ram_plus_swin_large_14m-xanylabeling-checkpoint",
+        "ultralytics-zidane-image"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{assets}/framework_references/ultralytics/zidane.jpg",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov8s_worldv2_ram_plus.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov8s-worldv2-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "5e9dc432a92ea0ab823fc9d22f67b6468b93f9a7e48801158389d61451282d5d",
+        "--confidence",
+        ".1",
+        "--iou",
+        "0.3",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--tagging-model",
+        "{assets}/ram_models/ram_plus_swin_large_14m-f32.gguf",
+        "--tagging-checkpoint",
+        "{assets}/framework_references/ram_plus_swin_large_14m-xanylabeling.onnx",
+        "--tagging-checkpoint-sha256",
+        "d383aa5212619dc0dbb838ac8eab92f791c1734a5ec5beeafa9beeceafabb8ec",
+        "--tagging-probe",
+        "{binary:test_tagging_probe}"
+      ],
+      "accuracy_gate": "Pinned original detector and RAM component checkpoints: retain every original detection count/IoU/score/center bound, require identical half-open integer RGB crops, all vocabulary entries and exact selected tags, and repeat stability. Original YOLOv5-RAM uint8 wrapper failure remains separate; no repaired-wrapper or UI acceptance.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:yolov8s_worldv2-r20240529:5e9dc432a92ea0ab823fc9d22f67b6468b93f9a7e48801158389d61451282d5d:components:yolov8s_worldv2_ram_plus.yaml:d383aa5212619dc0dbb838ac8eab92f791c1734a5ec5beeafa9beeceafabb8ec",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": ">",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "minimum_iou",
+            "op": ">=",
+            "value": 0.9
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "<=",
+            "value": 1.0
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "joint_component_pass",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "integer_crop_mismatch_count",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "selected_tag_mismatch_count",
+            "op": "==",
+            "value": 0
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": false,
+      "required_globs": [
+        "ram_models/ram_plus_swin_large_14m-f32.gguf"
+      ]
+    },
+    {
+      "id": "yolov8s-worldv2-ram-plus-source-components-empty-f32",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov8s-worldv2-source-f32.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "objects-detection-samples",
+        "yolov8s-worldv2-xanylabeling-checkpoint",
+        "ram_plus_swin_large_14m-xanylabeling-checkpoint"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{yolo_image}",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov8s_worldv2_ram_plus.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov8s-worldv2-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "5e9dc432a92ea0ab823fc9d22f67b6468b93f9a7e48801158389d61451282d5d",
+        "--confidence",
+        ".1",
+        "--iou",
+        "0.3",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--synthetic-negative",
+        "--tagging-model",
+        "{assets}/ram_models/ram_plus_swin_large_14m-f32.gguf",
+        "--tagging-checkpoint",
+        "{assets}/framework_references/ram_plus_swin_large_14m-xanylabeling.onnx",
+        "--tagging-checkpoint-sha256",
+        "d383aa5212619dc0dbb838ac8eab92f791c1734a5ec5beeafa9beeceafabb8ec",
+        "--tagging-probe",
+        "{binary:test_tagging_probe}"
+      ],
+      "accuracy_gate": "Pinned original detector and RAM component checkpoints: retain every original detection count/IoU/score/center bound, require identical half-open integer RGB crops, all vocabulary entries and exact selected tags, and repeat stability. Original YOLOv5-RAM uint8 wrapper failure remains separate; no repaired-wrapper or UI acceptance.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:yolov8s_worldv2-r20240529:5e9dc432a92ea0ab823fc9d22f67b6468b93f9a7e48801158389d61451282d5d:components:yolov8s_worldv2_ram_plus.yaml:d383aa5212619dc0dbb838ac8eab92f791c1734a5ec5beeafa9beeceafabb8ec",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "<=",
+            "value": 1.0
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "joint_component_pass",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "integer_crop_mismatch_count",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "selected_tag_mismatch_count",
+            "op": "==",
+            "value": 0
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": false,
+      "required_globs": [
+        "ram_models/ram_plus_swin_large_14m-f32.gguf"
+      ]
     }
   ],
   "input_assets_catalog": "aicore_samples_v1",
