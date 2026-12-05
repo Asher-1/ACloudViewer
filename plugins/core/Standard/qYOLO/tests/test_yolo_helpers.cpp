@@ -486,6 +486,34 @@ TEST(YOLOHelpers, DrawPoseProducesVisibleOverlay) {
     EXPECT_TRUE(lit);
 }
 
+TEST(YOLOHelpers, FaceLandmarksDoNotUseCocoSkeleton) {
+    YOLOKeypointSet set;
+    set.det.className = QStringLiteral("face");
+    set.det.score = 0.9f;
+    set.det.x1 = set.det.y1 = 10;
+    set.det.x2 = set.det.y2 = 190;
+    for (const auto& point : QVector<QPointF>{
+                 {50, 60}, {150, 60}, {100, 100}, {60, 150}, {140, 150}}) {
+        YOLOKeypoint keypoint;
+        keypoint.x = point.x();
+        keypoint.y = point.y();
+        keypoint.visibility = 1;
+        set.kpts.append(keypoint);
+    }
+    QImage face(200, 200, QImage::Format_RGB888);
+    face.fill(Qt::black);
+    YOLOHelpers::drawPose(&face, {set}, 2);
+    EXPECT_EQ(face.pixelColor(100, 60), QColor(Qt::black));
+    EXPECT_NE(face.pixelColor(50, 60), QColor(Qt::black));
+
+    // The same first two visible points must retain their COCO-17 edge.
+    while (set.kpts.size() < 17) set.kpts.append(YOLOKeypoint{});
+    QImage coco(200, 200, QImage::Format_RGB888);
+    coco.fill(Qt::black);
+    YOLOHelpers::drawPose(&coco, {set}, 2);
+    EXPECT_NE(coco.pixelColor(100, 60), QColor(Qt::black));
+}
+
 TEST(YOLOHelpers, DrawObbProducesVisibleOverlay) {
     QImage img(320, 240, QImage::Format_RGB888);
     img.fill(Qt::black);
