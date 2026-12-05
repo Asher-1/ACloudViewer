@@ -11,6 +11,17 @@ import subprocess
 import sys
 
 
+def test_flat_suite_registers_aicore_options_before_collection():
+    test_root = Path(__file__).parents[1]
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest",
+         str(test_root), "--help"],
+        capture_output=True,
+        text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "--aicore-acceptance" in result.stdout
+
+
 def test_acceptance_rejects_missing_baseline(tmp_path):
     result = subprocess.run([
         sys.executable, "-m", "pytest",
