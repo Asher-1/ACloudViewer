@@ -4443,3 +4443,33 @@ continuation evidence root. These checks do not qualify inference accuracy.
   migration is claimed. Evidence: obb-track-v837-source/{source-downloads.json,
   trained-pins.json,static-checks.json,route-checks.json,landing.json,
   inputs.json,run_gate.py}. Both TODO documents remain required.
+
+### Continuation v838: recover interrupted serial gates honestly
+
+- An existing SAM2 waiting process exited with SIGTERM (143), leaving a
+  nonterminal receipt. Its successors incorrectly treated later failed
+  wrappers as permission to start while Grounding was still active. Only
+  this session's premature successor tree was stopped; unrelated sessions,
+  desktop services and the frozen Grounding gate were preserved. Failed Qt5
+  builds and partial original captures remain under interrupted-attempts.
+  Overlapping samples are not controlled performance evidence.
+- Replaced the remaining chained waiters with one queue owner that waits for
+  all five retained earlier owners, verifies terminal completion records,
+  checks process identities and remaining child groups, and halts on an
+  unexplained process loss. Commands remain serial, model threads <= 6,
+  build jobs 2 and CTest jobs 1. No machine-wide controls are used.
+- Fixed the existing negative-point UI test's JSON filename value: materialize
+  the filename with QFileInfo before QJsonValue construction. QStringBuilder
+  plus an implicit QJsonValue conversion caused the Qt5 build failure. All
+  existing assertions remain intact. This generic test construction issue is
+  recorded here; dual-Qt compilation and real UI repeats remain pending.
+- The detector/RAM declaration commit completed before its failed build. The
+  retry verifies and reuses that exact ancestor commit rather than appending
+  duplicate scenarios. A fresh inventory finds 163/204 dependency declarations
+  and 41 unmatched; component declarations do not establish complete wrapper
+  or model acceptance. Thirteen static recovery checks pass.
+- Evidence: serial-recovery-v838/{repair.json,checks.json,anchors.json,
+  run_queue.py,queue.json,interrupted-attempts/}; the exact stopped process
+  identities are in obb-track-v837-source/serial-recovery-stop.json. The
+  six retained gates restart only after all earlier owners finish. Both TODO
+  documents remain required; complete migration and regression are unfinished.

@@ -1142,7 +1142,7 @@ int runSamNegative(QMainWindow* window,
         if (!file.open(QIODevice::WriteOnly)) return 1;
         const QByteArray bytes =
                 QJsonDocument(QJsonObject{{"version", "4.1.3"},
-                                          {"imagePath", name + ".jpg"},
+                                          {"imagePath", QFileInfo(image).fileName()},
                                           {"imageData", QJsonValue::Null},
                                           {"flags", QJsonObject{}},
                                           {"shapes", QJsonArray{manual}}})
