@@ -48,6 +48,15 @@ SAM_SOURCE_VARIANTS = {
     "vit-b-quant":
         ("453b38c37763a0f615b9073c18da6d685fddae5734f81590933b8dc069a36d2e",
          "40b02c2f694bb87b8360bb04ad8aaa84eab9673f4092b4911e0513890812b42e"),
+    "vit-l-quant":
+        ("8194c6e5a9d338014e5312f65e4b1ee9aa36f82c31357b26c74e44e029fc7037",
+         "c46fb524ef20d5c5eac95f79a883a089d2f7057ad44186fc2496cde934e2cc33"),
+    "vit-h-quant":
+        ("57a266917631ba12f1c9b7040af9e5bc0c8d346119899d936a5c28798984f5f9",
+         "4865d73355fca9b8a87a1d52f3b49163b158bc7c0c19b4e85762a771d4b38c3f"),
+    "mobile":
+        ("2961df55d9092ef6a804796b02a744923797772893fa3de2ad5d9fa26685fd21",
+         "22cf85e35d14182f4b4712364264c06b22edbef63f065189586f080ef4e2f325"),
 }
 VIDEO_SOURCE = "anylabeling/services/auto_labeling/segment_anything_2_video.py"
 VIDEO_SOURCE_SHA256 = "b20e4dbbc95114f4c8a6271a9fb301bf881101891851f44a8aee517a880cd069"
@@ -450,7 +459,8 @@ def main():
                         default="sam2")
     parser.add_argument("--variant",
                         choices=("tiny", "small", "base-plus", "large", "vit-b",
-                                 "vit-b-quant"),
+                                 "vit-b-quant", "vit-l-quant", "vit-h-quant",
+                                 "mobile"),
                         default="large")
     parser.add_argument("--source", type=Path)
     parser.add_argument("--encoder", type=Path)

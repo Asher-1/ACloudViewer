@@ -4079,3 +4079,29 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   2,302,323,174 bytes planned). Its receipt distinguishes received bytes from
   pending files and pins source configurations, release metadata and digests.
   Downloading source assets does not raise declaration or acceptance coverage.
+
+
+### Continued exact SAM source alignment (v847/v848)
+
+- Added exact source-pair bindings for the original ViT-L and ViT-H
+  dynamic-quantized exports in the existing converter and reference producer.
+  The existing 24/32-layer encoder owner already derives these dimensions;
+  no new inference engine or projection formula is introduced. MobileSAM
+  has its exact TinyViT encoder and original H-decoder reference binding;
+  it remains excluded from the ordinary ViT converter and native acceptance.
+- Twenty-eight one-thread source/header and small decoder controls pass.
+  Source sizes and SHA-256 values, 99/131 encoder projection counts, decoder
+  integer values, source scales and F32 integer-dot bounds are checked.
+  Existing conversion and reference function ASTs are unchanged. These checks
+  do not establish full encoder conversion or end-to-end numerical parity.
+- Prepared twelve new original-adapter source captures and eight native
+  ViT-L/H prompt scenarios for CPU/CUDA/Vulkan and Qt6 CPU, with two process
+  repeats and unchanged donor accuracy bounds. Reference execution, full
+  conversion, dual-Qt builds, all model gates, publication and UI remain open.
+  Independent floating-H truth is not part of this scoped gate.
+- Source changes remain on users/dahailu/v3.9.5. Evidence is retained under
+  sam-v847-source-variants/{before,queue-before,source-inputs.json,checks.json,
+  landing.json,run_gate.py} and sam-v848-large-native/{landing.json,run_gate.py}.
+  Pending SAM-HQ/source pins and the Qt6 source mirror are rebased after
+  preserving prior bytes. All heavy work waits in the existing serial queue;
+  these additions do not increase completed declaration/acceptance coverage.
