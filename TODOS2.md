@@ -4559,3 +4559,26 @@ continuation evidence root. These checks do not qualify inference accuracy.
   Reusing SAM-HQ unchanged would not preserve those behaviors. Conversion,
   native graph support, original-framework masks and backend/UI acceptance
   remain open; downloaded ONNX files are offline source inputs only.
+
+### v843: original SAM reference path added to the existing producer
+
+- Extended run_sam2_reference.py with pinned original ViT-B floating and
+  dynamic-quantized source pairs. It executes the unchanged sam_onnx.py class
+  and reuses the existing CPU capture and authenticated mask packer; no
+  additional inference engine or product ONNX path was added. Reference
+  thread arguments are limited to one through six.
+- Fourteen source-digest and original-branch AST checks pass, including
+  unchanged SAM2 video/capture functions and the prior SAM-HQ paths. Twelve
+  tiny capture-pack controls pass, preserving exact synthetic mask bytes and
+  rejecting altered source/model/image identities, prompts and arrays.
+- Eight real original-source captures (two variants, four prompt forms) are
+  appended as gate fourteen after all earlier serial checks. Each reference
+  session uses three threads; at most one heavy command runs. These captures
+  remain pending and cannot establish native GGUF, backend, model catalog,
+  full UI or 204-configuration acceptance.
+- Root and Qt6 source copies and the pending SAM-HQ producer were rebased
+  additively with prior bytes retained. Evidence is under
+  sam-v843-source-reference/{checks.json,pack-checks.json,landing.json,
+  queue-registration.json,run_gate.py}. Grounding CPU has completed five
+  scenarios with both process repeats returning zero and is running the
+  sixth; CUDA remains 23/23 and the nine Vulkan resource skips remain queued.
