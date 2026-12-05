@@ -191,11 +191,15 @@ def run_video_reference(args, prompt):
 
 def pack_video_capture(args, prompt):
     """Repack pinned CPU arrays losslessly for the public C ABI video probe."""
+    box = len(prompt) == 1 and prompt[0]["type"] == "rectangle"
+    points = bool(prompt) and all(
+        mark["type"] == "point" and len(mark["data"]) == 2 and
+        np.isfinite(mark["data"]).all() and mark["label"] in (0, 1)
+        for mark in prompt)
     if (len(args.pack_captures) != 1 or not args.checkpoint_sha256 or
-            not args.candidate_model_sha256 or len(prompt) != 1 or
-            prompt[0]["type"] != "rectangle"):
+            not args.candidate_model_sha256 or not (box or points)):
         raise ValueError("video packing requires one capture, checkpoint and "
-                         "candidate digests, and one box")
+                         "candidate digests, and one box or labeled points")
     for digest in (args.checkpoint_sha256, args.candidate_model_sha256):
         if len(digest) != 64 or any(
                 c not in "0123456789abcdef" for c in digest):
@@ -225,7 +229,12 @@ def pack_video_capture(args, prompt):
     report = dict(schema="aicore.sam2.camera-source.v1",
                   model_sha256=args.candidate_model_sha256,
                   checkpoint_sha256=args.checkpoint_sha256,
-                  prompt_box=prompt[0]["data"],
+                  **({
+                      "prompt_box": prompt[0]["data"]
+                  } if box else {
+                      "prompt_points":
+                          [mark["data"] + [mark["label"]] for mark in prompt]
+                  }),
                   provenance=expected,
                   source_capture_sha256=sha256(source),
                   frames=[])

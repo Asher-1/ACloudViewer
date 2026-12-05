@@ -150,7 +150,7 @@ double mask_iou(const MaskResult &a, const MaskResult &b) {
         inter += av && bv;
         uni += av || bv;
     }
-    return uni == 0 ? 0.0 : static_cast<double>(inter) / uni;
+    return uni == 0 ? 1.0 : static_cast<double>(inter) / uni;
 }
 
 float max_box_error(const aicore_sam3_box &a, const aicore_sam3_box &b) {
@@ -158,7 +158,9 @@ float max_box_error(const aicore_sam3_box &a, const aicore_sam3_box &b) {
                      std::fabs(a.x1 - b.x1), std::fabs(a.y1 - b.y1)});
 }
 
-bool copy_result(aicore_sam3_seg_result *result, MaskResult *out) {
+bool copy_result(aicore_sam3_seg_result *result,
+                 MaskResult *out,
+                 bool allow_empty = false) {
     if (!result || aicore_sam3_seg_det_count(result) <= 0) return false;
     const aicore_sam3_plane_view view = aicore_sam3_seg_mask_at(result, 0);
     if (!view.data || view.width <= 0 || view.height <= 0 ||
@@ -178,7 +180,8 @@ bool copy_result(aicore_sam3_seg_result *result, MaskResult *out) {
     out->score = aicore_sam3_seg_det_score_at(result, 0);
     out->valid = std::isfinite(out->score) && std::isfinite(out->box.x0) &&
                  std::isfinite(out->box.y0) && std::isfinite(out->box.x1) &&
-                 std::isfinite(out->box.y1) && out->nonzero > 0;
+                 std::isfinite(out->box.y1) &&
+                 (allow_empty || out->nonzero > 0);
     return out->valid;
 }
 
@@ -412,18 +415,43 @@ int run_video_reference(int argc, char **argv) {
                                 QString::fromUtf8(argv[3]),
                 "invalid camera capture or checkpoint binding");
         const auto box = reference["prompt_box"].toArray();
-        require(box.size() == 4, "camera capture requires one box prompt");
+        const auto points = reference["prompt_points"].toArray();
+        require((box.size() == 4 && points.isEmpty()) ||
+                        (box.isEmpty() && !points.isEmpty()),
+                "camera capture requires one box or labeled points");
         aicore_sam3_pvs_prompt prompt{};
-        prompt.use_box = 1;
-        float coordinates[4];
-        for (int i = 0; i < 4; ++i) {
-            coordinates[i] = static_cast<float>(box[i].toDouble(NAN));
-            require(std::isfinite(coordinates[i]), "invalid prompt coordinate");
+        std::vector<aicore_sam3_point> positive, negative;
+        if (!box.isEmpty()) {
+            prompt.use_box = 1;
+            float coordinates[4];
+            for (int i = 0; i < 4; ++i) {
+                coordinates[i] = static_cast<float>(box[i].toDouble(NAN));
+                require(std::isfinite(coordinates[i]),
+                        "invalid prompt coordinate");
+            }
+            prompt.box = {coordinates[0], coordinates[1], coordinates[2],
+                          coordinates[3]};
+            require(prompt.box.x0 < prompt.box.x1 &&
+                            prompt.box.y0 < prompt.box.y1,
+                    "empty camera prompt");
+        } else {
+            for (const auto &value : points) {
+                const auto point = value.toArray();
+                require(point.size() == 3, "invalid labeled camera point");
+                const float x = static_cast<float>(point[0].toDouble(NAN));
+                const float y = static_cast<float>(point[1].toDouble(NAN));
+                const double label = point[2].toDouble(NAN);
+                require(std::isfinite(x) && std::isfinite(y) &&
+                                (label == 0 || label == 1),
+                        "invalid labeled camera point");
+                (label == 1 ? positive : negative).push_back({x, y});
+            }
+            prompt.pos_points = positive.empty() ? nullptr : positive.data();
+            prompt.n_pos_points = static_cast<int>(positive.size());
+            prompt.neg_points = negative.empty() ? nullptr : negative.data();
+            prompt.n_neg_points = static_cast<int>(negative.size());
         }
-        prompt.box = {coordinates[0], coordinates[1], coordinates[2],
-                      coordinates[3]};
-        require(prompt.box.x0 < prompt.box.x1 && prompt.box.y0 < prompt.box.y1,
-                "empty camera prompt");
+        const bool negative_only = positive.empty() && !negative.empty();
         const auto frames = reference["frames"].toArray();
         require(frames.size() >= 2, "camera capture has no propagation frames");
         std::vector<Image> images;
@@ -539,6 +567,13 @@ int run_video_reference(int argc, char **argv) {
                     require(aicore_sam3_seg_det_count(result.get()) == 0,
                             "unseeded tracker retained an object");
                     result.reset();
+                    aicore_sam3_pvs_prompt empty_prompt{};
+                    require(!aicore_sam3_tracker_segment_pvs(tracker.get(),
+                                                             &empty_prompt) &&
+                                    std::strstr(aicore_sam3_tracker_last_error(
+                                                        tracker.get()),
+                                                "no prompts provided"),
+                            "tracker accepted an empty prompt");
                     instance = aicore_sam3_tracker_add_instance(tracker.get(),
                                                                 &prompt);
                     require(instance == 1,
@@ -557,7 +592,8 @@ int run_video_reference(int argc, char **argv) {
                 const int output_id = index == 0 ? instance : proposal_id;
                 require(aicore_sam3_seg_det_count(result.get()) == 1 &&
                                 output_id == instance &&
-                                copy_result(result.get(), &actual) &&
+                                copy_result(result.get(), &actual,
+                                            negative_only) &&
                                 plane.width == image.width &&
                                 plane.height == image.height &&
                                 actual.mask.size() == truth[index].mask.size(),
@@ -628,7 +664,8 @@ int run_video_reference(int argc, char **argv) {
                             aicore_sam3_seg_det_count(reseeded.get()) == 1 &&
                             aicore_sam3_seg_det_instance_id_at(
                                     reseeded.get(), 0) == initial_proposal_id &&
-                            copy_result(reseeded.get(), &reset_mask) &&
+                            copy_result(reseeded.get(), &reset_mask,
+                                        negative_only) &&
                             bytes_hash(reset_mask.mask) == initial_mask &&
                             bytes_hash(seed.rgb) == seed_hash,
                     "reset and reseed changed the initial mask or input");

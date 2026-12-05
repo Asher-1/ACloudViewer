@@ -3823,3 +3823,26 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   declarations remain 161/204 with 43 unmatched until the joint scenarios are
   actually registered. No complete workflow, release, speed or cross-platform
   acceptance is claimed; both TODOs remain.
+
+### Continuation v836: preserve negative-only camera prompts
+
+- Fixed the existing SAM tracker C ABI empty-prompt predicate: a label-zero
+  point is valid input, matching both the native PVS owner and the pinned
+  upstream camera adapter. No graph, model, public ABI or plugin is added.
+- Extended the existing camera capture packer and backend probe to preserve
+  point coordinates and labels. Negative-only source cases can represent an
+  empty mask; empty/empty IoU is exact equality, while existing box and
+  positive-only non-empty checks remain in force. Mask IoU stays >= 0.99,
+  with exact identity, input ownership and reset/reseed checks.
+- Twenty-eight tiny transport/original-prompt checks and the strict plugin
+  boundary audit pass. The additive SAM-HQ producer rebase retains all
+  standalone-source binding checks; old queue metadata is preserved.
+- The serial v836 gate follows detector/RAM validation. It will capture
+  negative, positive and mixed original Tiny camera prompts on three frames,
+  build and run contract checks on both Qt majors, then use the common runner
+  on CPU/CUDA/Vulkan and Qt6 CPU with two process repeats and two measured
+  forwards. These model gates remain unverified; no complete video UI,
+  performance, release or complete 204-config claim is made.
+- Evidence: sam-negative-v836-tracker/{source-before.json,landing.json,
+  static-checks.json,run_gate.py,serial-queue.json}; later receipts must be
+  reviewed before closing this item. Both root TODO documents remain required.

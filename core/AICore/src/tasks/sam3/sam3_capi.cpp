@@ -911,7 +911,7 @@ AICORE_CAPI aicore_sam3_seg_result* aicore_sam3_tracker_segment_pvs(
         tracker->last_error = "null PVS prompt";
         return nullptr;
     }
-    if (p.pos_points.empty() && !p.use_box) {
+    if (p.pos_points.empty() && p.neg_points.empty() && !p.use_box) {
         tracker->last_error =
                 "no prompts provided (need at least one point or box)";
         return nullptr;
