@@ -35,6 +35,8 @@ SAM_SOURCE_PAIRS = {
      "c46fb524ef20d5c5eac95f79a883a089d2f7057ad44186fc2496cde934e2cc33"),
     ("57a266917631ba12f1c9b7040af9e5bc0c8d346119899d936a5c28798984f5f9",
      "4865d73355fca9b8a87a1d52f3b49163b158bc7c0c19b4e85762a771d4b38c3f"),
+    ("2961df55d9092ef6a804796b02a744923797772893fa3de2ad5d9fa26685fd21",
+     "22cf85e35d14182f4b4712364264c06b22edbef63f065189586f080ef4e2f325"),
 }
 
 
@@ -116,7 +118,47 @@ def weights(path, encoder, family="sam-hq"):
         weight, bias = next(iter(pairs))
         return values[weight].reshape(-1), values[bias].reshape(-1)
 
-    if encoder:
+    if encoder and "image_encoder.layers.1.blocks.0.attn.qkv.bias" in values:
+        if family != "sam":
+            raise ValueError("TinyViT requires the original SAM decoder")
+        convolutions = projections = biases = 0
+        for node in model.graph.node:
+            if node.op_type == "Conv":
+                kernel = node.input[1]
+                if kernel.startswith("image_encoder."):
+                    name = kernel.removesuffix(".weight")
+                else:
+                    name = node.name.removeprefix("/").removesuffix(
+                        "/c/Conv").replace("/",
+                                           ".").replace(".seq.seq.", ".seq.")
+                yield name + ".weight", values[kernel]
+                if len(node.input) == 3:
+                    yield name + ".bias", values[node.input[2]]
+                convolutions += 1
+            elif (node.op_type == "MatMul" and node.input[1] in values and
+                  node.input[1].startswith("onnx::MatMul_")):
+                yield bias_after(node) + ".weight", values[node.input[1]].T
+                projections += 1
+            elif node.op_type == "Constant" and node.name.endswith(
+                    "/attn/Constant_5"):
+                value = numpy_helper.to_array(node.attribute[0].t)
+                if value.ndim != 3 or value.shape[1] != value.shape[2]:
+                    raise ValueError("unexpected TinyViT attention bias")
+                name = node.name.removeprefix("/").removesuffix(
+                    "/Constant_5").replace("/", ".")
+                yield name + ".bias", value
+                biases += 1
+        if (convolutions, projections, biases) != (29, 40, 10):
+            raise ValueError("unexpected pinned TinyViT encoder topology")
+        for name, value in values.items():
+            if name.startswith("image_encoder.layers."):
+                yield name, value
+        for layer in (1, 3):
+            weight, bias = normalization_after(
+                f"image_encoder.neck.{layer - 1}.weight", 256)
+            yield f"image_encoder.neck.{layer}.weight", weight
+            yield f"image_encoder.neck.{layer}.bias", bias
+    elif encoder:
         count = 0
         source_prefix = "" if family == "sam" else "model."
         patch = values[source_prefix + "image_encoder.patch_embed.proj.bias"]

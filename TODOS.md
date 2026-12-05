@@ -4105,3 +4105,27 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   Pending SAM-HQ/source pins and the Qt6 source mirror are rebased after
   preserving prior bytes. All heavy work waits in the existing serial queue;
   these additions do not increase completed declaration/acceptance coverage.
+
+### MobileSAM encoder reuse prepared (v849)
+
+- MobileSAM now has a private TinyViT encoder branch in the existing original
+  SAM owner. It reuses the same prompt encoder, two-way mask decoder,
+  preprocessing/postprocessing, backend leases and context lifecycle. The
+  exact upstream TinyViT encoder is paired with its configured original
+  floating H decoder; no public ABI or product ONNX runtime is added.
+- One hundred thirty one-thread offline controls pass for 190 encoder
+  tensors: all 29 convolutions, 40 projections, ten attention biases,
+  normalization constants, head layouts and native tensor shapes match the
+  source. Existing ordinary ViT and decoder conversion branches retain their
+  ASTs; existing floating and quantized H decoder tensor bytes are unchanged.
+  These controls do not establish model accuracy or successful compilation.
+- Prepared four original-adapter prompt scenarios, two independent process
+  repeats, CPU/CUDA/Vulkan and Qt6 CPU, unchanged source accuracy bounds and
+  strict context/resolution/video checks. Full conversion, dual-Qt builds,
+  numerical gates, publication/catalog and UI/workflow acceptance remain open.
+  This work does not increase the completed 204-configuration count.
+- Changes stay on users/dahailu/v3.9.5. Evidence is under
+  mobile-sam-v849-owner/{before,queue-before,checks.json,landing.json,
+  rebase.json,run_gate.py}. Pending source pins and the Qt6 mirror were
+  updated after retaining previous bytes. Heavy work remains serial behind
+  the active Grounding regression with at most six compute threads.

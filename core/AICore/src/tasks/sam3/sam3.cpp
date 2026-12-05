@@ -89,6 +89,7 @@ struct sam3_hparams {
     int32_t vit_num_heads = 16;
     int32_t vit_mlp_dim = 4736;  // 1024 * 4.625
     int32_t vit_window_size = 24;
+    bool tiny_vit = false;
     int32_t n_global_attn = 4;
     int32_t global_attn_idx[4] = {7, 15, 23, 31};
 
@@ -3091,25 +3092,71 @@ static bool samhq_register_tensors(sam3_model& model, ggml_context* source) {
     valid &= decoder_scales == (decoder_quantized ? 47 : 0);
     valid &= prompt_scales == (decoder_quantized ? 1 : 0);
     valid &= !decoder_quantized || hp.model_type == SAM3_MODEL_SAM;
-    get("image_encoder.patch_embed.proj.weight", {16, 16, 3, width});
-    get("image_encoder.patch_embed.proj.bias", {width});
-    if (quantized) get("image_encoder.patch_embed.proj.scale", {1});
-    get("image_encoder.pos_embed", {width, 64, 64});
-    for (int i = 0; i < hp.vit_depth; ++i) {
-        const std::string base = "image_encoder.blocks." + std::to_string(i);
-        norm(base + ".norm1", width);
-        norm(base + ".norm2", width);
-        linear(base + ".attn.qkv", width, width * 3);
-        linear(base + ".attn.proj", width, width);
-        linear(base + ".mlp.lin1", width, hp.vit_mlp_dim);
-        linear(base + ".mlp.lin2", hp.vit_mlp_dim, width);
-        if (quantized)
-            for (const char* name :
-                 {"attn.qkv", "attn.proj", "mlp.lin1", "mlp.lin2"})
-                get(base + "." + name + ".scale", {1});
-        const int n = model.hparams.is_global_attn(i) ? 127 : 27;
-        get(base + ".attn.rel_pos_h", {head_dim, n});
-        get(base + ".attn.rel_pos_w", {head_dim, n});
+    if (hp.tiny_vit) {
+        auto conv = [&](const std::string& base, int kernel, int in, int out) {
+            get(base + ".weight", {kernel, kernel, in, out});
+            get(base + ".bias", {out});
+        };
+        conv("image_encoder.patch_embed.seq.0", 3, 3, 32);
+        conv("image_encoder.patch_embed.seq.2", 3, 32, 64);
+        for (int block = 0; block < 2; ++block) {
+            const auto base =
+                    "image_encoder.layers.0.blocks." + std::to_string(block);
+            conv(base + ".conv1", 1, 64, 256);
+            conv(base + ".conv2", 3, 1, 256);
+            conv(base + ".conv3", 1, 256, 64);
+        }
+        const int widths[] = {64, 128, 160, 320};
+        const int depths[] = {2, 2, 6, 2};
+        for (int stage = 0; stage < 4; ++stage) {
+            const auto layer = "image_encoder.layers." + std::to_string(stage);
+            const int channels = widths[stage];
+            if (stage) {
+                const int window = stage == 2 ? 14 : 7;
+                for (int block = 0; block < depths[stage]; ++block) {
+                    const auto base =
+                            layer + ".blocks." + std::to_string(block);
+                    norm(base + ".attn.norm", channels);
+                    linear(base + ".attn.qkv", channels, channels * 3);
+                    linear(base + ".attn.proj", channels, channels);
+                    get(base + ".attn.bias",
+                        {window * window, window * window, channels / 32});
+                    conv(base + ".local_conv", 3, 1, channels);
+                    norm(base + ".mlp.norm", channels);
+                    linear(base + ".mlp.fc1", channels, channels * 4);
+                    linear(base + ".mlp.fc2", channels * 4, channels);
+                }
+            }
+            if (stage < 3) {
+                conv(layer + ".downsample.conv1", 1, channels,
+                     widths[stage + 1]);
+                conv(layer + ".downsample.conv2", 3, 1, widths[stage + 1]);
+                conv(layer + ".downsample.conv3", 1, widths[stage + 1],
+                     widths[stage + 1]);
+            }
+        }
+    } else {
+        get("image_encoder.patch_embed.proj.weight", {16, 16, 3, width});
+        get("image_encoder.patch_embed.proj.bias", {width});
+        if (quantized) get("image_encoder.patch_embed.proj.scale", {1});
+        get("image_encoder.pos_embed", {width, 64, 64});
+        for (int i = 0; i < hp.vit_depth; ++i) {
+            const std::string base =
+                    "image_encoder.blocks." + std::to_string(i);
+            norm(base + ".norm1", width);
+            norm(base + ".norm2", width);
+            linear(base + ".attn.qkv", width, width * 3);
+            linear(base + ".attn.proj", width, width);
+            linear(base + ".mlp.lin1", width, hp.vit_mlp_dim);
+            linear(base + ".mlp.lin2", hp.vit_mlp_dim, width);
+            if (quantized)
+                for (const char* name :
+                     {"attn.qkv", "attn.proj", "mlp.lin1", "mlp.lin2"})
+                    get(base + "." + name + ".scale", {1});
+            const int n = model.hparams.is_global_attn(i) ? 127 : 27;
+            get(base + ".attn.rel_pos_h", {head_dim, n});
+            get(base + ".attn.rel_pos_w", {head_dim, n});
+        }
     }
     get("image_encoder.neck.0.weight", {1, 1, width, 256});
     get("image_encoder.neck.2.weight", {3, 3, 256, 256});
@@ -3452,8 +3499,13 @@ std::shared_ptr<sam3_model> sam3_load_model(const sam3_params& params) {
         hp.patch_size = 16;
         const auto* patch = ggml_get_tensor(
                 gguf_ctx, "image_encoder.patch_embed.proj.weight");
-        const int width = patch ? static_cast<int>(patch->ne[3]) : 0;
-        if (width != 768 && width != 1024 && width != 1280) {
+        hp.tiny_vit = arch == "sam" &&
+                      ggml_get_tensor(gguf_ctx,
+                                      "image_encoder.patch_embed.seq.0.weight");
+        const int width = hp.tiny_vit ? 320
+                          : patch     ? static_cast<int>(patch->ne[3])
+                                      : 0;
+        if (!hp.tiny_vit && width != 768 && width != 1024 && width != 1280) {
             AICORE_LOG_ERROR("[sam3] ",
                              "unsupported SAM ViT encoder width: %d\n", width);
             gguf_free(gguf);
@@ -3461,8 +3513,11 @@ std::shared_ptr<sam3_model> sam3_load_model(const sam3_params& params) {
             return nullptr;
         }
         hp.vit_embed_dim = width;
-        hp.vit_depth = width == 768 ? 12 : width == 1024 ? 24 : 32;
-        hp.vit_num_heads = width == 768 ? 12 : 16;
+        hp.vit_depth = hp.tiny_vit     ? 0
+                       : width == 768  ? 12
+                       : width == 1024 ? 24
+                                       : 32;
+        hp.vit_num_heads = hp.tiny_vit ? 10 : width == 768 ? 12 : 16;
         hp.vit_mlp_dim = width * 4;
         hp.vit_window_size = 14;
         for (int i = 0; i < 4; ++i)
@@ -5902,6 +5957,96 @@ static void samhq_normalize(ggml_tensor* dst,
     }
 }
 
+static ggml_tensor* mobile_sam_backbone(ggml_context* ctx,
+                                        const sam3_model& model,
+                                        ggml_tensor* input) {
+    const auto& tensors = model.tensors;
+    auto gelu = [&](ggml_tensor* x) {
+        return ggml_map_custom1(ctx, x, ggml_common::source_gelu,
+                                GGML_N_TASKS_MAX, nullptr);
+    };
+    // All intermediate features use CWHB; convolution inputs use WHCB.
+    auto conv = [&](ggml_tensor* x, const std::string& base, int stride = 1,
+                    bool depthwise = false) {
+        auto* spatial = ggml_cont(ctx, ggml_permute(ctx, x, 2, 0, 1, 3));
+        auto* kernel = tensors.at(base + ".weight");
+        const int pad = static_cast<int>(kernel->ne[0]) / 2;
+        if (!depthwise)
+            return samhq_projection(ctx, model, spatial, base, stride, pad);
+        auto* y = ggml_conv_2d_dw_direct(ctx, kernel, spatial, stride, stride,
+                                         pad, pad, 1, 1);
+        y = ggml_add(ctx, y,
+                     ggml_reshape_4d(ctx, tensors.at(base + ".bias"), 1, 1,
+                                     kernel->ne[3], 1));
+        return ggml_cont(ctx, ggml_permute(ctx, y, 1, 2, 0, 3));
+    };
+    auto norm = [&](ggml_tensor* x, const std::string& base) {
+        return sam3_layer_norm(ctx, x, tensors.at(base + ".weight"),
+                               tensors.at(base + ".bias"));
+    };
+    auto* x = ggml_cont(ctx, ggml_permute(ctx, input, 1, 2, 0, 3));
+    x = gelu(conv(x, "image_encoder.patch_embed.seq.0", 2));
+    x = conv(x, "image_encoder.patch_embed.seq.2", 2);
+    const int depths[] = {2, 2, 6, 2};
+    for (int stage = 0; stage < 4; ++stage) {
+        const auto layer = "image_encoder.layers." + std::to_string(stage);
+        for (int block = 0; block < depths[stage]; ++block) {
+            const auto base = layer + ".blocks." + std::to_string(block);
+            auto* residual = x;
+            if (!stage) {
+                x = gelu(conv(x, base + ".conv1"));
+                x = gelu(conv(x, base + ".conv2", 1, true));
+                x = gelu(ggml_add(ctx, conv(x, base + ".conv3"), residual));
+                continue;
+            }
+            const int width = x->ne[0], size = x->ne[1];
+            const int heads = width / 32, window = stage == 2 ? 14 : 7;
+            x = ggml_win_part(ctx, x, window);
+            x = norm(x, base + ".attn.norm");
+            x = samhq_projection(ctx, model, x, base + ".attn.qkv");
+            const int n = window * window, batch = x->ne[3];
+            x = ggml_reshape_4d(ctx, x, 96, heads, n, batch);
+            ggml_tensor* qkv[3];
+            for (int part = 0; part < 3; ++part) {
+                auto* slice = ggml_view_4d(ctx, x, 32, heads, n, batch,
+                                           x->nb[1], x->nb[2], x->nb[3],
+                                           part * 32 * sizeof(float));
+                qkv[part] = ggml_cont(
+                        ctx, ggml_permute(ctx, slice, part == 2 ? 1 : 0, 2,
+                                          part == 2 ? 0 : 1, 3));
+            }
+            // Window attention is O(pixels * window^2), with source bias
+            // and Q/K/V head ordering retained from the pinned export.
+            auto* scores = ggml_scale(
+                    ctx, ggml_common::source_mul_mat(ctx, qkv[1], qkv[0]),
+                    1.f / std::sqrt(32.f));
+            scores = ggml_add(ctx, scores, tensors.at(base + ".attn.bias"));
+            auto* value = ggml_common::source_mul_mat(
+                    ctx, qkv[2],
+                    ggml_map_custom1(ctx, scores, ggml_common::source_softmax,
+                                     GGML_N_TASKS_MAX, nullptr));
+            value = ggml_cont(ctx, ggml_permute(ctx, value, 0, 2, 1, 3));
+            x = ggml_reshape_4d(ctx, value, width, window, window, batch);
+            x = samhq_projection(ctx, model, x, base + ".attn.proj");
+            x = ggml_win_unpart(ctx, x, size, size, window);
+            x = ggml_add(ctx, x, residual);
+            x = conv(x, base + ".local_conv", 1, true);
+            residual = x;
+            x = norm(x, base + ".mlp.norm");
+            x = gelu(samhq_projection(ctx, model, x, base + ".mlp.fc1"));
+            x = samhq_projection(ctx, model, x, base + ".mlp.fc2");
+            x = ggml_add(ctx, x, residual);
+        }
+        if (stage < 3) {
+            const auto base = layer + ".downsample";
+            x = gelu(conv(x, base + ".conv1"));
+            x = gelu(conv(x, base + ".conv2", stage == 2 ? 1 : 2, true));
+            x = conv(x, base + ".conv3");
+        }
+    }
+    return x;
+}
+
 static bool samhq_encode_image(sam3_state& state,
                                const sam3_model& model,
                                const sam3_image& image) {
@@ -5931,7 +6076,7 @@ static bool samhq_encode_image(sam3_state& state,
                 ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 1024, 1024, 3, 1);
         ggml_set_input(state.enc_inp);
         ggml_tensor* relative[2];
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; !hp.tiny_vit && i < 2; ++i) {
             const int n = i ? 64 : 14;
             relative[i] = ggml_new_tensor_1d(ctx, GGML_TYPE_I32, n * n);
             ggml_set_name(relative[i],
@@ -5954,87 +6099,100 @@ static bool samhq_encode_image(sam3_state& state,
             return sam3_layer_norm_2d(ctx, x, weight(base + ".weight"),
                                       weight(base + ".bias"));
         };
-        auto* x = samhq_projection(ctx, model, state.enc_inp,
-                                   "image_encoder.patch_embed.proj", 16);
-        x = ggml_add(ctx, x, weight("image_encoder.pos_embed"));
-        for (int layer = 0; layer < hp.vit_depth; ++layer) {
-            const auto base = "image_encoder.blocks." + std::to_string(layer);
-            auto* residual = x;
-            x = norm(x, base + ".norm1");
-            const bool global = model.hparams.is_global_attn(layer);
-            if (!global) x = ggml_win_part(ctx, x, 14);
-            const int w = x->ne[1], h = x->ne[2], b = x->ne[3];
-            x = samhq_projection(ctx, model, x, base + ".attn.qkv");
-            x = ggml_reshape_4d(ctx, x, width, 3, w * h, b);
-            x = ggml_cont(ctx, ggml_permute(ctx, x, 0, 3, 1, 2));
-            ggml_tensor* qkv[3];
-            for (int j = 0; j < 3; ++j) {
-                auto* part = ggml_view_3d(ctx, x, width, w * h, b, x->nb[1],
-                                          x->nb[2], j * x->nb[3]);
-                part = ggml_reshape_4d(ctx, part, head_dim, heads, w * h, b);
-                part = ggml_cont(ctx, ggml_permute(ctx, part, j == 2 ? 1 : 0, 2,
-                                                   j == 2 ? 0 : 1, 3));
-                qkv[j] = ggml_reshape_3d(ctx, part, j == 2 ? w * h : head_dim,
-                                         j == 2 ? head_dim : w * h, b * heads);
-            }
-            auto* scores = ggml_scale(
-                    ctx, ggml_common::source_mul_mat(ctx, qkv[1], qkv[0]),
-                    1.f / std::sqrt(static_cast<float>(head_dim)));
-            auto* rw = ggml_reshape_3d(
-                    ctx,
-                    ggml_get_rows(ctx, weight(base + ".attn.rel_pos_w"),
-                                  relative[global]),
-                    head_dim, w, w);
-            auto* rh = ggml_reshape_3d(
-                    ctx,
-                    ggml_get_rows(ctx, weight(base + ".attn.rel_pos_h"),
-                                  relative[global]),
-                    head_dim, h, h);
-            auto* qr = ggml_reshape_4d(ctx, qkv[0], head_dim, w, h, b * heads);
-            auto* relw = ggml_cont(
-                    ctx,
-                    ggml_permute(ctx,
-                                 ggml_common::source_mul_mat(
-                                         ctx, rw,
-                                         ggml_cont(ctx, ggml_permute(ctx, qr, 0,
-                                                                     2, 1, 3))),
-                                 0, 2, 1, 3));
-            auto* relh = ggml_common::source_mul_mat(ctx, rh, qr);
-            // Source adds height before width. The fused relative-position
-            // op interleaves additions and changes later quantization bytes.
-            scores = ggml_reshape_4d(ctx, scores, w, h, w * h, b * heads);
-            auto* height = ggml_cont(
-                    ctx, ggml_permute(ctx,
-                                      ggml_reshape_4d(ctx, relh, h, 1, w * h,
-                                                      b * heads),
-                                      1, 0, 2, 3));
-            scores = ggml_add(ctx, scores, height);
-            scores = ggml_add(
-                    ctx, scores,
-                    ggml_reshape_4d(ctx, relw, w, 1, w * h, b * heads));
-            scores = ggml_reshape_3d(ctx, scores, w * h, w * h, b * heads);
-            auto* value = ggml_common::source_mul_mat(
-                    ctx, qkv[2],
-                    ggml_map_custom1(ctx, scores, ggml_common::source_softmax,
-                                     GGML_N_TASKS_MAX, nullptr));
-            value = ggml_reshape_4d(ctx, value, head_dim, w * h, heads, b);
-            value = ggml_cont(ctx, ggml_permute(ctx, value, 0, 2, 1, 3));
-            x = ggml_reshape_4d(ctx, value, width, w, h, b);
-            x = samhq_projection(ctx, model, x, base + ".attn.proj");
-            if (!global) x = ggml_win_unpart(ctx, x, 64, 64, 14);
-            x = ggml_add(ctx, x, residual);
-            residual = x;
-            x = norm(x, base + ".norm2");
-            x = samhq_projection(ctx, model, x, base + ".mlp.lin1");
-            x = ggml_map_custom1(ctx, x, ggml_common::source_gelu,
-                                 GGML_N_TASKS_MAX, nullptr);
-            x = samhq_projection(ctx, model, x, base + ".mlp.lin2");
-            x = ggml_add(ctx, x, residual);
-            if (hp.is_samhq() && layer == hp.global_attn_idx[0]) {
-                state.enc_fpn[1] = x;
-                ggml_set_name(x, "sam_hq_interm");
-                ggml_set_output(x);
-                ggml_build_forward_expand(graph, x);
+        ggml_tensor* x;
+        if (hp.tiny_vit) {
+            x = mobile_sam_backbone(ctx, model, state.enc_inp);
+        } else {
+            x = samhq_projection(ctx, model, state.enc_inp,
+                                 "image_encoder.patch_embed.proj", 16);
+            x = ggml_add(ctx, x, weight("image_encoder.pos_embed"));
+            for (int layer = 0; layer < hp.vit_depth; ++layer) {
+                const auto base =
+                        "image_encoder.blocks." + std::to_string(layer);
+                auto* residual = x;
+                x = norm(x, base + ".norm1");
+                const bool global = model.hparams.is_global_attn(layer);
+                if (!global) x = ggml_win_part(ctx, x, 14);
+                const int w = x->ne[1], h = x->ne[2], b = x->ne[3];
+                x = samhq_projection(ctx, model, x, base + ".attn.qkv");
+                x = ggml_reshape_4d(ctx, x, width, 3, w * h, b);
+                x = ggml_cont(ctx, ggml_permute(ctx, x, 0, 3, 1, 2));
+                ggml_tensor* qkv[3];
+                for (int j = 0; j < 3; ++j) {
+                    auto* part = ggml_view_3d(ctx, x, width, w * h, b, x->nb[1],
+                                              x->nb[2], j * x->nb[3]);
+                    part = ggml_reshape_4d(ctx, part, head_dim, heads, w * h,
+                                           b);
+                    part = ggml_cont(ctx,
+                                     ggml_permute(ctx, part, j == 2 ? 1 : 0, 2,
+                                                  j == 2 ? 0 : 1, 3));
+                    qkv[j] = ggml_reshape_3d(
+                            ctx, part, j == 2 ? w * h : head_dim,
+                            j == 2 ? head_dim : w * h, b * heads);
+                }
+                auto* scores = ggml_scale(
+                        ctx, ggml_common::source_mul_mat(ctx, qkv[1], qkv[0]),
+                        1.f / std::sqrt(static_cast<float>(head_dim)));
+                auto* rw = ggml_reshape_3d(
+                        ctx,
+                        ggml_get_rows(ctx, weight(base + ".attn.rel_pos_w"),
+                                      relative[global]),
+                        head_dim, w, w);
+                auto* rh = ggml_reshape_3d(
+                        ctx,
+                        ggml_get_rows(ctx, weight(base + ".attn.rel_pos_h"),
+                                      relative[global]),
+                        head_dim, h, h);
+                auto* qr =
+                        ggml_reshape_4d(ctx, qkv[0], head_dim, w, h, b * heads);
+                auto* relw = ggml_cont(
+                        ctx,
+                        ggml_permute(
+                                ctx,
+                                ggml_common::source_mul_mat(
+                                        ctx, rw,
+                                        ggml_cont(ctx, ggml_permute(ctx, qr, 0,
+                                                                    2, 1, 3))),
+                                0, 2, 1, 3));
+                auto* relh = ggml_common::source_mul_mat(ctx, rh, qr);
+                // Source adds height before width. The fused relative-position
+                // op interleaves additions and changes later quantization
+                // bytes.
+                scores = ggml_reshape_4d(ctx, scores, w, h, w * h, b * heads);
+                auto* height = ggml_cont(
+                        ctx, ggml_permute(ctx,
+                                          ggml_reshape_4d(ctx, relh, h, 1,
+                                                          w * h, b * heads),
+                                          1, 0, 2, 3));
+                scores = ggml_add(ctx, scores, height);
+                scores = ggml_add(
+                        ctx, scores,
+                        ggml_reshape_4d(ctx, relw, w, 1, w * h, b * heads));
+                scores = ggml_reshape_3d(ctx, scores, w * h, w * h, b * heads);
+                auto* value = ggml_common::source_mul_mat(
+                        ctx, qkv[2],
+                        ggml_map_custom1(ctx, scores,
+                                         ggml_common::source_softmax,
+                                         GGML_N_TASKS_MAX, nullptr));
+                value = ggml_reshape_4d(ctx, value, head_dim, w * h, heads, b);
+                value = ggml_cont(ctx, ggml_permute(ctx, value, 0, 2, 1, 3));
+                x = ggml_reshape_4d(ctx, value, width, w, h, b);
+                x = samhq_projection(ctx, model, x, base + ".attn.proj");
+                if (!global) x = ggml_win_unpart(ctx, x, 64, 64, 14);
+                x = ggml_add(ctx, x, residual);
+                residual = x;
+                x = norm(x, base + ".norm2");
+                x = samhq_projection(ctx, model, x, base + ".mlp.lin1");
+                x = ggml_map_custom1(ctx, x, ggml_common::source_gelu,
+                                     GGML_N_TASKS_MAX, nullptr);
+                x = samhq_projection(ctx, model, x, base + ".mlp.lin2");
+                x = ggml_add(ctx, x, residual);
+                if (hp.is_samhq() && layer == hp.global_attn_idx[0]) {
+                    state.enc_fpn[1] = x;
+                    ggml_set_name(x, "sam_hq_interm");
+                    ggml_set_output(x);
+                    ggml_build_forward_expand(graph, x);
+                }
             }
         }
         x = ggml_cont(ctx, ggml_permute(ctx, x, 2, 0, 1, 3));
@@ -6064,16 +6222,18 @@ static bool samhq_encode_image(sam3_state& state,
             state.enc_fpn[1] = nullptr;
             return false;
         }
-        for (int n : {14, 64}) {
-            const char* name =
-                    n == 14 ? "sam_hq_relative14" : "sam_hq_relative64";
-            auto* tensor = ggml_graph_get_tensor(graph, name);
-            std::vector<int32_t> indices(n * n);
-            for (int y = 0; y < n; ++y)
-                for (int x = 0; x < n; ++x) indices[y * n + x] = n - x - 1 + y;
-            ggml_backend_tensor_set(tensor, indices.data(), 0,
-                                    indices.size() * sizeof(int32_t));
-        }
+        if (!hp.tiny_vit)
+            for (int n : {14, 64}) {
+                const char* name =
+                        n == 14 ? "sam_hq_relative14" : "sam_hq_relative64";
+                auto* tensor = ggml_graph_get_tensor(graph, name);
+                std::vector<int32_t> indices(n * n);
+                for (int y = 0; y < n; ++y)
+                    for (int x = 0; x < n; ++x)
+                        indices[y * n + x] = n - x - 1 + y;
+                ggml_backend_tensor_set(tensor, indices.data(), 0,
+                                        indices.size() * sizeof(int32_t));
+            }
     }
     auto pixels = samhq_preprocess(image);
     ggml_backend_tensor_set(state.enc_inp, pixels.data(), 0,
