@@ -1071,6 +1071,102 @@ int runGrounding(QMainWindow* window,
     return 0;
 }
 
+int runSamNegative(QMainWindow* window,
+                   const QTemporaryDir& work,
+                   const QStringList& inputs) {
+    const QString filename = QStringLiteral("sam2.1_hiera_tiny_q8_0.gguf");
+    if (!check(selectModel(window, "SAM 2.1 Hiera", filename),
+               "Select the existing SAM2 catalog entry"))
+        return 1;
+    for (auto* action : window->findChildren<QAction*>())
+        if (action->property("qAnyToolbarId").toString() == "auto_label")
+            action->setChecked(true);
+    auto* canvas = findCanvas(window);
+    auto* objects = window->findChild<QListWidget*>("AnnotationObjects");
+    if (!check(canvas && objects, "SAM prompt canvas and object list"))
+        return 1;
+    const QJsonObject manual{
+            {"label", "manual"},
+            {"shape_type", "rectangle"},
+            {"points", QJsonArray{QJsonArray{10, 10}, QJsonArray{100, 100}}},
+            {"flags", QJsonObject{}}};
+    QJsonArray originalMasks;
+    for (int selected = 0; selected < 2; ++selected) {
+        const QString name = QStringLiteral("negative-%1").arg(selected);
+        const QString image = work.filePath(name + ".jpg");
+        const QString sidecar = work.filePath(name + ".json");
+        if (!check(QFile::copy(inputs[1], image), "Copy the SAM input"))
+            return 1;
+        QFile file(sidecar);
+        if (!file.open(QIODevice::WriteOnly)) return 1;
+        const QByteArray bytes =
+                QJsonDocument(QJsonObject{{"version", "4.1.3"},
+                                          {"imagePath", name + ".jpg"},
+                                          {"imageData", QJsonValue::Null},
+                                          {"flags", QJsonObject{}},
+                                          {"shapes", QJsonArray{manual}}})
+                        .toJson();
+        if (file.write(bytes) != bytes.size()) return 1;
+        file.close();
+        QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
+        objects->clearSelection();
+        QString status;
+        if (!selected &&
+            !check(runAndWait(window, &status, nullptr) &&
+                           status.contains("Add a SAM point or box") &&
+                           objects->count() == 1,
+                   "An empty SAM prompt is still refused"))
+            return 1;
+        bool pointTool = false;
+        for (auto* action : window->findChildren<QAction*>())
+            if (action->data() == "sam_point") {
+                action->trigger();
+                pointTool = action->isChecked();
+                break;
+            }
+        if (!check(pointTool, "Activate SAM points")) return 1;
+        if (selected) objects->setCurrentRow(0);
+        const QPointF point = canvas->rect().center();
+        QMouseEvent press(QEvent::MouseButtonPress, point,
+                          canvas->mapToGlobal(point.toPoint()), Qt::RightButton,
+                          Qt::RightButton, Qt::NoModifier);
+        QApplication::sendEvent(canvas, &press);
+        QMouseEvent release(QEvent::MouseButtonRelease, point,
+                            canvas->mapToGlobal(point.toPoint()),
+                            Qt::RightButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(canvas, &release);
+        if (!check(objects->selectedItems().size() == selected,
+                   "SAM prompting preserves the requested box selection"))
+            return 1;
+        if (!check(runAndWait(window, &status, nullptr) && objects->count() > 1,
+                   "A negative point reaches SAM inference"))
+            return 1;
+        const QJsonArray saved = readJson(sidecar)["shapes"].toArray();
+        if (!check(saved.size() == objects->count() &&
+                           saved.first().toObject()["label"] == "manual",
+                   "SAM prompting preserves the manual rectangle"))
+            return 1;
+        QJsonArray masks;
+        for (int i = 1; i < saved.size(); ++i) {
+            const QJsonObject shape = saved.at(i).toObject();
+            if (!check(shape["shape_type"] == "polygon" &&
+                               shape["points"].toArray().size() >= 3 &&
+                               !shape.contains("source_roi"),
+                       "Negative points are not replaced by selected boxes"))
+                return 1;
+            masks.append(QJsonObject{{"points", shape["points"]},
+                                     {"score", shape["score"]}});
+        }
+        if (!selected)
+            originalMasks = masks;
+        else if (!check(masks == originalMasks,
+                        "Box selection cannot change a negative-point mask"))
+            return 1;
+    }
+    std::fprintf(stderr, "SAM negative-point Run path PASS\n");
+    return 0;
+}
+
 int runGroundingHQ(QMainWindow* window,
                    const QTemporaryDir& work,
                    const QStringList& inputs) {
@@ -2797,6 +2893,8 @@ int main(int argc, char** argv) {
             argc == 3 && QByteArray(argv[2]) == "--grounding";
     const bool groundingHQOnly =
             argc == 3 && QByteArray(argv[2]) == "--grounding-hq";
+    const bool samNegativeOnly =
+            argc == 3 && QByteArray(argv[2]) == "--sam-negative";
     const bool yolov8Seg = argc >= 3 && QByteArray(argv[2]) == "--yolov8-seg";
     const bool yoloPoseOnly = argc == 5 && QByteArray(argv[2]) == "--yolo-pose";
     const bool yoloFaceOnly = argc == 5 && QByteArray(argv[2]) == "--yolo-face";
@@ -2823,9 +2921,9 @@ int main(int argc, char** argv) {
     const bool explicitMode =
             taggedOnly || classifierOnly || ocrOnly || attributeOnly ||
             wevisoneOnly || florenceOnly || groundingOnly || groundingHQOnly ||
-            dfineSegOnly || rtdetrOnly || scrfdOnly || rmbgOnly ||
-            yoloSegOnly || yoloPoseOnly || yoloFaceOnly || yoloObbOnly ||
-            yoloWorldOnly || yoloDetectOnly;
+            samNegativeOnly || dfineSegOnly || rtdetrOnly || scrfdOnly ||
+            rmbgOnly || yoloSegOnly || yoloPoseOnly || yoloFaceOnly ||
+            yoloObbOnly || yoloWorldOnly || yoloDetectOnly;
     if (argc >= 3 && !explicitMode) return 2;
     QCoreApplication::setOrganizationName(QStringLiteral("ACloudViewerTests"));
     QCoreApplication::setApplicationName(QStringLiteral("qAnyLabelingRunPath"));
@@ -2889,6 +2987,12 @@ int main(int argc, char** argv) {
                                                     ecvTestDataRepository::Dataset::
                                                             ObjectsDetection,
                                                     QStringLiteral("bus.jpg"))}
+            : samNegativeOnly
+                    ? QStringList{catalogWeight("sam2.1_hiera_tiny_q8_0.gguf",
+                                                aicore_sam3_model_cache_dir,
+                                                aicore_sam3_free_buffer),
+                                  root + "objects_detection_data/images/"
+                                         "bus.jpg"}
             : groundingHQOnly
                     ? QStringList{catalogWeight(
                                           "groundingdino-fused-f32.gguf",
@@ -2974,7 +3078,7 @@ int main(int argc, char** argv) {
                                          scrfdOnly || rmbgOnly || yoloSegOnly ||
                                          yoloPoseOnly || yoloFaceOnly ||
                                          yoloObbOnly || yoloWorldOnly ||
-                                         yoloDetectOnly
+                                         yoloDetectOnly || samNegativeOnly
                                  ? "FAIL"
                                  : "SKIP",
                          needed.toLocal8Bit().constData());
@@ -2983,7 +3087,7 @@ int main(int argc, char** argv) {
                                    scrfdOnly || rmbgOnly || yoloSegOnly ||
                                    yoloPoseOnly || yoloFaceOnly ||
                                    yoloObbOnly || yoloWorldOnly ||
-                                   yoloDetectOnly
+                                   yoloDetectOnly || samNegativeOnly
                            ? 1
                            : 77;
         }
@@ -3038,6 +3142,7 @@ int main(int argc, char** argv) {
         return runFlorence(window, workDir, required[0], required[1]);
     if (groundingOnly) return runGrounding(window, workDir, required);
     if (groundingHQOnly) return runGroundingHQ(window, workDir, required);
+    if (samNegativeOnly) return runSamNegative(window, workDir, required);
     if (yoloFaceOnly)
         return runYoloFace(window, workDir, required,
                            QString::fromLocal8Bit(argv[3]));

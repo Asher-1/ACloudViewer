@@ -109,10 +109,12 @@ int main(int argc, char** argv) {
             prompt.roiSourceIndices = {3, 7};
             prompt.roiLabels = {QStringLiteral("left"),
                                 QStringLiteral("right")};
-        } else if (promptMode != QStringLiteral("box"))
+        } else if (promptMode != QStringLiteral("box") &&
+                   promptMode != QStringLiteral("negative"))
             prompt.positive.append(
                     QPointF(image.width() / 2.0, image.height() / 2.0));
-        if (promptMode == QStringLiteral("mixed"))
+        if (promptMode == QStringLiteral("mixed") ||
+            promptMode == QStringLiteral("negative"))
             prompt.negative.append(QPointF(5, 5));
         if (promptMode == QStringLiteral("box") ||
             promptMode == QStringLiteral("mixed")) {

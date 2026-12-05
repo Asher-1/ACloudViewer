@@ -6606,3 +6606,26 @@ also remain open. Keep both TODOs and the command-local six-thread resource cap.
   samhq-v833-source/{preparation.json,existing-encoder-mapping.json,
   existing-decoder-mapping.json,reference-binding.json,manifest-format.json,
   serial-queue.json}. Both root TODO files remain necessary.
+
+
+### Continuation v834: retain negative-only SAM prompts
+
+- Fixed the existing qAnyLabeling Run/download dispatch and worker guards to
+  recognize negative points. Explicit negative prompts also take precedence
+  over selected detection boxes, as positive points and drawn boxes already do.
+- Extended the existing worker probe with a negative-only mode and the existing
+  real-plugin Run test with empty-prompt rejection, negative-only inference,
+  manual-shape preservation and identical masks with/without a selected box.
+  The new CTest uses the existing virtual-display prefix and xcb environment.
+- These source changes are on users/dahailu/v3.9.5; the serial v834 gate follows
+  the existing SAM-HQ queue. Two-job builds, three GUI processes on each Qt
+  major and CPU/CUDA/Vulkan worker runs remain pending. The strict plugin
+  boundary audit passes; source checks do not establish runtime acceptance.
+- All original SAM-HQ B/L/H inputs are downloaded. Static mapping passes for
+  the L floating encoder (345 tensors), H quantized encoder (588 tensors) and
+  H floating decoder (158 tensors). The v833 candidate is still isolated;
+  inference, publication and catalog/UI integration remain required.
+- Retained evidence: sam-negative-v834-ui/{landing.json,preparation.json,
+  queued-face-rebase.json,serial-queue.json}; samhq-v833-source/
+  {source-downloads.json,vit-l-weight-mapping.json,vit-h-weight-mapping.json}.
+  Declaration coverage remains 161/204, with 43 unmatched; both TODOs remain.

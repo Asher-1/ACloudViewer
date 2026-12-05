@@ -13987,10 +13987,12 @@ void AnnotationWindow::runDetection() {
                             !m_samText->text().trimmed().isEmpty();
     const bool samSelectedBoxes = sam && !m_batchRunning && !textPrompt &&
                                   m_canvas->prompt().positive.isEmpty() &&
+                                  m_canvas->prompt().negative.isEmpty() &&
                                   !m_canvas->prompt().useBox &&
                                   !m_canvas->selectedIndices().isEmpty();
     if (sam && !textPrompt && !samSelectedBoxes &&
-        m_canvas->prompt().positive.isEmpty() && !m_canvas->prompt().useBox) {
+        m_canvas->prompt().positive.isEmpty() &&
+        m_canvas->prompt().negative.isEmpty() && !m_canvas->prompt().useBox) {
         m_status->setText(
                 tr("Add a SAM point or box, or select detection boxes"));
         return;
@@ -14426,11 +14428,12 @@ void AnnotationWindow::startInference(const QString& modelPath) {
     const bool samSelectedBoxes = model->task == QStringLiteral("sam3-pvs") &&
                                   !m_batchRunning && !textPrompt &&
                                   m_canvas->prompt().positive.isEmpty() &&
+                                  m_canvas->prompt().negative.isEmpty() &&
                                   !m_canvas->prompt().useBox &&
                                   !m_canvas->selectedIndices().isEmpty();
     if (model->task == QStringLiteral("sam3-pvs") && !textPrompt &&
         !samSelectedBoxes && m_canvas->prompt().positive.isEmpty() &&
-        !m_canvas->prompt().useBox) {
+        m_canvas->prompt().negative.isEmpty() && !m_canvas->prompt().useBox) {
         m_status->setText(
                 tr("Add a SAM point or box, or select detection boxes"));
         return;
