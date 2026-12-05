@@ -562,9 +562,8 @@ int main(int argc, char** argv) {
                             shape.points.size() != 4 ||
                             !shape.extra.contains(
                                     QStringLiteral("description")) ||
-                            shape.extra.value(QStringLiteral("description"))
-                                    .toString()
-                                    .isEmpty() ||
+                            !shape.extra.value(QStringLiteral("description"))
+                                     .isString() ||
                             result.hasTags) {
                             std::fprintf(stderr,
                                          "Object descriptions were not mapped "
