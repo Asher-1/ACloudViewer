@@ -1224,6 +1224,10 @@ aicore_asset_status extractPinnedArchive(
                     "cannot commit extracted member integrity record");
             return AICORE_ASSET_IO_FAILED;
         }
+        if (progress && !progress(user, i + 1, count)) {
+            *error = QStringLiteral("pinned archive publication cancelled");
+            return AICORE_ASSET_CANCELLED;
+        }
     }
     return transaction.commit(error) ? AICORE_ASSET_OK : AICORE_ASSET_IO_FAILED;
 }

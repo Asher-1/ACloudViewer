@@ -9,7 +9,6 @@
 
 #include <QCryptographicHash>
 #include <QDir>
-#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QHostAddress>
@@ -22,6 +21,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -595,7 +595,23 @@ TEST(AICoreAssetsCAPI, PublishesPinnedMembersWithoutReplacingSharedCache) {
             "images/input.bin", member_digest.constData(),
             static_cast<uint64_t>(bytes.size())};
     const QByteArray root_path = root.toUtf8();
+    const QString input = root + "/images/input.bin";
     char error[512] = {};
+    const auto cancelPublication = [](void*, uint64_t completed,
+                                      uint64_t total) {
+        if (total == 0) return 1;
+        EXPECT_EQ(completed, 1u);
+        EXPECT_EQ(total, 1u);
+        return 0;
+    };
+    ASSERT_EQ(aicore_asset_extract_archive_members(
+                      archive_path.constData(), digest.constData(),
+                      root_path.constData(), &member, 1, cancelPublication,
+                      nullptr, nullptr, error, sizeof(error)),
+              AICORE_ASSET_CANCELLED)
+            << error;
+    EXPECT_FALSE(QFileInfo::exists(input));
+    EXPECT_FALSE(QFileInfo::exists(input + ".cvintegrity"));
     ASSERT_EQ(aicore_asset_extract_archive_members(
                       archive_path.constData(), digest.constData(),
                       root_path.constData(), &member, 1, nullptr, nullptr,
@@ -605,7 +621,7 @@ TEST(AICoreAssetsCAPI, PublishesPinnedMembersWithoutReplacingSharedCache) {
     ASSERT_TRUE(unrelated.open(QIODevice::ReadOnly));
     EXPECT_EQ(unrelated.readAll(), QByteArray("existing model"));
     EXPECT_FALSE(QFileInfo::exists(root + "/unselected.txt"));
-    const QByteArray input_path = (root + "/images/input.bin").toUtf8();
+    const QByteArray input_path = input.toUtf8();
     EXPECT_EQ(aicore_asset_is_verified(input_path.constData(),
                                        member_digest.constData(), bytes.size(),
                                        0, 0),
@@ -784,6 +800,8 @@ TEST(AICoreAssetsCAPI, TarExtensionsAndMalformedMembersPreserveVerifiedCache) {
             << error;
 }
 
+constexpr int kPublicationInterrupted = 73;
+
 TEST(AICoreAssetsCAPI, ChildPublicationProcess) {
     const QByteArray root = qgetenv("ACV_ASSET_CRASH_ROOT");
     if (root.isEmpty()) return;
@@ -791,11 +809,20 @@ TEST(AICoreAssetsCAPI, ChildPublicationProcess) {
     ASSERT_TRUE(archive.open(QIODevice::ReadOnly));
     const auto digest = sha256(archive.readAll());
     const auto path = archive.fileName().toUtf8();
+    archive.close();
     const QByteArray destination = root + "/extract";
+    const auto interrupt = [](void*, uint64_t completed, uint64_t total) {
+        if (completed == 1 && total > 0) {
+            // Terminate after the first member and its ledger were published,
+            // before the transaction can commit or unwind into rollback.
+            std::_Exit(kPublicationInterrupted);
+        }
+        return 1;
+    };
     char error[512] = {};
     ASSERT_EQ(aicore_asset_extract_archive_members(
                       path.constData(), digest.constData(),
-                      destination.constData(), nullptr, 0, nullptr, nullptr,
+                      destination.constData(), nullptr, 0, interrupt, nullptr,
                       nullptr, error, sizeof(error)),
               AICORE_ASSET_OK)
             << error;
@@ -808,14 +835,12 @@ TEST(AICoreAssetsCAPI, ProcessTerminationRestoresPreviousSharedCache) {
     ASSERT_TRUE(QDir().mkpath(root));
     const QByteArray old_bytes("previous verified payload");
     const QByteArray old_digest = sha256(old_bytes);
-    std::vector<ZipMember> members;
-    // Enough independent members to terminate during publication, after the
-    // write-ahead record and first backup exist, without a production hook.
-    for (int i = 0; i < 1024; ++i) {
-        const QByteArray name =
-                QByteArray::number(i).rightJustified(4, '0') + ".bin";
+    const std::vector<ZipMember> members = {
+            {"first.bin", "first replacement"},
+            {"second.bin", "second replacement"}};
+    for (const auto& member : members) {
         const auto path =
-                QDir(root).filePath(QString::fromLatin1(name)).toUtf8();
+                QDir(root).filePath(QString::fromLatin1(member.name)).toUtf8();
         QFile file(QString::fromUtf8(path));
         ASSERT_TRUE(file.open(QIODevice::WriteOnly));
         ASSERT_EQ(file.write(old_bytes), old_bytes.size());
@@ -824,7 +849,6 @@ TEST(AICoreAssetsCAPI, ProcessTerminationRestoresPreviousSharedCache) {
                                            old_digest.constData(),
                                            old_bytes.size(), 0, 0),
                   1);
-        members.push_back({name, QByteArray("replacement payload")});
     }
     const auto zip = makeZip(members);
     QFile archive(temp.filePath("fixture.zip"));
@@ -842,24 +866,19 @@ TEST(AICoreAssetsCAPI, ProcessTerminationRestoresPreviousSharedCache) {
                         .absoluteFilePath(),
                 {"--gtest_filter=AICoreAssetsCAPI.ChildPublicationProcess"});
     ASSERT_TRUE(child.waitForStarted(5000));
-    QElapsedTimer timer;
-    timer.start();
-    bool interrupted = false;
-    while (timer.elapsed() < 30000 && child.state() != QProcess::NotRunning) {
-        if (!QDir(root)
-                     .entryList({"0000.bin.aicore-backup-*"}, QDir::Files)
-                     .isEmpty()) {
-            child.kill();
-            interrupted = true;
-            break;
-        }
-        std::this_thread::yield();
-        child.waitForFinished(1);
-    }
-    if (!interrupted) child.kill();
-    child.waitForFinished(5000);
-    ASSERT_TRUE(interrupted) << child.readAll().constData();
+    ASSERT_TRUE(child.state() == QProcess::NotRunning ||
+                child.waitForFinished(30000))
+            << child.readAll().constData();
+    ASSERT_EQ(child.exitStatus(), QProcess::NormalExit)
+            << child.readAll().constData();
+    ASSERT_EQ(child.exitCode(), kPublicationInterrupted)
+            << child.readAll().constData();
     ASSERT_TRUE(QFileInfo::exists(root + ".aicore-transaction.json"));
+    QFile published(QDir(root).filePath("first.bin"));
+    ASSERT_TRUE(published.open(QIODevice::ReadOnly));
+    EXPECT_EQ(published.readAll(), members.front().content);
+    published.close();
+    EXPECT_FALSE(QFileInfo::exists(QDir(root).filePath("second.bin")));
     const auto path = archive.fileName().toUtf8();
     const auto digest = sha256(zip);
     const auto destination = root.toUtf8();
@@ -878,6 +897,9 @@ TEST(AICoreAssetsCAPI, ProcessTerminationRestoresPreviousSharedCache) {
     for (const auto& member : members) {
         const auto output =
                 QDir(root).filePath(QString::fromLatin1(member.name)).toUtf8();
+        QFile restored(QString::fromUtf8(output));
+        ASSERT_TRUE(restored.open(QIODevice::ReadOnly));
+        EXPECT_EQ(restored.readAll(), old_bytes);
         ASSERT_EQ(aicore_asset_has_verified_record(
                           output.constData(), old_digest.constData(), 0, 0),
                   1)

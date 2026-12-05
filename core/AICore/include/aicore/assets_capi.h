@@ -201,7 +201,10 @@ aicore_sample_prepare(const char* asset_id,
  * members are verified before publication. On failure, restore every replaced
  * file and integrity record; unrelated cached models and samples remain
  * untouched. NULL members with count zero publishes every regular member of
- * the digest-verified archive, recording per-file SHA-256 during ingestion. */
+ * the digest-verified archive, recording per-file SHA-256 during ingestion.
+ * Progress reports an unknown total during extraction, then the number of
+ * members published and their total before the transaction commits.
+ * Returning zero during publication rolls back the transaction. */
 AICORE_CAPI aicore_asset_status
 aicore_asset_extract_archive_members(const char* archive_path,
                                      const char* archive_sha256,
