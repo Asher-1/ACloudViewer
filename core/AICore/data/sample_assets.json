@@ -62,7 +62,8 @@
     {
       "id": "friends-faces",
       "tasks": [
-        "facedetect"
+        "facedetect",
+        "yolo"
       ],
       "relative_path": "friends_faces.zip",
       "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/qFaceDetect/friends_faces.zip",
@@ -8938,6 +8939,49 @@
       "sha256": "7442e4e9b732a508f80e141e7c2913437a3610ee0c77381a66658c3a445df87b",
       "size_bytes": 897952466,
       "description": "Exact original July 2024 SAM2 camera checkpoint, bound to independent CPU masks and the existing native tracker; reference validation only."
+    },
+    {
+      "id": "yolov6lite-l-face-xanylabeling-checkpoint",
+      "tasks": [
+        "yolo"
+      ],
+      "relative_path": "framework_references/yolov6lite-l-face-xanylabeling.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov6lite_l_face.onnx",
+      "sha256": "f451229ee3218704cf8ffbb6333c33cbc4ebd348bf824aef291c7aa4091af8c8",
+      "size_bytes": 4366834,
+      "description": "Original YOLOv6Lite Face export; offline conversion and independent source reference only."
+    },
+    {
+      "id": "yolov6lite-m-face-xanylabeling-checkpoint",
+      "tasks": [
+        "yolo"
+      ],
+      "relative_path": "framework_references/yolov6lite-m-face-xanylabeling.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov6lite_m_face.onnx",
+      "sha256": "e1e2272534225d6e38f1a7fcb69a8d86d9250b768124d310219c45fbde31aacd",
+      "size_bytes": 3143552,
+      "description": "Original YOLOv6Lite Face export; offline conversion and independent source reference only."
+    },
+    {
+      "id": "yolov6lite-s-face-xanylabeling-checkpoint",
+      "tasks": [
+        "yolo"
+      ],
+      "relative_path": "framework_references/yolov6lite-s-face-xanylabeling.onnx",
+      "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v0.1.0/yolov6lite_s_face.onnx",
+      "sha256": "1eb824269128649a75a7e8925e10a13424453b1bfae6f643438b77c24d438d07",
+      "size_bytes": 2202023,
+      "description": "Original YOLOv6Lite Face export; offline conversion and independent source reference only."
+    },
+    {
+      "id": "yolov6-face-demo",
+      "tasks": [
+        "yolo"
+      ],
+      "relative_path": "anylabeling_reference/demo_face.jpg",
+      "url": "https://raw.githubusercontent.com/Asher-1/X-AnyLabeling-GGML/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/demo/demo_face.jpg",
+      "sha256": "32e6d73bc846b91bdca5c65c88e35e46365518086024c280dd990a1998c90ce0",
+      "size_bytes": 221415
     }
   ],
   "examples": [
@@ -10531,6 +10575,27 @@
       "call": {},
       "options": {
         "letterbox_auto": false
+      }
+    },
+    {
+      "id": "yolo-source-face",
+      "task": "yolo",
+      "selector": "yolo_models/yolov6lite-[lms]-face-source-f32\\.gguf",
+      "session": "YoloSession",
+      "method": "pose",
+      "models": {
+        "model_path": "{model}"
+      },
+      "inputs": [
+        {
+          "asset": "friends-faces",
+          "path": "friends_faces/query/friends1.jpg"
+        }
+      ],
+      "call": {},
+      "options": {
+        "letterbox_auto": false,
+        "iou": 0.45
       }
     },
     {

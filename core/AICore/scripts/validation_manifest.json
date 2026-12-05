@@ -105954,6 +105954,1329 @@
       "metric_parser": "generic",
       "fingerprint_policy": "exact",
       "vram_overhead_mib": 2560
+    },
+    {
+      "id": "yolov6lite-l-face-source-f32-friends",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov6lite-l-face-source-f32.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "friends-faces",
+        "yolov6lite-l-face-xanylabeling-checkpoint"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{assets}/friends_faces/query/friends1.jpg",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov6lite_l_face.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov6lite-l-face-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "f451229ee3218704cf8ffbb6333c33cbc4ebd348bf824aef291c7aa4091af8c8",
+        "--confidence",
+        ".25",
+        "--iou",
+        ".45",
+        "--size",
+        "320",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--task",
+        "pose"
+      ],
+      "accuracy_gate": "Pinned original YOLOv6Lite Face F32 source: exact ordered integer boxes, all five named landmarks and groups; original rectangular canvas, source limits and stable typed output.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:f451229ee3218704cf8ffbb6333c33cbc4ebd348bf824aef291c7aa4091af8c8",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": ">",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "json0/invalid_keypoints",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/maximum_keypoint_error_px",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/maximum_visibility_error",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/ordered_source_geometry_match",
+            "op": "==",
+            "value": 1
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": false
+    },
+    {
+      "id": "yolov6lite-l-face-source-f32-face-demo",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov6lite-l-face-source-f32.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "yolov6-face-demo",
+        "yolov6lite-l-face-xanylabeling-checkpoint"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{assets}/anylabeling_reference/demo_face.jpg",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov6lite_l_face.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov6lite-l-face-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "f451229ee3218704cf8ffbb6333c33cbc4ebd348bf824aef291c7aa4091af8c8",
+        "--confidence",
+        ".25",
+        "--iou",
+        ".45",
+        "--size",
+        "320",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--task",
+        "pose"
+      ],
+      "accuracy_gate": "Pinned original YOLOv6Lite Face F32 source: exact ordered integer boxes, all five named landmarks and groups; original rectangular canvas, source limits and stable typed output.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:f451229ee3218704cf8ffbb6333c33cbc4ebd348bf824aef291c7aa4091af8c8",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": ">",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "json0/invalid_keypoints",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/maximum_keypoint_error_px",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/maximum_visibility_error",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/ordered_source_geometry_match",
+            "op": "==",
+            "value": 1
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": false
+    },
+    {
+      "id": "yolov6lite-l-face-source-f32-friends-low",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov6lite-l-face-source-f32.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "friends-faces",
+        "yolov6lite-l-face-xanylabeling-checkpoint"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{assets}/friends_faces/query/friends1.jpg",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov6lite_l_face.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov6lite-l-face-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "f451229ee3218704cf8ffbb6333c33cbc4ebd348bf824aef291c7aa4091af8c8",
+        "--confidence",
+        ".01",
+        "--iou",
+        ".45",
+        "--size",
+        "320",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--task",
+        "pose"
+      ],
+      "accuracy_gate": "Pinned original YOLOv6Lite Face F32 source: exact ordered integer boxes, all five named landmarks and groups; original rectangular canvas, source limits and stable typed output.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:f451229ee3218704cf8ffbb6333c33cbc4ebd348bf824aef291c7aa4091af8c8",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": ">",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "json0/invalid_keypoints",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/maximum_keypoint_error_px",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/maximum_visibility_error",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/ordered_source_geometry_match",
+            "op": "==",
+            "value": 1
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": false
+    },
+    {
+      "id": "yolov6lite-l-face-source-f32-zero-negative",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov6lite-l-face-source-f32.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "friends-faces",
+        "yolov6lite-l-face-xanylabeling-checkpoint"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{assets}/friends_faces/query/friends1.jpg",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov6lite_l_face.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov6lite-l-face-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "f451229ee3218704cf8ffbb6333c33cbc4ebd348bf824aef291c7aa4091af8c8",
+        "--confidence",
+        ".25",
+        "--iou",
+        ".45",
+        "--size",
+        "320",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--task",
+        "pose",
+        "--synthetic-negative"
+      ],
+      "accuracy_gate": "Pinned original YOLOv6Lite Face F32 source: exact ordered integer boxes, all five named landmarks and groups; original rectangular canvas, source limits and stable typed output.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:f451229ee3218704cf8ffbb6333c33cbc4ebd348bf824aef291c7aa4091af8c8",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "json0/invalid_keypoints",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/maximum_keypoint_error_px",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/maximum_visibility_error",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/ordered_source_geometry_match",
+            "op": "==",
+            "value": 1
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": false
+    },
+    {
+      "id": "yolov6lite-m-face-source-f32-friends",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov6lite-m-face-source-f32.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "friends-faces",
+        "yolov6lite-m-face-xanylabeling-checkpoint"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{assets}/friends_faces/query/friends1.jpg",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov6lite_m_face.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov6lite-m-face-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "e1e2272534225d6e38f1a7fcb69a8d86d9250b768124d310219c45fbde31aacd",
+        "--confidence",
+        ".25",
+        "--iou",
+        ".45",
+        "--size",
+        "320",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--task",
+        "pose"
+      ],
+      "accuracy_gate": "Pinned original YOLOv6Lite Face F32 source: exact ordered integer boxes, all five named landmarks and groups; original rectangular canvas, source limits and stable typed output.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:e1e2272534225d6e38f1a7fcb69a8d86d9250b768124d310219c45fbde31aacd",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": ">",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "json0/invalid_keypoints",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/maximum_keypoint_error_px",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/maximum_visibility_error",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/ordered_source_geometry_match",
+            "op": "==",
+            "value": 1
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": false
+    },
+    {
+      "id": "yolov6lite-m-face-source-f32-face-demo",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov6lite-m-face-source-f32.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "yolov6-face-demo",
+        "yolov6lite-m-face-xanylabeling-checkpoint"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{assets}/anylabeling_reference/demo_face.jpg",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov6lite_m_face.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov6lite-m-face-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "e1e2272534225d6e38f1a7fcb69a8d86d9250b768124d310219c45fbde31aacd",
+        "--confidence",
+        ".25",
+        "--iou",
+        ".45",
+        "--size",
+        "320",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--task",
+        "pose"
+      ],
+      "accuracy_gate": "Pinned original YOLOv6Lite Face F32 source: exact ordered integer boxes, all five named landmarks and groups; original rectangular canvas, source limits and stable typed output.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:e1e2272534225d6e38f1a7fcb69a8d86d9250b768124d310219c45fbde31aacd",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": ">",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "json0/invalid_keypoints",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/maximum_keypoint_error_px",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/maximum_visibility_error",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/ordered_source_geometry_match",
+            "op": "==",
+            "value": 1
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": false
+    },
+    {
+      "id": "yolov6lite-m-face-source-f32-friends-low",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov6lite-m-face-source-f32.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "friends-faces",
+        "yolov6lite-m-face-xanylabeling-checkpoint"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{assets}/friends_faces/query/friends1.jpg",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov6lite_m_face.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov6lite-m-face-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "e1e2272534225d6e38f1a7fcb69a8d86d9250b768124d310219c45fbde31aacd",
+        "--confidence",
+        ".01",
+        "--iou",
+        ".45",
+        "--size",
+        "320",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--task",
+        "pose"
+      ],
+      "accuracy_gate": "Pinned original YOLOv6Lite Face F32 source: exact ordered integer boxes, all five named landmarks and groups; original rectangular canvas, source limits and stable typed output.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:e1e2272534225d6e38f1a7fcb69a8d86d9250b768124d310219c45fbde31aacd",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": ">",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "json0/invalid_keypoints",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/maximum_keypoint_error_px",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/maximum_visibility_error",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/ordered_source_geometry_match",
+            "op": "==",
+            "value": 1
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": false
+    },
+    {
+      "id": "yolov6lite-m-face-source-f32-zero-negative",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov6lite-m-face-source-f32.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "friends-faces",
+        "yolov6lite-m-face-xanylabeling-checkpoint"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{assets}/friends_faces/query/friends1.jpg",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov6lite_m_face.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov6lite-m-face-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "e1e2272534225d6e38f1a7fcb69a8d86d9250b768124d310219c45fbde31aacd",
+        "--confidence",
+        ".25",
+        "--iou",
+        ".45",
+        "--size",
+        "320",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--task",
+        "pose",
+        "--synthetic-negative"
+      ],
+      "accuracy_gate": "Pinned original YOLOv6Lite Face F32 source: exact ordered integer boxes, all five named landmarks and groups; original rectangular canvas, source limits and stable typed output.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:e1e2272534225d6e38f1a7fcb69a8d86d9250b768124d310219c45fbde31aacd",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "json0/invalid_keypoints",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/maximum_keypoint_error_px",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/maximum_visibility_error",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/ordered_source_geometry_match",
+            "op": "==",
+            "value": 1
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": false
+    },
+    {
+      "id": "yolov6lite-s-face-source-f32-friends",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov6lite-s-face-source-f32.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "friends-faces",
+        "yolov6lite-s-face-xanylabeling-checkpoint"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{assets}/friends_faces/query/friends1.jpg",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov6lite_s_face.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov6lite-s-face-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "1eb824269128649a75a7e8925e10a13424453b1bfae6f643438b77c24d438d07",
+        "--confidence",
+        ".25",
+        "--iou",
+        ".45",
+        "--size",
+        "320",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--task",
+        "pose"
+      ],
+      "accuracy_gate": "Pinned original YOLOv6Lite Face F32 source: exact ordered integer boxes, all five named landmarks and groups; original rectangular canvas, source limits and stable typed output.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:1eb824269128649a75a7e8925e10a13424453b1bfae6f643438b77c24d438d07",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": ">",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "json0/invalid_keypoints",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/maximum_keypoint_error_px",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/maximum_visibility_error",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/ordered_source_geometry_match",
+            "op": "==",
+            "value": 1
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": false
+    },
+    {
+      "id": "yolov6lite-s-face-source-f32-face-demo",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov6lite-s-face-source-f32.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "yolov6-face-demo",
+        "yolov6lite-s-face-xanylabeling-checkpoint"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{assets}/anylabeling_reference/demo_face.jpg",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov6lite_s_face.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov6lite-s-face-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "1eb824269128649a75a7e8925e10a13424453b1bfae6f643438b77c24d438d07",
+        "--confidence",
+        ".25",
+        "--iou",
+        ".45",
+        "--size",
+        "320",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--task",
+        "pose"
+      ],
+      "accuracy_gate": "Pinned original YOLOv6Lite Face F32 source: exact ordered integer boxes, all five named landmarks and groups; original rectangular canvas, source limits and stable typed output.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:1eb824269128649a75a7e8925e10a13424453b1bfae6f643438b77c24d438d07",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": ">",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "json0/invalid_keypoints",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/maximum_keypoint_error_px",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/maximum_visibility_error",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/ordered_source_geometry_match",
+            "op": "==",
+            "value": 1
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": false
+    },
+    {
+      "id": "yolov6lite-s-face-source-f32-friends-low",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov6lite-s-face-source-f32.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "friends-faces",
+        "yolov6lite-s-face-xanylabeling-checkpoint"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{assets}/friends_faces/query/friends1.jpg",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov6lite_s_face.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov6lite-s-face-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "1eb824269128649a75a7e8925e10a13424453b1bfae6f643438b77c24d438d07",
+        "--confidence",
+        ".01",
+        "--iou",
+        ".45",
+        "--size",
+        "320",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--task",
+        "pose"
+      ],
+      "accuracy_gate": "Pinned original YOLOv6Lite Face F32 source: exact ordered integer boxes, all five named landmarks and groups; original rectangular canvas, source limits and stable typed output.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:1eb824269128649a75a7e8925e10a13424453b1bfae6f643438b77c24d438d07",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": ">",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "json0/invalid_keypoints",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/maximum_keypoint_error_px",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/maximum_visibility_error",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/ordered_source_geometry_match",
+            "op": "==",
+            "value": 1
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": false
+    },
+    {
+      "id": "yolov6lite-s-face-source-f32-zero-negative",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov6lite-s-face-source-f32.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "friends-faces",
+        "yolov6lite-s-face-xanylabeling-checkpoint"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{assets}/friends_faces/query/friends1.jpg",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov6lite_s_face.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov6lite-s-face-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "1eb824269128649a75a7e8925e10a13424453b1bfae6f643438b77c24d438d07",
+        "--confidence",
+        ".25",
+        "--iou",
+        ".45",
+        "--size",
+        "320",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--task",
+        "pose",
+        "--synthetic-negative"
+      ],
+      "accuracy_gate": "Pinned original YOLOv6Lite Face F32 source: exact ordered integer boxes, all five named landmarks and groups; original rectangular canvas, source limits and stable typed output.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:1eb824269128649a75a7e8925e10a13424453b1bfae6f643438b77c24d438d07",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "json0/invalid_keypoints",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/maximum_keypoint_error_px",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/maximum_visibility_error",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "json0/ordered_source_geometry_match",
+            "op": "==",
+            "value": 1
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "local_only": false
     }
   ],
   "input_assets_catalog": "aicore_samples_v1",
