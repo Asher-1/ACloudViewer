@@ -2840,7 +2840,8 @@ int runRmbg(QMainWindow* window,
 int runYoloFace(QMainWindow* window,
                 QTemporaryDir& work,
                 const QStringList& inputs,
-                const QString& capture) {
+                const QString& capture,
+                const QString& family = QString()) {
     qputenv("CLOUDVIEWER_DATA_ROOT", work.path().toUtf8());
     const QString image = work.filePath("friends.jpg");
     if (!check(QFile::copy(inputs[1], image), "Stage the real face image"))
@@ -2849,10 +2850,22 @@ int runYoloFace(QMainWindow* window,
     for (auto* action : window->findChildren<QAction*>())
         if (action->property("qAnyToolbarId").toString() == "auto_label")
             action->setChecked(true);
-    if (!check(importCustomModel(window, "yolov8n-pose-source-f32.gguf",
-                                 inputs[0]),
-               "Import the face GGUF using the existing pose executor"))
-        return 1;
+    if (family.isEmpty()) {
+        if (!check(importCustomModel(window, "yolov8n-pose-source-f32.gguf",
+                                     inputs[0]),
+                   "Import the face GGUF using the existing pose executor"))
+            return 1;
+    } else {
+        const QString filename = family + "-f32.gguf";
+        const QString weights = catalogWeight(filename.toUtf8().constData(),
+                                              aicore_yolo_model_cache_dir,
+                                              aicore_yolo_free_buffer);
+        QDir().mkpath(QFileInfo(weights).absolutePath());
+        if (!check(stageModel(inputs[0], weights) &&
+                           selectModel(window, family, filename),
+                   "Select the published face model through the task catalog"))
+            return 1;
+    }
     auto* backend = window->findChild<QComboBox*>("AnnotationBackend");
     auto* confidence =
             window->findChild<QDoubleSpinBox*>("AnnotationConfidence");
@@ -2899,7 +2912,7 @@ int runYoloFace(QMainWindow* window,
                                shapes,
                "Repeated face replacement is stable"))
         return 1;
-    std::fprintf(stderr, "YOLOv6 Face custom GGUF run path PASS\n");
+    std::fprintf(stderr, "YOLOv6 Face GGUF run path PASS\n");
     return 0;
 }
 
@@ -2912,6 +2925,7 @@ int main(int argc, char** argv) {
          QByteArray(argv[2]) != "--yolo-seg" &&
          QByteArray(argv[2]) != "--yolo-pose" &&
          QByteArray(argv[2]) != "--yolo-face" &&
+         QByteArray(argv[2]) != "--yolo-face-catalog" &&
          QByteArray(argv[2]) != "--yolo-obb" &&
          QByteArray(argv[2]) != "--yolo-world" &&
          QByteArray(argv[2]) != "--yolo-detect" &&
@@ -2941,7 +2955,11 @@ int main(int argc, char** argv) {
             argc == 3 && QByteArray(argv[2]) == "--sam-negative";
     const bool yolov8Seg = argc >= 3 && QByteArray(argv[2]) == "--yolov8-seg";
     const bool yoloPoseOnly = argc == 5 && QByteArray(argv[2]) == "--yolo-pose";
-    const bool yoloFaceOnly = argc == 5 && QByteArray(argv[2]) == "--yolo-face";
+    const bool yoloFaceCatalogOnly =
+            argc == 5 && QByteArray(argv[2]) == "--yolo-face-catalog";
+    const bool yoloFaceOnly =
+            yoloFaceCatalogOnly ||
+            (argc == 5 && QByteArray(argv[2]) == "--yolo-face");
     const bool yoloObbOnly = argc == 5 && QByteArray(argv[2]) == "--yolo-obb";
     const bool yoloDetectOnly =
             argc == 5 && QByteArray(argv[2]) == "--yolo-detect";
@@ -2994,7 +3012,15 @@ int main(int argc, char** argv) {
                                               aicore_facedetect_free_buffer),
                                       root + "friends_faces/query/friends1.jpg"}
             : yoloFaceOnly
-                    ? QStringList{QString::fromLocal8Bit(argv[4]),
+                    ? QStringList{yoloFaceCatalogOnly
+                                          ? catalogWeight(
+                                                    (yoloSegFamily +
+                                                     "-f32.gguf")
+                                                            .toUtf8()
+                                                            .constData(),
+                                                    aicore_yolo_model_cache_dir,
+                                                    aicore_yolo_free_buffer)
+                                          : QString::fromLocal8Bit(argv[4]),
                                   root + "friends_faces/query/friends1.jpg"}
             : yoloSegOnly || yoloPoseOnly || yoloObbOnly || yoloWorldOnly ||
                             yoloDetectOnly
@@ -3196,7 +3222,8 @@ int main(int argc, char** argv) {
     if (samNegativeOnly) return runSamNegative(window, workDir, required);
     if (yoloFaceOnly)
         return runYoloFace(window, workDir, required,
-                           QString::fromLocal8Bit(argv[3]));
+                           QString::fromLocal8Bit(argv[3]),
+                           yoloFaceCatalogOnly ? yoloSegFamily : QString());
     if (yoloSegOnly || yoloPoseOnly || yoloObbOnly || yoloWorldOnly ||
         yoloDetectOnly)
         return runYoloAnnotation(

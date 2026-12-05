@@ -4200,3 +4200,192 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   yolov5-obb-v850-source/source-downloads.json,
   grounding-v817-reference-profile-23/{receipt.json,cpu/report.json,
   cuda/report.json,vulkan/report.json}.
+
+### Qt5 inference-test build failure and strict recovery (v855)
+
+- All four exact CSL source exports converted successfully through the
+  existing YOLO owner. The native gate then failed while compiling the
+  existing qAnyLabeling test: Qt5 rejects direct brace-list assignment to
+  `QStringList`. Explicit value construction fixes the owner expression.
+  Minimal one-thread probes reproduce the original Qt5/Qt6 difference and
+  pass the replacement on both majors. Full native acceptance is pending.
+- The original failed receipt is retained. A strict CSL rerun is required
+  before the fresh v851 aggregate; it must still pass all source/backend
+  rows and eight real worker comparisons. No threshold or assertion changed.
+  The active Grounding Vulkan supplement continues before further builds.
+- Exact EdgeSAM source headers confirm a distinct RepViT encoder and
+  stability-based mask selection. EfficientViT and MedSAM2D source acquisition
+  and topology inspection are in progress; these are not completed ports.
+- Evidence: qt5-list-v855-fix/{landing.json,syntax-receipt.json,
+  recovery-registration.json}, yolov5-obb-v853-native/{receipt.json,
+  resume_gate.py}, sam-cnn-v854-source/source-downloads.json.
+  All source changes remain on users/dahailu/v3.9.5. Both TODO documents
+  remain until complete 204-configuration migration and acceptance pass.
+
+### EdgeSAM shared-owner candidate and exact source controls (v856)
+
+- The existing SAM owner has a prepared RepViT-m1 encoder candidate, with
+  the shared prompt encoder, two-way mask decoder, context and backend lease.
+  Exact source behavior requires longest-side resize, no extra dummy point,
+  stability-based selection across four masks and original-size restoration.
+  No runtime ONNX engine, public task clone or plugin model table is added.
+- Offline controls: 287 exact tensor/original-method checks and 37 tiny
+  reference-producer/packer checks pass. Two new graph helpers also pass a
+  one-compiler syntax check against the installed GGML header. These are
+  preparation evidence, not full compilation or real-model numeric evidence.
+- The existing serial aggregate now schedules this candidate after the
+  retained original-SAM/MobileSAM gates, then the strict CSL recovery and
+  fresh aggregate. Candidate source pins must match before a path-scoped
+  commit on users/dahailu/v3.9.5; foreign staged changes must remain intact.
+  Six independent real-source prompt/image scenarios, native CPU/CUDA/Vulkan,
+  Qt6 CPU, two process repeats and both-major context/build gates are pending.
+  Numeric donor bounds are unchanged. A failed prerequisite remains a gap
+  while independent aggregate checks continue where their builds succeed.
+- EdgeSAM is not yet catalog-qualified or published. CLIP-EdgeSAM,
+  EfficientViT and MedSAM2D remain distinct unfinished model work. The complete
+  204-configuration migration and all acceptance requirements are still open.
+- Evidence: edge-sam-v856-owner/{base-identity.json,landing.json,checks.json,
+  producer-checks.json,graph-header-checks.json,preparation-checks.json,
+  run_gate.py,queue-registration.json}. Active source/model artifacts must be
+  retained until their gates finish. Grounding Vulkan supplementation continues.
+
+### Grounding Vulkan completion and MedSAM2D shared-owner candidate (v858)
+
+- The exact v832 Vulkan supplement passed all nine previously skipped rows.
+  Combined with the unchanged frozen v817 runtime and retained reference
+  profile, CPU, CUDA and Vulkan each pass all 23 Grounding scenarios (69
+  backend/scenario rows). This closes that frozen numeric matrix only;
+  the fresh-binary aggregate, publication and complete workflow acceptance
+  remain separate. The vendor-token live service stays user-deferred.
+- All eight exact EdgeSAM, EfficientViT L0/L1 and MedSAM2D source assets are
+  acquired with recorded sizes and SHA-256. Acquisition does not qualify
+  any model or configuration as migrated.
+- A MedSAM2D candidate extends the existing SAM ViT/session/prompt/decoder
+  owner with its native 256-pixel grid and twelve channel/spatial adapters.
+  No product ONNX runtime or parallel task is introduced. The unchanged
+  original adapter normalizes in F64 before linear resize, scales each
+  prompt axis directly, supplies no dummy point and restores masks through
+  two distinct resizes. Encoder and adapter norms retain epsilon=1e-6.
+- Preparation evidence: 10 preprocessing sizes match the original adapter
+  element-for-element; 60 mapped-source parameter controls and 45 tiny
+  producer/packer controls pass. Three eight-channel synthetic GGML CPU
+  adapter cases pass with maximum absolute error below 5e-7. These are
+  scoped controls with zero real model sessions, not full model acceptance.
+- The delayed MedSAM2D gate is registered after EdgeSAM and before CSL
+  recovery and the fresh aggregate in the same sequential heavy queue.
+  It requires source-pinned path-scoped landing on users/dahailu/v3.9.5,
+  both Qt builds/context contracts, six independent source image/prompt
+  scenarios, native CPU/CUDA/Vulkan and Qt6 CPU, two process repeats and
+  unchanged donor accuracy bounds. Real conversion, native comparisons,
+  catalog/publication and UI acceptance have not run. The 204-config
+  completion claim and both TODO removals remain blocked by open work.
+- Evidence under build_app/Testing/parity-continuation/model-port-inspection:
+  grounding-v832-vulkan-completion/{receipt.json,vulkan/report.json},
+  sam-cnn-v854-source/source-downloads.json,
+  med-sam-v858-owner/{base-identity.json,landing.json,mapping-checks.json,
+  preprocess-checks.json,producer-checks.json,adapter-checks.json,
+  preparation-checks.json,run_gate.py,queue-registration.json}.
+
+### EfficientViT source candidate and stale-object recovery (v859-v860)
+
+- Exact EfficientViT L0/L1 exports now have delayed candidates in the existing
+  SAM owner. Their traced encoder resizes RGB bytes to 512x384, normalizes and
+  pads 128 bottom rows; their prompt decoder separately uses a 1024-pixel
+  longest-side canvas. Neither the upstream master recipe nor another SAM
+  variant substitutes for those pinned source graphs.
+- Lightweight controls pass: 193 mapped-parameter/topology checks, 89 original
+  adapter/producer checks, 8 synthetic grouped-projection/linear-attention
+  comparisons (maximum error 3.576279e-7), and 47 gate-preparation checks.
+  The non-learned source preprocessing prefix matches every element at ten
+  input sizes, including single-row/column inputs. A separate FMA-enabled
+  caller exposed rounding drift; the interpolation now belongs to the existing
+  unfused image-resampling translation unit. These are candidate controls,
+  not learned-model or native backend acceptance.
+- The two-model, twelve-scenario source gate is registered after MedSAM2D and
+  before CSL recovery in the existing serial aggregate parent. It requires
+  CPU/CUDA/Vulkan plus Qt6 CPU, two independent process repeats, unchanged
+  donor numeric bounds, model-context contracts, and both Qt-major builds.
+  Source landing, conversion and real-model execution have not started.
+- The YOLOv6-face consumer gate retained a real failed pixel assertion after
+  source copies preserved timestamps older than baseline objects. v860 now
+  requires fresh source mtimes, both Qt rebuilds and three helper repetitions
+  before recovery; the initial failure remains archived. Dependent Hyper,
+  YOLO-World and face-catalog gates remain pending that recovery.
+- Evidence: efficient-sam-v859-owner/{landing.json,mapping-checks.json,
+  producer-checks.json,attention-checks.json,preprocess-checks.json,
+  preparation-checks.json,queue-registration.json,run_gate.py},
+  landing-v860-recovery/{source-copy-audit.json,registration.json,run_gate.py}.
+  All paths are under the retained model-port-inspection evidence directory.
+  Declaration coverage remains 163/204. Complete UI/workflow, catalog and
+  publication qualification, fresh aggregate regression and the remaining
+  configurations are still required; both TODO documents remain open.
+
+### ResNet50 source component continuation (v861/v862)
+
+- The exact configured official ResNet50 export is pinned locally at
+  102,155,795 bytes, SHA-256
+  `0892020811f9ff566426b4a3e1e77b83619147e6cdaedfdf8d9fd064474e17d0`.
+  An initial GitHub metadata API rejection is retained; two existing official
+  release inventories agree on the asset identity and size. This is source
+  acquisition, not inference acceptance.
+- Delayed candidates extend the existing YOLO classifier, converter and
+  original-source probe. All 108 learned parameters map unchanged to existing
+  operators. Controls pass 223 parameter/topology checks, 100 exact original
+  preprocessing comparisons and 44 deterministic producer checks. Preprocessing
+  directly resizes the complete crop to 224x224 and normalizes in double
+  precision before storing float32; it does not use the other classifiers'
+  center-crop profile.
+- The strict real F32 conversion and original-source component gate is
+  registered after CSL recovery and before the fresh aggregate snapshot in
+  the sole serial queue. CPU/CUDA/Vulkan and Qt6 CPU each require three
+  scenarios and two independent process attempts with unchanged donor numeric
+  checks. Source landing, real conversion and learned-model execution remain
+  pending. Build jobs remain two, inference threads at most six, one heavy
+  command at a time.
+- Evidence: resnet-v861-source/{source-download.json,
+  source-download-attempt-1.json,graph.json}; resnet-v862-owner/{landing.json,
+  mapping-checks.json,preprocess-checks.json,producer-checks.json,
+  queue-registration.json,run_gate.py}, under model-port-inspection.
+  The complete YOLOv5 detection/crop/ResNet labeling workflow, its run-only UI,
+  catalog/publication and native platform gates remain open. Declaration
+  coverage remains 163/204; both TODO documents must be retained.
+
+### Serial recovery and complete ResNet worker continuation (v863/v864)
+
+- SAM2's retained four-variant video gate now reports
+  SCOPED_GATES_PASS on CPU/CUDA/Vulkan and Qt6 CPU, with two independent
+  process attempts. Its receipt is sam2-v831-common-video/receipt.json,
+  SHA-256 c474a3e1fc3cdb05f1ce75cc217e2f4756beeaf8b863695f3489f3b2917b3d1f.
+  This is scoped original-video evidence, not full SAM UI or 204-task closure.
+- The stale qYOLO objects were rebuilt from exact fresh source copies. Both
+  Qt-major builds and three helper repetitions per major pass; the owner fix
+  is preserved in commit 72321cd65. v860 subsequently stopped at Hyper-YOLO
+  conversion and retains FAIL. Its successful consumer checks do not turn
+  that interrupted dependent recovery into a full pass.
+- Hyper-YOLO conversion exposed an omitted standalone linear Add bias in
+  the parameter inventory. Delayed converter candidates now account for
+  those biases in both original and selected inventories, retaining strict
+  equality. 892 graph-only controls reproduce both original failures and
+  verify exact source values/digests across 208 detection and 234 segmentation
+  parameters. The ResNet mapping controls still pass all 223 checks after
+  this additive inventory correction. No learned sessions ran in these controls.
+- The negative-point UI test requested a catalog display name while the
+  existing UI groups weights by file stem. Its delayed one-line correction
+  selects sam2.1_hiera_tiny and retains every prompt, annotation and repeat
+  assertion. v864 is registered before original SAM reference captures in
+  the same serial queue. It archives the failed attempts and requires fresh
+  Hyper/CC3M/face-catalog/SAM-HQ/negative-point gates; v860's historical failure
+  is preserved. Fresh native and dual-Qt acceptance remain pending.
+- The delayed ResNet workflow extends the existing detected-object crop
+  owner and existing public YOLO classifier API. The original full prediction
+  method supplies the independent oracle. Thirteen synthetic controls cover
+  ordered integer boxes, half-open crops, source labels and empty-result
+  replacement. The queued worker gate requires exact source geometry/labels
+  on bus, portrait and zero inputs, repeated native CPU/CUDA/Vulkan and Qt6
+  CPU processes, and both Qt builds. Two reference sessions receive three
+  threads each. Actual conversion/inference, run-only UI, catalog/publication,
+  full native platforms and complete 204-task acceptance remain open.
+- Evidence under model-port-inspection: resnet-v863-workflow/{landing.json,
+  producer-checks.json,capture_source.py,run_gate.py,queue-registration.json};
+  landing-v864-recovery/{preparation.json,mapping-checks.json,ui-selection.json,
+  run_gate.py,queue-registration.json}. Both TODO documents remain required.

@@ -328,6 +328,195 @@ TEST(YoloConvolution, PreservesShuffledChannelAttention) {
     }
 }
 
+TEST(YoloOperators, RetainsFrozenWorldGuidesAcrossCanvasRebuilds) {
+    QTemporaryDir temp;
+    ASSERT_TRUE(temp.isValid());
+    const auto path = temp.filePath("frozen-world.gguf").toStdString();
+    std::unique_ptr<ggml_context, decltype(&ggml_free)> weights(
+            ggml_init({1024 * 1024, nullptr, false}), &ggml_free);
+    std::unique_ptr<gguf_context, decltype(&gguf_free)> file(gguf_init_empty(),
+                                                             &gguf_free);
+    ASSERT_TRUE(weights && file);
+    auto* guide = ggml_new_tensor_2d(weights.get(), GGML_TYPE_F32, 3, 2);
+    ggml_set_name(guide, "op.1.guide");
+    const float vocabulary[] = {1.f, 2.f, 3.f, -1.f, -2.f, -3.f};
+    std::copy_n(vocabulary, 6, static_cast<float*>(guide->data));
+    gguf_add_tensor(file.get(), guide);
+    auto* bias = ggml_new_tensor_1d(weights.get(), GGML_TYPE_F32, 3);
+    ggml_set_name(bias, "op.1.bias");
+    const float biases[] = {.1f, -.2f, .3f};
+    std::copy_n(biases, 3, static_cast<float*>(bias->data));
+    gguf_add_tensor(file.get(), bias);
+    gguf_set_val_str(file.get(), "yolo.task", "classify");
+    gguf_set_val_str(file.get(), "yolo.dtype", "f32");
+    gguf_set_val_u32(file.get(), "yolo.nc", 3);
+    gguf_set_val_u32(file.get(), "yolo.imgsz", 32);
+    gguf_set_val_u32(file.get(), "yolo.op_graph_version", 1);
+    gguf_set_val_u32(file.get(), "yolo.op.count", 3);
+    gguf_set_val_str(file.get(), "op.0.type", "scale_bias");
+    gguf_set_val_f32(file.get(), "op.0.gain", 1.f);
+    gguf_set_val_f32(file.get(), "op.0.bias", 0.f);
+    gguf_set_val_str(file.get(), "op.1.type", "max_sigmoid_attn");
+    gguf_set_val_u32(file.get(), "op.1.nh", 3);
+    gguf_set_val_u32(file.get(), "op.1.hc", 1);
+    gguf_set_val_f32(file.get(), "op.1.guide_divisor", 2.f);
+    gguf_set_val_str(file.get(), "op.2.type", "classify");
+    const int32_t input = -1, sources[] = {0, 0}, tail = 1;
+    gguf_set_arr_data(file.get(), "op.0.inputs", GGUF_TYPE_INT32, &input, 1);
+    gguf_set_arr_data(file.get(), "op.1.inputs", GGUF_TYPE_INT32, sources, 2);
+    gguf_set_arr_data(file.get(), "op.2.inputs", GGUF_TYPE_INT32, &tail, 1);
+    ASSERT_TRUE(gguf_write_to_file(file.get(), path.c_str(), false));
+    file.reset();
+    weights.reset();
+    yolo::SessionOptions options;
+    options.threads = 1;
+    std::unique_ptr<yolo::Session, decltype(&yolo::free_session)> session(
+            yolo::create_session(path, device, options), &yolo::free_session);
+    ASSERT_TRUE(session);
+    ASSERT_FALSE(session->model.has_text_input);
+    ASSERT_EQ(session->text_input, nullptr);
+    ASSERT_FALSE(yolo::session_set_text(session.get(), vocabulary));
+    for (int width : {7, 11, 7}) {
+        SCOPED_TRACE(testing::Message() << device << ", width=" << width);
+        constexpr int height = 3;
+        const int count = width * height;
+        std::vector<float> pixels(count * 3);
+        for (size_t i = 0; i < pixels.size(); ++i)
+            pixels[i] = float(int(i * 13 % 43) - 21) / 11.f;
+        ASSERT_TRUE(yolo::session_ensure_canvas(session.get(), width, height));
+        ASSERT_TRUE(yolo::session_run(session.get(), pixels.data()));
+        std::vector<float> actual(pixels.size());
+        ASSERT_EQ(ggml_nelements(session->output), actual.size());
+        ggml_backend_tensor_get(session->output, actual.data(), 0,
+                                actual.size() * sizeof(float));
+        // Independent scalar attention equations: maximum over two class
+        // guides, the source divisor, per-head bias, sigmoid and projection.
+        for (int c = 0; c < 3; ++c) {
+            for (int i = 0; i < count; ++i) {
+                const float value = pixels[c * count + i];
+                const float logit =
+                        std::abs(value * float(c + 1)) / 2.f + biases[c];
+                const float expected = value / (1.f + std::exp(-logit));
+                ASSERT_NEAR(actual[c * count + i], expected, 2e-6f);
+            }
+        }
+        ASSERT_TRUE(yolo::session_release_host_weights(session.get()));
+    }
+}
+
+TEST(YoloOperators, PreservesHypergraphDistanceBoundaryAndEmptyDegrees) {
+    constexpr float power = .4999997615814209f;
+    ASSERT_LT(std::pow(64.f, power), 8.f);
+    ASSERT_EQ(std::sqrt(64.f), 8.f);
+    for (float threshold : {8.f, 0.f}) {
+        QTemporaryDir temp;
+        ASSERT_TRUE(temp.isValid());
+        const auto path = temp.filePath("hypergraph.gguf").toStdString();
+        std::unique_ptr<ggml_context, decltype(&ggml_free)> weights(
+                ggml_init({1024 * 1024, nullptr, false}), &ggml_free);
+        std::unique_ptr<gguf_context, decltype(&gguf_free)> file(
+                gguf_init_empty(), &gguf_free);
+        ASSERT_TRUE(weights && file);
+        const float matrix[] = {1.f, 0.f, 0.f, .5f, 1.f, 0.f, 0.f, 0.f, 1.f};
+        auto* fc = ggml_new_tensor_2d(weights.get(), GGML_TYPE_F32, 3, 3);
+        ggml_set_name(fc, "op.0.fc_w");
+        std::copy_n(matrix, 9, static_cast<float*>(fc->data));
+        gguf_add_tensor(file.get(), fc);
+        for (const char* suffix :
+             {"fc_b", "bn_w", "bn_b", "bn_mean", "bn_var"}) {
+            auto* tensor = ggml_new_tensor_1d(weights.get(), GGML_TYPE_F32, 3);
+            const std::string name = std::string("op.0.") + suffix;
+            ggml_set_name(tensor, name.c_str());
+            const float value = std::strcmp(suffix, "bn_w") == 0 ? 1.f : 0.f;
+            std::fill_n(static_cast<float*>(tensor->data), 3, value);
+            gguf_add_tensor(file.get(), tensor);
+        }
+        gguf_set_val_str(file.get(), "yolo.task", "classify");
+        gguf_set_val_str(file.get(), "yolo.dtype", "f32");
+        gguf_set_val_u32(file.get(), "yolo.nc", 3);
+        gguf_set_val_u32(file.get(), "yolo.imgsz", 32);
+        gguf_set_val_u32(file.get(), "yolo.op_graph_version", 1);
+        gguf_set_val_u32(file.get(), "yolo.op.count", 2);
+        gguf_set_val_str(file.get(), "op.0.type", "hypergraph");
+        gguf_set_val_str(file.get(), "op.1.type", "classify");
+        gguf_set_val_f32(file.get(), "op.0.distance_power", power);
+        gguf_set_val_f32(file.get(), "op.0.threshold", threshold);
+        gguf_set_val_f32(file.get(), "op.0.epsilon", 1.f);
+        const int32_t input = -1, tail = 0;
+        gguf_set_arr_data(file.get(), "op.0.inputs", GGUF_TYPE_INT32, &input,
+                          1);
+        gguf_set_arr_data(file.get(), "op.1.inputs", GGUF_TYPE_INT32, &tail, 1);
+        ASSERT_TRUE(gguf_write_to_file(file.get(), path.c_str(), false));
+        file.reset();
+        weights.reset();
+        yolo::SessionOptions options;
+        options.threads = 1;
+        std::unique_ptr<yolo::Session, decltype(&yolo::free_session)> session(
+                yolo::create_session(path, device, options),
+                &yolo::free_session);
+        ASSERT_TRUE(session);
+        for (int width : {17, 32, 17}) {
+            SCOPED_TRACE(testing::Message() << device << ", width=" << width
+                                            << ", threshold=" << threshold);
+            constexpr int height = 3;
+            const int count = width * height;
+            std::vector<float> pixels(count * 3, 0.f);
+            pixels[0] = 8.f;
+            pixels[1] = 16.f;
+            ASSERT_TRUE(
+                    yolo::session_ensure_canvas(session.get(), width, height));
+            ASSERT_TRUE(yolo::session_run(session.get(), pixels.data()));
+            // Independent scalar source equations. O(N^2 C) is deliberate:
+            // this small fixture checks both normalized message passes,
+            // the source's strict distance boundary, and a partial block.
+            std::vector<float> incidence(count * count), degree(count, 0.f);
+            for (int i = 0; i < count; ++i) {
+                for (int j = 0; j < count; ++j) {
+                    float squared = 0;
+                    for (int c = 0; c < 3; ++c) {
+                        const float d =
+                                pixels[c * count + i] - pixels[c * count + j];
+                        squared += d * d;
+                    }
+                    const float edge = std::pow(squared, power) < threshold;
+                    incidence[i * count + j] = edge;
+                    degree[i] += edge;
+                }
+            }
+            std::vector<float> features(count * 3, 0.f);
+            for (int c = 0; c < 3; ++c)
+                for (int i = 0; i < count; ++i)
+                    for (int k = 0; k < 3; ++k)
+                        features[c * count + i] +=
+                                matrix[c * 3 + k] * pixels[k * count + i];
+            for (int pass = 0; pass < 2; ++pass) {
+                std::vector<float> next(count * 3, 0.f);
+                for (int c = 0; c < 3; ++c) {
+                    for (int i = 0; i < count; ++i) {
+                        double sum = 0;
+                        for (int j = 0; j < count; ++j)
+                            sum += incidence[i * count + j] *
+                                   features[c * count + j];
+                        next[c * count + i] =
+                                float(sum) *
+                                (degree[i] ? 1.f / degree[i] : 0.f);
+                    }
+                }
+                features.swap(next);
+            }
+            std::vector<float> actual(count * 3);
+            ASSERT_EQ(ggml_nelements(session->output), actual.size());
+            ggml_backend_tensor_get(session->output, actual.data(), 0,
+                                    actual.size() * sizeof(float));
+            for (size_t i = 0; i < actual.size(); ++i) {
+                const float residual = features[i] + pixels[i];
+                const float expected = residual / (1.f + std::exp(-residual));
+                ASSERT_NEAR(actual[i], expected, 2e-5f) << "Index " << i;
+            }
+        }
+    }
+}
+
 TEST(YoloConvolution, PreservesF32BiasWithF16Weights) {
     ASSERT_NO_FATAL_FAILURE(run_f16_bias(device));
 }

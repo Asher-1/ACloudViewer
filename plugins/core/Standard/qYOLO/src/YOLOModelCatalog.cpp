@@ -805,8 +805,9 @@ static const int kSkeleton17[][2] = {
         {11, 13}, {13, 15}, {12, 14}, {14, 16},  // legs
 };
 
-QVector<QPair<int, int>> cocoSkeletonEdges() {
+QVector<QPair<int, int>> cocoSkeletonEdges(int keypointCount) {
     QVector<QPair<int, int>> edges;
+    if (keypointCount != 17) return edges;
     edges.reserve(sizeof(kSkeleton17) / sizeof(kSkeleton17[0]));
     for (const auto& edge : kSkeleton17) {
         edges.append({edge[0], edge[1]});
@@ -839,8 +840,8 @@ void drawPose(QImage* image,
         QPen linePen(color);
         linePen.setWidth(lw);
         p.setPen(linePen);
-        for (const auto& edge : kSkeleton17) {
-            const int a = edge[0], b = edge[1];
+        for (const auto& edge : cocoSkeletonEdges(qtCompatSizeInt(set.kpts))) {
+            const int a = edge.first, b = edge.second;
             if (a >= set.kpts.size() || b >= set.kpts.size()) continue;
             const YOLOKeypoint& ka = set.kpts[a];
             const YOLOKeypoint& kb = set.kpts[b];

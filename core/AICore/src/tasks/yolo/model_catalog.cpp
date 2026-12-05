@@ -1556,6 +1556,33 @@ static std::vector<ModelRow> buildModels() {
                      "GPL-3.0 (YOLOv7)", "detect", 0, 0, 0, 61243520,
                      "ab397af63c91287c45b290292236da623192960482561cc39c0662b06"
                      "7cecd79"},
+                    {"yolov6lite-l-face-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/YOLOv6Face-GGUF/resolve/"
+                     "cf23001e6d98efd3c715dbb11631086a07f10b5e/"
+                     "yolov6lite-l-face-source-f32.gguf",
+                     "YOLOv6Lite-L Face (X-AnyLabeling source) - F32",
+                     "F32 - full precision", "GPL-3.0 (YOLOv6)", "pose", 0, 0,
+                     0, 4326656,
+                     "e446232f163c21bc85afb2bc0d50a4b09dcabd0bd6cf6acdb1bf1b580"
+                     "20272e2"},
+                    {"yolov6lite-m-face-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/YOLOv6Face-GGUF/resolve/"
+                     "cf23001e6d98efd3c715dbb11631086a07f10b5e/"
+                     "yolov6lite-m-face-source-f32.gguf",
+                     "YOLOv6Lite-M Face (X-AnyLabeling source) - F32",
+                     "F32 - full precision", "GPL-3.0 (YOLOv6)", "pose", 0, 0,
+                     0, 3103552,
+                     "e592036c48f0ce5bd825ee077ac154de79ecd32043ef9b2ebead50a34"
+                     "562b692"},
+                    {"yolov6lite-s-face-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/YOLOv6Face-GGUF/resolve/"
+                     "cf23001e6d98efd3c715dbb11631086a07f10b5e/"
+                     "yolov6lite-s-face-source-f32.gguf",
+                     "YOLOv6Lite-S Face (X-AnyLabeling source) - F32",
+                     "F32 - full precision", "GPL-3.0 (YOLOv6)", "pose", 0, 0,
+                     0, 2175808,
+                     "37d123541dfd6330a3d6df1361508a6c71fda9eaf9473276fd3441915"
+                     "3f7ef85"},
             });
     return rows;
 }
@@ -1630,7 +1657,9 @@ static aicore_yolo_model_entry toEntry(const ModelRow& row) {
             row.end2end,
             row.text_input,
             nms || std::strcmp(row.task, "classify") == 0 ? confidence : -1.0f,
-            nms ? iou : -1.0f};
+            nms ? iou : -1.0f,
+            static_cast<uint64_t>(row.expected_bytes),
+            row.sha256};
 }
 
 // Immutable catalog-sized storage keeps every exported pointer stable.

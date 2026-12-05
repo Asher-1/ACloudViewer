@@ -1437,12 +1437,10 @@ void YOLOLiveWidget::rebuildOverlayLayer(const QSize& displaySize) {
         p.setPen(pen);
     }
 
-    // Pose skeletons: COCO-17 lines + keypoint dots (same edge table as
+    // Pose overlays: COCO-17 topology only for its 17-point layout (same as
     // YOLOHelpers::drawPose), scaled to the preview. The det boxes + labels
     // above already carry the pose rows (index-aligned with keypointSets).
     if (!m_overlayKeypointSets.isEmpty()) {
-        const QVector<QPair<int, int>> skeleton =
-                YOLOHelpers::cocoSkeletonEdges();
         const qreal kptRadius = std::max(2.0, displaySize.height() / 300.0);
         QPen linePen(Qt::white);
         linePen.setWidth(1);
@@ -1450,7 +1448,8 @@ void YOLOLiveWidget::rebuildOverlayLayer(const QSize& displaySize) {
             const QColor color(YOLOHelpers::classColor(set.det.classId));
             linePen.setColor(color);
             p.setPen(linePen);
-            for (const auto& edge : skeleton) {
+            for (const auto& edge :
+                 YOLOHelpers::cocoSkeletonEdges(qtCompatSizeInt(set.kpts))) {
                 const int a = edge.first, b = edge.second;
                 if (a >= set.kpts.size() || b >= set.kpts.size()) continue;
                 const YOLOKeypoint& ka = set.kpts[a];

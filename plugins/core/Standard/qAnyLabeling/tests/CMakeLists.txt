@@ -752,6 +752,21 @@ foreach(family yolo11s-pose-source yolo26s-pose yolov8n-pose-source)
     cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_${family}_run_path)
     set_tests_properties(test_qanylabeling_${family}_run_path PROPERTIES TIMEOUT 600)
 endforeach()
+foreach(scale s m l)
+    set(family yolov6lite-${scale}-face-source)
+    cloudviewer_add_test(NAME test_qanylabeling_${family}_run_path
+        COMMAND ${_qal_workspace_test_prefix}
+            $<TARGET_FILE:test_qanylabeling_run_path> $<TARGET_FILE:QANYLABELING_PLUGIN>
+            --yolo-face-catalog ${CMAKE_BINARY_DIR}/Testing/qanylabeling_${family}.json
+            ${family})
+    set_property(TEST test_qanylabeling_${family}_run_path APPEND PROPERTY LABELS "model;e2e")
+    cloudviewer_set_plugin_test_env(test_qanylabeling_${family}_run_path)
+    if(QANYLABELING_XVFB_RUN)
+        set_property(TEST test_qanylabeling_${family}_run_path APPEND PROPERTY
+            ENVIRONMENT "QT_QPA_PLATFORM=xcb")
+    endif()
+    set_tests_properties(test_qanylabeling_${family}_run_path PROPERTIES TIMEOUT 600)
+endforeach()
 foreach(family yolo11s-obb-source yolo26s-obb-1024 yolov8s-obb-source)
     cloudviewer_add_test(NAME test_qanylabeling_${family}_run_path
         COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN>
