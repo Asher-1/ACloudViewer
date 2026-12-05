@@ -18,11 +18,15 @@ Usage: python3 track_parity_check.py [--harness <bin>] [--frames N]
 Not a ctest — needs the ultralytics package and a detector checkpoint.
 """
 import argparse
+import hashlib
+import importlib
 import io
+import json
 import os
 from pathlib import Path
 import subprocess
 import sys
+import types
 
 import numpy as np
 
@@ -231,14 +235,272 @@ def diff_frames(official, cpp):
     return problems
 
 
+def original_obb_frames(sequence):
+    """Read pinned detector rows; keep RGB pixels on disk until each update."""
+    data = json.loads(sequence.read_text())
+    if data.get("schema") != 1 or data.get("task") != "obb":
+        raise ValueError("expected an OBB sequence with schema 1")
+    frames = data.get("frames", [])
+    if not frames:
+        raise ValueError("empty tracker sequence")
+    previous = -1
+    for frame in frames:
+        index = frame["id"]
+        if not isinstance(index, int) or index <= previous:
+            raise ValueError("frame identities must be increasing integers")
+        previous = index
+        # Match the official detector's float32 arrays before either tracker.
+        rows = np.asarray(frame["detections"], dtype=np.float32)
+        if rows.size == 0:
+            rows = rows.reshape(0, 7)
+        if (rows.ndim != 2 or rows.shape[1] != 7 or
+                not np.isfinite(rows).all() or (rows[:, 2:4] <= 0).any() or
+            (rows[:, 4] < 0).any() or (rows[:, 4] > 1).any() or
+            (rows[:, 5] < 0).any() or
+            (rows[:, 5] != rows[:, 5].astype(int)).any() or
+            (np.abs(rows[:, 6]) > 3.1515927).any()):
+            raise ValueError(f"invalid OBB detection rows in frame {index}")
+        frame["detections"] = rows
+        if "rgb" in frame:
+            path = (sequence.parent / frame["rgb"]).resolve()
+            width, height = frame["width"], frame["height"]
+            if (not isinstance(width, int) or not isinstance(height, int) or
+                    min(width, height) < 1 or max(width, height) > 16384 or
+                    width * height * 3 > 256 * 1024 * 1024 or
+                    path.stat().st_size != width * height * 3):
+                raise ValueError("invalid tightly packed RGB8 frame")
+            frame["rgb"] = path
+    return frames
+
+
+def cpp_obb_track(harness, config, frames):
+    """Use the existing tracker owner with exact OBB rows and optional pixels."""
+    lines = ["TRACK_CONFIG " + json.dumps(str(config), ensure_ascii=False)]
+    expected = set()
+    for frame in frames:
+        rows = frame["detections"]
+        # The pinned YOLO.predict_shapes does not advance on empty detections.
+        if not len(rows):
+            continue
+        expected.add(frame["id"])
+        head = f'OBB {frame["id"]} {len(rows)}'
+        if "rgb" in frame:
+            head = (f'OBB_RGB {frame["id"]} {len(rows)} '
+                    f'{frame["width"]} {frame["height"]} ' +
+                    json.dumps(str(frame["rgb"]), ensure_ascii=False))
+        values = []
+        for index, row in enumerate(rows):
+            values.extend(
+                format(float(row[i]), ".9g") for i in (0, 1, 2, 3, 6, 4))
+            values.extend((str(int(row[5])), str(index)))
+        lines.append(head + " " + " ".join(values))
+    result = subprocess.run([str(harness)],
+                            input="\n".join(lines) + "\n",
+                            capture_output=True,
+                            text=True,
+                            timeout=300)
+    if result.returncode:
+        raise RuntimeError(
+            f"OBB tracker harness failed: {result.stderr[-2000:]}")
+    output = {frame["id"]: [] for frame in frames}
+    seen = set()
+    for line in result.stdout.splitlines():
+        if not line.startswith("F"):
+            continue
+        head, _, rest = line.partition(" ")
+        index = int(head[1:])
+        if index not in expected or index in seen:
+            raise ValueError("unexpected or duplicate tracker frame")
+        seen.add(index)
+        for token in rest.split("] ["):
+            token = token.strip("[] ")
+            if not token:
+                continue
+            row = [float(value) for value in token.split(",")]
+            if (len(row) != 9 or not np.isfinite(row).all() or row[5] <= 0 or
+                    any(row[i] != int(row[i]) for i in (5, 7, 8)) or
+                    min(row[7:]) < 0):
+                raise ValueError("invalid OBB tracker output")
+            output[index].append(row)
+    if seen != expected:
+        raise ValueError("missing tracker frames")
+    return [output[frame["id"]] for frame in frames], result.stdout
+
+
+def diff_obb_frames(official, candidate):
+    """O(N): align by unique IDs; every coordinate and discrete field matters."""
+    if len(official) != len(candidate):
+        return ["frame count differs"]
+    problems = []
+    for index, (expected, actual) in enumerate(zip(official, candidate)):
+        expected_ids = {row[5]: row for row in expected}
+        actual_ids = {row[5]: row for row in actual}
+        if (len(expected_ids) != len(expected) or
+                len(actual_ids) != len(actual) or
+                expected_ids.keys() != actual_ids.keys()):
+            problems.append(f"F{index}: track identities differ")
+            continue
+        for identity, row in expected_ids.items():
+            other = actual_ids[identity]
+            if row[7:] != other[7:]:
+                problems.append(
+                    f"F{index} id{identity}: class or row index differs")
+            if any(abs(row[i] - other[i]) > TOL_COORD for i in range(4)):
+                problems.append(f"F{index} id{identity}: geometry differs")
+            if abs(row[4] - other[4]) > 1e-5:
+                problems.append(f"F{index} id{identity}: angle differs")
+            if abs(row[6] - other[6]) > TOL_SCORE:
+                problems.append(f"F{index} id{identity}: confidence differs")
+    return problems
+
+
+def check_original_obb(args):
+    """Compare with the pinned X-AnyLabeling tracker, including its RGB GMC path.
+
+    This certifies tracker association on supplied detector rows only. Model
+    accuracy, the no-track shape fallback and real video/UI are separate gates.
+    """
+    import cv2
+    import yaml
+
+    sys.path.insert(0, str(REPOSITORY_ROOT / "core/AICore/tests/yolo"))
+    from test_yolo_official_reference import digest, source_identity
+
+    source = args.xanylabeling_source.resolve()
+    provenance = source_identity(source, args.source_revision, "anylabeling")
+    config = source / "anylabeling/configs/auto_labeling" / args.source_config
+    pinned = subprocess.check_output([
+        "git", "-C",
+        str(source), "show",
+        f"{args.source_revision}:{config.relative_to(source).as_posix()}"
+    ])
+    if config.read_bytes() != pinned:
+        raise ValueError("modified original tracker configuration")
+    model_config = yaml.safe_load(pinned)
+    if model_config["type"] not in ("yolo11_obb_track", "yolov8_obb_track"):
+        raise ValueError("expected an original OBB tracker configuration")
+    settings = model_config["tracker"]
+    if settings["tracker_type"] != "botsort" or settings["with_reid"]:
+        raise ValueError("expected the original motion-only BoT-SORT contract")
+    directory = source / "anylabeling/services/auto_labeling/trackers"
+    files = {}
+    for path in directory.rglob("*.py"):
+        original = subprocess.check_output([
+            "git", "-C",
+            str(source), "show",
+            f"{args.source_revision}:{path.relative_to(source).as_posix()}"
+        ])
+        if path.read_bytes() != original:
+            raise ValueError(f"modified original tracker: {path}")
+        files[str(path.relative_to(source))] = digest(path)
+    # Load the unchanged relative-import package without importing the Qt UI
+    # or its unrelated tracker registry. No tracker method is replaced.
+    package = "_xanylabeling_pinned_tracker"
+    module = types.ModuleType(package)
+    module.__path__ = [str(directory)]
+    for name in list(sys.modules):
+        if name == package or name.startswith(package + "."):
+            del sys.modules[name]
+    sys.modules[package] = module
+    original_type = importlib.import_module(package + ".bot_sort").BOTSORT
+    cv2.setNumThreads(args.threads)
+    frames = original_obb_frames(args.sequence)
+    for frame in frames:
+        if "rgb" in frame and digest(frame["rgb"]) != frame["pixel_sha256"]:
+            raise ValueError("RGB8 pixel pin mismatch")
+    flat = args.json_out.with_suffix(".tracker.yaml")
+    flat.parent.mkdir(parents=True, exist_ok=True)
+    flat.write_text(yaml.safe_dump(settings))
+    harness_pin = digest(args.harness)
+    references, candidates, hashes = [], [], []
+    for _ in range(2):
+        cv2.setRNGSeed(0)
+        tracker = original_type(types.SimpleNamespace(**settings),
+                                frame_rate=30)
+        reference = []
+        for frame in frames:
+            rows = frame["detections"]
+            if not len(rows):
+                reference.append([])
+                continue
+            image = None
+            if "rgb" in frame:
+                image = np.frombuffer(frame["rgb"].read_bytes(), dtype=np.uint8)
+                image = image.reshape(frame["height"], frame["width"], 3)
+            # Preserve the original RGB bytes even though its GMC calls
+            # BGR2GRAY. A color-order mismatch must fail rather than be hidden.
+            tracked = tracker.update(rows[:, 4], rows[:, [0, 1, 2, 3, 6]],
+                                     rows[:, 5], image)
+            tracked = np.asarray(tracked).reshape(-1, 9)
+            if not np.isfinite(tracked).all():
+                raise ValueError("non-finite original tracker result")
+            reference.append(tracked.tolist())
+        candidate, stdout = cpp_obb_track(args.harness, flat, frames)
+        references.append(reference)
+        candidates.append(candidate)
+        hashes.append(hashlib.sha256(stdout.encode()).hexdigest())
+    problems = diff_obb_frames(references[0], candidates[0])
+    problems.extend(diff_obb_frames(references[1], candidates[1]))
+    rows = sum(len(frame) for frame in references[0])
+    stable = references[0] == references[1] and candidates[0] == candidates[1]
+    inputs_unchanged = (digest(args.harness) == harness_pin and
+                        flat.read_text() == yaml.safe_dump(settings) and all(
+                            digest(frame["rgb"]) == frame["pixel_sha256"]
+                            for frame in frames
+                            if "rgb" in frame))
+    provenance.update(config_sha256=digest(config),
+                      tracker_files=files,
+                      tracker_config=settings)
+    report = dict(
+        reference_id=f"X-AnyLabeling@{args.source_revision}:{digest(config)}",
+        source_provenance=provenance,
+        harness_sha256=harness_pin,
+        sequence_sha256=digest(args.sequence),
+        frames=len(frames),
+        reference_rows=rows,
+        coordinate_tolerance_px=TOL_COORD,
+        confidence_tolerance=TOL_SCORE,
+        angle_tolerance_rad=1e-5,
+        empty_frames_skip_update=True,
+        original_rgb_gmc_preserved=True,
+        gmc_frames=sum("rgb" in frame and len(frame["detections"]) > 0
+                       for frame in frames),
+        token_hash=hashes[0],
+        stable=stable,
+        inputs_unchanged=inputs_unchanged,
+        problems=problems,
+        official=references[0],
+        candidate=candidates[0],
+        model_acceptance=False,
+        video_ui_acceptance=False,
+        scope="Association on identical supplied OBB detector rows only",
+        passed=rows > 0 and stable and inputs_unchanged and not problems)
+    args.json_out.write_text(json.dumps(report, indent=2) + "\n")
+    return 0 if report["passed"] else 1
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--harness", default=None)
     ap.add_argument("--frames", type=int, default=30)
     ap.add_argument("--detector", default="yolo26n.pt")
+    ap.add_argument("--xanylabeling-source", type=Path)
+    ap.add_argument("--source-revision")
+    ap.add_argument("--source-config")
+    ap.add_argument("--sequence", type=Path)
+    ap.add_argument("--json-out", type=Path)
+    ap.add_argument("--threads", type=int, default=4)
     args = ap.parse_args()
     if args.harness is None:
         args.harness = str(resolve_build_binary("track_parity_harness"))
+    if args.xanylabeling_source:
+        if (not args.source_revision or not args.source_config or
+                Path(args.source_config).name != args.source_config or
+                not args.sequence or not args.json_out or
+                not 1 <= args.threads <= 6):
+            ap.error("original OBB tracking requires revision, config, sequence, "
+                     "output and 1-6 threads")
+        return check_original_obb(args)
 
     from ultralytics import YOLO
     model = YOLO(args.detector)
@@ -264,4 +526,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

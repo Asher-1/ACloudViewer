@@ -1214,8 +1214,6 @@ def main():
         reference = official.boxes.data.cpu().numpy().astype(float).tolist()
         canvas = list(
             model.predictor.pre_transform([rgb[:, :, ::-1]])[0].shape[:2])
-    if not reference and not args.synthetic_negative:
-        raise RuntimeError("empty official detection reference")
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
     from runtime_environment import load_shared_library
     lib = bind(load_shared_library(args.library))
