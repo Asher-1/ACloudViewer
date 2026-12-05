@@ -3846,3 +3846,27 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
 - Evidence: sam-negative-v836-tracker/{source-before.json,landing.json,
   static-checks.json,run_gate.py,serial-queue.json}; later receipts must be
   reviewed before closing this item. Both root TODO documents remain required.
+
+### Continuation v837: exact trained car/bus OBB source variants
+
+- Added two pinned offline variants to the existing YOLO converter. These
+  original trackers use custom two-class car/bus weights, not the generic
+  fifteen-class OBB checkpoint. Every learned parameter and shared bias must
+  match the official export by name, shape and value; the fixed DFL projection
+  and complete convolution inventory remain mandatory. Existing GGML graph,
+  C ABI and runtime owners are reused. Only F32 is proposed for qualification.
+- The existing original-source probe accepts the unchanged tracking adapters
+  for detector-component comparison and explicitly reports tracking acceptance
+  as false. Twenty-seven tiny parameter rejection/preservation checks pass;
+  185 existing conversion routes remain unchanged across pending variants.
+- Both official release files and their SHA-256 values are retained. The
+  original YOLO11 configuration has a broken filename URL; the actual official
+  release attachment was resolved without inventing a replacement model.
+- The queued isolated local manifest uses the common validator on native CPU,
+  CUDA and Vulkan. It requires a positive original input for each model and
+  preserves existing per-box geometry, score and repeatability thresholds.
+  Conversion, numerical gates, published catalog entries, tracker ID/GMC and
+  actual video/UI integration remain unverified. No complete model or tracking
+  migration is claimed. Evidence: obb-track-v837-source/{source-downloads.json,
+  trained-pins.json,static-checks.json,route-checks.json,landing.json,
+  inputs.json,run_gate.py}. Both TODO documents remain required.

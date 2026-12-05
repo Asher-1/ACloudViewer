@@ -174,7 +174,8 @@ def xanylabeling_reference(args, rgb):
             "yolo11_cls",
         ),
         "pose": ("yolov8_pose", "yolo11_pose", "yolo26_pose", "yolov6_face"),
-        "obb": ("yolov8_obb", "yolo11_obb", "yolo26_obb"),
+        "obb": ("yolov8_obb", "yolo11_obb", "yolo26_obb", "yolov8_obb_track",
+                "yolo11_obb_track"),
         "seg": ("yolov5_seg", "yolov8_seg", "yolo11_seg", "yolo26_seg")
     }[task]
     if config["type"] not in allowed:
@@ -199,7 +200,8 @@ def xanylabeling_reference(args, rgb):
             compile(ast.Module(body=[adapter], type_ignores=[]), relative,
                     "exec"), scope)
     if config["type"] in ("yolow", "yolov9", "yolo12", "yolov5", "yolov6",
-                          "yolov7", "gold_yolo", "yolov5_seg"):
+                          "yolov7", "gold_yolo", "yolov5_seg",
+                          "yolov8_obb_track", "yolo11_obb_track"):
         adapter = next(
             n for n in ast.parse(read(prefix + config["type"] + ".py")).body
             if isinstance(n, ast.ClassDef) and n.name == ({
@@ -210,7 +212,9 @@ def xanylabeling_reference(args, rgb):
                 "yolov5_seg": "YOLOv5_Seg",
                 "yolov6": "YOLOv6",
                 "yolov7": "YOLOv7",
-                "gold_yolo": "Gold_YOLO"
+                "gold_yolo": "Gold_YOLO",
+                "yolov8_obb_track": "YOLOv8_Obb_Tracker",
+                "yolo11_obb_track": "YOLO11_Obb_Tracker"
             }[config["type"]]))
         if (len(adapter.bases) != 1 or
                 not isinstance(adapter.bases[0], ast.Name) or
@@ -441,18 +445,34 @@ def xanylabeling_reference(args, rgb):
         ]
     reference = reference.tolist()
     return reference, list(blob.shape[2:]), {
-        "consumed_files_sha256": files,
-        "config_name": config["name"],
-        "checkpoint_url": config["model_path"],
-        "reference_runtime": ort.__version__,
+        "consumed_files_sha256":
+            files,
+        "config_name":
+            config["name"],
+        "checkpoint_url":
+            config["model_path"],
+        "reference_runtime":
+            ort.__version__,
         # The pinned constructor ignores historical threshold aliases.
-        "config_confidence": config.get("conf_threshold", 0.25),
-        "config_iou": config.get("iou_threshold", 0.45),
-        "config_end2end": source.end2end,
-        "config_max_det": source.max_det,
-        "postprocess_box_space": "canvas" if canvas_boxes else "source_image",
-        "comparison_box_space": "source_image",
-        "postprocess_boxes": postprocess_boxes.tolist()
+        "config_confidence":
+            config.get("conf_threshold", 0.25),
+        "config_iou":
+            config.get("iou_threshold", 0.45),
+        "config_end2end":
+            source.end2end,
+        "config_max_det":
+            source.max_det,
+        "postprocess_box_space":
+            "canvas" if canvas_boxes else "source_image",
+        "comparison_box_space":
+            "source_image",
+        "postprocess_boxes":
+            postprocess_boxes.tolist(),
+        **({
+            "component_scope": "obb_detector_before_tracking",
+            "tracking_acceptance": False,
+            "tracker_configuration": config["tracker"]
+        } if config["type"] in ("yolov8_obb_track", "yolo11_obb_track") else {})
     }
 
 
@@ -602,8 +622,7 @@ def bind(library):
         "free": (None, [c.c_void_p]),
         "last_error": (c.c_char_p, [c.c_void_p]),
         "context_device": (c.c_char_p, [c.c_void_p]),
-        "detect_image": (c.c_int, [c.c_void_p,
-                                   c.POINTER(ImageView)]),
+        "detect_image": (c.c_int, [c.c_void_p, c.POINTER(ImageView)]),
         "detection_count": (c.c_int, [c.c_void_p]),
         "detection_at": (Detection, [c.c_void_p, c.c_int]),
         "pose_image": (c.c_void_p, [c.c_void_p,
@@ -617,15 +636,13 @@ def bind(library):
         "pose_result_free": (None, [c.c_void_p]),
         "options_set_mask_policy": (c.c_int, [c.c_void_p, c.c_int]),
         "options_get_mask_policy": (c.c_int, [c.c_void_p]),
-        "seg_image": (c.c_void_p, [c.c_void_p,
-                                   c.POINTER(ImageView)]),
+        "seg_image": (c.c_void_p, [c.c_void_p, c.POINTER(ImageView)]),
         "seg_det_count": (c.c_int, [c.c_void_p]),
         "seg_det_at": (Detection, [c.c_void_p, c.c_int]),
         "seg_mask_at": (Plane, [c.c_void_p, c.c_int]),
         "seg_canvas_mask_at": (MaskWindow, [c.c_void_p, c.c_int]),
         "seg_result_free": (None, [c.c_void_p]),
-        "obb_image": (c.c_void_p, [c.c_void_p,
-                                   c.POINTER(ImageView)]),
+        "obb_image": (c.c_void_p, [c.c_void_p, c.POINTER(ImageView)]),
         "obb_count": (c.c_int, [c.c_void_p]),
         "obb_at": (OrientedBox, [c.c_void_p, c.c_int]),
         "obb_result_free": (None, [c.c_void_p]),

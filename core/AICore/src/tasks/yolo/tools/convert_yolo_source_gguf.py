@@ -83,6 +83,41 @@ NATIVE_CLASSIFY_PINS = {
     }
 }
 
+TRAINED_OBB_PINS = {
+    'yolo11s-car-bus-obb': {
+        'source':
+            '866cd3ee41978f019e69482c426a67751a01abb65c88672c57cc8cc15ccb3173',
+        'config':
+            '65f8e1634bedbf2387ec72d72317d3feb2688b3d39796fab8e3b315b065d30a3',
+        'converter':
+            '54c7394848bd68f54e2499d4e994f1bfb1cfbea9944ad74d090ac5d9c8a661d9',
+        'topology':
+            '147a3bc56ae129d3760419f6c5d674f7d4f635ca9c5098aec90d1aeb376faea6',
+        'config_name':
+            'yolo11s_obb_botsort',
+        'topology_file':
+            'ultralytics/cfg/models/11/yolo11-obb.yaml',
+        'scale':
+            's'
+    },
+    'yolov8n-car-bus-obb': {
+        'source':
+            '1ddc3a3bdf737630cc01552d1ff2db09ffa311f0362a4256ac8087884d56d518',
+        'config':
+            '28d418706bd880a988dd2d85c6cebc2ce3b62babad343f14d8617d812e229a66',
+        'converter':
+            '54c7394848bd68f54e2499d4e994f1bfb1cfbea9944ad74d090ac5d9c8a661d9',
+        'topology':
+            '3b0967731e6978a053368df18646d5c73ff5aa5cd5251e19db335ea11fcd0f18',
+        'config_name':
+            'yolov8n_obb_botsort',
+        'topology_file':
+            'ultralytics/cfg/models/v8/yolov8-obb.yaml',
+        'scale':
+            'n'
+    }
+}
+
 YOLOV6_FACE_PINS = {
     "yolov6lite-s-face": {
         "source":
@@ -2054,7 +2089,7 @@ def main():
         "--checkpoint",
         type=Path,
         help=
-        "Official pinned YOLO PyTorch topology checkpoint; unused for native YOLOv9 conversion"
+        "Pinned YOLO topology checkpoint; unused for native exports or trained OBB YAML topology"
     )
     parser.add_argument("--upstream",
                         type=Path,
@@ -2065,14 +2100,14 @@ def main():
                         required=True,
                         help="Pinned ultralytics-ggml checkout")
     parser.add_argument("--threads", type=int, default=4)
-    parser.add_argument("--variant",
-                        choices=("yolo11s", "yolo11s-seg", "yolo11s-pose",
-                                 "yolo11s-obb", "yolo11s-cls", *YOLOV8_PINS,
-                                 *WORLD_PINS, *YOLOV10_PINS, *YOLOV9_PINS,
-                                 *ANCHOR_PINS, *YOLO12_PINS, *YOLOV6_PINS,
-                                 *GOLD_PINS, *DOCLAYOUT_PINS,
-                                 *NATIVE_CLASSIFY_PINS, *YOLOV6_FACE_PINS),
-                        default="yolo11s")
+    parser.add_argument(
+        "--variant",
+        choices=("yolo11s", "yolo11s-seg", "yolo11s-pose", "yolo11s-obb",
+                 "yolo11s-cls", *YOLOV8_PINS, *WORLD_PINS, *YOLOV10_PINS,
+                 *YOLOV9_PINS, *ANCHOR_PINS, *YOLO12_PINS, *YOLOV6_PINS,
+                 *GOLD_PINS, *DOCLAYOUT_PINS, *NATIVE_CLASSIFY_PINS,
+                 *YOLOV6_FACE_PINS, *TRAINED_OBB_PINS),
+        default="yolo11s")
     args = parser.parse_args()
     if args.threads < 1:
         parser.error("threads must be positive")
@@ -2087,6 +2122,7 @@ def main():
     area = args.variant in YOLO12_PINS
     segment = args.variant == "yolo11s-seg"
     pose = "-pose" in args.variant
+    trained_obb = args.variant in TRAINED_OBB_PINS
     obb = args.variant.endswith("-obb")
     classify = args.variant.endswith("-cls")
     pins = CLASSIFY_PINS if classify else SEGMENT_PINS if segment else POSE_PINS if pose else OBB_PINS if obb else PINS
@@ -2100,6 +2136,8 @@ def main():
                 ANCHOR_PINS if anchor_based else YOLOV9_PINS)[args.variant]
     elif area:
         pins = YOLO12_PINS[args.variant]
+    elif trained_obb:
+        pins = TRAINED_OBB_PINS[args.variant]
     config_file = (
         "anylabeling/configs/auto_labeling/yolo11s_cls.yaml"
         if classify else "anylabeling/configs/auto_labeling/yolo11s_seg.yaml"
@@ -2109,7 +2147,7 @@ def main():
     if args.variant in YOLOV8_PINS or args.variant in YOLOV10_PINS or world or area:
         config_file = "anylabeling/configs/auto_labeling/" + args.variant.replace(
             "-", "_") + ".yaml"
-    if native:
+    if native or trained_obb:
         config_file = "anylabeling/configs/auto_labeling/" + pins[
             "config_name"] + ".yaml"
     check_checkout(args.upstream, SOURCE_REVISION, [config_file])
@@ -2121,8 +2159,10 @@ def main():
         "config": args.upstream / config_file,
         "converter": args.converter_source / CONVERTER_FILE
     }
-    if native:
+    if native or trained_obb:
         del inputs["checkpoint"]
+        if trained_obb:
+            inputs["topology"] = args.converter_source / pins["topology_file"]
     elif args.checkpoint is None:
         parser.error("--checkpoint is required for topology conversion")
     for name, path in inputs.items():
@@ -2130,7 +2170,8 @@ def main():
             parser.error(f"pinned input differs: {path}")
     # Full Q8 and a final-convolution F16 recipe both change the source's
     # top label on Zidane. Register only independently qualified precisions.
-    quantizations = (("f32", "f16") if native_classify else
+    quantizations = (("f32",) if trained_obb else
+                     ("f32", "f16") if native_classify else
                      ("f32",) if doclayout else ("f32", "f16", "q8_0"))
     outputs = [
         args.output / f"{args.variant}-source-{q}.gguf" for q in quantizations
@@ -2186,16 +2227,35 @@ def main():
                 args.converter_source.resolve()):
             parser.error("Ultralytics was imported outside the pinned checkout")
         torch.set_num_threads(args.threads)
-        model = converter.YOLO(str(args.checkpoint)).model.cpu().float().eval()
+        if trained_obb:
+            import yaml
+            from ultralytics.nn.tasks import OBBModel
+
+            topology = yaml.safe_load(inputs["topology"].read_text())
+            topology["scale"] = pins["scale"]
+            classes = yaml.safe_load(inputs["config"].read_text())["classes"]
+            if classes != ["car", "bus"]:
+                raise ValueError("pinned trained OBB class order differs")
+            model = OBBModel(topology, nc=len(classes), verbose=False)
+            model = model.cpu().float().eval()
+            model.names = dict(enumerate(classes))
+        else:
+            model = converter.YOLO(str(
+                args.checkpoint)).model.cpu().float().eval()
         model.fuse()
         graph = onnx.load(args.source).graph
-        if args.variant in YOLOV8_PINS or area:
+        if args.variant in YOLOV8_PINS or area or trained_obb:
             # Old exports and newer topology checkpoints can carry different
             # training weights. Their exact named parameters identify the mapping.
             from onnx import numpy_helper
             values = {
                 t.name: numpy_helper.to_array(t) for t in graph.initializer
             }
+            if trained_obb:
+                # Old exports share some learned biases through Identity.
+                for node in graph.node:
+                    if node.op_type == "Identity" and node.input[0] in values:
+                        values[node.output[0]] = values[node.input[0]]
             if area:
                 values, area_aliases = area_source_parameters(model, graph)
             parameters = dict(model.named_parameters())
@@ -2216,7 +2276,7 @@ def main():
                                          name)
                     parameter.copy_(torch.from_numpy(value.copy()))
         size = 224 if classify else 1024 if obb else 640
-        if args.variant in YOLOV8_PINS:
+        if args.variant in YOLOV8_PINS or trained_obb:
             dimensions = [
                 d.dim_value for d in graph.input[0].type.tensor_type.shape.dim
             ]
@@ -2234,9 +2294,10 @@ def main():
             builder.ops[-1].params["crop_first"] = 1
         known, folds = prepare_world_parameters(builder, model,
                                                 graph) if world else ({}, [])
-        groups = (sum(n.op_type in ("Conv", "Gemm") for n in graph.node) -
-                  (0 if classify else 1)
-                 ) if world or args.variant in YOLOV8_PINS else None
+        groups = (
+            sum(n.op_type in ("Conv", "Gemm") for n in graph.node) -
+            (0 if classify else 1)
+        ) if world or args.variant in YOLOV8_PINS or trained_obb else None
         if args.variant in YOLOV10_PINS or area:
             groups = sum(n.op_type == "Conv" for n in graph.node) - 1
         if area:
