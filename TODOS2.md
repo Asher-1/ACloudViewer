@@ -4473,3 +4473,24 @@ continuation evidence root. These checks do not qualify inference accuracy.
   identities are in obb-track-v837-source/serial-recovery-stop.json. The
   six retained gates restart only after all earlier owners finish. Both TODO
   documents remain required; complete migration and regression are unfinished.
+
+### v838 continuation: Grounding CUDA and the consolidated queue
+
+- The frozen new runtime passes all 23 Grounding CUDA accuracy scenarios,
+  each with two process repeats against pinned independent source captures.
+  The report SHA-256 is
+  `25c171cae8ad44f44c4652fe1ec8b0dd2a3741cee9846ceaf97633cb15de3446`;
+  serial-recovery-v838/grounding-cuda-23-review.json verifies backend identity
+  and unchanged runtime bytes. This developer-profile result is not controlled
+  performance or complete release evidence. CPU is running; Vulkan still has
+  14 passing rows and nine VRAM-guard skips awaiting the exact supplement.
+- The initial five-owner recovery plan above was further consolidated before
+  any waiting successor started. One owner now waits only for Grounding's
+  terminal receipt, then runs all 11 retained gates sequentially. The first
+  gate includes the unchanged Vulkan supplement. Exact stopped, childless
+  waiter identities are in serial-recovery-v838/replace-owned-waiters.json;
+  anchors.json and run_queue.py describe the active plan. Compilation, model
+  runs and CTest remain serial with at most six compute threads.
+- Declaration coverage remains 163/204, with 41 unmatched configurations.
+  Both TODO documents remain necessary until model, workflow and UI evidence
+  closes the remaining gaps.
