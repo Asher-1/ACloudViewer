@@ -574,9 +574,15 @@ int main(int argc, char* argv[]) {
 
     // Let Qt resolve the platform when it constructs QApplication and reads
     // the bundle's qt.conf. applicationDirPath() requires an app instance.
+    // Cocoa leads the list because it is the only bundled macOS platform that
+    // implements createPlatformOpenGLContext(); offscreen and minimal have no
+    // GL context, so preferring them makes -SILENT runs fail every GL plugin
+    // (qPCV) with "This plugin does not support createPlatformOpenGLContext!".
+    // They stay in the list for sessions without a window server, and an
+    // explicit QT_QPA_PLATFORM still overrides the whole list.
     if (commandLine && QByteArray(argv[1]).toUpper() == "-SILENT" &&
         qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) {
-        qputenv("QT_QPA_PLATFORM", "offscreen;minimal;cocoa");
+        qputenv("QT_QPA_PLATFORM", "cocoa;offscreen;minimal");
     }
 #else
     bool commandLine = (argc > 1) && (argv[1][0] == '-');

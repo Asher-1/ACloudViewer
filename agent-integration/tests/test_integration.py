@@ -1706,8 +1706,9 @@ class TestLevel3_HeadlessProcessing:
     directly via subprocess so they work with both installed binaries and
     build-directory binaries.
 
-    Note: On macOS, -SILENT selects the bundled offscreen platform plugin
-    when QT_QPA_PLATFORM is unset; GUI sessions continue to use Cocoa.
+    Note: On macOS, -SILENT prefers the bundled Cocoa platform plugin when
+    QT_QPA_PLATFORM is unset, because only Cocoa provides an OpenGL context;
+    offscreen/minimal stay as fallbacks for sessions without a window server.
     """
 
     @pytest.fixture
