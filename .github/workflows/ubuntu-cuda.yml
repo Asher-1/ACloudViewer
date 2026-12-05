@@ -14,6 +14,8 @@ on:
 
   release:
     types: [released]
+    # Product releases only; dependency releases (linux/windows-prebuild-deps)
+    # are excluded in skip-check: release events do not support a tags filter.
 
   pull_request:
     types: [opened, reopened, synchronize]
@@ -37,7 +39,8 @@ jobs:
       - name: Skip check
         id: check
         run: |
-          if [ "${GITHUB_REPOSITORY}" == "Asher-1/ACloudViewer" ]; then
+          if [ "${GITHUB_REPOSITORY}" == "Asher-1/ACloudViewer" ] && \
+             { [ "${GITHUB_EVENT_NAME}" != "release" ] || [[ "${GITHUB_REF}" == refs/tags/v* ]]; }; then
             echo "skip=no" >> $GITHUB_OUTPUT
           else
             echo "skip=yes" >> $GITHUB_OUTPUT
@@ -62,7 +65,10 @@ jobs:
         include:
           - CI_CONFIG: cuda-focal
           - CI_CONFIG: cuda-jammy
+          # noble/resolute default to Qt6 (apt 6.4.2 / 6.10.2); resolute uses
+          # the CUDA 13.x base image (NVIDIA publishes no 12.6.3 ubuntu26.04).
           - CI_CONFIG: cuda-noble
+          - CI_CONFIG: cuda-resolute
     env:
       # Export everything from matrix to be easily used.
       # Docker tag and ccache names must be consistent with docker_build.sh
@@ -308,6 +314,11 @@ jobs:
             RUNNER: ubuntu-22.04
           - CI_CONFIG: cuda-noble
             RUNNER: ubuntu-24.04
+          # GitHub has no ubuntu-26.04 hosted runner; the .run installer
+          # bundles its own Qt6 libs, so the runner release is irrelevant
+          # (runs-on is ubuntu-latest for every cell).
+          - CI_CONFIG: cuda-resolute
+            RUNNER: ubuntu-24.04
 
     steps:
       - name: Checkout ACloudViewer
@@ -323,8 +334,7 @@ jobs:
 
       - name: Install system dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
+          sudo bash docker/scripts/apt_install.sh \
             libgl1-mesa-dev libfontconfig1 libfreetype6 \
             libxcb1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
             libxcb-keysyms1 libxcb-randr0 libxcb-render0 \

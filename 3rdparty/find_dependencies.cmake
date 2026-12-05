@@ -177,7 +177,9 @@ function(build_3rdparty_library name)
             target_include_directories(${name} SYSTEM INTERFACE $<BUILD_INTERFACE:${incl_path}>)
         endforeach ()
     endif ()
-    if (BUILD_SHARED_LIBS OR arg_PUBLIC)
+    # A static consumer must retain private link dependencies in its SDK export.
+    # Shared consumers absorb those dependencies; only public ones remain exposed.
+    if (NOT BUILD_SHARED_LIBS OR arg_PUBLIC)
         install(TARGETS ${name} EXPORT ${PROJECT_NAME}Targets
                 RUNTIME DESTINATION ${CloudViewer_INSTALL_BIN_DIR}
                 ARCHIVE DESTINATION ${CloudViewer_INSTALL_LIB_DIR}
@@ -544,6 +546,13 @@ endif ()
 #    GROUPED
 #        add "-Wl,--start-group" libx.a liby.a libz.a "-Wl,--end-group" around
 #        the libraries.
+#    GROUPED_ALIAS
+#        same as GROUPED but emits the GNU ld short aliases "-Wl,-(" / "-Wl,-)".
+#        CMake de-duplicates identical link flags, so when two GROUPED targets
+#        (e.g. MKL and VTK) land on one link line their --start-group/--end-group
+#        collapse into a single empty group and every archive falls outside it.
+#        Use GROUPED_ALIAS on the second target so its group flags are distinct
+#        strings and survive de-duplication (both groups stay intact).
 #    INCLUDE_DIRS
 #        the temporary location where the library headers have been installed.
 #        Trailing slashes have the same meaning as with install(DIRECTORY).
@@ -568,7 +577,7 @@ endif ()
 #        already lists these files in its BUILD_BYPRODUCTS.
 #
 function(import_3rdparty_library name)
-    cmake_parse_arguments(arg "PUBLIC;HEADER;INCLUDE_ALL;HIDDEN;GROUPED" "LIB_DIR;PRODUCED_BY" "INCLUDE_DIRS;LIBRARIES;DEPENDS" ${ARGN})
+    cmake_parse_arguments(arg "PUBLIC;HEADER;INCLUDE_ALL;HIDDEN;GROUPED;GROUPED_ALIAS" "LIB_DIR;PRODUCED_BY" "INCLUDE_DIRS;LIBRARIES;DEPENDS" ${ARGN})
     if (arg_UNPARSED_ARGUMENTS)
         message(STATUS "Unparsed: ${arg_UNPARSED_ARGUMENTS}")
         message(FATAL_ERROR "Invalid syntax: import_3rdparty_library(${name} ${ARGN})")
@@ -619,6 +628,8 @@ function(import_3rdparty_library name)
         endif ()
         if(arg_GROUPED AND UNIX AND NOT APPLE)
             target_link_libraries(${name} INTERFACE "-Wl,--start-group")
+        elseif(arg_GROUPED_ALIAS AND UNIX AND NOT APPLE)
+            target_link_libraries(${name} INTERFACE "-Wl,-(")
         endif()
         set(link_byproducts "")
         foreach (arg_LIBRARY IN LISTS arg_LIBRARIES)
@@ -635,6 +646,9 @@ function(import_3rdparty_library name)
             target_link_libraries(${name} INTERFACE
                     "$<BUILD_INTERFACE:$<$<AND:${HIDDEN},${FLAG_load_hidden}>:-load_hidden >${arg_LIB_DIR}/${library_filename}>")
             if (NOT BUILD_SHARED_LIBS OR arg_PUBLIC)
+                install(FILES ${arg_LIB_DIR}/${library_filename}
+                        DESTINATION ${CloudViewer_INSTALL_LIB_DIR}
+                        RENAME ${installed_library_filename})
                 target_link_libraries(${name} INTERFACE $<INSTALL_INTERFACE:$<INSTALL_PREFIX>/${CloudViewer_INSTALL_LIB_DIR}/${installed_library_filename}>)
             endif ()
             if (HIDDEN)
@@ -647,6 +661,8 @@ function(import_3rdparty_library name)
         endforeach ()
         if(arg_GROUPED AND UNIX AND NOT APPLE)
             target_link_libraries(${name} INTERFACE "-Wl,--end-group")
+        elseif(arg_GROUPED_ALIAS AND UNIX AND NOT APPLE)
+            target_link_libraries(${name} INTERFACE "-Wl,-)")
         endif()
         if (arg_PRODUCED_BY)
             ExternalProject_Add_Step(${arg_PRODUCED_BY} ${name}_link_byproducts
@@ -699,27 +715,32 @@ function(import_shared_3rdparty_library name ext_target)
         set(link_byproducts "")
         foreach (arg_LIBRARY IN LISTS arg_LIBRARIES)
             set(library_filename ${CMAKE_SHARED_LIBRARY_PREFIX}${arg_LIBRARY}${CMAKE_SHARED_LIBRARY_SUFFIX})
-            if (libcount EQUAL 1)
-                set(installed_library_filename ${CMAKE_SHARED_LIBRARY_PREFIX}_${name}${CMAKE_SHARED_LIBRARY_SUFFIX})
-            else ()
-                set(installed_library_filename ${CMAKE_SHARED_LIBRARY_PREFIX}_${name}_${arg_LIBRARY}${CMAKE_SHARED_LIBRARY_SUFFIX})
-            endif ()
-            
+            # Preserve the real library name and its SONAME symlink chain.
+            set(installed_library_filename ${library_filename})
+
             if (APPLE)
-                # fix MacOS RPATH issues with shared ${ext_target}
+                # fix MacOS RPATH issues with shared ${ext_target}. The script
+                # skips install_name_tool when the id is already correct: the
+                # phony ext target reruns this POST_BUILD on every build, and a
+                # rewritten library would relink all of its consumers.
                 add_custom_command(TARGET ${ext_target}
                     POST_BUILD
-                    COMMAND install_name_tool -id "@rpath/${library_filename}" ${arg_LIB_DIR}/${library_filename}
-                    COMMAND ${CMAKE_COMMAND} -E
-                    copy_if_different ${arg_LIB_DIR}/${library_filename} "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/"
+                    COMMAND ${CMAKE_COMMAND}
+                        -DLIBRARY=${arg_LIB_DIR}/${library_filename}
+                        -DINSTALL_ID=@rpath/${library_filename}
+                        -DDESTINATION_DIR=${CMAKE_RUNTIME_OUTPUT_DIRECTORY}
+                        -P ${CloudViewer_3RDPARTY_DIR}/CMake/DeploySharedLibrary.cmake
                 )
                 message(STATUS "install_name_tool -id @rpath/${library_filename} ${arg_LIB_DIR}/${library_filename}")
             else()
-                # deploy for debugging
+                # deploy for debugging: under DT_SONAME, never the ".so" symlink
                 add_custom_command(TARGET ${ext_target}
                     POST_BUILD
-                    COMMAND ${CMAKE_COMMAND} -E
-                    copy_if_different ${arg_LIB_DIR}/${library_filename} "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/"
+                    COMMAND ${CMAKE_COMMAND}
+                        -DLIBRARY=${arg_LIB_DIR}/${library_filename}
+                        -DDESTINATION_DIR=${CMAKE_RUNTIME_OUTPUT_DIRECTORY}
+                        -DREADELF=${CMAKE_READELF}
+                        -P ${CloudViewer_3RDPARTY_DIR}/CMake/DeploySharedLibrary.cmake
                 )
             endif()
 
@@ -727,10 +748,10 @@ function(import_shared_3rdparty_library name ext_target)
             list(APPEND link_byproducts ${arg_LIB_DIR}/${library_filename})
             target_link_libraries(${name} INTERFACE $<BUILD_INTERFACE:${arg_LIB_DIR}/${library_filename}>)
             if (NOT BUILD_SHARED_LIBS OR arg_PUBLIC)
-                # install(FILES ${arg_LIB_DIR}/${library_filename}
-                #         DESTINATION ${CloudViewer_INSTALL_LIB_DIR}
-                #         RENAME ${installed_library_filename}
-                #         )
+                install(CODE "file(INSTALL
+                    DESTINATION \"\${CMAKE_INSTALL_PREFIX}/${CloudViewer_INSTALL_LIB_DIR}\"
+                    TYPE SHARED_LIBRARY FOLLOW_SYMLINK_CHAIN
+                    FILES \"${arg_LIB_DIR}/${library_filename}\")")
                 target_link_libraries(${name} INTERFACE $<INSTALL_INTERFACE:$<INSTALL_PREFIX>/${CloudViewer_INSTALL_LIB_DIR}/${installed_library_filename}>)
             endif ()
         endforeach ()
@@ -747,7 +768,7 @@ function(import_shared_3rdparty_library name ext_target)
 endfunction()
 
 function(copy_shared_library ext_target)
-    cmake_parse_arguments(arg "PUBLIC;HEADER" "LIB_DIR" "LIBRARIES;SUFFIX" ${ARGN})
+    cmake_parse_arguments(arg "PUBLIC;HEADER" "LIB_DIR" "LIBRARIES" ${ARGN})
 
     if (arg_UNPARSED_ARGUMENTS)
         message(STATUS "Unparsed: ${arg_UNPARSED_ARGUMENTS}")
@@ -755,10 +776,6 @@ function(copy_shared_library ext_target)
     endif ()
     if (NOT arg_LIB_DIR)
         set(arg_LIB_DIR "${CMAKE_ARCHIVE_OUTPUT_DIRECTORY}")
-    endif ()
-
-    if (NOT arg_SUFFIX)
-        set(arg_SUFFIX "")
     endif ()
 
     if (arg_LIBRARIES)
@@ -772,12 +789,15 @@ function(copy_shared_library ext_target)
                     COMMAND ${CMAKE_COMMAND} -E
                     copy_if_different ${arg_LIB_DIR}/${library_filename} "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/${library_filename}"
                 )
-            elseif(arg_SUFFIX)
-                set(library_filename ${library_filename}${arg_SUFFIX})
-                    add_custom_command(TARGET ${ext_target}
+            else()
+                # deploy under DT_SONAME, never the ".so" symlink
+                add_custom_command(TARGET ${ext_target}
                     POST_BUILD
-                    COMMAND ${CMAKE_COMMAND} -E
-                    copy_if_different ${arg_LIB_DIR}/${library_filename} "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/${library_filename}"
+                    COMMAND ${CMAKE_COMMAND}
+                        -DLIBRARY=${arg_LIB_DIR}/${library_filename}
+                        -DDESTINATION_DIR=${CMAKE_RUNTIME_OUTPUT_DIRECTORY}
+                        -DREADELF=${CMAKE_READELF}
+                        -P ${CloudViewer_3RDPARTY_DIR}/CMake/DeploySharedLibrary.cmake
                 )
             endif()
         endforeach ()
@@ -892,6 +912,19 @@ if (WITH_OPENMP)
             message(STATUS "AppleClang OpenMP: libomp not found; install it with 'conda install -c conda-forge libomp' or 'brew install libomp' to enable OpenMP")
         endif()
     endif()
+    if (MSVC)
+        # Use the LLVM OpenMP runtime (/openmp:llvm -> libomp140) everywhere,
+        # including vendored subprojects (faiss) that run their own
+        # find_package(OpenMP) against this same cache. conda's Qt5Concurrent
+        # already imports libomp140.x86_64.dll; mixing it with the default
+        # MSVC vcomp runtime in one process corrupts the heap inside faiss
+        # nested parallel regions. Presetting the FindOpenMP flag variables
+        # (the documented extension point, as on AppleClang above) makes every
+        # consumer agree on a single runtime instead of appending a flag that
+        # the imported target's own -openmp overrides (last-wins = vcomp).
+        set(OpenMP_C_FLAGS "/openmp:llvm" CACHE STRING "OpenMP C flags" FORCE)
+        set(OpenMP_CXX_FLAGS "/openmp:llvm" CACHE STRING "OpenMP CXX flags" FORCE)
+    endif()
     find_package_3rdparty_library(3rdparty_openmp
             PACKAGE OpenMP
             PACKAGE_VERSION_VAR OpenMP_CXX_VERSION
@@ -903,14 +936,6 @@ if (WITH_OPENMP)
             list(APPEND CloudViewer_3RDPARTY_EXTERNAL_MODULES "OpenMP")
         endif ()
         list(APPEND CloudViewer_3RDPARTY_PRIVATE_TARGETS_FROM_SYSTEM 3rdparty_openmp)
-        
-        # On MSVC, use LLVM-based OpenMP to support modern OpenMP features like atomic write
-        if (MSVC)
-            # Add -openmp:llvm flag to use LLVM OpenMP runtime instead of default MSVC OpenMP
-            # This is required for features like '#pragma omp atomic write'
-            target_compile_options(3rdparty_openmp INTERFACE $<$<COMPILE_LANGUAGE:CXX>:/openmp:llvm>)
-            message(STATUS "Using LLVM-based OpenMP on MSVC")
-        endif()
     else()
         set(WITH_OPENMP OFF)
     endif ()
@@ -1037,6 +1062,7 @@ endif()
 if(NOT USE_SYSTEM_NANOFLANN)
     include(${CloudViewer_3RDPARTY_DIR}/nanoflann/nanoflann.cmake)
     import_3rdparty_library(3rdparty_nanoflann
+        HEADER
         INCLUDE_DIRS ${NANOFLANN_INCLUDE_DIRS}
         DEPENDS      ext_nanoflann
     )
@@ -1339,6 +1365,7 @@ if(NOT USE_SYSTEM_OPENSSL)
     # BoringSSL
     include(${CloudViewer_3RDPARTY_DIR}/boringssl/boringssl.cmake)
     import_3rdparty_library(3rdparty_openssl
+        HIDDEN
         INCLUDE_DIRS ${BORINGSSL_INCLUDE_DIRS}
         INCLUDE_ALL
         LIB_DIR      ${BORINGSSL_LIB_DIR}
@@ -1353,12 +1380,15 @@ if(NOT USE_SYSTEM_CURL)
     endif()
     include(${CloudViewer_3RDPARTY_DIR}/curl/curl.cmake)
     import_3rdparty_library(3rdparty_curl
+        HIDDEN
         INCLUDE_DIRS ${CURL_INCLUDE_DIRS}
         INCLUDE_ALL
         LIB_DIR      ${CURL_LIB_DIR}
         LIBRARIES    ${CURL_LIBRARIES}
         DEPENDS      ext_zlib ext_curl 3rdparty_openssl
     )
+    # Preserve the usage requirements of upstream's static libcurl target.
+    target_compile_definitions(3rdparty_curl INTERFACE CURL_STATICLIB)
     if(APPLE)
         # Missing frameworks: https://stackoverflow.com/a/56157695/1255535
         # Link frameworks   : https://stackoverflow.com/a/18330634/1255535
@@ -1377,7 +1407,9 @@ if(NOT USE_SYSTEM_CURL)
         endif()
     endif()
     target_link_libraries(3rdparty_curl INTERFACE 3rdparty_openssl)
-    if (UNIX AND NOT APPLE) # fix undefined symbols for architecture x86_64: _ZSTD_createCStream, _ZSTD_createDStream
+    if(WIN32)
+        target_link_libraries(3rdparty_curl INTERFACE ws2_32 bcrypt advapi32 crypt32)
+    elseif(UNIX AND NOT APPLE) # fix undefined symbols for architecture x86_64: _ZSTD_createCStream, _ZSTD_createDStream
         target_link_libraries(3rdparty_curl INTERFACE zstd)
     endif()
 endif()
@@ -1421,6 +1453,7 @@ endif()
 
 # rply
 build_3rdparty_library(3rdparty_rply DIRECTORY rply
+        PUBLIC
         SOURCES
         rply/rply.c
         INCLUDE_DIRS
@@ -1606,7 +1639,15 @@ import_3rdparty_library(3rdparty_poisson
         INCLUDE_DIRS ${POISSON_INCLUDE_DIRS}
         DEPENDS ext_poisson
         )
-list(APPEND CloudViewer_3RDPARTY_PRIVATE_TARGETS_FROM_CUSTOM 3rdparty_poisson poisson_recon poisson_recon_lib)
+# Imported targets cannot be exported. Give installed consumers the actual
+# solver archive instead of an unresolved bare -lpoisson_recon dependency.
+target_link_libraries(3rdparty_poisson INTERFACE
+        "$<BUILD_INTERFACE:poisson_recon>"
+        "$<INSTALL_INTERFACE:$<INSTALL_PREFIX>/${CloudViewer_INSTALL_LIB_DIR}/${CMAKE_STATIC_LIBRARY_PREFIX}poisson_recon${CMAKE_STATIC_LIBRARY_SUFFIX}>")
+install(FILES $<TARGET_FILE:poisson_recon>
+        DESTINATION ${CloudViewer_INSTALL_LIB_DIR}
+        RENAME ${CMAKE_STATIC_LIBRARY_PREFIX}poisson_recon${CMAKE_STATIC_LIBRARY_SUFFIX})
+list(APPEND CloudViewer_3RDPARTY_PRIVATE_TARGETS_FROM_CUSTOM 3rdparty_poisson poisson_recon_lib)
 
 # Minizip
 if(WITH_MINIZIP)
@@ -1616,31 +1657,29 @@ if(WITH_MINIZIP)
     list(APPEND CloudViewer_3RDPARTY_PRIVATE_TARGETS_FROM_SYSTEM 3rdparty_minizip)
 endif()
 
-# Googletest
-if (BUILD_UNIT_TESTS)
-    if (USE_SYSTEM_GOOGLETEST)
-        find_package_3rdparty_library(3rdparty_googletest
-                PACKAGE GTest
-                TARGETS GTest::gmock
-                )
-        if(NOT 3rdparty_googletest_FOUND)
+# GoogleTest is shared by every first-party test configuration. Keep the
+# historical interface target for existing suites, with one compiled framework.
+if(BUILD_UNIT_TESTS OR AICore_BUILD_TESTS OR VTKENGINE_BUILD_TESTS)
+    if(USE_SYSTEM_GOOGLETEST)
+        find_package(GTest QUIET)
+        if(NOT TARGET GTest::gtest OR NOT TARGET GTest::gtest_main OR
+           NOT TARGET GTest::gmock)
             set(USE_SYSTEM_GOOGLETEST OFF)
         endif()
-    endif ()
-    if (NOT USE_SYSTEM_GOOGLETEST)
+    endif()
+    if(NOT USE_SYSTEM_GOOGLETEST)
         include(${CloudViewer_3RDPARTY_DIR}/googletest/googletest.cmake)
-        build_3rdparty_library(3rdparty_googletest DIRECTORY ${GOOGLETEST_SOURCE_DIR}
-            SOURCES
-                googletest/src/gtest-all.cc
-                googlemock/src/gmock-all.cc
-            INCLUDE_DIRS
-                googletest/include/
-                googletest/
-                googlemock/include/
-                googlemock/
-        )
-    endif ()
-endif ()
+    else()
+        foreach(component gtest gtest_main gmock)
+            if(NOT TARGET ${component})
+                add_library(${component} ALIAS GTest::${component})
+            endif()
+        endforeach()
+    endif()
+    add_library(3rdparty_googletest INTERFACE)
+    target_link_libraries(3rdparty_googletest INTERFACE gtest gmock)
+    add_library(${PROJECT_NAME}::3rdparty_googletest ALIAS 3rdparty_googletest)
+endif()
 
 # Google benchmark
 if (BUILD_BENCHMARKS)
@@ -1799,6 +1838,18 @@ if(BUILD_GUI)
         )
         set(FILAMENT_MATC "${FILAMENT_ROOT}/bin/matc")
         target_link_libraries(3rdparty_filament INTERFACE 3rdparty_threads ${CMAKE_DL_LIBS})
+        if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+            # bluegl ships real GL entry points (glGetString, ...) as global
+            # symbols in its precompiled assembly object. Exported from the
+            # executable they interpose Qt's own GL resolution: Qt 6.4 Gui
+            # binds glGetString to bluegl's pointer table before filament
+            # initializes it and segfaults at QApplication init (Qt >= 6.5
+            # resolves GL itself and is unaffected). --exclude-libs (the
+            # import_3rdparty_library HIDDEN option) only stops the dynamic
+            # export; libbackend's references keep resolving to bluegl
+            # statically, which objcopy --localize-symbols would break.
+            target_link_options(3rdparty_filament INTERFACE "LINKER:--exclude-libs,libbluegl.a")
+        endif()
         if(UNIX AND NOT APPLE)
             # For ubuntu, llvm libs are located in /usr/lib/llvm-{version}/lib.
             # We first search for these paths, and then search CMake's default
@@ -1852,6 +1903,15 @@ if(BUILD_GUI)
             find_library(CPP_LIBRARY    c++    PATHS ${CLANG_LIBDIR} REQUIRED NO_DEFAULT_PATH)
             find_library(CPPABI_LIBRARY c++abi PATHS ${CLANG_LIBDIR} REQUIRED NO_DEFAULT_PATH)
 
+            # LLVM >= 12 links libc++abi against libunwind.so.1 (LLVM 11 built
+            # it in statically). The wheel must bundle that libunwind next to
+            # libc++abi or importing cloudViewer fails on systems without LLVM.
+            # Optional: absent for LLVM 11, where libc++abi has no such NEEDED.
+            find_library(UNWIND_LIBRARY unwind PATHS ${CLANG_LIBDIR} NO_DEFAULT_PATH)
+            if (UNWIND_LIBRARY)
+                message(STATUS "Filament unwind library: ${UNWIND_LIBRARY}")
+            endif()
+
             # Ensure that libstdc++ gets linked first.
             target_link_libraries(3rdparty_filament INTERFACE -lstdc++
                                   ${CPP_LIBRARY}.1 ${CPPABI_LIBRARY})
@@ -1886,6 +1946,24 @@ if (ENABLE_HEADLESS_RENDERING)
             LIBRARIES OSMESA_LIBRARY
             )
 else ()
+    if (APPLE)
+        # PREFER_OSX_HOMEBREW sets CMAKE_FIND_FRAMEWORK=LAST, under which
+        # FindOpenGL's `find_library(NAMES OpenGL GL)` resolves the GL candidate
+        # to XQuartz's /usr/X11R6/lib/libGL.dylib on machines that have it
+        # installed. An X11 libGL inside a Cocoa process cannot create a
+        # context, so every QVTKOpenGLNativeWidget dies in initializeGL. Pin
+        # the system framework (the documented OPENGL_gl_LIBRARY input) before
+        # FindOpenGL runs; the native framework serves both GL and GLU.
+        set(_acv_find_framework_backup "${CMAKE_FIND_FRAMEWORK}")
+        set(CMAKE_FIND_FRAMEWORK FIRST)
+        find_library(ACV_OPENGL_FRAMEWORK OpenGL)
+        set(CMAKE_FIND_FRAMEWORK "${_acv_find_framework_backup}")
+        unset(_acv_find_framework_backup)
+        set(OPENGL_gl_LIBRARY "${ACV_OPENGL_FRAMEWORK}" CACHE FILEPATH "OpenGL library" FORCE)
+        set(OPENGL_glu_LIBRARY "${ACV_OPENGL_FRAMEWORK}" CACHE FILEPATH "OpenGL GLU library" FORCE)
+        set(OPENGL_INCLUDE_DIR "${ACV_OPENGL_FRAMEWORK}/Headers" CACHE PATH "Include for OpenGL" FORCE)
+        set(OPENGL_GLU_INCLUDE_DIR "${ACV_OPENGL_FRAMEWORK}/Headers" CACHE PATH "Include for the OpenGL GLU library" FORCE)
+    endif ()
     find_package_3rdparty_library(3rdparty_opengl
             PACKAGE OpenGL
             TARGETS OpenGL::GL
@@ -1946,12 +2024,13 @@ endif()
 if(NOT USE_SYSTEM_MSGPACK)
     include(${CloudViewer_3RDPARTY_DIR}/msgpack/msgpack_build.cmake)
     import_3rdparty_library(3rdparty_msgpack
+        HEADER
         INCLUDE_DIRS ${MSGPACK_INCLUDE_DIRS}
         DEPENDS      ext_msgpack-c
     )
-    list(APPEND CloudViewer_3RDPARTY_PRIVATE_TARGETS_FROM_CUSTOM 3rdparty_msgpack)
+    list(APPEND CloudViewer_3RDPARTY_HEADER_TARGETS_FROM_CUSTOM 3rdparty_msgpack)
 else()
-    list(APPEND CloudViewer_3RDPARTY_PRIVATE_TARGETS_FROM_SYSTEM 3rdparty_msgpack)
+    list(APPEND CloudViewer_3RDPARTY_HEADER_TARGETS_FROM_SYSTEM 3rdparty_msgpack)
 endif()
 
 # UVAtlas
@@ -2079,7 +2158,6 @@ if (USE_BLAS)
                         "due to the large number of spurious warnings that are generated. If you "
                         "need to see link warnings please build with -DCMAKE_BUILD_TYPE=Debug.")
                     target_link_options(3rdparty_blas INTERFACE "-Wl,-w")
-                    target_link_options(3rdparty_blas INTERFACE "-Wl,-no_compact_unwind")
                 endif()
             endif()
         elseif (UNIX AND NOT APPLE)
@@ -2436,8 +2514,15 @@ if (BUILD_RECONSTRUCTION)
                 "$<BUILD_INTERFACE:${OPENIMAGEIO_MERGED_LIB}>")
     else ()
         target_link_libraries(3rdparty_openimageio
-                INTERFACE "-Wl,@${OPENIMAGEIO_RSP_FILE}")
+                INTERFACE "$<BUILD_INTERFACE:-Wl,@${OPENIMAGEIO_RSP_FILE}>")
     endif ()
+    # The closure is discovered at build time. Install its actual archives and
+    # a prefix-relative CMake fragment; never export the build-tree response file.
+    configure_file(
+        ${CloudViewer_3RDPARTY_DIR}/openimageio/install_static_closure.cmake.in
+        ${CMAKE_BINARY_DIR}/CMakeFiles/install_oiio_closure.cmake @ONLY)
+    install(SCRIPT ${CMAKE_BINARY_DIR}/CMakeFiles/install_oiio_closure.cmake
+            COMPONENT dev)
     # OIIO's plugin.cpp uses dlopen/dlclose. glibc < 2.34 (ubuntu-focal CI)
     # keeps them in a separate libdl, and every consumer of the static closure
     # must link it explicitly: pybind pulls -ldl transitively via Python/CUDA,
@@ -2719,10 +2804,13 @@ else()
     endforeach()
 endif()
 
-# why compiling from source on windows
-# main reason: use prebuild pcl and vtk with conda 
-# which indeed not compiled vtk with qt support on windows
-# Note: import_3rdparty_library(3rdparty_pcl) is not supported on linux and macos platform
+# Windows builds PCL against our Qt-enabled VTK archive. macOS uses conda
+# PCL/VTK; Linux app uses its prebuilt prefix and wheel uses static VTK.
+if(USE_VTK_BACKEND)
+    set(VTK_GROUP_ENABLE_Qt YES)
+else()
+    set(VTK_GROUP_ENABLE_Qt NO)
+endif()
 if (WIN32)
     find_package(Boost REQUIRED COMPONENTS
                  filesystem
@@ -2808,13 +2896,25 @@ else()
         endif()
     endif()
 
-    # must build vtk from source
-    # (its boost-consuming InfovisBoost* modules are disabled below, so no
-    # boost dependency is needed here anymore)
+    # Linux wheels use the Qt-free static archive; macOS always discovers
+    # conda VTK below, independently of the application rendering backend.
     if(NOT USE_SYSTEM_VTK)
-        include(${CloudViewer_3RDPARTY_DIR}/vtk/vtk_build.cmake)
+        include(${CloudViewer_3RDPARTY_DIR}/vtk/vtk_build_or_download.cmake)
+        # GROUPED_ALIAS: the static wheel/docs archive is linked by GNU ld in
+        # a single left-to-right pass, and VTK_LIBRARIES lists CommonSystem
+        # before its consumers RenderingCore/RenderingOpenGL2, whose TUs
+        # reference vtkTimerLogCleanup (header-static instance in
+        # vtkTimerLog.h). Without a group the symbol stays undefined in
+        # pybind.so and every cloudViewer import fails (docs notebooks). The
+        # legacy 9.1 wheel archive had no Rendering group, so the order never
+        # mattered there. The short -(/-) aliases are used instead of GROUPED
+        # because MKL is also GROUPED on this link line: CMake de-duplicates
+        # identical --start-group/--end-group flags, collapsing both groups
+        # into one empty group and leaving the VTK archives ungrouped. No-op
+        # on Apple/Windows linkers.
         import_3rdparty_library(3rdparty_vtk
             HIDDEN
+            GROUPED_ALIAS
             INCLUDE_DIRS ${VTK_INCLUDE_DIRS}
             LIB_DIR      ${VTK_LIB_DIR}
             LIBRARIES    ${VTK_LIBRARIES}
@@ -2824,7 +2924,10 @@ else()
             target_link_libraries(3rdparty_vtk INTERFACE ${CMAKE_DL_LIBS})
         endif()
     else()
-        # VTK
+        set(_vtk_qt_targets)
+        if(USE_VTK_BACKEND)
+            list(APPEND _vtk_qt_targets VTK::RenderingQt VTK::GUISupportQt)
+        endif()
         find_package_3rdparty_library(3rdparty_vtk
             PACKAGE VTK
             TARGETS
@@ -2861,10 +2964,8 @@ else()
                 VTK::RenderingFreeType
                 VTK::ViewsCore
                 VTK::ViewsContext2D
-                VTK::RenderingQt
                 VTK::RenderingOpenGL2
                 VTK::RenderingContextOpenGL2
-                VTK::GUISupportQt
                 VTK::CommonSystem
                 VTK::kissfft
                 VTK::pugixml
@@ -2877,10 +2978,11 @@ else()
                 VTK::ViewsInfovis     # vtkSCurveSpline
                 # for MacOS
                 VTK::ParallelCore
+                ${_vtk_qt_targets}
         )
+        unset(_vtk_qt_targets)
         if(NOT 3rdparty_vtk_FOUND)
-            message(WARNING "VTK not found in system")
-            set(USE_SYSTEM_VTK OFF)
+            message(FATAL_ERROR "VTK not found in the dependency prefix. On macOS, activate the conda environment from .ci/conda_macos*.yml.")
         else()
             set(VTK_VERSION ${3rdparty_vtk_VERSION})
         endif()

@@ -15,7 +15,7 @@
 #include "ecvDrawContext.h"
 
 //! Interface for a planar entity
-class ccPlanarEntityInterface {
+class CV_DB_LIB_API ccPlanarEntityInterface {
 public:
     //! Default constructor
     ccPlanarEntityInterface();
@@ -36,6 +36,11 @@ public:
                       const ecvColor::Rgb* color = 0);
 
     void clearNormalVector(CC_DRAW_CONTEXT& context);
+
+    //! Apply owner appearance to retained arrow instances in this view.
+    void setNormalVectorOpacity(ecvGenericGLDisplay* display, double opacity);
+    void setNormalVectorLightIntensity(ecvGenericGLDisplay* display,
+                                       double intensity);
 
 protected:  // members
     //! Whether the facet normal vector should be displayed or not

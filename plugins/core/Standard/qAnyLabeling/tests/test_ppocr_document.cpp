@@ -5,6 +5,8 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 
+#include <gtest/gtest.h>
+
 #include <QApplication>
 #include <QClipboard>
 #include <QComboBox>
@@ -37,14 +39,10 @@
 #include "PpocrServiceClient.h"
 #include "PpocrTableEditor.h"
 
-#define REQUIRE(condition)                                               \
-    do {                                                                 \
-        if (!(condition)) {                                              \
-            std::fprintf(stderr, "line %d: %s\n", __LINE__, #condition); \
-            return 1;                                                    \
-        }                                                                \
-    } while (false)
+#define REQUIRE(...) ASSERT_TRUE((__VA_ARGS__))
 namespace {
+int probeArgc = 0;
+char** probeArgv = nullptr;
 bool waitFor(const std::function<bool()>& predicate, int timeout = 4000) {
     QElapsedTimer elapsed;
     elapsed.start();
@@ -55,9 +53,20 @@ bool waitFor(const std::function<bool()>& predicate, int timeout = 4000) {
 struct Request {
     QByteArray headers, body;
 };
+QByteArray httpHeaderValue(const QByteArray& headers, const QByteArray& name) {
+    for (const QByteArray& line : headers.split('\n')) {
+        const int separator = line.indexOf(':');
+        if (separator >= 0 && line.left(separator).trimmed().compare(
+                                      name, Qt::CaseInsensitive) == 0)
+            return line.mid(separator + 1).trimmed();
+    }
+    return {};
+}
 }  // namespace
 
-int main(int argc, char** argv) {
+TEST(PpocrDocumentTest, DocumentServiceAndEditors) {
+    int argc = probeArgc;
+    char** argv = probeArgv;
     QApplication application(argc, argv);
     QTemporaryDir temporary;
     REQUIRE(temporary.isValid());
@@ -329,13 +338,14 @@ int main(int argc, char** argv) {
     REQUIRE(received.value("layoutParsingResults").toArray().size() == 2);
     REQUIRE(received.value("_ppocr_meta").toObject().value("api_job_id") ==
             "test-job");
-    REQUIRE(requests[0].headers.contains("Authorization: bearer secret-test"));
+    REQUIRE(httpHeaderValue(requests[0].headers, "Authorization") ==
+            "bearer secret-test");
     REQUIRE(requests[0].headers.contains("multipart/form-data"));
     REQUIRE(requests[0].body.contains("PaddleOCR-VL-1.6") &&
             requests[0].body.contains("147384") &&
             requests[0].body.contains("useLayoutDetection"));
     REQUIRE(!PpocrServiceClient::optionalPayload().contains("fileType"));
-    REQUIRE(!requests[2].headers.contains("Authorization"));
+    REQUIRE(httpHeaderValue(requests[2].headers, "Authorization").isNull());
     mode = 1;
     client.parseFile(imagePath, settings);
     REQUIRE(waitFor([&]() { return finished == 2; }) && failure == "wrong key");
@@ -416,6 +426,15 @@ int main(int argc, char** argv) {
     QByteArray prediction =
             QJsonDocument(QJsonObject{{"success", true}, {"data", remoteData}})
                     .toJson();
+    // Joint document inference (upstream 66ef84a0) answers one request with
+    // one layout result per page plus a document-level markdown.
+    QByteArray documentResponse;
+    const QJsonObject documentData{
+            {"layoutParsingResults", QJsonArray{rawRemotePage, rawRemotePage}},
+            {"markdown", QJsonObject{{"text", "whole document"}}}};
+    documentResponse = QJsonDocument(QJsonObject{{"success", true},
+                                                 {"data", documentData}})
+                               .toJson();
     int remoteMode = 0;
     QObject::connect(
             &remoteServer, &QTcpServer::newConnection, &remoteServer, [&]() {
@@ -448,12 +467,16 @@ int main(int argc, char** argv) {
                                     "GET /v1/models ");
                             const bool predict = request.headers.startsWith(
                                     "POST /v1/predict ");
-                            const auto body = models    ? modelResponse
-                                              : predict ? prediction
-                                                        : QByteArray("{}");
-                            const QByteArray status = models || predict
-                                                              ? "200 OK"
-                                                              : "404 Not Found";
+                            const bool document = request.headers.startsWith(
+                                    "POST /v1/predict/document ");
+                            const auto body = models     ? modelResponse
+                                              : predict  ? prediction
+                                              : document ? documentResponse
+                                                         : QByteArray("{}");
+                            const QByteArray status =
+                                    models || predict || document
+                                            ? "200 OK"
+                                            : "404 Not Found";
                             socket->write(
                                     "HTTP/1.1 " + status +
                                     "\r\nContent-Type: "
@@ -490,8 +513,10 @@ int main(int argc, char** argv) {
     REQUIRE(discovered[1].toObject().value("model_id") == "empty-map");
     REQUIRE(discovered[2].toObject().value("display_name") == "Last OCR");
     REQUIRE(remoteRequests[0].headers.startsWith("GET /v1/predict/v1/models "));
-    REQUIRE(remoteRequests[1].headers.contains("Token: remote-secret") &&
-            !remoteRequests[1].headers.contains("Authorization:"));
+    REQUIRE(httpHeaderValue(remoteRequests[1].headers, "Token") ==
+                    "remote-secret" &&
+            httpHeaderValue(remoteRequests[1].headers, "Authorization")
+                    .isNull());
     remote.serverUrl = remoteBase + "/v1/models";
     client.probeService(remote, "a-last");
     REQUIRE(waitFor([&]() { return probes == 2; }) &&
@@ -597,6 +622,56 @@ int main(int argc, char** argv) {
     REQUIRE(waitFor([&]() { return probes > previousProbes; }) &&
             probeError.contains("No PPOCR pipeline model"));
     modelResponse = goodModels;
+    // Joint multi-page document inference: a model whose
+    // capabilities.document_inference is exactly true sends every page in one
+    // POST /v1/predict/document request with empty params.
+    modelResponse =
+            R"({"data":{"unlimited":{"display_name":"Unlimited-OCR-2","capabilities":{"ppocr_pipeline":true,"document_inference":true}},"truthy":{"capabilities":{"ppocr_pipeline":true,"document_inference":"true"}}}})";
+    client.parseRemoteFile(pdfPath, remote, "unlimited");
+    REQUIRE(waitFor([&]() { return finished == 17; }) && failure.isEmpty());
+    REQUIRE(remoteRequests.last().headers.startsWith(
+            "POST /v1/predict/document "));
+    const auto joint =
+            QJsonDocument::fromJson(remoteRequests.last().body).object();
+    REQUIRE(joint.value("model") == "unlimited" &&
+            joint.value("images").toArray().size() == 2 &&
+            joint.value("params").toObject().isEmpty());
+    REQUIRE(received.value("markdown").toObject().value("text") ==
+            "whole document");
+    const auto jointMeta = received.value("_ppocr_meta").toObject();
+    REQUIRE(jointMeta.value("api_mode") == "document" &&
+            jointMeta.value("api_job_id") == "" &&
+            jointMeta.value("pipeline_model") == "unlimited");
+    const auto jointPages = received.value("layoutParsingResults").toArray();
+    REQUIRE(jointPages.size() == 2 &&
+            received.value("dataInfo").toObject().value("numPages") == 2);
+    for (const auto& value : jointPages)
+        REQUIRE(value.toObject()
+                        .value("prunedResult")
+                        .toObject()
+                        .value("model_settings")
+                        .toObject()
+                        .value("api_mode") == "document");
+    // Upstream tests `is True`: any other spelling keeps the per-page path.
+    client.parseRemoteFile(transparentPath, remote, "truthy");
+    REQUIRE(waitFor([&]() { return finished == 18; }) && failure.isEmpty());
+    REQUIRE(remoteRequests.last().headers.startsWith("POST /v1/predict "));
+    REQUIRE(!received.contains("markdown"));
+    // A page count mismatch is not saved.
+    documentResponse =
+            QJsonDocument(
+                    QJsonObject{
+                            {"success", true},
+                            {"data", QJsonObject{{"layoutParsingResults",
+                                                  QJsonArray{rawRemotePage}}}}})
+                    .toJson();
+    client.parseRemoteFile(pdfPath, remote, "unlimited");
+    REQUIRE(waitFor([&]() { return finished == 19; }) &&
+            failure.contains("page count"));
+    documentResponse = QJsonDocument(QJsonObject{{"success", true},
+                                                 {"data", documentData}})
+                               .toJson();
+    modelResponse = goodModels;
     if (argc == 2) {
         const QString artifactRoot =
                 QFileInfo(QString::fromLocal8Bit(argv[1])).absolutePath();
@@ -657,17 +732,19 @@ int main(int argc, char** argv) {
     dialog->findChild<QPushButton*>("PpocrSettings")->click();
     dialog->importFiles({imagePath, imagePath});
     auto* records = dialog->findChild<QListWidget*>("PpocrRecords");
-    REQUIRE(records && records->count() == 2);
+    // Upstream tail item ("No Data" / "No More Data") is always present and
+    // never selectable, so the record count includes one extra row.
+    REQUIRE(records && records->count() == 3);
     auto* typeFilter = dialog->findChild<QComboBox*>("PpocrTypeFilter");
     typeFilter->setCurrentIndex(typeFilter->findData("pdf"));
-    REQUIRE(records->count() == 0);
+    REQUIRE(records->count() == 1);
     typeFilter->setCurrentIndex(typeFilter->findData("image"));
-    REQUIRE(records->count() == 2);
+    REQUIRE(records->count() == 3);
     typeFilter->setCurrentIndex(0);
     auto* sort = dialog->findChild<QComboBox*>("PpocrSort");
     REQUIRE(sort && sort->currentData() == "newest");
     sort->setCurrentIndex(sort->findData("oldest"));
-    REQUIRE(records->count() == 2);
+    REQUIRE(records->count() == 3);
     const auto name = records->currentItem()->data(Qt::UserRole).toString();
     REQUIRE(PpocrDocument::save(
             work + "/xanylabeling_data/paddleocr/jsons/" + name + ".json",
@@ -709,7 +786,8 @@ int main(int argc, char** argv) {
     }));
     REQUIRE(requests.size() == 3 &&
             requests[0].headers.startsWith("POST /jobs") &&
-            requests[0].headers.contains("Authorization: bearer secret-test"));
+            httpHeaderValue(requests[0].headers, "Authorization") ==
+                    "bearer secret-test");
     REQUIRE(!QFileInfo::exists(work + "/xanylabeling_data/paddleocr/jsons/" +
                                otherName + ".json"));
     auto* modelCombo = dialog->findChild<QComboBox*>("PpocrModel");
@@ -737,7 +815,7 @@ int main(int argc, char** argv) {
     delete dialog;
     auto* reopened = new PpocrDialog(nullptr, work);
     auto* reopenedRecords = reopened->findChild<QListWidget*>("PpocrRecords");
-    REQUIRE(reopenedRecords->count() == 2);
+    REQUIRE(reopenedRecords->count() == 3);
     // Upstream initially selects the newest file; select the saved document
     // by identity, independently of filesystem timestamp granularity.
     for (int i = 0; i < reopenedRecords->count(); ++i)
@@ -917,5 +995,11 @@ int main(int argc, char** argv) {
     std::puts(
             "PASS: OCR document editing, JSONL, service "
             "success/error/cancel/timeout/restart, workspace persistence");
-    return 0;
+}
+
+int main(int argc, char** argv) {
+    probeArgc = argc;
+    probeArgv = argv;
+    ::testing::InitGoogleTest(&argc, argv);
+    return RUN_ALL_TESTS();
 }

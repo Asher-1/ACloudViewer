@@ -9,6 +9,7 @@ ggml and its CPU/GPU backends remain private implementation details.
 | Need | Source of truth |
 |---|---|
 | Runtime topology, ownership, and data flow | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
+| Python bindings, batch inference, and wheel integration | [`../../libs/cloudViewer/aicore/README.md`](../../libs/cloudViewer/aicore/README.md) (implemented source layout); [`docs/PYTHON_BINDINGS_DESIGN.md`](docs/PYTHON_BINDINGS_DESIGN.md) (design history); release qualification remains separate |
 | Model, parity, and performance tests | [`tests/TESTING.md`](tests/TESTING.md) |
 | Build switches | [`../../BUILD.md`](../../BUILD.md), [`../../cmake/AICoreOptions.cmake`](../../cmake/AICoreOptions.cmake) |
 | ggml version and archive digest | [`../../3rdparty/llama/llama_cpp.cmake`](../../3rdparty/llama/llama_cpp.cmake) |
@@ -99,10 +100,11 @@ borrowed pixels + width/height + row stride + channel format
 | `sam3_capi.h` | SAM3 segmentation and tracking |
 | `sam3d_capi.h` | SAM 3D Objects image-to-3D generation (Gaussian PLY + FlexiCubes mesh) |
 | `tagging_capi.h` | RAM/RAM++ tags, logits and scores; Tag2Text captions |
-| `attribute_capi.h` | Local PULC person/vehicle multi-attribute: read-only stride-aware image, complete Sigmoid probabilities, independently owned typed attributes and full-image geometry, common timing/cancel/shutdown; a local F32 recipe/cache is not a published catalog nor a release qualification |
+| `attribute_capi.h` | PULC person/vehicle multi-attribute: read-only stride-aware image, complete Sigmoid probabilities, independently owned typed attributes and full-image geometry, common timing/cancel/shutdown; published F32 assets include pinned URLs, digests and sizes; publication alone does not qualify inference accuracy |
 | `relation_capi.h` | RelateAnything typed edges, raw predicate/pair logits and native CLIP text embeddings | `aicore_image_view` plus borrowed object regions |
 | `trellis_capi.h` | TRELLIS image-to-3D generation |
 | `vlx_seek_capi.h` | VLX-Seek fine-grained region-retrieval grounding (WeDetect-Uni proposals, Qwen3.5-VL + C-RADIOv4/SimpleFPN/HFRE vision stack, qwen3_5 LLM via the pinned libllama; seven en/zh task templates, typed boxes + answer, common timing/shutdown) |
+| `wevisone_capi.h` | WeVisOne-VL full-chain unified visual perception (Qwen3-VL ViT + LLM over the pinned libllama/libmtmd; eleven prompt-family tasks — detection/referring/point/count_box/count_point/ocr/ocr_grounding/segmentation/matting/visual_prompt/freeform — greedy coordinate-token boxes/points/counts, optional pixel-decoder binary masks and continuous alpha mattes, single-source model catalog `src/tasks/wevisone/wevisone_model_catalog.cpp`, common timing/shutdown) |
 | `yolo_capi.h` | YOLO detection, segment, pose, OBB, semantic, classify, depth, and prompts |
 
 The individual task header is authoritative. The umbrella `aicore.h` is a
@@ -142,7 +144,12 @@ download catalog. The real C ABI test accepts
 `AICORE_TEST_ATTRIBUTE_{PERSON,VEHICLE}_{GGUF,REFERENCE}`,
 `AICORE_TEST_ATTRIBUTE_IMAGE` and `AICORE_TEST_DEVICE`; the reference is a
 build-local pinned source output, and model logits/truth files are not committed
-into the source tree. A missing model or reference fails explicitly.
+into the source tree. A missing model or reference skips the ctest row with
+exit 77 (Skipped, never Passed); `aicore_configure_model_test_assets` binds those
+variables only once `attribute_models/pulc-{person,vehicle}-f32.gguf` and the
+matching `pulc-{family}-reference.json` are cached. To keep the reference for
+the ctest row, run the probe wrapper once with `--keep-reference
+~/cloudViewer_data/extract/attribute_models`.
 
 The F32 weights are regenerated locally from the pinned PULC source ONNX
 models registered in `core/AICore/tools/ocr_onnx_sources.json` (role `cls`;
@@ -159,6 +166,22 @@ pinned source ONNX files into `extract/attribute_onnx`, regenerate the
 independent onnxruntime reference next to the scenario report, and gate the
 public probe on per-output error `<0.001` plus exact attribute agreement:
 
+Publication update (2026-12-04): both F32 GGUFs are now pinned to
+`Asher-1/AnyLabeling-GGUF` revision
+`7d5471e6ce4781d4c21a116ec999e184f9b2e6fa`. The task-owned preset appends
+download URL, GGUF SHA-256 and byte size after the original ABI prefix;
+`source_sha256` continues to identify the ONNX source. Both scenarios now
+require catalog download preflight. Source regeneration and the numerical
+thresholds above remain mandatory; publication does not establish accuracy.
+The earlier local-only description records the pre-publication workflow.
+
+Additional catalog publication (2026-12-04): the task-owned YOLO and D-FINE
+entries for eight newly registered files use immutable revision
+`832d14445627a223324666ff8431b97428ff2e8f` in the same asset repository.
+The supplemental manifest preserves exact source/conversion identities and
+original Apache/GPL/AGPL terms. ReID reuses the YOLO classification entries;
+no separate model inventory or download implementation is introduced.
+
 ```bash
 python3 core/AICore/scripts/validate_all.py --build build_app \
   --backend cpu --tasks attribute \
@@ -167,6 +190,9 @@ python3 core/AICore/scripts/validate_all.py --build build_app \
 
 No truth files are committed; a missing source environment (cv2/onnxruntime)
 skips the row with exit 77 instead of failing the gate.
+
+Release/full runs reject that exit-77 outcome and any unexecuted selected row;
+an optional local CTest skip is never release acceptance.
 
 The frozen three-backend 11-image common margin remains 48/66 and FAIL on each
 backend, and the numeric/attribute gates together with the Q8 failures are kept
@@ -219,7 +245,9 @@ patches in `3rdparty/llama/llama-patches/manifest.yaml`. Extracted sources under
 # Fast public ABI/runtime contracts, no model assets
 cmake --build build_app --target aicore-contract-tests -j4
 
-# All C API tests selected by their CTest label
+# Focused C API selection; assets/device requirements follow each test label.
+# The model-asset members (probe_*, *_capi_load, *_e2e) skip (77) unless
+# CLOUDVIEWER_TEST_RUN_HEAVY=1 is set; hermetic members always run.
 ctest --test-dir build_app -L capi --output-on-failure -j1
 
 # Real-asset matrix for one backend (default light tier; add --full for the
@@ -232,3 +260,16 @@ python3 core/AICore/scripts/validate_all.py \
 Missing assets use exit 77 only in tests configured to skip. A complete
 validation claim must reject missing task/model/quantization/backend rows. See
 [`tests/TESTING.md`](tests/TESTING.md) for the evidence and benchmark protocol.
+
+## Unified C++ CI
+
+The root [tests module](../../tests/README.md) owns registration, prerequisites
+and CI profiles. Run the common headless gate from the repository root:
+
+```bash
+cmake -DBUILD_DIR=build_app -DJOBS=4 -P tests/Run.cmake
+```
+
+`aicore-contract-tests` remains an AICore-only developer target. Direct CTest
+examples assume prerequisites are built; they do not cover every repository
+module or replace strict real-model numeric validation.

@@ -53,6 +53,160 @@
     <context>
         <name>AnnotationWindow</name>
         <message>
+            <source>Custom file</source>
+            <translation>自定义文件</translation>
+        </message>
+        <message>
+            <source>Missing file</source>
+            <translation>文件缺失</translation>
+        </message>
+        <message>
+            <source>Invalid file</source>
+            <translation>文件无效</translation>
+        </message>
+        <message>
+            <source>User-owned GGUF: %1
+Template: %2
+The task checks model compatibility when loading.</source>
+            <translation>用户 GGUF：%1
+模板：%2
+加载时将检查模型兼容性。</translation>
+        </message>
+        <message>
+            <source>Import GGUF...</source>
+            <translation>导入 GGUF...</translation>
+        </message>
+        <message>
+            <source>Select a catalog model as the task template, then choose a compatible GGUF.</source>
+            <translation>选择目录模型作为任务模板，然后选择兼容的 GGUF。</translation>
+        </message>
+        <message>
+            <source>Remove reference</source>
+            <translation>移除引用</translation>
+        </message>
+        <message>
+            <source>Delete cached file...</source>
+            <translation>删除缓存文件...</translation>
+        </message>
+        <message>
+            <source>Import compatible GGUF</source>
+            <translation>导入兼容的 GGUF</translation>
+        </message>
+        <message>
+            <source>GGUF models (*.gguf)</source>
+            <translation>GGUF 模型 (*.gguf)</translation>
+        </message>
+        <message>
+            <source>Cannot import model</source>
+            <translation>无法导入模型</translation>
+        </message>
+        <message>
+            <source>Select a readable GGUF model of at least 64 KiB.</source>
+            <translation>请选择可读取且大小至少为 64 KiB 的 GGUF 模型。</translation>
+        </message>
+        <message>
+            <source>Delete cached model</source>
+            <translation>删除缓存模型</translation>
+        </message>
+        <message>
+            <source>Delete this cached file? Other tasks may use it and will need to download it again.
+
+%1</source>
+            <translation>删除此缓存文件？其他任务可能也会使用它，届时需要重新下载。
+
+%1</translation>
+        </message>
+        <message>
+            <source>Cannot delete model</source>
+            <translation>无法删除模型</translation>
+        </message>
+        <message>
+            <source>The cached file is in use or cannot be removed:
+%1</source>
+            <translation>缓存文件正在使用中或无法删除：
+%1</translation>
+        </message>
+        <message>
+            <source>Custom: %1 [%2 / %3]</source>
+            <translation>自定义：%1 [%2 / %3]</translation>
+        </message>
+        <message>
+            <source>Custom GGUF is missing or invalid: %1</source>
+            <translation>自定义 GGUF 文件缺失或无效：%1</translation>
+        </message>
+        <message>
+            <source>Browse models...</source>
+            <translation>浏览模型…</translation>
+        </message>
+        <message>
+            <source>Search supported AICore tasks and GGUF model files</source>
+            <translation>搜索 AICore 支持的任务和 GGUF 模型文件</translation>
+        </message>
+        <message>
+            <source>Select an AICore model or service</source>
+            <translation>选择 AICore 模型或服务</translation>
+        </message>
+        <message>
+            <source>Search task, model family, or GGUF filename</source>
+            <translation>搜索任务、模型系列或 GGUF 文件名</translation>
+        </message>
+        <message>
+            <source>Favorites only</source>
+            <translation>仅显示收藏</translation>
+        </message>
+        <message>
+            <source>AICore task, model, or service</source>
+            <translation>AICore 任务、模型或服务</translation>
+        </message>
+        <message>
+            <source>Local cache</source>
+            <translation>本地缓存</translation>
+        </message>
+        <message>
+            <source>Service</source>
+            <translation>服务</translation>
+        </message>
+        <message>
+            <source>Unavailable</source>
+            <translation>不可用</translation>
+        </message>
+        <message>
+            <source>Convert locally</source>
+            <translation>本地转换</translation>
+        </message>
+        <message>
+            <source>Not cached</source>
+            <translation>未缓存</translation>
+        </message>
+        <message>
+            <source>Cached</source>
+            <translation>已缓存</translation>
+        </message>
+        <message>
+            <source>Invalid cache</source>
+            <translation>缓存无效</translation>
+        </message>
+        <message>
+            <source>Favorite</source>
+            <translation>收藏</translation>
+        </message>
+        <message>
+            <source>The picker lists AICore task models and supported services. Local GGUF files are downloaded and verified through their task catalog when you run inference.</source>
+            <translation>列表包含 AICore 任务模型和支持的服务。运行推理时，本地 GGUF 文件会通过对应任务目录下载并校验。</translation>
+        </message>
+        <message>
+            <source>Select model</source>
+            <translation>选择模型</translation>
+        </message>
+        <message>
+            <source>Task: %1</source>
+            <translation>任务：%1</translation>
+        </message>
+        <message>
+            <source>File is present in the AICore cache and passes the local cache checks. This view does not hash model files; the shared catalog download path checks the pinned digest when fetching.</source>
+            <translation>文件位于 AICore 缓存中并通过本地缓存检查。此视图不会计算模型文件哈希；通过共享目录下载模型时会校验固定摘要。</translation>
+        </message>
+        <message>
             <source>Place the converted OCR model in %1</source>
             <translation>请将转换后的 OCR 模型放到 %1</translation>
         </message>
@@ -1164,8 +1318,20 @@
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="2728" />
-            <source>Wheel edits rectangles</source>
-            <translation>滚轮编辑矩形</translation>
+            <source>Enable Wheel Rectangle Editing</source>
+            <translation>启用滚轮矩形编辑</translation>
+        </message>
+        <message>
+            <source>Use Alt+Wheel to adjust rectangle geometry while editing. Disabled by default.</source>
+            <translation>编辑矩形时使用 Alt+滚轮调整其几何形状。默认关闭。</translation>
+        </message>
+        <message>
+            <source>Copy here</source>
+            <translation>复制到此处</translation>
+        </message>
+        <message>
+            <source>Move here</source>
+            <translation>移动到此处</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="2738" />
@@ -1228,6 +1394,14 @@
             <source>Rotation small increment</source>
             <translation>旋转小步进</translation>
         </message>
+            <message>
+                <source>Reset Out-of-Bounds Rotation Boxes</source>
+                <translation>将越界旋转框重置到图像内</translation>
+            </message>
+            <message>
+                <source>Reset rotation boxes outside the image to axis-aligned rotation boxes within the image.</source>
+                <translation>将超出图像边界的旋转框重置为图像内的 0° 旋转框。</translation>
+            </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="2810" />
             <source>Cuboid minimum depth</source>
@@ -1843,8 +2017,8 @@
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4000" />
-            <source>TODO: Ultralytics training UI and contract</source>
-            <translation>TODO：Ultralytics 训练界面与契约</translation>
+            <source>Open the Ultralytics training platform</source>
+            <translation>打开 Ultralytics 训练平台</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4001" />
@@ -2002,8 +2176,8 @@ ACloudViewer 的 C++/Qt 适配层
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4291" />
-            <source>Point cloud annotation</source>
-            <translation>点云标注</translation>
+            <source>Point Cloud</source>
+            <translation>点云工作区</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4294" />
@@ -2092,14 +2266,14 @@ ACloudViewer 的 C++/Qt 适配层
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4449" />
-            <source>Classifier</source>
+            <source>Image Classifier</source>
             <translation>图像分类器</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4455" />
             <location filename="../src/AnnotationWindow.cpp" line="4464" />
-            <source>PaddleOCR</source>
-            <translation>PaddleOCR</translation>
+            <source>Document Parser</source>
+            <translation>文档解析器</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4465" />
@@ -2181,8 +2355,12 @@ ACloudViewer 的 C++/Qt 适配层
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4717" />
             <location filename="../src/AnnotationWindow.cpp" line="4735" />
-            <source>Create brush polygon</source>
-            <translation>创建笔刷多边形</translation>
+            <source>Create Brush Polygons</source>
+            <translation>创建画笔多边形</translation>
+        </message>
+        <message>
+            <source>Toggle brush mode for drawing polygons</source>
+            <translation>切换画笔模式绘制多边形</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4759" />
@@ -2789,13 +2967,28 @@ ACloudViewer 的 C++/Qt 适配层
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="6817" />
-            <source>Save with images</source>
-            <translation>连同图像一起保存</translation>
+            <source>Save with images?</source>
+            <translation>同时保存图片？</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="6818" />
-            <source>Skip empty labels</source>
-            <translation>跳过空标签</translation>
+            <source>Skip empty labels?</source>
+            <translation>跳过空标签？</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="6819" />
+            <source>Skip unchecked?</source>
+            <translation>跳过未验收？</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="6820" />
+            <source>Skip passed?</source>
+            <translation>跳过验收合格？</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="6821" />
+            <source>Skip failed?</source>
+            <translation>跳过验收不合格？</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="6819" />
@@ -4108,6 +4301,207 @@ ACloudViewer 的 C++/Qt 适配层
             <source>X: %1, Y: %2 | R: %3 px | C: %4 px</source>
             <translation>X: %1, Y: %2 | 半径: %3 像素 | 周长: %4 像素</translation>
         </message>
+        <message>
+            <source>MultiTask</source>
+            <translation>多任务</translation>
+        </message>
+        <message>
+            <source>Attributes...</source>
+            <translation>属性...</translation>
+        </message>
+        <message>
+            <source>Previous object (Shift+A)</source>
+            <translation>上一个对象 (Shift+A)</translation>
+        </message>
+        <message>
+            <source>Next object (Shift+D)</source>
+            <translation>下一个对象 (Shift+D)</translation>
+        </message>
+        <message>
+            <source>%1 (%2)</source>
+            <comment>object label (group id)</comment>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>Please load an object attributes configuration file first.</source>
+            <translation>请先加载对象属性配置文件。</translation>
+        </message>
+        <message>
+            <source>Object (%1/%2)</source>
+            <translation>对象 (%1/%2)</translation>
+        </message>
+        <message>
+            <source>Select an object with configured attributes first.</source>
+            <translation>请先选择已配置属性的对象。</translation>
+        </message>
+        <message>
+            <source>All objects</source>
+            <translation>所有对象</translation>
+        </message>
+        <message>
+            <source>Use AI to process objects in all images</source>
+            <translation>使用 AI 处理所有图像中的对象</translation>
+        </message>
+        <message>
+            <source>Use AI to automatically classify all images in batch</source>
+            <translation>使用 AI 自动批量分类所有图像</translation>
+        </message>
+        <message>
+            <source>No images loaded!</source>
+            <translation>未加载任何图像！</translation>
+        </message>
+        <message>
+            <source>Confirm</source>
+            <translation>确认</translation>
+        </message>
+        <message>
+            <source>Don&#x27;t show again</source>
+            <translation>不再显示</translation>
+        </message>
+        <message>
+            <source>Completed: %1
+Skipped: %2
+Failed: %3</source>
+            <translation>完成: %1
+跳过: %2
+失败: %3</translation>
+        </message>
+        <message>
+            <source>Processing cancelled.</source>
+            <translation>处理已取消。</translation>
+        </message>
+        <message>
+            <source>Processing objects...</source>
+            <translation>正在处理对象...</translation>
+        </message>
+        <message>
+            <source>Processed %1 / %2 objects</source>
+            <translation>已处理 %1 / %2 个对象</translation>
+        </message>
+        <message>
+            <source>Processed %1 / %2 images</source>
+            <translation>已处理 %1 / %2 张图像</translation>
+        </message>
+        <message>
+            <source>No valid attributes</source>
+            <translation>没有有效属性</translation>
+        </message>
+        <message>
+            <source>The selected object is no longer available.</source>
+            <translation>所选对象已不可用。</translation>
+        </message>
+        <message>
+            <source>Object changed during processing</source>
+            <translation>对象在处理期间已更改</translation>
+        </message>
+        <message>
+            <source>Cannot crop the selected object.</source>
+            <translation>无法裁剪所选对象。</translation>
+        </message>
+        <message>
+            <source>Skipped attributes:</source>
+            <translation>已跳过的属性:</translation>
+        </message>
+        <message>
+            <source>AI results will overwrite existing classification values for images in the selected range.</source>
+            <translation>AI 结果将覆盖所选范围内图像的现有分类值。</translation>
+        </message>
+        <message>
+            <source>AI results will overwrite existing attribute values for all objects in the selected range.</source>
+            <translation>AI 结果将覆盖所选范围内所有对象的现有属性值。</translation>
+        </message>
+        <message>
+            <source>AI results will overwrite existing values for the selected object&#x27;s attributes.</source>
+            <translation>AI 结果将覆盖所选对象属性的现有值。</translation>
+        </message>
+        <message>
+            <source>Previous object</source>
+            <translation>上一个对象</translation>
+        </message>
+        <message>
+            <source>Next object</source>
+            <translation>下一个对象</translation>
+        </message>
+        <message>
+            <source>Mask Background</source>
+            <translation>遮罩背景</translation>
+        </message>
+        <message>
+            <source>Search options...</source>
+            <translation>搜索选项...</translation>
+        </message>
+        <message>
+            <source>Annotation changed during processing</source>
+            <translation>标注在处理期间已更改</translation>
+        </message>
+        <message>
+                <location filename="../src/AnnotationWindow.cpp" line="2069"/>
+                <source>GroundingDINO API model</source>
+                <translation>GroundingDINO API 模型</translation>
+            </message>
+        <message>
+                <location filename="../src/AnnotationWindow.cpp" line="2101"/>
+                <source>GroundingDINO API token</source>
+                <translation>GroundingDINO API 令牌</translation>
+            </message>
+        <message>
+                <location filename="../src/AnnotationWindow.cpp" line="2101"/>
+                <source>API token:</source>
+                <translation>API 令牌：</translation>
+            </message>
+        <message>
+                <location filename="../src/AnnotationWindow.cpp" line="8174"/>
+                <source>Set API token...</source>
+                <translation>设置 API 令牌…</translation>
+            </message>
+        <message>
+            <source>API token (set)</source>
+            <translation>API 令牌（已设置）</translation>
+        </message>
+            <message>
+            <source>Florence-2 task</source>
+            <translation>Florence-2 任务</translation>
+        </message>
+        <message>
+            <source>Keywords (optional)</source>
+            <translation>关键词（可选）</translation>
+        </message>
+        <message>
+            <source>Comma-separated keywords from the input text</source>
+            <translation>输入文本中的关键词，以逗号分隔</translation>
+        </message>
+        <message>
+            <source>Text token threshold</source>
+            <translation>文本词元阈值</translation>
+        </message>
+        <message>
+            <source>Enter objects separated by '.'</source>
+            <translation>请输入以“.”分隔的对象</translation>
+        </message>
+        <message>
+            <source>Draw or select a region box before running this task</source>
+            <translation>运行此任务前请绘制或选择区域框</translation>
+        </message>
+        <message>
+            <source>SAM2.1 model catalog is unavailable</source>
+            <translation>SAM2.1 模型目录不可用</translation>
+        </message>
+        <message>
+            <source>SAM2.1 model cache is unavailable</source>
+            <translation>SAM2.1 模型缓存不可用</translation>
+        </message>
+        <message>
+            <source>Place the converted Florence-2 model in %1</source>
+            <translation>请将转换后的 Florence-2 模型放入 %1</translation>
+        </message>
+        <message>
+            <source>Cropping</source>
+            <translation>裁剪</translation>
+        </message>
+        <message>
+            <source>Segment the prompt box with 20% padding and restore image coordinates</source>
+            <translation>在提示框周围增加 20% 边距进行分割，并还原原图坐标</translation>
+        </message>
     </context>
     <context>
         <name>AnnotationWorker</name>
@@ -4429,6 +4823,161 @@ ACloudViewer 的 C++/Qt 适配层
             <source>Unable to load the RelateAnything detector</source>
             <translation>无法加载 RelateAnything 检测器</translation>
         </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2064" />
+            <source>WeVisOne-VL task</source>
+            <translation>WeVisOne-VL 任务</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2068" />
+            <source>Object Detection</source>
+            <translation>目标检测</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2070" />
+            <source>Referring Localization</source>
+            <translation>指代定位</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2071" />
+            <source>Pointing</source>
+            <translation>指向定位</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2072" />
+            <source>Counting with Boxes</source>
+            <translation>带框计数</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2074" />
+            <source>Counting with Points</source>
+            <translation>带点计数</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2082" />
+            <source>OCR</source>
+            <translation>文字识别（OCR）</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2075" />
+            <source>Text Grounding</source>
+            <translation>文本定位</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2077" />
+            <source>Text Segmentation</source>
+            <translation>文本分割</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2078" />
+            <source>Text Matting</source>
+            <translation>文本抠图</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2080" />
+            <source>Visual Prompting</source>
+            <translation>视觉提示</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2081" />
+            <source>Freeform</source>
+            <translation>自由问答</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2083" />
+            <source>Text to find</source>
+            <translation>要查找的文本</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2084" />
+            <source>Category or expression</source>
+            <translation>类别或表达式</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="12950" />
+            <source>Enter a category or expression</source>
+            <translation>请输入类别或表达式</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="12956" />
+            <source>Select a reference box for Visual Prompting</source>
+            <translation>请为视觉提示选择一个参考框</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="13241" />
+            <source>WeVisOne-VL partner model unavailable</source>
+            <translation>WeVisOne-VL 配套模型不可用</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="13585" />
+            <source>Select at least one visible rectangle for a visual prompt</source>
+            <translation>请至少选择一个可见矩形作为视觉提示</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2137" />
+            <source>Adjust mask fineness: lower=finer, higher=coarser [Default: 0.001]</source>
+            <translation>调整掩码精细度：越低越精细，越高越粗糙 [默认：0.001]</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="8116" />
+            <source>Replace (Off)</source>
+            <translation>替换（关）</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="8117" />
+            <source>Replace (On)</source>
+            <translation>替换（开）</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="8119" />
+            <source>Existing shapes will be preserved during updates. Click to switch to overwriting.</source>
+            <translation>更新时将保留现有形状。点击切换为覆盖。</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="8121" />
+            <source>Existing shapes will be overwritten by new shapes during updates. Click to switch to preserving.</source>
+            <translation>更新时新形状将覆盖现有形状。点击切换为保留。</translation>
+        </message>
+            <message>
+            <source>The selected grounding model has a different family</source>
+            <translation>所选定位模型属于不同的模型系列</translation>
+        </message>
+        <message>
+            <source>Unsupported OpenVision output mode</source>
+            <translation>不支持此 OpenVision 输出模式</translation>
+        </message>
+        <message>
+            <source>Cannot allocate SAM options</source>
+            <translation>无法分配 SAM 选项</translation>
+        </message>
+        <message>
+            <source>OpenVision requires SAM2 on the selected backend</source>
+            <translation>OpenVision 需要在所选后端上运行 SAM2</translation>
+        </message>
+        <message>
+            <source>Enter text, a visual box, or a point prompt</source>
+            <translation>请输入文本、视觉提示框或点提示</translation>
+        </message>
+        <message>
+            <source>%1 annotations</source>
+            <translation>%1 个标注</translation>
+        </message>
+        <message>
+            <source>Unknown Florence-2 task</source>
+            <translation>未知的 Florence-2 任务</translation>
+        </message>
+        <message>
+            <source>Draw a region box before running this task</source>
+            <translation>运行此任务前请绘制区域框</translation>
+        </message>
+        <message>
+            <source>%1: %2 regions</source>
+            <translation>%1：%2 个区域</translation>
+        </message>
+        <message>
+            <source>Unsupported grounding output mode</source>
+            <translation>不支持的定位分割输出模式</translation>
+        </message>
     </context>
     <context>
         <name>LomaBridgeDialog</name>
@@ -4594,12 +5143,847 @@ ACloudViewer 的 C++/Qt 适配层
             <source>Select a published matching model for each role</source>
             <translation>为每个角色选择已发布的匹配模型</translation>
         </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="353" />
+            <source>Unknown WeVisOne-VL model</source>
+            <translation>未知的 WeVisOne-VL 模型</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="359" />
+            <source>Unable to create WeVisOne-VL options</source>
+            <translation>无法创建 WeVisOne-VL 选项</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="384" />
+            <source>Unable to load WeVisOne-VL model</source>
+            <translation>无法加载 WeVisOne-VL 模型</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="1771" />
+            <source>WeVisOne-VL inference failed</source>
+            <translation>WeVisOne-VL 推理失败</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="1774" />
+            <source>object</source>
+            <translation>对象</translation>
+        </message>
+    </context>
+    <context>
+        <name>PointCloudCameraConfigurationDialog</name>
+        <message>
+            <source>Remove camera</source>
+            <translation>移除相机</translation>
+        </message>
+        <message>
+            <source>Browse…</source>
+            <translation>浏览…</translation>
+        </message>
+        <message>
+            <source>JSON files (*.json)</source>
+            <translation>JSON 文件 (*.json)</translation>
+        </message>
+        <message>
+            <source>Camera image</source>
+            <translation>相机图像</translation>
+        </message>
+        <message>
+            <source>Add camera</source>
+            <translation>新增</translation>
+        </message>
+        <message>
+            <source>Cancel</source>
+            <translation>取消</translation>
+        </message>
+        <message>
+            <source>OK</source>
+            <translation>确认</translation>
+        </message>
+        <message>
+            <source>Camera %1</source>
+            <translation>相机 %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>PointCloudCameraPanel</name>
+        <message>
+            <source>Wheel: zoom · Arrows: switch camera</source>
+            <translation>滚轮缩放图像 · 左右箭头切换相机</translation>
+        </message>
+        <message>
+            <source>Drag to resize camera image</source>
+            <translation>拖动调整相机图像大小</translation>
+        </message>
+        <message>
+            <source>Projected points</source>
+            <translation>投影点</translation>
+        </message>
+        <message>
+            <source>Load calibration to overlay points.</source>
+            <translation>加载标定以叠加点云。</translation>
+        </message>
+        <message>
+            <source>Projected 3D boxes</source>
+            <translation>投影 3D 框</translation>
+        </message>
+        <message>
+            <source>Projection settings</source>
+            <translation>投影设置</translation>
+        </message>
+        <message>
+            <source>Point cloud colors</source>
+            <translation>点云颜色</translation>
+        </message>
+        <message>
+            <source>Depth</source>
+            <translation>深度</translation>
+        </message>
+        <message>
+            <source>Color</source>
+            <translation>颜色</translation>
+        </message>
+        <message>
+            <source>Point size</source>
+            <translation>点大小</translation>
+        </message>
+        <message>
+            <source>Reset point size (1 px)</source>
+            <translation>重置点大小（1 px）</translation>
+        </message>
+        <message>
+            <source>Opacity</source>
+            <translation>不透明度</translation>
+        </message>
+        <message>
+            <source>Reset opacity (65%)</source>
+            <translation>重置不透明度（65%）</translation>
+        </message>
+        <message>
+            <source>Near → Far</source>
+            <translation>近 → 远</translation>
+        </message>
+        <message>
+            <source>Fit image</source>
+            <translation>适应图像</translation>
+        </message>
+        <message>
+            <source>Image size %1 x %2 does not match calibration %3 x %4. Projection disabled.</source>
+            <translation>图像尺寸 %1 x %2 与标定尺寸 %3 x %4 不匹配，已禁用投影。</translation>
+        </message>
+        <message>
+            <source>Near %1 → Far %2</source>
+            <translation>近 %1 → 远 %2</translation>
+        </message>
+        <message>
+            <source>Camera depth in point-cloud units. Colors use the 2nd–98th percentile of this frame; values outside the range are clipped.</source>
+            <translation>相机深度，单位与点云一致。色标采用当前帧的第 2–98 百分位范围，超出范围的颜色截断到两端。</translation>
+        </message>
+        <message>
+            <source>No matching camera image for this frame.</source>
+            <translation>未找到与当前帧匹配的相机图像。</translation>
+        </message>
+        <message>
+            <source>Open a point cloud to view its camera image.</source>
+            <translation>打开点云以查看对应的相机图像。</translation>
+        </message>
+    </context>
+    <context>
+        <name>PointCloudControls</name>
+        <message>
+            <source>Keyboard shortcuts</source>
+            <translation>键盘快捷键</translation>
+        </message>
+        <message>
+            <source>Search shortcuts</source>
+            <translation>搜索快捷键</translation>
+        </message>
+        <message>
+            <source>No matching shortcuts</source>
+            <translation>没有匹配的快捷键</translation>
+        </message>
+    </context>
+    <context>
+        <name>PointCloudCuboidView</name>
+        <message>
+            <source>Restore view</source>
+            <translation>还原视图</translation>
+        </message>
+        <message>
+            <source>Expand view</source>
+            <translation>展开视图</translation>
+        </message>
+    </context>
+    <context>
+        <name>PointCloudListWidget</name>
+        <message>
+            <source>Unlock</source>
+            <translation>解锁</translation>
+        </message>
+        <message>
+            <source>Lock</source>
+            <translation>锁定</translation>
+        </message>
+        <message>
+            <source>Hide</source>
+            <translation>隐藏</translation>
+        </message>
+        <message>
+            <source>Show</source>
+            <translation>显示</translation>
+        </message>
+        <message>
+            <source>Unlock before deleting</source>
+            <translation>删除前请先解锁</translation>
+        </message>
+        <message>
+            <source>This item cannot be deleted</source>
+            <translation>此项无法删除</translation>
+        </message>
+    </context>
+    <context>
+        <name>PointCloudPointSizePopup</name>
+        <message>
+            <source>Scroll to adjust point size</source>
+            <translation>滚动以调整点大小</translation>
+        </message>
+        <message>
+            <source>Point size (%1 px)</source>
+            <translation>点大小（%1 像素）</translation>
+        </message>
+    </context>
+    <context>
+        <name>PointCloudPointSizeSlider</name>
+        <message>
+            <source>Point size (px)</source>
+            <translation>点大小（像素）</translation>
+        </message>
+    </context>
+    <context>
+        <name>PointCloudTaskDialog</name>
+        <message>
+            <source>Create task</source>
+            <translation>创建任务</translation>
+        </message>
+        <message>
+            <source>Task and classes</source>
+            <translation>任务与类别</translation>
+        </message>
+        <message>
+            <source>Point clouds</source>
+            <translation>点云</translation>
+        </message>
+        <message>
+            <source>Camera images</source>
+            <translation>相机图像</translation>
+        </message>
+        <message>
+            <source>This step is optional. You can create the task now.</source>
+            <translation>此步骤为可选项，现在即可创建任务。</translation>
+        </message>
+        <message>
+            <source>Save labels</source>
+            <translation>保存标签</translation>
+        </message>
+        <message>
+            <source>Back</source>
+            <translation>上一步</translation>
+        </message>
+        <message>
+            <source>Next</source>
+            <translation>下一步</translation>
+        </message>
+        <message>
+            <source>Task:</source>
+            <translation>任务：</translation>
+        </message>
+        <message>
+            <source>Det</source>
+            <translation>检测</translation>
+        </message>
+        <message>
+            <source>Seg</source>
+            <translation>分割</translation>
+        </message>
+        <message>
+            <source>Classes:</source>
+            <translation>类别：</translation>
+        </message>
+        <message>
+            <source>New class</source>
+            <translation>新建类别</translation>
+        </message>
+        <message>
+            <source>Load classes</source>
+            <translation>加载类别</translation>
+        </message>
+        <message>
+            <source>Class 1</source>
+            <translation>类别 1</translation>
+        </message>
+        <message>
+            <source>Point cloud directory</source>
+            <translation>点云目录</translation>
+        </message>
+        <message>
+            <source>Optional — defaults to the point cloud directory</source>
+            <translation>可选，默认为点云目录</translation>
+        </message>
+        <message>
+            <source>Save directory</source>
+            <translation>保存目录</translation>
+        </message>
+        <message>
+            <source>Browse…</source>
+            <translation>浏览…</translation>
+        </message>
+        <message>
+            <source>Class definitions (*.json)</source>
+            <translation>类别定义 (*.json)</translation>
+        </message>
+        <message>
+            <source>This file does not contain classes for the selected task.</source>
+            <translation>此文件不包含所选任务的类别。</translation>
+        </message>
+        <message>
+            <source>Replace all %1 classes in this setup with this file?</source>
+            <translation>是否用此文件替换当前设置中的全部 %1 个类别？</translation>
+        </message>
+        <message>
+            <source>Each class needs a name and a unique ID.</source>
+            <translation>每个类别都需要名称和唯一 ID。</translation>
+        </message>
+        <message>
+            <source>Detection class names must be unique</source>
+            <translation>检测类别名称不能重复</translation>
+        </message>
+        <message>
+            <source>Add at least one class.</source>
+            <translation>请至少添加一个类别。</translation>
+        </message>
+        <message>
+            <source>Choose a point cloud directory.</source>
+            <translation>请选择点云目录。</translation>
+        </message>
+        <message>
+            <source>Choose a writable save directory.</source>
+            <translation>请选择可写的保存目录。</translation>
+        </message>
+        <message>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="88"/>
+                <source>Class ID</source>
+                <translation>类别 ID</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="90"/>
+                <source>Class name</source>
+                <translation>类别名称</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="93"/>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="124"/>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="132"/>
+                <source>Choose color</source>
+                <translation>选择颜色</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="100"/>
+                <source>Delete class</source>
+                <translation>删除类别</translation>
+            </message>
     </context>
     <context>
         <name>PointCloudWindow</name>
         <message>
+            <source>Reviewed</source>
+            <translation>已复核</translation>
+        </message>
+        <message>
+            <source>Not reviewed</source>
+            <translation>未复核</translation>
+        </message>
+        <message>
+            <source> [locked]</source>
+            <translation>（已锁定）</translation>
+        </message>
+        <message>
+            <source>3D</source>
+            <translation>3D</translation>
+        </message>
+        <message>
+            <source>The OpenGL viewport is not ready for selection.</source>
+            <translation>OpenGL 视口尚未准备好进行选择。</translation>
+        </message>
+        <message>
+            <source>Point Cloud</source>
+            <translation>点云</translation>
+        </message>
+        <message>
+            <source>Point cloud files</source>
+            <translation>点云文件</translation>
+        </message>
+        <message>
+            <source>Create task</source>
+            <translation>创建任务</translation>
+        </message>
+        <message>
+            <source>Save as</source>
+            <translation>另存为</translation>
+        </message>
+        <message>
+            <source>Save point labels and associated 3D cuboids to another location.</source>
+            <translation>将点标签及关联的 3D 长方体保存到其他位置。</translation>
+        </message>
+        <message>
+            <source>Upload</source>
+            <translation>上传</translation>
+        </message>
+        <message>
+            <source>Import 3D objects into the current sequence.</source>
+            <translation>将 3D 对象导入当前序列。</translation>
+        </message>
+        <message>
+            <source>Export</source>
+            <translation>导出</translation>
+        </message>
+        <message>
+            <source>Export 3D objects from all frames.</source>
+            <translation>导出所有帧的 3D 对象。</translation>
+        </message>
+        <message>
+            <source>Keyboard shortcuts</source>
+            <translation>键盘快捷键</translation>
+        </message>
+        <message>
+            <source>Help</source>
+            <translation>帮助</translation>
+        </message>
+        <message>
+            <source>Toggle Frames panel</source>
+            <translation>切换帧面板</translation>
+        </message>
+        <message>
+            <source>Frames</source>
+            <translation>帧</translation>
+        </message>
+        <message>
+            <source>Mark as not reviewed</source>
+            <translation>标记为未复核</translation>
+        </message>
+        <message>
+            <source>Mark as reviewed</source>
+            <translation>标记为已复核</translation>
+        </message>
+        <message>
+            <source>Open this frame before marking it as reviewed.</source>
+            <translation>请先打开此帧，再将其标记为已复核。</translation>
+        </message>
+        <message>
+            <source>Show camera controls</source>
+            <translation>显示相机控制</translation>
+        </message>
+        <message>
+            <source>Show camera images</source>
+            <translation>显示相机图像</translation>
+        </message>
+        <message>
+            <source>Hide camera images</source>
+            <translation>隐藏相机图像</translation>
+        </message>
+        <message>
+            <source>Hide three views</source>
+            <translation>隐藏三视图</translation>
+        </message>
+        <message>
+            <source>Toggle task panel</source>
+            <translation>切换任务面板</translation>
+        </message>
+        <message>
+            <source>Move camera up</source>
+            <translation>相机上移</translation>
+        </message>
+        <message>
+            <source>Zoom camera in</source>
+            <translation>相机拉近</translation>
+        </message>
+        <message>
+            <source>Move camera down</source>
+            <translation>相机下移</translation>
+        </message>
+        <message>
+            <source>Move camera left</source>
+            <translation>相机左移</translation>
+        </message>
+        <message>
+            <source>Zoom camera out</source>
+            <translation>相机拉远</translation>
+        </message>
+        <message>
+            <source>Move camera right</source>
+            <translation>相机右移</translation>
+        </message>
+        <message>
+            <source>Tilt camera up</source>
+            <translation>相机上仰</translation>
+        </message>
+        <message>
+            <source>Rotate camera left</source>
+            <translation>相机左旋</translation>
+        </message>
+        <message>
+            <source>Tilt camera down</source>
+            <translation>相机下俯</translation>
+        </message>
+        <message>
+            <source>Rotate camera right</source>
+            <translation>相机右旋</translation>
+        </message>
+        <message>
+            <source>Point cloud view</source>
+            <translation>点云视图</translation>
+        </message>
+        <message>
+            <source>Browse: left drag to rotate; right drag to pan</source>
+            <translation>浏览：左键拖动旋转；右键拖动平移</translation>
+        </message>
+        <message>
+            <source>Brush (Ctrl+wheel adjusts size)</source>
+            <translation>笔刷（Ctrl+滚轮调整大小）</translation>
+        </message>
+        <message>
+            <source>Polygon (Ctrl+left drag pans; wheel zooms)</source>
+            <translation>多边形（Ctrl+左键拖动平移；滚轮缩放）</translation>
+        </message>
+        <message>
+            <source>Finish polygon selection</source>
+            <translation>完成多边形选择</translation>
+        </message>
+        <message>
+            <source>Cancel unfinished selection</source>
+            <translation>取消未完成的选择</translation>
+        </message>
+        <message>
+            <source>Undo</source>
+            <translation>撤销</translation>
+        </message>
+        <message>
+            <source>Redo</source>
+            <translation>重做</translation>
+        </message>
+        <message>
+            <source>Fit all points</source>
+            <translation>适应所有点</translation>
+        </message>
+        <message>
+            <source>Top view</source>
+            <translation>俯视图</translation>
+        </message>
+        <message>
+            <source>Front view</source>
+            <translation>前视图</translation>
+        </message>
+        <message>
+            <source>Side view</source>
+            <translation>侧视图</translation>
+        </message>
+        <message>
+            <source>Reset view</source>
+            <translation>重置视图</translation>
+        </message>
+        <message>
+            <source>Assign semantic</source>
+            <translation>赋予语义类别</translation>
+        </message>
+        <message>
+            <source>Create instance</source>
+            <translation>创建实例</translation>
+        </message>
+        <message>
+            <source>Add to current instance</source>
+            <translation>加入当前实例</translation>
+        </message>
+        <message>
+            <source>Remove from current instance</source>
+            <translation>移出当前实例</translation>
+        </message>
+        <message>
+            <source>Split current instance</source>
+            <translation>拆分当前实例</translation>
+        </message>
+        <message>
+            <source>Through selection: select all depths; off selects the surface</source>
+            <translation>穿透选择：选择所有深度；关闭时仅选择表面</translation>
+        </message>
+        <message>
+            <source>Color</source>
+            <translation>颜色</translation>
+        </message>
+        <message>
+            <source>Semantic</source>
+            <translation>语义</translation>
+        </message>
+        <message>
+            <source>Intensity</source>
+            <translation>强度</translation>
+        </message>
+        <message>
+            <source>Original</source>
+            <translation>原始</translation>
+        </message>
+        <message>
+            <source>Instance</source>
+            <translation>实例</translation>
+        </message>
+        <message>
+            <source>Rendering mode</source>
+            <translation>渲染模式</translation>
+        </message>
+        <message>
+            <source>Point size (px)</source>
+            <translation>点大小（像素）</translation>
+        </message>
+        <message>
+            <source>Toggle all classes</source>
+            <translation>切换全部类别</translation>
+        </message>
+        <message>
+            <source>Classes</source>
+            <translation>类别</translation>
+        </message>
+        <message>
+            <source>Classes: ID / name / full-frame points</source>
+            <translation>类别：ID / 名称 / 全帧点数</translation>
+        </message>
+        <message>
+            <source>Locate instance</source>
+            <translation>定位实例</translation>
+        </message>
+        <message>
+            <source>Merge into current instance</source>
+            <translation>合并到当前实例</translation>
+        </message>
+        <message>
+            <source>Toggle all instances</source>
+            <translation>切换全部实例</translation>
+        </message>
+        <message>
+            <source>Instances</source>
+            <translation>实例</translation>
+        </message>
+        <message>
+            <source>Delete instance</source>
+            <translation>删除实例</translation>
+        </message>
+        <message>
+            <source>Instances: class / ID / full-frame points</source>
+            <translation>实例：类别 / ID / 全帧点数</translation>
+        </message>
+        <message>
+            <source>Segmentation</source>
+            <translation>分割</translation>
+        </message>
+        <message>
+            <source>Lock all classes</source>
+            <translation>锁定全部类别</translation>
+        </message>
+        <message>
+            <source>Labels</source>
+            <translation>标签</translation>
+        </message>
+        <message>
+            <source>Lock all objects</source>
+            <translation>锁定全部对象</translation>
+        </message>
+        <message>
+            <source>Toggle all objects</source>
+            <translation>切换全部对象</translation>
+        </message>
+        <message>
+            <source>Objects</source>
+            <translation>对象</translation>
+        </message>
+        <message>
+            <source>Delete object</source>
+            <translation>删除对象</translation>
+        </message>
+        <message>
+            <source>Detection</source>
+            <translation>检测</translation>
+        </message>
+        <message>
+            <source>3D Detection</source>
+            <translation>3D 检测</translation>
+        </message>
+        <message>
+            <source>Draw cuboid</source>
+            <translation>绘制长方体</translation>
+        </message>
+        <message>
+            <source>Focus cuboid</source>
+            <translation>聚焦长方体</translation>
+        </message>
+        <message>
+            <source>Delete cuboid</source>
+            <translation>删除长方体</translation>
+        </message>
+        <message>
+            <source>Duplicate cuboid</source>
+            <translation>创建长方体副本</translation>
+        </message>
+        <message>
+            <source>Copy / Paste cuboid</source>
+            <translation>复制 / 粘贴长方体</translation>
+        </message>
+        <message>
+            <source>Pan 3D view</source>
+            <translation>平移 3D 视图</translation>
+        </message>
+        <message>
+            <source>Right drag</source>
+            <translation>右键拖动</translation>
+        </message>
+        <message>
+            <source>Rotate 3D view</source>
+            <translation>旋转 3D 视图</translation>
+        </message>
+        <message>
+            <source>Left drag</source>
+            <translation>左键拖动</translation>
+        </message>
+        <message>
+            <source>Edit cuboid in side views</source>
+            <translation>在侧视图中编辑长方体</translation>
+        </message>
+        <message>
+            <source>Left or right drag on the box or handles</source>
+            <translation>在框或控制点上左键/右键拖动</translation>
+        </message>
+        <message>
+            <source>Move cuboid</source>
+            <translation>移动长方体</translation>
+        </message>
+        <message>
+            <source>Arrow keys</source>
+            <translation>方向键</translation>
+        </message>
+        <message>
+            <source>3D camera</source>
+            <translation>3D 相机</translation>
+        </message>
+        <message>
+            <source>Tools</source>
+            <translation>工具</translation>
+        </message>
+        <message>
+            <source>Editing</source>
+            <translation>编辑</translation>
+        </message>
+        <message>
+            <source>Navigation</source>
+            <translation>导航</translation>
+        </message>
+        <message>
+            <source>Previous frame</source>
+            <translation>上一帧</translation>
+        </message>
+        <message>
+            <source>Next frame</source>
+            <translation>下一帧</translation>
+        </message>
+        <message>
+            <source>Mouse controls</source>
+            <translation>鼠标操作</translation>
+        </message>
+        <message>
+            <source>Pan (Browse)</source>
+            <translation>平移（浏览）</translation>
+        </message>
+        <message>
+            <source>Middle drag</source>
+            <translation>中键拖动</translation>
+        </message>
+        <message>
+            <source>Rotate</source>
+            <translation>旋转</translation>
+        </message>
+        <message>
+            <source>Zoom</source>
+            <translation>缩放</translation>
+        </message>
+        <message>
+            <source>Wheel</source>
+            <translation>滚轮</translation>
+        </message>
+        <message>
+            <source>Adjust brush size</source>
+            <translation>调整笔刷大小</translation>
+        </message>
+        <message>
+            <source>Ctrl+Wheel</source>
+            <translation>Ctrl+滚轮</translation>
+        </message>
+        <message>
+            <source>Pan (Polygon)</source>
+            <translation>平移（多边形）</translation>
+        </message>
+        <message>
+            <source>Ctrl+Left drag</source>
+            <translation>Ctrl+左键拖动</translation>
+        </message>
+        <message>
+            <source>Double-click</source>
+            <translation>双击</translation>
+        </message>
+        <message>
+            <source>Hide camera controls</source>
+            <translation>隐藏相机控制</translation>
+        </message>
+        <message>
+            <source>Show three views</source>
+            <translation>显示三视图</translation>
+        </message>
+        <message>
+            <source>Move the preview in 3D and double-click to create; or draw a rectangle in Top, Front or Side. Esc cancels.</source>
+            <translation>在 3D 视图中移动预览并双击创建；或在俯视、前视、侧视图中绘制矩形。按 Esc 取消。</translation>
+        </message>
+        <message>
+            <source>Unlock the class before unlocking its instances.</source>
+            <translation>解锁实例前请先解锁其所属类别。</translation>
+        </message>
+        <message>
+            <source>Unlock the class or instance before deleting it.</source>
+            <translation>删除前请先解锁该类别或实例。</translation>
+        </message>
+        <message>
+            <source>Delete instance %1 of class %2 from all %3 points, including %4 hidden points? Semantic labels are retained.</source>
+            <translation>是否从全部 %3 个点（含 %4 个隐藏点）中删除类别 %2 的实例 %1？语义标签将保留。</translation>
+        </message>
+        <message>
+            <source>Adjust display filters to reveal the entire current instance?</source>
+            <translation>是否调整显示筛选以显示当前实例的全部点？</translation>
+        </message>
+        <message>
+            <source>Select at least two instances. The current row is the retained target.</source>
+            <translation>请至少选择两个实例。当前行将作为保留的目标。</translation>
+        </message>
+        <message>
+            <source>Instances from different semantic classes cannot be merged.</source>
+            <translation>不同语义类别的实例无法合并。</translation>
+        </message>
+        <message>
+            <source>Merge %1 points, including %2 hidden points, into instance %3? The target ID is retained.</source>
+            <translation>是否将 %1 个点（含 %2 个隐藏点）合并到实例 %3？目标 ID 将保留。</translation>
+        </message>
+        <message>
+            <source>Create a new task to change the task type.</source>
+            <translation>如需更改任务类型，请创建新任务。</translation>
+        </message>
+        <message>
             <source>Loading and validating point cloud…</source>
             <translation>正在加载并校验点云…</translation>
+        </message>
+        <message>
+            <source>Cancel</source>
+            <translation>取消</translation>
         </message>
         <message>
             <source>Point-cloud loading failed</source>
@@ -4614,552 +5998,308 @@ ACloudViewer 的 C++/Qt 适配层
             <translation>加载期间点云工作区已更改</translation>
         </message>
         <message>
-            <source>Wait for point-cloud loading to finish</source>
-            <translation>请等待点云加载完成</translation>
+            <source>Save complete frame labels</source>
+            <translation>保存完整帧标签</translation>
         </message>
         <message>
-            <source>The OpenGL viewport is not ready for selection.</source>
-            <translation>OpenGL 视口尚未准备好进行选择。</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="414" />
-            <source>Point cloud annotation</source>
-            <translation>点云标注</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="416" />
-            <source>Point cloud files</source>
-            <translation>点云文件</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="417" />
-            <source>Open file</source>
-            <translation>打开文件</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="419" />
-            <source>Open point cloud</source>
-            <translation>打开点云</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="420" />
-            <source>Point clouds (*.bin *.ply)</source>
-            <translation>点云文件 (*.bin *.ply)</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="423" />
-            <source>Open dir</source>
-            <translation>打开目录</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="424" />
-            <source>Output dir</source>
-            <translation>输出目录</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="426" />
-            <source>Label output directory</source>
-            <translation>标签输出目录</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="429" />
-            <source>Load classes</source>
-            <translation>加载类别</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="431" />
-            <source>Save classes</source>
-            <translation>保存类别</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="433" />
-            <location filename="../src/PointCloudWindow.cpp" line="974" />
-            <source>New class</source>
-            <translation>新建类别</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="434" />
-            <location filename="../src/PointCloudWindow.cpp" line="974" />
-            <source>Edit class</source>
-            <translation>编辑类别</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="435" />
-            <source>Remove class</source>
-            <translation>移除类别</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="438" />
-            <source>Save</source>
-            <translation>保存</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="440" />
-            <source>Save as</source>
-            <translation>另存为</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="441" />
-            <source>Undo</source>
-            <translation>撤销</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="445" />
-            <source>Redo</source>
-            <translation>重做</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="464" />
-            <source>Semantic class</source>
-            <translation>语义类别</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="469" />
-            <source>Operation</source>
-            <translation>操作</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="471" />
-            <source>Assign semantic</source>
-            <translation>赋予语义类别</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="473" />
-            <source>Create instance</source>
-            <translation>创建实例</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="475" />
-            <source>Add to instance</source>
-            <translation>加入实例</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="477" />
-            <source>Remove from instance</source>
-            <translation>移出实例</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="479" />
-            <source>Split instance</source>
-            <translation>拆分实例</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="482" />
-            <source>Instance ID</source>
-            <translation>实例 ID</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="486" />
-            <source>Class visibility</source>
-            <translation>类别可见性</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="490" />
-            <source>Instance visibility</source>
-            <translation>实例可见性</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="533" />
-            <source>Finish polygon</source>
-            <translation>完成多边形</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="535" />
-            <source>Cancel polygon</source>
-            <translation>取消多边形</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="537" />
-            <source>Fit</source>
-            <translation>拟合</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="542" />
-            <source>Through selection</source>
-            <translation>穿透选择</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="547" />
-            <source>Semantic</source>
-            <translation>语义</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="547" />
-            <source>Intensity</source>
-            <translation>强度</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="547" />
-            <source>RGB</source>
-            <translation>RGB</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="547" />
-            <source>Instance</source>
-            <translation>实例</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="556" />
-            <source>Point size (px)</source>
-            <translation>点大小（像素）</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="563" />
-            <source>Brush size (px)</source>
-            <translation>笔刷大小（像素）</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="606" />
-            <source>Open point cloud directory</source>
-            <translation>打开点云目录</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="616" />
-            <source>No BIN or PLY files found</source>
-            <translation>未找到 BIN 或 PLY 文件</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="662" />
-            <source>Save point labels</source>
-            <translation>保存点标签</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="663" />
             <source>Point labels (*.label)</source>
             <translation>逐点标签 (*.label)</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="679" />
+            <source>Save labels for %1 as %2? Keep this association when reopening.</source>
+            <translation>是否将 %1 的标签另存为 %2？重新打开时将保留此关联。</translation>
+        </message>
+        <message>
+            <source>Labels: %1. Class definitions: %2.</source>
+            <translation>标签：%1。类别定义：%2。</translation>
+        </message>
+        <message>
+            <source>Unlabeled only</source>
+            <translation>仅未标注</translation>
+        </message>
+        <message>
+            <source>Unsaved point cloud work</source>
+            <translation>点云标注尚未保存</translation>
+        </message>
+        <message>
             <source>Labels or class definitions have unsaved changes. Save before leaving?</source>
             <translation>标签或类别定义存在未保存的修改，是否在离开前保存？</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="702" />
-            <source>Semantic ID must be from 0 to 65535</source>
-            <translation>语义 ID 必须在 0 到 65535 之间</translation>
+            <source>No editable points selected.</source>
+            <translation>未选中可编辑的点。</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="717" />
-            <source>%1 points  |  %2</source>
-            <translation>%1 个点  |  %2</translation>
+            <source>Modified %1 points.</source>
+            <translation>已修改 %1 个点。</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="720" />
-            <source>Unsaved</source>
-            <translation>未保存</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="722" />
-            <source>Point cloud annotation - %1%2</source>
-            <translation>点云标注 - %1%2</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="747" />
-            <location filename="../src/PointCloudWindow.cpp" line="987" />
-            <location filename="../src/PointCloudWindow.cpp" line="998" />
             <source>Class %1</source>
             <translation>类别 %1</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="749" />
-            <source>%1 (%2) - %3 points</source>
-            <translation>%1（%2）- %3 个点</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="776" />
-            <source>Instance %1</source>
-            <translation>实例 %1</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="818" />
-            <source>%1  (%2)</source>
+            <source>%1 (%2)</source>
             <translation>%1（%2）</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="826" />
-            <source>Load class definitions</source>
-            <translation>加载类别定义</translation>
+            <source>%1 (%2) · %3</source>
+            <translation>%1（%2）· %3</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="827" />
-            <location filename="../src/PointCloudWindow.cpp" line="940" />
-            <source>Class definitions (*.json)</source>
-            <translation>类别定义 (*.json)</translation>
+            <source>%1 · #%2 · %3</source>
+            <translation>%1 · #%2 · %3</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="832" />
-            <source>Replace unsaved class definitions? Point labels retain their original IDs.</source>
-            <translation>替换未保存的类别定义？点标签保留其原始 ID。</translation>
+            <source>Classes (%1)</source>
+            <translation>类别（%1）</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="852" />
+            <source>Instances (%1)</source>
+            <translation>实例（%1）</translation>
+        </message>
+        <message>
+            <source>Unlock all classes</source>
+            <translation>解锁全部类别</translation>
+        </message>
+        <message>
+            <source>Unlock all objects</source>
+            <translation>解锁全部对象</translation>
+        </message>
+        <message>
+            <source>Labels (%1)</source>
+            <translation>标签（%1）</translation>
+        </message>
+        <message>
+            <source>Objects (%1)</source>
+            <translation>对象（%1）</translation>
+        </message>
+        <message>
+            <source>Modified</source>
+            <translation>已修改</translation>
+        </message>
+        <message>
+            <source>Saved</source>
+            <translation>已保存</translation>
+        </message>
+        <message>
+            <source>No result file</source>
+            <translation>无结果文件</translation>
+        </message>
+        <message>
+            <source>%1 points · %2 visible · %3 unlabeled · %4</source>
+            <translation>%1 个点 · %2 个可见 · %3 个未标注 · %4</translation>
+        </message>
+        <message>
+            <source> · %1 cuboids</source>
+            <translation> · %1 个长方体</translation>
+        </message>
+        <message>
+            <source>No points match the display filters. Check the class and instance eye icons.</source>
+            <translation>没有点符合显示筛选条件。请检查类别和实例的可见性图标。</translation>
+        </message>
+        <message>
+            <source>Wait for point-cloud loading to finish</source>
+            <translation>请等待点云加载完成</translation>
+        </message>
+        <message>
             <source>Invalid class configuration JSON</source>
             <translation>类别配置 JSON 无效</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="859" />
             <source>Class configuration requires version 1</source>
             <translation>类别配置需要版本 1</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="876" />
-            <source>Invalid or duplicate class entry</source>
-            <translation>类别条目无效或重复</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="884" />
-            <source>Class configuration needs ID 0</source>
-            <translation>类别配置需要 ID 0</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="911" />
-            <source>Class definitions must use a separate JSON file.</source>
-            <translation>类别定义必须使用独立的 JSON 文件。</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="938" />
-            <source>Save class definitions</source>
-            <translation>保存类别定义</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="945" />
-            <source>Class configuration must use .json</source>
-            <translation>类别配置必须使用 .json</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="969" />
-            <source>Select a class to edit</source>
-            <translation>选择要编辑的类别</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1001" />
-            <location filename="../src/PointCloudWindow.cpp" line="1004" />
-            <source>Choose color</source>
-            <translation>选择颜色</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1012" />
-            <source>Semantic ID</source>
-            <translation>语义 ID</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1013" />
-            <source>Name</source>
-            <translation>名称</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1014" />
-            <source>Color</source>
-            <translation>颜色</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1031" />
-            <source>Class name cannot be empty</source>
-            <translation>类别名称不能为空</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1036" />
-            <source>Color must use #RRGGBB</source>
-            <translation>颜色必须使用 #RRGGBB 格式</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1041" />
-            <source>Semantic ID already exists</source>
-            <translation>语义 ID 已存在</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1064" />
-            <source>Select a removable class</source>
-            <translation>选择要移除的类别</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1074" />
-            <source>Remove class %1 and clear %2 points in the current frame?</source>
-            <translation>移除类别 %1 并清除当前帧中的 %2 个点？</translation>
-        </message>
-        <message>
-            <source> (locked)</source>
-            <translation>（已锁定）</translation>
-        </message>
-        <message>
-            <source>3D object detection</source>
-            <translation>3D 目标检测</translation>
-        </message>
-        <message>
-            <source>3D objects</source>
-            <translation>3D 对象</translation>
-        </message>
-        <message>
-            <source>Add camera</source>
-            <translation>添加相机</translation>
-        </message>
-        <message>
-            <source>Applying point-cloud annotations</source>
-            <translation>正在应用点云标注</translation>
-        </message>
-        <message>
-            <source>Browse</source>
-            <translation>浏览</translation>
-        </message>
-        <message>
-            <source>Calibration (*.json)</source>
-            <translation>标定文件 (*.json)</translation>
-        </message>
-        <message>
-            <source>Calibration JSON (optional)</source>
-            <translation>标定 JSON（可选）</translation>
-        </message>
-        <message>
-            <source>Camera calibration</source>
-            <translation>相机标定</translation>
-        </message>
-        <message>
-            <source>Camera image directory</source>
-            <translation>相机图像目录</translation>
-        </message>
-        <message>
-            <source>Camera overlay</source>
-            <translation>相机叠加视图</translation>
-        </message>
-        <message>
-            <source>Cancel</source>
-            <translation>取消</translation>
-        </message>
-        <message>
-            <source>Center</source>
-            <translation>中心</translation>
-        </message>
-        <message>
-            <source>Class configuration</source>
-            <translation>类别配置</translation>
         </message>
         <message>
             <source>Class configuration requires detection or segmentation classes</source>
             <translation>类别配置必须包含检测或分割类别</translation>
         </message>
         <message>
-            <source>Configure camera</source>
-            <translation>配置相机</translation>
+            <source>Class definitions must use a separate JSON file.</source>
+            <translation>类别定义必须使用独立的 JSON 文件。</translation>
         </message>
         <message>
-            <source>Configure camera images</source>
-            <translation>配置相机图像</translation>
+            <source>Top</source>
+            <translation>俯视图</translation>
         </message>
         <message>
-            <source>Copy</source>
-            <translation>复制</translation>
-        </message>
-        <message>
-            <source>Dataset</source>
-            <translation>数据集</translation>
-        </message>
-        <message>
-            <source>Delete</source>
-            <translation>删除</translation>
-        </message>
-        <message>
-            <source>Delete this class and its %1 objects in the current frame? Point segmentation and other frames are preserved.</source>
-            <translation>删除此类别及其在当前帧中的 %1 个对象？将保留点分割和其他帧。</translation>
-        </message>
-        <message>
-            <source>Detection class names must be unique</source>
-            <translation>检测类别名称不能重复</translation>
-        </message>
-        <message>
-            <source>Draw a rectangle in Top, Side or Front. Esc cancels.</source>
-            <translation>在俯视、侧视或前视图中绘制矩形。按 Esc 取消。</translation>
-        </message>
-        <message>
-            <source>Draw cuboid</source>
-            <translation>绘制长方体</translation>
-        </message>
-        <message>
-            <source>Duplicate</source>
-            <translation>创建副本</translation>
-        </message>
-        <message>
-            <source>Edit object</source>
-            <translation>编辑对象</translation>
-        </message>
-        <message>
-            <source>Export 3D cuboids</source>
-            <translation>导出 3D 长方体</translation>
-        </message>
-        <message>
-            <source>Export 3D cuboids from all frames. Point segmentation is not included.</source>
-            <translation>导出所有帧的 3D 长方体，不包含点分割。</translation>
-        </message>
-        <message>
-            <source>Export point-cloud dataset</source>
-            <translation>导出点云数据集</translation>
-        </message>
-        <message>
-            <source>Exporting point-cloud dataset</source>
-            <translation>正在导出点云数据集</translation>
-        </message>
-        <message>
-            <source>Fit to points</source>
-            <translation>拟合到点云</translation>
-        </message>
-        <message>
-            <source>Focus</source>
-            <translation>聚焦</translation>
-        </message>
-        <message>
-            <source>Format</source>
-            <translation>格式</translation>
+            <source>Side</source>
+            <translation>侧视图</translation>
         </message>
         <message>
             <source>Front</source>
             <translation>前视图</translation>
         </message>
         <message>
-            <source>Image directory</source>
-            <translation>图像目录</translation>
+            <source>Select a nonzero class before drawing a cuboid.</source>
+            <translation>绘制长方体前请选择非零类别。</translation>
         </message>
         <message>
-            <source>Import %1 cuboids into %2 matched frames, replacing %3 objects and adding %4 classes?</source>
-            <translation>将 %1 个长方体导入 %2 个匹配帧，替换 %3 个对象并新增 %4 个类别？</translation>
+            <source>Draw cuboid (N)</source>
+            <translation>绘制长方体 (N)</translation>
         </message>
         <message>
-            <source>Import 3D cuboids</source>
-            <translation>导入 3D 长方体</translation>
+            <source>Crop depth to selected cuboid</source>
+            <translation>裁剪选中长方体的深度</translation>
         </message>
         <message>
-            <source>Import plan does not match this point-cloud sequence</source>
-            <translation>导入计划与当前点云序列不匹配</translation>
+            <source>Edit object</source>
+            <translation>编辑对象</translation>
         </message>
         <message>
-            <source>Import point-cloud dataset</source>
-            <translation>导入点云数据集</translation>
+            <source>Focus</source>
+            <translation>聚焦</translation>
         </message>
         <message>
-            <source>Include point-cloud files</source>
-            <translation>包含点云文件</translation>
+            <source>Fit to points</source>
+            <translation>拟合到点云</translation>
         </message>
         <message>
-            <source>Lock / Unlock</source>
-            <translation>锁定 / 解锁</translation>
+            <source>Duplicate</source>
+            <translation>创建副本</translation>
         </message>
         <message>
-            <source>Locked</source>
-            <translation>已锁定</translation>
+            <source>Delete</source>
+            <translation>删除</translation>
+        </message>
+        <message>
+            <source>Copy</source>
+            <translation>复制</translation>
+        </message>
+        <message>
+            <source>Paste</source>
+            <translation>粘贴</translation>
         </message>
         <message>
             <source>Object class</source>
             <translation>对象类别</translation>
         </message>
         <message>
+            <source>Center</source>
+            <translation>中心</translation>
+        </message>
+        <message>
+            <source>Size</source>
+            <translation>尺寸</translation>
+        </message>
+        <message>
+            <source>Rotation (deg)</source>
+            <translation>旋转角度（度）</translation>
+        </message>
+        <message>
             <source>Occluded</source>
             <translation>被遮挡</translation>
+        </message>
+        <message>
+            <source>Locked</source>
+            <translation>已锁定</translation>
+        </message>
+        <message>
+            <source>Replace the existing cuboid file at %1?</source>
+            <translation>替换 %1 处的现有长方体文件？</translation>
+        </message>
+        <message>
+            <source>Saved %1 labels to %2.</source>
+            <translation>已将 %1 个标签保存到 %2。</translation>
+        </message>
+        <message>
+            <source>Saved %1 cuboids to %2.</source>
+            <translation>已将 %1 个长方体保存到 %2。</translation>
         </message>
         <message>
             <source>Open a point-cloud sequence first</source>
             <translation>请先打开点云序列</translation>
         </message>
         <message>
-            <source>Paste</source>
-            <translation>粘贴</translation>
+            <source>Point-cloud dataset operation cancelled.</source>
+            <translation>点云数据集操作已取消。</translation>
+        </message>
+        <message>
+            <source>Select a class configuration for the import</source>
+            <translation>请选择导入所用的类别配置</translation>
+        </message>
+        <message>
+            <source>The point-cloud workspace changed during import preview</source>
+            <translation>导入预览期间点云工作区已变化</translation>
+        </message>
+        <message>
+            <source>The point-cloud workspace changed after import preview</source>
+            <translation>导入预览后点云工作区已变化</translation>
+        </message>
+        <message>
+            <source>Import plan does not match this point-cloud sequence</source>
+            <translation>导入计划与当前点云序列不匹配</translation>
+        </message>
+        <message>
+            <source>The point-cloud workspace changed during import</source>
+            <translation>导入期间点云工作区已变化</translation>
+        </message>
+        <message>
+            <source>Import 3D cuboids</source>
+            <translation>导入 3D 长方体</translation>
+        </message>
+        <message>
+            <source>Export 3D cuboids</source>
+            <translation>导出 3D 长方体</translation>
+        </message>
+        <message>
+            <source>Format</source>
+            <translation>格式</translation>
+        </message>
+        <message>
+            <source>Browse</source>
+            <translation>浏览</translation>
+        </message>
+        <message>
+            <source>ZIP archive</source>
+            <translation>ZIP 归档</translation>
+        </message>
+        <message>
+            <source>Import point-cloud dataset</source>
+            <translation>导入点云数据集</translation>
+        </message>
+        <message>
+            <source>ZIP archive (*.zip)</source>
+            <translation>ZIP 归档 (*.zip)</translation>
+        </message>
+        <message>
+            <source>Export point-cloud dataset</source>
+            <translation>导出点云数据集</translation>
+        </message>
+        <message>
+            <source>Include point-cloud files</source>
+            <translation>包含点云文件</translation>
+        </message>
+        <message>
+            <source>Class configuration</source>
+            <translation>类别配置</translation>
+        </message>
+        <message>
+            <source>Replace cuboids in matched frames. Point segmentation and unmatched frames are preserved.</source>
+            <translation>替换匹配帧中的长方体，保留点分割和未匹配帧。</translation>
+        </message>
+        <message>
+            <source>Export 3D cuboids from all frames. Point segmentation is not included.</source>
+            <translation>导出所有帧的 3D 长方体，不包含点分割。</translation>
+        </message>
+        <message>
+            <source>Replace the existing archive at %1?</source>
+            <translation>替换 %1 处的现有归档？</translation>
+        </message>
+        <message>
+            <source>Reading point-cloud annotations</source>
+            <translation>正在读取点云标注</translation>
+        </message>
+        <message>
+            <source>Exporting point-cloud dataset</source>
+            <translation>正在导出点云数据集</translation>
+        </message>
+        <message>
+            <source>Import %1 cuboids into %2 matched frames, replacing %3 objects and adding %4 classes?</source>
+            <translation>将 %1 个长方体导入 %2 个匹配帧，替换 %3 个对象并新增 %4 个类别？</translation>
+        </message>
+        <message>
+            <source>Applying point-cloud annotations</source>
+            <translation>正在应用点云标注</translation>
         </message>
         <message>
             <source>Point-cloud annotations imported</source>
@@ -5170,141 +6310,106 @@ ACloudViewer 的 C++/Qt 适配层
             <translation>点云数据集已导出</translation>
         </message>
         <message>
-            <source>Point-cloud dataset operation cancelled.</source>
-            <translation>点云数据集操作已取消。</translation>
-        </message>
+                <location filename="../include/PointCloudView.h" line="44"/>
+                <source>A polygon needs at least three vertices.</source>
+                <translation>多边形至少需要三个顶点。</translation>
+            </message>
         <message>
-            <source>Reading point-cloud annotations</source>
-            <translation>正在读取点云标注</translation>
-        </message>
+                <location filename="../include/PointCloudView.h" line="47"/>
+                <source>Polygon vertices must be finite.</source>
+                <translation>多边形顶点坐标必须为有限值。</translation>
+            </message>
         <message>
-            <source>Remove camera</source>
-            <translation>移除相机</translation>
-        </message>
+                <location filename="../include/PointCloudView.h" line="51"/>
+                <source>Polygon vertices must be distinct.</source>
+                <translation>多边形顶点不能重复。</translation>
+            </message>
         <message>
-            <source>Replace cuboids in matched frames. Point segmentation and unmatched frames are preserved.</source>
-            <translation>替换匹配帧中的长方体，保留点分割和未匹配帧。</translation>
-        </message>
+                <location filename="../include/PointCloudView.h" line="60"/>
+                <source>The polygon must have a nonzero area.</source>
+                <translation>多边形面积不能为零。</translation>
+            </message>
         <message>
-            <source>Replace the existing archive at %1?</source>
-            <translation>替换 %1 处的现有归档？</translation>
-        </message>
+                <location filename="../include/PointCloudView.h" line="83"/>
+                <source>Self-intersecting polygons are not supported.</source>
+                <translation>不支持自相交多边形。</translation>
+            </message>
         <message>
-            <source>Replace the existing cuboid file at %1?</source>
-            <translation>替换 %1 处的现有长方体文件？</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="1645"/>
+                <source>Unlock the selected instances before merging.</source>
+                <translation>请先解锁选中的实例再合并。</translation>
+            </message>
         <message>
-            <source>Rotation (deg)</source>
-            <translation>旋转角度（度）</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="2142"/>
+                <source>Could not save class definitions to %1: %2</source>
+                <translation>无法将类别定义保存到 %1：%2</translation>
+            </message>
         <message>
-            <source>Segmentation</source>
-            <translation>分割</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="2197"/>
+                <source>Change output directory</source>
+                <translation>更改输出目录</translation>
+            </message>
         <message>
-            <source>Select a class configuration for the import</source>
-            <translation>请选择导入所用的类别配置</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="2339"/>
+                <source>Select an instance first.</source>
+                <translation>请先选择一个实例。</translation>
+            </message>
         <message>
-            <source>Select a nonzero class before drawing a cuboid.</source>
-            <translation>绘制长方体前请选择非零类别。</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="2369"/>
+                <source>Transfer %1 points from their existing instances? Other semantic classes are excluded.</source>
+                <translation>是否从现有实例中转移 %1 个点？其他语义类别的点将被排除。</translation>
+            </message>
         <message>
-            <source>Show projected points and cuboids</source>
-            <translation>显示投影点和长方体</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="2405"/>
+                <source>Excluded %1 points belonging to other semantic classes.</source>
+                <translation>已排除属于其他语义类别的 %1 个点。</translation>
+            </message>
         <message>
-            <source>Side</source>
-            <translation>侧视图</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="2469"/>
+                <location filename="../src/PointCloudWindow.cpp" line="2524"/>
+                <source>Unknown</source>
+                <translation>未知</translation>
+            </message>
         <message>
-            <source>Size</source>
-            <translation>尺寸</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="2834"/>
+                <source>ID 0 is reserved for unlabeled points and cannot be removed.</source>
+                <translation>ID 0 保留给未标注的点，无法删除。</translation>
+            </message>
         <message>
-            <source>The point-cloud workspace changed after import preview</source>
-            <translation>导入预览后点云工作区已变化</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="2844"/>
+                <source>Delete this class and clear semantic and instance labels from %1 points in the current frame? Other frames are unchanged. Point label changes can be undone.</source>
+                <translation>是否删除此类别，并清除当前帧中 %1 个点的语义和实例标签？其他帧不受影响。点标签修改可以撤销。</translation>
+            </message>
         <message>
-            <source>The point-cloud workspace changed during import</source>
-            <translation>导入期间点云工作区已变化</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="2983"/>
+                <source>Could not create the class configuration directory</source>
+                <translation>无法创建类别配置目录</translation>
+            </message>
         <message>
-            <source>The point-cloud workspace changed during import preview</source>
-            <translation>导入预览期间点云工作区已变化</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="3164"/>
+                <source>Create box from current instance</source>
+                <translation>从当前实例创建框</translation>
+            </message>
         <message>
-            <source>Top</source>
-            <translation>俯视图</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="3447"/>
+                <source>Replace the existing label file at %1?</source>
+                <translation>是否替换 %1 处已有的标签文件？</translation>
+            </message>
         <message>
-            <source>Unlock the objects before removing this class</source>
-            <translation>删除此类别前请先解锁对象</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="3463"/>
+                <source>Could not save labels to %1: %2</source>
+                <translation>无法将标签保存到 %1：%2</translation>
+            </message>
         <message>
-            <source>ZIP archive</source>
-            <translation>ZIP 归档</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="3475"/>
+                <source>Could not save cuboids to %1: %2</source>
+                <translation>无法将长方体保存到 %1：%2</translation>
+            </message>
         <message>
-            <source>ZIP archive (*.zip)</source>
-            <translation>ZIP 归档 (*.zip)</translation>
-        </message>
-        <message>
-            <source>Perspective</source>
-            <translation>透视投影</translation>
-        </message>
-        <message>
-            <source>%1 (%2) - %3 objects</source>
-            <translation>%1 (%2) - %3 个对象</translation>
-        </message>
-        <message>
-            <source>Camera preview</source>
-            <translation>相机预览</translation>
-        </message>
-        <message>
-            <source>Previous camera</source>
-            <translation>上一个相机</translation>
-        </message>
-        <message>
-            <source>Next camera</source>
-            <translation>下一个相机</translation>
-        </message>
-        <message>
-            <source>Double-click a point in the main view, or draw in Top, Side or Front. Esc cancels.</source>
-            <translation>在主视图中双击一个点，或在俯视、侧视、前视图中绘制。按 Esc 取消。</translation>
-        </message>
-        <message>
-            <source>Show camera images</source>
-            <translation>显示相机图像</translation>
-        </message>
-        <message>
-            <source>Hide camera images</source>
-            <translation>隐藏相机图像</translation>
-        </message>
-        <message>
-            <source>Crop depth to selected cuboid</source>
-            <translation>裁剪选中长方体的深度</translation>
-        </message>
-        <message>
-            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PointCloudWindow.cpp" line="1219" />
-            <source>Create cuboid from selection</source>
-            <translation>从选区创建立方体</translation>
-        </message>
-        <message>
-            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PointCloudWindow.cpp" line="1983" />
-            <source>Cuboid %1 created from %2 points</source>
-            <translation>立方体 %1 已由 %2 个点创建</translation>
-        </message>
-        <message>
-            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PointCloudWindow.cpp" line="1949" />
-            <source>Cuboids need a class ID of 1 or higher</source>
-            <translation>立方体需要不小于 1 的类别 ID</translation>
-        </message>
-        <message>
-            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PointCloudWindow.cpp" line="1944" />
-            <source>Select points to create a cuboid</source>
-            <translation>请选择点以创建立方体</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="3778"/>
+                <source>Choose a ZIP file in an existing directory.</source>
+                <translation>请选择已有目录中的 ZIP 文件。</translation>
+            </message>
     </context>
     <context>
         <name>QObject</name>
@@ -5985,105 +7090,6 @@ ACloudViewer 的 C++/Qt 适配层
         </message>
     </context>
     <context>
-        <name>PointCloudCameraPanel</name>
-        <message>
-            <source>Fit image</source>
-            <translation>适配图像</translation>
-        </message>
-        <message>
-            <source>Camera</source>
-            <translation>相机</translation>
-        </message>
-        <message>
-            <source>Color</source>
-            <translation>颜色</translation>
-        </message>
-        <message>
-            <source>Configure a camera image directory</source>
-            <translation>请配置相机图像目录</translation>
-        </message>
-        <message>
-            <source>Depth</source>
-            <translation>深度</translation>
-        </message>
-        <message>
-            <source>Image size %1 x %2 does not match calibration %3 x %4. Projection disabled.</source>
-            <translation>图像尺寸 %1 x %2 与标定尺寸 %3 x %4 不匹配，投影已禁用。</translation>
-        </message>
-        <message>
-            <source>Next camera</source>
-            <translation>下一台相机</translation>
-        </message>
-        <message>
-            <source>No matching camera image</source>
-            <translation>无匹配的相机图像</translation>
-        </message>
-        <message>
-            <source>Opacity</source>
-            <translation>透明度</translation>
-        </message>
-        <message>
-            <source>Point cloud colors</source>
-            <translation>点云颜色</translation>
-        </message>
-        <message>
-            <source>Point size</source>
-            <translation>点大小</translation>
-        </message>
-        <message>
-            <source>Previous camera</source>
-            <translation>上一台相机</translation>
-        </message>
-        <message>
-            <source>Projected 3D boxes</source>
-            <translation>投影 3D 框</translation>
-        </message>
-        <message>
-            <source>Projected points</source>
-            <translation>投影点</translation>
-        </message>
-        <message>
-            <source>Projection settings</source>
-            <translation>投影设置</translation>
-        </message>
-        <message>
-            <source>Wheel: zoom · Arrows: switch camera</source>
-            <translation>滚轮：缩放 · 箭头：切换相机</translation>
-        </message>
-        <message>
-            <source>Drag to resize camera image</source>
-            <translation>拖拽调整相机图像大小</translation>
-        </message>
-        <message>
-            <source>Reset point size (1 px)</source>
-            <translation>重置点大小（1 px）</translation>
-        </message>
-        <message>
-            <source>Reset opacity (65%)</source>
-            <translation>重置透明度（65%）</translation>
-        </message>
-        <message>
-            <source>Near → Far</source>
-            <translation>近 → 远</translation>
-        </message>
-        <message>
-            <source>Near %1 → Far %2</source>
-            <translation>近 %1 → 远 %2</translation>
-        </message>
-        <message>
-            <source>Camera depth in point-cloud units. Colors use the 2nd–98th percentile of this frame; values outside the range are clipped.</source>
-            <translation>以点云单位表示的相机深度。颜色使用当前帧的第 2–98 百分位，范围外的值会被截断。</translation>
-        </message>
-        <message>
-            <source>Open a point cloud to view its camera image.</source>
-            <translation>打开点云以查看其相机图像。</translation>
-        </message>
-        <message>
-            <source>No matching camera image for this frame.</source>
-            <translation>当前帧没有匹配的相机图像。</translation>
-        </message>
-    </context>
-    <context>
         <name>AnnotationChat</name>
         <message>
             <source>%1 models</source>
@@ -6333,30 +7339,6 @@ ACloudViewer 的 C++/Qt 适配层
             <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/ChatServiceClient.cpp" line="139" />
             <source>Running local model %1</source>
             <translation>正在运行本地模型 %1</translation>
-        </message>
-    </context>
-    <context>
-        <name>PointCloudCuboidView</name>
-        <message>
-            <source>Expand view</source>
-            <translation>展开视图</translation>
-        </message>
-        <message>
-            <source>Restore view</source>
-            <translation>还原视图</translation>
-        </message>
-    </context>
-    <context>
-        <name>PointCloudView</name>
-        <message>
-            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PointCloudWindow.cpp" line="480" />
-            <source> [locked]</source>
-            <translation> [已锁定]</translation>
-        </message>
-        <message>
-            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PointCloudWindow.cpp" line="484" />
-            <source>3D</source>
-            <translation>3D</translation>
         </message>
     </context>
     <context>
@@ -6803,6 +7785,21 @@ ACloudViewer 的 C++/Qt 适配层
             <source>Submitting document…</source>
             <translation>正在提交文档…</translation>
         </message>
+        <message>
+            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PpocrServiceClient.cpp" line="990" />
+            <source>Document inference failed</source>
+            <translation>文档推理失败</translation>
+        </message>
+        <message>
+            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PpocrServiceClient.cpp" line="999" />
+            <source>Parsed page count does not match input document</source>
+            <translation>解析页数与输入文档不一致</translation>
+        </message>
+        <message>
+            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PpocrServiceClient.cpp" line="1031" />
+            <source>Parsing %1 pages jointly…</source>
+            <translation>正在联合解析 %1 页…</translation>
+        </message>
     </context>
     <context>
         <name>PpocrTableEditor</name>
@@ -7210,5 +8207,83 @@ ACloudViewer 的 C++/Qt 适配层
             <source>Timeout</source>
             <translation>超时</translation>
         </message>
+        <message>
+            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/RemoteServerDialog.cpp" line="59" />
+            <source>Task</source>
+            <translation>任务</translation>
+        </message>
     </context>
+    <context>
+        <name>PointCloudClassDialog</name>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="680"/>
+                <source>Class definition</source>
+                <translation>类别定义</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="711"/>
+                <source>Class name</source>
+                <translation>类别名称</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="723"/>
+                <location filename="../src/PointCloudControls.cpp" line="724"/>
+                <location filename="../src/PointCloudControls.cpp" line="804"/>
+                <source>Choose color</source>
+                <translation>选择颜色</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="734"/>
+                <source>Class ID</source>
+                <translation>类别 ID</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="734"/>
+                <source>Semantic ID</source>
+                <translation>语义 ID</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="735"/>
+                <source>Name</source>
+                <translation>名称</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="736"/>
+                <source>Color</source>
+                <translation>颜色</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="755"/>
+                <source>Save</source>
+                <translation>保存</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="757"/>
+                <source>Cancel</source>
+                <translation>取消</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="824"/>
+                <source>Enter a class name.</source>
+                <translation>请输入类别名称。</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="830"/>
+                <source>Enter a color in #RRGGBB format.</source>
+                <translation>请输入 #RRGGBB 格式的颜色。</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="835"/>
+                <source>This semantic ID already has a definition.</source>
+                <translation>此语义 ID 已有定义。</translation>
+            </message>
+        </context>
+    <context>
+        <name>PointCloudView</name>
+            <message>
+                <location filename="../include/PointCloudView.h" line="252"/>
+                <source>Point-cloud rendering failed</source>
+                <translation>点云渲染失败</translation>
+            </message>
+        </context>
 </TS>

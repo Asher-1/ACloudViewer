@@ -65,7 +65,8 @@ bool finite3(const float* p) {
 // depth edge or non-finite). Source per architecture:
 //   dust3r                  -> local points (both views in view1's frame)
 //   mapanything / vggt-1b   -> published world points
-//   pi3 / pi3x              -> local points lifted by the c2w pose
+//   pi3 / pi3x / pi4        -> local points lifted by the c2w pose (pi4
+//                              already metric: scale folded in upstream)
 //   vggt-omega / vggt       -> depth unprojected via FoV K + pose_enc
 // O(H*W) (the edge window is a fixed 3x3).
 bool view_points(const aicore_map_anything_ctx* ctx,
@@ -204,7 +205,12 @@ int run(aicore_map_anything_ctx* ctx,
         return kError;
     }
     *out = Result();
-    int K = std::min(n, std::max(2, options.maxFramesPerPass));
+    // Tracking pairs every view with the query frame in one forward: a
+    // single pass is the only semantics the head defines (and forbids the
+    // OOM re-plan below, which would drop the pairs).
+    int K = options.tracking
+                    ? n
+                    : std::min(n, std::max(2, options.maxFramesPerPass));
     std::vector<int> starts =
             MapAnythingGeometry::plan_chunk_starts(n, K, options.overlap);
     int nc = (int)starts.size();
@@ -212,9 +218,15 @@ int run(aicore_map_anything_ctx* ctx,
     const int minK = std::min(n, std::max(2, options.overlap + 1));
     out->requestedFramesPerPass = K;
     out->views = n;
+    out->tracking = options.tracking;
+    out->queryFrame = options.queryFrame;
     out->c2w.assign((size_t)n * 16, kNaN);
     out->focalPx.assign((size_t)n, kNaN);
     out->cloud.populationOffset.assign((size_t)n + 1, 0);
+    if (options.keepFramePoints) {
+        out->framePoints.resize((size_t)n);
+        out->frameConf.resize((size_t)n);
+    }
 
     std::vector<char> covered((size_t)n, 0);
     // Aligned (global-frame) points of the frames the NEXT chunk shares:
@@ -232,7 +244,8 @@ int run(aicore_map_anything_ctx* ctx,
         const int count = std::min(K, n - st);
         const int runRc =
                 aicore_map_anything_run_images(ctx, views + st, count);
-        if (runRc == kRunOutOfMemory && ci == 0 && K > minK) {
+        if (runRc == kRunOutOfMemory && ci == 0 && K > minK &&
+            !options.tracking) {
             // The device refused this pass size before anything ran and
             // before any hook fired, so re-planning the whole scene with a
             // halved pass is side-effect free. Halving bounds the retries
@@ -356,12 +369,52 @@ int run(aicore_map_anything_ctx* ctx,
             const int g = st + i;
             const bool first = !covered[(size_t)g];
             const bool wantCloud = first && options.buildCloud;
+            const bool wantFrames = first && options.keepFramePoints;
             const bool wantAnchor = ci + 1 < nc && g >= nextStart;
-            if (wantCloud || wantAnchor) {
+            if (wantCloud || wantFrames || wantAnchor) {
                 if (!view_points(ctx, arch, i, H, W, options.depthEdgeRtol, P,
                                  error))
                     return kError;
                 apply_to_finite(chunk.toGlobal, P);
+            }
+            if (wantFrames) {
+                std::vector<float>& fp = out->framePoints[(size_t)g];
+                std::vector<float>& fc = out->frameConf[(size_t)g];
+                const float* vc =
+                        conf != nullptr ? conf + (size_t)i * plane : nullptr;
+                const float* local =
+                        aicore_map_anything_result_local_points(ctx);
+                const Rect r = valid_rect(ctx, i, H, W);
+                if (arch == "pi4" && vc != nullptr && local != nullptr) {
+                    // Official Pi4 per-frame record (pi4/io.py _save_preview /
+                    // _save_viewer): the points stay untouched (no depth-edge
+                    // NaN) and the display confidence is
+                    // geometry_confidence(...) = 0 on invalid pixels and
+                    // depth-normal edges; the viewer filters on it.
+                    if (!view_points(ctx, arch, i, H, W, 0.0f, fp, error))
+                        return kError;
+                    apply_to_finite(chunk.toGlobal, fp);
+                    fc.assign(plane, 0.0f);
+                    std::vector<uint8_t> zero(plane, 0);
+                    MapAnythingGeometry::geometry_confidence_zero_mask(
+                            local + (size_t)i * plane, vc, H, W, zero.data());
+                    for (int y = r.y0; y < r.y0 + r.h; ++y) {
+                        for (int x = r.x0; x < r.x0 + r.w; ++x) {
+                            const size_t idx = (size_t)y * W + x;
+                            fc[idx] = zero[idx] ? 0.0f : vc[idx];
+                        }
+                    }
+                } else {
+                    fp = P;
+                    fc.assign(plane, kNaN);
+                    if (vc != nullptr) {
+                        for (int y = r.y0; y < r.y0 + r.h; ++y) {
+                            std::memcpy(&fc[(size_t)y * W + r.x0],
+                                        vc + (size_t)y * W + r.x0,
+                                        (size_t)r.w * sizeof(float));
+                        }
+                    }
+                }
             }
             if (wantCloud) {
                 const Rect r = valid_rect(ctx, i, H, W);
@@ -441,6 +494,22 @@ int run(aicore_map_anything_ctx* ctx,
             if (emb != nullptr && dim > 0) {
                 out->textEmbedding.assign(emb, emb + dim);
             }
+            // Tracking outputs of the (only) pass; chunk 0's toGlobal is
+            // the identity, so the copies already sit in the global frame.
+            const size_t nv = (size_t)n * plane;
+            if (const float* t = aicore_map_anything_result_tracks(ctx))
+                out->tracks.assign(t, t + nv * 2);
+            if (const float* v = aicore_map_anything_result_visibility(ctx))
+                out->visibility.assign(v, v + nv);
+            if (const float* c = aicore_map_anything_result_track_conf(ctx))
+                out->trackConf.assign(c, c + nv);
+            if (const float* d = aicore_map_anything_result_dynamic_mask(ctx))
+                out->dynamicMask.assign(d, d + nv);
+            if (const float* t3 = aicore_map_anything_result_tracks_3d(ctx)) {
+                out->tracks3d.assign(t3, t3 + nv * 3);
+                apply_to_finite(chunk.toGlobal, out->tracks3d);
+            }
+            out->tracking = !out->tracks.empty();
         }
         out->chunks.push_back(chunk);
     }
@@ -508,6 +577,15 @@ FilterReport filter_scene(Cloud& cloud,
         keep = [minConf](float c, int32_t) {
             return MapAnythingGeometry::sigmoid(c) > minConf;
         };
+    } else if (arch == "pi4") {
+        // Pi4 publishes sigmoid probabilities: the official preview keeps
+        // confidence >= 0.05 (pi4/io.py _save_preview). Its
+        // geometry_confidence edge/validity zeroing is applied to the
+        // per-frame record in run(); the merged cloud keeps the shared
+        // depth-edge NaN gate.
+        rep.rule = "threshold";
+        const float minConf = o.minConf;
+        keep = [minConf](float c, int32_t) { return c >= minConf; };
     } else {
         rep.ok = false;
         rep.rule = "unknown architecture '" + arch + "'";
@@ -557,6 +635,8 @@ void transform_result(Result& r, const Sim3& s) {
     for (Chunk& c : r.chunks) {
         c.toGlobal = MapAnythingGeometry::sim3_compose(s, c.toGlobal);
     }
+    apply_to_finite(s, r.tracks3d);
+    for (std::vector<float>& P : r.framePoints) apply_to_finite(s, P);
 }
 
 namespace {

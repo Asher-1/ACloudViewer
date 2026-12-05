@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 
+#include "aicore/asset_digests.h"
 #include "aicore/runtime_capi.h"
 #include "common/capi_utils.hpp"
 #include "common/data_root_util.hpp"
@@ -43,9 +44,13 @@ struct Recipe {
 // Preserve pinned PULC order, strict thresholds and group argmax; no softmax.
 const Recipe recipes[] = {
         {{sizeof(aicore_attribute_preset_entry), AICORE_ATTRIBUTE_ABI_VERSION,
-          "pulc-person-f32.gguf", "PULC Person (local F32)", "person",
+          "pulc-person-f32.gguf", "PULC Person (F32)", "person",
           "3694c7f269585096eb378d1183bbdc4e8fa0e3dc0c89cb4591738cf538fd2827",
-          26, 21},
+          26, 21,
+          "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+          "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+          "attribute_models/pulc-person-f32.gguf",
+          aicore::AssetDigestForFile("pulc-person-f32.gguf"), 6945920ULL},
          {{"Hat", {"Yes", "No"}, .5f},
           {"Glasses", {"Yes", "No"}, .3f},
           {"Sleeve", {"ShortSleeve", "LongSleeve"}, -1.f},
@@ -68,9 +73,13 @@ const Recipe recipes[] = {
           {"Gender", {"Female", "Male"}, .5f},
           {"Direction", {"Front", "Side", "Back"}, -1.f}}},
         {{sizeof(aicore_attribute_preset_entry), AICORE_ATTRIBUTE_ABI_VERSION,
-          "pulc-vehicle-f32.gguf", "PULC Vehicle (local F32)", "vehicle",
+          "pulc-vehicle-f32.gguf", "PULC Vehicle (F32)", "vehicle",
           "78362592b60c19b07cd3e41ad680dcc1fdff246e3fe450da8e46d45737a6e07c",
-          19, 2},
+          19, 2,
+          "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+          "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+          "attribute_models/pulc-vehicle-f32.gguf",
+          aicore::AssetDigestForFile("pulc-vehicle-f32.gguf"), 6910048ULL},
          {{"Color",
            {"yellow", "orange", "green", "gray", "red", "blue", "white",
             "golden", "brown", "black"},

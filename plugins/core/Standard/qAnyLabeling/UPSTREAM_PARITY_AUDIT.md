@@ -1,8 +1,191 @@
 # qAnyLabeling upstream parity audit
 
+### Continuation v531-v561: current depth and SAM2 source acceptance
+
+The current depth numeric CPU matrix passes 20/20 on both Qt majors. Existing
+SAM2 tiny/small F16 models pass six source-mask cases and are registered
+without adding an inference engine. Exact checkpoint declarations reach
+127/204 and remain PARTIAL. The GELAN precision recipe, failed receipts,
+full-matrix continuations and exact evidence paths are recorded in the
+v531-v561 section of `MODEL_MATRIX.md`; queued gates are not passing evidence.
+Full 204 migration, remaining strict numeric failures and platform/publication
+acceptance remain open. Both root TODO documents remain required.
+
+### Continuation v513-v530: Paddle RT-DETR R50 and current acceptance
+
+- Cleanup remains **127.982 GiB** reclaimed; approximately 198 GiB is free
+  at this checkpoint. Source checkpoints, failure receipts and active frozen
+  runtimes are retained.
+- Inventory `upstream-52017c-v527-inventory.json` records **119/204 declared
+  checkpoint matches**, PARTIAL. Full workflow and publication acceptance
+  remain separate requirements; both TODO documents remain open.
+- v527 registers the exact Paddle R50 checkpoint through the existing D-FINE
+  executor, catalog and typed API, with five source-pinned scenarios. The
+  original 416 F32 tensors are preserved. Source behavior includes cubic
+  RGB input, conditional sigmoid, confidence 0.25, query order, class filtering
+  and coordinate lower bound 1. The UI hides the inapplicable IoU control.
+- The v512 geometry-only success did not satisfy query order: its low-score
+  result swapped adjacent queries. v523/v525 resolve this with explicitly
+  ordered cubic arithmetic and pass **5/5 formal CPU scenarios**, including
+  all 280 low-threshold detections. Score and box gates remain 0.005 and
+  1.5 pixels. The compiled cubic kernel matches source bus/Zidane bytes;
+  an odd random image retains 46 one-byte differences, so this is not a
+  general bit-exact OpenCV resize claim.
+- The shared cubic owner preserves the depth task's previous separate
+  arithmetic. v523 verifies **42 format/stride/shape cases byte-identically**
+  against the old depth implementation. Full affected depth gates remain
+  required. v526 reconverts RT-DETR L/X byte-identically to v503.
+- v504 failed a test-side catalog ownership error: D-FINE entries had been
+  added to qYOLO's expected counts. v514 restores the unchanged YOLO counts
+  (353 total / 123 detection), retaining the original failures. Both corrected
+  Qt sequences remain active. v528 builds the R50 version for **86 cases x3**
+  per Qt major, followed by loader and original-source sample audits.
+- v529 executes the current **176-row** native CPU matrix; v530 queues its
+  Vulkan/CUDA matrices after v511. These commands remain pending and are
+  not counted as passing evidence. v507/v491 and OCR/aggregate gates continue.
+- DocLayout v489 completes **82 cases x3 on both Qt majors**, plus loader
+  and original-sample audits. Native v459 completes **140/140 Vulkan PASS**
+  and **140/140 CUDA PASS**. YOLOv9 and DAMO continue serially in v483.
+- Runner tests pass **186/186** and the strict public plugin-boundary audit
+  passes after R50 registration. No RF-DETR or SAM implementation is changed
+  by this continuation. Complete 204 migration, remaining numeric failures,
+  publication and full platform acceptance remain open.
+  Evidence: `build_app/Testing/parity-continuation/model-port-inspection/`
+  (`rtdetr-v514-catalog-owner`, `rtdetr-r50-v523-kernel`,
+  `rtdetr-r50-v525-focused`, `rtdetr-v526-conversion-regression`,
+  `rtdetr-r50-v527-registration`, `rtdetr-r50-v528-build`,
+  `rtdetr-r50-v529-source`, `rtdetr-r50-v530-gpu`, `gpu-v483-continuation`).
+
+### Continuation v493-v512: RT-DETR source graph reuse
+
+- Cleanup remains **127.982 GiB** reclaimed; approximately 204 GiB is free.
+  Pinned source checkpoints, failed numeric evidence and active frozen
+  runtimes remain retained. New runtime snapshots share unchanged files.
+- Inventory `upstream-52017c-v503-inventory.json` records **118/204 declared
+  checkpoint matches**, PARTIAL. These declarations do not certify complete
+  migration or workflow acceptance.
+- v503 integrates RT-DETR L/X through the existing D-FINE graph, session,
+  catalog and public result API. All original F32 payloads are preserved.
+  Source confidence filtering, query order, float32 coordinate restoration,
+  class selection and preserve/replace controls are retained. Ten additional
+  manifest declarations cover bus, Zidane, empty, low-confidence and class
+  filtering. Both entries remain local-only pending publication acceptance.
+- Independent v502 source experiments show stable counts/labels and scores
+  within the existing D-FINE band. X low-confidence has one one-pixel corner
+  difference; its stricter experimental failure is retained. The formal
+  gate remains unchanged at 0.005 score and 1.5-pixel box error and additionally
+  requires source query order. This is not a bit-exact equivalence claim.
+- v504 builds and freezes both Qt majors for 84 registrations repeated 3x,
+  loader checks and two original public-checkpoint sample audits. v507 runs
+  the complete 171-row current native-owner CPU matrix. v511 queues its
+  Vulkan/CUDA matrix behind the serialized v505 continuation. All remain
+  pending; queued commands are not acceptance evidence.
+- v489 Qt6 completes 82 registrations 3x plus loader and sample audits;
+  Qt5 remains active. Native v459 Vulkan completes **140/140 PASS**; CUDA,
+  YOLOv9 and DAMO remain serialized in v483. v506 ensures the verified
+  reserved GPU parent is resumed if v483 reaches its missing cleanup helper;
+  an orchestration failure must remain distinct from numeric row results.
+- Paddle RT-DETR R50 is a separate source contract: cubic input resize,
+  conditional sigmoid, query order and coordinate lower bound 1. v508
+  preserves all 416 F32 tensors during static normalization. The first
+  isolated native candidate fails at constant-mask Where; v512 lowers this
+  to exact zero/original-row selection through existing GatherND. R50 is
+  not registered or counted yet; independent numeric acceptance is pending.
+- Full 204 migration, strict numeric failures, OCR and aggregate/UI gates,
+  remaining native backend acceptance and model publication stay open.
+  Both TODO documents remain until all required work is complete.
+  Evidence: `build_app/Testing/parity-continuation/model-port-inspection/`
+  (`rtdetr-v503-registration`, `rtdetr-v504-build`, `rtdetr-v507-source`,
+  `rtdetr-v511-gpu`, `rtdetr-r50-v508-inspection`,
+  `rtdetr-r50-v512-lowering`, `gpu-v483-continuation`).
+
+### Continuation v486-v492: DocLayout source migration
+
+- Cleanup remains **127.982 GiB** reclaimed; approximately 209 GiB remains
+  free. Original source checkpoints, failed gates and active frozen binaries
+  are retained. This continuation uses shared payload links for new runtimes.
+- v488 inventory records **116/204 declared checkpoint matches**, PARTIAL.
+  Declaration coverage does not establish complete workflow acceptance.
+- Formal DocLayout conversion v486 is byte-identical to the qualified v485
+  F32 container: SHA-256 `908bac2484c6282efdd2b1a1decf948fdfc016197c3db3ae5e946fa60128212a`.
+  Both official document pages, low confidence and empty input pass CPU
+  source truth (4/4); maximum box-center error is 0.0001220703125 pixels.
+- v488 extends the existing YOLO converter, graph, catalog, public C ABI,
+  shared assets, worker and class dialog. Five pinned manifest declarations
+  cover document pages, low/empty results and source class selection.
+  End-to-end TopK precedes class filtering; NMS class selection precedes its
+  caps. A focused geometry fixture protects this order. The source adapter
+  declares multiple output modes but always creates detection rectangles;
+  no invented point/polygon conversion is substituted for that behavior.
+- v489 builds and freezes both Qt majors for 82 registrations repeated 3x,
+  followed by loader and public-sample audits. v491 will run the 161-row
+  current native-owner CPU matrix, including the new document scenarios.
+  These gates are active; three-backend completion remains pending.
+- DAMO v484 completes **63/63 CPU PASS**; v477 Qt6 completes **81 cases x3**
+  and loader/sample audits. The Qt5 third round remains active.
+- Gold v487 proves the source and native letterbox tensors byte-identical
+  across 1,228,800 floats. The remaining Gold-N GPU corner error is therefore
+  downstream of input preparation; strict thresholds remain unchanged.
+- v492 acquires the three exact RT-DETR upstream checkpoints independently;
+  Ultralytics and Paddle adapters have different numeric contracts and are
+  not treated as interchangeable. Acquisition is not migration acceptance.
+- Runner tests pass **186/186** and strict plugin ABI-boundary audit passes.
+  Full 204 migration, OCR/aggregate gates, serialized GPU acceptance and
+  remaining strict numeric failures are still open. Both TODOs remain.
+
+### Native variant continuation — 2026-12-04 (v473-v485)
+
+The current pinned inventory reports **115/204 declared checkpoint matches**
+and PARTIAL. These declarations do not certify complete workflow parity.
+Cleanup has reclaimed **127.982 GiB**, with about 209 GiB currently free.
+
+DEIMv2 passes 73 registrations three times on both Qt majors; Gold passes
+77 registrations three times on both majors, with loader and sample audits.
+The corrected native source matrix completes CPU **140/140 PASS**; unchanged
+Vulkan/CUDA commands continue through the repaired serialized v483 queue.
+
+DAMO T/S/M/L pass native CPU 12/12 and Vulkan/CUDA 24/24; the existing 47-row
+D-FINE CPU matrix also passes. They are registered through the same executor
+and catalog, with pre-NMS class filtering and source-preserving uncapped
+outputs. The expanded 63-row source matrix and 81-case repeated dual-Qt
+gates remain active. Gold-N low-threshold GPU precision remains unresolved;
+the isolated scalar-Div candidate also fails and was not integrated.
+
+DocLayout-YOLO's original dilated/gated graph is being checked against two
+pinned official document pages before registration. Application inference
+remains GGML/GGUF. Full migration, remaining numerical failures, OCR and
+aggregate/UI acceptance remain open; publication stays held.
+Evidence: `TODOS2.md`, continuation v473-v485, and
+`build_app/Testing/parity-continuation/model-port-inspection/`.
+
+### Native variant continuation — 2026-12-04 (v460-v472)
+
+The current pinned inventory has **111/204 declared checkpoint matches** and
+remains PARTIAL. It does not certify complete upstream workflow parity.
+RT-DETRv2, DEIMv2 and Gold-YOLO extend existing task owners; application
+inference stays GGML/GGUF. ONNX/ORT are offline conversion and independent
+reference tools only. Existing Grounding 23-scenario three-backend evidence
+and the user's vendor-service deferral remain unchanged.
+
+Gold N/S/M/L pass CPU 12/12. Combined Vulkan/CUDA pass 22/24; Gold-N
+low-threshold collapsed-box coordinate errors remain unresolved under the
+unchanged gate. Gold dual-Qt 77-case repeated gates are active. DEIMv2 Qt6
+passes 73 cases three times plus loader/sample audits; Qt5 and the corrected
+140-row three-backend source acceptance are not yet complete. DAMO's four
+native prototypes pass CPU 12/12 and await serialized GPU qualification and
+existing-model regression before production registration.
+
+Cleanup has reclaimed 127.982 GiB. Receipts and remaining failures are in
+`TODOS.md` / `TODOS2.md`, continuation v460-v472, and their referenced
+`build_app/Testing/parity-continuation/model-port-inspection/` artifacts.
+The full migration, strict numeric failures and remaining aggregate/UI gates
+remain open; publication stays held.
+
 Audit baseline: the ACloudViewer worktree and local upstream
 `/home/ludahai/develop/code/github/dl/X-AnyLabeling-GGML`, commit
-`745f6c355f94cddb06f6965b3a4118f82033e935` (v4.1.3). Feature parity, model
+`745f6c355f94cddb06f6965b3a4118f82033e935` (v4.1.3). The live upstream HEAD
+is `52017c623014d5c8f23bce90761d9f1df9a8a9e1` (v4.3.4); every range up to it is
+recorded in the sections below. Feature parity, model
 publication, numerical/performance acceptance and packaging are separate
 contracts. A focused pass does not establish complete upstream parity.
 
@@ -10,6 +193,62 @@ contracts. A focused pass does not establish complete upstream parity.
 - **Partial**: the main workflow exists, with remaining model, visual, quantization or platform coverage.
 - **Open**: no equivalent implementation or qualification is complete.
 - **Matches upstream absence**: upstream has no registered workflow; do not invent one and claim parity.
+
+
+## Full-page layout alignment pass (upstream `ff0838a2`)
+
+Scope: UI/layout layer only against the local upstream checkout. No AICore C
+ABI, inference worker, or document/sidecar format change. Qt5/Qt6 divergent
+APIs go through `QtCompat.h`. Evidence is the registered offscreen ctest subset
+(46/46 PASS) plus the manual `compare_*_upstream.py` source-execution tools.
+
+Landed this pass:
+
+- Bottom image-tag bar: faithful `ImageTagsWidget` port (flow-layout rounded
+  chips, inline circular +/−/© buttons, inline add/edit editor, batch mode),
+  replacing the old full-width button row + `QListWidget`. Upstream object
+  names and the 28 px / 3-row geometry are asserted offscreen.
+- Central workspace: canvas `RoundedPanel`, inline `CompareViewSlider` between
+  canvas and tags, status-bar checkbox removed (review state carried by the
+  window-title marker and sidecar), `[checked]` title marker.
+- Settings dialog shell: frameless translucent 920×600 minimum, custom nav
+  items, bottom status strip.
+- Right sidebar: upstream `thumbnail_container` preview added.
+- `LabelDialog`: upstream grid/review layout, 24 px controls, radius-8 choices
+  panel and button QSS; geometry asserted in `test_plugin`.
+- Config data layer: `AnnotationDefaults.inc` now byte-matches the upstream
+  YAML (`canvas/attributes/font_size`=8 and colors, `canvas/wheel_navigation_mode`,
+  root `image_jump_step`); reader key paths aligned; `compare_config_upstream`
+  PASS (defaults, shortcuts incl. the `undo_last_point` proxy's shared Ctrl+Z,
+  dark palette/QSS, canvas background, classifier prompts).
+- Attribute overlay rendering rewritten to upstream `canvas.py` L5306 (see the
+  attribute-font-size note above); `compare_render_upstream` attribute cases
+  dropped from MAE 20–42 to 0.4–3.7.
+
+Evidence status / honest boundaries:
+
+- Chat/VQA, PPOCR table/rich/pipeline, tagging, cuboid, document and shape-batch
+  source comparisons PASS. Chat dataset-import normalizes the fork-pinned
+  document version (sidecar format is a hard constraint).
+- Point cloud: 8/9 source comparisons PASS (view, camera, camera-render,
+  gestures, dataset, colors, mesh, cuboid). The GL-framebuffer reference
+  comparison (`compare_pointcloud_render_upstream`) needs a GL-capable upstream
+  PyQt6 reference environment; offscreen here leaves the source `_gl` widget
+  uninitialized. The plugin-side GL regression `test_qanylabeling_pointcloud_ui`
+  passes; full-window GL/streaming visual parity stays open under gap #7.
+  - Update (2026-11-29): `compare_pointcloud_render_upstream` now runs its
+    upstream reference on this host and PASSes (6 rows); see the
+    "Point Cloud io parity" section below. Full-window streaming parity is
+    still open under gap #7.
+- `compare_render_upstream` still flags rotation-handle and description-text
+  raster differences (MAE ~1–10) and borderline Qt5/Qt6 label font-metric
+  deltas. These are canvas drawing-algorithm/font-raster differences outside the
+  layout layer; tracked under gap #6, not regressed by this pass.
+- Popup, Navigator, RelationFilter/RelateOptions, Video, Classifier and Remote
+  pages are covered by their registered offscreen tests
+  (`popup_probe`, `relation_filter`, `relate_options`, `video_ui`,
+  `classifier_run_path`, `remote`), all PASS. Train/Loma bridge have no upstream
+  counterpart; internal-consistency checks only (`loma_bridge` PASS).
 
 
 ## Open parity gap ledger (2026-11-05)
@@ -21,17 +260,19 @@ the sections above and in git history).
 | # | Area | Gap | Owner / landing | Status |
 |---|------|-----|-----------------|--------|
 | 1 | OCR interaction | `skip_detection` selected-shape recognition | Public `aicore_ocr_recognize_regions`; update only descriptions, preserving geometry and metadata; explicit Run-button reset, autosave, reviewed state and undo/redo | Implemented for rectangles and polygons with at least three points; source normalization and CPU/CUDA/Vulkan worker/window checks below |
-| 2 | OCR interaction | Direction classifier `cls` (`use_angle_cls`, 0/180 flip before recognition) | Public AICore optional classifier/options/typed orientations; task-owned recipes and local converted F32 weights | Implemented for run/recognize and enabled by default; publication and complete dataset/release gates remain open |
+| 2 | OCR interaction | Direction classifier `cls` (`use_angle_cls`, 0/180 flip before recognition) | Public AICore optional classifier/options/typed orientations; task-owned recipes and local converted F32 weights | Implemented for run/recognize and enabled by default. Corrected 2026-11-28: nothing is left to publish — `ppocr-cls-{f32,f16,q8_0}.gguf` are published PP-OCR release assets of the AICore catalog with pinned digests and the shared automatic cache. The only open part is the original-source Paddle comparison, which needs a reference interpreter this host does not have (see the v4.3.3 → v4.3.4 section below). Corrected 2026-11-29: the reference interpreter exists on this host (`~/cloudViewer_data/reference/ocr_paddle/bin/python`, CPU and CUDA Paddle); the `--full` OCR matrix ran against it on CUDA and the classifier row passes (see the 2026-11-29 section below) |
 | 3 | OCR geometry | Full source det/rec polygon and transcription equality on a shared corpus | Consume the merged upstream OCR implementation; retain source integer corners and exact rectangle classification in the annotation adapter | LANDED (2026-11-05): `test_qanylabeling_ppocr_corpus` drives the PaddleOCR TableRec val split — 100 real-document pages, 5373 cells — through a full PPOCR det adapter round trip (import keeps exact integer corners and transcriptions, export restores them); dataset-level inference accuracy stays with the AICore gate |
-| 4a | OCR evidence | Current model/backend acceptance | Merged public OCR catalog: det-ch, rec-ch, rec-en and CDLA layout, F32/F16/Q8_0. Current common-runner results are 15/15 on each of CPU/CUDA/Vulkan, plus real-window checks on all three. Gate ownership moved fully into `validation_manifest.json` (structured OCR scenarios incl. the WER/CER/Hmean source-comparison rows) executed by `validate_all.py`; the retired OCR_RELEASE_GATES.md ledger is superseded (2026-11-05). **Tiny accuracy gates fixed (2026-11-05)**: the four open rows were traced to the tiny containers' residual quantized weights (each tiny Q8_0 container held exactly ONE weight tensor and the F16 detector's rounding shifted DB decision-boundary pixels on 3 of the 50 labelled pages). Fix: reconverted the tiny F16 containers with the detector graph and sigmoid path pinned F32 (policy `keep_f32`), published the new detector/recognizer F16 GGUFs (release 398339658, pins `45e2072c…`/`1cfbb886…` in `asset_digests.h`), and retired the tiny Q8_0 and tiny-detector-F16 variants (catalog `model_catalog.cpp` skips them; manifest rows removed; pipeline gained `--det-quant` for the mixed F32-detector + F16-recognizer rows). Fresh CPU tiny matrix: **13/13 PASS** (`aicore_validation_ocr_tiny_cpu.json`), incl. labelled-scenes-F16 with `hmean_delta=0.0, e2e_wer_delta=0.0`. Open: the GPU original-source comparison still needs the original-source CUDA reference build (`{reference:ocr_cuda}`) | Closed-row ledger below records the pre-migration history; the open rows above are the live gate list |
-| 4 | Region/KIE | Optional layout, PP-OCR KIE annotation format and source v5/v6 recipes | Layout is off by default; preserve real classes/reading order. Entity/link format round trip is implemented; source registers no SER/RE auto model. All six active source OCR presets have local F32 recipes through public OCR | Local workflows implemented; new weights unpublished; dataset/quantization gates execute as the same manifest rows as 4a |
-| 6 | Visual parity | Screenshot-level layout comparison against the in-tree upstream references | Manual fixture pass per panel using `docs/images/*` baselines; controlled GL geometry comparison is separate | Partial (2026-11-05): `test_qanylabeling_canvas_gate` adds rendering-difference gates for display modes, the overlay grid and fill-only opacity through the loaded plugin; full-window theme/typography fixture pass remains open |
-| 13 | Baseline evolution | Upstream v4.2.1 → v4.3.1 (27 commits, `cd26942a..4601c0e0`) landed after row 12 | Feature/fix commits verified in UPSTREAM_PARITY_AUDIT.md (Fresh observation 2026-11-05, second pass): landed check-status panel controls, attribute font size, overlay grid, image jump step, fill-only opacity; Unlimited-OCR-2/WeVisOne-VL await catalog weights; upstream batch-panel and Python-window fixes have no plugin counterpart | Checked — no reopened rows |
-| 7 | Point cloud | Remaining camera panels, shortcut/gesture and full-window rendering details | Cuboid geometry/sidecars/orthogonal editing, task classes, dataset transactions, multi-camera configuration and preview are implemented. GPU RGBA/depth ownership picking now covers occlusion, equal-depth ties, point footprints and continuous brush strokes. Selection projection now caches 16-pixel tiles and reuses them across brush events; 18,216 creation-ray queries match | Partial — background frame loading, bounded prefetch, selection tiles and focus animation are implemented; complete camera-panel and visual/interaction parity remain |
-| 9 | External services | Remaining `open_vision` and multi-model source pipelines | Remote Server transport already exists; ChatBot/VQA now share the asynchronous service client described below. Service inference stays remote; local inference stays in AICore | Partial; ChatBot/VQA workflow details and exact remaining model pipelines are still open |
+| 4a | OCR evidence | Current model/backend acceptance | Merged public OCR catalog: det-ch, rec-ch, rec-en and CDLA layout, F32/F16/Q8_0. Current common-runner results are 15/15 on each of CPU/CUDA/Vulkan, plus real-window checks on all three. Gate ownership moved fully into `validation_manifest.json` (structured OCR scenarios incl. the WER/CER/Hmean source-comparison rows) executed by `validate_all.py`; the retired OCR_RELEASE_GATES.md ledger is superseded (2026-11-05). **Tiny accuracy gates fixed (2026-11-05)**: the four open rows were traced to the tiny containers' residual quantized weights (each tiny Q8_0 container held exactly ONE weight tensor and the F16 detector's rounding shifted DB decision-boundary pixels on 3 of the 50 labelled pages). Fix: reconverted the tiny F16 containers with the detector graph and sigmoid path pinned F32 (policy `keep_f32`), published the new detector/recognizer F16 GGUFs (release 398339658, pins `45e2072c…`/`1cfbb886…` in `asset_digests.h`), and retired the tiny Q8_0 and tiny-detector-F16 variants (catalog `model_catalog.cpp` skips them; manifest rows removed; pipeline gained `--det-quant` for the mixed F32-detector + F16-recognizer rows). Fresh CPU tiny matrix: **13/13 PASS** (`aicore_validation_ocr_tiny_cpu.json`), incl. labelled-scenes-F16 with `hmean_delta=0.0, e2e_wer_delta=0.0`. Open: the GPU original-source comparison still needs the original-source Paddle GPU reference interpreter (`{reference:ocr_paddle_gpu}` in the manifest). Corrected 2026-11-29: that interpreter exists on this host (`~/cloudViewer_data/reference/ocr_paddle/bin/python`, Paddle 3.0.0 GPU) and the 36 `ocr_paddle_gpu` rows pass with it; the remaining open part was the `{reference:ocr_cuda}` venv, see the 2026-11-29 section. Corrected 2026-11-28: the token was written `{reference:ocr_cuda}`, and an unconfigured reference now makes the layout and det/rec probes exit 77, so the runner reports SKIP instead of a failed row. Corrected 2026-11-29: that exit-77 contract holds for the layout and det/rec probes, but the 113 ONNX original/stored-weight and source-pipeline rows that take `{reference:ocr_cuda}` as `--source-benchmark-root` still raise `ValueError` (rc=1 FAIL, not SKIP) when the reference is unconfigured; on this host the reference exists only as the Paddle interpreter (`ocr_paddle`), not as the dedicated onnxruntime-gpu venv, so the first `--full` CUDA run reported 113 environment failures against 48 passes (see the 2026-11-29 section) | Closed-row ledger below records the pre-migration history; the open rows above are the live gate list |
+| 4 | Region/KIE | Optional layout, PP-OCR KIE annotation format and source v5/v6 recipes | Layout is off by default; preserve real classes/reading order. Entity/link format round trip is implemented; source registers no SER/RE auto model. All six active source OCR presets have local F32 recipes through public OCR | Local workflows implemented. Corrected 2026-11-28: no weight is unpublished — the CDLA and PPLCNet layout families, all six source presets and the direction classifier are published in the PP-OCR release and enumerated by the catalog (F32/F16/Q8_0, `test_catalog_remote_assets`), cached under `extract/ocr_models`. The dataset/quantization gates execute as the same manifest rows as 4a; the original-source Paddle graph rows need the reference interpreter. Corrected 2026-11-29: the Paddle reference interpreter exists and the `ocr_paddle` / `ocr_paddle_gpu` rows pass against it; the dedicated onnxruntime-gpu venv for the 113 `ocr_cuda` rows is recorded in the 2026-11-29 section |
+| 6 | Visual parity | Screenshot-level layout comparison against the in-tree upstream references | Manual fixture pass per panel using `docs/images/*` baselines; controlled GL geometry comparison is separate | Partial (2026-11-05): `test_qanylabeling_canvas_gate` adds rendering-difference gates for display modes, the overlay grid and fill-only opacity through the loaded plugin; full-window theme/typography fixture pass remains open. Rechecked 2026-11-28: the rotation-arrow restyle, button captions and description text are visual-only surface with no behaviour change; the row stays open until screenshot baselines exist. 2026-11-28 (v4.3.4 pass): the group overlay and KIE linking are now single owners ported from the source (`paintGroups` from `_paint_groups`, `paintLinking` from the KIE block, shared by the live canvas and the exported image), with pixel tests and eight mutation proofs in `test_qanylabeling_canvas` |
+| 13 | Baseline evolution | Upstream v4.2.1 → v4.3.1 (27 commits, `cd26942a..4601c0e0`) landed after row 12 | Feature/fix commits verified in UPSTREAM_PARITY_AUDIT.md (Fresh observation 2026-11-05, second pass): landed check-status panel controls, attribute font size, overlay grid, image jump step, fill-only opacity; Unlimited-OCR-2/WeVisOne-VL await catalog weights (corrected 2026-11-28: the WeVisOne-VL catalog weights were already published and its local path landed, see "Local WeVisOne-VL" below; Unlimited-OCR-2 has no upstream local path); upstream batch-panel and Python-window fixes have no plugin counterpart | Checked — no reopened rows |
+| 14 | Baseline evolution | Upstream v4.3.1 → v4.3.3 (22 commits, `4601c0e0..ff0838a2`) plus the v4.3.1-range items that the second pass classified as visual-only or counterpart-less (sticky rotation `c0fa744d`, batch skip statuses `69f8d438`, relation management `f2d6f4cd`) | Feature/fix commits landed in the plugin in this pass; see "Upstream baseline evolution: v4.3.1 → v4.3.3" below | Checked (2026-11-27) — rows reopened by the correction note are closed; YOLO end-to-end export (`4fe748c5`) was already implemented, the legacy end2end loader default (`ff0838a2`) and the brush polygon mode / polygon hit prefilter (`6c4bc687`, `974ad8d7`, `85b53c5c`, `f25112a1`) are recorded in the v4.3.1 → v4.3.3 section. Unlimited-OCR-2/WeVisOne-VL remote surface and the headless remote VLM classification landed 2026-11-28 (see the 2026-11-28 section below); local weights for the two models stay open (corrected 2026-11-28: the WeVisOne-VL local path landed on the published 12-file catalog, see "Local WeVisOne-VL" below; Unlimited-OCR-2 is server-side only upstream, so remote parity is its complete desktop surface) |
+| 7 | Point cloud | Remaining camera panels, shortcut/gesture and full-window rendering details | Cuboid geometry/sidecars/orthogonal editing, task classes, dataset transactions, multi-camera configuration and preview are implemented. GPU RGBA/depth ownership picking now covers occlusion, equal-depth ties, point footprints and continuous brush strokes. Selection projection now caches 16-pixel tiles and reuses them across brush events; 18,216 creation-ray queries match | Partial — background frame loading, bounded prefetch, selection tiles and focus animation are implemented; complete camera-panel and visual/interaction parity remain. Rechecked 2026-11-28: no camera-panel commit in the v4.3.1 → v4.3.3 range. 2026-11-28 (v4.3.4 pass): the camera-panel remainder landed against the unchanged upstream `camera.py` / `icons.py` — see "Camera panel parity" in the v4.3.3 → v4.3.4 section below. Remaining: the GL-framebuffer reference comparison (needs a GL-capable upstream reference environment). 2026-11-29: the per-test mapping of the upstream point-cloud suite is recorded in `tests/upstream_pointcloud_test_map.json` (368 upstream tests: 77 covered, 82 adapted, 205 gap, 4 excluded) with `check_pointcloud_upstream_map.py` as the checker; the 205-row gap list is the live backlog, not a parity claim |
+| 9 | External services | Remaining `open_vision` and multi-model source pipelines | Remote Server transport already exists; ChatBot/VQA now share the asynchronous service client described below. Service inference stays remote; local inference stays in AICore | Partial; ChatBot/VQA workflow details and exact remaining model pipelines are still open. 2026-11-28: the remote `open_vision` surface (model/task selection, joint document inference, artifacts/previews) and the headless remote VLM classification (`ANYLABEL_INFER TASK classify-vlm`) landed; local weights for Unlimited-OCR-2/WeVisOne-VL remain unpublished (corrected 2026-11-28: wrong for WeVisOne-VL — its weights were already published in the AICore catalog and the local path landed; Unlimited-OCR-2 is server-side only upstream). Corrected 2026-11-28: `open_vision` is not a remote pipeline — upstream `open_vision.yaml` is a local model (`open_vision_fsc147.pth` with the SAM2.1 ONNX encoder/decoder and a BERT text encoder), so it is a confirmed-missing local family in MODEL_MATRIX.md, not a remote row |
 | 10 | Config module | Upstream `configs/auto_labeling/*.yaml` carries per-model interaction defaults (display_name, conf/iou thresholds, input size) that the picker should surface per model | AICore catalog owns model facts (ownership map): extend catalog entries with the interaction-default fields, plugin reads them from the catalog — never a private yaml table in the plugin | LANDED: facedetect 2026-09-30; the yolo catalog carries `confidence_threshold`/`iou_threshold` per entry and the picker applies them (`model.confDefault/iouDefault = entry->…` in AnnotationWindow, applied at selection); rfdetr entries carry `confidence_threshold`; the ocr preset entries carry the full source threshold set (det_thresh/box_thresh/unclip_ratio/max_side/rec_batch/cls_batch/drop_score) consumed by the OCR workflow |
-| 11 | Packaging | Run/.exe/.app installers must carry the plugin resources (translations qm, docs) and rely on catalog remote-download for models; default model per task must match upstream | Existing docker/build scripts + qrc resources; verify installer contents per platform (Linux/Windows/macOS) | Linux generated plugin install rules, stripping and Unicode-path relocation are verified below; complete Linux installer and native Windows/macOS package verification remain open |
+| 11 | Packaging | Run/.exe/.app installers must carry the plugin resources (translations qm, docs) and rely on catalog remote-download for models; default model per task must match upstream | Existing docker/build scripts + qrc resources; verify installer contents per platform (Linux/Windows/macOS) | Linux generated plugin install rules, stripping and Unicode-path relocation are verified below; complete Linux installer and native Windows/macOS package verification remain open. 2026-11-28: Linux DESTDIR staging of the classify-vlm build verified (`plugins/libQANYLABELING_PLUGIN.so`, embedded zh/ja/ko catalogs, mock suite 5/5 against the staged copy); the installer itself and native packages stay open |
 | 12 | Baseline evolution | Upstream v4.1.3 → v4.2.1 (43 commits, `745f6c35..cd26942a`) landed after this table was drafted | Feature/fix commits verified against the plugin tree in UPSTREAM_PARITY_AUDIT.md (Fresh observation 2026-11-05); visual overhaul tracked by gap #6 | Checked — no reopened rows; the Use Test Data bundle and the explicit-parameter attribute tests are plugin-side additions recorded in the same audit note |
+| 15 | Baseline evolution | Upstream v4.3.3 → v4.3.4 (10 commits, `ff0838a2..52017c62`), the v4.3.3-range `9ebe2609` the previous pass did not list, and the camera-panel remainder of gap #7 against the unchanged upstream `camera.py` | Feature/fix commits landed in the plugin in this pass; see "Upstream baseline evolution: v4.3.3 → v4.3.4" below | Checked (2026-11-28) — training dialog project and export state, dataset YAML validation, tilted PPOCR boxes, rotation boundary reset, smooth zoom / free panning / boundary clipping, the camera panel and the group/KIE overlay landed. Relinked 2026-11-29: the `.so` is rebuilt after the concurrent `PointCloudWindow.cpp` edit settled, the 49 runtime tests that load it pass, and the Replace / mask-fineness and training-dialog window-level checks ran with mutation proofs (see the 2026-11-29 section below) |
 
 ## Fresh observation (2026-11-05, second pass)
 
@@ -51,14 +292,17 @@ Landed in the plugin during this pass:
   pass/fail/pending buttons on the `canvas_adjustment` panel wired to the
   existing `setAnnotationChecked` owner, mirrored in `syncAnnotationChecked`.
 - Configurable attribute-overlay font size (upstream `15a30881`): the
-  `canvas/attribute_overlay/font_size` key plus an adjustment-panel slider
-  feed `drawAnnotationAttributes`; the export path keeps the legacy default.
+  `canvas/attributes/font_size` key (default 8) plus an adjustment-panel slider
+  feed `drawAnnotationAttributes`; the startup push applies the configured size
+  to the canvas. The overlay itself now matches upstream `canvas.py` L5306:
+  normal-weight Arial, 4/2 padding, `horizontalAdvance` width, shape-right
+  placement with overflow flip and bounds clamp, and a 4 px rounded box.
 - Adjustable overlay grid (upstream `05ad5927`): `setGridOptions` draws the
   fixed-size image-space grid with visible-cell culling, optional coordinate
   labels once cells exceed the text threshold, and panel controls
   (`AnnotationGridCheck`, size spin, color combo, labels, opacity).
 - Configurable image jump step (upstream `421dfa9e`):
-  `label_widget/image_jump_step` (default 10) drives the new
+  `image_jump_step` (default 10) drives the new
   "Forward/Back %1 Images" commands.
 - Fill-only opacity (upstream `faab50b2`): the opacity slider now adjusts
   annotation fills only — the global paint opacity was removed, fills draw
@@ -78,12 +322,33 @@ Recorded without a plugin counterpart (honest boundaries):
 - Unlimited-OCR-2 multi-page PDF parsing (upstream `66ef84a0`) and
   WeVisOne-VL previews (`0e91016e`) need new published weights and AICore
   task support; the plugin consumes catalogs, it does not host model tables.
+  Superseded 2026-11-28 for the remote half: the Remote Server surface now
+  carries both (joint document inference, task selection, artifact/preview
+  export; see "Remote document/VLM parity and headless VLM classification"
+  below). Local weights for the two models are still
+  unpublished, so there is no local AICore task to consume yet (open).
+  Corrected 2026-11-28: that verdict was wrong. Upstream serves both models
+  through X-AnyLabeling-Server only (`configs/models.yaml`; Unlimited-OCR-2
+  runs `transformers` or `sglang` on the server), so it publishes no desktop
+  local path for either. This repository already published the 12-file
+  WeVisOne-VL catalog (`aicore_wevisone_model_*`, Hugging Face / GitHub
+  release URLs with the shared automatic cache); the local plugin path that
+  consumes it landed the same day ("Local WeVisOne-VL" below). Unlimited-OCR-2
+  keeps the remote surface as its complete desktop counterpart.
 - Concurrent multi-image classifier batching (upstream `beff01ff`) and
   batch-processing skip-status filters (upstream `69f8d438`) belong to the
   upstream auto-labeling batch panel; the plugin's GUI inference is
   per-image (AutoRun) and its headless batch command has no image loop yet,
   so there is no corresponding consumer to extend without inventing a new
-  panel.
+  panel. Superseded 2026-11-28: the classifier MultiTask and concurrent batch
+  half landed in the Image Classifier ("Classifier MultiTask and concurrent
+  AI batches" below). The headless `AnyLabelingBatchCommand` does iterate
+  images (`collectItems` + `runBatch`, one model load per run); what it lacks
+  is a remote vision-language classification task, which upstream itself only
+  exposes in the GUI classifier (no headless CLI upstream). Superseded
+  2026-11-28 (headless half): `ANYLABEL_INFER TASK classify-vlm` runs the same
+  classifier batch headlessly against the saved or an explicit chat service
+  (same section below).
 - UI-scale oscillation (`ff667b3a`) and dialog-exit restore (`537086d8`)
   are Python-widget-specific fixes; the Qt C++ window/parent activation
   path does not have the defect surface.
@@ -113,6 +378,98 @@ New corpus and visual gates (gaps #3/#6 progress):
   buttons, the attribute font slider, the grid checkbox and the
   Forward/Back 10 Images commands.
 
+### Upstream baseline evolution: v4.3.1 → v4.3.3 (22 commits, 2026-11-27)
+
+Upstream moved from `4601c0e0` (v4.3.1) to `ff0838a2` (v4.3.3): 22 commits.
+The audit target is the upstream HEAD, so this pass also corrects two
+v4.3.1-range conclusions above that were drawn from the older baseline.
+
+Correction to "Recorded without a plugin counterpart" (second pass):
+
+- `c0fa744d` is not only visual/copy surface: it also adds the sticky
+  rotation handle, Shift-accelerated grouped nudge with bounds clamping and
+  Alt-wheel rectangle/brush-radius editing. These landed now (below); the
+  rotation-arrow restyle and button captions remain gap #6 surface.
+- `69f8d438` does have a consumer: the plugin's Auto Run panel is the image
+  loop, so the skip-status filter landed there (below). The multi-image
+  classifier batching half landed on 2026-11-28: see "Classifier MultiTask
+  and concurrent AI batches" below.
+- Directed relation arrows were present, but `f2d6f4cd` also ships relation
+  editing, deletion and management; only the arrows had been ported. Landed
+  now (below).
+
+Landed in the plugin during this pass:
+
+- classes.txt UTF-8 BOM handling (upstream `ef46fb85`): the single
+  `splitLabelTextLines` helper drops a leading BOM so the first class
+  survives; pinned by `YoloImportDropsLeadingUtf8Bom`.
+- DOTA `imagesource`/`gsd` headers (upstream `8de0ab6b`) with malformed rows
+  still reported (`788b191f`), covered in the exporter tests.
+- Alt-wheel rectangle/brush-radius editing (upstream `4481c8c6`): plain
+  wheel keeps zoom, Alt+wheel resizes.
+- Canvas editing (upstream `07753945`, `c0fa744d`, `116e1480`): Ctrl rubber-band
+  box selection, arrow-key nudge (Shift ×10 only for a complete group,
+  clamped to the image), one undo step per key burst, sticky rotation handle
+  and Alt-drag vertex erasing.
+- Export review-status filters (upstream `d5839eda`): YOLO and VOC exports
+  gained the Save with images / Skip empty labels / Skip unchecked / Skip
+  passed / Skip failed options; DOTA stays option-less like upstream.
+- Auto Run skip statuses (upstream `69f8d438`): Pending/Passed/Failed
+  checkboxes persisted under `batch/skip_statuses`, skipped rows excluded
+  from the batch with a "%1 to process, %2 skipped" summary.
+- Relation management (upstream `f2d6f4cd`): "Manage Relations" action
+  (list, canvas preview, Edit/double-click), an Edit Relation dialog with
+  Delete, double-click on a selected relation chip to edit, Delete key on a
+  selected chip to remove, and the review state reset on every relation
+  create/edit/delete. The sidecar schema follows upstream `f2d6f4cd`: a
+  relation is `{subject_id, object_id, label, score}` and the ids are the
+  shapes' `other_data["shape_id"]` (32 hex chars, assigned lazily when a shape
+  joins a relation; a pasted shape drops its id). The Relation Filter, canvas
+  overlay and CSV export keep consuming resolved index rows built from those
+  ids, so deleting or reordering shapes no longer misaddresses a relation. A
+  sidecar written with the earlier `subject_index`/`object_index` form still
+  resolves by position until the relation is edited. RelateAnything inference
+  output stays a transient table (never written to the sidecar), and upstream
+  has no local RelateAnything model: its only automatic relation source is the
+  remote server (`remote_server.py`), which emits the same id-based schema.
+- PPOCR naming (upstream `a43a9905`): "Document Parser" window title,
+  "PPOCR API Settings" dialog and "Open document parser dialog" status tip.
+
+Recorded without a plugin counterpart (honest boundaries):
+
+- Configurable YOLO end-to-end export (`4fe748c5`) is already implemented:
+  the Ultralytics training dialog exposes the end-to-end switch through
+  `ExportFormatDialog` / `selectedEnd2end()` and the training worker passes it
+  to `get_export_kwargs`, matching upstream. Legacy end2end inference
+  (`ff0838a2`) differs on the loader side only: AICore reads `end2end` from the
+  GGUF operator metadata (default off), while upstream `resolve_end2end` applies
+  config > metadata > default on, so a GGUF exported without the metadata flag
+  must be confirmed against its operator metadata. Checked (2026-11-28)
+  against the cached published yolo26 assets: every detect/obb/pose file
+  carries `op.<N>.end2end = 1`, only cls/depth files omit the key (they never
+  run the end2end post-process), so the loader default does not change any
+  published matrix row. A detect-family GGUF without the key would still
+  default to NMS in AICore and to end2end upstream (AICore boundary, open).
+- Brush polygon lifecycle fixes (`10ce61ad`, `6c4bc687`, `974ad8d7`) and the
+  hover hit-testing work (`85b53c5c`, `f25112a1`) are now covered: the hover
+  clear has no crash surface in the C++ canvas, the polygon bounding-box
+  prefilter landed in `hitShape`, and "Create Brush Polygons" (Ctrl+N) is a
+  checkable freehand polygon mode (vertex every `canvas/brush/point_distance`
+  screen pixels, closes at the start point, latched across strokes, left with
+  the edit tool or an image change). The plugin's raster mask brush keeps its
+  own toggle; it no longer owns the Ctrl+N shortcut.
+- Export option captions now carry the upstream question marks ("Save with
+  images?", "Skip empty labels?", "Skip unchecked?", "Skip passed?",
+  "Skip failed?") in source and the three translations.
+
+Verification: `cmake --build` of the plugin plus the canvas/cuboid/inference/
+run-path/exporter/relation-filter targets and `probe_qanylabeling_render`,
+`ctest -R qanylabeling` 45/46 and `check_style.py` pass for the plugin files.
+The remaining `test_qanylabeling_plugin` row is a link failure owned by the
+concurrent label-manager lock test (`findChild<AnnotationCanvas*>()` needs the
+canvas metaobject, which the plugin-loading test does not link); it predates
+this pass and is unrelated to the changes above.
+
 ### v4.3.1 examples/assets increment triage (2026-11-05)
 
 The upstream examples/assets additions were triaged against the Use Test
@@ -127,9 +484,12 @@ size + clean annotation surface):
   a clean annotation surface — it would break the all-clean image_modes
   sequence and its baked-in labels would collide with real annotations.
   Recorded for follow-up if upstream publishes a clean scene frame.
-- `unlimited_ocr_2`, `wevisone_vl` and `batch_assistance` assets are bound
+- `unlimited_ocr_2`, `wevisone_vl` and `batch_assistance` assets were bound
   to unpublished model weights (same boundary as the rows above); model
   data flows through the AICore catalog chain, never the demo zip.
+  Corrected 2026-11-28: `wevisone_vl` weights are published in the AICore
+  catalog and the local plugin path consumes them; `unlimited_ocr_2` has no
+  upstream local weights because it is a server-side model.
 
 ### Upstream baseline evolution: v4.1.3 → v4.2.1 (43 commits)
 
@@ -162,19 +522,34 @@ per-pixel tracking):
 
 ### Use Test Data bundle (ACloudViewer-side extension)
 
-`File > Use Test Data` (four entries: image modes / point cloud / video
-tracking / compare view) is an ACloudViewer-only workflow; upstream
-registers no equivalent, so the parity contract is "matches upstream
-absence" plus the plugin-side acceptance below. The archive is assembled by
-`scripts/build_test_data.py` from upstream `cd26942a` (per-file provenance
-in the archive `MANIFEST.txt`), pinned in `ecvTestDataRepository.cpp` and
-`core/AICore/scripts/validation_manifest.json` (anylabeling-test-data),
-served from the cloudViewer_downloads release `anylabeling-test-data`, with
-cold/warm transport tests (`test_qanylabeling_testdata`) and a four-entry
-UI fill test in `test_plugin.cpp`. The 17 image_modes units cover every
-canvas shape type plus flags/attributes/tags/descriptions/group IDs/KIE
-linking; the point-cloud, tracking and compare entries reuse the official
-KITTI, tracking-video and LLVIP assets.
+`File > Use Test Data` is an ACloudViewer-only workflow. Its prominent
+button captures the visible AI model task, or the current canvas tool when
+the AI panel is hidden. The menu retains all-image, point-cloud detection,
+tracking and compare entries and adds a sample chooser, point-cloud semantic
+segmentation and unlabeled video classification. The sample catalog is not
+a second model catalog and never downloads weights.
+
+The immutable v2 archive is built from the Git tree at
+`cd26942a007b6ce7bd521de801a6cfd455d7fd9b`, not the upstream working tree.
+Its 102 members include 26 image inputs and 28 image/format choices; all
+original image and auxiliary bytes have pinned provenance, with upstream
+JSON edits limited to `imagePath`. The four curated sidecars and DOTA
+conversion remain explicit. Added inputs cover binary/multiclass semantic
+segmentation, face detection, depth, matting, person/vehicle attributes,
+shape tags and counting; counting does not imply a new inference backend.
+Depth and matting reference outputs are separate from unlabeled inputs.
+KITTI semantic data, classes, the tracking video and LLVIP pair reuse the
+existing workspace owners.
+
+The additive cloudViewer_downloads release `anylabeling-test-data-v2` is
+pinned by `ecvTestDataRepository.cpp` and the existing
+`validation_manifest.json` fixture row. The previous release and cache are
+retained. Readiness always goes through the shared repository, including a
+ZIP-only cache. Session files under `anylabeling_demo` merge missing members
+without replacing user edits. Root-registered workspace tests cover cold and
+warm selection, click-time task capture, ZIP-only extraction, missing-member
+repair, hiding during preparation and session/cache separation; transport
+and pinned-member tests remain in `test_qanylabeling_testdata`.
 
 ### Attribute tests are explicit-parameter now
 
@@ -189,13 +564,14 @@ runner tests (the GitHub CI ctest set does not include them).
 
 ### Open items carried forward
 
-- 306 new translation strings (Use Test Data menu, statuses) are marked
-  `unfinished` in the three `.ts` catalogs and fall back to English until
-  the next translation pass.
-- Video-classifier auto-fill stays unsupported: `VideoAnnotationDialog::openVideo`
-  requires a video + `VideoSidecar` JSON pair and upstream publishes no
-  sidecar sample for its demo video; fabricating one would break the
-  official-data provenance rule.
+- 306 new translation strings (Use Test Data menu, statuses) were marked
+  `unfinished` in the three `.ts` catalogs at the time of that pass. Verified
+  2026-11-28: `grep -c unfinished` is 0 in `zh_CN/ja_JP/ko_KR`; the fallback
+  no longer applies.
+- Video classification opens the official raw demo video as an empty editable
+  document. The previous claim that `VideoAnnotationDialog::openVideo` requires
+  a sidecar was incorrect. No official classification labels are fabricated;
+  loading inputs is not a classification-accuracy claim.
 - All other open rows are owned by the "Open parity gap ledger" section,
   MODEL_MATRIX.md and the validation manifest; nothing in this pass reopens
   them.
@@ -657,6 +1033,7 @@ preserved in the release ledger; it does not close current stricter revalidation
 | Defaults/theme/resources | Shortcuts/palette/panels/themes/icons/RAM presentation | Current cd26942 main config and tri-state review pass, freshly re-run in v14; old config FAIL retained | Partial | New canvas display/measurement modes, full-window font/DPI/Qt6/platform packaging and native file-monitoring acceptance |
 | RAM resources | GGUF embeds English tags; Chinese mapping remains separate | `resources/ram/*` is presentation mapping embedded in RCC; no source-path lookup | Aligned within scope | Use a public API if future GGUFs provide Chinese mapping, then remove fallback |
 | Linux relocation | Plugin/RCC/RPATH/Unicode prefix | `qanylabeling-resource-install.json` passed actual install block/RPATH removal/relocation | Partial | Complete current package inspection/clean-machine/release profile |
+| Linux staging 2026-11-28 | `build_app/app/cmake_install.cmake` with `DESTDIR` | `plugins/libQANYLABELING_PLUGIN.so` installed; the three catalogs are rcc-embedded in the plugin (`:/qAnyLabeling/translations/qanylabeling_%1.qm`), not separate files; `test_qanylabeling_classify_batch` passed 5/5 with the staged copy as the plugin argument. The script strips only under `CMAKE_INSTALL_DO_STRIP`; the staged copy is unstripped | Partial | Strip/CPack path, clean machine, native Windows/macOS packages |
 | Windows/macOS packages | Native installer/DMG/update workflows | No current native qAnyLabeling package/build/relocation receipt | Open | Native configure/build/install/relocate/start/resource checks |
 | Qt5/Qt6 visuals | Upstream PyQt6, host Qt5.10–Qt6 | Real Linux Qt5.10.1/Qt6.5.3 focused consumer builds/tests; Qt5.15 app regression | Partial | Complete fonts/IME/DPI/resources/screenshots and native Windows/macOS acceptance |
 
@@ -1295,6 +1672,2207 @@ missing at that historical point. See `gpu-controlled-retry-path.txt`.
 Subsequent work and exact current release state are in
 [OCR_RELEASE_GATES.md](OCR_RELEASE_GATES.md); queued work is never PASS.
 
+## 2026-11-27: LabelDialog context fields and tool strip parity
+
+- `LabelDialog` now mirrors upstream `widgets/label_dialog.py` beyond the
+  shell: 4:2 field grid (label edit + centered numeric Group ID; linking
+  input at 8 pt + Add), hidden-until-populated linking list (4 rows +
+  frame), 50 px description `QTextEdit`, `useDifficult` checkbox with the
+  primary-fill/white-check indicator, and check/undo icons on OK/Cancel
+  (`new_icon` currentColor substitution rasterized at 96x96). No window
+  title is set, matching upstream. The label list is never filtered by
+  typing; completion moved to a `QCompleter` on the edit
+  (startswith -> InlineCompletion, contains -> PopupCompletion +
+  MatchContains). List single-click fills the edit, double-click validates,
+  OK accepts only a non-empty trimmed label, Delete removes selected
+  linking pairs, and Add validates two-integer JSON pairs with duplicate
+  warnings.
+- `AnnotationLabelContext` (group_id/description/difficult/kie_linking)
+  travels through `openLabelDialog` at both call sites (creation popup and
+  `editSelectedLabel`), read from and written back to the shape `extra`
+  object; defaults are dropped from `extra` and re-emitted by
+  `AnnotationShape::toJson` as the labelme-style explicit defaults.
+  `test_plugin` asserts the field layout, the unfiltered list + completer,
+  the linking/difficult round trip into the sidecar, Delete removal, and
+  the restored serialized defaults; offscreen grab saved as
+  `label-dialog.png` under `QAL_UI_ARTIFACT_DIR`.
+- Tool strip: the scroll strip height follows the upstream dynamic
+  contract (26 px plus 6 while the horizontal scrollbar has a live range),
+  and the 2 px spacing / zero margins are re-asserted inside `applyTheme`
+  after the stylesheet, because `setStyleSheet` triggers a StyleChange
+  that resets `QToolBar` layout spacing from the style's
+  `PM_ToolBarItemSpacing`. The instruction label stays hidden and out of
+  the layout. `toolbar-strip.png` records the aligned strip.
+- Evidence: `ctest -R qanylabeling` 46/46 PASS; `util/check_style.py` clean.
+
+## 2026-11-28: Classifier MultiTask and concurrent AI batches (upstream `beff01ff`)
+
+`AnnotationWindow::openImageClassifier` follows upstream
+`classifier_dialog.py`, `classifier/widgets.py` and `classifier/utils.py`:
+
+- MultiTask mode (`set_multitask_mode`): the checkable MultiTask button
+  hides the category search/list, Export, MultiClass/MultiLabel and the
+  classification shortcuts, and shows the object row (label, `Attributes...`
+  loader, object combo with leading "All objects" and `label (group_id)`
+  items, previous/next buttons, AI Assistant) plus the attribute form. The
+  preview (`ClassifierPreview`) draws object outlines, label tags in All
+  objects mode, selected vertices, and a click on an outline or its 10 px
+  stroke selects that object while a blank click returns to All objects.
+- `MultiTaskForm`: attributes come from the shared shape-attribute
+  configuration; `group_id` is skipped in the AI schema; lineedit, combobox
+  (leading empty item), radiobutton and group_id (existing ids) widgets are
+  built per attribute. Edits are written to the current canvas shape through
+  `AnnotationCanvas::setShapeExtra` and snapshot the undo stack once per text
+  edit.
+- Object AI (`ai_multitask_current`): no selection means the current image's
+  configured objects are processed as a batch; the crop is the object bounds
+  grown by 10% of `max(w, h, 20)` and clipped to the image; the prompt embeds
+  the object category and the attribute schema; only schema-conforming
+  non-empty string values (text, or a listed option) are written, other
+  names are reported as "Skipped attributes".
+- AutoRun (`select_batch_image_range`, `MultiTaskAIDialog`,
+  `OverwriteConfirmationDialog`): image range dialog (current..last default),
+  model/prompt dialog with 1-8 concurrent requests (default 2, shared by
+  ChatPromptDialog and the Chat AutoRun), a remembered overwrite warning per
+  mode, and a concurrent batch driven by the existing `ChatServiceClient`.
+  Results are strict: classification results must match the label set with
+  boolean values (exactly one true in MultiClass mode) and a changed
+  reviewed image returns to `checked=false`; MultiTask results are validated
+  against the schema and against the object's label/points. Images without
+  a sidecar or objects without attributes are skipped. The summary is
+  "Completed / Skipped / Failed" with a cancellation prefix and the first
+  five errors; a successful MultiTask batch selects the first object.
+- Tests: `test_qanylabeling_chat` now drives the range dialog and the
+  overwrite confirmation, asserts that an unknown-flag result fails both
+  rows without touching the sidecars, and checks the `Failed: 0/1` summary.
+  `zh_CN/ja_JP/ko_KR` catalogs carry the new strings.
+
+Landed 2026-11-28 (second pass over `widgets.py` /
+`classifier_dialog.py` / `utils.py`):
+
+- Preview controls (upstream `preview_controls`): four checkable 24 px
+  buttons in the title row, visible only in MultiTask mode - Show Labels (on),
+  Mask Background (off, black outside the selected object; line types use a
+  10 px stroke), Fit Window (on) and Fit Width. `Fit Window (Ctrl+F)` and
+  `Fit Width (Ctrl+Shift+F)` read the shared `fit_window` / `fit_width`
+  shortcuts from `annotationConfig::shortcuts` and are registered as
+  `fit-window` / `fit-width` commands; both reset the zoom and return to All
+  objects (`reset_preview_fit`).
+- Zoom / pan (upstream `ObjectPreviewMixin`): the wheel zooms around the
+  cursor by `1.15^(delta/120)` clamped to 0.1..20, dragging pans, a click
+  without a drag selects, a double-click selects and focuses
+  (`focus_selected_object`: 75% of the 10.5 px-margined viewport). Stepping
+  with previous/next and a successful object batch also focus the object.
+- Combobox option search (upstream `MultiTaskForm.show_object` /
+  `filter_options`): a "Search options..." box in the attribute title row
+  hides non-matching rows of the popup (the leading empty item stays).
+- Byte-level change detection (upstream `ClassificationBatch.files` /
+  `MultiTaskBatch.files`): the sidecar bytes read when a batch is prepared are
+  kept per path and refreshed after each commit; a sidecar whose bytes differ
+  at commit time fails with "Annotation changed during processing" and is
+  not overwritten. The current image (in-memory document) still only checks
+  that the object exists, as upstream does.
+- Tests: `test_qanylabeling_chat` gained a mock response that rewrites a
+  second sidecar while the first inference is in flight and asserts the
+  failure row plus the untouched concurrent edit.
+
+Not ported (honest boundaries): none of the `beff01ff` classifier surface
+remains open.
+- Evidence: `ctest -R qanylabeling` 46/46 PASS; `util/check_style.py` clean.
+
+## 2026-11-28: Remote document/VLM parity and headless VLM classification
+
+Landed in the plugin:
+
+- Remote Server model/task selection (upstream `remote_task_select_combobox`,
+  `set_model_id` / `set_task`): `RemoteServerDialog` gains a task combo per
+  model (`available_tasks`, restored on reopen);
+  `RemoteServerClient::setModelId/setTask` ride every predict as
+  `filter_classes` / `current_task`, and `batchProcessingMode()` resolves
+  the task-level mode over the model-level one.
+- WeVisOne-VL previews (`0e91016e`): the `wevisone_vl` text prompt is sent
+  verbatim; `_save_artifacts` validates alpha/mask/cutout PNGs into
+  `<stem>_outputs_XXXX` (`remote_outputs_XXXX` without an image), composes
+  `preview.png` from the cutouts (maximum alpha per pixel) and
+  `previewPath()` returns the preview of the current (model, task, image);
+  `predictResult` exposes the response `data` (shapes, description, replace,
+  relations, artifacts).
+- Unlimited-OCR-2 joint document parsing (`66ef84a0`): a model whose
+  `capabilities.document_inference` is true receives every page in one
+  `POST /v1/predict/document` request with its own 3600 s deadline; the
+  per-page tail (block crops, markdown image keys, page sizes, layout list)
+  is shared with the per-page path and the document-level markdown is kept
+  beside the page results.
+- Tests: `test_qanylabeling_remote` (eight cases over an in-process
+  `QTcpServer` mock: models, predict, video session/SSE, artifacts, tasks)
+  and `test_qanylabeling_ppocr_document` cover the wire protocol; each
+  assertion was mutation-checked.
+
+Headless remote VLM classification (the headless half of `beff01ff`):
+
+- `ANYLABEL_INFER TASK classify-vlm` runs the GUI classifier batch without a
+  window: `TEXT` is the comma-separated class list, `SINGLE_LABEL 1` selects
+  single-label validation, `URL`/`API_KEY`/`MODEL` override the saved GUI
+  chat selection (`AnnotationChatConfig::selection`, the same
+  `providers.json`/`models.json` the ServicePanel reads) and `LIST_MODELS`
+  asks the service `/models`. Results go through the same strict validation
+  and the same sidecar commit as the GUI (`classifierBatchFlags`,
+  `commitAnnotationFlags`: `OUT_DIR/<stem>.json`, `checked=false` on a flag
+  change).
+- An explicit `URL` without `API_KEY` keeps the built-in placeholder key
+  instead of sending the saved key to another service; `RESULT_JSON`
+  manifests redact `API_KEY`/`PASSWORD`/`TOKEN` values.
+- Shared owners: `classifierParseObject`/`classifierBatchFlags` moved from
+  `AnnotationClassifier.cpp` to `AnnotationClassifierPrompt.h`, and the
+  sidecar commit moved from the GUI lambda into `AnnotationDocument` (the GUI
+  path keeps its byte-level concurrent-edit check).
+- Tests: `test_qanylabeling_classify_batch` (GoogleTest, real plugin,
+  in-process OpenAI-compatible mock): saved selection as default (bearer
+  key, model, temperature/max tokens/system prompt), explicit override and
+  redaction, single-label strict failure without a sidecar, early validation
+  (`needs TEXT`, duplicate classes, `needs MODEL`) and `LIST_MODELS` without
+  `OUT_DIR`. Mutation proofs: removing the single-label check, the
+  redaction, the `checked` reset, the explicit-URL key rule or the sidecar
+  commit each fails the test.
+- Boundary: no new native command name is added (the agent-integration
+  harness pairs command names exactly), and upstream has no headless CLI for
+  this task at all.
+
+## 2026-11-28: Local WeVisOne-VL on the published catalog
+
+Upstream `examples/vision_foundation/wevisone_vl/README.md` (v4.3.4,
+`52017c62`) runs WeVisOne-VL through X-AnyLabeling-Server only. The earlier
+"needs new published weights" verdict in this audit was wrong: the 12-file
+catalog (`wevisone-vlm-{2b,4b}-{f16,q8_0,q4_K_M}`, `mmproj-wevisone-vl-{2b,4b}-f16`,
+`wevisone-mask-decoder-{2b,4b}-{f32,f16}`) was already published with URLs and
+SHA-256 digests in `aicore/wevisone_capi.h` and `aicore/asset_digests.h`,
+cached by the shared chain under `extract/wevisone_models`. This pass makes
+the plugin consume it; no weight was republished.
+
+- AICore: `aicore_wevisone_result_item` carries `label` and the point kind,
+  `aicore_wevisone_result_item_at` exposes typed items, and the answer parser
+  links `<ref>` text to its coordinate block.
+- Panel: the VLM families `wevisone-vlm-2b` / `wevisone-vlm-4b` join the local
+  model list from the catalog. A task combo ("WeVisOne-VL task") follows the
+  upstream task table order: Object Detection, Referring Localization,
+  Pointing, Counting with Boxes, Counting with Points, OCR, Text Grounding,
+  Text Segmentation, Text Matting, Visual Prompting, Freeform. No confidence
+  or IoU control, as upstream.
+- Prompt rules (upstream `wevisone_vl.py`): Object Detection splits the text
+  on comma, period or newline into one category per line and keeps the trailing
+  period rule out (WeVisOne-VL does not strip `.`); OCR, Freeform and Visual
+  Prompting need no text; Visual Prompting requires at least one selected
+  rectangle, sent as the reference boxes.
+- Results replace the current shapes by default (upstream `replace=self.replace`;
+  the panel Replace toggle below drives it). Box items become rectangles, point
+  items become points, the first `<OBJ>` item of Text Matting becomes the matte
+  polygon with its instance mask, and Counting / Freeform answers become the
+  image description with coordinate tokens stripped.
+- Downloads: the mmproj and decoder partners are read from the catalog (same
+  family, fixed role) and fetched next to the selected VLM file through the
+  shared `ecvModelDownloader` with the pinned digests; no plugin-private URL
+  or digest table.
+- Real-asset gate: `validate_all.py --tasks wevisone --scenarios
+  wevisone-detection-2b-q8_0,wevisone-matting-2b-q8_0 --backend cuda` is a
+  cold-download PASS (0 cached / 3 downloaded). Both rows are `light: true`,
+  so the default LIGHT tier covers them.
+- Tests: `test_qanylabeling_wevisone` (GoogleTest, seven cases over the task
+  table, prompt rules, catalog partners and typed-result mapping) and
+  `test_qanylabeling_wevisone_run_path --wevisone` (real plugin on CUDA0:
+  detection replaces a prior manual shape, OCR without a prompt, matting
+  polygon with mask, Visual Prompting blocked without a reference box).
+  Mutation proofs: dropping the class split, demanding text for every task,
+  and appending instead of replacing each turn a test red.
+
+Honest boundaries:
+
+- Box Matting has no local AICore contract and is not offered in the local
+  task combo.
+- The upstream server `mask_threshold` has no local counterpart; the plugin
+  binarizes the matte at a fixed 0.5 and keeps the largest contour polygon.
+  The contour fineness slider landed on 2026-11-28 (see the section below).
+- The upstream matting artifacts (`<stem>_outputs_XXXX` cutouts, `preview.png`)
+  are remote-surface exports; the local path yields the polygon and its
+  `acloudviewer_mask_png` instance mask only.
+- "Preserve existing annotations" landed on 2026-11-28 as the panel Replace
+  toggle (see the section below).
+- The partner cold download through the plugin window was not exercised end
+  to end (the gate had already cached the three files); the URL/digest contract
+  is unit-tested and the transport is the shared downloader.
+
+## 2026-11-28: Panel Replace toggle and mask fineness
+
+Two generic upstream auto-labeling controls were missing from the panel.
+
+- `toggle_preserve_existing_annotations` ("Replace (On)" / "Replace (Off)") is
+  shown for every model whose `Meta.widgets` declares it: the YOLO family,
+  RF-DETR, SAM 3, SCRFD face detection, YOLOE, YOLO-World and the remote server
+  with its local WeVisOne-VL path. Upstream those models return
+  `replace=self.replace`, so the default Replace (On) overwrites the canvas
+  shapes; the plugin used to append plain detections, which was a real
+  divergence. Replace (Off) appends. Attribute and OCR replace unconditionally
+  (hardcoded upstream); RMBG, GKD, RAM and RelateAnything never replace. An
+  explicit remote `replace` wins over the toggle, as upstream.
+- `mask_fineness_slider` (1-100, default 10) maps linearly to the
+  Douglas-Peucker tolerance factor `0.0001 + (v - 1) * (0.01 - 0.0001) / 99`
+  (default 0.001) applied to the closed contour perimeter, like upstream
+  `refine_contours`. It is shown for the models declaring it: SAM 3, RF-DETR
+  segmentation and the remote server (whose request now carries the slider
+  value as `epsilon_factor`). YOLOE declares neither the slider nor any contour
+  refinement upstream, and the YOLO segmentation heads keep their raw contour.
+- Membership lives in one place (`annotationHasReplaceToggle` /
+  `annotationHasMaskFineness`) shared by the panel visibility and the worker.
+- Tests: `test_qanylabeling_mask_polygon` (simplification at and below the
+  perimeter fraction, pixel tolerance, non-positive tolerance),
+  `test_qanylabeling_wevisone` (widget membership), and
+  `test_qanylabeling_wevisone_run_path --wevisone` (default widget state, the
+  epsilon label, Replace (Off) appending, a coarser matting polygon).
+
+## 2026-11-28: Upstream baseline evolution: v4.3.3 → v4.3.4
+
+Upstream moved from `ff0838a2` (v4.3.3) to `52017c62` (v4.3.4): 10 commits, none of
+them in the point-cloud or camera code. `9ebe2609` is recorded here as well: it is
+an ancestor of `ff0838a2` that the v4.3.1 → v4.3.3 section did not list.
+
+Landed in the plugin during this pass:
+
+- Training dialog project directory (upstream `b123e692`, `e725c365`, merge
+  `82701239`): on Next the project field is replaced only when it is empty or
+  equals the default directory of any task type (normalized comparison); a
+  custom project directory survives.
+- Export state races (upstream `53a902db`): a Stop that lands after the export
+  worker already ended still recovers a dialog left in its stop/exporting state,
+  and `export_stopped` resets only a dialog still waiting on the stop.
+- Dataset YAML validation (upstream `cb59b833`, `74f6da12`): train/val/test
+  accept a path, a list of paths or a `.txt` listing file, and a names-only YAML
+  does not declare a dataset, so an invalid custom dataset is rejected instead
+  of falling back to the snapshot (`PreparedDatasetAcceptsSplitListsAndListingFiles`,
+  `NamesOnlyDataFileDoesNotDeclareADataset`).
+- Tilted PPOCR detection boxes (upstream `1b820ca2`): a detected quad becomes a
+  rectangle only when it is exactly axis-aligned
+  (`OcrQuadIsRectangleOnlyWhenAxisAligned`).
+- Rotation boundary reset (upstream `ecd44cb7`): the
+  `canvas/rotation/reset_out_of_bounds` setting ("Reset rotation boxes outside the
+  image to axis-aligned", off by default) makes a rotation drag that leaves the
+  image bounds reset the shape to its clipped extents;
+  `AnnotationCanvas::resetRotationWithinBounds` is the pure function
+  (`ResetRotationWithinBoundsUsesClippedExtents`,
+  `RotationDragResetsOutOfBoundsOnlyWhenEnabled`).
+- Smooth zoom, free panning and boundary clipping (upstream `9ebe2609`): zoom is
+  an absolute scale clamped to 10 %–1000 %, shared by the Navigator zoom row and
+  the Zoom In / Zoom Out actions; `zoomRequest` applies `1.1 ** (delta / 120)`
+  anchored at the cursor with a 90 ms animation and `setZoomFactor` stops the
+  animation; `panBy` pans freely in the direct wheel mode and `constrainPan`
+  bounds each axis to the image; `clipShapeToPixmap` clamps rectangles and
+  rotation boxes to the axis-aligned box of their clipped extents and
+  Sutherland-Hodgman-clips polygons; the selection context menu offers "Copy
+  here" / "Move here" and Ctrl+right-drag shows the copy shadow
+  (`ClipShapeToPixmapMatchesSourceBoundaryClipping`,
+  `TraditionalNavigationBoundsPanToImageExtent`).
+
+Camera panel parity (gap #7 remainder, against upstream `camera.py` /
+`icons.py` at `52017c62`):
+
+- `PointCloudCameraConfigurationDialog` is rewritten from the upstream
+  `CameraConfigurationDialog` inside `PointCloudCameraPanel`: one row per camera
+  (image directory and optional calibration JSON, titled by the directory
+  name), Add / Remove / Browse, inline validation naming the failing camera, and
+  a live preview that cycles one thumbnail per configured directory with the
+  wheel. The Create task wizard embeds it and validates through
+  `readConfiguration()`; the window keeps only the wiring.
+- `CameraImageView` follows the upstream `CameraView` contract: hand drag,
+  cursor-anchored 1.2× zoom within absolute scale bounds, double-click fit, and a
+  wheel-driven camera stepper when zoom is disabled (the preview).
+- The camera header uses the upstream `icons.py` glyphs (`PointCloudIcons`), and
+  the projection settings menu is the upstream rounded, translucent,
+  palette-driven menu with the depth / point-cloud color choice, the point-size
+  and opacity sliders and their reset buttons.
+- Tests: `test_qanylabeling_pointcloud_ui` (the
+  `CameraProjectionSourcesConfigurationAndViewportState` case: add / remove,
+  validation error, preview caption and wheel stepping, settings-menu style and
+  toggle rules; 47/47 cases), three mutation proofs, three-language catalogs.
+
+OCR publication correction (gaps #2 / #4):
+
+- The earlier "new weights unpublished / publication remains open" verdicts were
+  wrong. The direction classifier, the CDLA and PPLCNet layout families and all
+  six source presets are published PP-OCR release assets enumerated by the OCR
+  catalog (download base + file name, SHA-256 in `asset_digests.h`), verified by
+  `test_catalog_remote_assets` and cached under `extract/ocr_models`. No weight
+  needs to be republished.
+- Evidence on this host: the classifier CPU ONNX comparison 3/3, the layout
+  regions 3/3 and the PPLCNet layout fixture 3/3 PASS. The original-source
+  Paddle rows (classifier on CUDA, `ocr-paddle-layout-*`, the det/rec graph
+  comparisons) need a Paddle reference interpreter that is not installed.
+- Runner contract fix: an unconfigured `{reference:ocr_paddle}` /
+  `{reference:ocr_paddle_gpu}` expands to an empty path, which `Path('')`
+  normalizes to `.`, so the `if not python` guard in
+  `run_ocr_paddle_layout_probe.py` / `run_ocr_paddle_probe.py` never fired and the
+  runner reported `[Errno 13] Permission denied: '.'` as a failed row. Both
+  probes now exit 77 like `run_table_paddle_probe.py`, so the row is a SKIP
+  (`--allow-incomplete` then reports verdict INCOMPLETE). Covered by a unit test
+  in both probe test modules, mutation-checked.
+
+Honest boundaries (rewritten 2026-11-29; the 2026-11-28 relink
+limitation is closed below):
+
+- `open_vision` has no local AICore task: upstream runs a `.pth` model with
+  SAM2.1, so it stays in the confirmed-missing families of MODEL_MATRIX.md.
+- Screenshot baselines (gap #6) and the GL-framebuffer reference comparison
+  (gap #7) remain open.
+- The `grounding_dino`, `dfine`/`dfine_seg`, `florence2` and `open_vision`
+  local families each need a first-party converter plus a task contract; see
+  the 2026-11-29 section for the verified upstream form of each one and for
+  the landing decision (`dfine` first; `grounding_dino_api` into Remote
+  Server). None of the four has landed.
+- The complete OCR `--full` matrix with every reference configured is in
+  progress (90/161 on CUDA, every candidate rc=0, when this was written);
+  it is not a pass until the three backend reports carry their verdicts.
+
+## 2026-11-29: Relink, window-level mutation proofs, OCR asset repin
+
+Everything the 2026-11-28 section left pending on the concurrent
+`PointCloudWindow.cpp` edit is closed now that the edit settled.
+
+Plugin relink and runtime tests:
+
+- `libQANYLABELING_PLUGIN.so` is relinked from the settled sources (the old
+  link still referenced the removed `AnnotationCanvas::contextMenu()`; no
+  reference to it remains in the tree). The full `ctest -R qanylabeling`
+  suite passes on the relinked binary: `ctest -R qanylabeling -j4` is
+  50/50 (0 failed, 138 s).
+- `PointCloudWorkspaceTest.CuboidEditing…` (the one failure the previous
+  pass saw on a test binary rebuilt mid-rewrite) passes on the settled
+  sources; it was not bisected at the time because it sat inside the
+  concurrent rewrite.
+
+Training dialog (upstream `b123e692` / `53a902db`) window-level proof:
+
+- `test_qanylabeling_training_dialog` loads the real plugin with
+  `QPluginLoader`, opens the Ultralytics training dialog, drives Data →
+  Config with "Use Test Data", and checks the three `proceed_to_config`
+  cases (custom project directory kept, `runs/segment` replaced by
+  `runs/detect`, empty value replaced). It then injects the worker's
+  `eventReceived` signals through the real connections
+  (`QMetaObject::invokeMethod`, `Qt::DirectConnection`) to put a fake
+  `<project>/<name>/weights/best.pt` behind "Existing Model Detected", enter
+  the export dialog, start an export, stop it with the Confirm Stop question
+  answered Yes, and verify the dialog recovers ("Export" caption, "No export
+  is in progress" log line), that `export_stopped` resets a waiting dialog,
+  and that Cancel is blocked in the stop state.
+- Mutation proofs on `UltralyticsTrainDialog.cpp`, each killed by that test:
+  M1 always replace the project directory; M2 replace only when empty (never
+  the task default); M3 `stopExport` without the stop/exporting recovery;
+  M4 `export_stopped` without the dialog reset. Sources were restored
+  byte-identical and the plugin rebuilt before the final run.
+
+Replace toggle / mask fineness (2026-11-28 section) mutation proofs:
+
+- M1 `replaceShapes` ignores `preserveShapes`; M2 mask epsilon constant
+  `0.001`; M3 `annotationHasMaskFineness` without the WeVisOne term. All three
+  are killed by `test_qanylabeling_wevisone_run_path` (M3 also by
+  `test_qanylabeling_wevisone`). The first M3 run produced an unbalanced
+  mutant (script defect) and was redone; the restore of a header must
+  `touch` it, because a `copy2` restore keeps the old mtime and the
+  following build then skips recompiling the objects that were compiled from
+  the mutant.
+
+Upstream point-cloud test mapping (gap #7 remainder):
+
+- `tests/upstream_pointcloud_test_map.json` maps every one of the 368
+  tests of the upstream `pointcloud` suite at `52017c62` to a local
+  counterpart: 77 covered, 82 adapted, 205 gap, 4 excluded.
+  `tests/check_pointcloud_upstream_map.py` validates the mapping (every
+  upstream id present exactly once, every referenced local test exists in
+  the CTest set, every gap row names the reason) and was itself
+  mutation-checked with eight mutants (dropped row, duplicated id, unknown
+  local test, status without evidence, ...), all killed. The 205 gap rows
+  are the live backlog, not a parity claim.
+
+OCR asset repin (`ppocr-rec-en-q8_0.gguf`, gaps #2 / #4 / #4a):
+
+- The published Q8_0 English recognizer had drifted from the repository's
+  `ocr_quantization_policies.json`: `ocr.conv2d_161.w_0` (480x480) is pinned
+  F16 but the published file (SHA-256 `d336e48f…`) still carried it as Q8_0;
+  a GGUF tensor diff shows that single tensor as the only difference. With
+  the old file the two English SROIE receipt rows failed the source GT gate
+  on `wer_delta` (+0.006834 / +0.006208) and `e2e_wer_delta` (+0.008936 /
+  +0.006584) against 0.005 while CER/Hmean passed. The asset was reconverted
+  with the unchanged policy, republished under the same release and name,
+  and `asset_digests.h` repinned (`695bdcbb…`, 3,787,968 bytes). The three
+  English q8_0 source GT rows now pass with negative WER deltas. Details in
+  `core/AICore/src/tasks/ocr/README.md` (2026-11-29 section).
+- The source-pipeline runner (`run_ocr_source_pipeline.py`) compares against
+  the upstream checkout and requires it to be at the commit pinned in
+  `core/AICore/tools/ocr_onnx_sources.json`; that pin was still `4601c0e0`
+  (v4.3.1) while this pass aligned the plugin to `52017c62` (v4.3.4), so the
+  12 source-pipeline / selected-regions rows failed with "source checkout
+  revision mismatch". `git diff 4601c0e0..52017c62` shows no change under
+  `services/auto_labeling/ppocr*` or `configs/ppocr` (the only OCR-adjacent
+  edit, the `ppocr_v4.py` shape-type classification, is not on the
+  TextSystem path), so the pin was repinned to `52017c62` together with the
+  `reference_id` of the 87 OCR manifest rows; the `description` of the 11
+  release-asset `input_assets` rows (9 OCR and the 2 PULC attribute rows)
+  now names the real source, corrected 2026-11-29: the binaries are
+  CVHub520/X-AnyLabeling release assets (OCR v3.0.0, PULC v2.0.0), not files
+  of the X-AnyLabeling-GGML checkout (which holds no `.onnx`); `4601c0e0` is
+  only the commit whose upstream config carried the URL and digest, and the
+  upstream `configs/auto_labeling` directory changed only by ten `yolo26*`
+  lines between `4601c0e0` and `52017c62`. The single-row probe passes with the
+  repin. The manifest edit and this correction were re-applied after the
+  23:20 merge had restored the earlier text.
+- Complete OCR matrix (`validate_all.py --tasks ocr --full`, 161 rows):
+  the CUDA rerun with every reference configured ended 2026-11-30
+  (generated_at 04:57:09+0800) with **every row passing** — 161/161 rows,
+  every candidate rc=0, zero `incomplete_reasons` (grouped by status and
+  return codes: `161 status=pass rcs=[0, 0]`). Its `verdict: FAIL` is
+  exclusively pollution-class, never a data row: `failures[]` holds six
+  integrity entries for files concurrent builds of this tree relinked or
+  edited mid-run (validation manifest, test_ocr_runtime, libAICore.so,
+  libggml-cuda.so, run_ocr_onnx_probe.py, validate_all.py). The CPU rerun
+  was aborted without producing a report (the validate_all process died at
+  row 136/161 on 2026-11-30 and wrote no JSON), so no CPU or Vulkan verdict
+  exists yet; clean reruns on the final build are scheduled. Per the
+  integrity note below, even the CUDA row pass is not a clean single-build
+  pass: a pass claim requires reruns on the final build whose `failures[]`
+  is empty. The first `--full` run
+  (`aicore_validation-ocr-paddle-cuda-repin.json`, without the `ocr_cuda`
+  and `xanylabeling` references) is not evidence: 113 environment failures,
+  48 passes.
+- Matrix integrity note (2026-11-30): `build_app/bin/libAICore.so` was
+  relinked repeatedly by concurrent builds of this tree during the CUDA
+  pass (23:48 and 00:41) and during the aborted CPU pass (13:49, 15:14 and
+  16:37 — the latter two through header-dependency closures pulled by
+  targeted test builds), so the rows before and after those relinks did
+  not run against one binary, and the CPU run additionally ended without a
+  report. The CUDA report therefore cannot be read as a pass of a single
+  build; the whole pass must be rerun on the final build with nothing else
+  building in this tree before any parity or release claim.
+- The 113 rows that take `{reference:ocr_cuda}` are the ONNX
+  original/stored-weight and source-pipeline GPU comparisons; they need the
+  dedicated onnxruntime-gpu venv (`requirements-ocr-onnx-gpu-reference.txt`)
+  passed as `--reference ocr_cuda=<venv>`. That venv was created on this host
+  (`~/cloudViewer_data/reference/ocr_onnx_gpu`, CPython 3.11, onnxruntime-gpu
+  1.18.1 with `CUDAExecutionProvider`, onnx 1.16.2, gguf 0.19.0) from
+  `requirements-ocr-onnx-gpu-reference.txt`; the single-row probe
+  `ppocr-cls-onnx-f32` passes against it (33 s per candidate). The reference
+  is the venv **directory**, not its `bin/python`: `parse_references`
+  re-appends the last path component, so the interpreter path becomes
+  `bin/python/bin/python` and the row fails with the "working original-source
+  CUDA interpreter" error. The orientation rows also need
+  `--reference xanylabeling=<upstream checkout>` for the OCR dictionaries.
+- `test_catalog_remote_assets` is 677/690; the 13 failures are all qMapAnything
+  HuggingFace `Asher-1/map_anything_vggt` 404s, outside this pass and
+  unrelated to the OCR change.
+
+Four missing local families, verified upstream form (gap #9 and the
+MODEL_MATRIX missing list):
+
+- `dfine` / `dfine_seg` (9 configs): ONNX models from the CVHub520 release
+  run through `OnnxBaseModel`; locally that is a first-party GGUF converter
+  for the D-FINE decoder plus a task contract. The deformable cross-attention
+  it needs is already implemented task-privately in the `rfdetr` decoder
+  (`decoder.hpp`, `MSDeformAttn`), so the old "needs the deformable-attention
+  operator in ggml" prerequisite is void.
+- `grounding_dino` has two upstream forms: the three local ONNX variants
+  (`groundingdino_swint_ogc_quant`, `groundingdino_swinb_cogcoor_quant`,
+  `groundingdino_swinb_attn_fuse_sam_hq_vit_l_quant`) need a BERT text
+  tower (the sam3 / yolo / tagging tasks already carry BERT-class text
+  encoders) plus the same deformable decoder; `grounding_dino_api` is not a
+  local model at all — it posts to the third-party cloud
+  `https://api.deepdataspace.com/v2/task/grounding_dino/detection` with an
+  API token, which is a policy decision (external service), not a converter.
+- `florence2_large_ft`: upstream loads `microsoft/Florence-2-large-ft`
+  through HuggingFace `transformers` (`AutoModelForCausalLM`, PyTorch);
+  locally that is a DaViT encoder plus an encoder-decoder language head,
+  i.e. the largest of the four converter efforts.
+- `open_vision`: upstream loads `open_vision_fsc147.pth` with PyTorch and
+  `SegmentAnything2ONNX` (`__base__/sam2.py`) with a BERT text encoder;
+  locally the SAM2.1 encoder/decoder graph is already served by the sam3 /
+  sam3d lineage, so the converter work is the Open Vision head.
+
+Decision (2026-11-29) for the four families:
+
+- `dfine` / `dfine_seg` land first; `grounding_dino` (local ONNX variants),
+  `florence2_large_ft` and `open_vision` stay on the backlog with the
+  verified forms above.
+- `grounding_dino_api` is wired into Remote Server as one of its backends
+  (API token configuration, request/response mapping, error paths).
+- The upstream D-FINE ONNX (`dfine_s_obj2coco.onnx`, CVHub520 v3.0.0,
+  opset 17, 10,354,403 parameters, 439 initializers) was inspected to size
+  the task: inputs `images` (N, 3, 640, 640) and `orig_target_sizes`,
+  outputs `labels` / `boxes` / `scores` (300 each); HGNetv2 backbone with
+  learnable-abbreviated BatchNorm (ReLU → scale → bias after every
+  convolution), a hybrid encoder, a 3-layer pre-LN decoder whose deformable
+  cross-attention is exported as nine `GridSample` nodes (3 layers x 3),
+  `LayerNormalization` x12, and the top-300 selection fused into the graph
+  (`TopK` / `GatherElements`). The rfdetr sampling kernel is bound to the
+  LWDETR layout, so D-FINE is its own task (graph, FGL/GOID distribution
+  heads, first-party converter, catalog/digest, probe and manifest rows),
+  and the sampling kernel is promoted to shared AICore code only when this
+  task becomes its second consumer.
+
+Backlog (2026-11-29) for `florence2_large_ft` and `open_vision`: both are
+identified, low priority, and not started. Each waits for its own release
+asset to be reachable and pinnable before a converter task is written; no
+partial port is accepted in between.
+
+- `florence2_large_ft`: upstream `florence2_large_ft.yaml` has no
+  CVHub520 release asset at all; `model_path` is the HuggingFace repository
+  `microsoft/Florence-2-large-ft`, loaded through `transformers`. The trigger
+  is that repository (weights, tokenizer and processor configs) being reachable
+  with stable digests; the work then is a DaViT encoder plus the
+  encoder-decoder language head, the largest of the four converters.
+- `open_vision`: upstream `open_vision.yaml` already names CVHub520 v2.5.0
+  release assets (`open_vision_fsc147.pth`, `sam2.1_hiera_large.encoder.onnx`,
+  `sam2.1_hiera_large.decoder.onnx`). The trigger is those three downloads
+  being reachable and digest-pinned; the work then is the Open Vision head on
+  the SAM2.1 encoder/decoder plus the BERT text encoder, not the SAM2.1 graph.
+
+D-FINE landing, slice one (2026-11-29):
+
+- `core/AICore/tools/convert_dfine_onnx_gguf.py` and `dfine_sources.json` are
+  the first-party converter for the pinned `dfine_s_obj2coco.onnx` (CVHub520
+  v3.0.0, SHA-256 `b0667e9e...8fa8c8`). The GGUF keeps the 439 initializers
+  under verbatim `dfine.`-prefixed names, stores the 883-node topology, the
+  operator table, the 80 class names of the upstream yaml, and a lowering
+  contract derived from the graph (640 input, 300 queries, `reg_max` 33, 1
+  encoder and 3 decoder layers, self-attention 8 heads, cross-attention 8
+  heads x 3 levels x 4 points, 8,400 anchors, the upstream preprocess and the
+  threshold-only postprocess).
+- `core/AICore/include/aicore/dfine_capi.h` declares the public ABI (29 entry
+  points, rfdetr-shaped, `aicore_dfine_detect_image` on a borrowed
+  `aicore_image_view` as the only frame entry point) and
+  `core/AICore/src/tasks/dfine/README.md` is the task contract (ownership,
+  options, errors, timing boundaries, lowering scope, planned numeric gate).
+  No build target includes the header yet, so no symbol is linked or exported.
+- One correction to the upstream form recorded above (the audit task text
+  also asked for NMS): the `dfine` detection service has no NMS (NMS belongs
+  to `dfine_seg`), `orig_target_sizes` carries the padded canvas size and the
+  `(box - pad) / ratio` mapping is service code. Measured while converting:
+  the encoder is one transformer layer over 400 tokens of width 256 (D-FINE-S),
+  and the integral weights are the non-uniform symmetric vector
+  `-4, -2, ..., 0, ..., 2, 4`, not `0..32`.
+- Evidence: the GGUF read back with 439 tensors bit-equal to the ONNX
+  initializers, 883 nodes with zero op/name/input/output mismatches and 80
+  class names; the digest, tensor-name-collision and class-count guards were
+  each shown to refuse and write no output; the header passes
+  `g++ -fsyntax-only -Wall -Wextra` and clang-format.
+- Delivered 2026-11-30 (the section above records the gate numbers): the
+  ggml engine, the C API closure (`capi.cpp` / `model_catalog.cpp`, 29
+  exported symbols), the CMake closure, `AICORE_MODEL_DFINE = 18`, the
+  catalog / `asset_digests.h` / `test_catalog_dump_urls` row, the manifest
+  task/scenario/input-asset rows, the probe
+  (`core/AICore/tests/dfine/probe_dfine_gate.py`) and the contract test
+  (all 29 declarations referenced; `check_capi_coverage.py` still PASS at
+  95%), the plugin consumer (task `dfine-detect`), and manifest scenario
+  rows that PASS on cpu, cuda and vulkan. The blob-injection hook was
+  deleted; the ratio=1 gate fixture needs no injection. Accuracy and
+  backend claims are scoped to the pinned gate fixture against the pinned
+  upstream ONNX; the speed claim awaits a comparable baseline (none exists
+  for a new task).
+
+GroundingDINO API as an upstream-shaped model (2026-11-30):
+
+This supersedes the 2026-11-29 decision above that `grounding_dino_api`
+would be wired into Remote Server; the upstream shape was chosen instead (an
+independent model type in the annotation window, not a Remote Server
+backend).
+
+- Upstream form at `52017c62`:
+  `anylabeling/services/auto_labeling/grounding_dino_api.py` and
+  `configs/auto_labeling/grounding_dino_api.yaml`. It is a cloud task, not a
+  local model: `POST {base}/v2/task/grounding_dino/detection` with the
+  `Token` header and a JSON body (model, PNG data URI, text prompt,
+  `targets`, box and IoU thresholds), then `GET {base}/v2/task_status/{uuid}`
+  once per second at most 30 times; rectangles only. No local asset exists, so
+  there is no catalog, digest, download or AICore task: the client is a
+  transport in the plugin, tagged `aicore-boundary:
+  remote-inference-transport`.
+- Owner: `plugins/core/Standard/qAnyLabeling/{include,src}/GroundingDinoApiClient.{h,cpp}`
+  is the single protocol owner (mode-to-model mapping, pre-request
+  validation, polling budget, object mapping). `AnnotationWindow` reuses its
+  shared widgets (text prompt, confidence, IoU, preserve-existing toggle) and
+  adds only the two upstream-specific controls (`gd_select_combobox`, the
+  API-token button) to the prompt row. The model is a task-only `Model` entry
+  (`grounding_dino_api`, defaults 0.25 / 0.80 from the yaml), dispatched by
+  `runDetection` / `startInference` to `startGroundingDinoInference`, which
+  shares the remote-inference busy flag and the generation / prompt-revision
+  stale checks. The token and the mode persist under
+  `qAnyLabeling/groundingDinoToken` and `qAnyLabeling/groundingDinoMode`.
+- Deliberate deviations from the upstream Python: upstream swallows every
+  exception into an empty result; here the failure text reaches the status
+  bar and the console. The `GROUNDING_DINO_API_TOKEN` environment fallback is
+  not implemented; the token comes from the settings key only.
+- Tests: `tests/test_grounding_dino_api.cpp` drives the client against a
+  keep-alive `QTcpServer` mock (real wire bytes): model mapping, the
+  detection round trip (waiting → running → success, headers, body fields,
+  truncation, malformed objects), service error, poll timeout, initiate /
+  poll error codes, pre-request validation sending nothing, empty success.
+  13 source mutations were all killed; two survived the first round and
+  exposed test gaps (a five-element bbox, an initiate error that still
+  carries `task_uuid`), and the first run exposed four client defects
+  (missing keys are `Undefined`, not `null`; string scores decode to 0;
+  numeric categories; a dead finiteness check). In-tree
+  `ctest -R "test_qanylabeling_grounding_dino_api|test_qanylabeling_remote|test_qanylabeling_plugin|test_qanylabeling_canvas"`
+  is 5/5 against the plugin relinked with the change. No live call to the
+  cloud service was made, so end-to-end behaviour against the vendor is not
+  claimed.
+- Gates (2026-11-30): `check_plugin_aicore_boundaries.py --root . --strict`
+  passes; it had first refused the client `.cpp` because the
+  `aicore-boundary: remote-inference-transport` tag was only in the header
+  and the checker exempts `QNetworkReply` per file, so the tag now sits in
+  the `.cpp` like the other transport clients. `ctest -R qanylabeling` is
+  51/51 when run alone. Two timing-sensitive tests
+  (`test_qanylabeling_ppocr_document`, `test_qanylabeling_wevisone_run_path`)
+  failed once when the set ran next to a 32-process style check and pass in
+  isolation and in the clean full run; that is contention, not a verdict on
+  them under load. `check_style.py` still lists 20 files; none is new here
+  and the only hunk of the one this change touches (`AnnotationWorker.h`) is
+  its older include order.
+- Qt5 / Qt6: `QRegularExpression` is used directly because both majors share
+  the API; `QtCompat.h` pulls Widgets in and is not included by the client.
+
+## 2026-11-29: Point Cloud io parity and the binary PLY vertex defect
+
+Scope: the Point Cloud document I/O layer (`src/PointCloudDocument.cpp`,
+`src/PointCloudCuboid.cpp`) against upstream
+`anylabeling/views/labeling/pointcloud/io.py` at `52017c62` and its
+`tests/test_pointcloud/test_io.py`. No AICore C ABI or UI-layout change.
+
+Defects found while porting the upstream `test_io.py` cases. Unless it is
+listed under "Open" below, each is asserted by a case of
+`test_qanylabeling_pointcloud`:
+
+- **Binary PLY vertex records were skipped.** `readPly` applied the
+  "fixed-size records are skipped whole" path to every element, `vertex`
+  included. Every `binary_little_endian` / `binary_big_endian` PLY whose
+  vertex element has no list property (the common real-world form) loaded
+  zero points and reported success. Upstream `_skip_ply_records` runs for
+  the non-vertex elements only. Found by the twelve-case encoding test plus
+  an ASan diagnostic binary; the earlier PLY tests only covered ASCII.
+- Natural frame order: `02.bin` sorted after `2.bin` because digit runs of
+  unequal length were compared by length before value. Upstream `_natural_key`
+  compares `int()` values, so the order is `1.PLY, 02.bin, 2.bin, 3.pCd,
+  10.bin` (ties fall back to the name).
+- The label candidates of a scan inside a `velodyne` folder were reported
+  with a `velodyne/../labels/...` segment; upstream `Path.parent` is
+  lexical. `labelPath` now equals the real file path.
+- Saving labels, the class configuration and cuboids into a missing directory
+  failed; upstream `_atomic_write` creates the parent directory first.
+- Hidden files were not discovered (upstream `iterdir()` lists them).
+- Error text: PCD errors carried no path; an ASCII PLY vertex row with a
+  wrong width now fails first with upstream's `np.loadtxt` message (`PLY
+  vertex count or property count mismatch.`).
+
+Ported upstream `test_io.py` behavior (13 new gtest cases): incomplete BIN
+payloads, invalid coordinate indices (first ten), nonfinite intensity and
+instance warnings, corrupt label sizes, explicit/legacy/adjacent label
+candidates with velodyne, label symlinks (alias and dangling), source alias
+(hard link) and count-mismatch save rejection, natural discovery, twelve
+PLY encoding/intensity/face-list cases, truncated and trailing PLY data, six
+invalid PLY headers and integer range errors, PLY RGB. Two test-side defects
+were found by the same ASan binary and fixed: a `const auto` that deduced a
+dangling `QStringBuilder` temporary (a real SIGSEGV under the release
+build) and a label vector longer than the frame.
+
+Build closure: `test_qanylabeling_pointcloud_camera`, `_dataset` and
+`_dataset_importer` compile `PointCloudCuboid.cpp` without
+`PointCloudDocument.cpp`; since `savePointCloudCuboids` calls
+`pointCloudSameFile` they failed to link until the source was added to the
+three targets (`tests/CMakeLists.txt`).
+
+Evidence (this host, rebuilt binaries, 2026-11-29):
+
+- `test_qanylabeling_pointcloud`: 20/20 PASS, also under an unregistered
+  ASan+UBSan build of the same three sources (no sanitizer report).
+- `ctest -R qanylabeling -j2`: 50/50 PASS, 167 s.
+- Nine Point Cloud source comparisons against the executed upstream
+  reference, all PASS: `compare_pointcloud_view_upstream` (214 cases, 1600
+  camera motion commands), `camera` (8 point cases, depth color max delta
+  0), `colors` (32,864 cases, 0 differing channels), `cuboid` (167 cases,
+  1920 sequential edits), `mesh` (96 cases, 19,976 vertices, float32 delta
+  0), `dataset` (12 checks), `render` (6 rows), `gestures` (87 rows),
+  `camera_render` (15 rows). Each ran with its own probe target
+  (`_camera`, `_pointcloud`, `_cuboid`, `_dataset_importer`; the three pixel
+  comparisons with `_ui`) under `xvfb-run`.
+- `tests/upstream_pointcloud_test_map.json`: 89 covered, 83 adapted, 192 gap,
+  4 excluded (was 77 / 82 / 205 / 4). For `test_io.py`: 18 covered, 6
+  adapted, 8 gap, 1 excluded. `tests/check_pointcloud_upstream_map.py`
+  passes against the upstream checkout.
+- `docs/en|zh_cn/point_cloud.md` now describe the natural frame order; the
+  `No BIN, PLY, or PCD files found` entry without a source string was
+  removed from the `zh_CN`, `ja_JP` and `ko_KR` catalogs.
+
+Open (still gap or adapted, not claimed):
+
+- Upstream `_check_unchanged` (source, label or file replaced during read:
+  three tests), the atomic save and fsync failure injections (two), the
+  label permission failure, and `test_pcd_labels_use_header_point_count`.
+- `label_candidates` is not exposed, so the candidate list itself is only
+  asserted through `labelPath` (four adapted rows).
+- Not asserted by a test yet (code review only): the discovery of hidden
+  files, the parent-directory creation of the class-configuration and
+  cuboid saves (the label save is asserted), and the `path: ` prefix of the
+  class-configuration errors (`test_invalid_class_entries_report_path` stays
+  a gap).
+- The fixtures are synthetic. No real LiDAR sequence was loaded after the
+  binary PLY fix; the upstream reference execution is the parity evidence.
+
+## 2026-11-29: Point Cloud io stage one - read consistency, atomic save, class configuration
+
+Scope: the eight `test_io.py` rows that the previous section left as gaps,
+against upstream `anylabeling/views/labeling/pointcloud/io.py` at `52017c62`
+(`_check_unchanged`, `_path_present`, `save_labels`, `_atomic_write`,
+`load_classes`, `_validate_classes`). Production change is confined to
+`src/PointCloudDocument.cpp`; no AICore C ABI or UI-layout change.
+
+Defects found while porting the eight cases. Each is asserted by a case of
+`test_qanylabeling_pointcloud` (five new cases, 25 in total):
+
+- **A file that changed during the read was accepted.** A point cloud or label
+  file appended to or replaced while it was read loaded silently, with points
+  and labels from two different versions of the data. `loadPointCloudFrame`
+  now takes a path `stat` and a handle `fstat` signature
+  (device, inode, size, mtime, ctime) when each file is opened and compares
+  both again after the points and after the labels; a difference rejects the
+  frame with `file changed during loading; retry loading.`
+  (`SourceChangedDuringReadIsRejected`)
+- **An unreadable label was loaded as "no labels".** The label candidate
+  check used `QFileInfo::exists`, which is also false for a directory or file
+  the process cannot stat, so a permission failure on the `labels` directory
+  or on a label file loaded the frame without its labels; the next save would
+  then overwrite labels the user never saw. The presence check is a three-way
+  `stat` result now: present, missing, or an error that names the label path
+  and the OS reason. (`LabelPermissionFailureIsNotTreatedAsMissing`)
+- **Labels were saved with the in-memory point count.** A source file that
+  shrank, grew or was removed after the frame was loaded still accepted the
+  old label vector, which left a label file that no longer matched its point
+  cloud. `savePointCloudLabels` re-reads the source header (BIN size, PLY
+  `vertex` count, PCD `POINTS`) as upstream does and rejects a mismatch with
+  `N labels do not match M points.` (`SavedLabelCountComesFromTheSourceHeader`)
+- **A class ID written as a non-integer literal was accepted.** QJson stores
+  every number as a double, and the literal check was not anchored, so
+  `"id": 0.0`, `1e2` and `1.5` passed the "IDs must be integers." rule (the
+  pattern matched the trailing `0`). The literal is now matched with an
+  anchored pattern. (`InvalidClassEntriesReportPath`)
+- **A class configuration could leave a partial result.** When the requested
+  task section was valid and another section of the same file was not, the
+  load reported a failure but left the classes filled in; a failed load now
+  returns no classes. The other section is validated in the same pass, the
+  error order and texts follow `_validate_classes`, and every message is
+  prefixed with the configuration path. Two extra local rejections that
+  upstream does not have were removed: a duplicate detection class name is
+  accepted (only the ID must be unique), and saving a configuration with
+  duplicate class names is allowed.
+
+Behavior verified without a production change:
+
+- Atomic save: the save goes through `QSaveFile`; `strace` of a commit on this
+  host shows `openat(O_TMPFILE)` → `fdatasync` → `linkat`, which is the
+  upstream `_atomic_write` sequence (temporary file, `os.fsync`, `os.replace`).
+  A target that is a directory and a read-only directory both fail the save,
+  leave the previous label bytes complete and keep the document dirty
+  (`AtomicSaveFailureKeepsTargetAndDirtyState`).
+
+Adapted, not claimed as a one-to-one port:
+
+- `test_load_with_different_path_and_handle_ctime` monkey-patches `os.fstat`
+  and `os.stat` in Python. There is no such seam in the C++ loader, so the
+  handle signature is exercised by the append branch and the path signature by
+  the rename branch of `SourceChangedDuringReadIsRejected`; the ctime field on
+  its own is not isolated.
+- `test_atomic_fsync_failure_leaves_existing_target_complete` patches
+  `os.fsync` to fail. The fsync failure cannot be injected into `QSaveFile`;
+  the read-only directory case (temporary file cannot be created) is the
+  closest equivalent and is what the row records.
+- The replace branch is skipped on Windows, where an open file cannot be
+  replaced (`#ifdef Q_OS_WIN`); the permission case is skipped as root, which
+  bypasses mode bits.
+
+Two of the three failures of the first test run were test defects, not
+implementation defects: a "chmod 000" on the scan directory made the point
+cloud `stat` fail first (the correct behavior, wrong case), and the source
+file replaced after the read was expected to fail the next load, which is
+only true for an appended file. The third failure was the unanchored ID
+pattern above.
+
+Evidence (this host, rebuilt binaries, 2026-11-29):
+
+- `test_qanylabeling_pointcloud`: 25/25 PASS, also under ASan+UBSan+
+  LeakSanitizer (no report).
+- The five other targets that compile `PointCloudDocument.cpp` were rebuilt
+  and pass: `_camera` 8/8, `_cuboid` 2/2, `_dataset` 1/1,
+  `_dataset_importer` 1/1, `_ui` 9/9.
+- `ctest -R qanylabeling -j4`: 50/50 PASS, 158 s.
+- `tests/upstream_pointcloud_test_map.json`: 95 covered, 85 adapted, 184 gap,
+  4 excluded (was 89 / 83 / 192 / 4). For `test_io.py`: 24 covered, 8 adapted,
+  0 gap, 1 excluded. `tests/check_pointcloud_upstream_map.py` passes against
+  the upstream checkout.
+
+This closes the first "Open" bullet of the previous section and the
+`path: ` prefix item of its third bullet. Still open from that section: the
+`label_candidates` list (four adapted rows), the untested discovery of hidden
+files and the parent-directory creation of the class-configuration and cuboid
+saves, and the synthetic fixtures. The 184 remaining gap rows are the rest of
+the upstream suite (cuboids 20, autosave 16, selection 14, task dialog 13,
+  dialog 12, viewport 11, controls 10, integration 10, workspace controls 10,
+  camera controls 8, display updates 8, ui details 8, cuboid interaction 8,
+  model 7, detection panel 6, perspective 4, export 4, navigation 3,
+  import 3, export dialog 3, camera 2, dialog review 2, import dialog 1,
+  multicamera 1); they are
+  the backlog of stage two, not a parity claim.
+
+## 2026-11-29: Point Cloud stage two, model cluster - instance identity and single-edit merge
+
+Scope: the seven gap rows of `tests/test_pointcloud/test_model.py`, against
+upstream `anylabeling/views/labeling/pointcloud/model.py` (`_validate_id`,
+`_key`, `_commit`, `_allocate_instance`, `assign_semantic`, `create_instance`,
+`add_to_instance`, `split_instance`, `merge_instances`, `delete_instance`)
+and the merge and delete handlers of `widgets/pointcloud_dialog.py`. Production
+change: `src/PointCloudDocument.cpp`, `include/PointCloudDocument.h` and the
+two handlers in `src/PointCloudWindow.cpp`. No AICore C ABI or UI-layout
+change.
+
+Defects found while porting the cases, each asserted by a case of
+`test_qanylabeling_pointcloud` (six new cases, 31 in total). Three of them
+failed on the previous implementation first:
+
+- **Adding points to an instance that does not exist created it.** `operate()`
+  only checked the class, so "add to instance" on an ID that had no points
+  left, or that belonged to another class, labelled the points with that ID
+  and recorded an undo step; upstream `_key` rejects it with `The selected
+  instance no longer exists.` (`InvalidInstanceOperationsAreAtomic`)
+- **An instance of the unlabeled class could not be removed or deleted.** The
+  loader reports a label with class 0 and a nonzero instance ID as a warning
+  and upstream keeps it until an explicit edit, but every instance operation
+  except a class assignment refused class 0, so the only way to clear it was to
+  assign a class. Instance operations now require an existing instance ID
+  only; the class restriction stays where upstream has it (create).
+  (`SpecialZeroSemanticInstanceIsPreservedUntilExplicitEdit`)
+- **Error texts and atomicity differed from upstream.** The rejection messages
+  were not the upstream ones, the exhaustion of the 16-bit instance range was
+  not reported, a merge was applied as one edit per source instance (one
+  undo step each, and a partial result when a later source was invalid), and
+  an out-of-range index reported a different text. `deleteInstance` and
+  `mergeInstances` are document edits now: they validate every instance first
+  and change all points in one undo step, with the upstream messages.
+  (`IdExhaustionAndMaximumIdNeverWrapAround`, `MergeAndDeleteAreSingleUndoSteps`)
+
+The same `_commit` path now backs every edit: a point that already carries the
+value is skipped (duplicate indices included), a new edit clears the redo
+stack and trims the undo stack. The dirty flag is recomputed from the labels
+after the edit.
+
+Window handlers aligned with `pointcloud_dialog.py`, compiled into the plugin
+but **not asserted by a UI test** (the dialog handlers are private slots; the
+remaining dialog gap rows are their backlog):
+
+- Merge rejects the whole request through the status bar when any selected
+  instance is locked, before a point changes; the confirmation counts the
+  points of the source instances only, as upstream does (the previous count
+  included the retained target); an open polygon is cancelled and the merge is
+  one document call.
+- Delete uses `deleteInstance`, so a failed delete reports the document error
+  instead of staying silent.
+
+Rows recorded as excluded or adapted, not claimed as a one-to-one port:
+
+- `test_invalid_labels_never_silently_wrap`: the labels are a
+  `QVector<quint32>`, so the negative, overflowing, float and two-dimensional
+  inputs of the upstream parametrization cannot be stored. The count rule of
+  upstream `Frame.__post_init__` holds because the loader is the only producer
+  of a frame and sizes the labels to the points; the view has one unguarded
+  `labels[i]` read (creation preview) that relies on this invariant.
+- `test_edit_revisions_...` and `test_cached_counts_...`: there is no revision
+  counter and no cached counts. The view borrows the frame and the window
+  recounts on every refresh, which is what the upstream cache is invalidated
+  for.
+- The history limit is fixed to the upstream default of 50, so the dirty
+  test uses 70 edits instead of 26.
+- A repeated class-0 assignment yields no edit like upstream, but the C++ API
+  reports success instead of a change count.
+
+Evidence (this host, rebuilt binaries, 2026-11-29):
+
+- Before the change, on the previous implementation: 3 of the 5 new cases
+  that existed in that run failed
+  (`InvalidInstanceOperationsAreAtomic`,
+  `SpecialZeroSemanticInstanceIsPreservedUntilExplicitEdit`,
+  `IdExhaustionAndMaximumIdNeverWrapAround`); the add operation returned
+  `true` and changed the labels and the dirty state.
+- `test_qanylabeling_pointcloud`: 31/31 PASS, also under ASan+UBSan+
+  LeakSanitizer (no report).
+- The five other targets that compile `PointCloudDocument.cpp` and the plugin
+  were rebuilt and pass: `_camera` 8/8, `_cuboid` 2/2, `_dataset` 1/1,
+  `_dataset_importer` 1/1, `_ui` 9/9.
+- `ctest -R qanylabeling`: 50/50 PASS, 192 s.
+- `tests/upstream_pointcloud_test_map.json`: 97 covered, 87 adapted, 177 gap,
+  7 excluded (was 95 / 85 / 184 / 4). For `test_model.py`: 5 covered,
+  6 adapted, 0 gap, 5 excluded. `tests/check_pointcloud_upstream_map.py`
+  passes against the upstream checkout.
+
+Two new status-bar strings of the merge and delete handlers are not yet in the
+`.ts` catalogs; the catalogs are updated once at the end of stage two.
+
+## 2026-11-29: Point Cloud stage two, export cluster - source protection
+
+Scope: the four gap rows of `tests/test_pointcloud/test_export.py`, against
+upstream `anylabeling/views/labeling/pointcloud/export.py` (`_export_entries`,
+`export_frame_names`, the three formats) and `io.py` (`cuboid_source_path`).
+Production change: `src/PointCloudDatasetExporter.cpp` only. No AICore C ABI or
+UI-layout change.
+
+Defects found while porting the cases, asserted by
+`test_qanylabeling_pointcloud_dataset:PointCloudDatasetExporter.DuplicateNamesStayUniqueAndSourcesAreProtected`.
+Both failed on the previous implementation first:
+
+- **A hard link of a frame was accepted as the export destination.** The source
+  protection compared absolute paths only. The export did not modify the
+  frame (the atomic rename replaces the linked directory entry), but upstream
+  refuses the export through `samefile()`. The protection now uses
+  `pointCloudSameFile`: an equal absolute path, a symbolic link, or a hard
+  link of a frame, its label file, or its cuboid file is refused with the
+  upstream message.
+- **A symbolic link to a frame was refused with the wrong message.** The
+  early "regular file" check ran before the source protection, so the user
+  got a destination error for what is an attempt to overwrite a frame. The
+  check moved into `writeZipArchive`, after the source protection.
+
+Difference kept on purpose, recorded in the map: a symbolic link to a file
+that is not a source is refused as well, where upstream replaces the link
+itself. A probe on this host (`QSaveFile` with the direct write fallback
+disabled) showed that the commit writes through the link into the linked
+file, so allowing the link would overwrite its target.
+
+Two behaviours were already correct and only unasserted, both on the previous
+implementation:
+
+- The cuboids of a frame come from memory. A frame whose in-memory cuboids are
+  empty exports no annotation although its cuboid file still holds a box on
+  disk, in all three formats (`CurrentCuboidsComeFromMemoryNotFromDisk`).
+- A class the configuration does not list exports under `Class {id}`
+  (`UnknownClassesGetDefaultNames`). The loader half of the upstream case,
+  `cuboid_source_path` falling back from the label to the source and to a
+  saved preferred path, is asserted by
+  `test_qanylabeling_pointcloud:PointCloudDocumentTest.CuboidPathFollowsTheLabelThenTheSource`.
+
+Differences that keep two rows adapted rather than covered:
+
+- The exporter receives the cuboids in memory and never reads a cuboid file.
+  A corrupt cuboid file is refused by `loadPointCloudFrame`, which the window
+  calls for the other frames before the export starts; the case asserts the
+  loader error (matching upstream on `cuboids`) and that no archive exists
+  (`InvalidCuboidCreatesNoArchive`). An invalid in-memory cuboid is rejected
+  before the archive is created.
+- Same file names get distinct item IDs as upstream. The KITTI item of the
+  first frame, the class order (by ID) and the image and calibration export
+  of upstream are not changed by this cluster.
+
+Test-side corrections made during the port, before any case was trusted: the
+archive reader used for the assertions read the local header name and extra
+lengths at the wrong offsets, the dataset fixture derived the cuboid file name
+by truncating the frame path, and a `savePointCloudCuboids` call had its
+source and box arguments swapped. Each produced failures that were not
+product defects.
+
+Evidence (this host, rebuilt binaries, 2026-11-29):
+
+- Before the change, on the previous implementation: 4 of the 5 cases passed;
+  `DuplicateNamesStayUniqueAndSourcesAreProtected` failed twice (wrong message
+  for a link to a frame, export accepted on a hard link of a frame).
+- `test_qanylabeling_pointcloud`: 32/32 PASS. The three test targets that
+  compile the exporter were rebuilt with it and pass: `_dataset` 5/5,
+  `_dataset_importer` 1/1, `_ui` 9/9, as was the plugin. `_camera` 8/8 and
+  `_cuboid` 2/2 do not compile it and pass unchanged.
+- `test_qanylabeling_pointcloud_dataset` under ASan+UBSan+LeakSanitizer
+  (built from the four sources in `/tmp`): 5/5 PASS, no report.
+- `ctest -R qanylabeling`: 50/50 PASS, 156 s, run after the exporter change.
+  One assertion of `InvalidCuboidCreatesNoArchive` was tightened afterwards to
+  the upstream error match; the rebuilt target passes 5/5 and its ctest case
+  passes again.
+- `tests/upstream_pointcloud_test_map.json`: 99 covered, 89 adapted, 173 gap,
+  7 excluded (was 97 / 87 / 177 / 7). For `test_export.py`: 3 covered,
+  4 adapted, 0 gap. `tests/check_pointcloud_upstream_map.py` passes against
+  the upstream checkout.
+
+## 2026-11-29: Point Cloud stage two, export dialog cluster - path validation and retry
+
+Scope: the three gap rows of `tests/test_pointcloud/test_export_dialog.py`,
+against upstream `anylabeling/views/labeling/pointcloud/export_dialog.py`
+(`PointCloudExportDialog.accept`, `_finished`). Production change:
+`src/PointCloudWindow.cpp` (`datasetDialog`), `src/PointCloudCamera.cpp` and
+`include/PointCloudCamera.h` (one helper promoted, see below). No AICore C ABI
+or layout change.
+
+Defects found while porting the cases, asserted by
+`test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest`. Both failed on the
+previous implementation first:
+
+- **The export path was not validated by the dialog.** Any text was accepted
+  and the dialog closed; a path without the `.zip` suffix, a path in a missing
+  directory or a directory itself failed afterwards inside the exporter, away
+  from the dialog. Upstream refuses such paths in `accept()` with the warning
+  "Choose a ZIP file in an existing directory." and keeps the dialog open. The
+  local accept path now completes a missing `.zip` suffix, refuses the three
+  invalid forms with the same warning and keeps the dialog open, and asks
+  before replacing an existing archive (`InvalidExportPathKeepsTheDialogOpen`).
+- **A failed export could not be retried.** The dialog was already closed when
+  the exporter reported the error. A failed export now reports the error and
+  returns to the dialog, as upstream `_finished` does; the user can correct the
+  path or cancel (`FailedExportAllowsRetry`).
+
+One reuse instead of a new helper: upstream applies `Path.expanduser()` to the
+path. `PointCloudCamera.cpp` already had that behaviour as a file-local
+`expandUser` for the camera source. The same function was promoted to the
+public `expandUserPath` and the dialog calls it; no second implementation was
+added. `test_qanylabeling_pointcloud_camera:PointCloudPath.ExpandUserNamesTheHomeDirectory`
+asserts it.
+
+Differences that keep one row adapted rather than covered:
+
+- `test_cancel_waits_for_worker_and_does_not_accept`: there is no worker
+  thread. The export runs inside a progress dialog, so the ignored close and
+  the disabled cancel button of the upstream dialog have no counterpart. The
+  case asserts what upstream asserts about the result: a cancelled export
+  leaves no archive and reports neither success nor an error
+  (`CancelledExportCreatesNoArchiveAndReportsNothing`).
+- The retry half of `test_invalid_path_and_worker_error_allow_retry` is
+  asserted with a real read failure of the source frame instead of the patched
+  `OSError` of the upstream case.
+
+Test-side correction made during the port, before the cases were trusted: the
+first driver clicked OK and closed the expected warning box from one timer,
+and the test hung. A probe (`/tmp/pc_s2/same_timer_probe.cpp`) showed that a
+`QTimer` does not fire again while its own timeout handler is on the stack, so
+the nested loop of the warning box never saw the close click. The driver now
+uses a second timer for the warning box. The hang was in the test driver, not
+in the product code.
+
+Evidence (this host, rebuilt binaries, 2026-11-29):
+
+- Before the change, on the previous implementation: 2 of the 4 cases passed;
+  `InvalidExportPathKeepsTheDialogOpen` and `FailedExportAllowsRetry` failed.
+- `test_qanylabeling_pointcloud_ui`: 13/13 PASS (was 9).
+  `test_qanylabeling_pointcloud_camera`: 9/9 PASS (one new case).
+  The plugin was rebuilt with them. `_pointcloud` 32/32, `_cuboid` 2/2,
+  `_dataset` 5/5 and `_dataset_importer` 1/1 do not compile the two files and
+  pass unchanged.
+- The UI target under ASan+UBSan+LeakSanitizer (built from its 12 sources in
+  `/tmp`): 13/13 PASS, no AddressSanitizer or UBSan report. LeakSanitizer
+  reports 2194 bytes in 33 allocations, the identical count with the four new
+  cases removed (9 cases) and 368 bytes in 7 allocations with no case at all;
+  the stacks are in the Qt offscreen platform plugin, fontconfig and
+  `QOpenGLWidget` teardown. This is older than this cluster and is not fixed
+  here.
+- `ctest -R qanylabeling`: 50/50 PASS, 191 s. A first run was 49/50 with
+  `test_qanylabeling_wevisone_run_path` failing on "requested backend is
+  enumerated". That failure is an environment fact of the calling shell, not
+  a product regression: `libggml-cuda.so` needs `cudaLaunchKernelExC`, which
+  only the 11.8 runtime exports, and the calling shell had an `LD_LIBRARY_PATH`
+  without `/usr/local/cuda/lib64`, so the loader took the 11.1 runtime from the
+  `ldconfig` cache (`dlopen` probe: "undefined symbol: cudaLaunchKernelExC,
+  version libcudart.so.11.0"; the same probe succeeds with the 11.8 directory
+  first, and `aicore_device_count` goes from 3 to 4). ctest prepends to the
+  inherited `LD_LIBRARY_PATH` instead of replacing it, so this test's result
+  follows the caller's environment. The 50/50 run restores that directory for
+  the ctest command only; no system setting was changed.
+- `tests/upstream_pointcloud_test_map.json`: 101 covered, 90 adapted, 170 gap,
+  7 excluded (was 99 / 89 / 173 / 7). For `test_export_dialog.py`: 2 covered,
+  2 adapted, 0 gap. `tests/check_pointcloud_upstream_map.py` passes against
+  the upstream checkout.
+- The two new translatable strings of the dialog wait for the `lupdate` pass
+  at the end of stage two.
+
+## 2026-11-29: Point Cloud stage two, cuboid data cluster - destination, instance box
+
+Scope: five gap rows of `tests/test_pointcloud/test_cuboids.py`, against
+upstream `anylabeling/views/labeling/widgets/pointcloud_dialog.py`
+(`_confirm_cuboid_output`, `_save_cuboids`, `_refresh`) and
+`anylabeling/views/labeling/widgets/pointcloud/detection.py`
+(`from_instance`, `instance_action`). Production change: `src/PointCloudWindow.cpp`
+(`saveAnnotations`, `refresh`, `refreshCuboids`, `setupCuboids`, the new
+`currentInstanceKey` and `createCuboidFromInstance`), `include/PointCloudWindow.h`,
+`include/PointCloudCuboid.h` and `src/PointCloudCuboid.cpp` (the file-local
+minimum size became the public `kCuboidMinimumSize`, which the new box uses).
+No AICore C ABI or layout change.
+
+What the port found:
+
+- **A failed cuboid save did not name its destination.** The warning held the
+  bare error of the file. Upstream `_save_cuboids` reports "Could not save
+  cuboids to {path}: {error}". The warning now carries the destination
+  (`SaveFailureRetainsCuboidDirtyState`). The rest of that case already held:
+  a failed write keeps the dirty state and the previous cuboid file.
+- **"Create box from current instance" was missing.** Upstream `from_instance`
+  makes an axis-aligned box of the class of the current instance around its
+  points, with the upstream minimum side of 0.01. The plugin now has the same
+  action, the same minimum and the same focus on the new box. Two differences
+  from upstream are deliberate and keep the row adapted: upstream creates
+  `instance_action` but never adds it to any widget, so a user cannot reach it
+  there; the plugin adds it to the context menu of the object list, enabled
+  while the current instance exists. And the plugin rebuilds the instance list
+  in both tasks, as upstream `_refresh` does, because the action reads the
+  selection of that list (`CreateBoxFromInstancePreservesLabels`).
+- The confirmation before a cuboid file that appeared since the load, and the
+  cuboid path of the output folder, were already right and only lacked an
+  assertion. The old note of the two path rows ("no output-directory session in
+  the plugin window") was wrong: the frame loader has taken an output label
+  path since the io work.
+
+The four new cases were not run on the previous binaries. They cannot have
+passed there: the action did not exist, so `findChild` returned null, and the
+warning of a failed save had no path to find.
+
+Evidence (this host, rebuilt binaries, 2026-11-29):
+
+- `test_qanylabeling_pointcloud`: 33/33 PASS (one new case,
+  `DestinationCuboidsOverrideUnreadableSource`).
+  `test_qanylabeling_pointcloud_ui`: 16/16 PASS (three new cases).
+  `_pointcloud_cuboid` 2/2, `_pointcloud_dataset` 5/5 and `_pointcloud_dataset_importer`
+  1/1 compile `PointCloudCuboid.cpp` too and pass; `_pointcloud_camera` 9/9
+  passes. The plugin was rebuilt with them.
+- `SaveFailureRetainsCuboidDirtyState` fails the write with a read-only output
+  folder instead of the patched `OSError` of upstream. The case skips, and says
+  so, where folder permissions are not enforced; it ran, not skipped, here.
+- ASan+UBSan+LeakSanitizer: `_pointcloud_ui` 16/16, `_pointcloud` 33/33, no
+  AddressSanitizer or UBSan report. LeakSanitizer reports 2194 bytes in 33
+  allocations for the UI binary, the identical count of the previous cluster.
+- `ctest -R qanylabeling`: 50/50 PASS, 197 s, with `/usr/local/cuda/lib64`
+  prepended for the ctest command as explained above.
+- `tests/upstream_pointcloud_test_map.json`: 104 covered, 92 adapted, 165 gap,
+  7 excluded (was 101 / 90 / 170 / 7). For `test_cuboids.py`: 3 covered, 2
+  adapted, 15 gap. `tests/check_pointcloud_upstream_map.py` passes against the
+  upstream checkout.
+- The two new translatable strings wait for the `lupdate` pass at the end of
+  stage two. No user document lists the commands of the object list.
+
+## 2026-11-29: Point Cloud gap triage for the remaining rows
+
+The gap rows were triaged by assertion surface (the keyword dump of every
+upstream test body joined with the map): of the 165 gap rows the join
+resolves, 133 are pure logic (no `QTest`, no wait, no pixel read), 21 drive
+widgets, 8 read a framebuffer or pixel, and 3 are timing. The 19 unresolved
+rows are class-prefixed names the dump stores differently. Consequence for
+the disposition rule: the 133 pure-logic rows are portable behaviour
+assertions and must be ported, not marked "upstream Qt Widgets specific /
+not applicable". That label is reserved for rows that assert an
+implementation fact of the upstream widget tree with no plugin counterpart
+(the theme colour of one icon, the Windows shell icon lookup of the file
+choosers, an icon being visually distinct); the candidates are
+`test_upload_icon_uses_one_theme_color`,
+`test_file_and_folder_choosers_use_qt_without_shell_icon_lookup` and
+`test_draw_cuboid_icon_is_distinct_from_view_icons`, each to be judged when
+its cluster is ported. The next clusters by portable mass are
+`test_selection.py` (14), `test_cuboids.py` (15), `test_dialog.py` (12),
+`test_integration.py` (10) and `test_task_dialog.py` (10, owned by the
+concurrent window rewrite). The map and the plugin point-cloud test sources
+were being rewritten by the concurrent session while this was written, so
+no row was changed here; the triage is the input for the next stage.
+
+## 2026-11-30: Point Cloud stage two, cuboid zoom, gesture and side-view cluster
+
+Scope: 16 rows of `tests/test_pointcloud/test_cuboids.py`: the three zoom-limit
+rows (two open, one adapted) and the thirteen gesture and side-view rows,
+against upstream
+`anylabeling/views/labeling/pointcloud/cuboid_viewport.py` and
+`anylabeling/views/labeling/pointcloud/viewport.py`. Production change:
+`include/PointCloudView.h` (new; the perspective view is its own class and is
+no longer declared inside `PointCloudWindow.h`), `include/PointCloudWindow.h`,
+`src/PointCloudWindow.cpp`, `include/PointCloudCuboidView.h` and
+`src/PointCloudCuboidView.cpp`. No AICore C ABI or layout change. This cluster
+adds no translatable string.
+
+What the port found:
+
+- **The zoom limits were private numbers.** Upstream `_scale_limits` is one
+  contract for the loaded cloud, the cuboid focus and the wheel. The plugin had
+  the same clamp spelled separately in each path. They now share the named
+  `PointCloudViewTransform::perspectiveMinimumScale` /
+  `perspectiveMaximumScale` and the `minimumScale` / `maximumScale` of the
+  orthographic view, and the three rows are covered.
+- **A main-view drag lost its last segment.** Upstream `viewport.py` applies the
+  motion up to the releasing position. The plugin applied the motion only in
+  `mouseMoveEvent`, so a quick drag that released at a new position stopped
+  short of it. The release now carries the remaining motion.
+- **Any released button ended a navigation drag, and a second pressed button
+  restarted it.** Upstream tracks the button that started the drag. The plugin
+  now ends the drag only when that button is released, and ignores other
+  buttons while it is active.
+- **Selecting another box, or clearing the selection, jumped the side views.**
+  Upstream animates the focus of the side views from the camera they have when
+  the selection changes. The plugin moved them at once, and a cleared selection
+  moved them to the origin. The side views now animate from their current
+  camera, and keep it when the selection is cleared.
+- **The side views did not follow an edited box.** After a commit the edited box
+  was off the center of the side views until the next selection. The commit now
+  centers each side view on the box, as upstream does.
+- **Cancelling a side-view edit left the view rotated.** Escape restores the
+  side view to the box of the document: origin, orientation and the projected
+  cloud return to what they were before the gesture.
+
+Two rows are adapted, not covered. `test_three_view_toggle_stays_at_toolbar_right`
+asserts a placement in the upstream scrollable view toolbar; the plugin has an
+overlay toolbar row and no such toolbar, so only the show and hide behaviour is
+asserted (`CuboidEditingPreviewUndoCreationAndLoadCancellation`).
+`test_segmentation_filters_do_not_hide_detection_points` unchecks a class in
+the segmentation task; the plugin keeps one class list for both tasks, so the
+case checks the filtered count on the segmentation task, the unfiltered count
+on the detection task, and the restored filter after switching back
+(`SegmentationFiltersDoNotHideDetectionPoints`).
+
+The twelve new cases were not run on the previous binaries. Most of them
+cannot have passed there: the side views jumped instead of animating, a
+released drag stopped short, and the edit did not center the side views.
+
+Defects found in the new cases while they were written, all in the cases and
+not in the product: a `QTest`-style filter without the leading `*` ran one case
+instead of twelve; the side views are named `CuboidView_0_1`, `CuboidView_0_2`
+and `CuboidView_1_2`, not the names first assumed; the Undo and Redo actions
+carry an icon name and no object name, so they are triggered by text; the
+fixture decodes a 4-byte float before it widens it to the double of the vector.
+
+Evidence (this host, rebuilt binaries, 2026-11-30):
+
+- `test_qanylabeling_pointcloud_ui`: 29 PASS, 1 skipped
+  (`NativeFixtureAndCompositedScreenshotRetainProjectedGeometry`, skipped as
+  before), 30 tests in total, 12 new. `test_qanylabeling_pointcloud` 33/33,
+  `_pointcloud_camera` 10/10 (one new case), `_pointcloud_cuboid` 2/2,
+  `_pointcloud_dataset` 5/5 and `_pointcloud_dataset_importer` 1/1 pass. The
+  plugin was rebuilt with them.
+- ASan+UBSan+LeakSanitizer: `_pointcloud_ui` 29/29, no AddressSanitizer or
+  UBSan report. LeakSanitizer reports 2194 bytes in 33 allocations, the
+  identical count of the previous clusters, all in fontconfig and Qt frames.
+- `ctest -R qanylabeling`: 50/51 PASS. The one failure is
+  `test_qanylabeling_loma_bridge`, an image-matching inference test that is not
+  part of the Point Cloud work (`LoMa bridge failed: finished=1 success=0
+  matches=0`); it was neither changed nor investigated here.
+- `tests/upstream_pointcloud_test_map.json`: 118 covered, 93 adapted, 150 gap,
+  7 excluded (was 104 / 92 / 165 / 7 at the commit). For `test_cuboids.py`:
+  57 rows, 33 covered, 24 adapted, 0 open.
+  `tests/check_pointcloud_upstream_map.py` passes against the upstream checkout
+  at `52017c62`.
+
+## 2026-11-30: Point Cloud stage two, autosave cluster
+
+Scope: the 16 open rows of `tests/test_pointcloud/test_autosave.py`, against
+upstream `anylabeling/views/labeling/pointcloud/window.py` (`_autosave`,
+`_leave_decision`, `_confirm`, `save_work`, `_save_labels`, `_request_frame`)
+and `frame_loader.py`. Production change: `core/include/QtCompat.h`,
+`src/PointCloudDocument.cpp`, `src/PointCloudWindow.cpp`. Test change:
+`tests/test_pointcloud_ui.cpp` (14 new `PointCloudAutosaveTest` cases). No
+AICore C ABI or layout change. Four translatable strings were added by the
+product code of this cluster (`Change output directory`, `Point Cloud`,
+`Replace the existing label file at %1?`, `Could not save labels to %1: %2`);
+they wait for the `lupdate` pass at the end of stage two, as the previous
+clusters did.
+
+What the port found:
+
+- **`qtCompatFileDialogSelectAndAccept` hung on Qt 5.** The helper had a
+  `QT_VERSION` branch: Qt 6 waited for `selectedFiles()` to match the requested
+  path, Qt 5 called `accept()` at once on the assumption that `selectFile()`
+  takes effect synchronously. Measured on Qt 5.15 with
+  `QFileDialog::getExistingDirectory` (file mode `DirectoryOnly`): the first
+  timer tick after `selectFile()` reports `selectedFiles().size() == 0` and
+  `accept()` returns without closing the dialog, because the directory's
+  `QFileSystemModel` has not loaded and the root index is still invalid; the
+  next tick reports the requested directory. The Qt 5 branch therefore left
+  the modal loop running forever. Both majors now share the one
+  wait-for-the-selection path, and the version branch is deleted — the
+  asynchronous directory model is a fact of both majors, not a Qt 6 change.
+- **An output-directory fallback never read the source labels.**
+  `PointCloudDocument` computed the fallback read path correctly but then
+  gated the read on `loaded.labelExists`, which the same fallback had just set
+  to false. A frame bound to an absent output label loaded an all-zero label
+  vector instead of the source labels. The read now follows `readPresent`;
+  `labelExists` keeps its single meaning, the existence of the bound target.
+  Upstream separates the two facts the same way (`read_path` versus
+  `label_exists`).
+- **`openFile` lost the requested row.** The staged refactor of `openFile`
+  replaced `loadFrame(frames, row)` with a lambda that always loaded index 0,
+  so opening a specific file of a sequence kept the first frame. The lambda
+  takes the index again. This was a regression of the refactor, not of the
+  autosave work; the cuboid case
+  `NewlyAppearedCuboidOutputIsNotOverwrittenWithoutConfirmation` found it.
+
+Two corrections belong to the cases, not to the product. Upstream's fixture
+replaces `window._error` with a list append, so a report (`_error`, one Ok
+button) and a question (`_confirm`, `Ok|Cancel`) or a leave decision
+(`Save|Discard|Cancel`) are three separate channels; the modal driver now
+records single-Ok boxes as warnings and every decision box as a confirmation.
+With that separation the failed-autosave oracle is three reports for `Save`
+and two for `Cancel`/`Discard`: the periodic save fails, the pre-leave
+`_autosave()` inside `_leave_decision` fails again, and `Save` retries once
+more. The previous oracle counted decision boxes as reports and missed the
+pre-leave attempt.
+
+The two class-config-only rows stay `gap` with a reason instead of a bare
+"not ported": the plugin window has no class-only dirty state, class
+definitions are loaded from an explicit file and are not autosaved, so neither
+a class-only autosave nor a partial autosave that leaves a failed class write
+dirty can occur.
+
+Evidence (this host, rebuilt binaries, 2026-11-30):
+
+- `cmake --build build_app -j8`: full tree rebuilt, no `error:` line in the
+  log.
+- `test_qanylabeling_pointcloud_ui` (Release, `xvfb-run -a`,
+  `QT_QPA_PLATFORM=xcb`): 44 tests, 43 PASS, 1 skipped
+  (`NativeFixtureAndCompositedScreenshotRetainProjectedGeometry`, which needs
+  the optional `--screenshot`/`--fixture` evidence), 0 failed, exit 0. The 14
+  new `PointCloudAutosaveTest` cases all pass; no case hangs.
+- ASan+UBSan+LeakSanitizer (the same 15 translation units and link closure
+  rebuilt with `-O1 -g -fsanitize=address,undefined
+  -fno-omit-frame-pointer`): 44 tests, 43 PASS, 1 skipped, 0 failed. No
+  AddressSanitizer report and no UBSan `runtime error`. LeakSanitizer reports
+  82286 bytes in 2283 allocations; all eleven stacks terminate inside
+  `libfontconfig` and `libglib` and no plugin, Qt or test frame appears in any
+  of them.
+- `ctest --test-dir build_app -R qanylabeling --output-on-failure`: 51/51
+  PASS, 0 failed (351 s). The `test_qanylabeling_loma_bridge` failure recorded
+  by the previous cluster does not reproduce on the rebuilt tree.
+- `tests/upstream_pointcloud_test_map.json`: 368 rows, 132 covered, 93
+  adapted, 136 gap, 7 excluded (was 118 / 93 / 150 / 7). For
+  `test_autosave.py`: 17 rows, 15 covered, 2 gap, 0 adapted.
+  `tests/check_pointcloud_upstream_map.py --upstream <checkout at 52017c62>`
+  exits 0.
+
+## 2026-11-30: Point Cloud stage two, selection cluster
+
+Scope: the 14 open rows of `tests/test_pointcloud/test_selection.py`, against
+upstream `anylabeling/views/labeling/pointcloud/selection.py`
+(`SelectionSnapshot.create`, `select_brush`, `select_polygon`,
+`validate_polygon`). Production change: `include/PointCloudView.h` — the
+polygon contour now uses the upstream `validate_polygon` reasons
+(`pointCloudPolygonError`) and the upstream even-odd-plus-boundary containment
+(`pointCloudPolygonContains`) instead of `QPolygonF::containsPoint`, whose
+boundary behaviour is unspecified; `finishPolygon` reports the reason and
+keeps an invalid contour active. Test change: `tests/test_pointcloud_ui.cpp`
+(11 new `PointCloudSelectionTest` cases). No AICore C ABI or layout change.
+Five translatable strings were added by the polygon validation; they wait for
+the `lupdate` pass at the end of stage two, as the previous clusters did.
+
+How the port expresses the upstream fixture: upstream builds a
+`SelectionSnapshot` from explicit screen positions, depths and a visibility
+mask. The plugin owns no such value type — `PointCloudView::select` derives
+the projection from world points through the live camera and reads surface
+owners from a real GL render. The fixture therefore inverts the perspective
+top-view camera to place a point on a chosen pixel center at a chosen height,
+asserts the measured pixel, and drives the real brush and polygon gestures.
+No snapshot type, cache switch or test-only API was added.
+
+What the port found:
+
+- **A redundant cache guard was rejected by A/B.** The first attempt added
+  `m_projectionValid = false` to `rebuildVisibleIndices`, on the assumption
+  that a filter change could leave the projection cache keyed only by camera,
+  size and point size. Removing that line again and rebuilding kept
+  `VisibilityChangeInvalidatesTheProjection` green: `upload()` already
+  invalidates the cache and `setVisibility` sets `m_upload`, so both the
+  surface and the through path rebuild before querying. The added line was
+  deleted; the case stays as coverage of the filter-change path.
+- **Three upstream assertions depend on a fabricated owner buffer.**
+  `test_surface_owners_with_mixed_depths_at_one_origin` names different
+  owners in two columns of one footprint, and
+  `test_packed_surface_index_preserves_ties_and_clipped_corners` leaves the
+  dense pack unrendered. A real renderer writes one owner per footprint and
+  renders every visible point, so the port asserts the reachable invariant
+  (exact ties at one origin all select, a strictly farther point at the same
+  origin stays occluded; the dense pack selects as a whole). The first row is
+  `adapted`, the second `covered` with that difference recorded.
+- **The orthographic fast path has a different owner.**
+  `test_orthographic_fast_projection_preserves_pixel_boundaries` targets the
+  orthographic branch of `project_points`; `PointCloudView` is always
+  perspective and the orthographic views are `PointCloudCuboidView`. The port
+  asserts the pixel-boundary invariant on the perspective main view (first
+  and last pixel rows/columns kept, centers outside the viewport or behind
+  the camera culled) and records the owner difference.
+
+Three rows stay `gap` with a reason instead of a bare "not ported": the
+plugin compares the projected float depth exactly and has no 24-bit
+quantization bin to bound; the projection and tile cache is internal mutable
+state, not a comparable snapshot value; and the brush radius is an integer
+clamped by the UI, so an infinite or NaN radius cannot reach the query.
+
+Evidence (this host, rebuilt binaries, 2026-11-30):
+
+- `cmake --build build_app --target test_qanylabeling_pointcloud_ui -j8`:
+  built, no `error:` line.
+- `test_qanylabeling_pointcloud_ui --gtest_filter=PointCloudSelectionTest.*`
+  (Release, `xvfb-run -a`, `QT_QPA_PLATFORM=xcb`): 11 tests, 11 PASS, 0
+  failed.
+- Full binary: 55 tests, 54 PASS, 1 skipped
+  (`NativeFixtureAndCompositedScreenshotRetainProjectedGeometry`), 0 failed.
+- ASan+UBSan+LeakSanitizer (the same 15 translation units and link closure
+  rebuilt with `-O1 -g -fsanitize=address,undefined
+  -fno-omit-frame-pointer`): 55 tests, 54 PASS, 1 skipped, 0 failed. No
+  AddressSanitizer report and no UBSan `runtime error`. LeakSanitizer reports
+  82286 bytes in 2283 allocations; all eleven stacks terminate inside
+  `libfontconfig` and `libglib` and no plugin, Qt or test frame appears in any
+  of them.
+- `ctest --test-dir build_app -R qanylabeling`: first run 48/51, with
+  `test_qanylabeling_plugin`, `test_qanylabeling_workspace_inputs` and
+  `test_qanylabeling_review_status` segfaulting. Root cause was build-closure
+  staleness, not a code defect: the plugin `.so` and `libCV_DB_LIB`,
+  `libCV_IO_LIB`, `libCVPluginAPI` were newer than those test binaries.
+  Rebuilding `QANYLABELING_PLUGIN test_qanylabeling_plugin
+  test_qanylabeling_workspace_inputs` relinked the closure and the three
+  cases passed; the full re-run is 51/51 PASS, 0 failed.
+- `tests/upstream_pointcloud_test_map.json`: 368 rows, 142 covered, 94
+  adapted, 125 gap, 7 excluded (was 132 / 93 / 136 / 7). For
+  `test_selection.py`: 20 rows, 13 covered, 4 adapted, 3 gap.
+  `tests/check_pointcloud_upstream_map.py --upstream <checkout at 52017c62>`
+  exits 0.
+
+## 2026-11-30: Point Cloud stage two, viewport cluster
+
+Scope: the 11 open rows of `tests/test_pointcloud/test_viewport.py`, against
+upstream `anylabeling/views/labeling/pointcloud/viewport.py` (`_mouse_press`,
+`_mouse_move`, `_mouse_release`, `_mouse_double_click`, `_wheel`,
+`finish_polygon`, `set_visible_mask`, `fit_all`, `set_view`, `reset_view`).
+Production change: `include/PointCloudView.h`, three branch decisions. Test
+change: `tests/test_pointcloud_ui.cpp` (8 new `PointCloudViewportTest` cases
+and one `PointCloudViewportUnavailableTest` case). No AICore C ABI or layout
+change. No new translatable string; the two messages the cases assert
+(`A polygon needs at least three vertices.`, `The OpenGL viewport is not ready
+for selection.`) already existed.
+
+What the port found — three real defects, each confirmed by a controlled A/B:
+
+- **A control-click drew a vertex instead of panning.** Upstream `_mouse_press`
+  routes `polygon` + (right button or control-left) to the pan drag before the
+  polygon branch. The plugin's polygon branch tested only the button, so
+  control-left appended a fifth vertex and the contour no longer matched the
+  camera. The branch now excludes `Qt::ControlModifier`, which lets the
+  existing `m_panning` path handle the gesture.
+- **An orbit left the fixed-view label stale.** Upstream `_mouse_move` emits
+  `camera_view_changed("")` on every moving orbit, so the window stops
+  claiming `top`/`front`/`side`. `navigateTo` orbited silently. It now emits
+  the empty label when the delta is nonzero, matching upstream's `elif dx or
+  dy` guard — a zero-delta move still emits nothing.
+- **An explicit completion with nothing drawn reported an error.** Upstream
+  `finish_polygon` returns early when `_snapshot is None`. The plugin ran the
+  contour validation on an empty polygon, so pressing Enter with no contour
+  drawn raised "A polygon needs at least three vertices." `finishPolygon` now
+  returns early on an empty contour; the validation reasons still reach the
+  user for a contour that is actually being drawn.
+
+A/B evidence for the three fixes: with all three reverted in one build, the
+suite reports exactly `PolygonSurvivesZoomAndControlPan`,
+`FixedViewLabelSurvivesPanZoomAndClearsOnOrbit` and
+`PolygonRequiresValidContourAndExplicitCompletion` as FAILED (6 passed, 3
+failed); restoring them returns 9/9. No other case changed state, so none of
+the three edits is a redundant guard.
+
+Three rows are `adapted` rather than `covered`, because the plugin owns the
+fact through a different surface:
+
+- `test_filter_change_cancels_unfinished_selection`: the cancellation itself
+  is ported and asserted (active before, inactive after, no commit on the
+  following release). Upstream also emits a dedicated `selection_cancelled`
+  signal; the plugin has no consumer for one — the window reads
+  `selectionActive()` — so adding a signal would be an abstraction without a
+  caller.
+- `test_indexed_display_updates_preserve_other_points`: upstream exposes
+  `set_colors(colors, indices)` and `set_visible_mask(mask, indices)` with
+  `ValueError` on an out-of-range index. The plugin derives colour from the
+  frame's per-point RGB and visibility from the semantic/instance filter, so
+  per-point isolation is structural; the case asserts it through those
+  owners, and an out-of-range index reads the neutral colour instead of
+  touching a neighbour.
+- `test_unsupported_qt_platform_does_not_construct_opengl_widget`: upstream
+  falls back to a software renderer on `offscreen`/`minimal`. The plugin has
+  no software path; an unready GL context reports the OpenGL error and keeps
+  the cloud, which is the invariant the upstream case protects.
+
+Two rows stay `gap` with a reason, both about upstream's split-buffer
+renderer, which the plugin does not have:
+
+- `test_scene_allocation_failure_clears_stale_errors_before_fallback`:
+  `captureSurface()` renders the owner pass into a fresh framebuffer per
+  invalidation and keeps no cached scene framebuffer, so there is no blit
+  fallback, no `scene_cache_supported` latch and no stale-error state to
+  clear.
+- `test_color_and_filter_updates_only_upload_changed_attributes`: position
+  and colour share one interleaved vertex buffer, so a colour change rebuilds
+  it. Splitting the buffers is a performance change with no measured claim
+  behind it; the correctness half (owners and neighbouring points survive a
+  colour or filter write) is covered by the selection cluster and by
+  `IndexedDisplayUpdatesPreserveOtherPoints`.
+
+Evidence (this host, 2026-11-30):
+
+- `cmake --build build_app --target test_qanylabeling_pointcloud_ui -j8`:
+  builds clean, no `error:` line.
+- `test_qanylabeling_pointcloud_ui` (Release, `xvfb-run -a`,
+  `QT_QPA_PLATFORM=xcb`): 64 tests, 63 PASS, 1 skipped
+  (`NativeFixtureAndCompositedScreenshotRetainProjectedGeometry`, the optional
+  `--screenshot`/`--fixture` evidence), 0 failed. The 9 new cases pass on the
+  first run; the three product fixes were then justified by the A/B above.
+- ASan+UBSan+LeakSanitizer (the same translation units and link closure
+  rebuilt with `-O1 -g -fsanitize=address,undefined
+  -fno-omit-frame-pointer`): 64 tests, 63 PASS, 1 skipped, 0 failed. Zero UBSan
+  `runtime error`. LeakSanitizer reports 82286 bytes in 2283 allocations —
+  byte-for-byte the autosave and selection baseline — and filtering the eleven
+  leak stacks for any frame outside `libsanitizer`, `libfontconfig` and
+  `libglib` returns nothing.
+- `ctest --test-dir build_app -R qanylabeling --output-on-failure`: 51/51
+  PASS (225 s). The first run reported `test_qanylabeling_review_status`
+  SEGFAULT and `test_qanylabeling_testdata` Failed. `testdata` passes on rerun
+  (a network case). `review_status` was build-closure staleness again, this
+  time from the concurrent session's `libs/CV_db/Shortcuts` work:
+  `libCV_DB_LIB.so` (12:37:40) and `libCV_IO_LIB.so` (12:37:55) were newer than
+  `libQANYLABELING_PLUGIN.so` (12:31:41) and `test_qanylabeling_plugin`
+  (12:32:43). Relinking the plugin and the test binary cleared it; the same
+  staleness then moved to `test_qanylabeling_workspace_inputs`, which the next
+  relink cleared. No source outside this cluster was edited.
+- `tests/upstream_pointcloud_test_map.json`: 368 rows, 148 covered, 97
+  adapted, 116 gap, 7 excluded (was 142 / 94 / 125 / 7). For
+  `test_viewport.py`: 17 rows, 7 covered, 8 adapted, 2 gap.
+  `tests/check_pointcloud_upstream_map.py --upstream <checkout at 52017c62>`
+  exits 0.
+
+## 2026-11-30: Point Cloud stage two, dialog cluster
+
+Scope: the 12 open rows of `tests/test_pointcloud/test_dialog.py`, against
+upstream `anylabeling/views/labeling/widgets/pointcloud_dialog.py`
+(`_leave_decision`, `can_close`, `close_after_approval`, `closeEvent`,
+`save_work`, `save_as`, `_saved_classes`, `_class_name`, `_edit_class`,
+`_remove_class`, `_bind_shortcuts`, `_navigate_shortcut`). Production change:
+`include/PointCloudWindow.h` (two members) and `src/PointCloudWindow.cpp`
+(one action pair plus one `showShortcuts()` rewrite). Test change:
+`tests/test_pointcloud_ui.cpp` (6 new `PointCloudDialogTest` cases plus the
+`canUndo` and `definedClassNames` observables). No AICore C ABI or layout
+change. No new translatable string: `Previous frame` and `Next frame` were
+already the shortcut dialog's hardcoded literals.
+
+What the port found — one real defect, confirmed by a controlled A/B:
+
+- **The shortcut dialog advertised frame keys that did nothing.**
+  `showShortcuts()` listed `Previous frame  A / PgUp` and `Next frame
+  D / PgDown` as string literals, while `navigateFrame(int)` had no caller
+  anywhere in the file — dead code. Upstream `_bind_shortcuts` binds those four
+  keys to `_navigate_shortcut`, which acts only while the focus is inside the
+  viewport, the detection panel, the frame list or the camera view.
+  `buildFramesPanel()` now creates the two actions through the existing
+  `shortcutAction()` helper with the same focus guard over `m_workspace`,
+  `m_fileList` and `m_tabs`, and `showShortcuts()` reads the bindings back from
+  the actions instead of repeating literals. The dialog and the keyboard agree,
+  and `navigateFrame` is the single owner of the step instead of a dead
+  definition.
+
+A/B evidence: with the two actions and the `showShortcuts()` change reverted in
+one build, `PointCloudDialogTest.FailedReplacementKeepsDirtyFrameAndHistory`
+fails on its `navigate` sub-case only (5 passed, 1 failed); restoring them
+returns 6/6. The other five cases pass in both builds, so the edit is
+load-bearing for exactly the navigation path and nothing else.
+
+Five rows are `adapted` rather than `covered`, because the plugin owns the fact
+through a different surface:
+
+- `test_discard_then_failed_replacement_retains_both_dirty_states`: the
+  navigate/list/open replacements that fail to load keep the dirty labels, the
+  undo history and the class definitions, and the frame list stays on its row.
+  The plugin has no config-dirty state and no reload/label-file/
+  label-directory entry points, so those three upstream operations are not
+  portable.
+- `test_successful_discard_restores_config_baseline_and_clears_history`:
+  Discard switches the frame, clears the dirty flag and the undo history.
+  The class definitions are read-only after load, so the upstream config
+  baseline restore is asserted as unchanged definition names rather than as a
+  restored baseline.
+- `test_discard_close_approval_does_not_destroy_or_mutate_pending_work`: the
+  leave approval neither saves nor drops the pending work. The window hides and
+  keeps its widgets; destruction belongs to the owner that sets
+  `WA_DeleteOnClose` (rows 151/152 below).
+- `test_dataset_config_is_loaded_and_unknown_ids_survive_definition_changes`:
+  the dataset config names class 60000 and its points and instance survive a
+  later config without that ID, the class list falling back to a derived name.
+  The plugin has no class removal command and names an undefined ID
+  `Class <id>` where upstream prints `Unknown`.
+- `test_leaving_with_only_config_changes_does_not_rewrite_labels`: a frame
+  whose labels are clean never reaches the label writer on leave or close and
+  creates no label file. The config-only dirty state that triggers the upstream
+  case does not exist in the plugin.
+
+Five rows stay `gap` with a reason:
+
+- `test_partial_save_keeps_only_config_dirty`: `saveWork()` writes labels and
+  cuboids only; class definitions are read-only after load and there is no
+  config-dirty state, so a partial save that leaves only the configuration
+  dirty is unreachable.
+- `test_failed_render_preparation_retains_previous_document`: `PointCloudView`
+  has no fallible render-preparation step equivalent to upstream
+  `viewport.validate_rendering`, so the injected failure has no counterpart.
+- `test_unknown_name_defaults_and_missing_definition_deletion`: upstream
+  `_edit_class`, `_remove_class` and `ClassDefinitionDialog` have no caller in
+  the pinned revision (checked at 52017c62), and the plugin exposes no class
+  editing UI, so the generated default names cannot be observed.
+- `test_close_hides_workspace_and_reopen_preserves_session` and
+  `test_approved_application_close_deletes_hidden_workspace`: the workspace
+  lifetime belongs to `AnnotationWindow`, which creates the point-cloud window
+  with `WA_DeleteOnClose`; that owner is being rewritten in a concurrent change
+  and is out of scope here.
+
+Evidence (this host, 2026-11-30):
+
+- `cmake --build build_app -j8`: builds clean, no `error:` line (2064 targets
+  after the tree-wide restore below).
+- `test_qanylabeling_pointcloud_ui` (Release, `xvfb-run -a`,
+  `QT_QPA_PLATFORM=xcb`): 70 tests, 69 PASS, 1 skipped
+  (`NativeFixtureAndCompositedScreenshotRetainProjectedGeometry`, the optional
+  `--screenshot`/`--fixture` evidence), 0 failed; the same counts reproduce
+  after the tree-wide rebuild. The 6 new cases pass; the product fix was then
+  justified by the A/B above.
+- ASan+UBSan+LeakSanitizer (the same translation units and link closure
+  rebuilt with `-O1 -g -fsanitize=address,undefined
+  -fno-omit-frame-pointer`): 70 tests, 69 PASS, 1 skipped, 0 failed, and the
+  same counts reproduce after the tree-wide rebuild. Zero UBSan
+  `runtime error`, zero `AddressSanitizer` error reports. LeakSanitizer
+  reports 82637 bytes in 2291 allocations — the autosave/selection/viewport
+  baseline plus the new cases' fontconfig and glib allocations — and filtering
+  the eleven leak stacks for any frame outside `libsanitizer`, `libfontconfig`
+  and `libglib` returns nothing.
+- `ctest --test-dir build_app -R qanylabeling --output-on-failure`:
+  100% passed, 0 failed out of 51 (285 s), first run clean. No
+  build-closure staleness this time because the tree was rebuilt whole.
+- `tests/upstream_pointcloud_test_map.json`: 368 rows, 150 covered, 102
+  adapted, 109 gap, 7 excluded (was 148 / 97 / 116 / 7). For
+  `test_dialog.py`: 17 rows, 5 covered, 8 adapted, 4 gap.
+  `tests/check_pointcloud_upstream_map.py --upstream <checkout at 52017c62>`
+  exits 0.
+
+Build-tree incident, recorded for the next session: the first full rebuild hit
+`lto1: internal compiler error: resolution sub id ... not in object file` while
+linking `pybind.cpython-311-x86_64-linux-gnu.so` (GCC 9, `-flto`). It
+reproduced once more after every pybind object had been rebuilt from scratch,
+so it is not object staleness. A tree-wide rebuild with `-k` then linked pybind
+successfully with no source change anywhere, which pins it to GCC 9 LTO
+nondeterminism in the archive member ordering rather than to a code defect.
+Recovering from that ICE, `cmake --build build_app --target pybind
+--clean-first` was used once and turned out to invoke the Makefile generator's
+global `clean` target, deleting the whole build tree's outputs (no source file
+was touched); the `-k` rebuild above restored all 2064 targets. Do not use
+`--clean-first` on this tree expecting a per-target clean.
+
+## 2026-11-30: Point Cloud stage two, task_dialog cluster
+
+Scope: the 13 open rows of `tests/test_pointcloud/test_task_dialog.py`, against
+upstream `anylabeling/views/labeling/pointcloud/task_dialog.py`
+(`_change_task`, `add_class`, `_set_classes`, `_validated_classes`,
+`_save_classes`, `_upload_classes`, `accept`, `_update_step`, `_back`). The
+wizard itself already existed in the plugin from the concurrent window rewrite;
+this round brought it under tests and fixed what the tests found. Production
+changes: `src/PointCloudTaskDialog.cpp` (task-draft indexing, the Load-classes
+button text, the task-switch error reset, the wizard's default-button chain,
+the upstream fixed wizard size, the data-page and footer scrollbar-gutter
+indent, the output-resolution semantics), `src/PointCloudWindow.cpp` (the task
+color mode is pinned after the tab switch), `src/PointCloudCameraPanel.cpp` and
+`include/PointCloudCameraPanel.h` (`scrollbarGutter()` introspection, the
+embedded sources height of one row, the row-height fix and `adjustSize` gated
+to the standalone dialog), `include/PointCloudTaskDialog.h` (the data-grid
+member and `showEvent`). Test changes: `tests/test_pointcloud_ui.cpp` (13 new
+`PointCloudTaskDialogTest` cases plus the row-observability helpers). No AICore
+C ABI change.
+
+What the port found — four real defects, each confirmed by the tests:
+
+- **Switching the task type did nothing.** The toggle lambda compared
+  `index == int(m_task)` with `m_task` a `bool` (`int(true)` is 1) while the
+  draft array is indexed 0 = detection / 1 = segmentation: switching to
+  segmentation returned early every time, and the leaving task's classes were
+  stored in the wrong slot. The same off-by-one selected the segmentation
+  button's text for the Load-classes confirmation. Upstream `_change_task`
+  stores the current classes in the leaving task's draft and rebuilds the rows
+  from the entering task's draft.
+- **The task color mode was clobbered by its own tab switch.** `createTask()`
+  set `m_taskColorModes` and switched the class tables *before*
+  `setDetectionTask()`, whose `taskChanged()` stores the current color mode
+  into the slot of the now-active task and reads it back — the previous task's
+  mode landed in the new task's slot. Upstream `_load_finished` switches the
+  tab first and pins the task's own mode afterwards; the port follows that
+  order.
+- **The wizard footer and the camera rows did not share their right edge.**
+  Three layers contributed: the wizard had no fixed size, so adding cameras
+  grew the page and forced the wizard's own scrollbar; the embedded sources
+  height grew with the camera count (`min(3, entries)` rows) instead of
+  upstream's one row; and the camera page's grid kept the geometry it computed
+  before the dialog reached its final size. The port sizes the wizard once from
+  the camera page's hint (upstream's formula, with the larger of size hint and
+  minimum so the scroll-free height survives the plugin's preview minimum),
+  indents the footer and the data page by the reserved scrollbar gutter plus
+  the camera page's own style margins, shows one sources row when embedded, and
+  re-activates the camera page layout in `showEvent`.
+- **Enter activated more than Next.** Upstream clears `autoDefault` on every
+  push button and makes only Next the default; the plugin left the row and
+  page buttons in the default chain.
+
+One production change landed without a test of its own: the output resolution
+in `validateData()` follows upstream's `Path.resolve()` semantics, where an
+output pointing at an existing file fails `is_dir()` instead of being climbed
+over. It is exercised through
+`PointCloudTaskDialogTest.InvalidDataAndCalibrationKeepCurrentStep`'s
+output-file case and `CreateLoadsTaskWithoutSavingClasses`' custom-output case.
+
+Two rows are `adapted` rather than `covered`:
+
+- `test_cancel_or_failed_creation_preserves_previous_task`: the rejected-wizard
+  and failed-load modes are driven and preserve the whole previous task;
+  upstream's third failure (an interrupted load) fails the load through the
+  same guarded branch the rejection exercises, and the synchronous plugin
+  loader reaches that branch from the progress dialog's cancel path, so it is
+  not driven as its own case.
+- `test_camera_browse_buttons_align_with_wizard_footer` is counted covered in
+  the map (the alignment is asserted directly for one to four cameras); the
+  upstream case's scroll-bar precondition (`sources_scroll` with a maximum)
+  does not apply, because the plugin's wizard keeps an adaptive-height policy
+  over the once-fixed page rather than the upstream fixed dialog height.
+
+Two test-side defects were fixed during the round: the cancel scenario clicked
+the wizard's confirm button instead of leaving it to the shared driver's
+reject, and the fresh-task label expectation carried the autosave fixture's
+labels (`{2, 30, 40, 70}`) although the scenario's dataset has no label file
+(`{2, 0, 0, 0}` — the brush sets point 0 only).
+
+The new translatable string `This step is optional. You can create the task
+now.` waits for the `lupdate` pass at the end of stage two, as the previous
+clusters' strings do.
+
+Evidence (this host, 2026-11-30):
+
+- `cmake --build build_app --target test_qanylabeling_pointcloud_ui -j8`:
+  builds clean, no `error:` line.
+- A/B: with the two product files stashed (`git stash push -- src/
+  PointCloudTaskDialog.cpp src/PointCloudWindow.cpp`), the 12 then-written
+  cases run 5 passed / 7 failed; restoring them returns 12/12. The remaining
+  alignment case was added after that A/B and fails on the unmodified wizard
+  too (the footer/camera-page edge differed by the stale grid width), so the
+  wizard sizing and gutter changes are load-bearing for it.
+- `test_qanylabeling_pointcloud_ui` (Release, `xvfb-run -a`,
+  `QT_QPA_PLATFORM=xcb`): 83 tests, 82 PASS, 1 skipped
+  (`NativeFixtureAndCompositedScreenshotRetainProjectedGeometry`, the optional
+  `--screenshot`/`--fixture` evidence), 0 failed.
+- ASan+UBSan+LeakSanitizer (`build_asan`, the same translation units rebuilt
+  with `-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer`, leak
+  detection on, `xvfb-run -a`, `QT_QPA_PLATFORM=xcb`): 83 tests, 82 PASS,
+  1 skipped, 0 failed; zero UBSan runtime errors and zero AddressSanitizer
+  reports. LeakSanitizer lists environment-level stacks only (glib
+  `g_malloc`/`g_realloc`, libfontconfig `FcValueSave`/`FcLangSetCreate`) with
+  no qAnyLabeling/ACloudViewer frame, matching the prior cluster baseline.
+- `tests/upstream_pointcloud_test_map.json`: 368 rows, 162 covered, 103
+  adapted, 96 gap, 7 excluded (was 150 / 102 / 109 / 7). For
+  `test_task_dialog.py`: 15 rows, 12 covered, 3 adapted.
+  `tests/check_pointcloud_upstream_map.py --upstream <checkout at 52017c62>`
+  exits 0.
+
+
+## 2026-11-30: Point Cloud stage two, controls cluster
+
+Upstream `tests/test_controls.py` (10 gaps, all covered) exercises the
+non-object-controls half of `controls.py`: `PointCloudListWidget`
+(toggle_selection list semantics, the hover trash, tooltips, double-click) and
+`ClassDefinitionDialog`, plus the upload icon's single-theme rendering. The
+plugin already owned the object-controls half of `PointCloudListWidget` (lock,
+visibility, remove for the segmentation rows) and the trash/tooltip paths;
+this cluster completed the widget's other half and added the class dialog.
+
+Product changes:
+
+- `PointCloudListWidget::mousePressEvent` gained the upstream
+  `toggle_selection` branch: a plain (NoModifier) click on a blank area or on
+  the selected current row clears the selection and the current item in the
+  press itself, with the release swallowed (`m_skipRelease`) so it does not
+  start a rubber band. Before, a second click on the selected row kept it
+  selected forever, which is exactly the upstream repeat-click contract. The
+  object-controls lists are unaffected because they never construct with
+  `toggle_selection` (the A/B below isolates the branch).
+- `PointCloudClassDialog` is new (`PointCloudControls.h/.cpp`, the upstream
+  `ClassDefinitionDialog`): inline validation in the upstream order (name,
+  `#RRGGBB` regex, then the unique ID for a new definition), a 22px color
+  preview button embedded inside the color input (parent widget + text
+  margins), the locked ID spin box while editing, the ID wheel-guard event
+  filter, and the upstream `pickColor` virtual as the QColorDialog injection
+  point. The `PointCloudTaskClass` io struct is reused for
+  `definition()`.
+- Product defect fixed in passing: `pointCloudSvgIcon` requested
+  `pointcloud-upload.svg` while the shipped resource is `upload.svg`, so every
+  `pointCloudIcon("upload", ...)`/`pointCloudIcon("pointcloud-upload", ...)`
+  consumer (upload actions, task-dialog load button) rendered an empty icon.
+  The name now aliases to `upload.svg` next to the existing rotate-cw/new
+  aliases.
+- `pointcloud_theme_error` was added to the point cloud theme palette (the
+  upstream `theme["error"]`) for the class-definition error label.
+- `AnnotationChatStyles.inc`: one palette row; no existing key changed.
+
+Tests: 12 new `PointCloudControlsTest` cases cover the ten gaps (the two
+parametrized upstream cases map to two cases each: new/edit dialog geometry
+and enter-saves/cancel-rejects). The upstream `patch.object(QColorDialog,
+"getColor")` maps to a `pickColor` override in a test subclass. Full binary:
+95 tests, 94 PASS, 1 skipped (the optional screenshot evidence), 0 failed.
+
+Evidence (this host, 2026-11-30):
+
+- `cmake --build build_app --target test_qanylabeling_pointcloud_ui -j8`:
+  builds clean. The first link attempt failed with `cannot find -lQt5::Test`
+  because the generate step ran before the re-configure settled; a fresh
+  build after re-configure links fine (the `Qt5::Test` imported target has
+  its RELEASE location from Qt5TestConfig).
+- A/B: with the toggle-selection press branch removed (the rest of the build
+  unchanged), `RepeatClickClearsSelectionAndCurrent` fails and
+  `ModifierMultiselectionAndLastCtrlDeselection` still passes (it relies on
+  the shared release hook, not the press branch). With the
+  `pointcloud-upload` alias removed, `UploadIconUsesOneThemeColor` fails with
+  `painted=false` (the empty-icon defect), reproducing the production bug.
+  Both fixes restored return 12/12.
+- `test_qanylabeling_pointcloud_ui` (Release, `xvfb-run -a`,
+  `QT_QPA_PLATFORM=xcb`), re-verified after clang-format: 95 tests, 94 PASS,
+  1 skipped, 0 failed.
+- `ctest -R qanylabeling`: 51/51 passed.
+- ASan+UBSan+LeakSanitizer (`build_asan`, leak detection on, `xvfb-run -a`,
+  `QT_QPA_PLATFORM=xcb`): 95 tests, 94 PASS, 1 skipped, 0 failed; zero UBSan
+  runtime errors and zero AddressSanitizer reports. LeakSanitizer lists
+  environment-level stacks only (glib `g_malloc`/`g_realloc`, allocator
+  interceptors) with no qAnyLabeling/ACloudViewer frame, matching the prior
+  cluster baseline.
+- `tests/upstream_pointcloud_test_map.json`: 368 rows, 172 covered, 103
+  adapted, 86 gap, 7 excluded (was 162 / 103 / 96 / 7). For
+  `test_controls.py`: 10 rows, all covered. The validator exits 0.
+
+
+## 2026-11-30: Point Cloud stage two, workspace_controls cluster
+
+Upstream `tests/test_workspace_controls.py` (10 gaps, all covered: two
+parametrize cases expand to three) drives the window-level behaviors around
+the class/instance/file lists: the operation target class, the loading
+bracket, the polygon finish/cancel actions, the save-as flow, the frame-list
+save semantics, the reviewed dots and the leave decision. The plugin already
+owned the edit-shortcut scope and the A/D navigation; this cluster completed
+the rest and fixed the real product defects underneath.
+
+Product changes:
+
+- `PointCloudWindow::applySelection` gained the upstream target rule: assign
+  and create paint the selected class, while add, remove and split target the
+  class of the selected instance (`key[0]`) and ignore the class list. The
+  add confirm ("Transfer N points from their existing instances?") and the
+  excluded-points status suffix follow the upstream wording. A/B: pointing
+  the target back at the class list makes the first add case reach the
+  operate rejection instead of the instance key.
+- `PointCloudWindow::setLoading` implements upstream `_set_loading` (the six
+  file/edit actions, the central widget and the toolbars, plus the navigation
+  focus), and the `loadFrame` bracket uses it through an RAII guard instead
+  of the scattered widget disables. The flag also drives the slot guards of
+  undo, redo, save-as and create-task, so a triggered action stays inert
+  during a load. A/B: without the flag a disabled-but-triggered save-as opens
+  a real modal dialog.
+- The polygon finish/cancel actions now track the viewport selection state
+  (`PointCloudView::onSelectionStateChanged` at the polygon and brush stroke
+  transitions, `updateSelectionActions` re-derives the states), and the
+  instance panel's locate/merge actions are members driven by
+  `updateInstanceActions` (upstream `_update_instance_actions`: the operation
+  enablement per class lock and selected instance, the checked-operation
+  fallback to assign, the two-selection merge rule).
+- `PointCloudWindow::toggleReviewed` extracts the review-signature flip from
+  the file-list context menu (upstream `_toggle_reviewed`).
+- The selected instance rows tint their points toward the upstream highlight
+  color (`PointCloudView::setSelectedLabels`, the 40/60 mix of
+  `_display_colors`), driven by the instance selection.
+- The class rows carry the shared locked/removable decoration (class 0 is
+  never removable), matching the upstream row refresh.
+- `confirmSaved` no longer cancels an active polygon: only the cuboid
+  creation is cancelled before the autosave, so a deferred save asks instead
+  of silently dropping the contour (upstream `_leave_decision`).
+- The Qt Test component is resolved in the plugin's test directory (the
+  shared `QT_COMPONENTS` list does not include it); a stale re-configure can
+  silently drop the imported target, so the resolution lives next to the
+  consumer.
+
+Test changes:
+
+- 13 new `PointCloudWorkspaceControlsTest` cases over the upstream
+  controls_window fixture (eight points, the labels sidecar mixing classes,
+  instances and unlabeled points): the instance target class (add, remove,
+  split), the clear/undo pair, the polygon gestures, the file toolbar and
+  save-as flow, the loading bracket, the merge/locate follow, the instance
+  second click, the A/D navigation from both focus widgets, the frame-list
+  save semantics, the checkboxes and reviewed dots, and the cancelled frame
+  switch.
+
+Validation:
+
+- A/B: restoring the class-list target makes the add case reach the operate
+  rejection dialog; emptying `setSelectedLabels` fails the second-click color
+  test; both restored to green afterwards.
+- Full binary: 108 tests, 107 PASS, 1 skipped, 0 failed after
+  clang-format.
+- `ctest -R qanylabeling`: 51/51 passed.
+- ASan+UBSan+LeakSanitizer (`build_asan`, leak detection on, `xvfb-run -a`,
+  `QT_QPA_PLATFORM=xcb`): 108 tests, 107 PASS, 1 skipped, 0 failed; zero UBSan
+  runtime errors and zero AddressSanitizer reports. LeakSanitizer lists
+  environment-level stacks only (glib `g_malloc`/`g_realloc`, fontconfig
+  `FcLangSetCreate`, allocator interceptors) with no qAnyLabeling/PointCloud
+  frame, matching the prior cluster baseline.
+- `tests/upstream_pointcloud_test_map.json`: 368 rows, 182 covered, 103
+  adapted, 76 gap, 7 excluded (was 172 / 103 / 86 / 7). For
+  `test_workspace_controls.py`: 14 rows, 11 covered, 3 adapted. The
+  validator exits 0.
+
+
+## 2026-11-30: Point Cloud stage two, integration cluster
+
+Upstream `tests/test_pointcloud/test_integration.py` (10 rows) pins the
+workspace-level close chain that ties the image task, the point cloud task and
+the auxiliary tool windows together. The plugin previously closed the
+workspace without ever consulting the point cloud window, so an unsaved point
+cloud task could be destroyed silently and a tool veto could not stop the exit.
+
+Product changes:
+
+- `AnnotationWindow::closeEvent` now runs the upstream ordered, vetoable chain
+  (upstream `LabelingWidget.closeEvent`): image `confirmSave` -> point cloud
+  `confirmSaved` (the leave decision) -> `UltralyticsTrainDialog`
+  `prepareForApplicationClose` + close -> `VideoAnnotationDialog` close +
+  `isVisible` veto -> point cloud `closeAfterApproval` -> accept. Any veto
+  ignores the event and leaves every later window untouched.
+- `PointCloudWindow` splits the leave decision into a query and an execute step
+  (upstream `can_close` / `close_after_approval`): `confirmSaved` stays
+  repeatable, while the new `closeAfterApproval` sets `m_closeApproved`, stops
+  the autosave timer, arms `WA_DeleteOnClose` and closes once. `closeEvent`
+  skips the leave decision when `m_closeApproved` is set, so the workspace
+  chain never raises a second save prompt for a decision it already ran.
+- `AnnotationWindow::openPointCloudAnnotation` restores a minimized workspace
+  via `showNormal` instead of `show` (upstream `open_pointcloud`), keeping the
+  lazy single-instance construct and the raise/activate follow.
+- A real defect in `VideoAnnotationDialog::confirmSave`: the answer was folded
+  as `question(...) == Discard || save()`, so a **Cancel** fell through to
+  `save()`, which trivially succeeds with no video loaded and overrode the
+  veto. Cancel now returns false outright, matching the
+  `AnnotationWindow::confirmSave` owner pattern; this is what lets a dirty
+  video window refuse the workspace close.
+
+Test changes:
+
+- 9 new `PointCloudIntegrationTest` cases load the real plugin through
+  `QPluginLoader` and drive only its public UI surface: the enabled/lazy entry,
+  reuse + minimize-restore, the QPointer clear-on-destroy reopen, the image
+  cancel veto, the point cloud cancel veto, the ordered both-approve close, the
+  video Cancel veto, and the failed/successful image save exits. The image
+  fixture turns off the default-on `Save Automatically` so an edit stays dirty
+  for the leave decision; the point cloud fixture drags a real cuboid and the
+  video fixture adds a real label.
+
+Validation:
+
+- A/B: reversing the four product hunks (`git apply -R`) drops the suite to
+  5 pass / 4 fail — exactly the minimize-restore, point-cloud-cancel,
+  both-approve-order and video-veto cases; the image-only cases still pass on
+  the baseline. Restoring the hunks returns 9/9, proving the product fix is
+  load-bearing.
+- `ctest -R qanylabeling` (`CLOUDVIEWER_TEST_RUN_HEAVY=1`, `xvfb-run -a`):
+  52/52 passed.
+- ASan+UBSan (`build_asan`, `xvfb-run -a`, `QT_QPA_PLATFORM=xcb`): 9/9
+  passed, zero UBSan runtime errors and zero AddressSanitizer reports.
+  LeakSanitizer lists environment-level stacks only (X11 `XGetVisualInfo`,
+  fontconfig) plus AICore static model-catalog init (`dup_cstr` under
+  `_GLOBAL__sub_I_model_catalog`), with no qAnyLabeling/PointCloud frame.
+  Two build-infrastructure defects blocked this evidence and were fixed at
+  their owners: (1) `NormsIndexesTableType`
+  (`libs/CV_db/include/ecvAdvancedTypes.h`) now carries class-level
+  `CV_DB_LIB_API` — its out-of-line key function `fromFile_MeOnly` emits the
+  vtable/typeinfo inside CV_DB_LIB, and UBSan consumers in CV_IO_LIB reference
+  that typeinfo across the .so boundary, so every real-plugin-loading test
+  failed to link under UBSan before; (2) GCC 9.4 miscompiles the UBSan vptr
+  instrumentation at -O2 in this plugin's lambda + member-function-pointer
+  patterns (`AnnotationWindow::createActions` read a corrupted captured
+  `this`, 0x1 or a `QAction*`; bisected: -O2 without sanitizers and -O2 with
+  `-fno-sanitize=vptr` both correct).
+  `plugins/core/Standard/qAnyLabeling/src/CMakeLists.txt` adds
+  `-fno-sanitize=vptr` only for sanitized GNU < 10 builds; regular and Clang
+  builds are untouched.
+- `tests/upstream_pointcloud_test_map.json`: 368 rows, 190 covered, 104
+  adapted, 66 gap, 8 excluded (was 182 / 103 / 76 / 7). For
+  `test_integration.py`: 10 rows, 8 covered, 1 adapted (the video branch of the
+  tool-veto loop; the training branch is owned by `test_training_dialog.cpp`),
+  1 excluded (the dynamic-import constructor failure has no C++ boundary). The
+  validator exits 0.
+
+
+## 2026-12-01: Point Cloud stage two, ui_details cluster
+
+Upstream `tests/test_pointcloud/test_ui_details.py` (8 gap rows) pins the
+pixel-level UI contract around the sidebar lists, the orthographic overlays and
+the window show sequence. Two rows were already correct in the plugin and only
+lacked a ported test; the other six needed product work, and two of those
+exposed latent defects no earlier test could see.
+
+Product changes:
+
+- `PointCloudWindow::buildListPanel` now adds the panel to the page layout
+  (upstream `_build_class_list`: `layout.addWidget(panel, 1)`). Root cause of
+  the header misalignment: the panel was an unmanaged child of the scroll page
+  at (0,0) whose width stayed at its sizeHint (100 px) inside a 280 px page, so
+  the row control columns — computed from `visualRect(index).right()`, which
+  reaches ~170 px for a class row — fell outside the ~90 px viewport and could
+  never sit under the header buttons. Latent at HEAD: no panel was stacked by
+  the page layout and every panel was narrower than its rows.
+- `PointCloudListWidget::setHeaderLayout` / `alignHeader` (upstream `set_header`
+  / `_align_header`) bind the panel header row and absorb the panel-to-viewport
+  distance into its right margin, recomputed on every viewport `Resize` so an
+  appearing vertical scrollbar moves the header with the row columns.
+  `bindListHeader` re-binds the shared class list on each task switch.
+- The segmentation class header carries the upstream lock-all action next to
+  the eye (`m_lockClasses`). The frame list rows carry the upstream padding and
+  flush indicator (`QListWidget#FileList::item` padding-left 3px, `::indicator`
+  margin-right 0), which puts the result checkbox center under the panel toggle
+  button center.
+- `PointCloudCuboidView::paintEvent` draws the rotation handle as the upstream
+  unlinked `rotate-cw` glyph (`draw_rotation_handle`), white while hovered,
+  instead of a circle joined to the box top by a line. The link line started at
+  the top-center resize handle and painted over its white hover highlight.
+- The orthographic overlays draw the measured extents only; the `#id` label
+  belongs to the main 3D viewport (upstream `_paint_overlay`).
+- Every point cloud file chooser passes `DontUseNativeDialog |
+  DontUseCustomDirectoryIcons` (upstream `open_file` / `open_directory`): the
+  window save-as, output-directory and dataset import/export choosers, and the
+  task dialog browse / load-classes / save-classes choosers.
+- `PointCloudWindow::show` settles `ensurePolished()` and `layout()->activate()`
+  before mapping (upstream `show`). The upstream `grab()` is **not portable**:
+  rendering a hidden `QOpenGLWidget` offscreen runs `initializeGL` against a
+  throwaway context, and the real show re-runs `initializeGL` with stale
+  `QOpenGLFunctions` / `QOpenGLShaderProgram` pointers — SIGSEGV immediately
+  after `enableAttributeArray(0)` (gdb: two `initializeGL` calls, the first from
+  `QOpenGLWidget::resizeEvent` during `grab()`). `grabFramebuffer()` fails the
+  same way with `Framebuffer incomplete attachment`. The wrong path was
+  deleted, not guarded; the row is recorded as adapted.
+- Deleted as redundant: the explicit `QPalette::Window` +
+  `setAutoFillBackground(true)` in the constructor. The pointcloud stylesheet
+  already owns the window background — its `QMainWindow#pointcloudWorkspace`
+  rule polishes `QPalette::Window` to the theme background before the Show
+  event. Evidence: the row passes with the hunk removed, and repointing that
+  QSS rule to `#123456` makes it fail with the probed palette color.
+
+Test changes:
+
+- 8 new cases: four `PointCloudWorkspaceTest` cases on the shared workspace
+  fixture (row lock/eye keep the current row and schedule no autosave; header
+  columns at 1050 and 1450 px in both tasks; the frame checkbox under the panel
+  toggle; the chooser options) and four `PointCloudUiDetails` cases (handle
+  hover/hit/signs/clear over all three axis pairs, the recorded overlay texts,
+  the icon distinction, the show sequence). New helpers: a `drawText` recording
+  paint engine/image, a delegate `initStyleOption` probe, a Show-event palette
+  probe and a `QFileDialog` options driver.
+- Fixture contract corrections found while porting: `loadPointCloudClassSection`
+  rejects detection ID 0, so the scrollbar fixture splits detection (40..119)
+  from segmentation (0 plus 40..119); Qt5 keeps `QListWidget::indexFromItem`
+  protected, so the checkbox probe uses `model()->index(row, 0)`; Qt5 has no
+  `QIcon::paint(QPainter*, QRectF)` overload, so the glyph paints into a
+  `QRect`.
+
+Validation:
+
+- A/B baseline (the panel-layout, `alignHeader`, frame-list stylesheet,
+  rotation-glyph, extents-text and chooser-options hunks reversed): 3 pass /
+  5 fail — exactly the header columns, file checkbox, resize hover, subview
+  titles and chooser cases. Restoring the hunks returns 8/8.
+- The two rows that pass on that baseline were mutation-checked so their
+  assertions are known to have teeth: making a row-control click also move the
+  current row fails the lock/eye case; aliasing `draw-cuboid` to the top view
+  glyph fails the icon case. Both mutations reverted.
+- Full binary after clang-format: 116 tests, 115 PASS, 1 skipped (the optional
+  native screenshot evidence), 0 failed.
+- `ctest -R qanylabeling` (`CLOUDVIEWER_TEST_RUN_HEAVY=1`, `xvfb-run -a`):
+  52/52 passed.
+- ASan+UBSan+LeakSanitizer (`build_asan`, leak detection on, `xvfb-run -a`,
+  `QT_QPA_PLATFORM=xcb`), re-run after clang-format: 116 tests, 115 PASS,
+  1 skipped, 0 failed; zero UBSan runtime errors and zero AddressSanitizer
+  reports. LeakSanitizer lists environment-level stacks only (glib
+  `g_malloc`/`g_malloc0`/`g_realloc`, fontconfig
+  `FcLangSetCreate`/`FcValueSave`) with no qAnyLabeling/PointCloud frame,
+  matching the prior cluster baseline.
+- `ctest -R qanylabeling` re-run after the same rebuild: 52/52 passed.
+- `tests/upstream_pointcloud_test_map.json`: 368 rows, 196 covered, 106
+  adapted, 58 gap, 8 excluded (was 190 / 104 / 66 / 8). For
+  `test_ui_details.py`: 12 rows, 9 covered, 3 adapted, 0 gap. The two adapted
+  rows are the GL show sequence (readiness asserted after show, not at the Show
+  event) and the choosers (the plugin workspace has no `open_file` /
+  `open_directory` dialog; its own choosers are driven). The validator exits 0.
+
+
+## 2026-12-01: Point Cloud stage two, detection_panel cluster
+
+Upstream `tests/test_pointcloud/test_detection_panel.py` (6 gap rows) pins the
+detection page layout, the per-task state restore on a task switch, and the
+lock/visibility row controls. Five rows were already correct in the plugin and
+only lacked a ported test; the layout row exposed a latent widget defect.
+
+Product changes:
+
+- `headerAction` (`src/PointCloudWindow.cpp`) builds the `QAction` only, as
+  upstream `_header_action` / `_visibility_action` do. It previously routed
+  through `toolButton(parent, nullptr, ...)`, which creates a `QToolButton`
+  parented to the scroll page with no layout and then keeps just the action.
+  `buildListPanel` creates the real button next to the heading, so each of the
+  four detection header actions left a second, unmanaged button at (0,0): the
+  page reported six tool buttons where upstream has four, and the two extra
+  ones were invisible only because they sat under the managed panels. The
+  wrong creation path was deleted rather than filtered out of the assertion.
+- `toolButton` lost its `if (layout)` guard: with `headerAction` no longer
+  passing a null layout, all six remaining callers pass a real one, so the
+  branch was dead code.
+
+Test changes:
+
+- New `PointCloudDetectionPanelTest` fixture mirrors the upstream `panel`
+  fixture: a 100-point bin, three cuboids (1 and 2 of class 10, 3 of class 30),
+  detection classes {10, 30} and segmentation classes {0, 10, 30}, shown at
+  1280x800. Six cases cover the counted headings and header-button order, the
+  segmentation/detection state restore, three-view visibility across a switch,
+  the row lock scope, class/global lock undo granularity and the
+  press/release control contract.
+- Undo granularity is observed through the Undo action (disabled before, one
+  edit enables it, one trigger restores every flag and disables it again).
+  `PointCloudDocument` publishes `canUndo()` but no depth counter, and no
+  test-only accessor was added for it; the two rows that depend on a step count
+  are recorded as adapted.
+- The center view toolbar is a `QFrame` named `pointcloudViewTools` (upstream
+  `view_tool_scroll`), not a `QToolBar`.
+
+Validation:
+
+- Mutation A/B, five product mutations applied together: per-task color mode
+  not restored, `setVisible(detection)` ignoring the remembered three-view
+  state, `setCuboidsLocked` locking every box instead of its ids, the class
+  lock applied per id, and the release hit taken from the press record. All 6
+  cases fail, each at its own row's assertion (the color-mode mutation also
+  kills the layout row's color-mode expectation). Restoring the hunks returns
+  6/6, and the full binary reports 122 tests, 121 PASS, 1 skipped (the optional
+  native screenshot evidence), 0 failed.
+- A sixth mutation isolated undo granularity: the class lock applied three
+  times, so the final flags stay correct while the history holds three steps.
+  The case then fails at the post-undo `undoEnabled()` expectation, which is
+  the assertion that carries the single-step claim. Reverted.
+- `ctest -R qanylabeling` (`CLOUDVIEWER_TEST_RUN_HEAVY=1`, `xvfb-run -a`):
+  52/52 passed. The first attempt failed only on
+  `test_qanylabeling_wevisone_run_path`, whose real-model run hit the headroom
+  guard (need ~3397 MiB, free 3095 MiB) while another process held the GPU;
+  that row passes on its own once the external load drops, and the whole
+  selection is green.
+- ASan+UBSan+LeakSanitizer (`build_asan`, leak detection on, `xvfb-run -a`,
+  `QT_QPA_PLATFORM=xcb`), rebuilt after clang-format: 122 tests, 121 PASS,
+  1 skipped, 0 failed; zero UBSan runtime errors and zero AddressSanitizer
+  reports. LeakSanitizer lists environment-level stacks only (glib
+  `g_malloc`/`g_malloc0`/`g_realloc`, fontconfig `FcValueSave`), 46165 bytes in
+  1565 allocations, with no qAnyLabeling/PointCloud frame — the same shape as
+  the prior cluster baseline.
+- `tests/upstream_pointcloud_test_map.json`: 368 rows, 199 covered, 109
+  adapted, 52 gap, 8 excluded (was 196 / 106 / 58 / 8). For
+  `test_detection_panel.py`: 11 rows, 4 covered, 7 adapted, 0 gap. The new
+  adapted rows are the layout (the plugin detection page has no properties
+  panel) and the two undo-depth rows; the other four adapted rows keep their
+  earlier owners. The validator exits 0.
+
+
 ## Historical evidence locators
 
 These exact paths supplement the abbreviated references above. They identify
@@ -1309,3 +3887,2896 @@ historical local evidence and do not imply current release qualification.
 - `core/AICore/tools/ocr_cdla_validation.json`
 - `pointcloud/camera.py`
 - `xanylabeling_data/vqa/components.json`
+
+
+## 2026-12-01: Joint TODO continuation at upstream 52017c62
+
+This continuation covers both root TODO exports. The comparison checkout is
+`X-AnyLabeling-GGML` at `52017c623014d5c8f23bce90761d9f1df9a8a9e1`
+(v4.3.4). Earlier tables retain their historical counts and decisions; the
+results below supersede their current-state descriptions.
+
+### First-principles ownership and changes
+
+The smallest Point Cloud transaction is a frame plus its labels, class
+definitions and undo baseline. A replacement must become readable and
+renderable before any of those facts are discarded. Display colors derive
+from geometry, labels, filters, palette and selection; changing labels must
+not upload positions. Authentication for an external service belongs to its
+Qt network transport and does not configure a local AICore task.
+
+| Fact | Existing owner changed | Result |
+|------|------------------------|--------|
+| Camera and point rendering | `PointCloudView` | Accumulated animated camera commands, fixed world axes, full semantic/instance visibility keys, separate position/color/index buffers, exact floating-point colors and indexed label-color updates. No-op edits and saving keep position uploads unchanged. |
+| Label edit generation | `PointCloudDocument` | Revision and changed indices advance for label edits, undo and redo; replacement resets them. Cuboid-only work does not invalidate point positions. |
+| Workspace commit | `PointCloudWindow` | The visible renderer prepares the candidate before document/history replacement. Failure retains the original frame, labels, class draft and history. Hidden windows wait for their real drawable, avoiding the known Qt5 throwaway-context crash. |
+| Class configuration | `PointCloudWindow` | Existing class maps supply dirty comparison, add/edit/remove, class-only autosave, atomic persistence, partial-save retry and discard restoration only after a successful replacement. Unknown class IDs remain identifiable. |
+| Navigation and filters | `PointCloudWindow` | Pending navigation accumulates during progress-event processing; file selection and keyboard focus survive. Multi-instance focus is independent of eye state; keys include both semantic and instance IDs. |
+| Image cuboid controls | `AnnotationCanvas` | Control nodes render for selected shapes; hovering an unselected cuboid no longer paints selected controls. |
+| External authentication | `GroundingDinoApiClient` | Explicit settings, including an explicit empty token, override `GROUNDING_DINO_API_TOKEN`. All three annotation-window consumers use this owner. The strict boundary exception is limited to this credential in this transport file; task environment variables remain rejected. |
+| Translation | Existing Japanese, Korean and Simplified Chinese catalogs | New Point Cloud and GroundingDINO UI messages are finished, placeholders match, and unrelated catalog contents are preserved. The renderer error uses an explicit context because `PointCloudView` has no `Q_OBJECT`. |
+
+These changes extend existing owners. No inference task, shared library,
+model catalog, downloader, renderer service or public AICore ABI was added.
+The resource title and object separator use `QStringLiteral` Unicode escapes
+so the middle dot does not turn into a Latin-1/UTF-8 mojibake sequence.
+
+### Point Cloud mapping and executed evidence
+
+The map validator, including `--fail-on-gap` against the pinned checkout,
+passes: **368 rows = 247 covered + 114 adapted + 0 gap + 7 excluded**.
+Every adapted row retains its precise difference. Examples include the
+integer native brush radius, float32 world positions, standalone camera
+configuration, direct owner-framebuffer rendering rather than the upstream
+cached-scene blit, and undo depth observed through actions. A disposition
+count is not proof of identical Python interfaces or performance.
+
+The former exclusion for upstream
+`test_edit_revisions_track_actual_changes_and_preserve_history` is now
+covered. Executing that sequence exposed a real ordering difference: input
+`[2, 0, 0, 1]` produced changed indices `[2, 0]` instead of `[0, 2]`.
+`PointCloudDocument::apply` now publishes a sorted, unique index set while
+retaining the edit's before/after pairing. The native test also exercises
+duplicate direct assignment, immutable copied snapshots, cuboid-only history
+and frame reset. The other seven exclusions keep their original rationale.
+
+Evidence is under `build_app/Testing/parity-continuation/`:
+
+| Gate | Result | Evidence |
+|------|--------|----------|
+| Full Point Cloud UI, real GL, three repetitions per Qt major | Qt5 5.15.2 and Qt6 6.5.3 each run 156 cases: 155 pass and one optional native-fixture skip per repetition | `qt5-ui-final-repeat.log`, `qt6-ui-final-repeat.log` |
+| Native KITTI fixture and rendering-failure rollback after the final text/context changes | Both cases pass three times on both Qt majors; the fixture skip above is separately exercised with the actual upstream assets | `qt5-render-final.log`, `qt6-render-final.log`, `qt5-native-pointcloud.png`, `qt6-native-pointcloud.png` |
+| Cuboid control/geometry tests | 9/9 on both majors, three repetitions | `qt5-cuboid.log`, `qt6-cuboid.log` |
+| Executed upstream cuboid geometry comparison | 120 cases / 4440 sequential steps pass | `cuboid-upstream.log`, `cuboid-upstream.json` |
+| Executed upstream camera projection/depth colors and camera pixels | Numeric coordinates agree within 1.14e-13 (gate 1e-9); depth colors match exactly. All camera-render cases match every pixel channel on both Qt majors. | `camera-upstream.json`, `qt5-camera-render-upstream.json`, `qt6-camera-render-upstream.json` |
+| Dataset import tests, including malformed archives and cancellation | 4/4 on both majors; workspace cancellation additionally runs in the UI suite | `qt5-import-tests.log`, `qt6-import-tests.log` |
+| Frame/model/I/O and label revision tests | 34/34 on both majors; the affected display-update subset passes 8/8 three times on both majors after the ordering fix | `qt5-document-tests.log`, `qt6-document-tests.log`, `qt5-revision-display.log`, `qt6-revision-display.log` |
+| GroundingDINO protocol and credential resolution | 9/9 on both majors | `qt5-grounding-tests.log`, `qt6-grounding-tests.log` |
+| Strict AICore plugin boundary | PASS; checker unit suite 6/6 | `aicore-boundaries.log` |
+| Qt6 focused CTest, including the final revision-order fix | 5/5 | `qt6-ctest-final.log` |
+| Qt5 aggregate plugin CTest | Pending until the OCR GPU matrix releases the device | Final result will replace this entry. |
+| Final UI repetitions with the upstream KITTI fixture, after the shortcut-search lifetime fix | 156/156 cases pass three times on each Qt major | `qt5-shortcuts-ui-final.log`, `qt6-shortcuts-ui-final.log`, `qt5-shortcuts-final.png`, `qt6-shortcuts-final.png` |
+| ASan/UBSan/LSan document and importer tests | 34/34 document and 4/4 importer cases pass, with leak detection enabled | `asan-document.log`, `asan-importer.log` |
+| ASan/UBSan workspace UI | All 156 cases pass without invalid-access or UB reports. Overall process still exits 1: LSan reports 62,533 bytes / 1,566 allocations in glib/fontconfig. This is not a clean LSan pass. | `asan-ui-fixed.log`; pre-fix `asan-ui.log` additionally identifies the product-owned `ShortcutSearch` leak, removed by capturing its state by value in the existing Qt signal connection. |
+
+The Qt6 gate compiles the actual owning Point Cloud, camera, canvas, importer
+and network sources in a focused build, using no Qt5 application libraries.
+It does **not** certify the full Qt6 application/VTK dependency closure,
+Qt 5.12 or every Qt6 minor, or native Windows/macOS. The GL runs use a fresh
+`xvfb-run -a` display and `QT_QPA_PLATFORM=xcb`.
+
+### OCR and remaining acceptance boundaries
+
+The Vulkan full gate runs serially against `build_ocr_vulkan_frozen`, a copy
+of the complete runtime closure. A loader trace verifies that ACloudViewer,
+AICore and ggml libraries resolve inside that directory. Its runtime files,
+CMake cache and runner/probe sources remain frozen during the run. The
+catalog preflight covers 45 model files and the plan contains 161 scenarios,
+with the existing Paddle/ONNX and pinned X-AnyLabeling references. Log:
+`build_app/Testing/parity-continuation/ocr-vulkan-full.log`; report:
+`build_ocr_vulkan_frozen/Testing/aicore_validation-ocr-paddle-vulkan-full.json`.
+The final verdict, row statuses, accuracy failures and execution-artifact
+identity must all be inspected before assigning a pass.
+
+CUDA retains the previously recorded operator forensic acceptance of 161/161
+effective clean rows. Its serial26 report literally says FAIL for the
+CMakeCache metadata change and is not relabeled PASS. CPU retains the
+explicit operator cancellation decision; no complete CPU OCR pass is claimed.
+No speedup is claimed from this continuation.
+
+The earlier D-FINE reports were found under `/tmp/fp20_dfine/`, rather than
+the `build_app/Testing/` paths in the TODO export. All three were inspected:
+CPU, CUDA and Vulkan each have verdict PASS, one passing scenario, no
+`failures` and no `accuracy_failures`. Byte-identical copies are retained at
+`build_app/Testing/parity-continuation/aicore_validation-dfine-{cpu,cuda,vulkan}.json`.
+This preserves the earlier evidence; it is not a new execution or a speedup
+measurement.
+
+The live GroundingDINO vendor gate still needs a securely configured token;
+the operator explicitly deferred this acceptance on 2026-12-01. The local
+protocol fixture is not a vendor-service pass. Florence-2-large-ft,
+OpenVision and local GroundingDINO were added to the current implementation
+scope by operator instruction on 2026-12-01, superseding the historical
+backlog decision. Source and asset inspection is in progress; inference,
+conversion, catalog/cache ownership, plugin consumption and CPU/CUDA/Vulkan
+numeric acceptance remain required. The Point Cloud map and API tests do not certify
+those ports. Existing staged work and concurrent unrelated VTK edits are
+preserved.
+
+
+### Native model-port bring-up — 2026-12-01
+
+The three ports are active implementation scope. The Florence native session
+owns DaViT, the BART encoder, per-request self/cross KV caches, deterministic
+beam search, task prompts and structured decoding. Its new public
+`vision_language_capi.h` borrows decoded images and returns independently
+owned text, token IDs and typed boxes/quads/polygon components. Plugins do
+not quantize region prompts or parse generated coordinate tokens.
+
+The pinned official Florence source is `microsoft/Florence-2-large-ft` at
+`4a12a2b54b7016a48a22037fbd62da90cd566f2a`. Source safetensors SHA-256:
+`8b4e610c952eef90a836c56cda0f398a672a3a6ca7b4d96b0e09a86dee42e2c3`.
+The streaming converter verifies processor/config/tokenizer/checkpoint
+identities before conversion and retains all 918 tensors and 51,289 tokens.
+Local F32 GGUF: 3,085,492,960 bytes,
+`ebcd6a3e38751ed02795b8db5d4a20cd6bed36aee3676c33eb3b0ae2b83422c7`.
+Local F16 GGUF: 1,544,632,864 bytes,
+`58b760a996cc09770e137b533dee27842dcbfd176b686b679bc6f03191431e63`.
+These are local converted artifacts, not claims of published release assets.
+
+Initial F32 CPU evidence uses the actual upstream Florence demo image and
+the unmodified pinned official PyTorch model/processor (transformers 4.41.2,
+torch 2.6.0). Evidence root:
+`build_app/Testing/parity-continuation/model-port-inspection/florence/`.
+
+| Isolation / gate | Observed result | Evidence |
+|------------------|-----------------|----------|
+| Native image features vs official DaViT | Final maximum absolute error 9.04e-5; intermediate observations finite | `vision-cpu-comparison.json` |
+| Native BART encoder with official image features | Final maximum absolute error 1.14e-4 | `encoder-cpu-comparison.json` |
+| Native full-prefix decoder with official encoder output | Logit maximum absolute error 4.89e-6; top ten token IDs exact | `decoder-cpu-comparison.json` |
+| Cached three-beam decoding with official encoder output | All 17 steps' raw argmax values and final token sequence exact; maximum absolute raw-logit error 1.72e-5 | `generation-cpu-comparison.json` |
+| Native vision -> encoder -> cached decoding | Same exact official caption token sequence | `native-chain/report.json`, `reference-generation/report.json` |
+| Image preprocessing | 1,769,472 float32 values exact | `processor-cpu-comparison.json` |
+| Structured decoding | 360/360 cases exact across all 15 processor task types, including Unicode, malformed tokens, empty instances and multipart polygons | `processor-cpu-comparison.json`, `postprocess-reference.json`, `native-postprocess/report.json` |
+
+The preprocessing comparison exposed an omitted-default bug: the pinned
+processor JSON does not contain `rescale_factor`; CLIPImageProcessor supplies
+1/255. The native owner now applies that same default. The existing VLX
+fixed-point PIL/Torch resampler was moved into the common image owner for
+these two actual consumers, with its separate floating-point-rounding
+compile contract preserved. VLX regression evidence is still required.
+
+OpenVision's first truncated download remains rejected. The recovered
+`open_vision_fsc147.pth` is 1,250,122,522 bytes with SHA-256
+`c1bab864b17db345b4c6e3aaabb5765bc2c0a90d0bc8defb5e664a74a50aa126`.
+Restricted `torch.load(weights_only=True)` succeeds on CPU with only the
+standard `argparse.Namespace` checkpoint-argument class allowlisted; the
+model state has 1,146 entries. Local GroundingDINO SwinT quantized ONNX is
+179,597,886 bytes, SHA-256
+`e31ff941eab79c26b038d35e6cf3fb948242bfeabec8533f421c3edfa58c3430`.
+Its activation quantization remains part of the source semantics.
+
+Remaining acceptance includes public-ABI lifecycle and image-format tests,
+real task/quantization coverage, catalog/cache and published asset closure,
+plugin/batch consumption, and CPU/CUDA/Vulkan numerical gates for all three
+ports. The initial Florence caption and processor results do not close these
+requirements. The isolated OCR Vulkan full matrix continues without loading
+its GPU backend in the standalone Florence CPU probe.
+
+### Native model-port CPU continuation — 2026-12-01
+
+- Florence-2: `task-matrix-cpu/comparison.json` records PASS for all 14 upstream task ids, with official / native F32 / native F16 outputs (42 rows). Tokens, raw text, text and typed regions are exact on the pinned upstream demo. Every native row repeats twice. This single-image matrix is bring-up evidence, not the multi-image release gate.
+- Public ABI: `capi-cpu-f16-all-image-formats.json` passes padded RGB/BGR/RGBA/BGRA, GRAY versus RGB expansion, nine malformed requests, pre-cancellation, peer-context shutdown and result lifetime checks. `qt5-florence-run-path-repeat3.log` passes all three real GUI workflows, including stale task-result rejection. All paths are under `build_app/Testing/parity-continuation/model-port-inspection/florence/`.
+- GroundingDINO: the unchanged upstream computational class plus pinned ONNX Runtime CPU produces the reference in `model-port-inspection/groundingdino-reference-cpu.{json,npz}`. The converter retains centered integer kernels and their scales because activation quantization belongs to this pinned model. This is an oracle/conversion milestone; no native detection or backend parity is claimed yet.
+
+- Native Qt6 continuation: C API contracts and `test_qanylabeling_florence_run_path` pass three repetitions each, 2183.94 seconds total (`qt6-native-florence-repeat3-ready.log`). The native build uses Qt6 / VTK 9.4 with OpenCV disabled; Qt5 with OpenCV enabled passes its repeated real Run path after the shared VideoTab capture-boundary correction (`qt5-video-boundary-repeat3.log`).
+- Grounded-detection bring-up: both full native CPU graphs execute. `grounding/native-countgd/` versus `grounding/reference-countgd/` records OpenVision encoder mean error below 1.3e-6 and subpixel selected-box differences on one no-exemplar image. GroundingDINO preserves the five upstream labels/targets but still has a material bus-box coordinate difference; the source mixes 330 integer kernels with five shared floating decoder kernels, now separately retained by the converter. Exemplar, full numeric, ABI/plugin and release gates remain open.
+
+- Comparison correction: re-reading the original oracle JSON/NPZ resolves the alleged large GroundingDINO bus error as a reference-coordinate transcription error. `grounding/native-reftrace/selected-detection-comparison.json` records five matched targets, max coordinate error 1.356 px, min IoU 0.99519 and max score error 0.01473 on the initial image. This supersedes the material bus-box statement above. OpenVision exemplar token mean absolute error is 3.58e-7, but its selected-box comparison reaches 9.22 px / min IoU 0.9589 and remains under investigation.
+
+
+### Native model continuation: detection and SAM2 evidence (2026-12-01)
+
+The current implementation and open acceptance items are recorded in the incremental
+[TODOS2 native detection update](../../../../TODOS2.md#native-detection-and-sam2-verification-update--2026-12-01).
+The CountGD query-rank defect is fixed with the existing sorted ggml operator.
+The five bus-image exemplar boxes now agree exactly at the public integer output;
+the raw selected-box maximum error is 0.071905 pixels. SAM2.1 F16 point, box and
+center prompts meet the existing independent ONNX mask/score thresholds. Contour
+conversion matches 37,104 upstream OpenCV contours, and the real OpenVision
+point worker matches postprocessing of its native mask exactly. The SwinB
+street-image threshold-membership discrepancy remains visible in the report;
+backend, multi-image, published-asset and common-runner acceptance are incomplete.
+The earlier initial decoder/query-order uncertainty is superseded by this evidence.
+
+### Preprocessing and workflow continuation — 2026-12-01
+
+- The second Florence-2 image exposed a preprocessing defect rather than a decoder defect: JPEG-decoded RGB bytes are identical, while the previous horizontal-first RGB resize differs from Pillow 13.0.0 on 329,567 normalized values. Native beam decoding from the same reference pixels matches all 96 reference beam prefixes and the final sequence. The shared resize owner now has an explicit Pillow 13 profile with dimension-dependent axis order; Florence-2 and CountGD select it. The existing VLX-Seek profiles retain their arithmetic. An independent Pillow check passes 314 bilinear/bicubic cases / 9,904,824 bytes exactly (`florence/pillow13-resize-comparison.json`); the existing VLX profile comparison remains 320 cases / 2,682,504 bytes exact. The superseded second-image matrix is retained; a fresh 14-task F32/F16 matrix is running in `florence/task-matrix-bus-pillow13-cpu`.
+- On the independent street image, OpenVision now matches all 26 ordered upstream labels and detections; 25 integer boxes are exact and one x-coordinate differs by one pixel (`grounding/openvision-street-comparison.json`). This supplements the bus exemplar evidence; it does not close the three-backend gate or SwinB threshold discrepancy.
+- The actual Grounding/OpenVision GUI Run workflow passes three repetitions on each Qt major, including the upstream rectangle default and explicit polygon selection (`grounding/qt{5,6}-grounding-defaults-run-path.log`). The installed CLI harness also completes GroundingDINO default detection (five rectangles) and OpenVision point prompting (one rectangle) through the native batch command (`grounding/batch-gd-default.json`, `grounding/batch-openvision-point-default.json`). These logs precede the composed-pipeline change and must be revalidated after it.
+- A public typed detector-to-SAM pipeline now borrows the existing detector and SAM contexts, owns its masks independently, and centralizes composed timing/cancellation. Its first real repeated-call probe located stale SAM encoding time after an image-cache hit. The fix clears timing at the SAM cache owner; final real-asset, image-format, lifecycle and dual-Qt pipeline verification is in progress. No composed-pipeline pass is claimed yet.
+
+### Composed pipeline verification and remaining numeric discrepancies — 2026-12-01
+
+- The public detector-to-SAM2 pipeline now passes real CPU point and five-box exemplar inference. Repeated calls preserve labels, mask bytes and truthful stage timings. Padded RGB/BGR/RGBA/BGRA inputs, thirteen malformed-request paths, cancellation, context destruction and independent result lifetime pass. The SAM image-cache owner clears its previous timing before checking for a hit; cached decoding no longer counts the previous encoder call. Evidence: `grounding/capi-pipeline-point-cpu.json` and `grounding/capi-pipeline-exemplar-trailing-period-cpu.json` under `build_app/Testing/parity-continuation/model-port-inspection`.
+- Against the unchanged upstream CountGD plus SAM2 ONNX path with exactly the same text (`person . bus . car`, without a trailing period) and visual exemplar, all five detector integer boxes are exact. The five F16 mask IoUs are 0.999846 / 0.999728 / 0.999906 / 0.999950 / 1.000000; maximum predicted-score error is 0.000341. Every mask meets the existing SAM F16 gates (IoU >=0.98 and score error <=0.005). Evidence: `grounding/pipeline-exemplar-comparison.json`. The earlier trailing-period run is retained as separate contract evidence, not compared against different conditioning text.
+- The composed Grounding/OpenVision real GUI Run path passes three consecutive repetitions on Qt5 and Qt6 (`grounding/qt5-composed-run-path-repeat3.log`, `grounding/qt6-composed-capi-run-path-repeat3.log`). Qt6 also repeats the Florence/Grounding/SAM public contracts three times. Qt5 passes all four focused contract/common-image tests, including the Pillow 13 axis-order regression. The repository-wide strict plugin boundary check passes; public C API coverage is 1198/1221 (98%).
+- The installed CLI harness verifies per-image prompt-file override of the global rectangle output to a point-prompted OpenVision polygon (one successful item), and rejects an unsupported rotation value before inference (one failed item, process exit 1). Evidence: `grounding/batch-composed-prompt-overrides.json` and `grounding/batch-composed-prompt-invalid.json`. Rotation is still an implementation gap; rejection is not rotation support.
+- GroundingDINO street-image differences remain failures: SwinT has 66 native versus 64 reference detections (63 same-label matches), and SwinB has 54 on both sides with one unmatched target on each side. Equal counts do not establish acceptance. An activation-replay experiment isolates the first SwinT block: replaying all four unchanged source projection inputs makes dynamic quantization, integer products and complete biased linear outputs bit-exact. Without replay, a one-ULP activation-range difference already changes nine first-projection quantized values and propagates. This localizes the next investigation to the preceding floating-point path; no production replay, threshold adjustment or acceptance relaxation was added. Evidence: `grounding/swint-stage0-sourceinput-comparison.json`, `grounding/swint-stage0-native-quant-comparison.json`, and `grounding/{swint,swinb}-street-matched-detail.json`.
+- Florence-2's corrected bus matrix has exact F32 region proposals and exact F32/F16 caption, detailed caption, object detection, dense-region caption and caption-to-phrase outputs so far. F16 region proposals still differ from the official F32 sequence and remain unaccepted. The full second-image matrix and frozen OCR Vulkan matrix are still running; neither has a final pass claim. Public model publication, common release-gate integration and GPU numerical acceptance remain open.
+
+### GroundingSAM2 composition and crop continuation — 2026-12-01
+
+- The public AICore composition catalog now owns OpenVision and GroundingSAM2 detector/segmenter identities and output defaults. GroundingSAM2 reuses the SwinT weights, defaults to polygon output, preserves detection labels/scores and appends annotations. Empty-text point/box prompts go directly to SAM2. The real Run path passes three repetitions on Qt5 and Qt6 before the crop addition (`grounding/gdsam2-qt5-cpu-only-run-path-repeat3.log`, `grounding/gdsam2-qt6-run-path-repeat3.log`).
+- Against the unchanged upstream GroundingDINO-to-SAM2 pipeline on the bus image, all five labels agree, detector integer coordinates differ by at most one pixel, mask IoUs are at least 0.999812, and mask-score error is at most 0.000065. All five masks meet the existing SAM F16 gates (`grounding/pipeline-grounding-sam2-comparison.json`). This does not close the separate street-image detector membership failures.
+- Box cropping now belongs to the public composed inference owner: truncate source box coordinates, apply 20% padding, clip to the image, translate positive/negative points and the box, and restore the owned mask to the original image dimensions. Text detection keeps the full image. The independent oracle executes the unchanged pinned upstream `GroundingSAM2.predict_shapes` method, including its actual crop and restoration code. An internal fractional box with positive/negative points has mask IoU 0.999892 / score error 0.000083; a boundary-crossing box has IoU 0.991525 / error 0.002033. Both meet the unchanged F16 gates and have zero foreground outside the crop (`grounding/pipeline-crop-{inner,edge}-comparison.json`).
+- The cropped public ABI passes two identical forwards, padded RGB/BGR/RGBA/BGRA inputs, seventeen malformed-request paths, cancellation and independent result lifetime. The crop-enabled Run test passes three repetitions on both Qt majors; four additional focused contract/geometry tests and the strict plugin boundary check pass (`grounding/crop-qt5-run-path-repeat3.log`, `grounding/crop-qt5-contracts.log`, `grounding/crop-boundaries.log`, `grounding/crop-qt6-run-path-repeat3.log`). Qt6 runs without OpenCV or GPU backends and also repeats all four contract/geometry tests three times.
+- The installed CLI harness accepts `TASK=grounding-sam2`, exposes `GROUNDING_CROP` in the native schema, and honors per-image `grounding_crop: true` over global false. It exports one restored rectangle and rejects a string-valued crop option before inference (`grounding/batch-crop-schema-ready.json`, `grounding/batch-crop.json`, `grounding/batch-crop-invalid.json`).
+- The second Florence-2 CPU image matrix is complete: all fourteen F32 task outputs exactly match the official framework; F16 exactly matches ten tasks but fails region proposals, referring-expression segmentation, region-to-segmentation and open-vocabulary detection. These remain failures under the existing strict sequence/region comparison. The report's preprocessing description was corrected from bilinear to bicubic after completion; executed code and output artifacts were unchanged (`florence/task-matrix-bus-pillow13-cpu/comparison.json`).
+- SwinT root-cause isolation now proves the first quantized convolution is bit-exact (5,760,000 values) on the independent street image. The immediately following floating-point normalization is the first observed divergence. Source reduction-order experiments reproduce this initial normalization exactly, but the complete block has additional fused-normalization differences; no experimental arithmetic is shipped (`grounding/swint-patch-conv-comparison.json`, `grounding/swint-patch-norm-reduction-comparison.json`).
+- OCR Vulkan integrity note: an initial Qt5 GUI run enumerated GPU backends and created a 106 MiB CUDA compute context (PID 3202522) while scenario 115, `ppocrv3-japan-sroie-receipts-f32`, was running. That test was stopped; its log is retained (`grounding/gdsam2-qt5-run-path-repeat3.log`). Subsequent Qt5 verification loads an isolated CPU-only backend directory, confirmed in process maps; Qt6 disables GPU backends at build time. Scenario 115 and the final overlap audit require review and a clean rerun before any complete clean GPU claim. The frozen OCR runtime, models and runner sources remain untouched.
+
+### Florence precision and detector arithmetic continuation — 2026-12-01
+
+- Florence's source checkpoint stores every one of its 918 tensors in F16. Expanding the converted F16 file to F32 reproduces all 770,430,041 values of the F32 GGUF exactly; the previous four bus-task failures came from F16 matrix multiplication rounding activations, rather than weight conversion. The task loader now expands F16 storage to F32 once on the selected device, preserving the source framework's F32 activation path. This retains the smaller download/storage file but does not claim F16 resident memory (`florence/f16-storage-weight-equality.json`).
+- The corrected CPU F16-storage/F32-compute matrix passes all 28 rows: two independent images, all fourteen upstream tasks, two forwards per row, three beams and a 1024-token limit. Token ids, raw text, parsed text and regions exactly match the official framework, including all four formerly failing bus tasks. Inputs, reference files and runtime have recorded digests (`florence/task-matrix-f16-source-f32-cpu/comparison.json`). Both Qt builds compile; the corrected Qt5 real Run workflow passes three repetitions (`florence/source-f32-qt5-run-repeat3.log`). The Qt6 public OD probe matches the same outputs, but its real Run workflow has a retained 600-second failure and an interrupted 642.79-second retry; Qt6 real Run acceptance remains open while the wait/inference discrepancy is investigated.
+- GroundingDINO arithmetic isolation now reproduces all twelve SwinT blocks exactly: 27,379,200 observed values. The experiment preserves the fully optimized source graph before adding observations, because exposing intermediates before optimization changes fusion and arithmetic. Source-guided normalization, FMA dot products, softmax and erf-GELU each have independent replay evidence (`grounding/swint-blocks-source-gelu-comparison.json`, `swint-first-softmax-source-comparison.json`, `swint-stage1-gelu-source-comparison.json`). These are disposable CPU experiments, not a shipped cross-backend fix. The resulting street detector still has one unmatched target on each side despite equal counts of 64 (`grounding/swint-street-source-gelu-comparison.json`).
+- The next detector isolation closes the text tower locally: embeddings, all twelve BERT blocks and projected text features are bit-exact after reproducing the source's fused residual normalization and attention arithmetic (`grounding/swint-text-source-text-comparison.json`). Independent source-input replay of all four projection group normalizations is also exact (`grounding/swint-projection-skipnorm-source-replay.json`). Full detector integration, SwinB verification, native GPU arithmetic and the shared validation-gate/catalog publication remain open. No thresholds or accuracy assertions were relaxed.
+
+### Florence dual-Qt Run wait correction — 2026-12-01
+
+- The retained Qt6 timeout came from the Run test busy-polling an empty event queue, consuming a CPU core while the worker's OpenMP team computed. A timer-driven event loop fixes the test owner without changing product scheduling, inference thread counts, assertions or the ten-minute deadline. The original complete Run workflow now passes three repetitions on Qt5 and Qt6 with the corrected F16-storage/F32-compute runtime (`florence/blocking-wait-qt{5,6}-run-repeat3.log`). Both targets rebuild. The earlier failed and interrupted runs remain retained as superseded evidence.
+- GroundingDINO's integrated SwinT experiment now matches all four projection levels and the first vision-fusion output exactly. The first deformable encoder layer is the next observed divergence; complete detector membership still fails (`grounding/swint-source-fusion-stages-comparison.json`, `grounding/swint-street-source-fusion-comparison.json`). These arithmetic experiments remain outside production.
+
+### GroundingDINO source arithmetic isolation — 2026-12-02
+
+- The disposable SwinT CPU experiment now reproduces all six image/text encoder layers and all six decoder hidden states and reference points exactly. Source position-frequency constants, normalization reduction profiles, post-dot attention scaling, FMA accumulation blocks, logistic arithmetic and the later floating decoder projections account for the formerly observed amplification. The model converter preserves the three source frequency tensors; production arithmetic integration remains open (`grounding/swint-source-later-text-norm-stages-comparison.json`, `swint-source-packed-decoder-comparison.json`).
+- The final classifier also consumes a dynamically quantized then dequantized text feature in the source graph. Reproducing that data path closes the street case completely: all 900 raw boxes and 7,200 active-token logits are bit-exact, and all 64 detections have identical classes, integer coordinates and scores, with no unmatched targets (`grounding/swint-street-source-classifier-raw-comparison.json`). This supersedes the earlier street failures for this disposable CPU experiment only; it does not establish production, SwinB, other-image or GPU acceptance.
+- The portable rational logarithm matches the source single-thread kernel on all 79,788 proposal values. The four-thread source differs at three scalar packet boundaries by at most 5.96e-8; standalone one-/four-thread source replay reproduces this distinction (`grounding/swint-log-partition-replay.json`). These three unused proposal differences do not alter the street selection or final outputs. No output values, thresholds or assertions are replaced or relaxed.
+- SwinB independently matches all four projection levels, the text tower and first fusion outputs. Its first manual bilinear sampler differs by at most 9.54e-7 per observed sample, with downstream dynamic quantization amplifying one token. Its complete detector gate remains open while that source sampling path is isolated (`grounding/swinb-optimized-detector-source-decoder-scale-comparison.json`, `swinb-deform-trace-reference.npz`). Remote GroundingDINO service acceptance remains operator-deferred.
+
+### GroundingDINO production CPU closure — 2026-12-02
+
+- Production `grounding/session.cpp` now preserves the source quantized graph's arithmetic and source position-frequency tensors. SwinB's manual bilinear interpolation accumulates TL + BL + TR + BR, while SwinT's GridSample accumulates TL + TR + BL + BR. The all-level deformable reduction, fused/unfused normalization profiles, post-dot attention scaling, floating decoder projections and classifier text-feature quantization retain their source semantics. Shared floating CountGD operations keep their existing branches.
+- All four production public-ABI CPU cases pass two repeated forwards: SwinT street/bus has 64/5 detections and SwinB street/bus has 54/5. Each case matches 3,600 raw box values and 7,200 active-token logits bit-for-bit; ordered labels and integer boxes are exact, and maximum exported score error is 5.96e-8. Evidence: `build_app/Testing/parity-continuation/model-port-inspection/grounding/production-grounding-cpu-matrix.json`. This supersedes the historical CPU membership failures and disposable-only caveats above for these four cases. It does not certify GPU or release acceptance.
+- The last SwinB bus failure was a source Log partition effect: the source's cost-based four-thread partitioning leaves three scalar packet boundaries in the complete 79,788-value proposal array. Two feed a selected bus proposal and amplify through dynamic quantization. Production now computes the complete array with source packet/head/tail semantics before masking invalid anchors. No recorded output, mismatch index or reference value is injected. Independent replay passes 45 length/thread cases, including one/two/four/eight/sixteen threads (`grounding/partitioned-log-general-replay.json`).
+- Four durable source-math regression cases pass on Qt5 and Qt6, including whole-array Log hashes and in-place aliasing at multiple lengths/thread counts. Qt5 passes all five focused source-math/public-contract/common-image CTests; Qt6 repeats its four registered source-math/public-contract CTests three times. The real Grounding/OpenVision/GroundingSAM2/crop Run workflow passes three repetitions on both majors: Qt5 113.64/143.53/111.91 seconds, Qt6 120.22/137.92/106.13 seconds (`grounding/partitioned-log-qt5-run-repeat3.log`, `grounding/partitioned-log-qt6-gates.log`). These are acceptance timings under CPU contention, not performance comparisons.
+- Real SwinT bus public-ABI checks pass padded image formats, GRAY equivalence, malformed requests, cancellation, peer contexts, shutdown and result lifetime (`grounding/partitioned-log-swint-bus-contracts.json`). The repository-wide strict plugin boundary check passes. All inference here uses an isolated CPU runtime closure; no additional GPU backend is loaded during the frozen OCR Vulkan run.
+- SAM-HQ bring-up has verified the exact v2.0.0 encoder (322,919,695 bytes, SHA-256 `ffcdd1134e4078b30649a976a4ded694ffb13600bd390b8ac84f363e8d4591d8`) and decoder (21,744,220 bytes, SHA-256 `77a3697b68d5ce4ae9a76218cff7cbc73aab5f8b01ea570ef8eb6b4380f3e1ac`). The encoder contains 99 dynamic-quantization operations. The existing SAM reference runner now executes the pinned `SegmentAnythingONNX` class unchanged with CPU-only bounded sessions and retains encoder inputs, intermediate features, decoder outputs and affine-restored masks. Its first point reference completes; native SAM-HQ implementation and numerical acceptance remain open. The default SAM2 path reproduces all twelve prior saved arrays exactly (`grounding/sam2-reference-family-regression-comparison.json`).
+- Still open: CountGD's complete source numerical audit, SAM-HQ native conversion/inference and composition, rotation output, published GGUF catalog/digests/common manifest consumers, all affected GPU numeric gates and final aggregate CTest. OCR Vulkan remains in progress at scenario 126/161; the scenario-115 overlap incident still requires a clean rerun and final audit. Remote vendor-service acceptance remains operator-deferred.
+
+### SAM-HQ native bring-up and shared arithmetic — 2026-12-02
+
+- SAM-HQ ViT-L is implemented as a variant of the existing SAM task, with a pinned offline ONNX-to-GGUF converter, source dynamic activation quantization, the shared prompt/two-way decoder, HQ feature branches, typed masks and context-owned encoder scheduling. It does not add an inference library or a production ONNX dependency. The encoder and decoder source SHA-256 values are `ffcdd1134e4078b30649a976a4ded694ffb13600bd390b8ac84f363e8d4591d8` and `77a3697b68d5ce4ae9a76218cff7cbc73aab5f8b01ea570ef8eb6b4380f3e1ac`. Encoder allocation failure now releases the incomplete graph before a retry; unsupported tracking and encode-size overrides are rejected.
+- Native SAM-HQ inference is not yet numerically accepted. Boundary substitution isolated the first large score discrepancy to a transposed Fourier-position matrix in the converter: the source decoder on native features scored 0.601696, while the original native decoder scored 0.234531. Preserving the original flattened matrix fixes the native score to 0.601699, but mask IoU against the unchanged source is only 0.791176 and score error is 0.005104 (`grounding/samhq-native-v3-comparison.json`). These failing outputs remain retained. A separate first-block comparison proves exact preprocessing and patch embedding; Welford source normalization then makes the first normalization, window partition and QKV projection exact (`grounding/samhq-encoder-first-block-v3-comparison.json`). Attention/nonlinear arithmetic and final mask acceptance remain under investigation.
+- Dynamic-quantization callbacks and Welford normalization have two real consumers and are shared at the AICore common owner. After this extraction, the production GroundingDINO CPU regression again passes all four SwinT/SwinB street/bus cases, both repeats, exact raw boxes/logits, exact ordered labels/integer boxes, and exported score error at most 5.960465e-8 (`grounding/production-grounding-common-math-cpu-matrix.json`). Further shared nonlinear changes require another regression.
+- CountGD's scoped post-arithmetic report is retained at `grounding/countgd-post-arithmetic-comparison.json`: bus exemplar results keep all five ordered integer boxes; the street case keeps all 26 ordered detections with at most one pixel of integer-coordinate error. The final proposal-Log fix leaves CountGD raw outputs identical to the immediately preceding runtime. Older raw floating outputs have small differences, so full raw upstream and three-backend acceptance remain open.
+
+### Shared source arithmetic regression and SAM-HQ oracle correction — 2026-12-02
+
+- Source softmax/GELU and FMA/K-block matrix arithmetic now have two real consumers at the AICore common owner. GroundingDINO again passes all four production CPU SwinT/SwinB street/bus cases, two forwards each, with bit-exact raw boxes and active-token logits, exact ordered labels/integer boxes and maximum exported score error 5.960465e-8 (`grounding/production-grounding-shared-source-math-cpu-matrix.json`, `grounding/production-grounding-shared-matmul-cpu-matrix.json`). These reports supersede the extraction-only report for the selected CPU cases.
+- Independent ONNX Runtime 1.28 goldens cover source LayerNorm reduction at four widths and MatMul broadcasting/K-block reduction at three shapes. All four ggml whitebox cases pass in the isolated Qt5 CPU closure; Qt6 passes its whitebox, source-math and three public-contract CTests (`grounding/shared-source-matmul-cpu-closure-ctest-qt5.log`, `grounding/shared-source-arithmetic-qt6-ctest.log`). This is numeric/contract evidence, not a performance comparison.
+- CountGD's shared-arithmetic regression passes both CPU images with two forwards: bus has five exact ordered integer boxes; street has 26 ordered detections with at most one pixel of integer-coordinate error. Raw and typed outputs are bit-identical to the preceding CountGD runtime (`grounding/countgd-shared-matmul-comparison.json`). Unmatched raw-query errors against upstream remain separately visible in `grounding/countgd-post-arithmetic-source-raw-errors.json`; complete source numerical and backend acceptance remain open.
+- The earlier SAM-HQ first-block exactness applies to a pruned ONNX diagnostic, not the original complete model. Adding intermediate graph outputs changes the first normalization optimization: the original complete graph performs a sequential channel mean followed by centered RMSNorm; the altered graph fuses LayerNorm. A frozen original optimized graph, observed with further optimization disabled, reproduces the original final image embedding exactly and exposes the first divergence (`grounding/samhq-encoder-optimization-comparison.json`, `grounding/samhq-frozen-pruned-stage-comparison.json`). Standalone replay of the original first normalization is bit-exact on all 4,194,304 values (`grounding/samhq-source-frozen-norm0-replay.json`). Production final masks still require validation; historical failing masks/scores remain retained.
+
+### SAM-HQ complete encoder and CPU prompt matrix — 2026-12-02
+
+- The source arithmetic fix preserves the complete original graph's first sequential channel mean followed by centered RMSNorm. All 24 native encoder blocks now match the unchanged full-model source exactly, covering 4,194,304 values per block (`grounding/samhq-encoder-v9-block-comparison.json`). The final neck embedding has a maximum absolute error of 0.001199; intermediate exactness alone is not mask acceptance.
+- Independent conversion auditing checks all 602 GGUF tensors and 313,676,395 elements against the pinned source encoder/decoder, including anonymous folded constants and Fourier layout; every tensor shape and value agrees exactly (`grounding/samhq-conversion-audit.json`). The converted file is 1,254,754,656 bytes, SHA-256 `6c8d4dd52ded5098b4fa2821088dde7dc4bf377722667b4322a1a84e4eec93f3`.
+- The production public C ABI passes five CPU prompt cases against the unchanged upstream `SegmentAnythingONNX`: street point, center and box, and bus point and box. All five restored masks agree pixel-for-pixel (IoU 1.0), the largest score error is 0.000005961, both forwards agree exactly, and borrowed RGB inputs include 17 padding bytes per row (`grounding/samhq-source-native-cpu-matrix-comparison.json`). This closes these CPU cases under the existing mask IoU >= 0.98 / score error <= 0.005 gate; it does not certify CUDA, Vulkan, mixed prompts, or GroundingSAM detector-to-mask composition.
+- The final Qt5 grounding/SAM/VL/source-math contract selection and real Grounding/OpenVision Run each pass three repetitions (`grounding/shared-source-final-qt5-gates.log`). The first final Qt6 Run attempt skipped because its isolated data root was not exported; that skipped log is retained and a corrected run is in progress.
+- GroundingSAM's original `groundingdino_fuse_attention.onnx` is a distinct floating-point detector. Its native variant, composed masks, published assets/common manifest consumers, rotation output, affected GPU gates and final aggregate CTest remain open. The older SAM-HQ failure reports above remain historical evidence.
+
+- Additional SAM-HQ CPU prompt/lifecycle acceptance: a bus-image positive point, negative point and box supplied together produce a pixel-exact source mask (IoU 1.0), score error 0.000000298, stable repeated forwards and a valid owned result after context destruction (`grounding/samhq-mixed-prompt-lifecycle-comparison.json`).
+- The corrected Qt6 real Run passes all three repetitions (56.36 / 56.58 / 56.15 seconds) with the isolated data root exported (`grounding/shared-source-final-qt6-run-data-ready.log`). The final public C API coverage/scanner CTests pass 2/2 and the strict qAnyLabeling public-boundary scan passes (`grounding/latest-public-boundary-ctest.log`, `grounding/latest-plugin-boundary-strict.log`).
+- GroundingSAM's distinct floating detector now has a pinned native conversion and loader variant. Independent value/shape provenance auditing passes all 3,581 tensors / 240,437,065 elements (`grounding/fused-conversion-audit.json`); native final detection acceptance is still running. Anonymous exporter masks and broadcast scaffolding above rank four are excluded from runtime parameters; the model retains its learned weights and the first decoder's folded value projection.
+
+### Frozen OCR Vulkan closure and rotation/SAM-HQ evidence — 2026-12-02
+
+- Frozen OCR Vulkan full validation finishes with `verdict=PASS`, 161/161 passing scenarios, empty `failures` / `incomplete_reasons`, clean coverage and `execution_artifacts.unchanged=true` (`build_ocr_vulkan_frozen/Testing/aicore_validation-ocr-paddle-vulkan-full.json`). The earlier scenario-115 compute overlap is qualified by an independent serial rerun: `aicore_validation-ocr-paddle-vulkan-row115-clean.json` also passes both candidates with unchanged artifacts. Its 395 two-second telemetry samples contain only the two serialized ONNX reference children and no foreign compute contexts (`build_app/Testing/parity-continuation/ocr-vulkan-row115-compute-audit-summary.json`). These are full developer-profile numeric/stability results, not a controlled performance or release-profile A/B claim. CUDA retains the prior explicit operator acceptance; CPU remains operator-cancelled.
+- SAM-HQ negative-only CPU prompting now accepts the source's valid label-zero prompt. Its restored mask is pixel-exact, score error is 0.000000417, both forwards are identical, and the result remains readable after context destruction (`grounding/samhq-negative-only-source-native-comparison.json`). Positive-only, mixed and box prompt evidence remains recorded above.
+- The floating GroundingDINO source variant preserves all five ordered bus detections and all 52 ordered street detections with exact exported integer boxes; maximum score errors are 0.000825465 and 0.001792073. All-query floating errors remain reported separately; exact raw-query agreement is not claimed. The four quantized SwinT/SwinB CPU regressions still pass with bit-exact raw boxes/logits after adding this variant (`grounding/production-grounding-fused-variant-regression-cpu-matrix.json`).
+- The original floating detector plus SAM-HQ composition passes all five bus boxes under the existing SAM mask IoU >= 0.98 / score error <= 0.005 gate. Every restored mask is pixel-exact (IoU 1.0), mask-score error is at most 0.000000775, ordered detector labels/boxes agree exactly, and both composed forwards are identical (`grounding/groundingsam-hq-source-native-cpu-comparison.json`). This closes these CPU mask cases; plugin catalog publication and affected GPU acceptance remain separate.
+- Rotation output is implemented in the existing worker/UI/native batch options. The OCR owner's existing hull/calipers implementation moves to `CVCoreLib::PointProjectionTools::minimumAreaRectangle`; OCR and annotation now share one implementation. Independent OpenCV checks pass all 1,085 raw floating-corner cases exactly (`grounding/rectangle-geometry-opencv-comparison.json`). Existing OCR crop/DB goldens pass on Qt5 and Qt6. CLI 3.1.0 saves the cropped mixed-prompt rotation with all four integer corners and its direction exactly equal to the unchanged upstream source (`grounding/batch-rotation-source-comparison.json`). The first CLI invocation used the invalid registry identity `anylabeling`; it failed before inference and is retained separately. The corrected native registry identity is `anylabel`.
+- Florence-2 CUDA and Vulkan caption smoke tests both match upstream tokens, raw text, processed text and regions exactly (`florence/gpu-smoke-v12/comparison.json`). The full 112-case GPU task matrix is running serially with immutable runtime identity and sampled compute-process checks; no final full-backend verdict is claimed yet (`florence/task-matrix-gpu-v12/comparison.json`). Published model assets, common manifest consumers and final aggregate acceptance remain open; vendor-service acceptance remains operator-deferred.
+
+### Unified model gates and original GroundingSAM catalog — 2026-12-02
+
+- The frozen Florence GPU v12 matrix completed 112 cases: CUDA passes all 56, while Vulkan fails eight bus cases (region proposals, referring-expression segmentation, region-to-segmentation and open-vocabulary detection, each in F32/F16 storage). The failures remain recorded in `florence/task-matrix-gpu-v12/comparison.json`. F32 accumulation alone allowed Vulkan to convert F32 operands to F16. The existing `GGML_HINT_STRICT_F32` at Florence's matrix-operation owner preserves the source operands. All eight failing cases now pass exact tokens, raw/decoded text and ordered regions with two repeated forwards and unchanged runtime files (`florence/vulkan-strict-f32-v13/comparison.json`). This replay is not substituted for the complete new-build matrix.
+- Florence's existing native probe now validates pinned model/reference/image/request identities, compares the original framework's tokens/text/regions, and emits typed-output fingerprints plus real warmup-separated p50/p95 timings. The common manifest owns 56 local scenarios (two converted storage formats, two images, fourteen source tasks). The two-row common CPU smoke passes with unchanged execution artifacts (`florence/common-golden-cpu-v14.json`). Full common CPU and serialized CUDA/Vulkan matrices are running in independent frozen build closures; no final full verdict is claimed yet.
+- Generated Florence truth remains an external build artifact, not a checked-in model-output fixture. `run_florence2_reference.py --pack-captures BUS_DIR CAR_DIR --upstream CHECKOUT --output BUNDLE` verifies the pinned source task map and capture identities. Repacking the 28 independent captures reproduces SHA-256 `d4a63870fe4292ec9941cda954fb1f09bfd1d99050ba47d54e2dbd3c41f3de0e` exactly. Supply the bundle through the common runner's existing `--reference florence2_golden=PATH` option. Six invalid digest/case/request combinations fail before inference; an independently altered token truth fails after real inference while preserving its mismatch metrics (`florence/reference-rejections-v14/comparison.json`, seven cases).
+- The SAM owner catalog now includes the exact local SAM-HQ conversion with a null download URL; all 39 published SAM entries retain their URLs. The grounding owner adds the distinct floating detector and the original `grounding-sam` composition. The plugin reads these owners, defaults to source polygon output, omits source-absent detector scores, supports point/box/cropped rotation paths, and reports the local conversion destination when SAM-HQ is missing. Both Qt majors build the affected targets. Qt5's rebuilt SAM catalog contract passes; the earlier failure used the pre-rebuild test executable and is retained. Qt6 passes the four SAM/grounding/Florence public/catalog CTests; its unavailable optional SAM3 real-asset cases are not counted as inference evidence.
+- The prior rotation-bearing Grounding/OpenVision/SAM2 real Run passes three repetitions on each Qt major (`grounding/rotation-qt5-run-repeat3.log`, `grounding/rotation-qt6-run-repeat3.log`). The new original GroundingSAM/SAM-HQ real Run is being repeated independently on both majors (`grounding/hq-real-run-qt{5,6}-repeat3.log`). Final repeat counts are not claimed while those runs remain active.
+- The existing grounding native probe now accepts pinned source captures, reports ordered membership/labels, integer-box and exported-score errors, retains raw box/active-logit errors, and supports the common sampling protocol. Eight local common-manifest rows cover SwinT, SwinB, the distinct floating detector and CountGD on street/bus inputs. Source-QInt8 rows keep exact raw equality; floating all-query differences remain explicit. The full CPU common matrix is running (`grounding/common-full-cpu-v16.json`). GPU and release-profile acceptance, public asset publication and final aggregate CTest remain open. The vendor-service check remains operator-deferred.
+
+### SAM-HQ common mask gate and dual-Qt Run closure — 2026-12-02
+
+- Original GroundingSAM real Run passes all three repetitions on Qt5 (366.67 / 437.38 / 459.51 seconds) and Qt6 (366.31 / 377.53 / 345.34 seconds). The workflow first exercises a missing local HQ conversion, then floating-detector/HQ polygon inference, and finally cropped box-to-rotation inference while preserving the preceding object. Evidence: `grounding/hq-real-run-qt5-repeat3.log` and `grounding/hq-real-run-qt6-repeat3.log`. These timings include host contention and are not performance evidence.
+- The existing grounding probe now authenticates the segmenter and external source masks, checks the complete prompt request before model loading, and reports ordered membership, box/score errors, minimum restored-mask IoU and maximum mask-score error. Eight new structured local manifest consumers cover seven SAM-HQ prompt cases and the original five-mask GroundingSAM composition. The existing IoU >= 0.98 / score error <= 0.005 gate is preserved. The reference runner can package pinned independent captures through `--pack-captures`; outputs remain external build artifacts. Common backend verdicts will be recorded after execution.
+- The final Point Cloud inventory validator passes all 368 entries (247 covered / 114 adapted / 7 explicitly excluded); the repository-wide strict AICore plugin boundary check passes (`build_app/Testing/parity-continuation/pointcloud-map-final.log`, `grounding/common-model-boundary-strict.log`).
+
+### Original GroundingSAM CLI and aggregate gate corrections — 2026-12-02
+
+- The installed CLI-Anything `anylabel` task completes native `ANYLABEL_INFER`
+  with `TASK=grounding-sam`, the distinct fused floating detector and the
+  catalog-resolved SAM-HQ dependency. The CPU bus result is one 96-point bus
+  polygon, with the upstream-absent detection score omitted. The manifest has
+  `ok=1`, `failed=0`, `total=1` and `exit_code=0`. Evidence:
+  `model-port-inspection/grounding/hq-native-cli-v18-comparison.json` and
+  `hq-native-cli-out/bus.json` under the continuation directory.
+- The external SAM-HQ reference rejects all seven corrupted-reference cases
+  before inference: reference hash, segmenter hash, image hash, upstream pin,
+  request, mask hash and mask shape. Evidence:
+  `grounding/samhq-reference-rejections-v17/comparison.json` (7/7 PASS).
+- Common-runner tests pass 176/176; public-C-header syntax checks pass; C API
+  coverage is 1201/1224 (98%). The new common matrix contains 56 Florence rows
+  and 16 detector/SAM-HQ rows. These are manifest consumers, not a completed
+  three-backend verdict while the actual full runs remain active.
+- Aggregate verification found two test-owner errors. CTest ignores a later
+  `COMMAND` property, so the Qt6 virtual display prefix now belongs in the
+  original test registration. The window recreation case now uses a cleared
+  `QPointer` to prove destruction instead of comparing freed allocation
+  addresses. Permission-dependent Qt6 tests run as an ordinary user. WeVisOne's
+  Run probe uses the public runtime's existing `auto` selection by default;
+  its explicit backend argument and all workflow assertions remain intact.
+- The first common Florence CUDA run was interrupted after 35 complete rows
+  and the first candidate of row 36. The host Qt5 CPU workflow's device
+  enumeration opened a 106-MiB CUDA context, which the compute audit correctly
+  rejected. No full PASS is claimed for that run. The new `v19` sequence runs
+  both complete Florence GPU matrices and both complete grounding GPU matrices
+  before starting the host Qt5 aggregate. The independent CPU matrices and the
+  CPU-only Qt6 build do not share that GPU lease.
+- The local publication review now includes the seven model artifacts and a
+  portable independent-source reference archive (28 Florence cases, 16
+  detector/SAM-HQ references, all consumed raw arrays/masks). Its SHA-256 is
+  `909ead85e19cbf7f7593349d610a841f0bc387a2f94df1dd805cddc8eedede97`;
+  all 47 archive members have been read back and checked. Artifacts and member
+  hashes remain outside source code in `model-port-inspection/publication-review`.
+  No remote publication, stable URL, release-profile or speed claim is implied.
+
+
+### Complete SAM2 consumers and isolated aggregate repairs — 2026-12-02
+
+- The common manifest now includes 79 native model-port scenarios: 56 Florence
+  cases and 23 detector/segmenter cases. The seven additional SAM2 consumers
+  cover street point/center/box, inner/edge crop, GroundingSAM2 detector-to-mask
+  composition and OpenVision exemplar-to-mask composition. They reuse the
+  existing public grounding probe, exact catalog filenames and independently
+  captured upstream masks. The unchanged IoU >= 0.98 and score error <= 0.005
+  gates pass for all seven CPU rows with both process candidates. Evidence:
+  `model-port-inspection/grounding/common-sam2-full-cpu-v21.json` (PASS).
+- The existing SAM reference packer now authenticates detector-reference bytes,
+  source family, crop parameters and exemplar conditioning before packaging.
+  All nine SAM2 corrupted-reference cases are rejected, and the common runner
+  suite passes 176/176. Source-framework captures and masks remain external
+  build assets, not native-output-derived fixtures.
+- The previous v19 GPU and v14 Florence CPU runs were interrupted after finding
+  that different report filenames under one parent share the runner's `probes/`
+  directory. Their partial reports remain historical evidence. All full v22
+  task/backend runs use distinct parent directories, frozen execution closures
+  and unchanged numerical assertions. The complete grounding GPU stages now
+  contain all 23 consumers. A combined 23-row CPU run follows the scoped CPU
+  reports. Full backend verdicts remain pending until those runs finish.
+- The ordinary-user Qt6 aggregate completed with 11 failures and one missing-
+  asset skip out of 52 tests. It is retained as a failing aggregate, not a pass.
+  The cold workspace timeout is the existing missing-WebP-plugin environment
+  problem: the repository Docker recipes already declare the package, and
+  installing it in this older validation container makes the original cold
+  download/workspace case pass three times (8.85/10.74/6.91 seconds).
+- The point-cloud UI timeout is a separate fixture-isolation error. Explicit
+  organization/application QSettings use NativeFormat, while the fixture only
+  redirected IniFormat; an ordinary user hits an unwritable profile and the
+  real class-save warning. The existing fixtures now redirect NativeFormat and
+  the process initializes temporary native paths before constructing windows.
+  Product persistence and error handling are unchanged. Dual-Qt rebuilds and
+  complete UI repetitions are being checked. Required real model/input assets
+  are copied with byte-hash verification into the independent writable Qt6
+  cache; its CMake asset root now resolves there. No host model cache is renamed
+  or mutated by permission/negative tests.
+- The portable source-truth archive v2 contains 28 Florence cases, 23 grounding
+  references and all consumed arrays/masks: 69 members, 488597 compressed bytes,
+  SHA-256 `73e3ba7359e93ebae8cd05ea036055c27fcf037c291776d8684357aabdfb4b53`.
+  Readback verifies all 68 payload hashes and sizes against its bundle manifest.
+  The seven GGUF publication artifacts remain separately prepared for review.
+  This is local developer-profile evidence; remote publication, stable URLs,
+  complete backend acceptance and release-profile evidence remain open. The
+  remote GroundingDINO service regression stays operator-deferred.
+
+
+### Aggregate repair follow-up and completed CPU segmenter gates — 2026-12-02
+
+- The SAM-HQ CPU common-runner report is complete: 8/8 scenarios pass, with
+  empty `failures`, empty per-attempt accuracy failures and unchanged execution
+  artifacts (`grounding/common-samhq-full-cpu-v18.json`). It includes direct
+  point/box/negative prompting and original floating GroundingSAM composition.
+  Together with the separately completed SAM2 CPU 7/7 report, these close the
+  two scoped segmenter gates; the full 23-row detector/segmenter report and
+  complete three-backend matrix remain pending.
+- Real upstream KITTI camera/projection and composited screenshot checks pass
+  three repetitions on both Qt majors (`native-kitti-qt{5,6}-repeat3-v24.log`).
+  The unmodified seven consumed upstream fixture files are SHA-256 recorded
+  in `native-pointcloud-fixture-v24.json`.
+- Qt5 repeat testing exposed the complementary settings isolation requirement:
+  the camera panel uses default `IniFormat`, while explicit organization settings
+  use `NativeFormat`. Existing UI fixtures now redirect both formats to their
+  temporary directories. The default-value assertions are unchanged; complete
+  UI repeat verification follows the final dual-format fix.
+- The real generic Run test now restores the reviewed two-object sample after
+  either warm-cache inference or a successful cold detector download. Its old
+  conditional restoration let new rectangles leak into the relation-only
+  sidecar assertion. The first corrected cold run progressed past that assertion
+  and exposed missing private-cache relation text-student/tokenizer assets;
+  both pinned local assets have now been copied and hash checked.
+- CPU-only Qt6 WeVisOne reached a genuine runtime defect: the decoder queried
+  `ggml_graph_plan/compute`, which the CPU registry does not export. The runtime
+  now uses its existing `ggml_backend_graph_compute` path for both CPU host-pool
+  and device graphs. This deletes the duplicate plan/workspace branch without
+  changing graph math. Dual-Qt builds and the strict public boundary check pass;
+  real detection/OCR/matting repetitions and the default CPU AICore gate are
+  queued. This is not a new numerical or performance claim.
+
+Evidence root for these follow-ups:
+`build_app/Testing/parity-continuation/model-port-inspection/grounding/`.
+The initial aggregate failures and superseded attempts remain retained.
+
+### Completed settings and cold-cache Run repetitions — 2026-12-02
+
+- With both QSettings formats isolated, the complete point-cloud UI CTest
+  passes three repetitions on Qt5 (63.59/69.93/72.97 seconds) and Qt6
+  (134.68/134.14/133.40 seconds). The optional real-data case is separately
+  enabled and also passes three repetitions on both majors using unchanged
+  upstream KITTI bytes. The final evidence is
+  `grounding/qt{5,6}-settings-both-ui-repeat3-v25.log` and
+  `grounding/native-kitti-qt{5,6}-repeat3-v25.log`.
+- The corrected generic Qt6 Run path passes all three repetitions
+  (44.43/35.24/35.57 seconds), including a real first detector download followed
+  by cache reuse. The downloaded bytes match the original pinned asset hash;
+  the private cache is restored afterward. Evidence:
+  `grounding/qt6-generic-cold-repeat3-v25.log` and
+  `grounding/qt6-final-v25-summary.json`.
+- WeVisOne CPU detection/OCR/matting repetitions, full dual-Qt aggregates and
+  complete CPU/CUDA/Vulkan native model matrices are still in progress.
+  The remote vendor-service regression remains operator-deferred.
+
+
+### Populated-cache workspace watchdog root cause — 2026-12-02
+
+- The Qt6 aggregate `grounding/final-aggregate-qt6-v25-ctest.log` exposed a
+  plugin-workspace crash at 30.60 seconds after the shared vision-model cache
+  was populated. This is a failed attempt, not an aggregate pass.
+- `grounding/qt6-plugin-crash-gdb-v26.log` locates the main thread inside the
+  unconditional 30-second test timer's `std::exit(1)`, while LocalChatEngine
+  is still executing the real image description through llama/ggml. Static
+  teardown destroys CPU backend state before the active worker has joined.
+- The existing workspace test already permits 240 seconds per image/crop
+  description and has a CTest outer timeout. The conflicting process-exit
+  timer is deleted at its test owner (11 lines removed); every real model,
+  caption, persistence and workflow assertion is retained. Normal application
+  teardown uses the existing engine post routine. No runtime arithmetic or
+  validation threshold changes.
+- The Qt5 probe rebuild and the changed source's clang-format check pass.
+  Both Qt-major plugin/review three-repeat gates and the corrected aggregate
+  remain queued; their reports will determine acceptance. Host runtime tests
+  continue to wait for the exclusive GPU matrices.
+
+
+### Region-description completion queue repair — 2026-12-02
+
+- Removing the conflicting 30-second timer allowed the full Qt6 workspace
+  path to expose a second defect: the region completion returned an image
+  caption with empty editor/sidecar descriptions. The failed v26 aggregate
+  remains at `grounding/final-aggregate-qt6-v26-ctest.log`; its earlier three
+  single-test passes do not establish acceptance for this final change.
+- The reply callback consumed `m_vlmDescribeTargets` but left the completed
+  crop in `m_vlmDescribeQueue`. The next call resubmitted the same crop; after
+  targets ran out, the extra reply took the image-level completion branch.
+  The object-list/editor refresh was never reached. The owner now removes
+  the corresponding crop when consuming its target (one production line).
+- The whole-image portion of the existing workspace test now explicitly
+  clears the preceding batch operation's object selection. Its image request
+  therefore exercises the documented whole-image path, followed by the
+  existing selected-crop, editor and sidecar assertions.
+- Both Qt builds and real-image/crop repetitions plus configured aggregates
+  remain required. The v28 Qt6 queue also builds the existing catalog/probe
+  targets before the unchanged WeVisOne LIGHT CPU gate. The v25 CPU attempt
+  stopped before inference because those binaries were missing; v27 was
+  superseded before it started. No model math or numeric thresholds changed.
+
+
+### Final crop-queue repetitions and explicit CPU gate scope — 2026-12-02
+
+- The corrected Qt6 plugin/review probes pass three repetitions each in
+  `grounding/qt6-plugin-review-repeat3-v28.log`; all original real image/crop
+  persistence assertions remain active. The complete 52-row Qt6 aggregate
+  is running from this corrected build. The superseded v26 aggregate was
+  stopped after its located region-description failure; its partial log is
+  retained, not treated as a full verdict.
+- The current runner's actual default is a 500 MiB minimal per-task budget.
+  WeVisOne exceeds that budget: the v28 unscoped report literally says PASS
+  but contains zero inference rows and a `minimal_skipped_tasks` explanation.
+  `grounding/wevisone-cpu-v28-empty-selection-receipt.json` explicitly marks
+  that report as non-acceptance. The v29 gate selects the existing detection
+  and matting Q8 scenario ids with `--full --scenarios` and requires exactly
+  two passing results. No runner or production validation manifest was changed.
+
+
+### Qt6 source-copy audit after PPOCR favorite failure — 2026-12-02
+
+- The v28 aggregate passes the corrected plugin workspace path in 337.79
+  seconds, including real crop description persistence. The prior v28
+  three-repeat CTest transcript is preserved separately as
+  `grounding/qt6-plugin-review-repeat3-v28-LastTest.log`; all three repetitions
+  include nonempty generated crop captions.
+- PPOCR document testing fails at the unchanged saved-favorite assertion.
+  Three standalone runs of the same old Qt6 executable produce FAIL/PASS/PASS
+  (`grounding/qt6-ppocr-unmodified-repeat*-v30.log`). The Qt6 copy lacks the
+  existing main-worktree `PpocrDialog::refresh/selectRecord` selection-owner
+  repair: obsolete deferred-delete widgets retain the selected favorite entry
+  point. No new product workaround or relaxed assertion is needed.
+- A scoped source hash audit finds 14 different/missing native-source, script
+  and converter files (`grounding/qt6-source-closure-differences-v30.json`).
+  Besides that PPOCR behavior, the compiled C++ differences are the WeVisOne
+  formatting, a SAM catalog comment, the platform export header and an explicit
+  assert include. The queued v31 verification waits for v28/v29 to finish,
+  synchronizes these exact current files, rebuilds, repeats PPOCR/plugin/review
+  three times, reruns all 52 configured Qt6 tests, and executes exactly the two
+  existing WeVisOne Q8 CPU consumers. The frozen host numerical closures remain
+  unchanged. A final aggregate pass is still pending.
+
+
+### Florence GPU closure and Qt6 aggregate follow-up — 2026-12-02
+
+- Both complete Florence GPU reports are **PASS, 56/56**: CUDA and Vulkan
+  each execute both storage formats, both images and all fourteen upstream
+  tasks. Every attempt has exact generated tokens, raw text, decoded text
+  and ordered typed regions; failures and incomplete reasons are empty,
+  execution artifacts are unchanged, and the serial queue records no foreign
+  compute contexts. These remain developer-profile numerical/stability
+  results, without controlled performance or publication acceptance.
+- The Qt6 v28 aggregate is retained as **50/52 PASS**. The corrected full
+  plugin workflow passes in 337.79 seconds. The two failures are distinct:
+  the Qt6 source copy lacks the current PPOCR favorite-row owner fix, while
+  WeVisOne receives SIGTERM during CPU matting at 350.04 seconds. The signal
+  sender is not yet identified; container and cgroup OOM counters are zero.
+  The earlier three CPU real-Run passes do not erase this aggregate failure.
+- The owned Qt6 source copy is synchronized using the 14-path hash audit.
+  The next gate repeats PPOCR/plugin/review and traces WeVisOne signal
+  delivery before the complete aggregate. A following gate enables the
+  repository's OpenCV/FFmpeg recipe and checks all 55 tests, including the
+  three video consumers absent from the OpenCV-disabled configuration.
+- WeVisOne's two Q8 CPU scenarios now explicitly select
+  `wevisone-vlm-2b-q8_0.gguf` with its projector and F32 decoder. The offline
+  list verifies exactly three models plus the pinned input archive and
+  expands exactly the detection and matting commands. The earlier v29
+  whole-task preflight was intentionally interrupted and remains recorded;
+  it is not a failed inference or a passing numerical gate.
+
+Evidence: `florence/common-v22/{cuda,vulkan}/common-full-*-v22.json`,
+`remaining-gates-v22-summary.json`, `grounding/final-aggregate-qt6-v28-ctest.log`,
+`grounding/qt6-source-closure-differences-v30.json`, and
+`grounding/wevisone-cpu-preflight-v33.log`, relative to the model-port evidence
+root stated in the latest-status table.
+
+### Grounding division and host memory-pressure follow-up — 2026-12-02
+
+The v22 Grounding CUDA queue was stopped after its first two completed
+attempts failed source truth despite successful process exits. The street
+case changes the object count; both cases change raw decoder output. The
+retained failure evidence is `grounding/common-v22/cuda/probes/` and
+`grounding/gpu-v22-interrupted-v34.json`. Florence's two completed GPU reports
+remain intact.
+
+The minimal private-session trace compares identical model/image/prompt inputs.
+BERT, every Swin block, all input projections, and the first fusion outputs
+are byte-identical; image position encoding is the first observed difference
+(maximum 4.76837158203125e-7). CUDA's ordinary DIV kernel is compiled with
+fast math. Assigning only ONNX graph DIV nodes to the existing source CPU
+arithmetic backend restores **all 87 captured observations byte-for-byte**,
+including raw final boxes and logits. The fix belongs to the Grounding graph
+scheduler; other operators retain their existing backend choices. Evidence:
+`grounding/cpu-cuda-stage-comparison-v34.json`,
+`grounding/cpu-cuda-encoder-decoder-comparison-v34.json`,
+`grounding/cpu-cuda-all-observations-v35.json` and
+`grounding/grounding-div-contract-v35.log`. The two production contracts pass.
+Fresh full backend reports belong to `grounding/common-v35/{cuda,vulkan}/`;
+trace equality alone does not close those gates.
+
+The Qt6 v31 PPOCR/plugin/review repetition stage passes. Its WeVisOne Run
+receives SIGTERM again; signal tracing locates an external root sender. The
+host `earlyoom` journal identifies the exact host test PIDs in both v28/v31
+failures and 32--33 GiB RSS, with available RAM and free swap below 5 percent.
+This userspace termination does not increment container/kernel OOM counters.
+The journal is retained as `grounding/qt6-wevisone-earlyoom-v36.log`.
+The existing host service and desktop processes remain untouched. The v36
+queue prepares the existing OpenCV/FFmpeg build, then waits for the numerical
+matrices before the large-memory repetitions and the full 55-row single-job
+Qt6 aggregate. Final acceptance still requires completed reports.
+
+
+### Complete Qt6 video build and serialized final queues — 2026-12-02
+
+The OpenCV-enabled Qt6 v36 link failure is traced to a stale AUTOMOC output:
+C++ compilation defines `HAS_OPENCV_FACE_CAPTURE`, but the existing
+`moc_VideoFrameReader.cpp` still contains the no-OpenCV empty signal table.
+Running the existing CMake `cmake_autogen` driver regenerates both signals;
+no source workaround or replacement dependency is added. The v38 build passes
+all 71 remaining actions and the configured inventory contains all 55
+qAnyLabeling rows, including video UI, SAM3 frames and video dataset.
+
+Evidence below is relative to
+`build_app/Testing/parity-continuation/model-port-inspection/grounding/`:
+
+- `qt6-opencv-build-v36.log` retains the original unresolved-signal failure;
+  `qt6-video-automoc-refresh-v38.log` records regeneration;
+  `qt6-opencv-build-v38.log` and `qt6-opencv-test-inventory-v38.log`
+  establish the complete built closure and 55-row inventory.
+- `qt6-opencv-acceptance-v38-summary.json` waits for the three numerical
+  reports before the high-memory WeVisOne repetitions, video/plugin repeats,
+  complete serial aggregate and explicit two-scenario CPU common gate.
+- `qt5-watchdog-acceptance-v37-summary.json` retains the rejected
+  Ninja-style subdirectory target on the host Make build. The corrected v39
+  queue derives actual executable targets from the configured CTest inventory
+  and requires Qt6 v38 PASS before starting host build/runtime acceptance.
+
+The linked build and inventory are complete. The newly enabled video UI,
+SAM3 frames and video dataset tests also pass 3/3 in the v40 smoke run
+(`qt6-opencv-video-smoke-v40.log`). The pending complete runtime queues do
+not yet establish a dual-Qt aggregate PASS.
+
+
+### Complete Grounding CPU matrix closure — 2026-12-02
+
+The combined full CPU report passes all 23 consumers with two successful
+process attempts per row, empty per-row accuracy failures, empty global
+failures/incomplete reasons and unchanged execution artifacts. Evidence is
+`grounding/common-v22/cpu/common-full-cpu-v22.json` under the established
+`model-port-inspection` root. The interrupted outer waiting wrapper is not
+reported as a successful process: `report-reconciliation-v40.json` verifies
+the independent child's complete report and retained final PASS log.
+
+This covers four detector variants, direct SAM-HQ and SAM2 prompting/cropping,
+and original GroundingSAM, GroundingSAM2 and OpenVision compositions. Raw
+SwinT/SwinB boxes and active-token logits are exact; the floating detector and
+CountGD retain their declared typed-output gates rather than claiming raw
+query-order identity. CUDA/Vulkan grounding and the complete Florence CPU
+report remain in progress.
+
+The host Qt5 plugin plus all 43 configured native test executables also build
+successfully (`grounding/qt5-all-targets-build-v40-summary.json`). Qt6's
+OpenCV-enabled plugin and video executables resolve all libraries and load
+only Qt6 (`grounding/qt6-opencv-linkage-v40.json`). These are build/linkage
+results; the complete serialized runtime aggregates are still pending.
+
+
+### Florence complete three-backend source-truth closure — 2026-12-02
+
+Florence's full CPU report now passes 56/56 consumers. Combined with the
+retained CUDA and Vulkan reports, each backend has 56 passing rows, two
+successful process attempts per row, empty accuracy/global failures and
+incomplete reasons, and unchanged execution artifacts. All source text,
+generated tokens and structured regions match the independent reference.
+Both F32 and F16-storage/F32-compute variants cover fourteen tasks on two
+images. Evidence is `florence/common-v22/{cpu,cuda,vulkan}/common-full-*-v22.json`
+and `florence/three-backend-closure-v40.json` under the established evidence root.
+
+This closes the Florence developer-profile numerical and stability matrix.
+It does not establish a performance improvement or a release-profile A/B.
+Grounding CUDA/Vulkan, final complete dual-Qt runtime aggregates and public
+model/catalog download closure remain open. The remote vendor service remains
+operator-deferred.
+
+
+### Task-owned publication consumers and refreshed final queues — 2026-12-02
+
+Florence and Grounding public preset entries now expose a borrowed nullable
+`download_url`. Their owning catalogs leave all six new preset URLs null
+until the exact reviewed artifacts are published. The existing catalog dump
+and qAnyLabeling model projection consume those fields directly; the existing
+shared downloader, digest verification and task cache paths remain the owners
+of preparation. SAM-HQ already has the corresponding nullable catalog field.
+No placeholder publication URL or second plugin model table is introduced.
+
+The affected Qt5 and Qt6 plugin/catalog/contract targets build successfully.
+Qt6 public task contracts pass 2/2; the headers also compile as C11. Strict
+plugin boundary and changed-code formatting checks pass. The Qt6 catalog
+exports the existing 691 published rows with valid HTTPS URLs and digests,
+and advertises zero unpublished model URLs. Evidence is retained under
+`model-port-inspection/grounding/`: `catalog-url-build-qt5-v41.log`,
+`catalog-url-build-qt6-v42.log`, `catalog-url-contracts-qt6-v43.log`,
+`catalog-url-public-c11-v43.log`, `catalog-url-boundary-v43.log`,
+`catalog-url-export-qt6-v43-summary.json` and
+`qt6-catalog-url-source-copy-v43.json`. Final formatting-only catalog rebuilds
+also pass on both Qt majors.
+
+The idle v38/v39 acceptance waiters were superseded before inference began.
+The current Qt6 v43 queue covers the current source/build closure and waits
+for the numerical matrices, then runs the high-memory repetitions, full
+55-row aggregate and explicit WeVisOne CPU scenarios. Host Qt5 v44 follows
+Qt6 PASS. The frozen Grounding GPU v35 matrix remains independent of these
+builds. Actual publication, immutable download URLs, common fixture/catalog
+registration and real cold-download/warm-cache checks remain required.
+
+
+### Download preparation owner and backend composition — 2026-12-02
+
+The successful-download callback now resumes the existing `runDetection()`
+preparation path for primary and dependency models alike. The direct-inference
+bypass, dependency flag and all assignments to that flag are removed. This
+ensures that primary-file readiness cannot bypass a missing SAM partner.
+Both Qt plugin builds pass. The current Qt6 real cold-download/warm-cache Run
+path passes three repetitions (95.21 seconds), with downloaded bytes matching
+the original pinned SHA-256 and unchanged execution artifacts:
+`grounding/qt6-download-resume-cold-v46-summary.json`. The separate final Qt5
+queue includes an isolated cold-cache repetition without modifying the user's
+shared model cache. Unpublished Grounding assets still require publication
+before their own cold-download acceptance can execute.
+
+The complete frozen v35 CUDA report retains eight passing detector consumers
+and fifteen segmentation failures before inference. Their cause is a comparison
+between canonical `cuda` and the SAM display name `CUDA0`. Composition exchanges
+host images, typed boxes and host masks between independent task contexts;
+there is no shared accelerator tensor requiring device identity. The unnecessary
+same-backend restriction is deleted, and the probe records the actual segmenter
+backend. The v46 CPU two-scenario SAM-HQ/SAM2 smoke passes; GPU smoke and complete
+GPU matrix acceptance remain in progress, with unchanged accuracy thresholds.
+
+All 77 changed AICore and qAnyLabeling code files match the independent Qt6
+source copy (`grounding/qt6-final-source-audit-v46.json`). The current Qt6 v47
+closure builds and registers all 55 tests, then waits for numerical PASS before
+high-memory WeVisOne repetitions, repeated video/plugin tests, the full runtime
+aggregate and the explicit CPU common gate. Host Qt5 v48 follows Qt6 PASS.
+Both final queues snapshot runtime artifacts before execution and require
+unchanged content afterward. Superseded idle waiters and failed reports remain
+recorded separately; queued work is not reported as completed acceptance.
+
+
+The v46 segmenter smoke now passes all two-scenario rows on CPU, CUDA and
+Vulkan, with two successful process attempts per row. Actual recorded SAM
+backends are CPU, CUDA0 and Vulkan0; 380 compute audit samples contain no
+foreign compute context (`grounding/segmenter-three-backend-closure-v46.json`).
+The complete 23-row GPU reruns are `grounding/common-v47/{cuda,vulkan}/`.
+
+The final Qt6 v49 queue overlaps only ordinary CPU tests with the exclusive
+GPU matrix. Its CMake cache has CUDA/Vulkan disabled and its container has no
+GPU device mappings. It runs 54 regular registrations first, then waits for
+numerical PASS before the deferred WeVisOne registration, repetitions and
+explicit common CPU scenarios. Their checked disjoint union covers the exact
+55-row inventory. Host Qt5 v50 follows Qt6 PASS and includes a real isolated
+cold-download/warm-cache check. Idle v47/v48 waiters were superseded before
+runtime testing; their interruption receipts remain retained.
+
+### Filename-focus compatibility correction — 2026-12-02
+
+The Qt6 v49 regular aggregate blocked in the existing point-cloud task-dialog
+save-labels case. The visible chooser had the correct directory but no filename.
+The independent v51 reproducer confirms that Qt preserves a focused filename
+edit in `QFileDialog::selectFile()`; directory-loaded retries alone also fail.
+Feature 28 now moves focus to the dialog before selecting the requested path.
+Save, open and directory probes pass on both Qt majors, with one completion
+callback each. The failed aggregate and screenshot remain retained; no timeout
+or assertion is relaxed. Rebuild/three-repeat UI and complete runtime acceptance
+now use the Qt6 v52 and host Qt5 v53 queues. The v47 frozen GPU numerical queue
+is independent of these Qt artifacts and remains active.
+
+Evidence under `build_app/Testing/parity-continuation/model-port-inspection/grounding/`:
+`file-dialog-before-qt6-v51.log`, `file-dialog-focus-qt6-v51.log`,
+`file-dialog-after-qt{5,6}-v51-summary.json`,
+`qt6-pointcloud-modal-v49.png`, `qt6-pointcloud-blocked-v49-interruption.json`,
+and the v52/v53 queue summaries. Final runtime PASS is still required.
+
+
+The current v52 OpenCV-enabled Qt6 closure now passes `test_qt_compat` and
+all seven focused registrations three consecutive times (323.15 seconds):
+point-cloud UI, plugin, review status, PPOCR document, video UI, SAM3 frames,
+and video dataset. Each point-cloud repetition passes 155 cases; its separate
+KITTI capability case remains covered by the explicit v25 native-fixture
+repetitions. The Qt5 plugin, all 43 test executables and QtCompat test rebuild
+also complete successfully (`grounding/qt5-focus-build-v51-summary.json`).
+The v52 regular 54-row aggregate is running; the deferred WeVisOne row,
+explicit CPU model scenarios and final Qt5 aggregate remain pending.
+
+
+The Qt6 v52 regular aggregate now passes all 54 selected registrations in
+712.27 seconds, including the real GroundingSAM-HQ Run (286.22 seconds).
+`grounding/qt6-regular-closure-v55.json` confirms that all 65 snapshotted runtime
+artifacts remain unchanged. The complete 55-registration claim still waits for
+the serialized WeVisOne registration, repetitions and explicit common CPU
+scenarios after the GPU numerical queue; host Qt5 v53 remains queued.
+
+### Complete CUDA numerical readback — 2026-12-02
+
+The frozen v47 Grounding CUDA full matrix finishes all 23 rows, with two
+successful process attempts per row and stable repeated inference. Its verdict
+is FAIL: 21 rows pass, while `grounding-samhq-bus-negative` has mask IoU
+0.9588487380189534 against the unchanged 0.98 floor, and
+`grounding-sam2-street-point` has mask score error 0.00577583909034729 against
+the unchanged 0.005 ceiling. Their CPU controls pass (negative-only IoU 1.0;
+SAM2 score error 0.0034718215465545654). The report is
+`grounding/common-v47/cuda/common-full-cuda-v47.json`; the queue receipt records
+7509.077 seconds, unchanged runtime artifacts and no foreign compute contexts.
+Vulkan continues independently. The private v58 boundary diagnostic captures
+encoder features and replays them through the decoder to separate encoder
+arithmetic from decoder precision before choosing a production fix. No
+threshold or source reference is changed. Qt6 v52 and Qt5 v53 final acceptance
+queues remain pending until the corrected numerical gate passes; the completed
+Qt6 54-row regular aggregate remains focused evidence for its recorded build.
+
+### Vulkan interruption correction — 2026-12-02
+
+The v47 Vulkan run was interrupted after three complete detector rows and one
+attempt of the fourth. An owned host CPU boundary diagnostic initialized a
+102 MiB CUDA context while loading the CUDA-linked AICore, so the exclusive
+GPU audit correctly terminated the matrix. This is an execution overlap, not
+a Vulkan numerical verdict; no full Vulkan pass is claimed. The frozen files
+remain unchanged. `grounding/vulkan-v47-interruption-v58.json` records the
+cause and affected PID. Host CPU diagnostics now run before GPU diagnostics,
+and a complete Vulkan rerun is required after the numerical correction.
+
+### Attention precision diagnosis — 2026-12-02
+
+Private v58 encoder-feature replay separates the two CUDA failures: replaying
+CPU features makes SAM2 score error pass at 0.001348644, while SAM-HQ remains
+below its mask IoU floor. F32 accumulation alone does not repair either path.
+The isolated v59 manual F32 attention experiment passes the unchanged gates:
+SAM-HQ negative-only mask IoU 0.999526995 / score error 0.000062078 and SAM2
+street-point IoU 0.998051062 / score error 0.002891928. The subsequent optional
+SAM-HQ accumulation experiment was interrupted by an unrelated Qt5 annotation
+process initializing a CUDA context; only the owned diagnostic process group
+was stopped. These are completed individual experiments, not a complete matrix
+PASS. See `grounding/sam-boundary-v59-partial-readback.json` and its retained
+compute audit. A scoped encoder/decoder experiment precedes any production
+change and complete three-backend revalidation.
+
+### Authorized model publication — 2026-12-02
+
+The operator supplied the Asher-1 Hugging Face account and authorized creating
+a model repository. `Asher-1/AnyLabeling-GGUF` has been created and the seven
+exact-byte GGUF files, converter snapshots, source notices and portable truth
+bundle are uploading. Publication remains unverified until the receipt records
+the immutable commit and anonymously verified remote sizes and SHA-256 values.
+Receipt: `publication-review/publication-v60-receipt.json`.
+
+### SAM2 reuse audit and continuation hold — 2026-12-02
+
+The user requested a full reuse audit before implementation/publication
+continues. The baseline already implements SAM2/SAM2.1 in the shared SAM task.
+All 31 corresponding catalog rows, download URLs and SHA-256 entries are
+unchanged; the consumed large F16 model hashes to the original Hugging Face
+asset. Grounding composition accepts an existing `aicore_sam3_ctx*` and calls
+`aicore_sam3_segment_pvs_rgb()`. There is no new SAM2 engine, converter or task
+library. SAM2 composition and source-reference validation are existing-task
+consumption, not a model port. The new SAM-HQ weights require a distinct ViT-L
+and HQ feature branch, implemented as a variant in that existing owner.
+
+Acceptance is blocked by three current findings: the unconditional manual F32
+attention call in the existing Hiera encoder; `-ffp-contract=off` applied to
+the entire shared SAM translation unit; and the full SAM glob sending HQ to a
+generic probe that requires a tracker, which HQ correctly does not provide.
+The first two changes affect old callers beyond the explicit float-resize
+adapter and lack complete regression/performance A/B. The latest frozen v63
+smoke passes both CUDA rows, but the Vulkan SAM2 source case fails twice at
+score error 0.007557004690170288 > 0.005. This is not proof that the original
+SAM2 implementation was defective or that the attention change caused the
+Vulkan failure; that causal comparison has not been performed.
+
+The reviewed inference code remains intact. Upload is paused; the new model
+repository has only `.gitattributes` visible and no committed model files.
+The seven prepared assets contain no SAM2 model. The detailed
+[reuse audit](../../../../build_app/Testing/parity-continuation/model-port-inspection/reuse-audit-v67/REUSE_AUDIT.md)
+records the source/model comparison, numerical evidence, bounded adapter/HQ
+justifications and required corrections. TODOS2.md tracks the open findings.
+
+### Scoped SAM reuse compatibility implementation — 2026-12-02
+
+Primary-source research and local isolation experiments selected an explicit,
+immutable SAM2 execution profile in the existing AICore SAM owner. Native is
+the default; qAnyLabeling selects X-AnyLabeling's floating Pillow preprocessing
+and source-sensitive F32 matrix operands/accumulation. The existing strict-F32
+backend route is reused. No second SAM2 engine, converter, task library or
+weight repository was introduced; the original 31 SAM2 URLs/digests remain.
+
+R1's unconditional Hiera precision change is removed from the native path.
+R2's shared `sam3.cpp` floating-point compilation override is removed; source
+normalization lives in the existing `source_math.cpp` owner with retained ONNX
+golden tests. R3's generic tracker probe excludes HQ and a mandatory dedicated
+source-mask consumer covers its model. The video model list also excludes HQ,
+whose tracker creation continues to reject the unsupported capability.
+
+Qt5/Qt6 affected targets build; C11 public headers, strict plugin boundaries,
+177 runner tests, both majors' four focused contracts and a two-forward Qt6
+OpenVision worker pass. Frozen v69 Vulkan smoke passes both original gates in
+two independent attempts: SAM2 street-point IoU 0.9983237827934355 / score error
+0.0032931864261627197; HQ negative IoU 0.9992432739213275 / score error
+0.000048220157623291016. Thresholds and independent goldens are unchanged.
+
+Complete 23-scenario CPU/CUDA/Vulkan acceptance, native original/candidate LIGHT
+comparison and final Qt5 model paths are still running; this entry is not a
+complete acceptance claim. Publication remains paused pending final readback.
+Research and reproducible evidence:
+`build_app/Testing/parity-continuation/model-port-inspection/reuse-compatibility-v68/RESEARCH.md`
+and its `v69/` receipts; full matrix outputs are under
+`grounding/common-v69/` (CPU-only Qt6 container outputs under
+`build_app/Testing/facet_contour_ab/gpu-native-linux/qt6-noble/sam-reuse-v69-results/`).
+
+
+### SAM reuse final-source CPU and Qt readback — 2026-12-02
+
+The frozen v69 source-profile CPU matrix passes all 23 scenarios, with two
+independent process attempts, one warmup and two measured inferences per
+attempt; its failure list is empty. SAM2's minimum mask IoU is
+0.9913456405068982 and maximum mask score error is 0.002624034881591797;
+SAM-HQ's minimum mask IoU is 1.0. The CPU execution closure's 24 file hashes
+remain unchanged. Final Qt6 Grounding/HQ real Run registrations both pass
+(347.19 seconds), with the target HQ model and two actual forwards confirmed
+in the retained detail log and no missing-resource skips.
+
+The native original/candidate comparison separately passes both declared LIGHT
+SAM2 Q8 models on CPU/CUDA/Vulkan: all six mask hashes and numeric metrics are
+identical. This is focused regression evidence, not a full 31-model runtime
+or controlled performance claim. The final complete GPU matrices use the
+captured four-thread source conditions; an independent eight-thread source
+capture explains the retained interrupted thread-mismatch experiment without
+changing production code, reference captures or thresholds. CUDA/Vulkan full
+acceptance and the queued final Qt5 distinct-frame video still remain pending.
+
+The official HQ-SAM 2 and alternative portable C++ runtimes were also checked.
+HQ-SAM 2's distinct Hiera HQ checkpoint cannot substitute for the pinned ViT-L
+HQ preset. The existing AICore owner and published SAM2 bytes remain the
+selected integration boundary. Reviewable evidence and explicit limits:
+`build_app/Testing/parity-continuation/model-port-inspection/reuse-compatibility-v68/v69/FINAL_ACCEPTANCE.md`
+and `acceptance-summary.json`. Publication remains paused.
+
+
+### Official model inventory and UI continuation — 2026-12-02
+
+The active local upstream pin is X-AnyLabeling-GGML
+`52017c623014d5c8f23bce90761d9f1df9a8a9e1`. Resolving its model registry
+through every referenced auto-label config yields 204 model configurations
+and 91 adapter types: 193 configs reference ONNX weights, one references a
+TensorRT engine, seven use `.pt`/`.pth` files only, and three have no direct
+weight-file path. Florence-2 is one of those three, but its
+`microsoft/Florence-2-large-ft` Hugging Face ID is a local inference checkpoint
+and remains a GGUF migration target; GroundingDINO API and Remote Server are the
+two service-only entries. This count is distinct from the current 691 GGUF asset
+rows across 29 AICore owners, because catalog rows include quantizations and
+dependent files. `MODEL_MATRIX.md` now lists the exact per-type denominator
+and counts; its older `served-by-equivalent` dispositions are explicitly
+historical and do not close any current exact-checkpoint row.
+
+No ONNX Runtime or TensorRT shared library is present in the frozen v69
+`libAICore.so`; inference uses GGML. The OCR source converter and face model
+path nevertheless preserve ONNX-derived graph programs and interpret them by
+building GGML operations. This is not ONNX Runtime inference, but it leaves
+model topology dispatch in production. Under the user's native migration
+requirement, those interpreter paths remain open: converters may read ONNX,
+while production sessions should construct fixed GGML graphs from the selected
+model architecture and weights. Do not call the OCR or face rows fixed-graph
+native migrations until the runtime interpreters are removed and parity gates
+remain green.
+
+The previous “equivalent catalog family” rows in `MODEL_MATRIX.md` are now
+workflow compatibility notes only. They do not close exact upstream model
+coverage. Every local upstream checkpoint must map to its architecture-specific
+GGUF, catalog digest/cache row, public AICore consumer, source-truth tests on
+CPU/CUDA/Vulkan, and a selectable UI entry. The two service-only entries are
+tracked separately; Florence-2 remains in local migration scope. The baseline
+model matrix and exact scope are recorded
+in `MODEL_MATRIX.md`.
+
+The panel's workbench position above the canvas matches upstream. Upstream
+model selection adds provider groups, search, favorites, custom config loading,
+and downloaded-file actions. The current C++ selector is a flat task-family
+combo paired with quantization/backend controls. The UI continuation is to add
+catalog-derived search/grouping and exact GGUF model selection without creating
+a parallel model table or accepting ONNX/TensorRT model files. Florence,
+GroundingDINO, OCR, SAM and WeVisOne task controls remain conditionally visible
+for their owning model.
+
+Remote GroundingDINO real-service verification remains deferred by the user's
+explicit prior choice. The current process has no configured
+`GROUNDING_DINO_API_TOKEN`; local protocol fixtures do not substitute for a
+vendor-service pass.
+
+### 2026-12-02: Catalog-derived model picker continuation
+
+The upstream `main` ref currently resolves to the same `52017c623014d5c8f23bce90761d9f1df9a8a9e1` commit as the local GGML baseline; its resolved `models.yaml` still has 204 entries and 91 adapter types. No new source adapter denominator was found in this live recheck. qAnyLabeling now adds a searchable task/family/exact-GGUF dialog, persistent per-file favorites, and exact quantization selection, all projected from its existing AICore catalog-backed model records. The test exercises the Florence exact-file selection. Qt5 window execution and actual Qt6 compilation are pending; download-state controls and a GGUF-only custom-model workflow are still open. This changes model navigation only and does not claim new checkpoint ports.
+
+Follow-up audit: the browser also projects the existing GroundingDINO API and
+Remote Server pseudo-model records, so both official service entries remain
+selectable through their current owners. The plugin-window test now checks both
+service selections and task-specific GroundingDINO API controls. The existing
+`ChatModelPopup` was reviewed for reuse: it owns provider-specific string IDs,
+vision metadata and a provider/favorites two-section list, while annotation
+selection requires task → family → exact filename and task-specific routing.
+That row/popup contract cannot express the model hierarchy without replacing
+the chat selection behavior, so the annotation browser keeps its Qt tree owner.
+The Qt gates remain pending until the updated plugin test executes.
+
+### Picker validation correction — 2026-12-02
+
+The catalog picker now builds on Qt5 and Qt6. The updated Qt6 plugin-window
+test passes its exact-file, service-route, task-control and catalog-shape
+assertions. It verifies that local picker leaves are `.gguf`, the two service
+rows remain pseudo-models, and a family/filename pair cannot resolve to two
+different tasks. The Qt5 build passes; its heavyweight plugin-window test is
+still running the cached-model integration path. The original chained
+`QStringBuilder` form failed Qt5 compilation and crashed during Qt6 model-tree
+construction; explicit string appends fix both. The task picker does not add
+ONNX or TensorRT model loading, and downloaded-state/file-management controls
+remain open under the shared AICore catalog/cache ownership.
+
+
+### Final picker-test outcome — 2026-12-02
+
+The Qt5 cached-VLM window test reached its 1200-second timeout during AI
+Describe and returned no assertion verdict. With CLOUDVIEWER_DATA_ROOT set to
+a fresh isolated empty directory, the Qt5 plugin-window test passed the
+picker and catalog assertions in 1.78 seconds. The corresponding Qt6.4.2 test
+passes in 1.47 seconds. Exact GGUF selection, task/family hierarchy, service
+routes and task-specific controls are verified on both Qt majors; the
+cached-model Qt5 inference path remains unverified by this window test.
+
+
+### Final scoped Vulkan fix and dual-Qt workspace readback — 2026-12-02
+
+OpenVision F32 now uses the existing strict-F32 matrix operand hint at its
+GGML graph owner. This resolves both stable Vulkan 2 px bus failures to 0 px
+without changing the original <=1 px gate. Every manifest consumer of this
+checkpoint passes on CPU, CUDA and Vulkan (three scenarios each, two independent
+process attempts each, unchanged execution artifacts). Shared SAM2 inference
+and published SAM2 weights are reused. The scoped result does not replace the
+frozen v69 23-row matrix with a fresh full-final-binary qualification.
+
+The model-picker cache path now reuses task directories rather than the first
+model's complete filename, and its existing test distinguishes valid-looking
+and malformed cache-display fixtures for two same-task files. Qt5 5.15.2 and
+Qt6 6.4.2 build and pass real-GL workspace checks. Three populated-cache
+repetitions per major also pass stored image/region VLM description assertions;
+the old Qt5 cached-window timeout does not reproduce under xvfb/xcb. These
+workflow fixtures do not measure caption quality. Evidence and source hashes:
+`build_app/Testing/parity-continuation/model-port-inspection/grounding/common-v81-scoped-strict-f32/`
+(`receipt.json`, `cached-workspace-receipt.json`, `runtime-contract-readback.json`).
+
+The inventory extractor now pins the requested source commit 52017c623014d5c8f23bce90761d9f1df9a8a9e1
+and its 31 existing tests pass. The new structural receipt enumerates all
+204 configs / 91 adapters; manifest dependency declarations are not promoted
+to proven executable consumers. The checkpoint bindings, custom GGUF import,
+cache-file management, fresh full release acceptance and publication remain
+open as recorded at the top of `TODOS2.md`. Runtime linkage contains GGML and
+no ONNX Runtime or TensorRT inference dependency. ONNX-derived GGML operations
+remain GGML inference; the source serialization format alone does not justify
+rewriting that existing owner. Vendor-service acceptance remains explicitly
+operator-deferred with no process token and no live-service PASS claim.
+
+## Exact RF-DETR source continuation — 2026-12-03 (v92–v94)
+
+The existing RF-DETR GGML owner now accepts pinned X-AnyLabeling Nano, Small,
+Medium, Base and Base-COCO exports through five local F32 catalog entries.
+The offline converter verifies source/config/template digests, reconstructs
+QKV tensors, omits training groups, and preserves the Base export's fixed
+position grid and pruned backbone. Application inference uses the public
+typed AICore API and native GGML; ONNX Runtime is limited to the truth probe.
+
+Nano/Small/Medium pass nine CPU scenarios (18 process attempts), including
+positive bus images, explicit negative synthetic images and exact ordered
+300-result low-threshold comparisons. F32 convolution inputs correct the
+source-profile drift caused by the stock F16 im2col operation; the legacy
+model path retains its previous numerical choices. Qt5 and Qt6 each pass
+the three RF-DETR registrations three times. The expanded five-checkpoint,
+15-scenario CPU gate is running; Vulkan/CUDA wait behind the active full
+Grounding and OCR gates. Evidence is under
+`build_app/Testing/parity-continuation/model-port-inspection/rfdetr-v91`,
+`rfdetr-v93` and `rfdetr-v94`.
+
+The current structural inventory binds 15 of 204 configurations across the
+91 adapter types. These are dependency declarations, not 204 completed model
+ports. Official RF-DETR Large has a 768-channel backbone and two projector
+levels (80/20), unlike the existing same-name 384-channel single-level GGUF;
+its SHA-pinned topology receipt remains separate from implemented ports.
+Publication and live vendor-service acceptance retain their existing status.
+
+
+## Exact RF-DETR detection and legacy compatibility checkpoint — 2026-12-03 (v97)
+
+All six official Nano, Small, Medium, Base, Base-COCO and Large detection
+exports now have local F32 conversions in the existing RF-DETR GGML task.
+Large reuses that owner with its verified 768-channel backbone, P3/P5
+projectors and 24-head/two-level/four-point cross-attention. There is no
+application ONNX Runtime or TensorRT inference dependency. All 18 selected
+CPU source-truth scenarios pass (36 successful process attempts), with
+unchanged score/box/rank gates. The three RF-DETR CTest registrations pass
+three repetitions on both real Qt5 and Qt6 runtimes. All 44 previously
+published models retain bit-exact CPU typed boxes, scores and binary-mask
+digests against the preceding frozen runtime, including repeated padded-BGR
+inputs. This is scoped numerical/compatibility evidence, not a performance
+or full-release claim.
+
+Evidence: `build_app/Testing/parity-continuation/model-port-inspection/rfdetr-v97/cpu-completion-receipt.json`,
+`legacy-compatibility-receipt.json` and `gpu-receipt.json` in the same folder.
+Vulkan/CUDA use the latest v97 frozen runtime and remain queued after the
+full Grounding, D-FINE and OCR gates. Older RF subset GPU queues were
+superseded before GPU execution; their completed CPU receipts remain intact.
+The structural inventory now binds 16 of 204 configurations, across the
+91 upstream adapters; these declarations do not establish 204 completed
+ports. RF-DETR Seg-Preview is the next exact export under inspection.
+Custom GGUF import/file-management retains the v88 dual-Qt acceptance.
+Publication remains paused and real vendor-service verification remains
+explicitly deferred by the operator.
+
+## Exact D-FINE segmentation continuation — 2026-12-03 (v130–v131)
+
+All five pinned upstream D-FINE-seg N/S/M/L/X exports now have local F32 GGUF
+conversions in the existing D-FINE GGML owner. Source/configuration hashes,
+asset digests, public catalog capabilities and 15 numeric manifest scenarios
+are registered. There is no ONNX/TensorRT inference dependency in the application.
+The public image/mask ABI retains caller-owned buffers and actual row strides.
+
+The complete 23-row CPU matrix passes 46 independent process attempts:
+eight detection scenarios plus three segmentation scenarios per model
+(positive bus, original gate image, and bus at confidence 0.01). Segmentation
+has exact ordered boxes, maximum score error 4.873e-6 and minimum mask IoU
+0.99990485; count/classes and repeated padded-BGR detections/masks agree.
+The score/box/mask gates remain 0.005 / 1.5 px / 0.99.
+
+The initial N-model discrepancy was in the offline reference: ONNX Runtime
+1.28's PadFusion replaced explicit zero padding before MaxPool with implicit
+pool padding, changing negative boundary activations. An isolated negative-input
+reproducer fails in 1.28 and matches ONNX zero-padding semantics in 1.32.
+The segmentation probe requires ORT >=1.32 and records its version. The failed
+old-reference metrics and minimal reproduction are retained under
+`model-port-inspection/dfine-seg-v128-trace/reference-padding-reproduction.json`;
+no GGML arithmetic was changed to emulate that reference defect.
+
+Qt5 and native Qt6 pass the D-FINE public contract and real annotation workflow
+three times each: polygon/rectangle selection, source IoU 0.7, mask fineness,
+Replace/preserve behavior and detection-only control visibility. The existing
+CLI-Anything path advertises `TASK=dfine-segment`; real polygon/mask and rectangle
+exports pass, and unsupported rotation output fails explicitly. Shared mask
+polygon conversion reuses the RF-DETR path. A catalog-name grouping fix also
+makes the non-quantization-suffixed D-FINE variants individually selectable.
+
+Evidence: `build_app/Testing/parity-continuation/model-port-inspection/dfine-seg-v130/`
+contains `cpu-completion-receipt.json`, `dual-qt-cli-receipt.json`, the CPU
+validation report, CLI receipts and Qt repeat logs. Vulkan/CUDA 23-row runs are
+queued after the existing RF GPU matrix with an immutable runtime, probe,
+manifest and runner. These queued rows are not PASS. Dataset-level accuracy,
+publication and native Windows/macOS acceptance remain open.
+
+The regenerated inventory has 22 exact source-checkpoint declarations out of
+204 configurations / 91 adapters. Declarations do not establish completed
+consumer/UI/backend/release acceptance: `complete_upstream_parity=false` and
+204 missing qualified consumer bindings remain. The two root TODO documents
+must therefore remain. Earlier detection-only descriptions of unimplemented
+D-FINE segmentation are historical and superseded by this checkpoint.
+
+## RF-DETR change-scope audit and regression correction — 2026-12-03 (v134–v144)
+
+The large RF-DETR change was an extension of the existing AICore task, not a
+second engine. The preceding `968a267c0` change touched 20 task files
+(968 insertions / 421 deletions). That scope contains necessary export adapters,
+but the source-arithmetic condition was broader than its demonstrated need.
+
+| Change | Required evidence / decision |
+|--------|------------------------------|
+| Exact official checkpoints | The six detection exports and Seg-Preview have different source weights/configurations from the previously published same-family GGUFs. The offline converter pins ONNX and YAML hashes and preserves fixed position grids, pruned blocks and source output semantics. Reusing the old filename/family alone would not establish exact migration. |
+| Large topology | Its 768-channel backbone, P3/P5 projectors and 24-head/two-level/four-point cross-attention require extensions in the existing loader/projector/decoder. The old same-name 384-channel, single-level asset cannot substitute for this checkpoint. |
+| Input/output adaptation | The source resize/normalization, global class/query TopK and Seg-Preview mask-logit resize belong to the existing image/postprocess/segmentation owners. No parallel public ABI, plugin model table or inference library was added. |
+| Broad arithmetic routing | Binding fused source reductions to every `XAnyLabeling` model unnecessarily changed the six detection graphs. This was over-scoped. `Config::uses_fused_source_math()` now limits that path to the segmentation export; detection uses the established GGML operators. |
+| Detection attention scaling | Tensor/graph comparison against the accepted frozen v97 runtime found an additional K scaling absent from that baseline. Restoring Q-only scaling recovers the strict CPU detection ranks. Mathematical equivalence does not imply identical rounded TopK results. |
+| GPU F32 operands | Source F32 graphs now use the existing `GGML_HINT_STRICT_F32` on F32 matrix products. The default GPU F16 operand conversion caused materially different boxes on earlier Vulkan runs. This precision choice does not yet close all CUDA ordering failures. |
+
+The narrowed implementation passes all 21 selected official-export CPU
+scenarios (42 independent process attempts), with unchanged count, ordered-label,
+score, box and mask gates. All 44 previously published GGUFs retain bit-exact
+CPU typed boxes/scores and binary-mask digests against the earlier frozen
+baseline. The relevant C ABI/plugin/real D-FINE annotation checks pass three
+repetitions on Qt5 and native Qt6. These are numerical/compatibility results;
+no speedup or complete RF-DETR GPU acceptance is claimed.
+
+CUDA Base at confidence 0.01 still fails the strict 300-candidate ordering gate:
+two pairs exchange ranks (four positions). Diagnostic same-class box matching
+accounts for all 300 candidates, with maximum matched score error 1.038e-5 and
+box error 0.166 px, but **does not replace the failed ordered comparison**.
+CPU/CUDA trace differences are visible already at patch embedding and grow
+through the backbone. Separate strict LayerNorm/Softmax experiments did not
+resolve the rank failure and were not added to production. Full Vulkan/CUDA
+matrices are executing from the v142 frozen closure.
+
+Evidence: `build_app/Testing/parity-continuation/model-port-inspection/rfdetr-v142/`
+contains `cpu-completion-receipt.json`, `legacy-compatibility-receipt.json`,
+`dual-qt-receipt.json` and `cuda-base-diagnosis/rank-diagnosis.json`.
+The independent hint experiments and tensor comparisons are retained in
+`rfdetr-v146-hints/` and `rfdetr-v147-trace/`. Application inference links no
+ONNX Runtime or TensorRT library; those frameworks remain offline references.
+
+## D-FINE complete backend checkpoint — 2026-12-03 (v140)
+
+The fixed runtime now passes the complete 23-scenario matrix on CPU, CUDA
+and Vulkan: eight detection scenarios and fifteen segmentation scenarios for
+N/S/M/L/X, with 46 successful independent process attempts per backend.
+All reports retain the original count/rank/score/box/mask limits, empty
+failures and unchanged runtime/probe/manifest/runner artifacts. The resolved
+devices are `cpu`, `CUDA0` and `Vulkan0`; minimum segmentation mask IoU is
+0.99990485 / 0.99973126 / 0.99982735 respectively (limit 0.99).
+
+Two owner-level fixes were necessary. Folded constant uploads and the
+ReduceMax identity tensor now carry `ggml_set_input`, preventing the Vulkan
+scheduler from leaving a view's base unallocated. The existing strict-F32
+matrix-product hint prevents GPU operand downconversion from changing
+low-confidence TopK/NMS membership. No backend skip, numeric-limit change or
+application ONNX/TensorRT dependency was introduced.
+
+The earlier v130 CUDA report resolved CPU in all 23 rows and is explicitly
+invalid as CUDA evidence. v136 repaired allocation but still failed all five
+low-threshold segmentation cases on each GPU; those failed records remain.
+The probe now rejects a requested/resolved backend mismatch. The final receipt
+is `build_app/Testing/parity-continuation/model-port-inspection/dfine-seg-v140/final-acceptance.json`.
+Dataset accuracy, native Windows/macOS, publication and controlled performance
+acceptance remain separate open gates.
+
+
+### RF-DETR full GPU readback — 2026-12-03 (v142 frozen runtime)
+
+The complete 21-scenario runs have finished: CPU 21/21 PASS, CUDA 17/21
+PASS, Vulkan 20/21 PASS. The CUDA failures are Small, Base, Base-COCO and
+Large at confidence 0.01; Vulkan fails Medium at that threshold. Actual
+devices are CPU / CUDA0 / Vulkan0 and execution artifacts stayed unchanged.
+Seg-Preview's three scenarios pass on every requested backend.
+
+Offline same-class box assignment is retained strictly as diagnosis: all
+300 CUDA detections can be paired within the existing score/box limits,
+but their ordered results differ. Vulkan Medium pairs only 299/300 by
+class, so the remaining failure also affects the TopK membership boundary.
+No candidate reordering by source outputs, CPU fallback, assertion change
+or acceptance through assignment was introduced. Full acceptance remains
+FAIL. Receipt: `build_app/Testing/parity-continuation/model-port-inspection/rfdetr-v142/full-backend-readback.json`.
+
+The common v144 Grounding CUDA/Vulkan queue has now started. Its selected
+OCR CUDA leg passes the Japanese public-pipeline scenario, while six
+standalone legacy probes skip: their embedded inline backend loader anchors
+to `bin/aicore_tests` rather than the ggml library directory. The loader
+anchor is being corrected at the shared owner; this report is not complete
+OCR CUDA acceptance.
+
+
+### SCRFD reuse and backend-loader continuation — 2026-12-03 (v154/v155)
+
+- Reused the published SCRFD 10G BKPS F32/F16 GGUFs and the existing
+  FaceDetect graph. Both carry the exact upstream detector source digest
+  `6289de5b582242f5f187afe9d868ef25f627ae5acec740506a913d62a504079c`;
+  no second inference implementation or model conversion was introduced.
+- The existing context now accepts finite confidence/NMS-IoU updates before
+  postprocessing and reports its actual backend through additive C ABI
+  functions. Existing callers retain model defaults until they set them.
+  The plugin copies the catalog IoU default and emits the source rectangle /
+  five-point labels, reversed groups and integer pixel coordinates.
+- Five focused CTest registrations pass three times on Qt5 5.15.2 and
+  Qt6 6.4.2, including real SCRFD/D-FINE Run paths, the plugin, FaceDetect
+  ABI and shared backend registry. The final Qt6 source snapshot includes
+  the current workspace's SDK/export dependencies; an earlier incomplete
+  copy failed compilation and is not claimed as a product Qt6 defect.
+- The strict SCRFD source gate executes all eight F32/F16 CPU scenarios
+  twice with padded BGR input, typed results and actual CPU identity.
+  Default and empty cases pass (4/8). Low confidence returns 872 detections
+  versus 870 upstream; low-IoU counts agree at 618 but the ordered boxes /
+  landmarks diverge. All four low-threshold rows remain FAIL. Numeric gates
+  and ordering were not relaxed, and no CPU convolution rewrite was added
+  to disguise these failures.
+- Standalone OCR probes embedded the inline loader in `bin/aicore_tests`,
+  making that executable directory the wrong backend-module search root.
+  The shared loader now anchors to the ggml runtime library on Unix/Windows.
+  Both Qt builds pass; selected OCR CPU/CUDA/Vulkan and SCRFD GPU checks are
+  serialized behind the active complete Grounding GPU run. The failed v144
+  six-skip OCR CUDA report remains retained; the loader fix alone is not
+  numerical CUDA acceptance.
+- The aggregate SDK asset catalog includes tokenizer JSON companions.
+  `test_catalog_dump_urls --json` preserves the validation model interface's
+  GGUF-only contract; other assets remain in the public aggregate catalog /
+  plain URL output and the manifest input dependencies. The model runner's
+  path validation was not weakened. Its 183 tests and the inventory's 31
+  tests pass.
+- The refreshed inventory is still PARTIAL: 204 configs / 91 adapters, now
+  23 source dependency declarations, with executable qualification still
+  unverified by that structural checker. Both TODO documents remain open.
+  Publication and vendor-service acceptance retain their prior status.
+
+Evidence: `build_app/Testing/parity-continuation/model-port-inspection/`
+contains `scrfd-v154/cpu-and-ui-readback.json`, the strict
+`scrfd-v154/cpu/validation-cpu.json`, `upstream-52017c-v155-inventory.json`
+and the serialized `common-v154-followup/receipt.json`. Final dual-Qt logs
+are recorded in `scrfd-v154/dual-qt-v155-receipt.json`.
+
+
+### IDE restart recovery — 2026-12-03 (v156–v166)
+
+Acceptance is still **incomplete**. The pinned inventory remains 204 configs /
+91 adapters; v162 verifies 25 source dependency declarations after checking
+that the old PPOCR classifier URL has byte-identical content. This is not 25
+qualified ports: all executable consumer/release bindings remain explicit
+open work. Neither root TODO document may be deleted on this evidence.
+
+The IDE restart interrupted the v144 Grounding runs and the incomplete v160
+OCR closure. Their logs and prior receipt states are preserved in
+`build_app/Testing/parity-continuation/model-port-inspection/restart-v165/interrupted-runs.json`;
+stale RUNNING states do not establish a completed run. Detached continuation
+processes now use the verified, physically copied v161 runtime (141 hashed
+files), whose inference library is unchanged from v154. CPU runs cover the
+complete 23 Grounding and 161 OCR scenarios. GPU work waits for those CPU
+source gates, since OCR can invoke an independent GPU reference, then runs
+Grounding Vulkan/CUDA, the selected OCR/SCRFD follow-up, and complete OCR
+CUDA/Vulkan in sequence. These are pending gates, not PASS receipts.
+
+The v161 OCR closure includes the previously missing bench/orientation
+executables and offline helper scripts. Four representative closure smoke
+scenarios pass both attempts with unchanged artifacts. Eight existing
+quantization limits were made explicit in structured accuracy checks using
+the unchanged values already enforced by their probe arguments; no numerical
+limit was relaxed. The common runner's 183 tests, inventory's 31 tests and
+strict plugin boundary check pass after the changes.
+
+Two qAnyLabeling tests now consume `aicore_sample_catalog_*` instead of reading
+the removed `input_assets` array directly from the validation JSON. Archive,
+member, size and SHA-256 assertions are preserved. Complete Qt5/Qt6 builds and
+the original 57-registration aggregate are in progress. The Qt6 source copy
+was refreshed coherently and CMake regenerated the embedded sample catalog /
+private archive dependency; OpenCV is restored to retain all three video/SAM
+registrations. Missing targets are not removed from the acceptance selection.
+
+SCRFD diagnosis isolates its low-threshold divergence to the embedded GGML
+graph outputs: supplying captured heads to the pinned source postprocessor
+reproduces the native typed detections. Temporary F32 convolution/sigmoid
+experiments correct some counts but still fail ordered source comparison;
+none was promoted to production and the four CPU failures remain open.
+RF-DETR retains the scoped ten-file change (117 added / 120 deleted lines);
+its five GPU low-threshold failures remain open, without another engine or
+broader arithmetic rewrite. Publication and live vendor-service status remain
+unchanged.
+
+Evidence root: `build_app/Testing/parity-continuation/model-port-inspection/`:
+`upstream-52017c-v162-inventory.json`, `ocr-source-alias-v162/`,
+`ocr-full-v161/closure-smoke/validation-cpu.json`, `restart-v165/`,
+`dual-qt-aggregate-v163/` and `scrfd-v156-raw/corrected-fixture/raw-comparison.json`.
+
+
+### YOLO source canvas and published-weight reuse — 2026-12-03 (v173–v179)
+
+The exact source audit compares upstream release convolution tensors with the
+already published F32 GGUF rather than creating another inference engine or
+reconverting equivalent weights. YOLOv8s and YOLOv8n match all 63 learnable
+convolutions and biases; YOLOv8m matches all 83. The remaining DFL convolution
+is verified as the fixed `arange(16)` operation. This proves weight identity,
+not end-to-end model or release qualification. Other scales remain under audit.
+
+The first isolated failure was preprocessing ownership: upstream's pinned
+YOLO adapter calls fixed-square `letterbox`, while the existing AICore path
+reduces padding modulo stride. Keeping a shared pre-padded canvas makes the
+five YOLOv8s source detections agree, but that diagnostic alone does not test
+original-image preprocessing. The additive `aicore_yolo_options_set_letterbox_auto`
+option selects the full canvas in qAnyLabeling. Its default preserves existing
+AICore consumers, and classification retains its independent crop transform.
+
+A physically copied native runtime now passes original-image F32 bus,
+low-threshold and synthetic-empty source smoke cases. Bus outputs match 5/5;
+low-threshold outputs match 26/26. Maximum center error is below 0.000074 pixels
+and maximum score error is below 0.0000005. Both sides return zero detections
+for the empty case, and all captured runtime files remain unchanged. This is
+CPU F32 smoke evidence only. The nine-row F32/F16/Q8 source gate, default YOLO
+regression and actual CUDA/Vulkan legs are separate acceptance requirements.
+YOLOv8n's three-quantization source CPU gate is also running separately; no
+result is inferred from bit-exact F32 weights.
+
+Application inference remains the existing typed AICore/GGML path. ONNX Runtime
+is confined to the offline pinned-source oracle; no application inference
+backend or dependency was added. The manifest uses the same existing per-box
+IoU, score, center and unmatched-result checks, plus repeated-output stability.
+Six YOLOv8s source scenarios expand to nine rows and include low confidence and
+empty input. New source dependencies do not qualify the separate tracking,
+sliced detection or detector/SAM composition that happens to use those weights.
+
+Evidence: `build_app/Testing/parity-continuation/model-port-inspection/`
+contains `yolov8-v173-source/{tensor-identity-v174.json,canvas-comparison.json}`,
+`yolov8-v173-source/v178-smoke/receipt.json`,
+`yolov8n-v175-source/{tensor-inspection.json,cpu-v179/}` and
+`yolov8m-v177-source/tensor-inspection.json`.
+
+### Published YOLOv8 reuse and quantization readback — 2026-12-03 (v178–v184)
+
+The five published YOLOv8 F32 models reuse the exact upstream learnable
+weights and biases: 63 convolution groups each for n/s, 83 for m, and 103
+each for l/x. Every fixed DFL convolution and every remaining GGUF weight is
+accounted for. The missing l/x F32 files were acquired through the existing
+native catalog service and verified against their catalog digests. This is
+weight identity, not inference qualification.
+
+YOLOv8s passes three original-image F32 CPU smoke scenarios. YOLOv8n's
+nine-row CPU source gate passes seven rows over two process attempts each:
+all F32/F16 rows and Q8 empty input pass; Q8 bus/low-threshold rows fail.
+The Q8 bus center error is 6.13048 px against the unchanged 2.5 px limit.
+An independent diagnostic evaluates the exact dequantized GGUF weights in
+the pinned source graph: those weights alone already produce 5.79352 px
+error and the low-threshold count mismatch. Native-versus-same-weight
+comparison remains below 0.8 px, but does not replace independent source
+truth. No arithmetic rewrite, threshold relaxation, result reassignment or
+published-weight overwrite was made to hide this failure.
+
+Four source checkpoints and 24 additional scenarios are now declared in the
+shared sample catalog/common manifest. Together with s, five scales expand
+to 45 full source rows per backend. The v183 inventory reports 32 checkpoint
+dependency declarations across the unchanged 204 configs / 91 adapters;
+none is automatically an accepted executable port. CPU/CUDA/Vulkan source
+runs and the existing default YOLO regression still require terminal audited
+receipts. ONNX files are offline truth fixtures only; native inference remains
+in the existing monolithic AICore GGML owner.
+
+Qt6 v172 passes 13 focused registrations three times with unchanged runtime
+hashes. Qt5's cases also pass, but a shared runtime changed during that run,
+so its artifact gate fails. The v176 physical-copy attempt additionally
+exposed absolute RUNPATH entries that could still load shared build libraries.
+The v182 continuation preserves the original 61 CTest commands/properties,
+sets the frozen runtime library search path, and audits actual resolved
+libraries before 21 focused registrations and the complete 57-registration
+aggregate, three times per Qt major. Earlier invalid receipts are retained.
+These fresh gates remain open; neither root TODO document is complete.
+
+Evidence root: `build_app/Testing/parity-continuation/model-port-inspection/`:
+`yolov8-v173-source/v178-smoke/`, `yolov8n-v175-source/cpu-v179/`,
+`yolov8n-v175-source/quantization-diagnosis-v180.json`,
+`yolov8{m,l,x}-v177-source/tensor-inspection.json`,
+`upstream-52017c-v183-inventory.json`, `yolov8-v183-source/`, and
+`dual-qt-aggregate-v163/*v182*`.
+
+
+### Published catalog boundary and fresh fixture repair — 2026-12-03 (v185–v188)
+
+The aggregate SDK catalog includes local conversion recipes with empty download
+URLs. The validation exporter now omits those recipes at its existing published
+asset boundary. Qt5 and Qt6 each export the same 691 pinned published GGUF rows;
+their published metadata is unchanged. All 24 local recipes remain available
+through the SDK. A published entry without a SHA-256 pin still fails, and the
+common runner's 183 tests pass. The frozen inference libraries are unchanged.
+
+The fresh five-scale YOLOv8 source gate selects exactly 15 weights and expands
+to 45 rows per backend. CPU inference is running with two process attempts per
+row; Q8 failures remain visible. Existing default regression and actual
+CUDA/Vulkan runs are still required. Earlier attempts that failed catalog
+preflight are retained and establish no inference acceptance.
+
+Qt6's first v182 focused repetition skipped the generic Run path because its
+container asset mirror omitted the RAM demo. The failure is retained. All 68
+RAM dataset members were verified against the shared sample catalog and copied
+to the mirror; the same frozen binaries and assertions are rerunning in v187.
+Qt5's focused gate and the complete 57-registration aggregate remain open.
+Grounding 23-row and OCR 161-row CPU runs continue; their GPU queue remains
+serialized. YOLO11s source acquisition/reuse inspection has started, without
+claiming a new executable port or introducing another inference engine.
+
+Evidence root: `build_app/Testing/parity-continuation/model-port-inspection/`:
+`catalog-v185/receipt.json`, `yolov8-v186-source/receipt.json`,
+`dual-qt-aggregate-v163/qt6-focused-v182-before-fixture-repair-v187.json`,
+`dual-qt-aggregate-v163/qt6-fixtures-v187.json`, and `yolo11s-v188-source/`.
+
+
+### YOLO11 exact-source conversion and runner repair — 2026-12-03 (v188–v191)
+
+The existing YOLO graph/converter now consumes the pinned YOLO11s export:
+87 learned convolution groups and all 175 F32 GGUF tensors are accounted for
+and bit-exact. Three local recipes, two offline source assets and six source
+scenarios expand to nine rows per backend. Catalog labels say acceptance
+pending; download URLs remain empty. No second inference engine or production
+ONNX dependency was added. The plugin reads the existing public catalog.
+
+The first CPU gate passes eight of nine rows. Q8 low-threshold count is
+28 versus 26 upstream. Exact dequantized weights in the official graph yield
+27 boxes; the native F32 graph with those same weights also yields 27, with
+maximum score error 5.365e-7 and center error 0.000145 px. This separates
+weight quantization from native Q8 arithmetic without qualifying either
+source mismatch or relaxing count checks. Failed original reports remain.
+
+The runner's final identity check now reloads both the manifest and its native
+sample catalog, fixing a false changed-manifest failure. Its 184 tests and
+the inventory's 31 tests pass, including separate manifest/catalog mutations.
+Fresh source closures use the repaired runner; the frozen inference libraries
+and numeric thresholds are unchanged. Qt6's four owning catalog/plugin tests
+pass 3x with zero skips and unchanged artifacts; 691 published rows retain
+identical metadata. Qt5 waits for the shared pybind build before its owning
+build and fresh YOLO11 CPU gate. Published URL assertions remain strict;
+three local recipes require empty URLs and explicit pending labels instead.
+
+YOLOv8's retained initial CPU report has 39/45 numeric passes and six Q8
+failures. v191 repeats its complete source matrix with the runner repair.
+The default matrix also lacks a structured numeric accuracy threshold; its
+strict preflight was not weakened and default acceptance remains open.
+
+The inventory has 35 source dependency declarations across 204 configs / 91
+adapters, but 204 qualified consumers remain unverified by that structural
+checker. Shared YOLO11 weights do not qualify BoT-SORT or SAHI workflows.
+Full dual-Qt, Grounding 23-row, OCR 161-row and serialized CUDA/Vulkan gates
+remain open. Publication stays held; vendor-service acceptance retains the
+operator's explicit deferral. Both root TODO documents must remain.
+
+Evidence root: `build_app/Testing/parity-continuation/model-port-inspection/`:
+`yolo11s-v188-source/durable-converter/`,
+`yolo11s-v188-source/native-quantization-isolation.json`,
+`yolo11s-v190-build/`, `yolo11s-v190-source/`, `yolov8-v191-source/`,
+`yolov8-v186-source/receipt-before-runner-identity-fix-v191.json` and
+`upstream-52017c-v190-inventory.json`.
+
+
+The v192/v193 readback additionally runs the existing qAnyLabeling picker
+against the updated native catalog: Qt6 passes three repetitions, zero skips,
+with a frozen-runtime loader audit and unchanged artifact hashes; Qt5 is
+queued. The runner identity regression now executes the complete `main`
+path: unchanged input passes, independent manifest/catalog mutations fail,
+and restoring the pre-fix predicate in an isolated process makes the same
+test fail. The complete 184-test runner suite passes again. Evidence:
+`yolo11s-v192-picker/qt6-receipt.json` and
+`runner-identity-v193/{regression-proof.json,full-suite.log}` beneath the
+continuation evidence root. These checks do not qualify inference accuracy.
+
+### YOLO26 reuse and audited continuation — 2026-12-03 (v194–v198)
+
+The pinned YOLO26s source reuses the existing published F32/F16/Q8 GGUFs and
+the existing native graph. All 102 learned convolution groups are uniquely
+identified; small BN-fusion rounding differences mean this is not bit-exact
+weight identity. The existing source probe now executes the pinned end-to-end
+postprocessor. One shared offline source asset and six manifest scenarios
+cover nine rows per backend; no inference graph, converter, published model,
+model catalog or digest-header change was needed for this family.
+
+Fresh CPU source gates finish with unchanged execution artifacts: YOLOv8
+39/45, YOLO11 8/9 and YOLO26 7/9. Every F32/F16 row passes. The retained Q8
+failures still fail the original count/score/box limits. For YOLO26, exact
+dequantized Q8 parameters in the official graph already produce maximum score
+error 0.02786982 against the unchanged 0.02 bound and 16 low-threshold boxes
+versus 15 upstream. Changing native arithmetic alone cannot eliminate those
+parameter-quantization failures. The generic YOLO default regression still
+fails strict preflight because it lacks a structured numeric threshold.
+
+Qt5 and Qt6 each pass the four owning catalog/asset/plugin registrations 3x,
+with zero skips, frozen-library loader audits and unchanged artifacts. Both
+retain identical metadata for all 691 published export rows; the public native
+sample API verifies/prepares the new pinned source fixture from a warm cache.
+This does not establish cold-download acceptance. Both Qt majors also finish
+the existing 21-registration focused gate 3x, zero skips and unchanged files.
+The v190 owning catalog gates and v192 picker repetitions now pass on both Qt
+majors, superseding their earlier queued status below.
+
+The new Grounding CPU gate passes all 23 scenarios with an empty failure list
+and unchanged execution artifacts. v198 removes an unrelated OCR/full-Qt wait
+from the first serialized GPU stage: Grounding Vulkan then CUDA are running;
+heavy OCR stages still wait for OCR CPU and the complete Qt aggregate. All
+remaining GPU results require terminal reports. OCR CPU and the complete
+57-registration dual-Qt aggregate remain open.
+
+The inventory now records 38 source dependency declarations across the same
+204 configs / 91 adapters; none is a substitute for a qualified workflow
+consumer. Sharing YOLO26 weights does not qualify TrackTrack, SAHI or a
+TensorRT-engine configuration. Runner 184/184, inventory 31/31, strict plugin
+boundaries and C API coverage (1225/1248, target 95%) pass. Publication remains
+held, and vendor-service acceptance remains explicitly deferred. Both root
+TODO documents must remain.
+
+Evidence root: `build_app/Testing/parity-continuation/model-port-inspection/`:
+`yolo26s-v194-source/{registration-receipt,parameter-identification,quantization-diagnosis}.json`,
+`yolo26s-v195-build/`, `yolo26s-v197-source/receipt.json`,
+`yolo11s-v190-source/receipt.json`, `yolov8-v191-source/receipt.json`,
+`dual-qt-aggregate-v163/qt{5,6}-focused-v182.json`,
+`restart-v165/{cpu-receipt,queue-dependency-repair-v198}.json` and
+`upstream-52017c-v196-inventory.json`.
+The v196 unrelated-model preflight failure is retained separately; v197
+selects exactly the three YOLO26s models before inference.
+
+### Pose owner fix and OBB source reuse — 2026-12-03 (v199–v209)
+
+The existing pose inverse transform stepped through `(x,y,visibility)` as
+pairs, corrupting visibility and subsequent coordinates. The owner now uses
+the loader-validated 2D/3D stride, transforms only x/y, and clips boxes/points
+to the source image. Two focused regressions cover both strides. The public
+ABI, graph, catalog, digests and published models are unchanged by this fix.
+The existing source probe consumes typed pose/OBB results and the pinned
+upstream preprocessing/postprocessing; ONNX remains an offline truth fixture.
+Pose negative controls reject swapped joints, invalid visibility and a 100 px
+shift of an occluded point. OBB controls reject wrong orientation, extents and
+classes, while accepting the geometrically equivalent angle plus pi. A real
+five-box detection capture confirms unchanged comparison behavior.
+
+The pose CPU gate finishes 7/9 with unchanged artifacts. Every F32/F16 row and
+Q8 empty input pass. F32 bus maximum joint error is 0.00013648 px and visibility
+error 5.9605e-7. Q8 bus loses one of four detections and visibility error is
+0.02004427 against 0.02; Q8 low-threshold score error is 0.02676199 and visibility
+error 0.03142768. Exact dequantized Q8 parameters in the official graph already
+lose the bus detection and exceed the low-threshold visibility bound. This
+does not qualify native Q8 arithmetic or waive any source mismatch. v201's
+ambiguous repeated metric leaf failure remains; v202 uses explicit summary
+metric paths. A runner regression also rejects a missing summary and an
+occluded-point error. The numeric limits are unchanged.
+
+The OBB source export requires 1024 input. All 111 convolution groups match
+the existing published 1024-input GGUF family uniquely, with small fusion
+rounding differences; identification alone is not acceptance. Two shared
+offline assets and eight scenarios expand to 12 rows per backend. CPU v208
+finishes 6/12, unchanged execution artifacts: all four F32 scenarios and both
+quantized empty inputs pass. Default/low-threshold F16 has two unmatched
+source/native pairs, and Q8 has nine plus maximum score error 0.02239722
+against 0.02. The additional high-confidence input changed from 0.75 (still
+capped at 300 boxes) to 0.9 (38 upstream boxes); native F32/F16/Q8 return
+38/36/44. This sampling repair leaves default/low inputs and all error limits
+unchanged. v206's original 12-row report remains. Independent parameter
+substitution reproduces F16/Q8 set differences in the official graph and
+also leaves native-versus-same-weight differences. Both causes remain open.
+
+v200 and v205 each pass five owning CTest registrations 3x on both Qt majors,
+zero skips and unchanged frozen files (79 Qt5 / 47 Qt6). Loader audits require
+the public tests to resolve the frozen shared AICore and account for the
+geometry test's static AICore_test linkage. Earlier invalid loader receipts
+are retained. Both majors preserve all 691 published export records and
+verify/prepare the new assets via the public native API from a warm cache;
+no cold-download claim is made. Runner 185/185, inventory 31/31 and strict
+plugin boundaries pass. No RF-DETR edits were made for these checkpoints.
+
+Inventory v209 records 42 checkpoint dependency declarations across 204 configs
+and 91 adapters, with all 204 qualified workflow consumers still unverified by
+the structural checker. Grounding CPU 23/23 passes; actual Vulkan and subsequent
+CUDA, full OCR CPU/GPU, complete 57-registration dual-Qt and YOLO GPU gates
+still require terminal reports. Publication remains held; vendor-service
+acceptance retains the explicit user deferral. Both root TODOs must remain.
+
+Evidence root: `build_app/Testing/parity-continuation/model-port-inspection/`:
+`yolo26s-pose-v199-source/{parameter-identification,quantization-diagnosis}.json`,
+`yolo26s-pose-v200-build/`, `yolo26s-pose-v202-source/`,
+`yolo26s-pose-v203-controls/`, `yolo26s-obb-v204-source/`,
+`yolo26s-obb-v205-build/`, `yolo26s-obb-v207-controls/`,
+`yolo26s-obb-v208-source/` and `upstream-52017c-v209-inventory.json`.
+
+### Segmentation source semantics and retained quantization failures — 2026-12-03 (v210–v226)
+
+YOLO26s segmentation reuses the published F32/F16/Q8 GGUFs and the existing
+AICore graph. All 118 learned Conv/ConvTranspose groups (236 tensors) are
+uniquely identified against the pinned official source, with no unmatched
+parameters. One shared offline truth asset and six structured scenarios expand
+to nine rows per backend. ONNX is used only by the offline reference probe.
+
+The existing mask owner now exposes an explicit probability-bilinear policy
+and borrowed cropped canvas windows. qAnyLabeling applies the pinned source's
+probability interpolation, crop, fragment filtering, first-contour selection,
+closed polygon and inverse coordinate mapping. Its old nearest/largest path
+was not equivalent. Other consumers retain the legacy nearest/logit behavior,
+including the nonzero legacy setter contract. No parallel inference engine,
+published model, model-catalog or digest-header change was introduced.
+
+Qt5 and Qt6 each pass ten owning registrations three times with zero skips,
+unchanged frozen artifacts (189/82 files), verified library resolution and
+identical metadata for all 691 published exports. Real Run saves four closed
+F32 bus/person polygons; their 28/25/16/20 vertices agree exactly with the
+pinned source on both Qt majors. The public sample API verifies/prepares the
+source fixture from a warm cache; this is not cold-download evidence.
+
+CPU v222 completes 7/9 with unchanged execution artifacts. All F32/F16 and
+all empty-input rows pass. F32 bus/low-threshold masks have IoU 1 and polygon
+error 0. Q8 bus mask IoU is 0.99195854, but polygon error is 103.15857408 px
+and one polygon has a different vertex count, failing the unchanged 5 px /
+zero-unmatched bounds. Q8 low-threshold returns 14 versus 16 source boxes,
+score error 0.05867527, minimum mask IoU 0.82777778 and six unmatched polygons.
+The prior v219 empty-reference failure remains; v222 handles the upstream's
+None mask only when no detection exists and rejects missing nonempty masks.
+Seven retained-output controls accept unchanged/cyclic polygons and reject
+open polygons, zero masks, swapped instances, shifted points and missing
+vertices. Runner 186/186 passes with strict summary-metric regression checks.
+
+Offline parameter substitution in the official graph reproduces Q8 bus's
+103.15857408 px polygon error and vertex-count mismatch. Native versus that
+same-weight graph still differs (bus polygon error 84.64456938 px; low input
+14 versus 16 boxes). Quantization and native arithmetic remain separate open
+causes; neither substitution agreement nor a passing mask IoU waives polygon,
+count or score failures. F16's tiny low-confidence masks also differ from the
+same-weight framework diagnostic despite passing absolute source limits.
+These diagnostic graphs do not replace the original-source acceptance oracle.
+
+Inventory v224 records 44 checkpoint dependency declarations across 204 configs
+and 91 adapters; all 204 qualified workflow consumers remain unverified by
+that structural checker. Grounding CPU passes 23/23; actual Vulkan is running,
+with CUDA queued. Segmentation's Vulkan/CUDA rows follow the existing serial
+GPU queue; full OCR and the complete 57-registration dual-Qt aggregate remain
+open. Publication remains held, vendor-service acceptance retains the explicit
+user deferral, and both root TODOs must remain.
+
+Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
+`yolo26s-seg-v210-source/parameter-identification-complete.json`,
+`yolo26s-seg-v218-build/`, `yolo26s-seg-v217-readback/ui-source-polygons.json`,
+`yolo26s-seg-v222-source/cpu/validation.json`,
+`yolo26s-seg-v223-controls/receipt.json`, `yolo26s-seg-v225-quantization/`,
+`upstream-52017c-v224-inventory.json` and `continuation-v226/readback.json`.
+Earlier failed build, fixture and acceptance receipts are retained.
+
+### YOLOv8s segmentation source and real UI checkpoint — 2026-12-03 (v227–v245)
+
+The pinned `yolov8s_seg-r20230620` source reuses the published F32/F16/Q8 GGUFs
+and existing AICore inference graph. All 77 Conv/ConvTranspose groups, including
+the fixed DFL projection, uniquely match all 153 tensors; maximum F32 parameter
+difference is 3.8146973e-6. This is parameter identification with fusion rounding,
+not bit-exact weight identity. One shared offline checkpoint and six structured
+scenarios expand to nine rows per backend. No new inference engine, GGUF,
+model-catalog or digest-header entry was introduced; ONNX stays offline-only.
+
+The pinned non-end-to-end segmentation postprocessor returns canvas-space boxes;
+the reference probe now uses the pinned inverse transform before comparing the
+native source-image boxes, while retaining the original returned coordinates.
+Its first unnormalized diagnostic remains failed. A second probe defect treated
+matching empty masks and absent polygons as an unclosed polygon. Matching
+absence is now accepted only when both polygons and both masks are empty;
+nonempty closure, vertex count, instance, coordinate and mask gates stay strict.
+All eleven retained-output controls pass, including one-sided pixel/shape loss
+rejection. The original v229 CPU failure and v232 interrupted diagnostic remain.
+
+The final owning runtime's CPU v244 source matrix completes 5/9 with unchanged
+runtime, source and execution artifacts. Both positive F32 rows and all three
+empty-input rows pass. Default F32 has 6/6 matched instances; low threshold has
+21/21, including one matching empty mask. All F32 masks have IoU 1 and nonempty
+polygon vertex error 0. Remaining original-limit failures are:
+
+| Scenario / precision | Minimum mask IoU | Maximum polygon error (px) | Unmatched polygons |
+|---|---:|---:|---:|
+| Default / F16 | 0.99975403 | 9.54594155 | 0 |
+| Default / Q8 | 0.98789280 | 19.24046030 | 3 |
+| Low threshold / F16 | 0.99472296 | 9.54594155 | 1 |
+| Low threshold / Q8 | 0.90705128 | 25.81378629 | 11 |
+
+All detections still match in these four rows; polygon topology and geometry
+remain failed against the unchanged 5 px / zero-unmatched requirements, and Q8
+low threshold also fails mask IoU 0.98. Offline same-weight substitution already
+reproduces F16's 9.54594155 px default polygon error, so native arithmetic alone
+cannot remove this failure. Q8 substitution reproduces three default topology
+mismatches, while native versus that same-weight framework retains another
+polygon mismatch and 19.24046030 px error. Tiny low-confidence masks show further
+framework/native differences. These diagnostics do not replace the original
+source oracle, alter quantized weights or waive any gate.
+
+Both Qt majors pass eleven owning registrations three times, zero skips, with
+frozen loaders, unchanged artifacts (189 Qt5 / 82 Qt6 files) and identical 691-row
+published metadata. The existing Run fixture covers both segmentation families.
+YOLOv8s real Run saves one bus, four people and one tie, with closed vertex counts
+27/23/22/20/15/14; both Qt-major sidecars have exact source vertices and maximum
+score error 3.5762787e-7. Preserve appends all six instances. Public sample catalog
+and warm-cache preparation pass on both majors; cold download is not claimed.
+The v236 Qt5 build was correctly rejected when concurrent SDK example metadata
+changed during compilation; v239 repeats against a stable current snapshot.
+The 330 asset records themselves remain unchanged by that SDK edit.
+
+Runner 186/186, inventory 31/31 and strict plugin boundaries pass. The manifest
+regains HEAD's one-space indentation without changing parsed values, ordering
+or any threshold. Inventory v243 still declares 45 checkpoint dependencies across
+204 configs / 91 adapters; the structural checker does not qualify any of the
+204 complete workflows. The other four YOLOv8 segmentation sources are being
+audited separately in v241; source download/parameter identification alone is
+not implementation or numerical acceptance. Grounding CPU 23/23 passes; actual
+Vulkan, later CUDA, full OCR and the older 57-registration dual-Qt aggregate
+still need terminal reports. The new segmentation GPU rows remain serialized
+behind the existing queue. Publication stays held and vendor-service acceptance
+retains the user's explicit deferral. Both root TODOs must remain. No RF-DETR
+source was changed for this checkpoint.
+
+Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
+`yolov8s-seg-v227-source/`, `yolov8s-seg-v233-controls/`,
+`yolov8s-seg-v237-quantization/`, `yolov8s-seg-v239-ui-build/`,
+`yolov8s-seg-v240-readback/ui-source-polygons.json`,
+`yolov8s-seg-v244-source/cpu/validation.json`,
+`upstream-52017c-v243-inventory.json` and `continuation-v245/readback.json`.
+All earlier failed and superseded receipts remain intact.
+
+### Complete Grounding Vulkan source gate — 2026-12-03 (v255)
+
+The frozen v161 runtime now completes the entire pinned Grounding Vulkan
+matrix: **23/23 pass**, both process attempts return zero for every row,
+no failures, missing assets or incomplete reasons. Runtime identity remains
+unchanged across all 141 files; this readback also rechecks the runner's
+consumed execution files and every output's golden-reference digest.
+All native outputs report Vulkan, including the paired SAM-HQ/SAM2 backend.
+Coverage includes Swin-T/Swin-B/fused detection, CountGD, SAM-HQ point/box/
+mixed/negative prompts, SAM2 point/box/crop-edge cases and Grounding/OpenVision
+compositions. Existing source-specific numerical and repeated-stability gates
+remain unchanged. Minimum recorded segmentation IoU is 0.99137338.
+
+CPU already passes 23/23 on this same frozen runtime. The serialized queue
+has started the CUDA 23-scenario gate; it still needs a terminal report.
+This closes the full Vulkan source-accuracy/stability item for the pinned
+matrix, not a controlled performance or release claim. Vendor API acceptance
+retains the user's explicit deferral. Full OCR, the older complete dual-Qt
+aggregate and remaining upstream workflows remain open; both root TODOs stay.
+
+Evidence: `build_app/Testing/parity-continuation/model-port-inspection/`
+`restart-v165/grounding/vulkan/validation-vulkan.json` and
+`continuation-v255/grounding-vulkan-readback.json`.
+
+### Four remaining YOLOv8 segmentation sizes — 2026-12-03 (v241–v257)
+
+Nano, Medium, Large and X reuse their existing published F32/F16/Q8 GGUFs
+and AICore graph. The four pinned official exports uniquely identify all
+812 tensors in 408 Conv/ConvTranspose groups, including fixed DFL projections,
+with no unmatched parameters. Maximum F32 parameter differences range from
+4.7683716e-7 to 1.5258789e-5; this is identification with fusion rounding,
+not bit-exact weight identity. Four shared offline reference assets bring
+the shared sample catalog to 334 records. Twenty-four added structured
+scenarios expand to 36 rows per backend, retaining the existing strict gates.
+No new inference engine, GGUF, model-catalog or digest-header entry is added;
+ONNX remains offline truth only.
+
+Both Qt majors pass fifteen owning registrations three times, zero skips,
+unchanged frozen artifacts (189 Qt5 / 82 Qt6 files), verified resolution of
+nine native/plugin binaries and identical metadata for 691 published exports.
+The loader audit rejects ONNX Runtime and TensorRT linkage. Eight public sample
+warm-cache preparation checks pass; cold download is not claimed. The existing
+real Run/Preserve fixture now covers all five YOLOv8 segmentation sizes and
+YOLO26s. Independent source captures determine the new expected instance
+counts: Nano 6 (bus, four people, skateboard), Medium 6 (bus, four people, tie),
+Large/X 5 (bus, four people). All eight saved F32 UI outputs have exact source
+polygon vertices; maximum score error is 4.7683716e-07.
+Preserve appends every instance. Original v247 four-case failures remain:
+the fixture main guard rejected its new fifth argument before inference.
+The existing guard now accepts it only for segmentation mode. The dependent
+v248/v250 gate rejections remain; v252/v253/v254 use the corrected snapshot.
+
+The final v253 CPU matrix completes **22/36**, with unchanged runtime,
+source closure and execution artifacts. All twelve F32 rows pass, including
+the eight positive default/low cases, with minimum mask IoU 1
+and maximum polygon error 0 px.
+Remaining failures against the original limits are:
+
+| Family / input / precision | Mask IoU | Polygon error (px) | Unmatched polygons |
+|---|---:|---:|---:|
+| Nano / default / F16 | 0.99944552 | 1.68750000 | 1 |
+| Nano / default / Q8_0 | 0.97001304 | 13.60505995 | 4 |
+| Nano / low / F16 | 0.98969072 | 12.85161712 | 1 |
+| Nano / low / Q8_0 | 0.52486188 | 16.87500000 | 24 |
+| Medium / default / Q8_0 | 0.82823638 | 14.41800632 | 4 |
+| Medium / low / F16 | 0.98333333 | 3.77336471 | 2 |
+| Medium / low / Q8_0 | 0.40983607 | 14.41800632 | 13 |
+| Large / default / Q8_0 | 0.99592710 | 9.83973132 | 1 |
+| Large / low / F16 | 0.99892589 | 1.68750000 | 1 |
+| Large / low / Q8_0 | 0.91666667 | 9.83973132 | 4 |
+| X / default / F16 | 0.99972936 | 5.33634355 | 0 |
+| X / default / Q8_0 | 0.98837978 | 99.61968697 | 1 |
+| X / low / F16 | 0.99938800 | 5.33634355 | 0 |
+| X / low / Q8_0 | 0.95454545 | 99.61968697 | 3 |
+
+The full row report retains detection counts, score/box errors and stability
+alongside these mask/polygon metrics. Zero unmatched polygons and the original
+2 px F32 / 5 px quantized limits remain mandatory; passing aggregate mask IoU
+does not waive topology differences. Eight offline same-weight source-graph
+substitutions separate weight effects from additional native arithmetic.
+For Nano F16 default, substituted weights alone reproduce the unmatched
+polygon; native versus that same-weight source has zero polygon error and
+zero unmatched polygons. Low-threshold and Q8 retain additional arithmetic
+differences. Diagnostic graphs do not replace the original-source oracle,
+change published weights or qualify failed rows.
+
+Runner 186/186, inventory 31/31 and strict plugin boundaries pass. Inventory
+v249 records 50 source dependency declarations across 204 configs / 91
+adapters, including Medium's ByteTrack config sharing the exact source asset.
+That extra binding is not tracking acceptance; the structural checker still
+qualifies zero complete workflows. The initial checks readback incorrectly
+expected 49 declarations; its failed receipt remains, while the already
+passing tests and independently checked five-declaration delta are preserved.
+Prior asset records, scenarios, thresholds and concurrent SDK example metadata
+are unchanged by this registration. No RF-DETR source changed here.
+
+Grounding CPU and Vulkan each pass the complete 23-scenario source gate;
+v255 verifies the Vulkan outputs, golden identities and frozen runtime.
+Grounding CUDA, full OCR and the older 57-registration dual-Qt aggregate
+still need terminal reports. The new 36-row Vulkan/CUDA matrices stay behind
+the existing serialized GPU queue. Publication remains held; vendor-service
+acceptance retains the user's explicit deferral. Both root TODOs must remain.
+
+Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
+`yolov8-seg-v241-source-batch/`, `yolov8-seg-v246-registration/`,
+`yolov8-seg-v252-build/`, `yolov8-seg-v253-source/cpu/validation.json`,
+`yolov8-seg-v254-ui/ui-source-polygons.json`, `yolov8-seg-v256-quantization/`,
+`upstream-52017c-v249-inventory.json`, `continuation-v255/` and
+`continuation-v257/readback.json`.
+All failed and superseded receipts remain intact.
+
+### User-authorized storage cleanup — 2026-12-03 (v258)
+
+Removed 229 groups of obsolete generated payloads: the completed,
+inactive ASan build outputs, superseded frozen runtime binaries, completed
+layer-capture/optimized-graph experiments and abandoned partial downloads.
+Configuration, identity manifests, generators, failed/pass receipts and the
+current source golden files remain. Historical receipts describe the original
+runs; deleted payloads are now listed explicitly in the cleanup inventory and
+must be rebuilt before replay. Exact SHA-256 comparison deduplicated
+35 copied GGUFs into the existing canonical cache using atomic hard links;
+model bytes and paths did not change. Observed free-space increase across the
+two operations is 123.66 GiB. Concurrent builds may affect host free-space readings.
+
+All 14 retained runtime identities (1739 files) pass after cleanup.
+The running Grounding/OCR gates, queued YOLO gates, current Qt6 source/build,
+canonical models/fixtures and concurrent SDK wheel build remain available.
+No tracked source or staged content was deleted. This closes the storage
+cleanup item only; the complete 204-config migration and remaining acceptance
+reports are still required. Both root TODOs remain.
+
+Evidence: `build_app/Testing/parity-continuation/model-port-inspection/`
+`storage-cleanup-v258/summary.json`, `cleanup-receipt.json`, per-payload
+inventories, `deduplication-receipt.json` and
+`retained-runtime-verification.json`.
+
+
+### Exact YOLO11s segmentation continuation — 2026-12-03 (v259–v272)
+
+The existing source converter now imports the pinned official YOLO11s
+segmentation export into the existing AICore GGML graph. All 100 learned
+Conv/ConvTranspose groups and 201 tensors are accounted for, with exact
+source F32 parameters and a verified fixed DFL projection. Three local
+F32/F16/Q8 recipes, two offline-only sample assets and six structured scenarios
+are registered. Original YOLO11s detection conversion remains byte-identical
+for all three precisions; regenerated duplicates were removed after verification.
+No application ONNX/TensorRT runtime or parallel inference implementation is added.
+
+Qt5/Qt6 each pass sixteen owning registrations 3x without skips. Both frozen
+loader audits cover nine binaries, reject ONNX Runtime/TensorRT linkage and
+retain identical 691-row published metadata. Four public sample warm-cache
+preparations pass. Both real saved F32 Run outputs contain five instances with
+exact source polygon vertices (maximum score error 1.7881393e-7); Preserve
+appends all five. Runtime identities remain unchanged (189 Qt5 / 82 Qt6 files).
+
+Final CPU source accuracy/stability completes **5/9** with unchanged execution
+artifacts and 63-file source closure. All F32 rows and all empty inputs pass;
+positive default/low F32 masks have IoU 1 and polygon error 0 px. Four quantized
+rows retain original failures:
+
+| Input | Precision | Mask IoU | Polygon error (px) | Unmatched polygons |
+|---|---|---:|---:|---:|
+| bus | f16 | 0.99965695 | 11.81250000 | 0 |
+| bus | q8_0 | 0.99001403 | 144.62377106 | 1 |
+| low-threshold | f16 | 0.99813953 | 11.81250000 | 1 |
+| low-threshold | q8_0 | 0.83850129 | 144.62377106 | 7 |
+
+Offline source-graph substitution confirms that rounded/dequantized weights
+alone already violate the original contour gates, with additional native
+arithmetic differences. These diagnostics do not replace the original oracle
+or qualify failed models; their generated graphs were removed after receipts.
+Original 2 px F32 / 5 px quantized limits and zero unmatched polygons remain.
+
+The first v261 Qt6 gate correctly exposed stale 233-total/30-segment test
+counts after the three catalog additions. The existing assertions now require
+236/33 and verify all six local detection/segmentation recipes. The overlapping
+Qt5 build rejected the changed source identity. Both failures and the dependent
+v262 rejection remain. The v265/v269 matrices then failed before inference:
+unpublished local recipes need the existing local-only declaration and explicit
+scenario selection, rather than the published-only model-filter preflight.
+The v268 fix changes only that declaration, with an existing runner assertion;
+v270 uses the verified v264 compiled owners and retains all numerical gates.
+
+Runner 186/186, inventory 31/31 and strict plugin boundaries pass. Inventory
+v263 records 52 checkpoint dependency bindings across 204 configs / 91 adapters;
+YOLO11s segmentation BoT-SORT shares the exact source but tracking is not
+accepted by this binding. The checker still qualifies zero complete workflows.
+YOLO11 pose/OBB source audits retain nine unconsumed head groups each; neither
+is claimed migrated by the unextended converter. GPU segmentation rows remain
+behind the existing serialized queue; Grounding CUDA, full OCR, the older
+57-registration aggregate and other migrations remain open. Publication stays
+held, vendor-service acceptance keeps the user's explicit deferral, and both
+root TODO documents remain. RF-DETR inference sources are unchanged here.
+
+Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
+`yolo11s-seg-v259-source/`, `yolo11s-seg-v260-registration/`,
+`yolo11s-seg-v264-build/`, `yolo11s-seg-v266-ui/`,
+`yolo11s-seg-v268-registration-fix/`, `yolo11s-seg-v270-source/`,
+`yolo11s-seg-v271-quantization/`, `upstream-52017c-v263-inventory.json`,
+`yolo11-tasks-v267-source-batch/` and `continuation-v272/readback.json`.
+
+### Exact YOLO11s pose continuation — 2026-12-03 (v273–v282, v289)
+
+The existing YOLO graph/converter now consumes all 96 source parameter groups
+and 193 tensors of the pinned official YOLO11s pose export. Three local
+F32/F16/Q8 recipes, two offline reference assets and six structured scenarios
+reuse the task catalog, public typed pose API and shared sample workflow.
+The source keypoint decode uses `2 * raw + anchor - 0.5`; existing YOLO26
+models keep their original decode. The plugin now follows source visibility,
+integer coordinates and the detection-box inclusion filter.
+
+Qt5 and Qt6 each pass eighteen owning registrations three times, zero skips.
+Both loader audits cover nine binaries, and all 691 published catalog rows
+remain identical. Four public sample warm-cache checks pass. Four saved F32
+UI outputs match the pinned source: YOLO11 has four people / 50 visible points,
+YOLO26 four people / 49 points, with identical labels and grouping.
+Maximum coordinate error is 0.0001220703125 px and score error 7.1525574e-7.
+The frozen runtime and execution artifacts remain unchanged.
+
+CPU source accuracy/stability completes **16/18**. All nine YOLO11 rows pass
+across F32/F16/Q8 and default/low/empty inputs. Original YOLO26 Q8 default and
+low-threshold rows still fail: default loses one reference detection and has
+visibility error 0.020044267; low has score error 0.026761986 and visibility
+error 0.031427681. Limits remain 0.02 for score/visibility and zero unmatched
+detections. The old failed matrices and new failures are retained.
+
+The first Qt6 run exposed a missing old YOLO26 F32 pose fixture; its pinned
+canonical file is now explicitly staged. Controller failures before inference
+(hard-coded closure size and unfiltered mixed published/local preflight)
+remain recorded; v282 uses the verified owner snapshot and six exact model
+selectors. GPU rows await the serialized queue. YOLO11 OBB is being verified
+separately. A checkpoint binding does not qualify tracking, SAHI or an entire
+upstream workflow. The complete 204-config migration and other regressions
+remain open, publication stays held, and both root TODO documents remain.
+
+Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
+`yolo11s-pose-v273-registration/`, `yolo11s-pose-v274-build/`,
+`yolo11s-pose-v276-build/`, `yolo11s-pose-v282-source/`,
+`upstream-52017c-v278-inventory.json`, `gpu-queue-v279/` and
+`continuation-v289/readback.json`.
+
+
+### Grounding three-backend closure and YOLO continuation — 2026-12-04 (v283–v298)
+
+The retained v161 runtime completes all 23 local Grounding pipeline scenarios
+on CPU, Vulkan and CUDA: **23/23 on each backend**, with unchanged execution
+artifacts. This includes the existing OpenVision/Grounding and SAM prompt
+compositions; it does not qualify a separately unported source checkpoint.
+Vendor GroundingDINO service acceptance remains explicitly deferred by the
+user. No credential is requested or written by this continuation.
+
+YOLO11s OBB reuses the existing graph and public typed result. All 96 learned
+groups and 193 tensors are consumed; three local precisions and twelve source
+rows are registered beside the existing YOLO26 OBB rows. Both Qt majors pass
+twenty owning registrations 3x without skips; both loader audits cover nine
+binaries and preserve the 691 published catalog rows. Four saved F32 outputs
+match the pinned source's 300 rotated boxes, ordered corners and direction:
+maximum coordinate error 0.00017910728 px, score error 1.01327896e-6 and
+direction error 4.8599325e-7 rad. CPU completes **11/24**, with strict quantized
+failures retained. The new source's high-threshold fixture returns no source
+boxes and fails the positive-reference requirement; this is unresolved.
+GPU validation remains in the serialized queue.
+
+YOLO11s classification consumes all 40 learned groups / 80 tensors using the
+existing classifier graph. Its first dual-Qt run fails model loading: the
+source converter wrote feature-level metadata `nl=0`, while the existing
+converter and loader require `nl=1`. v298 regenerates the three assets; the
+original conversion and failed v294 gates remain preserved. A separate source
+probe omission skipped the pinned constructor's class-dictionary normalization;
+the probe now executes that exact constructor statement before comparing all
+1000 probabilities and flags. Classification is not yet accepted.
+
+The v293 inventory reports **56 declared checkpoint dependency matches**;
+these are not 56 completed workflows. The 204-config complete migration,
+remaining accuracy failures, full OCR and aggregate/UI regressions remain
+open. Both root TODOs stay in place and publication remains held.
+
+Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
+`continuation-v297/grounding-readback.json`, `restart-v165/grounding/`,
+`yolo11s-obb-v283-registration/ui-source-rotations.json`,
+`yolo11s-obb-v286-build/`, `yolo11s-obb-v291-source/`,
+`yolo11s-cls-v294-build/`, `yolo11s-cls-v298-diagnosis/`,
+`upstream-52017c-v293-inventory.json` and `gpu-queue-v279/`.
+
+
+### Source-head migration and reproducible fixture continuation — 2026-12-04 (v299–v313)
+
+Cleanup v258 reclaimed **123.6578 GiB** from obsolete experiment groups and
+byte-identical redundant model copies. The retained runtime dependency audit
+passes; active jobs, source assets, model caches and failure receipts remain.
+This is storage recovery, not model acceptance.
+
+The corrected YOLO11s classifier passes 22 owning registrations 3x on both Qt
+majors without skips. Actual saved outputs preserve manual geometry/metadata
+and match all 1000 pinned-source flags. The selected local-only model preflight
+now resolves published obligations at their existing catalog owner instead of
+requiring unrelated downloadable rows. The runner's 186 tests pass. CPU v305
+passes six rows (bus/zero at F32/F16/Q8); three Zidane rows fail because the
+image was absent from the detection archive. The original failures remain.
+The missing original image is now a separate shared asset, pinned to official
+Ultralytics commit `6e43d1e1e5db72afbf686dee6745669bcb124b0a` with SHA-256
+`16d73869e3267a7d4ed00de8e860833bd1657c1b252e94c0c348277adc7b6edb`.
+Both owning builds and all nine source rows are rerun by v309/v310; no accuracy
+check or skip policy was relaxed. Fixture registration alone is not acceptance.
+
+YOLOv8s classification, YOLOv8n pose and YOLOv8s OBB reuse the existing GGML
+graph, typed APIs and UI workers. Exact named source parameters replace the
+newer topology checkpoint's weights before serialization; every learned group
+is consumed (27 / 72 / 72 groups respectively). Nine local precision recipes,
+six offline reference assets and twenty scenarios (thirty expanded rows) are
+registered. The three initial F32 truth probes pass. Both Qt majors pass all
+25 owning registrations 3x, zero skips, with unchanged execution artifacts;
+nine loader binaries per Qt preserve all 691 published catalog rows.
+
+Saved YOLOv8 F32 UI outputs match independent source truth on both Qt majors:
+1000 exact classification flags with preserved manual data; three people and
+46 visible keypoints with exact labels/groups (49 shapes); and 300 ordered
+rotations comprising 297 ships and three harbors. Maximum pose coordinate
+error is 0.0001068115234375 px. Maximum OBB corner, score and direction errors
+are 0.0001688478504320301 px, 8.344650268554688e-7 and
+3.254111744510624e-7 rad. Full CPU/Vulkan/CUDA acceptance remains pending.
+
+The new YOLO11s OBB high-confidence positive fixture uses 0.8, where the
+original source has detections; the old 0.9 empty-reference failure remains.
+The complete corrected 24-row gate is rerunning. Existing strict quantized
+count/score failures remain unresolved. GPU queue v304 waits for the running
+v279 batch to finish and takes over idle controllers only; corrected OBB,
+classifier and all three YOLOv8 head jobs precede the remaining OCR stages.
+
+Inventory v303 reports **59 declared checkpoint dependency matches** across
+204 configurations. These declarations are not completed upstream workflows.
+The complete 204-config migration, remaining numeric failures, full OCR and
+aggregate/UI gates remain open. Both root TODOs stay, and publication stays
+held. YOLO-World source inspection v313 first checks existing assets; no new
+World engine or completed-port claim has been introduced.
+
+Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
+`storage-cleanup-v258/`, `yolo11s-cls-v299-build/`,
+`continuation-v302/classifier-ui-source.json`, `yolo11s-cls-v305-source/`,
+`classifier-fixture-v308/`, `yolo-source-fixture-v309-build/`,
+`yolo11s-cls-v310-source/`, `yolov8-heads-v303-source/`,
+`yolov8-heads-v306-build/`, `yolov8-heads-v311-source/`,
+`yolov8-heads-v312-ui/ui-source-readback.json`,
+`yolo11s-obb-v301-source/`, `upstream-52017c-v303-inventory.json`,
+`gpu-queue-v304/` and `continuation-v314/`.
+
+### Continuation v318-v327: World UI closure and remaining source gates (2026-12-04)
+
+- World v2 source conversion now covers the four pinned s/m/l/x checkpoints
+  through the existing GGML graph and public typed detection API. The task
+  catalog owns twelve local GGUF recipes and eight offline source assets.
+  No publication or complete upstream-workflow qualification is claimed.
+- The World empty-prompt flow uses the checkpoint vocabulary. Explicit classes
+  retain the existing text-encoder path. Qt5 and Qt6 each pass all thirty
+  owning registrations three times without skips. Eight actual saved F32
+  annotation sidecars match the pinned source labels and rectangle coordinates
+  (maximum coordinate error 0.000125885009765625 px); published sample identities
+  remain unchanged. Evidence: `yolow-v318-build/qt5-sequence.json`,
+  `qt6-sequence.json`, and `saved-world-source-readback.json` beneath
+  `build_app/Testing/parity-continuation/model-port-inspection/`.
+- The frozen `yolow-v319-source/` controller runs 36 strict rows per backend;
+  its complete CPU/CUDA/Vulkan acceptance is still open. Existing GPU jobs
+  remain serialized and their failures remain retained.
+- YOLOv8 classification/pose/OBB source CPU coverage is 25/30, with five Q8
+  failures (`yolov8-heads-v311-source/`). YOLO11 classifier coverage remains
+  8/9 (`yolo11s-cls-v310-source/`). Final-head F16 diagnostics do not establish
+  a fix: the classifier improves on Zidane but regresses on bus, and World/OBB
+  still fail (`yolo-v325-mixed-head/`, `yolo11s-cls-v326-mixed-recipe/`).
+- The first five OpenImages source F32 models pass initial independent numeric
+  comparison. The remaining OpenImages/P6 conversions, owning catalog/UI
+  registration, quantized matrices, and GPU gates are still in progress under
+  `yolov8-oiv7-v321-source/`. Acquisition alone is not migration.
+- The v323 inventory records 63 declared checkpoint dependency matches and
+  204 incomplete workflow coverage rows. Both TODO documents remain required.
+
+
+### Continuation v328-v345: source recipes and pending strict gates
+
+- Cleanup v258 reclaimed 123.6578 GiB while preserving the retained runtime,
+  model and failed-attempt identities. No frozen runtime or active computation
+  is a cleanup candidate.
+- The classifier converter now preserves the complete attention stage and its
+  projection in F16 while retaining 29 Q8 tensors. All three initial CPU
+  fixtures pass the unchanged probability gate (`yolo11s-cls-v327-stage-precision/`).
+  The explicit `yolo11s-cls-source-attention-f16-q8_0.gguf` recipe replaces the
+  active local failing Q8 recipe; old files, frozen consumers and failures are
+  retained. Its full nine-row matrix remains pending under
+  `yolo11s-cls-v335-source/`.
+- All six OpenImages variants and P6 pose pass initial F32 source truth. The
+  converter reuses existing operators for the older C2 topology. P6 returns
+  four people and 48 visible keypoints; the corresponding UI produces 52
+  shapes. Twenty-one GGUF recipes and fourteen offline checkpoint assets are
+  registered (`yolov8-oiv7-v329-registration/`). Qt6 passes 37 registrations
+  three times without skips (`yolov8-oiv7-v330-build/`); Qt5 and the strict
+  63-row CPU/Vulkan/CUDA gates (`yolo-oiv7-v333-source/`) remain pending.
+- All six YOLOv10 F32 conversions pass initial source truth using the existing
+  end-to-end detection head and native convolution/attention operators
+  (`yolov10-v334-conversion/`). Owning catalog, threshold controls, saved UI
+  annotations and the complete 54-row/backend acceptance are pending in the
+  v339-v341 sequence. Application inference remains GGML; ONNX is an offline
+  conversion/reference input only.
+- World v319 CPU acceptance is 30/36: six Q8 rows still fail unchanged matching
+  or score checks; every F32/F16 and empty row passes. This supersedes the
+  preceding pending-CPU observation without qualifying a complete workflow.
+- GPU queue v279 preserves its failures. YOLO11 segmentation has only 3/9
+  passing rows on both GPUs: positive F32 masks can differ by one pixel and
+  their simplified polygons fail the original 2 px gate. An isolated
+  attention-precision candidate passes the CPU fixture with exact masks and
+  zero polygon distance (`yolo-f32-v343-diagnostic/`); its serialized GPU
+  diagnostic and full regression are pending. No threshold is relaxed.
+- Inventory v338 records 71 declared checkpoint dependency matches, zero fully
+  qualified workflows and 204 open workflow rows. Declaration and an initial
+  fixture pass do not complete migration. Both TODO documents remain required.
+
+### Continuation v346-v350: exact compute and selected source outputs
+
+- Reproduction v345 retained the exact eighteen YOLOv10 GGUF payloads through
+  verified hard links and recovered another 694,407,168 bytes. Combined with
+  v258, cleanup recovered approximately 124.30 GiB; no active or retained
+  runtime was removed.
+- Both Qt majors now pass all 37 OIV7/P6 registrations three times without
+  skips, nine loader checks, fourteen warm sample checks and unchanged
+  published catalog identities. All fourteen saved source/UI comparisons pass
+  (`yolov8-oiv7-v330-build/saved-oiv7-p6-source-readback.json`). The strict
+  63-row/backend inference matrices remain open.
+- Mixed-precision classifier acceptance v335 passes all nine CPU rows with
+  unchanged probability/flag/stability gates. Vulkan and CUDA remain queued.
+- The original F32 segmentation failure is reproduced on both GPUs. A copied
+  graph requests F32 attention accumulation, strict F32 Vulkan operands, and
+  F32 prototype transposed convolution. The unchanged positive bus fixture
+  then passes CPU, Vulkan and CUDA with mask IoU 1 and polygon distance 0
+  (`yolo-f32-v346-diagnostic/`). Attention alone fixes Vulkan but still fails
+  CUDA; the CUDA transpose path also requires F32. These are isolated runtime
+  results, not a landed production fix or a complete model matrix.
+- YOLOv9 C/E exports contain two detection outputs; the pinned upstream
+  adapter reads the first. Offline conversion therefore selects that output's
+  exact raw heads and parameters rather than substituting the converted
+  single-head checkpoint. C and E initially pass F32/F16/Q8 CPU comparisons
+  (`yolov9-v349-conversion/` and `yolov9-v350-source-converter/converted-e/`).
+  Grouped convolutions lower to existing slices/convolutions/concatenations;
+  identity Resize is removed. GELAN conversion, owning catalog/UI integration,
+  complete source matrices and all GPU rows remain open. Application runtime
+  inference stays GGML/GGUF.
+- The 204 upstream workflows are not fully qualified. Existing failed gates
+  remain failures, and both TODO documents remain required.
+
+### Continuation v351-v360: owning integration and strict residual failures
+
+- YOLOv10 v340 passes all 43 registered CTests three times on both Qt5 and
+  Qt6, without skips. Its twelve saved annotation/source comparisons pass;
+  six pinned checkpoints, eighteen GGUFs and 54 inference rows per backend
+  remain under the separate v341 acceptance controller.
+- All four exact YOLOv9/GELAN first-output exports pass their initial
+  F32/F16/Q8 CPU comparisons (twelve checks). The existing converter, native
+  YOLO graph, catalog, digest, manifest and UI owners now register four offline
+  ONNX inputs, twelve GGUFs and 24 scenarios / 36 rows per backend
+  (`yolov9-v352-registration/`). The 47-case dual-Qt gate v354 and full source
+  acceptance v355 remain pending. No second inference runtime or application
+  ONNX dependency is introduced.
+- The isolated F32 compute correction v351 completes all nine segmentation
+  rows on CPU, Vulkan and CUDA. Each backend passes five rows: F32 positives
+  and every empty fixture. Four F16/Q8 positive rows still fail their original
+  accuracy gates. Both GPU execution closures remain unchanged. The production
+  graph now contains the F32 attention and transpose precision corrections;
+  v354 verifies its consumers. This does not qualify the failing quantized
+  recipes or a complete segmentation matrix.
+- Quantization experiments v356-v358 trace mask dependencies through the
+  shared features, mask coefficients, prototypes and detection-box crop.
+  Protecting only mask weights still fails one polygon; including box weights
+  passes the default, low-threshold and empty CPU fixtures with mask IoU 1 and
+  polygon distance 0. The explicit mixed recipe retains nine Q8 tensors but
+  stores 39,842,336 bytes; it is diagnostic-only, with GPU checks pending.
+  Failed recipes and original numeric thresholds are preserved.
+- Inventory v360 records 81 declared checkpoint dependency matches, zero
+  fully qualified workflows and 204 open workflow rows. The 186 validation
+  runner tests and 104 subtests pass. Declaration counts, initial fixtures and
+  UI gates do not establish the complete 204-config migration. Both TODO
+  documents remain required.
+
+### Continuation v363-v372: corrected metadata and isolated YOLO12 evidence
+
+- The v354 dual-Qt gate failed its unchanged C API contract because twelve
+  newly registered YOLOv9/GELAN catalog entries incorrectly enabled the
+  end-to-end flag. The v363 correction sets those entries to classic NMS;
+  assertions remain unchanged. The v364 47-case dual-Qt rerun and v365 complete
+  36-row source matrices remain pending. Failed v354 artifacts are retained.
+- The v358 crop-aware mixed segmentation experiment passes its initial bus
+  fixture on CPU, Vulkan and CUDA, with mask IoU 1 and polygon distance 0.
+  Its 39,842,336-byte model and mixed-input graph remain isolated diagnostics;
+  this single input does not qualify the complete segmentation matrix.
+- YOLO12 n/s/m/l/x exact source parameters lower to the existing native YOLO
+  graph with area attention and channel scaling. Fourteen of fifteen initial
+  CPU precision checks pass; ordinary s Q8 fails at 6.12027 px center error
+  against the unchanged 2.5 px bound. Preserving the s detection branches in
+  F16 passes the initial default and 0.10 confidence checks (0.64650 px,
+  0.002675 score error). The explicit mixed recipe has 85 Q8, 35 F16 and 119
+  F32 tensors, 11,160,096 bytes; its main-CLI conversion reproduces all 239
+  tensor payloads. Complete low-threshold, empty, GPU and UI matrices are open.
+- OpenImages/P6 v333 completes 57/63 CPU rows. Six OpenImages Q8 positive
+  rows fail box matching or center bounds; all original metrics and failures
+  are retained. Vulkan and CUDA remain under the existing serialized queue.
+- Inventory v360 is a declaration scan with qualification consumers omitted.
+  Its zero qualified count is not evidence that every previously implemented
+  workflow is unverified. Binding all 204 workflows to complete, immutable
+  acceptance evidence remains open; neither TODO document is ready to delete.
+
+
+### Continuation v368-v381: storage and strict source failures
+
+- Verified identical reproduction payloads v368 now use hard links, recovering
+  826,905,344 additional bytes. Together with v258 and v345, recorded cleanup
+  has recovered approximately 125.07 GiB. Active runtimes, failed receipts and
+  source inputs remain available; current free space is approximately 250 GiB.
+- YOLO12 initial bus comparisons v370 pass all 30 Vulkan/CUDA checks. The
+  smaller runtime candidate v371, containing only area attention and channel
+  scaling over the production graph, passes all fifteen CPU checks. These
+  are initial fixtures, not complete acceptance.
+- The strict 0.01 confidence diagnostic v373 passes three of five selected Q8
+  recipes. n misses a weak source target and exceeds the 2.5 px center bound;
+  s adds one weak target. The source score of n's missed target is
+  0.010007113218307495. An all-F16 n control also misses that target. No
+  matching, confidence or numeric bound is relaxed. Head/attention experiments
+  v376 do not resolve these failures. The v372 registration waiter is stopped
+  before application while replacement recipes are evaluated; v374/v375 stay
+  pending.
+- YOLOv10 v341 completes 48/54 CPU source rows. Six Q8 positive rows fail;
+  every failed artifact is retained and GPU execution remains serialized.
+- YOLOv5 v378 acquires the exact official source exports. The existing native
+  YOLO operator lowering and postprocessor are extended in an isolated v379
+  candidate for anchor-grid decoding and objectness/class probabilities.
+  s and n F32/F16 initial CPU comparisons pass; s Q8 fails target matching.
+  Remaining variants, ownership registration and full backend/UI acceptance
+  are pending. ONNX remains an offline conversion/reference input only.
+- Both TODO documents remain required. The 204 workflows, strict residual
+  failures and aggregate acceptance are not complete.
+
+### Continuation v813: current-source alignment audit — 2026-12-05
+
+The audit baseline is branch `users/dahailu/v3.9.5`, HEAD
+`af8eb6b3785d4cffadd003bb3ed973370c735b09`, and upstream
+`52017c623014d5c8f23bce90761d9f1df9a8a9e1` (the local upstream HEAD).
+This is an audit of that pinned 204-config scope, not a claim about future
+upstream revisions. The working manifest includes other sessions' changes;
+its audited SHA-256 is
+`dff28f2678052bb786a25f9b206eccdadd9b132eee0642bc43778c8cc1861e09`.
+The shared input catalog SHA-256 is
+`d77548dfaa4422842c720b6938bbea2afcd719238d0d2fd970288b5822f9545a`.
+
+Evidence is retained under
+`build_app/Testing/parity-continuation/model-port-inspection/alignment-v813-audit/`:
+`declarations.json` contains every config and asset-role match;
+`evidence-snapshot.json` pins the inspected sources and snapshots 17 receipts.
+Existing heavy jobs remain serial. This audit launches no additional model,
+build or GUI workload, and changes no production inference code or thresholds.
+
+An accepted configuration needs its exact checkpoint/defaults, GGUF, native
+consumer, original-framework numeric proof, supported backend results and
+actual workflow results bound to identifiable artifacts. Merely listing its
+checkpoint among a scenario's dependencies does not establish that chain.
+
+| Audited surface | Result and limit |
+|---|---|
+| Source scope | 204 configs, 91 adapter types |
+| Complete checkpoint-dependency declarations | 156/204; not a workflow or model acceptance count |
+| Unmatched declarations | 48 configs in 30 adapter types; classified below, not 48 missing engines |
+| Retained v804 runtime, full 23 grounding scenarios | CUDA 22 PASS / 1 FAIL; Vulkan 22 PASS / 1 FAIL; CPU still running at snapshot |
+| Latest complete 96-scene dual-Qt aggregate | Not available: v741 was interrupted, with no complete aggregate result |
+| Point-cloud source test map | 368 rows: 247 covered, 114 adapted, 7 excluded, zero gap rows; static owner/list checker passes against the pinned upstream |
+| Florence-2-large-ft | Existing native implementation and historical full developer-profile 56/56 source rows per CPU/CUDA/Vulkan; not an unstarted port |
+| Original-export RMBG-2.0 | v773 scoped 24-row numerical matrix, repeated dual-Qt workflows and GL pass; v777 published cold-cache shared gate passes all six source scenarios per native backend |
+| Custom GGUF/file management | Existing implementation and v88 scoped dual-Qt PASS; later v773 RMBG workflows also pass. The eight v88 source hashes have since changed, so that historical receipt alone does not qualify the current full surface |
+| Published catalog equivalence | v732 mismatch was superseded by v733 PASS, 880 rows per Qt major; not an outstanding v732 defect |
+
+**Confirmed remaining findings, in continuation order:**
+
+1. **P1 — original-source grounding accuracy is failing.** Both finished GPU
+   reports fail `grounding-swinb-bus` in both independent processes:
+   `max_score_error=0.0012439489364624023` against `1e-7`,
+   `raw_box_max_abs=0.010475873947143555` against zero, and
+   `raw_logit_max_abs=0.11336421966552734` against zero. Matching labels,
+   integer boxes, repeat outputs or two backends do not close these gates.
+   The ORT four-thread versus native six-thread profile explanation remains
+   a hypothesis until the queued counterfactual executes. Keep the original
+   references and thresholds. Evidence: `grounding-v806-current-23/receipt.json`
+   and its CUDA/Vulkan reports.
+2. **P1 — tracker storage lifetime is not bounded by its history window.**
+   `sam3.cpp` allocates frame features, spatial PE and pointers into the shared
+   `tracker.ctx` and appends their buffers to `owned_buffers` (around lines
+   12521–12624). Eviction erases bank entries without releasing those buffers;
+   only `sam3_tracker_reset` frees them (around line 13166). Replacing an
+   existing same-frame pointer also allocates before replacing it. The fixed
+   4096-tensor metadata arena remains finite even when the bank length is
+   capped. This is a source-level lifetime defect; the pending 160-frame
+   baseline has not yet measured its runtime growth or failure boundary.
+   The prepared per-slot candidate remains unapplied. SAM2 Tiny's existing
+   20-frame, two-process, three-backend mask proof does not cover four model
+   variants, arbitrary duration, corrections or repeated reset/replay.
+3. **P1 — YOLOv6Face is not a complete model port.** The three original
+   exports and source adapter are pinned, and native attention operators plus
+   a five-point reference adapter are committed. Operator execution and real
+   source capture are queued, not passed. The converter still requires square
+   RGB inputs (`convert_yolo_source_gguf.py:1127`) and distance heads whose
+   regression channels divide by four and classifier channels equal 80
+   (`:1165`). The face exports instead have 14 regression/landmark channels,
+   one class, and Small has a 192x320 canvas. Native head conversion, catalog,
+   shared manifest consumers and model-level backend acceptance remain open.
+4. **P2 — explicit YOLO input dimensions do not drive preprocessing.**
+   `yolo_capi.h:125` promises an inference-size override and session creation
+   uses it, but the public pose path calls letterbox with `meta.imgsz`, then
+   rebuilds the graph to that resulting canvas (`capi.cpp:1134`). Other
+   image paths follow the same pattern. This prevents the promised explicit
+   rectangular canvas from being honored; it is broader than the face port.
+5. **P2 — the pose UI has COCO-specific names and filtering.**
+   `AnnotationWorker.cpp:2667` uses the first entries of the fixed COCO-17
+   label list for every pose model, and filters invisible, zero or out-of-box
+   points. The original face adapter emits all five literal config names,
+   source-rounded coordinates and source group/order semantics. Merely
+   returning five native keypoints would therefore still give incorrect saved
+   face annotations. The reference-probe correction is not a production UI fix.
+6. **P2 — actual source UI/workflow gaps remain.** MM-Grounding-DINO import is
+   disabled in `AnnotationWindow.cpp:6752`, while upstream provides an active
+   annotation-file import. Its current "AICore grounding text result contract"
+   explanation assigns a file-format operation to the wrong owner: importing
+   existing annotations does not require model inference. PDF preview in
+   `PpocrDialog.cpp:1423` only reads existing cached page images; it does not
+   render an uncached PDF. Formula editing at `:1843` uses a plain multiline
+   dialog, whereas the pinned upstream editor has a rendered LaTeX preview.
+   Rich-text editing already exists and must not be listed as absent.
+   Complete window/gesture/screenshot and native Windows/macOS acceptance
+   are not established by the Linux scoped cases or the point-cloud map.
+7. **P2 — complete current-artifact regression is still missing.** The v741
+   96-scene dual-Qt aggregate, v704 192-row CPU source aggregate and v718 GPU
+   controller were interrupted. Later task-local passes remain valid within
+   their scopes, but do not replace those complete aggregates. The current
+   v804 focused contracts and 23-scenario grounding selection also do not
+   qualify the newly committed, still unbuilt YOLO operators. Final release
+   sampling and controlled performance evidence remain separate gates.
+8. **P2 — status documents and receipts contain stale claims.** Earlier
+   ENGINEERING prose says 205 point-cloud gaps and no rich-text editor;
+   current sources contradict both. The retired v744 receipt still says
+   `RUNNING_rmbg-qt6-quant`, but PID 1378851 is absent. Treat that receipt as
+   interrupted/stale, not active or passing, and do not restart its retired
+   dispatcher. Historical RMBG numeric failures and the v732 catalog mismatch
+   have later scoped passing receipts; do not report them as current failures.
+
+The declaration checker leaves `consumer=None` by design. It cannot supply a
+qualified-workflow count, and that field must not be interpreted as proof that
+all 204 existing workflows are broken or unimplemented. Conversely, 156
+dependency matches are insufficient evidence that 156 workflows are complete.
+
+**Exact unmatched declaration inventory:** 39 rows have no matched remote
+asset role; three have partial roles; three have every remote role pinned but
+no joint scenario; Florence uses a non-URL Hugging Face model ID; two are
+service configurations. Existing source exports can be aliases or components
+of existing native models, so compare weights and reuse their owners before
+proposing another engine. Filenames below are relative to upstream
+`anylabeling/configs/auto_labeling/`.
+
+| Adapter type | Config filenames | Remaining binding/acceptance surface |
+|---|---|---|
+| `clrnet` | `clrnet_tusimple_r18.yaml` | Exact source checkpoint, native catalog/consumer and lane truth not bound |
+| `edge_sam` | `edge_sam.yaml`, `edge_sam_with_chinese_clip.yaml` | Encoder/decoder and Chinese-CLIP auxiliary sources unbound |
+| `efficientvit_sam` | `efficientvit_sam_l0_vit_h.yaml`, `efficientvit_sam_l1_vit_h.yaml` | Exact encoder/decoder sources unbound |
+| `florence2` | `florence2_large_ft.yaml` | Existing native port has source proof; non-URL model ID needs explicit receipt binding |
+| `geco` | `geco_sam_hq_vit_h.yaml` | Encoder, external data and decoder sources unbound |
+| `grounding_dino_api` | `grounding_dino_api.yaml` | Service adapter exists; vendor live acceptance remains operator-deferred |
+| `yolov8` | `hyper_yolos.yaml` | Exact Hyper-YOLOS source unbound |
+| `yolov8_seg` | `hyper_yolos_seg.yaml` | Exact Hyper-YOLOS segmentation source unbound |
+| `internimage_cls` | `internimage_l_22kto1k_384.yaml` | Exact classifier checkpoint/catalog/source gate unbound |
+| `segment_anything` | `mobile_sam_vit_h.yaml`, `segment_anything_vit_b_quant.yaml`, `segment_anything_vit_b.yaml`, `segment_anything_vit_h_quant.yaml`, `segment_anything_vit_l_quant.yaml`, `segment_anything_vit_l.yaml` | Existing SAM engine reuse requires exact export/weight/default equivalence, including quantized exports |
+| `remote_server` | `remote_server.yaml` | Existing service adapter; needs service-specific acceptance binding rather than a weight URL |
+| `rtmdet_pose` | `rtmdet_m_coco_person_rtmo_m.yaml` | Exact two-stage detector/pose checkpoint pair unbound |
+| `sam_hq` | `sam_hq_vit_b.yaml`, `sam_hq_vit_h_quant.yaml`, `sam_hq_vit_l.yaml` | Existing HQ path does not bind these full export pairs; L decoder only is pinned |
+| `sam_med2d` | `sam_med2d_vit_b.yaml` | Exact medical encoder/decoder sources unbound |
+| `segment_anything_2_video` | `sam2_hiera_base_video.yaml`, `sam2_hiera_large_video.yaml`, `sam2_hiera_small_video.yaml`, `sam2_hiera_tiny_video.yaml` | Existing SAM2 engine; four original-checkpoint video gates and shared bindings remain queued/open |
+| `segment_anything_3` | `sam3_vit_h.yaml` | Existing SAM3 engine; exact encoder/decoder/language export plus external-data identity not bound |
+| `upn` | `upn.yaml` | Exact original checkpoint/catalog/source gate unbound |
+| `yolo11_obb_track` | `yolo11s_obb_botsort.yaml` | Exact car/bus OBB checkpoint and tracking workflow unbound |
+| `yoloe` | `yoloe_11s.yaml`, `yoloe_v8l.yaml` | Existing YOLOE path; exact promptable/prompt-free/MobileCLIP source trio unbound |
+| `yolov5_obb` | `yolov5m_obb_csl_dotav15.yaml`, `yolov5m_obb_csl_dotav20.yaml`, `yolov5n_obb_drone_vehicle.yaml`, `yolov5s_obb_csl_dotav10.yaml` | Exact CSL/angle head and dataset-specific source checkpoints unbound |
+| `yolov5_ram` | `yolov5m_ram.yaml` | Both roles pinned; no joint composite scenario |
+| `yolov5_sam` | `yolov5s_mobile_sam_vit_h.yaml` | Detector pinned; MobileSAM encoder/decoder and composite proof unbound |
+| `yolov5_resnet` | `yolov5s_resnet50.yaml` | Detector pinned; exact ResNet classification stage and composite proof unbound |
+| `yolov6_face` | `yolov6lite_l_face.yaml`, `yolov6lite_m_face.yaml`, `yolov6lite_s_face.yaml` | Native head/canvas/labels and three-backend original-source model acceptance incomplete |
+| `yolow` | `yolov8l_worldv2_cc3m.yaml` | Exact CC3M detector source unbound |
+| `yolov8_obb_track` | `yolov8n_obb_botsort.yaml` | Exact car/bus OBB checkpoint and tracking workflow unbound |
+| `yolov8_sam2` | `yolov8s_sam2_hiera_base.yaml` | All three roles pinned; no joint detector/SAM2 scenario |
+| `yolow_ram` | `yolov8s_worldv2_ram_plus.yaml` | Both roles pinned; no joint detector/RAM++ scenario |
+| `yolo26` | `yolo26s_trt.yaml` | TensorRT source config still needs equivalent original weights/defaults and native GGML acceptance; do not add TensorRT inference |
+| `yolox_dwpose` | `yolox_l_dwpose_ucoco.yaml` | Exact YOLOX/DWPose pair and full body/hand/face workflow unbound |
+
+The inspected production AICore/qAnyLabeling C++/CMake and frozen native
+libAICore direct ELF dependencies contain no ONNX Runtime or TensorRT inference
+dependency. The training dialog's TensorRT string selects an export format;
+offline ONNX conversion/reference tools are separate from product inference.
+This is a scoped static/link inspection, not a newly built dependency closure.
+GroundingDINO vendor live-token acceptance remains explicitly deferred by the
+operator; it does not explain the local GPU numeric failure or suspend Vulkan.
+
+Continue from the retained serialized matrix, then its queued attribution,
+dual-Qt GL, four-variant video/lifetime and face operator/source gates. Keep
+both root TODO documents. All owned changes remain on the required branch,
+other sessions' staged work is preserved, and command-local heavy concurrency
+stays serial with compute threads <=6, build jobs 2 and CTest jobs 1.
+
+
+### Continuation v814-v819: qualified owner fixes
+
+This follow-up supersedes the corresponding source findings above only within
+these measured scopes. The 204-config declaration count remains 156 matches
+and 48 unmatched declarations; it is not a model or workflow completion count.
+
+| Earlier finding | Current result | Evidence under model-port inspection |
+|---|---|---|
+| Tracker allocations survive history eviction | Per-slot context/buffer ownership and same-frame reuse; all 160 CUDA masks equal before/after, steady allocation span 224 MiB to zero | sam2-v814-slot-owner/lifetime-ab.json |
+| Long tracker lifetime unmeasured | CPU/CUDA/Vulkan each pass 160 frames and reset/reuse; independent original-mask comparison covers the first 20 frames only, all minimum IoU above 0.9973 | sam2-v814-slot-owner/after-{cpu,cuda,vulkan}-160.json |
+| Public YOLO input dimensions ignored | Existing inference paths now consume resolved width/height; rectangular fixed/auto-padding analytic gate passes both Qt majors | alignment-v816-gates/{qt5-contracts.xml,receipt.json} |
+| New face-related YOLO operators unqualified | Seven CUDA operator cases pass; six pass on CPU and Vulkan, each with exactly one declared CUDA-only skip | alignment-v816-gates/operator-{cpu,cuda,vulkan}.xml |
+| MM-Grounding-DINO file import disabled | Existing importer/writer handles selected category thresholds, cancel, rejected replacement, invalid data and successful replacement; real-GL workspace passes three times per Qt major | alignment-v819-ui-gates/receipt.json |
+| MMGD output lacks original-format comparison | Six real UI exports match the unmodified pinned converter/reset/template annotation fields; native/upstream writer versions are reported separately | alignment-v819-ui-gates/qt5-workspace-{1,2,3}/original-comparison.json; Qt6 counterparts under qt6-noble/v819-qt6-workspace-{1,2,3}/ |
+
+The initial v816 UI failure remains recorded: its build queue omitted
+QANYLABELING_PLUGIN and loaded the old shared object. v819 explicitly builds
+both actual plugin targets before repeating every UI case; no assertions or
+product behavior were relaxed. Both Qt builds and all ten focused CTests pass.
+
+The v806 grounding CPU run also finishes 22 PASS / 1 FAIL. v808 confirms that
+four-thread source output matches the original reference and six-thread source
+output matches the prior six-thread candidate, on every backend. The complete
+23-scenario new-runtime rerun at the fixed original thread profile remains
+required; the isolated attribution PASS is not stitched into v806.
+
+YOLOv6Face original source capture is complete for three exports, two face
+images and a zero-image negative, each twice. Native model conversion,
+five-point UI/coordinate semantics, catalog and three-backend numeric gates
+remain open. PDF rendering, formula preview, the remaining exact model/workflow
+bindings, complete current-artifact aggregates and native platform acceptance
+also remain open. Keep both TODOs and the command-local six-thread resource cap.
+
+
+### Continuation v820-v821: original YOLOv6Face exports through the existing engine
+
+- The Small, Medium and Large original exports now convert to the existing
+  AICore YOLO pose engine. No production ONNX or TensorRT runtime is added.
+  Preserve the original four strides, the Small 320x192 input canvas, five
+  two-coordinate landmarks and original max_det=1000. Task metadata owns
+  landmark names and the face annotation style; the public typed result
+  exposes them to the existing qAnyLabeling worker and custom GGUF importer.
+- Match the original float32 rescaling, round-to-even, clipping and output
+  order. Preserve all five points, the original `nost_tip` label and source
+  grouping order when saving annotations. Standard COCO pose behavior stays
+  on its existing path.
+- Final F32 acceptance passes 36/36 original-source comparisons across
+  CPU/CUDA/Vulkan: three models, two images, a low-confidence case and a
+  zero-output image, with one warmup and two measured forwards per row.
+  Ordered boxes and landmarks match exactly; maximum score error is
+  3.039836883544922e-06. Existing YOLOv8n COCO pose and YOLO11s detection pass
+  six additional original-source rows across all three backends.
+- Both Qt majors build the affected runtime/plugin/test targets and pass
+  three focused CTests each. Eighteen real-GL custom-model imports and saved
+  annotation comparisons pass (three models, two Qt majors, three repeats).
+  The existing workspace gate also passes three repeats per Qt major.
+  Native CUDA and CPU/Vulkan operator gates pass; the latter retains its
+  declared CUDA-only operator skip. The strict qAnyLabeling ABI check passes.
+- F16 and Q8_0 remain unqualified: the initial 81-row candidate sweep has
+  50 passes and 31 failures, including integer geometry differences and
+  Q8_0 score errors. Raw failed receipts are retained. The corrected source
+  max_det and final acceptance above qualify only the three local F32 files.
+- Evidence below the established model-port-inspection root:
+  yolov6-face-v820-native/{gate-receipt.json,landing.json};
+  yolov6-face-v821-source-limit/{qualification-summary.json,numeric-receipt.json,
+  gate-receipt.json,existing-models.json}. The final numeric/UI receipts pin
+  libAICore SHA-256 884eeba6cee1185bf2dcd7a900799242fe728990ab1d6a577d7b887ca0722817.
+- These files are local-only. Stable publication URLs, task catalog/digests
+  and common-manifest consumers remain pending; the 156 declaration matches
+  and 48 unmatched upstream configurations are not changed by this scoped
+  result. Full current-binary GroundingDINO 23-scenario acceptance, the SAM3
+  shared-owner regression and the remaining workflow aggregates stay open.
+
+
+### Continuation v817/v822: current-binary complete source selection started
+
+- The frozen runtime and probes are rebuilt after v821 acceptance. All 1,796
+  compiled-source identities match the copied execution sources; libAICore
+  remains 884eeba6cee1185bf2dcd7a900799242fe728990ab1d6a577d7b887ca0722817.
+- The common runner is executing the exact 23 retained original-source
+  scenarios in Vulkan, CUDA, CPU order, serially. Match the original capture's
+  four-thread profile; preserve every threshold, two process repeats, one
+  warmup and two measured forwards. This includes the formerly failing
+  Swin-B bus row. A RUNNING receipt is not final passing evidence.
+- Evidence: grounding-v817-reference-profile-23/{prepared-build/build-contracts.json,
+  freeze-source-consistency.json,receipt.json,vulkan.log,cuda.log,cpu.log}.
+  Per-backend logs and reports exist only after that backend starts.
+- The existing real-model bench_sam3_backend_acceptance is prepared for the
+  next serial step in sam3-v822-slot-owner/run_gate.py. It has not run yet;
+  its own guard requires the current 23-scenario queue to finish first.
+- A separate static consumer audit finds COCO-17 skeleton edges incorrectly
+  applied to five-point face results in qYOLO still/live previews. The
+  existing helper regression and a three-file owner candidate are prepared
+  under yolov6-face-v823-consumers; no display fix or acceptance is claimed.
+  The qAnyLabeling source-compatible import/save gate remains scoped PASS.
+
+
+### Continuation v824-v828: exact remaining sources and published face assets
+
+- Acquired and SHA-256 pinned the original Hyper-YOLO detection and
+  segmentation exports and YOLOv8L-WorldV2-CC3M export from the registered
+  upstream configurations. Source protobuf inspection establishes distinct
+  learned CC3M weights; ordinary World-L weights cannot substitute for them.
+- Native candidates extend the existing YOLO converter, graph and operator
+  gate. Hyper-YOLO retains the original distance exponent, threshold,
+  hyperedge normalization and residual/BN/SiLU sequence. CC3M retains the
+  original frozen guides, divisors, biases and classifier vocabulary. Neither
+  candidate adds production ONNX inference or a second inference owner.
+- These candidates have not been built or numerically qualified. The serial
+  gates under hyper-v825-native and world-cc3m-v826-native follow the retained
+  grounding/SAM3/qYOLO queue; they must retain every original-source failure.
+- Published the three previously qualified YOLOv6Lite Face F32 files at
+  Asher-1/YOLOv6Face-GGUF revision
+  cf23001e6d98efd3c715dbb11631086a07f10b5e. All 18 reviewed repository files,
+  including 9,606,016 model bytes, passed full anonymous SHA-256 readback.
+  The model card includes source/conversion identities, GPL-3.0 provenance,
+  scoped source/UI evidence and the unqualified F16/Q8_0 and platform limits.
+- Evidence: yolov6-face-v827-publication/{publication.json,bundle-review.json}.
+  Six candidate edits in existing catalog/digest/contract/GUI-test owners and
+  twelve additive common-runner scenarios are prepared under
+  yolov6-face-v828-catalog. Both Qt manifest views pass schema/input ownership
+  checks; the proposed accuracy gates accept twelve prior CPU truth receipts.
+  The demo fixture URL returns the exact pinned original bytes.
+- This is declaration validation only: published-catalog builds, a previously
+  absent shared cache, two independent processes per scenario on CPU/CUDA/
+  Vulkan, and three catalog GUI repetitions per model and Qt major are queued
+  after the existing model work. No additional heavy job is running. The
+  queue checks predecessor identities, source hashes and the required branch.
+- The current declaration audit remains 156/204 until the owning declarations
+  actually land. Those counts never establish complete workflow acceptance.
+  Both TODO documents remain necessary; the complete current-binary aggregates,
+  other unmatched models/compositions and PDF/formula work remain open.
+
+### Continuation v829: bind the existing Florence-2 source snapshot
+
+- The existing native Florence-2 implementation is reused. Bound the exact
+  upstream `microsoft/Florence-2-large-ft` model id to revision
+  `4a12a2b54b7016a48a22037fbd62da90cd566f2a`, its original checkpoint,
+  configuration, generation settings, tokenizer, processor and model modules.
+  All eight local SHA-256 values agree with the existing independent CPU
+  captures; public pinned Hugging Face metadata verifies their source identity.
+- Eight inputs now belong to the shared sample catalog, and all 56 existing
+  Florence scenarios declare the entire snapshot alongside their original
+  image fixture. Both native and Qt6 manifest views pass input ownership and
+  numeric-contract parsing. The existing inventory checker rejects mutable
+  revisions, missing or substituted files, invalid digests, ambiguous snapshots,
+  unsafe paths and configuration files substituted for checkpoint weights.
+- The lightweight inventory suite passes 33/33. Evidence is retained under
+  `florence-v829-source-binding/`: `prepared.json`, `static-binding.json`,
+  `public-source-verification.json`, `applied.json` and `unit-inventory.json`.
+  No production ONNX runtime, inference owner or numeric threshold changes.
+- This closes a source-declaration binding gap, not a new model/runtime gate.
+  The fresh declaration audit is 157/204, with 47 unmatched declarations;
+  every executable consumer remains unverified by declaration matching alone.
+  Historical 56-row source results remain scoped to their recorded artifacts.
+  Current-binary aggregates, other ports/compositions, PDF and formula workflows
+  and the user-deferred vendor-service token acceptance remain open.
+
+
+### Continuation v830-v831: reuse the published original SAM2 Small model
+
+- Added the previously missing original SAM2 Small F32 file to the existing
+  `Asher-1/sam3-gguf` repository at immutable revision
+  `d5db0183b167e6e3df1588c5484c534b59de8ef9`. All ten added/updated files
+  passed anonymous full-download SHA-256 verification. The model is
+  184,212,864 bytes, SHA-256
+  `fdec5a28dae221f4915de587039bc6a555897cbb5385e5f9d31fe114beb4d8a9`.
+  Existing model/provenance bytes are unchanged. The publication command's
+  initial post-commit assertion rejected the service's automatic single LFS
+  rule; the separate readback receipt records and checks that exact delta.
+- Extended the existing SAM catalog, digest, catalog contract, reference
+  packer and public-ABI acceptance probe on `users/dahailu/v3.9.5`. Reuse
+  the current AICore tracker and upstream converter; no second SAM engine
+  or production ONNX inference is introduced. PVS seed proposal identity is
+  associated with the registered tracker id, as in the existing VideoWorker;
+  propagation results must preserve the actual source object identity.
+- Sixteen tiny lossless-format and invalid-capture checks pass. The proposed
+  common scenarios bind all four exact original checkpoints to twenty
+  independent CPU camera masks, IoU >= 0.99, exact count/instance identity,
+  unchanged borrowed pixels, reset/reseed equivalence and exact hashes across
+  two process repeats. These new common scenarios, dual-Qt builds and native
+  CPU/CUDA/Vulkan runs are pending in the existing serial queue. The sampler
+  is diagnostic (zero warmups, one forward), never performance evidence.
+- Evidence: `sam2-v830-small-publication/{publication.json,readback.json}` and
+  `sam2-v831-common-video/{landing.json,pack-checks.json,serial-queue.json}`
+  under the retained model-port inspection directory. No new compiled or
+  model acceptance is claimed by these code/format results.
+- Current v817 Vulkan regression has fourteen passing source scenarios and
+  nine VRAM skips while another session retains GPU compute allocations.
+  The latter remain unverified; CUDA and CPU continue serially with the
+  frozen current runtime. Foreign sessions and desktop processes are retained,
+  and the VRAM gate is unchanged. This does not close the complete 23-scene
+  three-backend regression, the remaining 204 workflows, PDF/formula support,
+  or the user-deferred vendor-service acceptance. Both TODO files remain.
+
+- v831 preparation follow-up: four common camera-source scenarios and four
+  exact official checkpoint inputs are now appended in both source views.
+  Each scenario also consumes the existing pinned `objects-detection-samples`
+  archive, including `people-walking.mp4`; no parallel video asset is added.
+  Twenty lossless RGB PNGs are shared by the four pinned source captures.
+  Shared-parser/inventory checks pass at 161/204 dependency declarations
+  (43 unmatched). See `sam2-v831-common-video/{preparation.json,static-binding.json}`.
+  This is source/format evidence; current compiled and workflow gates remain
+  pending. Shared-GPU occupancy is recorded for numeric runs; their elapsed
+  times are diagnostic, with the common VRAM guard unchanged.
+
+
+### Continuation v832-v833: complete the retained Grounding and SAM-HQ gates
+
+- Prepared a serial Vulkan supplement for the nine v817 VRAM skips. It retains
+  the frozen runtime, exact independent references, source identities, original
+  sampling profile and unchanged 8192 MiB guard. The fourteen passing Vulkan
+  rows and original skipped/failed receipts remain intact. CUDA and CPU finish
+  before the supplement; no complete 23-scene backend verdict is claimed yet.
+- The original standalone SAM-HQ configurations require B/L floating encoders
+  and an H dynamic-quantized encoder. The isolated candidate generalizes the
+  existing SAM graph, decoder and offline converter from validated source
+  dimensions; it adds no inference engine, public ABI or production ONNX path.
+  The legacy L encoder's 444 tensors and decoder's 158 tensors retain exact
+  names, shapes, types and bytes. Eleven source-binding format/rejection checks
+  and the sixteen-scenario common-runner declaration dry run pass.
+- Original exports are downloading one at a time for offline conversion and
+  independent original-adapter CPU masks. The serial v833 gate follows SAM2
+  video acceptance: three new variants plus legacy L-quant regression, each
+  with point, box, mixed and negative prompts, native CPU/CUDA/Vulkan and Qt6
+  CPU, two processes per scenario. Builds use two jobs; compute threads stay
+  at most six, including two source sessions with three threads each.
+- The three candidate source files remain isolated and uncompiled. Source
+  changes land on users/dahailu/v3.9.5 only after older source-pinned gates
+  release them. Publication, catalog/GUI integration and numerical acceptance
+  remain required. Dependency declarations remain 161/204, with 43 unmatched;
+  declaration matching does not establish complete workflow acceptance.
+- Evidence under the retained model-port inspection root:
+  grounding-v832-vulkan-completion/run_gate.py and
+  samhq-v833-source/{preparation.json,existing-encoder-mapping.json,
+  existing-decoder-mapping.json,reference-binding.json,manifest-format.json,
+  serial-queue.json}. Both root TODO files remain necessary.
+
+
+### Continuation v834: retain negative-only SAM prompts
+
+- Fixed the existing qAnyLabeling Run/download dispatch and worker guards to
+  recognize negative points. Explicit negative prompts also take precedence
+  over selected detection boxes, as positive points and drawn boxes already do.
+- Extended the existing worker probe with a negative-only mode and the existing
+  real-plugin Run test with empty-prompt rejection, negative-only inference,
+  manual-shape preservation and identical masks with/without a selected box.
+  The new CTest uses the existing virtual-display prefix and xcb environment.
+- These source changes are on users/dahailu/v3.9.5; the serial v834 gate follows
+  the existing SAM-HQ queue. Two-job builds, three GUI processes on each Qt
+  major and CPU/CUDA/Vulkan worker runs remain pending. The strict plugin
+  boundary audit passes; source checks do not establish runtime acceptance.
+- All original SAM-HQ B/L/H inputs are downloaded. Static mapping passes for
+  the L floating encoder (345 tensors), H quantized encoder (588 tensors) and
+  H floating decoder (158 tensors). The v833 candidate is still isolated;
+  inference, publication and catalog/UI integration remain required.
+- Retained evidence: sam-negative-v834-ui/{landing.json,preparation.json,
+  queued-face-rebase.json,serial-queue.json}; samhq-v833-source/
+  {source-downloads.json,vit-l-weight-mapping.json,vit-h-weight-mapping.json}.
+  Declaration coverage remains 161/204, with 43 unmatched; both TODOs remain.
+
+### Continuation v835: expose existing detector and RAM composition
+
+- Ordinary detection hid the existing object-description worker. The shared
+  detector controls now expose the same catalog-backed RAM selector and tag
+  options as YOLO-World, including shared dependency preparation. The existing
+  worker remains the inference owner and uses four compute threads for its
+  RAM session; no second model catalog, downloader, or inference graph is added.
+- The existing real-plugin Run test now accepts a YOLOv5 source-catalog mode
+  with the original person/car filter and thresholds. It retains stale-result,
+  per-object description, integer geometry, undo/redo, reload, language/filter
+  options, and empty-result checks. The existing worker probe covers the same
+  ordinary-detector composition without replacing the YOLO-World path.
+- The existing YOLO source-reference probe can compare both original component
+  checkpoints on every exactly matched half-open integer crop, with complete
+  RAM vocabulary/selected-tag checks and a combined output fingerprint. Any
+  crop, count, tag, stability, checkpoint pin, or required-metric error fails.
+  Twenty tiny synthetic failure-path checks, Python syntax/HELP, and the strict
+  plugin boundary audit pass; these checks do not execute a model.
+- Original YOLOv5-RAM preprocessing was reproduced failing uint8 in-place
+  division on two input sizes. Original YOLO-World-RAM correctly joins a list
+  of labels; the earlier character-join suspicion was disproved. The proposed
+  joint reference is explicitly component truth, not repaired original-wrapper
+  acceptance. Both original source files remain unchanged.
+- The six owned source files are retained on users/dahailu/v3.9.5. Exact
+  three-way rebases preserve the waiting face-catalog and negative-point tests;
+  their assertions and numerical gates are unchanged. Other staged bytes stay
+  identical. Native CPU/CUDA/Vulkan model gates, dual-Qt builds and three real
+  UI process repeats per Qt major remain pending in the serial queue.
+- Evidence: yolo-ram-v835-source/{source-before.json,landing.json,
+  original-preprocess-failure.json,world-original-return-contract.json,
+  static-checks.json,candidate-identity.json,queue-before/}. Dependency
+  declarations remain 161/204 with 43 unmatched until the joint scenarios are
+  actually registered. No complete workflow, release, speed or cross-platform
+  acceptance is claimed; both TODOs remain.
+
+### Continuation v836: preserve negative-only camera prompts
+
+- Fixed the existing SAM tracker C ABI empty-prompt predicate: a label-zero
+  point is valid input, matching both the native PVS owner and the pinned
+  upstream camera adapter. No graph, model, public ABI or plugin is added.
+- Extended the existing camera capture packer and backend probe to preserve
+  point coordinates and labels. Negative-only source cases can represent an
+  empty mask; empty/empty IoU is exact equality, while existing box and
+  positive-only non-empty checks remain in force. Mask IoU stays >= 0.99,
+  with exact identity, input ownership and reset/reseed checks.
+- Twenty-eight tiny transport/original-prompt checks and the strict plugin
+  boundary audit pass. The additive SAM-HQ producer rebase retains all
+  standalone-source binding checks; old queue metadata is preserved.
+- The serial v836 gate follows detector/RAM validation. It will capture
+  negative, positive and mixed original Tiny camera prompts on three frames,
+  build and run contract checks on both Qt majors, then use the common runner
+  on CPU/CUDA/Vulkan and Qt6 CPU with two process repeats and two measured
+  forwards. These model gates remain unverified; no complete video UI,
+  performance, release or complete 204-config claim is made.
+- Evidence: sam-negative-v836-tracker/{source-before.json,landing.json,
+  static-checks.json,run_gate.py,serial-queue.json}; later receipts must be
+  reviewed before closing this item. Both root TODO documents remain required.
+
+### Continuation v837: exact trained car/bus OBB source variants
+
+- Added two pinned offline variants to the existing YOLO converter. These
+  original trackers use custom two-class car/bus weights, not the generic
+  fifteen-class OBB checkpoint. Every learned parameter and shared bias must
+  match the official export by name, shape and value; the fixed DFL projection
+  and complete convolution inventory remain mandatory. Existing GGML graph,
+  C ABI and runtime owners are reused. Only F32 is proposed for qualification.
+- The existing original-source probe accepts the unchanged tracking adapters
+  for detector-component comparison and explicitly reports tracking acceptance
+  as false. Twenty-seven tiny parameter rejection/preservation checks pass;
+  185 existing conversion routes remain unchanged across pending variants.
+- Both official release files and their SHA-256 values are retained. The
+  original YOLO11 configuration has a broken filename URL; the actual official
+  release attachment was resolved without inventing a replacement model.
+- The queued isolated local manifest uses the common validator on native CPU,
+  CUDA and Vulkan. It requires a positive original input for each model and
+  preserves existing per-box geometry, score and repeatability thresholds.
+  Conversion, numerical gates, published catalog entries, tracker ID/GMC and
+  actual video/UI integration remain unverified. No complete model or tracking
+  migration is claimed. Evidence: obb-track-v837-source/{source-downloads.json,
+  trained-pins.json,static-checks.json,route-checks.json,landing.json,
+  inputs.json,run_gate.py}. Both TODO documents remain required.
+
+### Continuation v838: recover interrupted serial gates honestly
+
+- An existing SAM2 waiting process exited with SIGTERM (143), leaving a
+  nonterminal receipt. Its successors incorrectly treated later failed
+  wrappers as permission to start while Grounding was still active. Only
+  this session's premature successor tree was stopped; unrelated sessions,
+  desktop services and the frozen Grounding gate were preserved. Failed Qt5
+  builds and partial original captures remain under interrupted-attempts.
+  Overlapping samples are not controlled performance evidence.
+- Replaced the remaining chained waiters with one queue owner that waits for
+  all five retained earlier owners, verifies terminal completion records,
+  checks process identities and remaining child groups, and halts on an
+  unexplained process loss. Commands remain serial, model threads <= 6,
+  build jobs 2 and CTest jobs 1. No machine-wide controls are used.
+- Fixed the existing negative-point UI test's JSON filename value: materialize
+  the filename with QFileInfo before QJsonValue construction. QStringBuilder
+  plus an implicit QJsonValue conversion caused the Qt5 build failure. All
+  existing assertions remain intact. This generic test construction issue is
+  recorded here; dual-Qt compilation and real UI repeats remain pending.
+- The detector/RAM declaration commit completed before its failed build. The
+  retry verifies and reuses that exact ancestor commit rather than appending
+  duplicate scenarios. A fresh inventory finds 163/204 dependency declarations
+  and 41 unmatched; component declarations do not establish complete wrapper
+  or model acceptance. Thirteen static recovery checks pass.
+- Evidence: serial-recovery-v838/{repair.json,checks.json,anchors.json,
+  run_queue.py,queue.json,interrupted-attempts/}; the exact stopped process
+  identities are in obb-track-v837-source/serial-recovery-stop.json. The
+  six retained gates restart only after all earlier owners finish. Both TODO
+  documents remain required; complete migration and regression are unfinished.
+
+### v838 continuation: Grounding CUDA and the consolidated queue
+
+- The frozen new runtime passes all 23 Grounding CUDA accuracy scenarios,
+  each with two process repeats against pinned independent source captures.
+  The report SHA-256 is
+  `25c171cae8ad44f44c4652fe1ec8b0dd2a3741cee9846ceaf97633cb15de3446`;
+  serial-recovery-v838/grounding-cuda-23-review.json verifies backend identity
+  and unchanged runtime bytes. This developer-profile result is not controlled
+  performance or complete release evidence. CPU is running; Vulkan still has
+  14 passing rows and nine VRAM-guard skips awaiting the exact supplement.
+- The initial five-owner recovery plan above was further consolidated before
+  any waiting successor started. One owner now waits only for Grounding's
+  terminal receipt, then runs all 11 retained gates sequentially. The first
+  gate includes the unchanged Vulkan supplement. Exact stopped, childless
+  waiter identities are in serial-recovery-v838/replace-owned-waiters.json;
+  anchors.json and run_queue.py describe the active plan. Compilation, model
+  runs and CTest remain serial with at most six compute threads.
+- Declaration coverage remains 163/204, with 41 unmatched configurations.
+  Both TODO documents remain necessary until model, workflow and UI evidence
+  closes the remaining gaps.
+
+### v839: original OBB association validation remains open
+
+- Extended the existing qYOLO tracker harness with OBB rows, original tracker
+  configuration and exact RGB8 pixels; retained all six existing comparison
+  routes and their numeric tolerances. No tracker algorithm or public ABI was
+  added, copied or moved. The pinned original source's RGB/BGR grayscale
+  difference remains visible to the new comparison.
+- Removed only the detector probe's duplicate early empty-reference rejection.
+  All 392 existing scenarios retain their explicit result-count checks and
+  unchanged numeric bounds; the two custom car/bus models still require an
+  aggregate real positive input for each model. Thirty-eight tiny transport,
+  malformed-input, field-difference and AST-preservation checks pass.
+- Actual tracker/OBB/GMC comparisons and native/Qt6 builds remain pending in
+  the same serial queue, after the exact detector gate. Evidence is under
+  tracker-v839-original/{checks.json,landing.json,run_gate.py}. Synthetic
+  association checks cannot establish model, real-video or UI acceptance.
+  Declaration coverage remains 163/204; both TODO documents remain required.

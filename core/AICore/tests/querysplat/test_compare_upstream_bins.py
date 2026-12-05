@@ -1,0 +1,244 @@
+"""Regressions for the mandatory QuerySplat numeric acceptance boundary."""
+
+import importlib.util
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+
+
+class QuerySplatComparison(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location(
+            "querysplat_comparator", Path(__file__).with_name("compare_upstream_bins.py"))
+        cls.comparator = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.comparator)
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.paths = [Path(self.directory.name) / name for name in
+                      ("ours-g", "ref-g", "ours-r", "ref-r")]
+        self.gaussians = np.arange(14 * 32, dtype="<f4").reshape(32, 14) / 100
+        self.renders = np.full((4, 3, 512, 512), 0.25, dtype="<f4")
+
+    def compare(self, gaussians=None, renders=None):
+        for path, value in zip(self.paths, (
+                self.gaussians if gaussians is None else gaussians,
+                self.gaussians, self.renders if renders is None else renders,
+                self.renders)):
+            value.tofile(path)
+        return self.comparator.compare(*self.paths)
+
+    def test_identical_outputs_include_all_render_views(self):
+        report = self.compare()
+        self.assertEqual(report["verdict"], "PASS")
+        self.assertEqual(report["renders"]["views"], 4)
+        self.assertEqual(report["gaussians"]["pearson"], 1)
+
+    def test_one_bad_view_cannot_be_hidden_by_three_good_views(self):
+        renders = self.renders.copy()
+        renders[3] += 0.11
+        report = self.compare(renders=renders)
+        self.assertEqual(report["verdict"], "FAIL")
+        self.assertLess(report["renders"]["per_view_psnr_db"][3]["psnr_db"], 20)
+        self.assertIn("render_psnr_below_threshold", report["failures"])
+
+    def test_finite_shapes_do_not_replace_gaussian_accuracy(self):
+        report = self.compare(gaussians=self.gaussians[::-1])
+        self.assertEqual(report["verdict"], "FAIL")
+        self.assertIn("gaussian_pearson_below_threshold", report["failures"])
+        invalid = self.gaussians.copy()
+        invalid[0, 0] = np.nan
+        report = self.compare(gaussians=invalid)
+        self.assertEqual(report["verdict"], "FAIL")
+        self.assertEqual(report["failures"], ["non_finite_gaussian_values"])
+        self.assertEqual(report["gaussians"]["ours_non_finite_values"], 1)
+
+    def test_non_finite_reference_is_a_serializable_numeric_failure(self):
+        reference_gaussians = self.gaussians.copy()
+        reference_gaussians[3, 2] = np.nan
+        for path, value in zip(self.paths, (self.gaussians,
+                                            reference_gaussians,
+                                            self.renders, self.renders)):
+            value.tofile(path)
+        report = self.comparator.compare(*self.paths)
+        self.assertEqual(report["verdict"], "FAIL")
+        self.assertEqual(report["failures"], ["non_finite_gaussian_values"])
+        self.assertEqual(report["gaussians"]["reference_non_finite_values"], 1)
+        self.assertNotIn("gaussian_pearson", report)
+        self.assertEqual(report["render_min_psnr_db"], 99.0)
+        self.comparator.json.dumps(report, allow_nan=False)
+
+    def test_cli_writes_numeric_failure_report_and_returns_nonzero(self):
+        reference_gaussians = self.gaussians.copy()
+        reference_gaussians[0, 0] = np.nan
+        for path, value in zip(self.paths, (self.gaussians,
+                                            reference_gaussians,
+                                            self.renders, self.renders)):
+            value.tofile(path)
+        output = Path(self.directory.name) / "failure-report.json"
+        arguments = [
+            "compare_upstream_bins.py",
+            "--ours-gaussians", str(self.paths[0]),
+            "--ref-gaussians", str(self.paths[1]),
+            "--ours-renders", str(self.paths[2]),
+            "--ref-renders", str(self.paths[3]),
+            "--json", str(output),
+        ]
+        with patch.object(self.comparator.sys, "argv", arguments):
+            self.assertEqual(self.comparator.main(), 1)
+        report = self.comparator.json.loads(output.read_text())
+        self.assertEqual(report["verdict"], "FAIL")
+        self.assertNotIn("gaussian_pearson", report)
+        self.assertEqual(report["render_min_psnr_db"], 99.0)
+
+    def test_missing_independent_reference_never_returns_pass(self):
+        self.assertIsNone(self.comparator.run_probe(SimpleNamespace(
+            reference_root="", reference_binary="", tto_steps=0, views=4)))
+
+    def test_preflight_failures_replace_stale_success_receipts(self):
+        output = Path(self.directory.name) / "report.json"
+        for extra, code, verdict in (
+                (["--probe", "missing-probe"], 77, "INCOMPLETE"),
+                (["--probe", "missing-probe", "--tto-steps", "2"], 1, "FAIL"),
+                ([], 1, "FAIL")):
+            with self.subTest(extra=extra):
+                output.write_text('{"verdict":"PASS"}')
+                with patch.object(self.comparator.sys, "argv", [
+                        "compare_upstream_bins.py", "--json", str(output),
+                        "--threads", "4", *extra]):
+                    self.assertEqual(self.comparator.main(), code)
+                report = self.comparator.json.loads(output.read_text())
+                self.assertEqual(report["verdict"], verdict)
+                self.assertTrue(report["failures"])
+                self.assertEqual(report["threads"], 4)
+                self.assertNotIn("gaussian_pearson", report)
+
+    def test_tto_requires_metric_weights_before_running_inference(self):
+        with self.assertRaisesRegex(ValueError, "LPIPS"):
+            self.comparator.run_probe(SimpleNamespace(
+                tto_steps=2, views=1, lpips_model="missing-metric-model.gguf"))
+
+    def test_reference_binary_must_be_built_from_the_pinned_checkout(self):
+        root = Path(self.directory.name)
+        source = root / "source"
+        (source / ".git").mkdir(parents=True)
+        build = root / "reference-build"
+        (build / "bin").mkdir(parents=True)
+        binary = build / "bin/querysplat-cli"
+        binary.write_bytes(b"unrelated executable")
+        (build / "CMakeCache.txt").write_text(
+            "CMAKE_HOME_DIRECTORY:INTERNAL=" + str(root / "other-source") + "\n")
+        with self.assertRaisesRegex(ValueError, "another source tree"):
+            self.comparator.run_probe(SimpleNamespace(
+                reference_root=str(source), reference_binary=str(binary),
+                tto_steps=0, views=4))
+
+    def test_tto_compares_refined_outputs_with_matching_reference_inputs(self):
+        root = Path(self.directory.name)
+        source = root / "source"
+        (source / ".git").mkdir(parents=True)
+        build = root / "reference-build"
+        (build / "bin").mkdir(parents=True)
+        binary, metric = build / "bin/querysplat-cli", root / "metric.gguf"
+        binary.write_bytes(b"independent executable")
+        (build / "CMakeCache.txt").write_text(
+            "CMAKE_HOME_DIRECTORY:INTERNAL=" + str(source / "cpp_ggml") + "\n")
+        metric.write_bytes(b"pinned metric weights")
+        images = []
+        for index in range(4):
+            image = root / ("view" + str(index + 1) + ".png")
+            image.write_bytes(b"\xff\xd8\xff" + b"jpeg fixture")
+            images.append(str(image))
+        (build / "compile_commands.json").write_text(self.comparator.json.dumps([{
+            "file": str(source / "cpp_ggml/src/image_io.cpp"),
+            "command": "cl.exe /DQS_USE_LIBJPEG=1 /c image_io.cpp",
+        }]))
+        args = SimpleNamespace(
+            reference_root=str(source), reference_binary=str(binary),
+            probe="candidate", encoder="encoder.gguf", decoder="decoder.gguf",
+            images=images,
+            backend="cpu", runs=1, warmup=0, views=1, tto_steps=2,
+            lpips_model=str(metric), json=str(root / "report.json"), threads=4)
+        commands = []
+
+        def run(command, **kwargs):
+            commands.append((command, kwargs))
+            if command[0] == "candidate":
+                gaussians = command[command.index("--dump-tto-gaussians") + 1]
+                renders = command[command.index("--dump-tto-renders") + 1]
+            else:
+                prefix = command[command.index("--out-prefix") + 1]
+                gaussians, renders = prefix + "_gaussians.bin", prefix + "_render_images.bin"
+                self.assertEqual((kwargs["cwd"] / "models/gguf/lpips-vgg-f32.gguf").read_bytes(), metric.read_bytes())
+            self.gaussians.tofile(gaussians)
+            self.renders[:1].tofile(renders)
+            return SimpleNamespace(returncode=0, stdout="")
+
+        ggml = source / "cpp_ggml/third_party/map-anything-ggml/cpp_ggml/third_party/ggml"
+        ggml.mkdir(parents=True)
+        submodules = " pinned cpp_ggml/third_party/map-anything-ggml/cpp_ggml/third_party/ggml\n"
+        with patch.object(self.comparator, "REFERENCE_GGML_DIFF",
+                          self.comparator.hashlib.sha256(b"").hexdigest()), patch.object(
+                self.comparator.subprocess, "check_output", side_effect=[
+                    self.comparator.REFERENCE_REVISION, "", submodules, b"", ""
+                ]), patch.object(
+                    self.comparator.subprocess, "run", side_effect=run):
+            report = self.comparator.run_probe(args)
+            diff_command = self.comparator.subprocess.check_output.call_args_list[3].args[0]
+            self.assertIn("--full-index", diff_command)
+        self.assertEqual(report["verdict"], "PASS")
+        self.assertEqual(report["renders"]["views"], 1)
+        self.assertEqual(report["tto_steps"], 2)
+        self.assertEqual(report["tto_lr"], 0.005)
+        self.assertEqual(report["tto_lpips_weight"], 0.05)
+        self.assertEqual(report["threads"], 4)
+        self.assertEqual(report["reference"]["image_decode_defines"],
+                         ["QS_USE_LIBJPEG"])
+        self.assertEqual(len(report["output_sha256"]), 64)
+        candidate, reference = (item[0] for item in commands)
+        for command in (candidate, reference):
+            self.assertEqual(command[command.index("--threads") + 1], "4")
+        self.assertNotIn("--dump-gaussians", candidate)
+        self.assertEqual(candidate[candidate.index("--tto-steps") + 1], "2")
+        self.assertEqual(candidate[candidate.index("--tto-lpips-weight") + 1],
+                         "0.05")
+        self.assertEqual(candidate[candidate.index("--tto-lr") + 1], "0.005")
+        self.assertEqual(candidate[candidate.index("--tto-lpips-model") + 1], str(metric))
+        self.assertEqual(reference[reference.index("--tto_n_steps") + 1], "2")
+        self.assertEqual(reference[reference.index("--tto_lpips_weight") + 1],
+                         "0.05")
+        self.assertEqual(reference[reference.index("--tto_lr") + 1], "0.005")
+        self.assertIn("--use_tto", reference)
+        self.assertEqual(reference[reference.index("--images") + 1], images[0])
+
+    def test_reference_cannot_silently_fall_back_to_another_image_decoder(self):
+        root = Path(self.directory.name)
+        source, build = root / "source", root / "reference-build"
+        (source / ".git").mkdir(parents=True)
+        (build / "bin").mkdir(parents=True)
+        binary = build / "bin/querysplat-cli"
+        binary.write_bytes(b"independent executable")
+        (build / "CMakeCache.txt").write_text(
+            "CMAKE_HOME_DIRECTORY:INTERNAL=" + str(source / "cpp_ggml") + "\n")
+        (build / "compile_commands.json").write_text(self.comparator.json.dumps([{
+            "file": str(source / "cpp_ggml/src/image_io.cpp"),
+            "arguments": ["c++", "-c", "image_io.cpp"],
+        }]))
+        image = root / "misleading-extension.png"
+        for magic in (b"\xff\xd8\xff" + b"jpeg fixture", b"RIFF1234WEBP"):
+            with self.subTest(magic=magic):
+                image.write_bytes(magic)
+                with self.assertRaisesRegex(ValueError, "JPEG/WebP decoding"):
+                    self.comparator.run_probe(SimpleNamespace(
+                        reference_root=str(source), reference_binary=str(binary),
+                        images=[str(image)], tto_steps=0, views=1))
+
+
+if __name__ == "__main__":
+    unittest.main()

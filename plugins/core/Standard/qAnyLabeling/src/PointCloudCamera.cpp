@@ -96,32 +96,38 @@ QPointF projectCamera(const Vec3& camera,
 
 bool validCalibration(const PointCloudCalibration& c, QString* error) {
     if (c.imageSize.width() <= 0 || c.imageSize.height() <= 0)
-        return fail(error,
-                    QStringLiteral("Calibration image_size is invalid."));
+        return fail(
+                error,
+                QStringLiteral("image_size must contain positive integer width "
+                               "and height."));
     const auto& k = c.cameraMatrix;
     if (!(k[0] > 0 && k[4] > 0) || k[1] != 0 || k[3] != 0 || k[6] != 0 ||
         k[7] != 0 || k[8] != 1)
-        return fail(error,
-                    QStringLiteral("Calibration camera_matrix is invalid."));
+        return fail(
+                error,
+                QStringLiteral("camera_matrix must be [[fx, 0, cx], [0, fy, "
+                               "cy], [0, 0, 1]] with positive focal lengths."));
+    // Upstream reports every rigid-transform violation with one message.
     const auto& m = c.pointCloudToCamera;
+    const QString rigid = QStringLiteral(
+            "T_pointcloud_to_camera must be a rigid transform with a proper "
+            "rotation and last row [0, 0, 0, 1].");
     if (m[12] != 0 || m[13] != 0 || m[14] != 0 || m[15] != 1)
-        return fail(error,
-                    QStringLiteral("Calibration transform must be rigid."));
+        return fail(error, rigid);
     for (int row = 0; row < 3; ++row)
         for (int column = 0; column < 3; ++column) {
             double dot = 0;
             for (int axis = 0; axis < 3; ++axis)
                 dot += m[row * 4 + axis] * m[column * 4 + axis];
             if (std::abs(dot - (row == column ? 1.0 : 0.0)) > 1e-5)
-                return fail(error,
-                            QStringLiteral("Calibration rotation is invalid."));
+                return fail(error, rigid);
         }
-    if (std::abs(determinant3(m) - 1.0) > 1e-5)
-        return fail(error,
-                    QStringLiteral("Calibration rotation is not proper."));
+    if (std::abs(determinant3(m) - 1.0) > 1e-5) return fail(error, rigid);
     if (c.distortionModel != QStringLiteral("none") &&
         c.distortionModel != QStringLiteral("opencv5"))
-        return fail(error, QStringLiteral("Unsupported distortion model."));
+        return fail(
+                error,
+                QStringLiteral("distortion_model must be none or opencv5."));
     return true;
 }
 
@@ -154,6 +160,14 @@ bool clipSegment(QPointF start,
     return true;
 }
 }  // namespace
+
+// pathlib.Path.expanduser: a leading "~" names the user's home directory.
+QString expandUserPath(const QString& path) {
+    if (path == QLatin1String("~")) return QDir::homePath();
+    if (path.startsWith(QLatin1String("~/")))
+        return QDir::homePath() + path.mid(1);
+    return path;
+}
 
 bool loadPointCloudCalibration(const QString& path,
                                PointCloudCalibration* calibration,
@@ -198,30 +212,45 @@ bool loadPointCloudCalibration(const QString& path,
     const QJsonArray size = object[QStringLiteral("image_size")].toArray();
     if (size.size() != 2 || !size[0].isDouble() || !size[1].isDouble() ||
         size[0].toInt() <= 0 || size[1].toInt() <= 0)
-        return fail(error,
-                    QStringLiteral("image_size must be positive integers."));
+        return fail(
+                error,
+                QStringLiteral("image_size must contain positive integer width "
+                               "and height."));
     parsed.imageSize = QSize(size[0].toInt(), size[1].toInt());
-    if (!matrix(object[QStringLiteral("camera_matrix")], 3, 3,
-                parsed.cameraMatrix.data()) ||
-        !matrix(object[QStringLiteral("T_pointcloud_to_camera")], 4, 4,
-                parsed.pointCloudToCamera.data()))
-        return fail(error, QStringLiteral("Calibration matrices are invalid."));
+    // Upstream validates the distortion model before the shapes it sizes.
     if (!object[QStringLiteral("distortion_model")].isString())
-        return fail(error, QStringLiteral("distortion_model is invalid."));
+        return fail(
+                error,
+                QStringLiteral("distortion_model must be none or opencv5."));
     parsed.distortionModel =
             object[QStringLiteral("distortion_model")].toString();
+    if (parsed.distortionModel != QStringLiteral("none") &&
+        parsed.distortionModel != QStringLiteral("opencv5"))
+        return fail(
+                error,
+                QStringLiteral("distortion_model must be none or opencv5."));
+    if (!matrix(object[QStringLiteral("camera_matrix")], 3, 3,
+                parsed.cameraMatrix.data()))
+        return fail(error,
+                    QStringLiteral("camera_matrix must contain finite numbers "
+                                   "with shape (3, 3)."));
+    if (!matrix(object[QStringLiteral("T_pointcloud_to_camera")], 4, 4,
+                parsed.pointCloudToCamera.data()))
+        return fail(error,
+                    QStringLiteral("T_pointcloud_to_camera must contain finite "
+                                   "numbers with shape (4, 4)."));
     const QJsonArray distortion =
             object[QStringLiteral("distortion_coefficients")].toArray();
     const int expected =
             parsed.distortionModel == QStringLiteral("none") ? 0 : 5;
-    if (distortion.size() != expected)
-        return fail(
-                error,
-                QStringLiteral("distortion_coefficients has invalid length."));
+    const QString shape = QStringLiteral(
+                                  "distortion_coefficients must contain finite "
+                                  "numbers with shape (%1,).")
+                                  .arg(expected);
+    if (distortion.size() != expected) return fail(error, shape);
     for (int i = 0; i < distortion.size(); ++i)
         if (!finiteNumber(distortion[i], &parsed.distortion[i]))
-            return fail(error,
-                        QStringLiteral("distortion_coefficients is invalid."));
+            return fail(error, shape);
     if (!validCalibration(parsed, error)) return false;
     *calibration = parsed;
     return true;
@@ -332,7 +361,7 @@ bool listPointCloudCameraImages(const QString& directory,
     if (!imagePaths || !error) return false;
     imagePaths->clear();
     error->clear();
-    const QDir source(directory);
+    const QDir source(expandUserPath(directory));
     if (!source.exists())
         return fail(error,
                     QStringLiteral("Camera image directory does not exist."));
@@ -364,11 +393,11 @@ bool loadPointCloudCameraSource(const QString& directory,
     if (!source || !error) return false;
     error->clear();
     PointCloudCameraSource loaded;
-    loaded.directory = QFileInfo(directory).absoluteFilePath();
+    loaded.directory = QFileInfo(expandUserPath(directory)).absoluteFilePath();
     if (!listPointCloudCameraImages(loaded.directory, &loaded.imagePaths,
                                     error))
         return false;
-    const QString calibration = calibrationPath.trimmed();
+    const QString calibration = expandUserPath(calibrationPath.trimmed());
     if (!calibration.isEmpty()) {
         if (!loadPointCloudCalibration(calibration, &loaded.calibration, error))
             return false;

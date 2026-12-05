@@ -38,16 +38,20 @@ void CreateRandomRgbImage(int width, int height, Bitmap* bitmap) {
 
 // Skips the calling test when the ggml LoMa models cannot be provisioned
 // (offline/headless gate); keeps the real-inference coverage active whenever
-// the shared AICore cache has the catalog models.
-void SkipUnlessLomaModelsAvailable() {
-  LomaExtractionOptions probe;
-  if (!ProvisionDefaultLomaModels(FeatureExtractorType::LOMA_B, &probe)) {
-    GTEST_SKIP() << "LoMa ggml models not provisioned (offline gate)";
-  }
-}
+// the shared AICore cache has the catalog models. GTEST_SKIP() only returns
+// from the function that invokes it, so the guard has to expand inside the
+// test body instead of living in a helper function.
+#define SKIP_UNLESS_LOMA_MODELS_AVAILABLE(loma_type, options_type)           \
+  do {                                                                       \
+    options_type probe;                                                      \
+    if (!ProvisionDefaultLomaModels(loma_type, &probe)) {                    \
+      GTEST_SKIP() << "LoMa ggml models not provisioned (offline gate)";     \
+    }                                                                        \
+  } while (false)
 
 TEST(LomaTest, Nominal) {
-  SkipUnlessLomaModelsAvailable();
+  SKIP_UNLESS_LOMA_MODELS_AVAILABLE(FeatureExtractorType::LOMA_B,
+                                    LomaExtractionOptions);
   Bitmap image;
   CreateRandomRgbImage(512, 512, &image);
 
@@ -107,7 +111,8 @@ TEST(LomaTest, Nominal) {
 }
 
 TEST(LomaTest, MinScore) {
-  SkipUnlessLomaModelsAvailable();
+  SKIP_UNLESS_LOMA_MODELS_AVAILABLE(FeatureExtractorType::LOMA_B,
+                                    LomaExtractionOptions);
   Bitmap image;
   CreateRandomRgbImage(512, 512, &image);
 
@@ -132,7 +137,8 @@ TEST(LomaTest, MinScore) {
 }
 
 TEST(LomaTest, DynamicNumKeypoints) {
-  SkipUnlessLomaModelsAvailable();
+  SKIP_UNLESS_LOMA_MODELS_AVAILABLE(FeatureExtractorType::LOMA_B,
+                                    LomaExtractionOptions);
   Bitmap image;
   CreateRandomRgbImage(512, 512, &image);
 
@@ -169,6 +175,8 @@ TEST(LomaTest, MatcherCpuCreation) {
   // the default LoMa_B matcher resolves on the CPU device. Creation loads the
   // (cached) matcher model, so this intentionally stays on the small B
   // variant like upstream rather than iterating the multi-GB G variant.
+  SKIP_UNLESS_LOMA_MODELS_AVAILABLE(FeatureMatcherType::LOMA_B,
+                                    LomaMatchingOptions);
   FeatureMatchingOptions options(FeatureMatcherType::LOMA_B);
   options.use_gpu = false;
   EXPECT_NE(FeatureMatcher::Create(options), nullptr);

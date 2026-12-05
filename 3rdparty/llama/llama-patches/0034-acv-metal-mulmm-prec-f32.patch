@@ -1,0 +1,79 @@
+diff --git a/src/ggml-metal/ggml-metal-device.cpp b/src/ggml-metal/ggml-metal-device.cpp
+index 67b287e73..2b37c8d46 100644
+--- a/src/ggml-metal/ggml-metal-device.cpp
++++ b/src/ggml-metal/ggml-metal-device.cpp
+@@ -1020,7 +1020,16 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
+     const ggml_type tsrc0 = op->src[0]->type;
+     const ggml_type tsrc1 = op->src[1]->type;
+ 
+-    const bool bc_inp = op->src[0]->ne[0] % 32 != 0;
++    // ACV 0034: honor the GGML_PREC_F32 accumulator contract (op params slot
++    // 0, set by ggml_mul_mat_set_prec / ggml_prec_set_acc). The stock f32_f32
++    // kernel rounds both operands to half for the tensor-core multiply; the
++    // _prec variant keeps them in float. Force element-wise input loads for
++    // the float variant: float2x4 device reads need 32-byte row alignment,
++    // which the vectorized path cannot guarantee for arbitrary K.
++    const bool prec_f32 = tsrc0 == GGML_TYPE_F32 && tsrc1 == GGML_TYPE_F32 &&
++                          ggml_get_op_params_i32(op, 0) == GGML_PREC_F32;
++
++    const bool bc_inp = prec_f32 || op->src[0]->ne[0] % 32 != 0;
+ 
+     constexpr int NRA = SZ_SIMDGROUP * N_MM_BLOCK_Y * N_MM_SIMD_GROUP_Y;
+     constexpr int NRB = SZ_SIMDGROUP * N_MM_BLOCK_X * N_MM_SIMD_GROUP_X;
+@@ -1037,7 +1046,8 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
+     const int16_t r2   = (int16_t) (ne12 / op->src[0]->ne[2]);
+     const int16_t r3   = (int16_t) (ne13 / op->src[0]->ne[3]);
+ 
+-    snprintf(base, 256, "kernel_mul_mm_%s_%s", ggml_type_name(tsrc0), ggml_type_name(tsrc1));
++    snprintf(base, 256, "kernel_mul_mm_%s_%s%s", ggml_type_name(tsrc0), ggml_type_name(tsrc1),
++             prec_f32 ? "_prec" : "");
+     snprintf(name, 256, "%s_bci=%d_bco=%d_ne12=%d_ne13=%d_r2=%d_r3=%d",
+              base, bc_inp, bc_out, ne12, ne13, r2, r3);
+ 
+@@ -1061,13 +1071,15 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
+         res.nr0 = NRA;
+         res.nr1 = NRB;
+ 
+-        const size_t smem_a = NRA * N_MM_NK_TOTAL * sizeof(ggml_fp16_t);
++        const size_t smem_a = NRA * N_MM_NK_TOTAL * (prec_f32 ? sizeof(float) : sizeof(ggml_fp16_t));
+         res.smem = smem_a;
+     } else {
+         res.nr0 = 64;
+         res.nr1 = 32;
+ 
+-        res.smem = bc_out ? 8192 : (4096 + 2048);
++        // ACV 0034: float A/B tiles need 8192 + 4096 bytes; the bc_out store
++        // staging (64x32 floats = 8192 B) fits inside that region.
++        res.smem = prec_f32 ? (8192 + 4096) : (bc_out ? 8192 : (4096 + 2048));
+     }
+ 
+     res.nsg = N_MM_SIMD_GROUP_X * N_MM_SIMD_GROUP_Y;
+diff --git a/src/ggml-metal/kernels/mul_mm.metal b/src/ggml-metal/kernels/mul_mm.metal
+index dfa5102c5..dc37b6afc 100644
+--- a/src/ggml-metal/kernels/mul_mm.metal
++++ b/src/ggml-metal/kernels/mul_mm.metal
+@@ -164,7 +164,10 @@ kernel void kernel_mul_mm(
+         ushort sgitg[[simdgroup_index_in_threadgroup]]) {
+ 
+     threadgroup S0 * sa = (threadgroup S0 *)(shmem);
+-    threadgroup S1 * sb = (threadgroup S1 *)(shmem + 4096);
++    // ACV 0034: size the A tile by its element type so the true-F32 PREC
++    // variant (S0=float, 8192 B) does not overlap the B tile. For the stock
++    // half-precision instantiations this evaluates to the original 4096.
++    threadgroup S1 * sb = (threadgroup S1 *)(shmem + 64*32*sizeof(S0));
+ 
+     constexpr int NR0 = 64;
+     constexpr int NR1 = 32;
+@@ -951,6 +954,12 @@ kernel void kernel_mul_mm_id(
+ typedef decltype(kernel_mul_mm<half, half4x4, simdgroup_half8x8, half, half2x4, simdgroup_half8x8, float4x4, 1, dequantize_f32, float, float4x4, float, float2x4>) mul_mm_t;
+ 
+ template [[host_name("kernel_mul_mm_f32_f32")]]     kernel mul_mm_t kernel_mul_mm<half,   half4x4,   simdgroup_half8x8,   half,   half2x4,   simdgroup_half8x8,   float4x4,      1,     dequantize_f32,     float,  float4x4,  float, float2x4>;
++// ACV 0034: true-F32 variant honoring GGML_PREC_F32 (ggml_mul_mat_set_prec /
++// ggml_prec_set_acc). The stock f32_f32 kernel rounds both operands to half
++// for the tensor-core multiply; graphs that contractually require F32 math
++// (sam3d SS flow F32 backbone, manual attention scores) dispatch here.
++typedef decltype(kernel_mul_mm<float, float4x4, simdgroup_float8x8, float, float2x4, simdgroup_float8x8, float4x4, 1, dequantize_f32, float, float4x4, float, float2x4>) mul_mm_f32_prec_t;
++template [[host_name("kernel_mul_mm_f32_f32_prec")]] kernel mul_mm_f32_prec_t kernel_mul_mm<float, float4x4, simdgroup_float8x8, float, float2x4, simdgroup_float8x8, float4x4, 1, dequantize_f32, float, float4x4, float, float2x4>;
+ template [[host_name("kernel_mul_mm_f16_f32")]]     kernel mul_mm_t kernel_mul_mm<half,   half4x4,   simdgroup_half8x8,   half,   half2x4,   simdgroup_half8x8,   half4x4,       1,     dequantize_f16,     half,   half4x4,   float, float2x4>;
+ #if defined(GGML_METAL_HAS_BF16)
+ template [[host_name("kernel_mul_mm_bf16_f32")]]    kernel mul_mm_t kernel_mul_mm<bfloat, bfloat4x4, simdgroup_bfloat8x8, bfloat, bfloat2x4, simdgroup_bfloat8x8, bfloat4x4,     1,     dequantize_bf16,    bfloat, bfloat4x4, float, float2x4>;

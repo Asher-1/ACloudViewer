@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <utility>
 
 #include "FileSystem.h"
 
@@ -137,150 +138,18 @@ bool decode_image(const std::string& path, ImageU8* out, std::string* err) {
     return true;
 }
 
-// --------------------------------------------------------------------------
-// separable AA resample, 8bpc fixed point
-// --------------------------------------------------------------------------
-namespace {
-
-double filter_bilinear(double x) {
-    x = std::fabs(x);
-    return x < 1.0 ? 1.0 - x : 0.0;
-}
-double filter_bicubic(double x) {  // a = -0.5 (PIL and torch AA both)
-    const double a = -0.5;
-    x = std::fabs(x);
-    if (x < 1.0) return ((a + 2.0) * x - (a + 3.0)) * x * x + 1.0;
-    if (x < 2.0) return (((x - 5.0) * x + 8.0) * x - 4.0) * a;
-    return 0.0;
-}
-
-struct Coeffs {
-    int ksize = 0;               // max taps per output
-    std::vector<int> xmin, xsz;  // per output
-    std::vector<int32_t> k;      // out * ksize quantized taps
-    int prec = 22;
-};
-
-// PIL precompute_coeffs + normalize_coeffs_8bpc, or torch's
-// _compute_index_ranges_int16_weights (same double weights; int16 with the
-// largest precision whose max tap fits, capped at 22 bits).
-Coeffs make_coeffs(int in, int out, ResampleFilter f, ResampleImpl impl) {
-    const double support0 = f == ResampleFilter::Bilinear ? 1.0 : 2.0;
-    const double scale = double(in) / out;
-    const double fs = std::max(scale, 1.0);
-    const double support = support0 * fs;
-    const double ss = 1.0 / fs;
-    Coeffs c;
-    c.ksize = int(std::ceil(support)) * 2 + 1;
-    c.xmin.resize(out);
-    c.xsz.resize(out);
-    std::vector<double> w(size_t(out) * c.ksize, 0.0);
-    double wmax = 0.0;
-    for (int xx = 0; xx < out; ++xx) {
-        const double center = (xx + 0.5) * scale;
-        int xmin = int(center - support + 0.5);
-        if (xmin < 0) xmin = 0;
-        int xmax = int(center + support + 0.5);
-        if (xmax > in) xmax = in;
-        xmax -= xmin;
-        double* k = &w[size_t(xx) * c.ksize];
-        double ww = 0.0;
-        for (int x = 0; x < xmax; ++x) {
-            const double t = (x + xmin - center + 0.5) * ss;
-            const double v = f == ResampleFilter::Bilinear ? filter_bilinear(t)
-                                                           : filter_bicubic(t);
-            k[x] = v;
-            ww += v;
-        }
-        for (int x = 0; x < xmax; ++x) {
-            if (ww != 0.0) k[x] /= ww;
-            wmax = std::max(wmax, k[x]);
-        }
-        c.xmin[xx] = xmin;
-        c.xsz[xx] = xmax;
-    }
-    if (impl == ResampleImpl::kTorch) {
-        int p = 0;
-        for (; p < 22; ++p)
-            if (int(0.5 + wmax * double(1 << (p + 1))) >= (1 << 15)) break;
-        c.prec = p;
-    } else {
-        c.prec = 22;
-    }
-    c.k.resize(w.size());
-    const double m = double(1 << c.prec);
-    for (size_t i = 0; i < w.size(); ++i)
-        c.k[i] = w[i] < 0 ? int32_t(-0.5 + w[i] * m) : int32_t(0.5 + w[i] * m);
-    return c;
-}
-
-inline uint8_t clip8(int64_t v, int prec) {
-    v >>= prec;
-    return uint8_t(v < 0 ? 0 : v > 255 ? 255 : v);
-}
-
-ImageU8 pass_h(const ImageU8& s, int ow, const Coeffs& c) {
-    ImageU8 d;
-    d.width = ow;
-    d.height = s.height;
-    d.rgb.resize(size_t(ow) * s.height * 3);
-    const int64_t init = int64_t(1) << (c.prec - 1);
-    for (int y = 0; y < s.height; ++y) {
-        const uint8_t* sr = s.rgb.data() + size_t(y) * s.width * 3;
-        uint8_t* dr = d.rgb.data() + size_t(y) * ow * 3;
-        for (int x = 0; x < ow; ++x) {
-            const int32_t* k = &c.k[size_t(x) * c.ksize];
-            const int x0 = c.xmin[x], n = c.xsz[x];
-            int64_t a0 = init, a1 = init, a2 = init;
-            for (int j = 0; j < n; ++j) {
-                const uint8_t* p = sr + size_t(x0 + j) * 3;
-                a0 += int64_t(p[0]) * k[j];
-                a1 += int64_t(p[1]) * k[j];
-                a2 += int64_t(p[2]) * k[j];
-            }
-            dr[3 * x] = clip8(a0, c.prec);
-            dr[3 * x + 1] = clip8(a1, c.prec);
-            dr[3 * x + 2] = clip8(a2, c.prec);
-        }
-    }
-    return d;
-}
-
-ImageU8 pass_v(const ImageU8& s, int oh, const Coeffs& c) {
-    ImageU8 d;
-    d.width = s.width;
-    d.height = oh;
-    d.rgb.resize(size_t(s.width) * oh * 3);
-    const int64_t init = int64_t(1) << (c.prec - 1);
-    const size_t row = size_t(s.width) * 3;
-    std::vector<int64_t> acc(row);
-    for (int y = 0; y < oh; ++y) {
-        const int32_t* k = &c.k[size_t(y) * c.ksize];
-        std::fill(acc.begin(), acc.end(), init);
-        for (int j = 0; j < c.xsz[y]; ++j) {
-            const uint8_t* sr = s.rgb.data() + size_t(c.xmin[y] + j) * row;
-            const int64_t kj = k[j];
-            for (size_t i = 0; i < row; ++i) acc[i] += int64_t(sr[i]) * kj;
-        }
-        uint8_t* dr = d.rgb.data() + size_t(y) * row;
-        for (size_t i = 0; i < row; ++i) dr[i] = clip8(acc[i], c.prec);
-    }
-    return d;
-}
-
-}  // namespace
-
 ImageU8 resize_u8(const ImageU8& src,
                   int out_w,
                   int out_h,
-                  ResampleFilter f,
-                  ResampleImpl impl) {
-    ImageU8 cur = src;
-    if (out_w != src.width)
-        cur = pass_h(cur, out_w, make_coeffs(src.width, out_w, f, impl));
-    if (out_h != src.height)
-        cur = pass_v(cur, out_h, make_coeffs(src.height, out_h, f, impl));
-    return cur;
+                  ResampleFilter filter,
+                  ResampleImpl implementation) {
+    aicore::img::Image view;
+    view.width = src.width;
+    view.height = src.height;
+    view.borrowed_data = src.rgb.data();
+    auto resized = aicore::img::resize_u8_antialias(view, out_w, out_h, filter,
+                                                    implementation);
+    return {resized.width, resized.height, std::move(resized.rgb)};
 }
 
 // --------------------------------------------------------------------------

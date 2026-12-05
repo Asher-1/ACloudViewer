@@ -22,6 +22,7 @@
 #include "ggml.h"
 #include "gguf.h"
 #include "tasks/rfdetr/common.hpp"
+#include "tasks/rfdetr/projector.hpp"
 #include "tasks/rfdetr/rfdetr.h"
 #include "tasks/rfdetr/two_stage.hpp"
 
@@ -309,13 +310,36 @@ Model* model_load(const std::string& path, rfdetr_status* out_status) {
     std::string resize_mode;
     if (get_str(gguf, "rfdetr.preprocess.resize_mode", resize_mode)) {
         if (resize_mode == "bilinear_no_antialias") {
-            c.preprocess_bilinear_no_antialias = true;
+            c.preprocess_resize_mode = RfDetrResizeMode::BilinearNoAntialias;
+        } else if (resize_mode == "pil_bilinear") {
+            c.preprocess_resize_mode = RfDetrResizeMode::PilBilinear;
         } else if (resize_mode == "legacy_stb") {
-            c.preprocess_bilinear_no_antialias = false;
+            c.preprocess_resize_mode = RfDetrResizeMode::Legacy;
         } else {
             return fail(RFDETR_ERR_MODEL_FORMAT,
                         "unsupported rfdetr.preprocess.resize_mode");
         }
+    }
+
+    std::string postprocess_mode;
+    std::string refpoints_wh_mode;
+    const int64_t refpoints_key =
+            gguf_find_key(gguf, "rfdetr.decoder.refpoints_wh_mode");
+    if (refpoints_key >= 0 &&
+        gguf_get_kv_type(gguf, refpoints_key) != GGUF_TYPE_STRING)
+        return fail(RFDETR_ERR_MODEL_FORMAT,
+                    "rfdetr.decoder.refpoints_wh_mode must be a string");
+    if (get_str(gguf, "rfdetr.decoder.refpoints_wh_mode", refpoints_wh_mode)) {
+        if (refpoints_wh_mode != "scale")
+            return fail(RFDETR_ERR_MODEL_FORMAT,
+                        "unsupported rfdetr.decoder.refpoints_wh_mode");
+        c.refpoints_wh_is_scale = true;
+    }
+    if (get_str(gguf, "rfdetr.postprocess.mode", postprocess_mode)) {
+        if (postprocess_mode != "xanylabeling")
+            return fail(RFDETR_ERR_MODEL_FORMAT,
+                        "unsupported rfdetr.postprocess.mode");
+        c.postprocess_mode = RfDetrPostprocessMode::XAnyLabeling;
     }
 
     if (!get_u32(gguf, "rfdetr.backbone.dim", c.backbone.dim) ||
@@ -342,6 +366,14 @@ Model* model_load(const std::string& path, rfdetr_status* out_status) {
         !get_u32(gguf, "rfdetr.projector.n_bottlenecks",
                  c.projector.n_bottlenecks))
         return fail(RFDETR_ERR_MODEL_FORMAT, "rfdetr.projector.* incomplete");
+    const int64_t fused_norm_key =
+            gguf_find_key(gguf, "rfdetr.projector.fused_norm");
+    if (fused_norm_key >= 0) {
+        if (gguf_get_kv_type(gguf, fused_norm_key) != GGUF_TYPE_BOOL)
+            return fail(RFDETR_ERR_MODEL_FORMAT,
+                        "rfdetr.projector.fused_norm must be a bool");
+        c.projector.fused_norm = gguf_get_val_bool(gguf, fused_norm_key);
+    }
 
     if (!get_u32(gguf, "rfdetr.decoder.layers", c.decoder.layers) ||
         !get_u32(gguf, "rfdetr.decoder.model_dim", c.decoder.model_dim) ||
@@ -355,6 +387,19 @@ Model* model_load(const std::string& path, rfdetr_status* out_status) {
         !get_u32(gguf, "rfdetr.decoder.cross_attn_n_points",
                  c.decoder.cross_attn_n_points))
         return fail(RFDETR_ERR_MODEL_FORMAT, "rfdetr.decoder.* incomplete");
+
+    if (gguf_find_key(gguf, "rfdetr.projector.scales") >= 0 &&
+        !get_i32_array(gguf, "rfdetr.projector.scales", c.projector.scales))
+        return fail(RFDETR_ERR_MODEL_FORMAT, "invalid projector scales");
+    if (c.projector.scales.empty() ||
+        c.projector.scales.size() != c.decoder.cross_attn_n_levels)
+        return fail(RFDETR_ERR_MODEL_FORMAT,
+                    "projector/decoder level mismatch");
+    for (uint32_t scale : c.projector.scales) {
+        if (scale < 3 || scale > 5 ||
+            (scale == 5 && (c.image_size / c.patch_size) % 2 != 0))
+            return fail(RFDETR_ERR_MODEL_FORMAT, "unsupported projector scale");
+    }
 
     if (!get_u32(gguf, "rfdetr.two_stage.n_groups", c.two_stage.n_groups))
         return fail(RFDETR_ERR_MODEL_FORMAT,
@@ -411,7 +456,8 @@ Model* model_load(const std::string& path, rfdetr_status* out_status) {
 
     /* Two-stage proposal grid: (4, inf_side * inf_side). Constant — depends
      * only on the spatial grid (40x40 for rfdetr-base at 560 px). */
-    const int64_t inf_n = inf_patches_per_side * inf_patches_per_side;
+    int64_t inf_n = 0;
+    for (int side : projector_sides(c)) inf_n += int64_t(side) * side;
     ggml_tensor* prop = ggml_new_tensor_2d(m->extras_ctx, GGML_TYPE_F32,
                                            /*ne0*/ 4, /*ne1*/ inf_n);
     if (!prop) return fail(RFDETR_ERR_MODEL_LOAD, "alloc proposals_grid");
@@ -591,11 +637,16 @@ rfdetr_status model_realize_weights(Model& m, ggml_backend_t backend) {
     /* Populate the two-stage proposal grid. wh = 0.05 * 2^lvl, lvl=0 for the
      * single P4 level rfdetr-base uses. */
     if (m.proposals_grid) {
-        const int inf_side = (int)(m.config.image_size / m.config.patch_size);
-        const size_t n = (size_t)inf_side * (size_t)inf_side;
-        std::vector<float> grid(n * 4);
-        compute_proposal_grid(inf_side, inf_side, /*wh_value*/ 0.05f,
-                              grid.data());
+        const auto sides = projector_sides(m.config);
+        std::vector<float> grid(static_cast<size_t>(m.proposals_grid->ne[1]) *
+                                4);
+        size_t offset = 0;
+        for (size_t level = 0; level < sides.size(); ++level) {
+            const int side = sides[level];
+            compute_proposal_grid(side, side, 0.05f * std::pow(2.0f, level),
+                                  grid.data() + offset * 4);
+            offset += size_t(side) * side;
+        }
         ggml_backend_tensor_set(m.proposals_grid, grid.data(), 0,
                                 grid.size() * sizeof(float));
     }
@@ -638,24 +689,43 @@ std::vector<std::string> expected_tensor_names(const Config& cfg) {
     names.emplace_back("backbone.norm.weight");
     names.emplace_back("backbone.norm.bias");
 
-    // --- Projector (single P4 C2f) ---
-    names.emplace_back("projector.cv1.conv.weight");
-    names.emplace_back("projector.cv1.norm.weight");
-    names.emplace_back("projector.cv1.norm.bias");
-    names.emplace_back("projector.cv2.conv.weight");
-    names.emplace_back("projector.cv2.norm.weight");
-    names.emplace_back("projector.cv2.norm.bias");
-    for (uint32_t j = 0; j < cfg.projector.n_bottlenecks; ++j) {
-        std::string p = "projector.bottleneck." + std::to_string(j) + ".";
-        names.emplace_back(p + "cv1.conv.weight");
-        names.emplace_back(p + "cv1.norm.weight");
-        names.emplace_back(p + "cv1.norm.bias");
-        names.emplace_back(p + "cv2.conv.weight");
-        names.emplace_back(p + "cv2.norm.weight");
-        names.emplace_back(p + "cv2.norm.bias");
+    const bool single = cfg.projector.scales == std::vector<uint32_t>{4};
+    for (size_t level = 0; level < cfg.projector.scales.size(); ++level) {
+        const std::string prefix =
+                single ? "projector."
+                       : "projector.stage." + std::to_string(level) + ".";
+
+        names.emplace_back(prefix + "cv1.conv.weight");
+        names.emplace_back(prefix + "cv1.norm.weight");
+        names.emplace_back(prefix + "cv1.norm.bias");
+        names.emplace_back(prefix + "cv2.conv.weight");
+        names.emplace_back(prefix + "cv2.norm.weight");
+        names.emplace_back(prefix + "cv2.norm.bias");
+        for (uint32_t j = 0; j < cfg.projector.n_bottlenecks; ++j) {
+            std::string p = prefix + "bottleneck." + std::to_string(j) + ".";
+            names.emplace_back(p + "cv1.conv.weight");
+            names.emplace_back(p + "cv1.norm.weight");
+            names.emplace_back(p + "cv1.norm.bias");
+            names.emplace_back(p + "cv2.conv.weight");
+            names.emplace_back(p + "cv2.norm.weight");
+            names.emplace_back(p + "cv2.norm.bias");
+        }
+        names.emplace_back(prefix + "final_norm.weight");
+        names.emplace_back(prefix + "final_norm.bias");
+
+        if (cfg.projector.scales[level] != 4) {
+            for (size_t tap = 0; tap < cfg.backbone.out_feature_indices.size();
+                 ++tap) {
+                const std::string p = "projector.sampling." +
+                                      std::to_string(level) + "." +
+                                      std::to_string(tap) + ".";
+                names.push_back(p + "weight");
+                names.push_back(p + "bias");
+                if (cfg.projector.scales[level] == 5)
+                    names.push_back(p + "norm.weight");
+            }
+        }
     }
-    names.emplace_back("projector.final_norm.weight");
-    names.emplace_back("projector.final_norm.bias");
 
     // --- Two-stage groups (12 each) ---
     for (uint32_t g = 0; g < cfg.two_stage.n_groups; ++g) {
@@ -827,6 +897,26 @@ rfdetr_status model_validate_tensors(const Model& m) {
                 "model_validate_tensors: %zu missing tensor(s); first: '%s'",
                 missing.size(), missing.front().c_str());
         return RFDETR_ERR_MODEL_LOAD;
+    }
+    for (uint32_t layer = 0; layer < m.config.decoder.layers; ++layer) {
+        const std::string prefix =
+                "decoder.layers." + std::to_string(layer) + ".self_attn.";
+        const auto folded = m.tensors.find(prefix + "value");
+        const auto* weight = m.tensors.at(prefix + "in_proj.weight");
+        const auto* bias = m.tensors.at(prefix + "in_proj.bias");
+        const int dim = static_cast<int>(m.config.decoder.model_dim);
+        const int projections = folded == m.tensors.end() ? 3 : 2;
+        if (weight->ne[0] != dim || weight->ne[1] != dim * projections ||
+            ggml_nelements(bias) != dim * projections ||
+            (folded != m.tensors.end() &&
+             (layer != 0 || folded->second->type != GGML_TYPE_F32 ||
+              folded->second->ne[0] != dim ||
+              folded->second->ne[1] != m.config.num_queries))) {
+            rfdetr_logf(RFDETR_LOG_ERROR,
+                        "model_validate_tensors: invalid self-attention "
+                        "projection");
+            return RFDETR_ERR_MODEL_LOAD;
+        }
     }
     return RFDETR_OK;
 }

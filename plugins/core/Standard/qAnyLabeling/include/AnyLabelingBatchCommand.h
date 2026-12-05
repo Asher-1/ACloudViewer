@@ -17,19 +17,27 @@
 #include <aicore/attribute_capi.h>
 #include <aicore/deeplsd_capi.h>
 #include <aicore/depth_capi.h>
+#include <aicore/dfine_capi.h>
 #include <aicore/facedetect_capi.h>
 #include <aicore/gkd_capi.h>
+#include <aicore/grounding_capi.h>
 #include <aicore/model_catalog_capi.h>
 #include <aicore/ocr_capi.h>
 #include <aicore/rfdetr_capi.h>
 #include <aicore/rmbg_capi.h>
 #include <aicore/sam3_capi.h>
+#include <aicore/vision_language_capi.h>
 #include <aicore/yolo_capi.h>
 
+#include <QEventLoop>
 #include <QFile>
 #include <QJsonArray>
 
+#include "AnnotationChatConfig.h"
+#include "AnnotationClassifierPrompt.h"
+#include "AnnotationDocument.h"
 #include "AnnotationWorker.h"
+#include "ChatPromptDialog.h"
 #include "ecvAICoreBatchCommand.h"
 #endif
 
@@ -45,15 +53,40 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
         static const ecvAICoreBatch::OptionTable table = {
                 {"TASK",
                  "choice:detect|segment|semantic|pose|obb|classify|"
-                 "world|yoloe|rfdetr-detect|rfdetr-segment|sam3-pvs|"
+                 "world|yoloe|rfdetr-detect|rfdetr-segment|dfine-detect|"
+                 "dfine-segment|sam3-"
+                 "pvs|"
                  "sam3-pcs|rmbg|gkd|facedetect|facedetect-dense|ocr|"
-                 "depth|depth-nested|deeplsd|aliked|attribute",
+                 "depth|depth-nested|deeplsd|aliked|attribute|classify-vlm|"
+                 "florence2|groundingdino|grounding-sam2|grounding-sam|"
+                 "openvision",
                  "detect", "qAnyLabeling inference workflow"},
+                {"FLORENCE_TASK", "string", "caption",
+                 "Florence-2 upstream task id (caption, od, ocr, "
+                 "region_to_seg, ...)"},
+                {"GROUNDING_TEXT_THRESHOLD", "float", "0.25",
+                 "GroundingDINO token threshold"},
+                {"GROUNDING_KEYWORDS", "string", "",
+                 "OpenVision comma-separated keyword filter"},
+                {"GROUNDING_OUTPUT", "choice:polygon|rectangle|rotation", "",
+                 "Instance geometry (default: selected task or pipeline)"},
+                {"GROUNDING_CROP", "bool", "0",
+                 "GroundingSAM2: crop a direct box prompt with 20% padding"},
+                {"SINGLE_LABEL", "bool", "0",
+                 "classify-vlm: exactly one class per image"},
+                {"URL", "string", "",
+                 "classify-vlm: chat service address (default: saved GUI "
+                 "selection)"},
+                {"API_KEY", "string", "",
+                 "classify-vlm: bearer token (default: saved GUI key)"},
                 {"METRIC_MODEL", "string", "",
-                 "Dependency: nested metric / face landmark / OCR detector"},
+                 "Dependency: nested metric / face landmark / OCR detector / "
+                 "grounding segmenter"},
                 {"TEXT_MODEL", "string", "", "YOLO-World/YOLOE text encoder"},
-                {"CONFIDENCE", "float", "0.5", "Generic score threshold"},
-                {"TEXT", "string", "", "Text/classes/keypoint names"},
+                {"CONFIDENCE", "float", "0.5",
+                 "Score threshold (GroundingDINO/OpenVision default: 0.3)"},
+                {"TEXT", "string", "",
+                 "Text/classes/keypoint names/classification classes"},
                 {"LABEL", "string", "object", "SAM prompt result label"},
                 {"POINT", "list", "", "Positive point x,y (repeatable)"},
                 {"NEG_POINT", "list", "", "Negative point x,y (repeatable)"},
@@ -65,13 +98,15 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
                  "GKD support keypoint x,y (repeatable)"},
                 {"PROMPT_FILE", "string", "",
                  "Per-image JSON keyed by file name/stem; fields text,label,"
-                 "points,neg_points,box,rois,visual_prompts"},
+                 "points,neg_points,box,rois,visual_prompts,grounding_keywords,"
+                 "grounding_text_threshold,grounding_output"},
                 {"SLICED", "bool", "0", "YOLO detect SAHI tiling"},
                 {"SLICE_WIDTH", "int", "512", "SAHI tile width"},
                 {"SLICE_HEIGHT", "int", "512", "SAHI tile height"},
                 {"SLICE_OVERLAP", "float", "0.2", "SAHI fractional overlap"},
                 {"SLICE_MERGE", "float", "0.45", "SAHI merge IoU"},
-                {"SAVE_MASKS", "bool", "1", "Write masks as binary PNG"},
+                {"SAVE_MASKS", "bool", "1",
+                 "Write instance masks or RGBA matting PNG"},
                 {"SAVE_DEPTH_PREVIEW", "bool", "1",
                  "Depth tasks: write qAnyLabeling 8-bit preview"},
         };
@@ -86,12 +121,16 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
                 "obb",           "classify",
                 "world",         "yoloe",
                 "rfdetr-detect", "rfdetr-segment",
+                "dfine-detect",  "dfine-segment",
                 "sam3-pvs",      "sam3-pcs",
                 "rmbg",          "gkd",
                 "facedetect",    "facedetect-dense",
                 "ocr",           "depth",
                 "depth-nested",  "deeplsd",
-                "aliked",        "attribute"};
+                "aliked",        "attribute",
+                "classify-vlm",  "florence2",
+                "groundingdino", "grounding-sam2",
+                "grounding-sam", "openvision"};
         return allowed.contains(value) ? value : QString();
     }
 
@@ -122,6 +161,35 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
                                 QString* error) {
         if (o.contains("text")) p->text = o["text"].toString();
         if (o.contains("label")) p->label = o["label"].toString();
+        if (o.contains("grounding_keywords"))
+            p->groundingKeywords = o["grounding_keywords"].toString();
+        if (o.contains("grounding_text_threshold")) {
+            const auto value = o["grounding_text_threshold"];
+            if (!value.isDouble() || value.toDouble() < 0 ||
+                value.toDouble() > 1) {
+                *error = QStringLiteral(
+                        "grounding_text_threshold must be in [0,1]");
+                return false;
+            }
+            p->groundingTextThreshold = value.toDouble();
+        }
+        if (o.contains("grounding_output")) {
+            const QString output = o["grounding_output"].toString();
+            if (output != QLatin1String("polygon") &&
+                output != QLatin1String("rectangle") &&
+                output != QLatin1String("rotation")) {
+                *error = QStringLiteral("Invalid grounding_output");
+                return false;
+            }
+            p->groundingOutput = output;
+        }
+        if (o.contains("grounding_crop")) {
+            if (!o["grounding_crop"].isBool()) {
+                *error = QStringLiteral("grounding_crop must be boolean");
+                return false;
+            }
+            p->groundingCrop = o["grounding_crop"].toBool();
+        }
         auto points = [&](const char* key, QVector<QPointF>* dst) {
             if (!o.contains(key)) return true;
             dst->clear();
@@ -168,6 +236,20 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
 
     static QString cacheDir(const QString& taskName) {
         namespace B = ecvAICoreBatch;
+        if (taskName == QLatin1String("groundingdino") ||
+            (taskName == QLatin1String("grounding-sam2") ||
+             taskName == QLatin1String("grounding-sam")) ||
+            taskName == QLatin1String("openvision"))
+            return B::takeCString(
+                    aicore_grounding_model_cache_dir(), [](void* p) {
+                        aicore_grounding_free_buffer(static_cast<char*>(p));
+                    });
+        if (taskName == QLatin1String("florence2"))
+            return B::takeCString(aicore_vision_language_model_cache_dir(),
+                                  [](void* p) {
+                                      aicore_vision_language_free_buffer(
+                                              static_cast<char*>(p));
+                                  });
         if (taskName == QLatin1String("attribute"))
             return B::takeCString(
                     aicore_attribute_model_cache_dir(), [](void* p) {
@@ -185,6 +267,9 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
         if (taskName.startsWith("rfdetr"))
             return B::takeCString(aicore_rfdetr_model_cache_dir(),
                                   aicore_rfdetr_free_buffer);
+        if (taskName.startsWith("dfine-"))
+            return B::takeCString(aicore_dfine_model_cache_dir(),
+                                  aicore_dfine_free_buffer);
         if (taskName.startsWith("sam3"))
             return B::takeCString(aicore_sam3_model_cache_dir(),
                                   aicore_sam3_free_buffer);
@@ -211,6 +296,27 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
         // Local recipes have no published URL/digest; never fall back to the
         // YOLO catalog or invent downloads.
         if (taskName == QLatin1String("attribute")) return {};
+        if (taskName == QLatin1String("groundingdino") ||
+            (taskName == QLatin1String("grounding-sam2") ||
+             taskName == QLatin1String("grounding-sam")) ||
+            taskName == QLatin1String("openvision")) {
+            for (int index = 0; index < aicore_grounding_preset_count();
+                 ++index) {
+                const auto* preset = aicore_grounding_preset_at(index);
+                if (name == preset->filename)
+                    return {QString(), QString::fromLatin1(preset->sha256)};
+            }
+            return {};
+        }
+        if (taskName == QLatin1String("florence2")) {
+            for (int index = 0; index < aicore_vision_language_preset_count();
+                 ++index) {
+                const auto* preset = aicore_vision_language_preset_at(index);
+                if (name == preset->filename)
+                    return {QString(), QString::fromLatin1(preset->sha256)};
+            }
+            return {};
+        }
         if (taskName.startsWith("depth"))
             return ecvAICoreBatch::familySource(AICORE_MODEL_FAMILY_DEPTH,
                                                 QString::fromUtf8(name));
@@ -227,6 +333,8 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
         }
         if (taskName.startsWith("rfdetr")) {
             ANYLABEL_SOURCE(aicore_rfdetr_model_by_filename);
+        } else if (taskName.startsWith("dfine-")) {
+            ANYLABEL_SOURCE(aicore_dfine_model_by_filename);
         } else if (taskName.startsWith("sam3")) {
             ANYLABEL_SOURCE(aicore_sam3_model_by_filename);
         } else if (taskName == QLatin1String("rmbg")) {
@@ -262,7 +370,33 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
                            QString::fromUtf8(url ? url : ""),
                            QDir(cache).filePath(fn), role});
         };
-        if (taskName == QLatin1String("attribute")) {
+        if (taskName == QLatin1String("groundingdino") ||
+            (taskName == QLatin1String("grounding-sam2") ||
+             taskName == QLatin1String("grounding-sam")) ||
+            taskName == QLatin1String("openvision")) {
+            for (int index = 0; index < aicore_grounding_preset_count();
+                 ++index) {
+                const auto* preset = aicore_grounding_preset_at(index);
+                const bool openvision = QString::fromLatin1(preset->family) ==
+                                        QLatin1String("openvision");
+                const auto* pipeline = aicore_grounding_pipeline_by_id(
+                        taskName.toUtf8().constData());
+                if (pipeline &&
+                    QString::fromUtf8(preset->filename) !=
+                            QString::fromUtf8(pipeline->detector_filename))
+                    continue;
+                if (openvision == (taskName == QLatin1String("openvision")))
+                    append(preset->filename, preset->display_name, nullptr,
+                           taskName);
+            }
+        } else if (taskName == QLatin1String("florence2")) {
+            for (int index = 0; index < aicore_vision_language_preset_count();
+                 ++index) {
+                const auto* preset = aicore_vision_language_preset_at(index);
+                append(preset->filename, preset->display_name, nullptr,
+                       taskName);
+            }
+        } else if (taskName == QLatin1String("attribute")) {
             for (int i = 0; i < aicore_attribute_preset_count(); ++i) {
                 const auto* e = aicore_attribute_preset_at(i);
                 if (e)
@@ -275,6 +409,14 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
                     append(e->filename, e->display_name, e->download_url,
                            e->segmentation_capable ? "rfdetr-segment"
                                                    : "rfdetr-detect");
+            }
+        } else if (taskName.startsWith("dfine-")) {
+            for (int i = 0; i < aicore_dfine_model_count(); ++i) {
+                const auto* e = aicore_dfine_model_at(i);
+                if (e)
+                    append(e->filename, e->display_name, e->download_url,
+                           e->segmentation_capable ? "dfine-segment"
+                                                   : "dfine-detect");
             }
         } else if (taskName.startsWith("sam3")) {
             for (int i = 0; i < aicore_sam3_model_count(); ++i) {
@@ -334,6 +476,128 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
         return out;
     }
 
+    // Upstream auto_run_batch against a chat service: the saved GUI chat
+    // selection is the default and URL/API_KEY/MODEL override it. There is
+    // no AICore catalog, so LIST_MODELS asks the service itself.
+    static bool classifyVlm(ccCommandLineInterface& cmd,
+                            ecvAICoreBatch::Session& s,
+                            const QString& taskName) {
+        namespace B = ecvAICoreBatch;
+        AnnotationChatConfig::Selection selection;
+        QString error;
+        if (!AnnotationChatConfig::selection(&selection, &error))
+            return cmd.error(error);
+        ChatServiceClient::Settings settings;
+        const bool explicitUrl = s.args.has("URL");
+        const QString address =
+                explicitUrl ? s.args.str("URL") : selection.apiAddress;
+        if (!address.isEmpty()) settings.baseUrl = QUrl(address);
+        settings.apiKey =
+                s.args.has("API_KEY")
+                        ? s.args.str("API_KEY")
+                        : (explicitUrl ? settings.apiKey : selection.apiKey);
+        settings.model = s.args.str("MODEL", selection.model);
+        settings.temperature = selection.temperature;
+        settings.maxTokens = selection.maxLength;
+        const bool singleLabel = s.args.toBool("SINGLE_LABEL", false);
+        if (!s.args.ok()) return cmd.error(s.args.error());
+        if (s.listModels) {
+            ChatServiceClient client;
+            QJsonArray models;
+            QString failure;
+            bool received = false;
+            QEventLoop loop;
+            QObject::connect(&client, &ChatServiceClient::modelsReady, &client,
+                             [&](const QJsonArray& data, const QString& e) {
+                                 models = data;
+                                 failure = e;
+                                 received = true;
+                                 loop.quit();
+                             });
+            client.fetchModels(settings);
+            if (!received) loop.exec();
+            if (!failure.isEmpty()) return cmd.error(failure);
+            const QJsonObject out{{"task", s.task}, { "models", models }};
+            cmd.print(QStringLiteral("[%1] models: %2")
+                              .arg(s.keyword,
+                                   QString::fromUtf8(QJsonDocument(out).toJson(
+                                           QJsonDocument::Compact))));
+            const QString target = s.args.str("RESULT_JSON");
+            if (!target.isEmpty() && !B::saveJson(out, target, &error))
+                return cmd.error(error);
+            return true;
+        }
+        if (settings.model.trimmed().isEmpty())
+            return cmd.error(QStringLiteral("TASK classify-vlm needs MODEL"));
+        QStringList labels;
+        QSet<QString> seen;
+        for (const QString& part :
+             s.args.str("TEXT").split(',', QtCompat::SkipEmptyParts)) {
+            const QString label = part.trimmed();
+            if (label.isEmpty()) continue;
+            seen.insert(label);
+            labels.append(label);
+        }
+        if (labels.isEmpty())
+            return cmd.error(
+                    QStringLiteral("TASK classify-vlm needs TEXT <classes>"));
+        if (seen.size() != labels.size())
+            return cmd.error(QStringLiteral("TEXT has duplicate classes"));
+        AnnotationChatRequest request;
+        request.settings = settings;
+        request.prompt = annotationClassifierPrompt(labels, singleLabel);
+        request.systemPrompt = selection.systemPrompt;
+        std::vector<B::Item> items;
+        if (!B::collectItems(s.args, &items, &error)) return cmd.error(error);
+
+        B::Manifest manifest(s);
+        manifest.set("task_name", taskName);
+        manifest.set("model", settings.model);
+        manifest.set("url", settings.baseUrl.toString());
+        B::runBatch(
+                cmd, s, items, manifest,
+                [&](const B::Item& item, QJsonObject& rec,
+                    QString& err) -> bool {
+                    const QJsonArray messages =
+                            request.messages(item.path, &err);
+                    if (!err.isEmpty()) return false;
+                    QString answer, failure;
+                    bool received = false;
+                    QEventLoop loop;
+                    ChatServiceClient client;
+                    QObject::connect(
+                            &client, &ChatServiceClient::finished, &client,
+                            [&](const QString& text, const QString& e) {
+                                answer = text;
+                                failure = e;
+                                received = true;
+                                loop.quit();
+                            });
+                    client.complete(settings, messages, false);
+                    if (!received) loop.exec();
+                    if (!failure.isEmpty()) {
+                        err = failure;
+                        return false;
+                    }
+                    QJsonObject flags;
+                    if (!classifierBatchFlags(answer, labels, singleLabel,
+                                              &flags)) {
+                        err = QStringLiteral("Failed to parse AI result");
+                        return false;
+                    }
+                    if (commitAnnotationFlags(item.path, s.outDir, flags, &err)
+                                .isEmpty())
+                        return false;
+                    rec["input"] = item.path;
+                    rec["flags"] = flags;
+                    rec["outputs"] = QJsonObject{
+                            { "annotation",
+                              B::outPath(s, item.stem, ".json") }};
+                    return true;
+                });
+        return B::finish(cmd, s, manifest);
+    }
+
     bool process(ccCommandLineInterface& cmd) override {
         namespace B = ecvAICoreBatch;
         B::Session s;
@@ -351,6 +615,19 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
         const QString taskName = task(s.args);
         if (taskName.isEmpty())
             return cmd.error(QStringLiteral("Invalid TASK"));
+        if (taskName == QLatin1String("classify-vlm"))
+            return classifyVlm(cmd, s, taskName);
+        QString workerTask = taskName;
+        if (taskName == QLatin1String("florence2")) {
+            const QByteArray id =
+                    s.args.str("FLORENCE_TASK", QStringLiteral("caption"))
+                            .toUtf8();
+            const auto* entry =
+                    aicore_vision_language_task_by_id(id.constData());
+            if (!entry)
+                return cmd.error(QStringLiteral("Invalid FLORENCE_TASK"));
+            workerTask += QLatin1Char('-') + QString::fromUtf8(entry->id);
+        }
         const QString cache = cacheDir(taskName);
         const std::vector<B::CatalogRow> catalog = rows(taskName, cache);
         if (s.listModels) return B::listModels(cmd, s, catalog);
@@ -387,11 +664,23 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
         if (!B::ensureModel(cmd, modelPath, source(taskName, modelPath),
                             s.download, &error))
             return cmd.error(error);
-        const QString metricPath =
-                B::resolveModelPath(s.args.str("METRIC_MODEL"), cache);
+        const auto* pipeline =
+                aicore_grounding_pipeline_by_id(taskName.toUtf8().constData());
+        if (pipeline && QFileInfo(modelPath).fileName() !=
+                                QString::fromUtf8(pipeline->detector_filename))
+            return cmd.error(
+                    QStringLiteral("Model does not match grounding pipeline"));
+        const QString metricPath = B::resolveModelPath(
+                s.args.str("METRIC_MODEL"),
+                pipeline ? cacheDir(QStringLiteral("sam3-pvs")) : cache,
+                pipeline ? QString::fromUtf8(pipeline->segmenter_filename)
+                         : QString());
         if (!metricPath.isEmpty() &&
-            !B::ensureModel(cmd, metricPath, source(taskName, metricPath),
-                            s.download, &error))
+            !B::ensureModel(
+                    cmd, metricPath,
+                    source(pipeline ? QStringLiteral("sam3-pvs") : taskName,
+                           metricPath),
+                    s.download, &error))
             return cmd.error(error);
         const QString textPath = B::resolveModelPath(
                 s.args.str("TEXT_MODEL"), cacheDir(QStringLiteral("detect")));
@@ -409,6 +698,20 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
 
         AnnotationPrompt global;
         global.text = s.args.str("TEXT");
+        global.groundingKeywords = s.args.str("GROUNDING_KEYWORDS");
+        global.groundingCrop = s.args.toBool("GROUNDING_CROP", false);
+        global.groundingTextThreshold =
+                s.args.toFloat("GROUNDING_TEXT_THRESHOLD", .25f);
+        global.groundingOutput = s.args.str(
+                "GROUNDING_OUTPUT",
+                pipeline ? QString::fromUtf8(pipeline->default_output_mode)
+                : taskName == QLatin1String("dfine-segment")
+                        ? QStringLiteral("polygon")
+                        : QStringLiteral("rectangle"));
+        if (global.groundingOutput != QLatin1String("polygon") &&
+            global.groundingOutput != QLatin1String("rectangle") &&
+            global.groundingOutput != QLatin1String("rotation"))
+            return cmd.error(QStringLiteral("Invalid GROUNDING_OUTPUT"));
         global.label = s.args.str("LABEL", QStringLiteral("object"));
         global.textModelPath = textPath;
         global.slicedDetection = s.args.toBool("SLICED", false);
@@ -416,7 +719,10 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
         global.sliceHeight = s.args.toInt("SLICE_HEIGHT", 512);
         global.sliceOverlap = s.args.toFloat("SLICE_OVERLAP", 0.2f);
         global.sliceMergeThreshold = s.args.toFloat("SLICE_MERGE", 0.45f);
-        const double confidence = s.args.toFloat("CONFIDENCE", 0.5f);
+        const double confidence = s.args.toFloat(
+                "CONFIDENCE",
+                pipeline || taskName == QLatin1String("groundingdino") ? .3f
+                                                                       : .5f);
         const bool saveMasks = s.args.toBool("SAVE_MASKS", true);
         const bool saveDepth = s.args.toBool("SAVE_DEPTH_PREVIEW", true);
         if (!s.args.ok()) return cmd.error(s.args.error());
@@ -511,7 +817,7 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
                                 received = true;
                             },
                             Qt::DirectConnection);
-                    worker.infer(modelPath, metricPath, s.device, taskName,
+                    worker.infer(modelPath, metricPath, s.device, workerTask,
                                  item.path, image, 1, confidence, 1, prompt);
                     QObject::disconnect(connection);
                     if (!received || !result.error.isEmpty()) {
@@ -544,12 +850,15 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
                         }
                         shapes.append(object);
                     }
-                    if (saveDepth && !result.depthPreview.isNull()) {
-                        const QString p =
-                                B::outPath(s, item.stem, "_depth.png");
-                        if (!B::saveImage(result.depthPreview, p, &err))
+                    const bool matting = taskName == QLatin1String("rmbg");
+                    if ((matting ? saveMasks : saveDepth) &&
+                        !result.imagePreview.isNull()) {
+                        const QString p = B::outPath(
+                                s, item.stem,
+                                matting ? "_matting.png" : "_depth.png");
+                        if (!B::saveImage(result.imagePreview, p, &err))
                             return false;
-                        outputs["depth_preview"] = p;
+                        outputs[matting ? "matting" : "depth_preview"] = p;
                     }
                     const QString annotation =
                             B::outPath(s, item.stem, ".json");
@@ -565,6 +874,8 @@ struct CommandAnyLabelInfer : public ccCommandLineInterface::Command {
                                      {"device", result.device},
                                      { "summary",
                                        result.summary }};
+                    if (result.hasDescription)
+                        json["description"] = result.description;
                     if (!B::saveJson(json, annotation, &err)) return false;
                     outputs["annotation"] = annotation;
                     rec["input"] = item.path;

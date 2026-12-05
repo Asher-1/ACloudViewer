@@ -141,15 +141,10 @@ private:
                                   bool fillRegistry,
                                   bool fillLiveVideo,
                                   bool fillBatchImage,
-                                  bool extractZipFirst = false,
-                                  const QString& zipPath = QString(),
                                   bool clearExistingEntries = true);
     void setTestDataBusy(bool busy);
     void updateTestDataProgress(int current, int total, const QString& label);
     bool tryResolveFriendsTestBundle(FaceDetectFriendsBundle* out);
-    void startFriendsTestDataDownload(bool fillRegistry,
-                                      bool fillLiveVideo,
-                                      bool fillBatchImage);
     /** Append / Overwrite / Cancel when registry already has entries. */
     enum class TestDataRegistryMode { Cancel, Append, Overwrite };
     TestDataRegistryMode confirmTestDataRegistryMode() const;
@@ -240,7 +235,6 @@ private:
     void updateDbAssignHint();
 
     ecvModelDownloader* m_downloader = nullptr;
-    ecvModelDownloader* m_testDataDownloader = nullptr;
     FaceDetectTestDataWorker* m_testDataWorker = nullptr;
     bool m_downloadInProgress = false;
     bool m_taskRunning = false;

@@ -7,6 +7,10 @@
 
 #pragma once
 
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
+#include <QSet>
 #include <QStringList>
 
 inline QString annotationClassifierPrompt(const QStringList& labels,
@@ -40,4 +44,43 @@ inline QString annotationClassifierPrompt(const QStringList& labels,
                              : QStringLiteral("multi-label"),
                  categories.join(QStringLiteral(", ")),
                  flags.join(QStringLiteral(", ")), instruction);
+}
+
+// Upstream re.search(r"```json\s*(.*?)\s*```") + json.loads, object only.
+inline bool classifierParseObject(const QString& answer, QJsonObject* values) {
+    QString json = answer.trimmed();
+    const auto fence =
+            QRegularExpression(QStringLiteral("```json\\s*(.*?)\\s*```"),
+                               QRegularExpression::DotMatchesEverythingOption)
+                    .match(json);
+    if (fence.hasMatch()) json = fence.captured(1);
+    QJsonParseError parseError;
+    const auto parsed = QJsonDocument::fromJson(json.toUtf8(), &parseError);
+    if (parseError.error != QJsonParseError::NoError || !parsed.isObject())
+        return false;
+    *values = parsed.object();
+    return true;
+}
+
+// Upstream ClassificationBatch.result validation: exactly the label set,
+// boolean values only, and exactly one category for single-label
+// classification. Shared by the GUI batch and the headless command.
+inline bool classifierBatchFlags(const QString& answer,
+                                 const QStringList& labels,
+                                 bool singleLabel,
+                                 QJsonObject* flags) {
+    QJsonObject object;
+    if (!classifierParseObject(answer, &object)) return false;
+    QSet<QString> expected, received;
+    for (const QString& label : labels) expected.insert(label);
+    for (const QString& key : object.keys()) received.insert(key);
+    bool valid = received == expected;
+    int count = 0;
+    for (auto it = object.constBegin(); it != object.constEnd(); ++it) {
+        valid &= it.value().isBool();
+        count += it.value().toBool();
+    }
+    if (singleLabel) valid &= count == 1;
+    *flags = object;
+    return valid;
 }

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-import json
+import contextlib
+import io
 import subprocess
 import tempfile
 import unittest
@@ -15,8 +16,10 @@ except ModuleNotFoundError:  # test host without the opencv dep
     import sys
     print("SKIP: paddle reference tests require cv2")
     sys.exit(77)
-from run_ocr_paddle_layout_probe import accuracy_pass, canonical_heads, head_comparison, run
+from run_ocr_paddle_layout_probe import (accuracy_pass, canonical_heads,
+                                         head_comparison, main, run)
 from digest_utils import sha256_file
+from validate_all import DEFAULT_MANIFEST, load_manifest
 
 
 class LayoutGraphTests(unittest.TestCase):
@@ -55,7 +58,7 @@ class LayoutGraphTests(unittest.TestCase):
         self.assertFalse(accuracy_pass(metrics, .001, .001))
 
     def test_manifest_requires_each_pinned_head_and_backend_metrics(self):
-        manifest = json.loads((Path(__file__).parent / 'validation_manifest.json').read_text())
+        manifest = load_manifest(DEFAULT_MANIFEST)
         rows = [r for r in manifest['scenarios'] if r['id'].startswith('ocr-paddle-layout-')]
         self.assertEqual(len(rows), 3)
         assets = {a['id']: a for a in manifest['input_assets']}
@@ -139,6 +142,28 @@ class LayoutGraphTests(unittest.TestCase):
                 self.assertEqual(report['exit_code'], 0)
                 self.assertAlmostEqual(report['argmax_match'], 1 if matches_cuda else .99)
                 self.assertAlmostEqual(report['source_cuda_fixture_comparison']['argmax_match'], .99)
+
+    def test_unconfigured_reference_environment_skips_instead_of_failing(self):
+        # An unconfigured {reference:ocr_paddle} expands to an empty path; the
+        # release profile skips the same way instead of a usage error.
+        release = ['--measurement-profile', 'release', '--warmups', '2', '--runs', '10']
+        for backend, extra in (('cpu', []), ('cuda', []), ('cuda', release)):
+            with self.subTest(backend=backend, argv=extra), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                argv = ['run_ocr_paddle_layout_probe.py', '--source-root', str(root),
+                    '--source-pins', str(root/'pins.json'), '--source-python', '',
+                    '--model', str(root/'model.gguf'), '--input', str(root/'input.npy'),
+                    '--input-sha256', 'x', '--probe', str(root/'probe'),
+                    '--report', str(root/'report.json'), '--backend', backend,
+                    '--max-diff', '.1', '--mean-diff', '.01', *extra]
+                for index in range(8):
+                    argv += ['--reference-head', str(root/f'head{index}.npy'), 'x']
+                stderr = io.StringIO()
+                with patch('sys.argv', argv), contextlib.redirect_stderr(stderr):
+                    code = main()
+                self.assertEqual(code, 77)
+                self.assertIn('not configured, skipping', stderr.getvalue())
+                self.assertFalse((root/'report.json').exists())
 
 
 if __name__ == '__main__':

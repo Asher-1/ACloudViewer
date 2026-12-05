@@ -54,6 +54,16 @@ Keep heavy inference off the Qt GUI thread. Reuse `ecvAICoreRuntimeHelpers.h`,
 the existing plugin interface. Add `info.json`, resources, CMake registration,
 README, `BUILD.md` and plugin index rows incrementally.
 
+In a multi-variant dialog (variant list plus one stacked page per variant),
+shared sample/scene controls carry per-page semantics: switching the active
+page must re-sync them to that page's input contract (qMapAnything pi4 selects
+the official example-video row on entry and restores the user's last image
+scene on leave), and a sample fill must leave the page runnable - the filled
+views ARE the input, so the fill switches the page's input mode to the one
+that consumes them. A fill that leaves a mode ignoring the filled data (image
+list filled while Input type stays Video) produces a spurious "no input" Run
+error. Cover page-switch sync and fill -> Run on the real dialog.
+
 Agent access is mandatory for every AICore plugin, not a later UI follow-up:
 
 1. Register one native headless command and reuse the GUI's inference core.
@@ -111,6 +121,26 @@ Verify the real headless probe first, then the plugin workflow for still,
 live, cancellation, stale generation, errors, and teardown. A contract test or
 synthetic output is not end-to-end evidence. Include the exact model digest,
 input fixture, backend/device, build revision, and report path in the result.
+
+GUI evidence is bound to the loaded plugin image, not the on-disk build. Qt
+plugins load once at process start; rebuilding the `.so` replaces the file
+while a running GUI keeps the old code (`/proc/<pid>/maps` shows the plugin
+path marked `(deleted)`). Before accepting a GUI log as proof of a fix or a
+regression, compare the process start time with the plugin mtime and scan the
+mapped segments (`/proc/<pid>/map_files/<range>`) for a fix-marker string or
+symbol against the on-disk `.so`. A log from a pre-rebuild process is stale
+evidence: re-verify in a freshly started process instead of reopening the fix.
+
+A result-viewer dock staged before `addToDB` must not run its DB-liveness
+gate during construction. `MapAnythingSceneStudio::setScene` is called while
+the caller still owns the result group; a gate of the form "group findable
+under the DB root" misfires there, resets the dock and shows a fully grey
+playback toolbar after every run (the detach log line precedes the
+setScene-success line). Keep the gate on post-staging observation paths
+(ticks, sliders, toggles) only; construction composes the ungated fill +
+paint steps. Cover the staging window with a hermetic dock test: setScene
+with an unregistered group stays enabled, registration keeps scrubbing
+alive, detachment still disables.
 
 Automation acceptance is fail-closed at four boundaries:
 

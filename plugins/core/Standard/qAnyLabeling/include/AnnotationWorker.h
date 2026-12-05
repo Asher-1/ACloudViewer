@@ -11,8 +11,55 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
+#include <QPoint>
 
 #include "AnnotationCanvas.h"
+#include "WeVisOneLabeling.h"
+
+// Upstream Meta.widgets membership, by plugin task id: the models declaring
+// toggle_preserve_existing_annotations (they return replace=self.replace, so
+// Replace (On) overwrites the canvas) and the mask fineness slider.
+inline bool annotationHasReplaceToggle(const QString& task,
+                                       const QString& catalogFilename = {}) {
+    return (task == QStringLiteral("dfine-detect") &&
+            (catalogFilename.startsWith(QStringLiteral("damo_yolo_")) ||
+             catalogFilename.startsWith(QStringLiteral("yolox_")) ||
+             catalogFilename.startsWith(QStringLiteral("yolo_nas_")) ||
+             catalogFilename.startsWith(QStringLiteral("rtdetr_")))) ||
+           task == QStringLiteral("world") || task == QStringLiteral("yoloe") ||
+           task == QStringLiteral("detect") ||
+           task == QStringLiteral("segment") ||
+           task == QStringLiteral("semantic") ||
+           task == QStringLiteral("pose") || task == QStringLiteral("obb") ||
+           task == QStringLiteral("remote-server") ||
+           task == QStringLiteral("grounding_dino_api") ||
+           task == QStringLiteral("groundingdino") ||
+           task == QStringLiteral("dfine-segment") ||
+           task == QStringLiteral("dfine-obb") ||
+           task.startsWith(QStringLiteral("rfdetr-")) ||
+           task.startsWith(QStringLiteral("sam3-")) ||
+           task.startsWith(QStringLiteral("facedetect")) ||
+           task.startsWith(WeVisOneLabeling::prefix());
+}
+
+inline bool annotationHasMaskFineness(const QString& task) {
+    return task == QStringLiteral("remote-server") ||
+           task == QStringLiteral("rfdetr-segment") ||
+           task == QStringLiteral("dfine-segment") ||
+           task == QStringLiteral("grounding-sam2") ||
+           task.startsWith(QStringLiteral("sam3-")) ||
+           task.startsWith(WeVisOneLabeling::prefix());
+}
+
+// Upstream 1b820ca2 (ppocr_v4): a detected quad is a rectangle only when
+// its four integer corners are exactly axis-aligned. A tilted box keeps its
+// geometry as a quadrilateral; the older edge-length test turned diamonds
+// into rectangles.
+inline bool annotationQuadIsAxisAligned(const QPoint (&corners)[4]) {
+    return corners[0].y() == corners[1].y() &&
+           corners[1].x() == corners[2].x() &&
+           corners[2].y() == corners[3].y() && corners[3].x() == corners[0].x();
+}
 
 struct AnnotationInference {
     quint64 generation = 0;
@@ -25,7 +72,7 @@ struct AnnotationInference {
     bool replaceShapes = false;
     QVector<QRectF> sourceRois;
     QVector<int> sourceIndices;
-    QImage depthPreview;
+    QImage imagePreview;
     QJsonObject flags;
     bool hasFlags = false;
     // Image-level tags (upstream AutoLabelingResult.tags): stored in the
@@ -74,6 +121,7 @@ private:
     enum class ModelKind {
         Yolo,
         RFDetr,
+        DFine,
         SAM3,
         RMBG,
         GKD,
@@ -84,11 +132,16 @@ private:
         ALIKED,
         Ram,             // Recognize Anything Model (image-level tagging)
         RelateAnything,  // Scene relation inference (object + relation edges)
-        Attribute
+        Attribute,
+        VisionLanguage,
+        Grounding,
+        WeVisOne  // WeVisOne-VL unified perception (one task per run)
     };
     void* m_context = nullptr;
     void* m_landmarkContext = nullptr;
+    void* m_groundingSegmenter = nullptr;
     QString m_modelPath;
+    QString m_catalogModelFilename;
     QString m_metricModelPath;
     QString m_ocrLayoutModelPath;
     QString m_ocrClassifierModelPath;
@@ -102,6 +155,7 @@ private:
     // this thread and reused until the path or device changes.
     void* m_relateDetector = nullptr;
     bool m_relateDetectorRfdetr = false;
+    bool m_relateDetectorDfine = false;
     QString m_relateDetectorPath;
     QString m_relateDetectorDevice;
     void releaseRelateDetector();

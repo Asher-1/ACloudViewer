@@ -14,6 +14,8 @@
 #include <new>
 #include <vector>
 
+#include "common/image_utils.hpp"
+
 extern "C" void rfdetr_bbox_cxcywh_to_xyxy(const float in[4],
                                            int img_w,
                                            int img_h,
@@ -61,7 +63,8 @@ extern "C" void rfdetr_select_detections(const float* class_logits,
                                          int img_w,
                                          int img_h,
                                          rfdetr_detection** out_detections,
-                                         size_t* out_n) {
+                                         size_t* out_n,
+                                         RfDetrPostprocessMode mode) {
     *out_detections = nullptr;
     *out_n = 0;
 
@@ -82,22 +85,35 @@ extern "C" void rfdetr_select_detections(const float* class_logits,
         std::vector<Candidate> cands;
         cands.reserve(num_queries);
 
-        for (size_t q = 0; q < num_queries; ++q) {
-            /* Take argmax over classes after sigmoid (DETR convention:
-             * per-class sigmoid, not softmax across classes). */
-            const float* row = class_logits + q * num_classes;
-            uint32_t best_c = 0;
-            float best_s = -1.0f;
-            for (size_t c = 0; c < num_classes; ++c) {
-                float s = sigmoidf(row[c]);
-                if (s > best_s) {
-                    best_s = s;
-                    best_c = (uint32_t)c;
+        if (mode == RfDetrPostprocessMode::XAnyLabeling) {
+            // Upstream selects over flattened (query, class) scores. One
+            // query may contribute several classes; filtering follows top-k.
+            for (size_t q = 0; q < num_queries; ++q)
+                for (size_t c = 0; c < num_classes; ++c) {
+                    const float score =
+                            sigmoidf(class_logits[q * num_classes + c]);
+                    if (score > threshold)
+                        cands.push_back({static_cast<uint32_t>(q),
+                                         static_cast<uint32_t>(c), score});
                 }
+        } else {
+            for (size_t q = 0; q < num_queries; ++q) {
+                /* Take argmax over classes after sigmoid (DETR convention:
+                 * per-class sigmoid, not softmax across classes). */
+                const float* row = class_logits + q * num_classes;
+                uint32_t best_c = 0;
+                float best_s = -1.0f;
+                for (size_t c = 0; c < num_classes; ++c) {
+                    float s = sigmoidf(row[c]);
+                    if (s > best_s) {
+                        best_s = s;
+                        best_c = (uint32_t)c;
+                    }
+                }
+                if (best_s <= threshold) continue;
+                if (!class_allowed(best_c)) continue;
+                cands.push_back({(uint32_t)q, best_c, best_s});
             }
-            if (best_s <= threshold) continue;
-            if (!class_allowed(best_c)) continue;
-            cands.push_back({(uint32_t)q, best_c, best_s});
         }
 
         /* Sort by score descending. */
@@ -107,6 +123,13 @@ extern "C" void rfdetr_select_detections(const float* class_logits,
                   });
 
         if (top_k > 0 && cands.size() > top_k) cands.resize(top_k);
+        if (mode == RfDetrPostprocessMode::XAnyLabeling)
+            cands.erase(std::remove_if(cands.begin(), cands.end(),
+                                       [&](const Candidate& candidate) {
+                                           return !class_allowed(
+                                                   candidate.class_id);
+                                       }),
+                        cands.end());
         if (cands.empty()) return;
 
         auto* out = (rfdetr_detection*)std::calloc(cands.size(),
@@ -116,11 +139,19 @@ extern "C" void rfdetr_select_detections(const float* class_logits,
         for (size_t i = 0; i < cands.size(); ++i) {
             const auto& c = cands[i];
             out[i].class_id = c.class_id;
+            out[i].query_index = c.query;
             out[i].class_name = nullptr;
             out[i].score = c.score;
             float box[4];
             rfdetr_bbox_cxcywh_to_xyxy(bbox_cxcywh + c.query * 4, img_w, img_h,
                                        box);
+            if (mode == RfDetrPostprocessMode::XAnyLabeling) {
+                const float* b = bbox_cxcywh + c.query * 4;
+                box[0] = (b[0] - 0.5f * b[2]) * img_w;
+                box[1] = (b[1] - 0.5f * b[3]) * img_h;
+                box[2] = (b[0] + 0.5f * b[2]) * img_w;
+                box[3] = (b[1] + 0.5f * b[3]) * img_h;
+            }
             out[i].x1 = box[0];
             out[i].y1 = box[1];
             out[i].x2 = box[2];
@@ -223,7 +254,8 @@ extern "C" void rfdetr_select_detections_with_masks(
         int img_w,
         int img_h,
         rfdetr_detection** out_detections,
-        size_t* out_n) {
+        size_t* out_n,
+        RfDetrPostprocessMode mode) {
     *out_detections = nullptr;
     *out_n = 0;
 
@@ -232,90 +264,44 @@ extern "C" void rfdetr_select_detections_with_masks(
     size_t base_n = 0;
     rfdetr_select_detections(class_logits, bbox_cxcywh, num_queries,
                              num_classes, threshold, top_k, class_filter,
-                             class_filter_len, img_w, img_h, &base, &base_n);
+                             class_filter_len, img_w, img_h, &base, &base_n,
+                             mode);
+    // Publish ownership before allocating resized masks, so the C API's
+    // existing exception boundary can release partially attached results.
+    *out_detections = base;
+    *out_n = base_n;
     if (!base || base_n == 0) {
-        *out_detections = base;
-        *out_n = base_n;
         return;
     }
 
     /* Without masks we're done. */
     if (!masks_logits || mask_w <= 0 || mask_h <= 0) {
-        *out_detections = base;
-        *out_n = base_n;
         return;
     }
 
-    /* For each surviving detection, we need to know which query slot it
-     * came from. Reconstruct the same {query, class, score} mapping the
-     * inner selector built so we can pick the right mask row.
-     *
-     * The simpler path: re-run the inner selection logic and match by
-     * (class_id, score) — but this is fragile. Instead, redo the same
-     * candidate construction here (it's cheap: O(num_queries * num_classes))
-     * and use the per-candidate query index directly. */
-    auto sigmoidf = [](float x) -> float {
-        if (x >= 0.0f) {
-            float z = std::exp(-x);
-            return 1.0f / (1.0f + z);
-        } else {
-            float z = std::exp(x);
-            return z / (1.0f + z);
-        }
-    };
-    auto class_allowed = [&](uint32_t cid) -> bool {
-        if (!class_filter || class_filter_len == 0) return true;
-        for (size_t i = 0; i < class_filter_len; ++i) {
-            if (class_filter[i] == cid) return true;
-        }
-        return false;
-    };
-    struct Cand {
-        uint32_t query;
-        uint32_t cls;
-        float score;
-    };
-    std::vector<Cand> cands;
-    cands.reserve(num_queries);
-    for (size_t q = 0; q < num_queries; ++q) {
-        const float* row = class_logits + q * num_classes;
-        uint32_t best_c = 0;
-        float best_s = -1.0f;
-        for (size_t c = 0; c < num_classes; ++c) {
-            float s = sigmoidf(row[c]);
-            if (s > best_s) {
-                best_s = s;
-                best_c = (uint32_t)c;
+    const size_t plane = static_cast<size_t>(mask_w) * mask_h;
+    for (size_t i = 0; i < base_n; ++i) {
+        const float* src = masks_logits + base[i].query_index * plane;
+        if (mode == RfDetrPostprocessMode::XAnyLabeling) {
+            const auto resized = aicore::img::resize_f32_pil(
+                    src, mask_w, mask_h, 1, img_w, img_h,
+                    aicore::img::ResampleFilter::Bicubic);
+            auto* mask = static_cast<uint8_t*>(std::malloc(resized.size()));
+            if (mask) {
+                const float cutoff =
+                        std::log(mask_threshold / (1.0f - mask_threshold));
+                for (size_t pixel = 0; pixel < resized.size(); ++pixel)
+                    mask[pixel] = resized[pixel] > cutoff ? 255 : 0;
             }
+            base[i].mask = mask;
+            base[i].mask_width = mask ? img_w : 0;
+            base[i].mask_height = mask ? img_h : 0;
+        } else {
+            uint8_t* mask = upsample_and_threshold_mask(
+                    src, mask_w, mask_h, mask_w, mask_h, mask_threshold);
+            base[i].mask = mask;
+            base[i].mask_width = mask ? mask_w : 0;
+            base[i].mask_height = mask ? mask_h : 0;
         }
-        if (best_s <= threshold) continue;
-        if (!class_allowed(best_c)) continue;
-        cands.push_back({(uint32_t)q, best_c, best_s});
     }
-    std::sort(cands.begin(), cands.end(),
-              [](const Cand& a, const Cand& b) { return a.score > b.score; });
-    if (top_k > 0 && cands.size() > top_k) cands.resize(top_k);
-
-    /* cands and base must be in the same order — they were built by the
-     * same logic. Attach masks. */
-    const size_t plane = (size_t)mask_w * mask_h;
-    for (size_t i = 0; i < base_n && i < cands.size(); ++i) {
-        const uint32_t q = cands[i].query;
-        const float* src = masks_logits + q * plane;
-        /* Keep masks at model resolution (mask_w x mask_h, e.g. 640x640)
-         * instead of upsampling to the original frame: the display path
-         * (plugin drawDetections / rfdetr_render) stretches them over the
-         * frame, and removing the full-frame bilinear upsample + PNG encode
-         * of a 2M-pixel buffer per detection cuts 10-80 ms off every frame
-         * of video inference. Same-size sampling below is exact
-         * (sf_x == sf_y == 1 => v == src[dx]) so nothing is lost. */
-        uint8_t* upsampled = upsample_and_threshold_mask(
-                src, mask_w, mask_h, mask_w, mask_h, mask_threshold);
-        base[i].mask = upsampled;
-        base[i].mask_width = upsampled ? mask_w : 0;
-        base[i].mask_height = upsampled ? mask_h : 0;
-    }
-
-    *out_detections = base;
-    *out_n = base_n;
 }

@@ -9,6 +9,7 @@
 
 #include <QByteArray>
 #include <QImage>
+#include <QMetaType>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -246,9 +247,9 @@ void drawPose(QImage* image,
               const QVector<YOLOKeypointSet>& keypointSets,
               int thickness = 0);
 
-/** COCO-17 skeleton edge table (0-based keypoint index pairs, same data
- *  drawPose renders) exposed for scaled previews (live overlay). */
-QVector<QPair<int, int>> cocoSkeletonEdges();
+/** COCO-17 topology for 17-keypoint results; other layouts have no inferred
+ *  edges. Shared by still-image rendering and scaled live previews. */
+QVector<QPair<int, int>> cocoSkeletonEdges(int keypointCount = 17);
 
 /** Draw oriented boxes as rotated rectangles with a center mark and label
  *  (coordinates in source pixels). thickness behaves as in

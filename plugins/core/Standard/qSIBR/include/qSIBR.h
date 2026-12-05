@@ -56,6 +56,8 @@ protected slots:
     void launchQuickView();
 
 private:
+    // Joins and deletes every active viewer thread; idempotent.
+    void stopViewers();
     void launchViewer(SIBRViewerThread* thread);
     void launchSimpleViewer(int viewerMode,
                             int dialogType,

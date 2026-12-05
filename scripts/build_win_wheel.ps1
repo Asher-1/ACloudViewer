@@ -22,6 +22,9 @@ Write-Host "Code page set to UTF-8 (65001)" -ForegroundColor Green
 
 $env:PYTHON_VERSION = $PythonVersion
 $env:ENV_NAME = "python$env:PYTHON_VERSION"
+# The conda env file ships Qt6 only (same knob as the Windows CI workflow,
+# read by util/ci_utils.ps1 Build-PipPackage -> -DUSE_QT6).
+$env:USE_QT6 = if ([string]::IsNullOrEmpty($env:USE_QT6)) { "ON" } else { $env:USE_QT6 }
 $env:CLOUDVIEWER_INSTALL_DIR = [System.IO.Path]::GetFullPath("$ACloudViewerInstall")
 $env:CLOUDVIEWER_ML_ROOT = [System.IO.Path]::GetFullPath("$CloudViewerMLRoot")
 if (Test-Path "$env:CLOUDVIEWER_ML_ROOT") {
@@ -34,6 +37,7 @@ $env:NPROC = (Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors
 Write-Host "CLOUDVIEWER_INSTALL_DIR: $env:CLOUDVIEWER_INSTALL_DIR"
 Write-Host "CLOUDVIEWER_ML_ROOT: $env:CLOUDVIEWER_ML_ROOT"
 Write-Host "ENV_NAME: $env:ENV_NAME"
+Write-Host "USE_QT6: $env:USE_QT6"
 Write-Host "nproc = $env:NPROC"
 
 # setting env
@@ -88,10 +92,13 @@ if ($existingEnv) {
 Write-Host "conda env create and activate..."
 $env:CONDA_PREFIX = Join-Path $env:CONDA_ROOT "envs\$env:ENV_NAME"
 
-Copy-Item (Join-Path $env:CLOUDVIEWER_SOURCE_ROOT ".ci\conda_windows.yml") -Destination "$env:TEMP\conda_windows.yml"
-(Get-Content "$env:TEMP\conda_windows.yml") -replace "3.10", $env:PYTHON_VERSION | Set-Content "$env:TEMP\conda_windows.yml"
+$condaEnvFile = Join-Path $env:CLOUDVIEWER_SOURCE_ROOT ".ci\conda_windows.yml"
+$tempCondaEnvFile = Join-Path $env:TEMP "conda_windows-$env:PYTHON_VERSION.yml"
+# Only the conda `python=` pin; the env name is given by -n (python$PYTHON_VERSION).
+Copy-Item $condaEnvFile -Destination $tempCondaEnvFile
+(Get-Content $tempCondaEnvFile) -replace "python=3\.[0-9]+", "python=$env:PYTHON_VERSION" | Set-Content $tempCondaEnvFile
 
-conda env create -f "$env:TEMP\conda_windows.yml"
+conda env create -n $env:ENV_NAME -f "$tempCondaEnvFile"
 conda activate $env:ENV_NAME
 
 $pythonPath = Get-Command python | Select-Object -ExpandProperty Source
@@ -124,6 +131,19 @@ if ($env:BUILD_JUPYTER_EXTENSION -eq "ON") {
 $env:CONDA_LIB_DIR = "$env:CONDA_PREFIX\Library"
 $env:EIGEN_ROOT_DIR = "$env:CONDA_LIB_DIR\include\eigen3"
 $env:PATH = "$env:CONDA_PREFIX\Library;$env:CONDA_PREFIX\Library\cmake;$env:EIGEN_ROOT_DIR;$env:PATH"
+
+# Fail fast when the toolchain CMake cannot satisfy cmake_minimum_required
+# (VERSION 3.24): the conda env pin is 3.31.8 (.ci/conda_windows_cloudViewer.yml),
+# but a stale PATH entry (older VS-bundled cmake) can shadow it.
+$cmakeExe = Get-Command cmake -ErrorAction SilentlyContinue
+if (-not $cmakeExe) {
+    throw "cmake not found on PATH. Recreate the conda env from .ci/conda_windows_cloudViewer.yml (ships cmake 3.31.8) or install CMake >= 3.24 from https://cmake.org/download/."
+}
+$cmakeVer = ((cmake --version | Select-Object -First 1) -replace '^.*\s(\d+(\.\d+){1,3}).*$', '$1')
+if ([version]$cmakeVer -lt [version]"3.24.0") {
+    throw "CMake $cmakeVer found but >= 3.24 is required (conda env ships 3.31.8; ensure '$env:CONDA_PREFIX\Library\cmake' wins on PATH, or install from https://cmake.org/download/)."
+}
+Write-Host "Using CMake $cmakeVer at $($cmakeExe.Source)"
 
 Write-Host "echo Start to build GUI package on Windows..."
 . (Join-Path $env:CLOUDVIEWER_SOURCE_ROOT "util\ci_utils.ps1")

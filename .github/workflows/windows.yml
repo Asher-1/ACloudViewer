@@ -6,8 +6,6 @@
 name: Windows
 permissions: {}
 
-# TODO: conda do not support python3.13 now
-
 on:
   workflow_dispatch:
     inputs:
@@ -26,6 +24,9 @@ on:
 
   release:
     types: [released]
+    # Product releases only; dependency releases (linux/windows-prebuild-deps)
+    # must not trigger tag builds that upload stray artifacts into them.
+    # Release events do not support tags filters; root jobs enforce v* below.
 
   pull_request:
     types: [opened, reopened, synchronize] # Rebuild on new pushes to PR
@@ -53,11 +54,17 @@ jobs:
       contents: write  # upload
       actions: write   # release
     runs-on: windows-2022
-    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    if: >-
+      !contains(github.event.head_commit.message, '[skip ci]') &&
+      (github.event_name != 'release' || startsWith(github.ref, 'refs/tags/v'))
     strategy:
-      fail-fast: true
+      # Collect independent CPU and CUDA App results on the same commit.
+      fail-fast: false
       matrix:
-        python_version: ['3.12']
+        # One Python for the app on every branch: Windows ships Qt6 for every
+        # supported Python, so older interpreters add no dependency coverage.
+        # The wheels still build the full 3.10-3.13 range on main/tags.
+        python_version: ['3.13']
         # Debug matrix entries are kept intentionally (devel-release smoke +
         # future Debug-config testing); they run the env-setup steps only —
         # the build steps are conditioned on Release (build_win_app.ps1 is
@@ -69,11 +76,11 @@ jobs:
         exclude:
           - BUILD_SHARED_LIBS: ON
           - STATIC_RUNTIME: ON
-        include:
-          - BUILD_SHARED_LIBS: OFF
-          - STATIC_RUNTIME: OFF
     env:
       CONDA_DEP_FILE_CLOUDVIEWER: ".ci/conda_windows_cloudViewer.yml"
+      # Windows ships Qt6 only (read by util/ci_utils.ps1 Build-GuiApp and
+      # Build-PipPackage -> -DUSE_QT6); one conda env file for every Python.
+      USE_QT6: ON
       # Ninja Multi-Config drives cl.exe directly (no MSBuild vcxproj
       # overhead) while keeping the VS-style bin/<Config>/ layout, the
       # per-config output-dir properties and the --config Release build
@@ -148,7 +155,7 @@ jobs:
 
       - name: Set up python version
         run: |
-          (Get-Content ${{ env.CONDA_DEP_FILE_CLOUDVIEWER }}) -replace "3.10", "${{ matrix.python_version }}" | Set-Content ${{ env.CONDA_DEP_FILE_CLOUDVIEWER }}
+          (Get-Content ${{ env.CONDA_DEP_FILE_CLOUDVIEWER }}) -replace "python=3\.[0-9]+", "python=${{ matrix.python_version }}" | Set-Content ${{ env.CONDA_DEP_FILE_CLOUDVIEWER }}
 
       # DGM: without caching, using conda on Windows takes a long time...
       - name: Set up Python environment
@@ -372,15 +379,12 @@ jobs:
           Write-Host "Found installer: $PACKAGE_INSTALLER_NAME"
           echo "PACKAGE_INSTALLER_NAME=$PACKAGE_INSTALLER_NAME" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
-      - name: Run C++ unit tests (tests.exe + foundation portability + qPythonRuntime)
+      - name: Run unified headless C++ test gate
         if: ${{ matrix.CONFIG == 'Release' && matrix.BUILD_CUDA_MODULE == 'OFF' }}
         working-directory: ${{ env.SRC_DIR }}
         run: |
           $ErrorActionPreference = 'Stop'
-          # Single entry point shared with build_win_app.ps1 / build_win_wheel.ps1:
-          # tests.exe (shuffled, filtered), then the standalone foundation
-          # portability CTest executables, then the qPythonRuntime native CTest
-          # gate — all unconditional parts of the entry, stop-on-failure.
+          # Root tests owns registration, build prerequisites and headless selection.
           . .\util\ci_utils.ps1
           Run-CppUnitTests -Config "${{ matrix.CONFIG }}" `
             -GtestExclude '*ReduceSum64bit2DCase0*:*ReduceSum64bit2DCase3*'
@@ -467,7 +471,7 @@ jobs:
       - name: Update devel release
         # PACKAGE_INSTALLER_NAME is only produced by the Release build step;
         # Debug matrix jobs must skip this or the gh upload runs with an empty
-        # path (and fails the job, cascading via fail-fast).
+        # path and fail the job.
         if: ${{ github.ref == 'refs/heads/main' && matrix.CONFIG == 'Release' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -476,7 +480,7 @@ jobs:
           gh release view main-devel
       - name: Public App Release
         uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/') && matrix.CONFIG == 'Release'
+        if: ${{ startsWith(github.ref, 'refs/tags/') && matrix.CONFIG == 'Release' }}
         with:
           fail_on_unmatched_files: false
           generate_release_notes: false
@@ -582,13 +586,15 @@ jobs:
       contents: write  # upload
       actions: write   # release
     runs-on: windows-2022
-    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    if: >-
+      !contains(github.event.head_commit.message, '[skip ci]') &&
+      (github.event_name != 'release' || startsWith(github.ref, 'refs/tags/v'))
     strategy:
-      fail-fast: true
+      fail-fast: false
       # https://github.community/t/how-to-conditionally-include-exclude-items-in-matrix-eg-based-on-branch/16853/6
       matrix:
         BUILD_CUDA_MODULE: [ON, OFF]
-        python_version: ['3.10', '3.11', '3.12']
+        python_version: ['3.10', '3.11', '3.12', '3.13']
         is_main:
           - ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
         exclude:
@@ -597,6 +603,8 @@ jobs:
             python_version: '3.10'
           - is_main: false
             python_version: '3.11'
+          - is_main: false
+            python_version: '3.12'
 
     env:
       BUILD_PYTORCH_OPS: ON
@@ -605,6 +613,8 @@ jobs:
       BUILD_AZURE_KINECT: ON
       BUILD_LIBREALSENSE: ON
       CLOUDVIEWER_ML_ROOT: ${{ github.workspace }}/CloudViewer-ML
+      # Windows ships Qt6 only: util/ci_utils.ps1 Build-PipPackage -> -DUSE_QT6.
+      USE_QT6: ON
       # Ninja Multi-Config, same as the app matrix job: the CMAKE_C/CXX
       # COMPILER_LAUNCHER (sccache) is ONLY honored by Makefile/Ninja
       # generators — a Visual Studio generator routes compiles through
@@ -918,7 +928,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python_version: ['3.10', '3.11', '3.12']
+        python_version: ['3.10', '3.11', '3.12', '3.13']
         is_main:
           - ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
         exclude:
@@ -926,11 +936,12 @@ jobs:
             python_version: '3.10'
           - is_main: false
             python_version: '3.11'
+          - is_main: false
+            python_version: '3.12'
 
     env:
       BUILD_PYTORCH_OPS: ON
       BUILD_TENSORFLOW_OPS: OFF
-      CONDA_DEP_FILE: ".ci/conda_windows.yml"
       CLOUDVIEWER_ML_ROOT: ${{ github.workspace }}/CloudViewer-ML
 
     steps:

@@ -128,8 +128,9 @@ AICORE_CAPI int aicore_rfdetr_last_pipeline_timings(
         const aicore_rfdetr_ctx* ctx, aicore_pipeline_timings* out);
 
 /** Raw thresholded binary mask (0/255, row-major) of detection \p index, at
- *  the MODEL resolution (e.g. 640x640 — masks are no longer upsampled to the
- *  image size; display code stretches them over the frame). Two-call sizing:
+ *  the dimensions returned by out_width/out_height. Legacy models keep head
+ *  resolution; X-AnyLabeling exports resize float logits to the original
+ *  image before thresholding, matching their source adapter. Two-call sizing:
  *  pass NULL/0 to get the required byte length (>=1), then pass a buffer of
  *  that size. \p out_width / \p out_height receive the mask dimensions and
  *  may be NULL. Returns the required size, 0 when the model has no
@@ -142,7 +143,7 @@ AICORE_CAPI int aicore_rfdetr_detection_mask(aicore_rfdetr_ctx* ctx,
                                              int32_t* out_height);
 
 /** PNG-encoded binary mask (0=background, 255=foreground) of detection
- *  \p index, at the MODEL resolution (same geometry as
+ *  \p index (same geometry as
  *  aicore_rfdetr_detection_mask; the PNG form is encoded on demand for
  *  metadata/export callers — the hot video path should use the raw API).
  *  Two-call sizing: pass NULL/0 to get the required byte length (>=1), then

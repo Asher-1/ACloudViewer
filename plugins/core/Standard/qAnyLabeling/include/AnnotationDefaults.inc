@@ -1,6 +1,6 @@
-// UI defaults from X-AnyLabeling-GGML cd26942a007b6ce7bd521de801a6cfd455d7fd9b
+// UI defaults from X-AnyLabeling-GGML 52017c623014d5c8f23bce90761d9f1df9a8a9e1
 // anylabeling/configs/xanylabeling_config.yaml; GPL-3.0-only, see UPSTREAM-LICENSE.
-// Source SHA-256: ed02a11bcbc28751f91703a8652df9a9671806f6e4d2ba72e26bd4e48e9797c6
+// Source SHA-256: 35de00e86dfa8f47d72cc6d1d4d075c0ad0a83efe462a9ea4e6e0d0c17fcd77a
 R"json(
 {
   "language": "en_US",
@@ -34,6 +34,7 @@ R"json(
   "system_clipboard": false,
   "switch_to_checked": false,
   "file_list_checkbox_editable": false,
+  "image_jump_step": 10,
   "flags": null,
   "label_flags": null,
   "labels": null,
@@ -126,6 +127,7 @@ R"json(
     "row": false
   },
   "canvas": {
+    "wheel_navigation_mode": "direct",
     "label_font_size": 8,
     "epsilon": 10.0,
     "double_click": "close",
@@ -143,26 +145,28 @@ R"json(
       "opacity": 0.5
     },
     "attributes": {
+      "font_size": 8,
       "background_color": [
-        33,
-        33,
-        33,
-        255
+        38,
+        40,
+        44,
+        245
       ],
       "border_color": [
-        66,
-        66,
-        66,
+        110,
+        114,
+        120,
         255
       ],
       "text_color": [
-        33,
-        150,
-        243,
+        240,
+        242,
+        245,
         255
       ]
     },
     "rotation": {
+      "reset_out_of_bounds": false,
       "large_increment": 1.0,
       "small_increment": 0.1
     },

@@ -18,8 +18,9 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from digest_utils import sha256_file
+from validate_all import load_manifest
 
-ANYLABELING_REVISION = "cd26942a007b6ce7bd521de801a6cfd455d7fd9b"
+ANYLABELING_REVISION = "52017c623014d5c8f23bce90761d9f1df9a8a9e1"
 LLAMA_REVISION = "707616feb5f379e99ff7442680a55b4a1704c7c9"
 LLAMA_ARCHIVE_SHA256 = "a532d0601f65cee41446cfbdc6872b98e689aa727eb366c6b6a61a70e9965759"
 
@@ -305,15 +306,44 @@ def derive_manifest_coverage(expected, manifest, aliases=()):
             if digest != alias["sha256"] or path.stat().st_size != alias.get("bytes"):
                 raise ValueError(f"alias bytes or SHA-256 mismatch for {alias['url']}")
             pins[alias["url"]] = (by_digest[alias["sha256"]], alias["sha256"])
+    assets = {asset["id"]: asset for asset in manifest["input_assets"]}
+    snapshots = {}
+    for snapshot in manifest.get("source_snapshots", []):
+        repository = snapshot.get("repository", "")
+        revision = snapshot.get("revision", "")
+        files = snapshot.get("files", {})
+        checkpoint = snapshot.get("model_file", "")
+        if (snapshot.get("kind") != "huggingface" or
+                not re.fullmatch(r"[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+", repository) or
+                not re.fullmatch(r"[0-9a-f]{40}", revision) or
+                not isinstance(files, dict) or not files or
+                checkpoint not in files or
+                not checkpoint.endswith((".safetensors", ".bin", ".pt", ".pth")) or
+                len(set(files.values())) != len(files) or repository in snapshots):
+            raise ValueError(f"invalid or ambiguous source snapshot: {repository}")
+        for filename, asset_id in files.items():
+            path = PurePosixPath(filename)
+            asset = assets.get(asset_id, {})
+            url = f"https://huggingface.co/{repository}/resolve/{revision}/{filename}"
+            if (path.is_absolute() or ".." in path.parts or
+                    str(path) != filename or asset.get("url") != url or
+                    pins.get(url) != (asset_id, asset.get("sha256"))):
+                raise ValueError(f"source snapshot file is not pinned: {repository}/{filename}")
+        snapshots[repository] = snapshot
     declared = []
     for row in expected:
-        roles, local = {}, []
+        roles, local, source_snapshots, snapshot_inputs = {}, [], {}, set()
         for role, value in sorted(row["assets"].items()):
             if isinstance(value, str) and value.startswith(("https://", "http://")):
                 roles[role] = pins.get(value, (None,))[0]
+            elif isinstance(value, str) and value in snapshots:
+                snapshot = snapshots[value]
+                roles[role] = snapshot["files"][snapshot["model_file"]]
+                snapshot_inputs.update(snapshot["files"].values())
+                source_snapshots[role] = snapshot
             else:
                 local.append(role)
-        wanted = set(roles.values())
+        wanted = set(roles.values()) | snapshot_inputs
         complete, partial = [], []
         for scenario in manifest["scenarios"]:
             inputs = set(scenario.get("input_ids", []))
@@ -324,6 +354,7 @@ def derive_manifest_coverage(expected, manifest, aliases=()):
         declared.append(dict(row, consumer=None,
                              declared_consumer="manifest:" + sorted(complete)[0] if complete else None,
                              binding={"roles": roles, "unverified_local_roles": local,
+                                      "source_snapshots": source_snapshots,
                                       "scenarios": sorted(complete), "partial_scenarios": sorted(partial)}))
     return declared
 
@@ -428,14 +459,17 @@ def main():
               "scope": "Pinned registrations and structural declarations only; not inference/release qualification"}
     report["source_sha256"] = {"anylabeling": any_source.digests, "llama": llama_source.digests}
     if args.manifest:
-        manifest_bytes = args.manifest.read_bytes()
+        manifest_identity = {}
+        manifest = load_manifest(args.manifest, identity=manifest_identity)
         aliases = (json.loads(args.source_aliases.read_text())["identical_source_aliases"]
                    if args.source_aliases else [])
-        declarations = derive_manifest_coverage(report["anylabeling"]["models"], json.loads(manifest_bytes),
+        declarations = derive_manifest_coverage(report["anylabeling"]["models"], manifest,
                                                 aliases)
         report["coverage_source"] = {"manifest": args.manifest.name,
-                                     "manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
+                                     "manifest_sha256": manifest_identity["sha256"],
                                      "source_aliases": aliases}
+        if "sample_catalog" in manifest_identity:
+            report["coverage_source"]["sample_catalog"] = manifest_identity["sample_catalog"]
         report["coverage"] = [{"id": row["id"], "consumer": row["consumer"],
                                "declared_consumer": row["declared_consumer"], "binding": row["binding"]}
                               for row in declarations]

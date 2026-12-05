@@ -31,6 +31,12 @@ struct PointCloudViewTransform {
     double maximumScale = 1e12;
     bool perspective = false;
 
+    // Upstream CuboidViewport._scale_limits of the perspective main view, in
+    // world units per half-height.
+    static double perspectiveMinimumScale() { return 0.3 * tangent(); }
+    static double perspectiveMaximumScale() { return 100 * tangent(); }
+    static double tangent() { return std::tan(25 * radians()); }
+
     void setScale(double value) {
         scale = std::clamp(value, minimumScale, maximumScale);
     }
@@ -289,5 +295,4 @@ struct PointCloudViewTransform {
 
 private:
     static double radians() { return std::acos(-1.0) / 180; }
-    static double tangent() { return std::tan(25 * radians()); }
 };

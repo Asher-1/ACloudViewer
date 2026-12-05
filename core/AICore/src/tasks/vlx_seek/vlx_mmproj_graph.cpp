@@ -214,6 +214,15 @@ static ggml_tensor* rope_axial(ggml_context* ctx,
 void MmprojGraph::build_graphs(int gh, int gw) {
     Impl* impl = impl_;
     const MmprojConfig& cfg = impl->cfg;
+    // Rebuild path (a reused context seeing a new grid): release the previous
+    // graph's compute buffer and tensor context before recreating them, else
+    // the stale Metal buffer leaks into the residency sets (exit-time assert)
+    // and memory grows per distinct image. Mirror RadioGraph::build_graphs.
+    if (impl->allocr) {
+        ggml_gallocr_free(impl->allocr);
+        impl->allocr = nullptr;
+    }
+    if (impl->gctx) ggml_free(impl->gctx);
     struct ggml_init_params ip = {size_t(256) << 20, nullptr, true};
     impl->gctx = ggml_init(ip);
     ggml_context* ctx = impl->gctx;
@@ -395,6 +404,14 @@ void MmprojGraph::prepare_host_tables(int gh, int gw) {
 
     // Inputs + read-back tap live in their own context + buffer so the
     // gallocr pool skips them entirely (stable addresses, radio pattern).
+    // Rebuild path (a reused context seeing a new resolution): release the
+    // previous input context + buffer first, else the stale Metal buffer leaks
+    // into the residency sets (exit-time assert). Mirror RadioGraph.
+    if (impl->ibuf) {
+        ggml_backend_buffer_free(impl->ibuf);
+        impl->ibuf = nullptr;
+    }
+    if (impl->ictx) ggml_free(impl->ictx);
     struct ggml_init_params ip = {size_t(64) << 20, nullptr, true};
     impl->ictx = ggml_init(ip);
     impl->in_patches =
@@ -427,11 +444,18 @@ bool MmprojGraph::run(const float* patches,
     const MmprojConfig& cfg = impl_->cfg;
     const int64_t N = int64_t(grid_h) * grid_w;
     if (!impl_->weights_ready) build_weights();
-    if (N != impl_->cur_n) {
+    // The graphs and host tables are sized for the exact (grid_h, grid_w)
+    // they were built for. A reused context that sees a different image
+    // (different grid, even at equal N = gh*gw with a different aspect) must
+    // rebuild them; otherwise the stale-sized graph consumes the new patches
+    // and emits garbage vision features (the LLM then reasons about the
+    // previous image). Mirror run_diag's invalidation.
+    if (grid_h != impl_->cur_gh || grid_w != impl_->cur_gw) {
         prepare_host_tables(grid_h, grid_w);
         impl_->cur_n = int(N);
         impl_->cur_gh = grid_h;
         impl_->cur_gw = grid_w;
+        impl_->graphs_ready = false;
     }
     if (!impl_->graphs_ready) build_graphs(grid_h, grid_w);
 

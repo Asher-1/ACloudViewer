@@ -5,7 +5,9 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 
+#include <QtCompat.h>
 #include <ecvStdPluginInterface.h>
+#include <gtest/gtest.h>
 
 #include <QAction>
 #include <QApplication>
@@ -59,14 +61,10 @@
 #include "ChatServiceClient.h"
 #include "LocalChatEngine.h"
 
-#define REQUIRE(x)                                               \
-    do {                                                         \
-        if (!(x)) {                                              \
-            std::fprintf(stderr, "line %d: %s\n", __LINE__, #x); \
-            return 1;                                            \
-        }                                                        \
-    } while (false)
+#define REQUIRE(...) ASSERT_TRUE((__VA_ARGS__))
 namespace {
+int probeArgc = 0;
+char** probeArgv = nullptr;
 bool waitFor(const std::function<bool()>& predicate) {
     QElapsedTimer time;
     time.start();
@@ -79,8 +77,19 @@ QJsonObject readJson(const QString& path) {
     if (!file.open(QIODevice::ReadOnly)) return {};
     return QJsonDocument::fromJson(file.readAll()).object();
 }
+QByteArray httpHeaderValue(const QByteArray& headers, const QByteArray& name) {
+    for (const QByteArray& line : headers.split('\n')) {
+        const int separator = line.indexOf(':');
+        if (separator >= 0 && line.left(separator).trimmed().compare(
+                                      name, Qt::CaseInsensitive) == 0)
+            return line.mid(separator + 1).trimmed();
+    }
+    return {};
+}
 }  // namespace
-int main(int argc, char** argv) {
+TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
+    int argc = probeArgc;
+    char** argv = probeArgv;
     QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication app(argc, argv);
     QTemporaryDir temp;
@@ -272,6 +281,11 @@ int main(int argc, char** argv) {
     QVector<QJsonObject> receivedRequests;
     QByteArray headers;
     int response = 0, requests = 0, modelRequests = 0;
+    // A concurrent editor writes this to the prepared sidecar while a
+    // classification batch is in flight.
+    QString concurrentEditPath;
+    const QByteArray concurrentEdit =
+            "{\"checked\": false, \"flags\": {\"cat\": true}}";
     QObject::connect(&server, &QTcpServer::newConnection, &server, [&]() {
         auto* socket = server.nextPendingConnection();
         QObject::connect(socket, &QTcpSocket::readyRead, socket, [&, socket]() {
@@ -294,6 +308,12 @@ int main(int argc, char** argv) {
                 received =
                         QJsonDocument::fromJson(buffer.mid(split + 4)).object();
                 receivedRequests.append(received);
+                if (response == 9 && !concurrentEditPath.isEmpty()) {
+                    QFile other(concurrentEditPath);
+                    if (other.open(QIODevice::WriteOnly))
+                        other.write(concurrentEdit);
+                    concurrentEditPath.clear();
+                }
             }
             if (response == 4) return;  // timeout / cancellation.
             if (response == 7) {
@@ -319,9 +339,11 @@ int main(int argc, char** argv) {
                 body = "{\"error\":{\"message\":\"bad credentials\"}}";
             else if (response == 2)
                 body = "invalid json";
-            else if (response == 5 || response == 6) {
+            else if (response >= 5 && response <= 9) {
                 const QString flags =
-                        response == 5
+                        response == 8 || response == 9
+                                ? QStringLiteral("{\"cat\":true,\"dog\":false}")
+                        : response == 5
                                 ? QStringLiteral(
                                           "```json\n{\"cat\":true,\"dog\":"
                                           "false,\"unknown\":true}\n```")
@@ -402,8 +424,8 @@ int main(int argc, char** argv) {
     client.fetchModels(settings);
     REQUIRE(waitFor([&]() { return models == 1; }) && error.isEmpty());
     REQUIRE(headers.startsWith("GET /anthropic/v1/models ") &&
-            headers.contains("x-api-key: test-key") &&
-            headers.contains("anthropic-version: 2023-06-01") &&
+            headers.toLower().contains("x-api-key: test-key") &&
+            headers.toLower().contains("anthropic-version: 2023-06-01") &&
             !headers.toLower().contains("authorization:"));
     settings.baseUrl.setPath("/v1/");
     settings.apiKey = "test-key";
@@ -530,9 +552,13 @@ int main(int argc, char** argv) {
                             .value("settings")
                             .toObject()
                             .value("temperature") == 10);
+#ifndef Q_OS_WIN
+    // POSIX permission bits only: Windows ACLs map group/other bits to the
+    // owning user, so the owner-only invariant is not observable there.
     REQUIRE((QFileInfo(providerConfig).permissions() &
              (QFileDevice::ReadGroup | QFileDevice::WriteGroup |
               QFileDevice::ReadOther | QFileDevice::WriteOther)) == 0);
+#endif
     if (argc == 3) {
         QFile defaults(QDir(QString::fromLocal8Bit(argv[2]))
                                .filePath("chat-config-defaults-native.json"));
@@ -682,8 +708,11 @@ int main(int argc, char** argv) {
     REQUIRE(readJson(sidecar.fileName()) == beforeVqaClear);
     // Actual export dialogs: whole image list, field selection/rename and
     // defaults for an unlabelled second image. No navigation or sidecar writes.
-    auto* openFolder = vqa->findChild<QPushButton*>("VQAOpenFolder");
-    REQUIRE(openFolder);
+    QAction* openFolder = nullptr;
+    for (auto* action : window->findChildren<QAction*>())
+        if (action->property("qAnyToolbarId").toString() == "open_dir")
+            openFolder = action;
+    REQUIRE(openFolder && !vqa->findChild<QPushButton*>("VQAOpenFolder"));
     bool folderSelected = false;
     QTimer folderChooser;
     QObject::connect(&folderChooser, &QTimer::timeout, &folderChooser, [&]() {
@@ -695,7 +724,7 @@ int main(int argc, char** argv) {
         QMetaObject::invokeMethod(file, "accept", Qt::QueuedConnection);
     });
     folderChooser.start(10);
-    openFolder->click();
+    openFolder->trigger();
     folderChooser.stop();
     REQUIRE(folderSelected);
     QCoreApplication::processEvents();
@@ -807,7 +836,7 @@ int main(int argc, char** argv) {
               "VQAImagePreview", "VQAPageInput", "VQARefresh",
               "VQARefreshRight", "VQAToggleSidebar", "VQAToggleSidebarRight",
               "VQAPrevious", "VQANext", "VQAAddComponent", "VQAExport",
-              "VQAClearCurrent"}) {
+              "VQAClearCurrent", "VQADeleteCompo"}) {
             auto* widget = vqa->findChild<QWidget*>(name);
             REQUIRE(widget);
             styles.insert(name, widget->styleSheet());
@@ -1308,44 +1337,48 @@ int main(int argc, char** argv) {
                     .value("Multi")
                     .toArray()
                     .isEmpty());
-    auto* down = componentButton("VQAComponentDown", "Renamed");
-    REQUIRE(down && down->isEnabled());
-    down->click();
-    REQUIRE(waitFor([&]() {
-        return schema().first().toObject().value("title") == "Radio";
-    }));
-    auto configFile = [&](const char* action, const QString& path) {
-        auto* button = vqa->findChild<QPushButton*>(action);
-        if (!button) return false;
-        bool chosen = false;
-        QTimer chooser;
-        QObject::connect(&chooser, &QTimer::timeout, &chooser, [&]() {
-            auto* file = qobject_cast<QFileDialog*>(
-                    QApplication::activeModalWidget());
-            if (!file || chosen) return;
-            chosen = true;
-            file->setDirectory(QFileInfo(path).absolutePath());
-            file->findChild<QLineEdit*>("fileNameEdit")->setText(path);
-            QMetaObject::invokeMethod(file, "accept", Qt::QueuedConnection);
-        });
-        chooser.start(10);
-        button->click();
-        chooser.stop();
-        return chosen;
-    };
-    const QString componentPath = temp.path() + "/components-export.json";
-    REQUIRE(configFile("VQAExportComponents", componentPath));
-    REQUIRE(readJson(componentPath).value("components").toArray() == schema());
-    REQUIRE(configFile("VQAImportComponents", componentPath));
-    auto* remove = componentButton("VQADeleteComponent", "Renamed");
+    REQUIRE(!componentButton("VQAComponentUp", "Renamed") &&
+            !componentButton("VQAComponentDown", "Renamed") &&
+            !componentButton("VQADeleteComponent", "Renamed"));
+    auto* remove = vqa->findChild<QPushButton*>("VQADeleteCompo");
     REQUIRE(remove);
-    QTimer::singleShot(0, vqa, []() {
-        auto* question =
-                qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-        if (question && question->button(QMessageBox::Yes))
-            question->button(QMessageBox::Yes)->click();
+    // A broken answer chain must fail, not block in the nested event loop.
+    bool deleteFlow = false;
+    QTimer::singleShot(0, vqa, [&]() {
+        auto* modal = QApplication::activeModalWidget();
+        if (!modal || modal->objectName() != "VQADeleteComponents") return;
+        auto* confirm =
+                modal->findChild<QPushButton*>("VQADeleteComponentsConfirm");
+        auto* table =
+                modal->findChild<QTableWidget*>("VQADeleteComponentTable");
+        // Delete stays disabled until a row is picked.
+        bool ok = confirm && !confirm->isEnabled() && table &&
+                  table->rowCount() == 4 && modal->isModal();
+        for (int row = 0; ok && row < table->rowCount(); ++row)
+            if (table->item(row, 1)->text() == "Renamed")
+                table->cellWidget(row, 2)->findChild<QCheckBox*>()->setChecked(
+                        true);
+        deleteFlow = ok && confirm->isEnabled();
+        if (!deleteFlow) {
+            qobject_cast<QDialog*>(modal)->reject();
+            return;
+        }
+        confirm->click();
+        QTimer::singleShot(0, vqa, [&]() {
+            auto* question = qobject_cast<QMessageBox*>(
+                    QApplication::activeModalWidget());
+            deleteFlow &= question &&
+                          question->defaultButton() ==
+                                  question->button(QMessageBox::No) &&
+                          question->text().contains("'Renamed'");
+            if (question)
+                question->button(QMessageBox::Yes)->click();
+            else
+                deleteFlow = false;
+        });
     });
     remove->click();
+    REQUIRE(deleteFlow);
     REQUIRE(waitFor([&]() { return schema().size() == 3; }));
     REQUIRE(!readJson(sidecar.fileName())
                      .value("vqaData")
@@ -1394,17 +1427,13 @@ int main(int argc, char** argv) {
     automaticFile.close();
     vqaAction->trigger();
     vqa = window->findChild<QDialog*>("AnnotationVQA");
+    // Upstream load_config rebuilds an unreadable file instead of locking
+    // the editor.
     REQUIRE(vqa &&
-            !vqa->findChild<QPushButton*>("VQAAddComponent")->isEnabled());
-    for (auto* button : vqa->findChildren<QPushButton*>("VQAEditComponent"))
-        REQUIRE(!button->isEnabled());
-    REQUIRE(automaticFile.open(QIODevice::ReadOnly));
-    REQUIRE(automaticFile.readAll() == "damaged component configuration");
-    automaticFile.close();
-    REQUIRE(configFile("VQAImportComponents", componentPath));
-    REQUIRE(vqa->findChild<QPushButton*>("VQAAddComponent")->isEnabled() &&
-            readJson(automaticConfig).value("components") ==
-                    readJson(componentPath).value("components"));
+            vqa->findChild<QPushButton*>("VQAAddComponent")->isEnabled());
+    REQUIRE(componentButton("VQAEditComponent", "Radio"));
+    REQUIRE(readJson(automaticConfig).value("components") ==
+            persistedComponents);
     vqa->close();
     // Existing upstream JSON wins over old plugin settings. Keep unknown fields
     // and cached favorite/capability data through a full window round trip.
@@ -1644,7 +1673,7 @@ int main(int argc, char** argv) {
                     "preserve-model" &&
             cachedModels.value(settings.model).toObject().value("selected") ==
                     true &&
-            headers.contains("Authorization: Bearer json-secret"));
+            httpHeaderValue(headers, "Authorization") == "Bearer json-secret");
     auto* browseModels = chat->findChild<QPushButton*>("ChatBrowseModels");
     REQUIRE(browseModels);
     const int beforeBrowseModels = modelRequests;
@@ -2047,7 +2076,9 @@ int main(int argc, char** argv) {
     auto* renderedAnswer =
             messageWidgets()[1]->findChild<QLabel*>("ChatMessageContent");
     REQUIRE(renderedAnswer->textFormat() == Qt::RichText &&
-            renderedAnswer->text().contains("font-weight:600") &&
+            renderedAnswer->text().contains(
+                    QString("font-weight:%1")
+                            .arg(qtCompatMarkdownBoldWeight())) &&
             renderedAnswer->text().contains("int x = 1;"));
     messageButton(1, "ChatMessageCopy")->click();
     REQUIRE(QApplication::clipboard()->text() == editedAnswer);
@@ -2401,14 +2432,30 @@ int main(int argc, char** argv) {
             QObject::connect(&choose, &QTimer::timeout, [&]() {
                 auto* active = qobject_cast<QDialog*>(
                         QApplication::activeModalWidget());
-                if (active &&
-                    active->objectName() == "AnnotationClassifierPrompt") {
+                if (!active) return;
+                if (active->objectName() == "ClassifierBatchRangeDialog") {
+                    // Upstream select_batch_image_range: keep the default
+                    // current..last range.
+                    for (auto* box : active->findChildren<QDialogButtonBox*>())
+                        for (auto* button : box->buttons())
+                            if (box->buttonRole(button) ==
+                                QDialogButtonBox::AcceptRole)
+                                button->click();
+                    return;
+                }
+                if (active->objectName() == "AnnotationClassifierPrompt") {
                     selected = true;
                     active->findChild<QDialogButtonBox*>()
                             ->button(QDialogButtonBox::Ok)
                             ->click();
-                } else if (auto* question = qobject_cast<QMessageBox*>(active))
-                    question->button(QMessageBox::Yes)->click();
+                } else if (auto* question =
+                                   qobject_cast<QMessageBox*>(active)) {
+                    // Overwrite confirmation (Cancel/Confirm) or a legacy
+                    // Yes/No prompt.
+                    auto* confirm = question->button(QMessageBox::Ok);
+                    (confirm ? confirm : question->button(QMessageBox::Yes))
+                            ->click();
+                }
             });
             choose.start();
             (batch ? autoRun : ai)->click();
@@ -2500,6 +2547,32 @@ int main(int argc, char** argv) {
                                   Q_ARG(QString, imagePath));
         response = 5;
         dialog->findChild<QPushButton*>("ClassifierMultiLabel")->click();
+        // Upstream ClassificationBatch.result: a result whose keys differ
+        // from the label set (here an unknown "unknown" flag) fails every
+        // row and leaves both sidecars untouched.
+        QFile secondSidecar(temp.path() + "/second.json");
+        QByteArray secondBytes;
+        if (!check(secondSidecar.open(QIODevice::ReadOnly) &&
+                           !(secondBytes = secondSidecar.readAll()).isEmpty(),
+                   "prepare strict batch sidecar")) {
+            dialog->reject();
+            return;
+        }
+        secondSidecar.close();
+        const auto beforeStrict = readJson(sidecar.fileName());
+        before = requests;
+        if (!check(launch(true) && waitFor([&]() { return ai->isEnabled(); }) &&
+                           requests - before == 2 &&
+                           status->text().contains("Failed: 2") &&
+                           readJson(sidecar.fileName()) == beforeStrict &&
+                           secondSidecar.open(QIODevice::ReadOnly) &&
+                           secondSidecar.readAll() == secondBytes,
+                   "strict batch rejects unknown flags")) {
+            dialog->reject();
+            return;
+        }
+        secondSidecar.close();
+        response = 8;
         before = requests;
         if (!check(launch(true) && waitFor([&]() { return ai->isEnabled(); }) &&
                            requests - before == 2,
@@ -2507,16 +2580,34 @@ int main(int argc, char** argv) {
             dialog->reject();
             return;
         }
-        if (!check(readJson(temp.path() + "/second.json")
-                                           .value("flags")
-                                           .toObject() == flags &&
-                           readJson(temp.path() + "/second.json")
-                                           .value("chat_history")
-                                           .toArray() ==
+        const auto secondDocument = readJson(temp.path() + "/second.json");
+        if (!check(secondDocument.value("flags").toObject() == flags &&
+                           secondDocument.value("chat_history").toArray() ==
                                    secondBatch.value("chat_history")
                                            .toArray() &&
-                           status->text().contains("0 failed"),
+                           status->text().contains("Failed: 0"),
                    "batch preserves chat and sidecar fields")) {
+            dialog->reject();
+            return;
+        }
+        // Upstream ClassificationBatch.result: a sidecar rewritten by
+        // another editor after the batch was prepared is not overwritten.
+        response = 9;
+        concurrentEditPath = temp.path() + "/second.json";
+        before = requests;
+        if (!check(launch(true) && waitFor([&]() { return ai->isEnabled(); }) &&
+                           requests - before == 2 &&
+                           status->text().contains("Failed: 1") &&
+                           status->text().contains(
+                                   "Annotation changed during processing"),
+                   "batch rejects a sidecar changed during processing")) {
+            dialog->reject();
+            return;
+        }
+        QFile edited(temp.path() + "/second.json");
+        if (!check(edited.open(QIODevice::ReadOnly) &&
+                           edited.readAll() == concurrentEdit,
+                   "changed sidecar keeps the concurrent edit")) {
             dialog->reject();
             return;
         }
@@ -2529,7 +2620,7 @@ int main(int argc, char** argv) {
         broken.write("broken sidecar");
         broken.close();
         if (!check(launch(true) && waitFor([&]() { return ai->isEnabled(); }) &&
-                           status->text().contains("1 failed"),
+                           status->text().contains("Failed: 1"),
                    "batch reports invalid sidecar")) {
             dialog->reject();
             return;
@@ -2601,12 +2692,20 @@ int main(int argc, char** argv) {
             "Chat/VQA: wire protocol, UTF-8 SSE, images, errors, timeout, "
             "cancel, four component types, sidecar preservation, preview/apply "
             "and stale source; VLM custom categories, source prompts, single/"
-            "batch, invalid JSON, cancellation and sidecar preservation; "
+            "batch, strict batch validation, image range and overwrite "
+            "confirmation, invalid JSON, cancellation and sidecar "
+            "preservation; "
             "Chat bounded AutoRun, failed requests, cancellation and stale "
             "batch preservation; ShareGPT import/export, invalid-record "
             "preflight and path confinement; upstream provider/models JSON, "
             "legacy migration, selected/favorite flags, private permissions "
             "and "
             "malformed configuration preservation PASS");
-    return 0;
+}
+
+int main(int argc, char** argv) {
+    probeArgc = argc;
+    probeArgv = argv;
+    ::testing::InitGoogleTest(&argc, argv);
+    return RUN_ALL_TESTS();
 }

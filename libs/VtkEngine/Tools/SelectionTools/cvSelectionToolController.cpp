@@ -33,7 +33,6 @@
 #include <QAction>
 #include <QActionGroup>
 #include <QKeySequence>
-#include <QShortcut>
 #include <QWidget>
 
 //-----------------------------------------------------------------------------
@@ -62,20 +61,6 @@ cvSelectionToolController::cvSelectionToolController(QObject* parent)
             QOverload<>::of(&cvViewSelectionManager::selectionChanged), this,
             &cvSelectionToolController::selectionHistoryChanged);
 
-    // Safety net: rebind to new view's visualizer whenever the active
-    // view changes, in case any code path updates the active view without
-    // going through MainWindow::rebindToolsToActiveView().
-    connect(&ecvViewManager::instance(), &ecvViewManager::activeViewChanged,
-            this,
-            [this](ecvGenericGLDisplay* newActive,
-                   ecvGenericGLDisplay* /*oldActive*/) {
-                auto* glView = dynamic_cast<vtkGLView*>(newActive);
-                if (glView && glView->getVisualizer3D()) {
-                    setVisualizer(static_cast<ecvGenericVisualizer3D*>(
-                            glView->getVisualizer3D()));
-                }
-            });
-
     CVLog::PrintVerbose("[cvSelectionToolController] Initialized");
 }
 
@@ -93,38 +78,34 @@ cvSelectionToolController::~cvSelectionToolController() {
 }
 
 //-----------------------------------------------------------------------------
-void cvSelectionToolController::installModifierShortcuts() {
-    auto bind = [this](QAction* action, const QKeySequence& seq) {
-        if (!action || !m_parentWidget) return;
-        action->setShortcut(seq);
-        action->setShortcutContext(Qt::WidgetWithChildrenShortcut);
-        auto* shortcut = new QShortcut(seq, m_parentWidget);
-        shortcut->setContext(Qt::WidgetWithChildrenShortcut);
-        QObject::connect(shortcut, &QShortcut::activated, action,
-                         &QAction::trigger);
-        m_modifierShortcuts.push_back(shortcut);
-    };
-
-    for (QShortcut* s : m_modifierShortcuts) {
-        delete s;
-    }
-    m_modifierShortcuts.clear();
-
-    bind(m_addAction, QKeySequence(Qt::CTRL));
-    bind(m_subtractAction, QKeySequence(Qt::SHIFT));
-    bind(m_toggleAction, QKeySequence(Qt::CTRL | Qt::SHIFT));
-}
-
 //-----------------------------------------------------------------------------
 void cvSelectionToolController::initialize(QWidget* parent) {
     m_parentWidget = parent;
-    installModifierShortcuts();
+    auto& views = ecvViewManager::instance();
+    connect(&views, &ecvViewManager::activeViewChanged, this,
+            &cvSelectionToolController::bindActiveView, Qt::UniqueConnection);
+    bindActiveView(views.getActiveView());
 
     CVLog::PrintVerbose(
             "[cvSelectionToolController] Initialized with parent widget");
 }
 
 //-----------------------------------------------------------------------------
+void cvSelectionToolController::shutdown() {
+    disconnect(&ecvViewManager::instance(), &ecvViewManager::activeViewChanged,
+               this, &cvSelectionToolController::bindActiveView);
+    if (auto* selectionHighlighter = highlighter()) {
+        selectionHighlighter->prepareForShutdown();
+    }
+    setVisualizer(nullptr);
+    m_parentWidget.clear();
+}
+
+void cvSelectionToolController::bindActiveView(ecvGenericGLDisplay* view) {
+    auto* glView = dynamic_cast<vtkGLView*>(view);
+    setVisualizer(glView ? glView->getVisualizer3D() : nullptr);
+}
+
 void cvSelectionToolController::setVisualizer(ecvGenericVisualizer3D* viewer) {
     if (m_manager) {
         m_manager->setVisualizer(viewer);
@@ -255,30 +236,10 @@ void cvSelectionToolController::registerModifierActions(QAction* addAction,
         m_modifierGroup->addAction(toggleAction);
     }
 
-    // Connect modifier changes using triggered signal
-    // Reference: pqStandardViewFrameActionsImplementation.cxx lines 284-285
-    connect(m_modifierGroup, &QActionGroup::triggered, this,
-            &cvSelectionToolController::onModifierChanged);
     for (QAction* modAction : m_modifierGroup->actions()) {
-        connect(modAction, &QAction::toggled, this, [this, modAction](bool on) {
-            if (on) {
-                onModifierChanged(modAction);
-            } else if (m_modifierGroup) {
-                bool anyChecked = false;
-                for (QAction* a : m_modifierGroup->actions()) {
-                    if (a->isChecked()) {
-                        anyChecked = true;
-                        break;
-                    }
-                }
-                if (!anyChecked) {
-                    onModifierChanged(modAction);
-                }
-            }
-        });
+        connect(modAction, &QAction::toggled, this,
+                [this, modAction] { onModifierChanged(modAction); });
     }
-
-    installModifierShortcuts();
 
     CVLog::PrintVerbose(
             "[cvSelectionToolController] Registered modifier actions");
@@ -429,16 +390,8 @@ void cvSelectionToolController::setSelectionPropertiesActive(bool active) {
 //-----------------------------------------------------------------------------
 void cvSelectionToolController::onSelectionFinished(
         const cvSelectionData& selectionData) {
-    // CRITICAL: Block manager's signal to prevent double emission of
-    // selectionFinished The manager's selectionChanged is connected to emit
-    // selectionFinished, and we're already inside onSelectionFinished called
-    // from reaction's emit. This prevents:
-    // reaction->selectionFinished->here->manager->selectionChanged->selectionFinished(again!)
-    if (m_manager) {
-        m_manager->blockSignals(true);
-        m_manager->setCurrentSelection(selectionData);
-        m_manager->blockSignals(false);
-    }
+    // The reaction has committed through the manager; its typed relay has
+    // already published completion. Only update reaction-specific UI here.
 
     // Update manipulation action states
     bool hasSelection = !selectionData.isEmpty();
@@ -457,9 +410,6 @@ void cvSelectionToolController::onSelectionFinished(
         emit selectionPropertiesUpdateRequested(selectionData);
     }
 
-    // Emit signal
-    emit selectionFinished(selectionData);
-
     CVLog::PrintVerbose(
             QString("[cvSelectionToolController] Selection finished: %1 %2")
                     .arg(selectionData.count())
@@ -470,49 +420,27 @@ void cvSelectionToolController::onSelectionFinished(
 
 //-----------------------------------------------------------------------------
 void cvSelectionToolController::onModifierChanged(QAction* action) {
-    // Reference:
-    // pqStandardViewFrameActionsImplementation::manageGroupExclusivity
-    if (!action || !action->isCheckable() || !action->isChecked()) {
-        return;
-    }
-
-    // Manually uncheck other actions in the group (ParaView
-    // manageGroupExclusivity). Do not blockSignals: per-view mirror actions
-    // must receive toggled updates.
-    if (m_modifierGroup) {
+    if (action->isChecked()) {
+        // Keep per-view mirror actions in sync through toggled().
         for (QAction* groupAction : m_modifierGroup->actions()) {
-            if (groupAction != action && groupAction->isChecked()) {
+            if (groupAction != action) {
                 groupAction->setChecked(false);
             }
         }
+        if (m_manager) {
+            m_manager->setSelectionModifier(
+                    static_cast<SelectionModifier>(action->data().toInt()));
+        }
+        return;
     }
 
-    // Set the modifier
+    // Selecting a new modifier also unchecks the previous one. In that case
+    // the checked action handles the update.
+    for (const auto* groupAction : m_modifierGroup->actions()) {
+        if (groupAction->isChecked()) return;
+    }
     if (m_manager) {
-        QVariant data = action->data();
-        if (data.isValid()) {
-            m_manager->setSelectionModifier(
-                    static_cast<SelectionModifier>(data.toInt()));
-
-            QString modeName;
-            switch (data.toInt()) {
-                case static_cast<int>(SelectionModifier::SELECTION_ADDITION):
-                    modeName = "ADD (Ctrl)";
-                    break;
-                case static_cast<int>(SelectionModifier::SELECTION_SUBTRACTION):
-                    modeName = "SUBTRACT (Shift)";
-                    break;
-                case static_cast<int>(SelectionModifier::SELECTION_TOGGLE):
-                    modeName = "TOGGLE (Ctrl+Shift)";
-                    break;
-                default:
-                    modeName = "DEFAULT";
-                    break;
-            }
-            CVLog::PrintVerbose(QString("[cvSelectionToolController] Selection "
-                                        "modifier: %1")
-                                        .arg(modeName));
-        }
+        m_manager->setSelectionModifier(SelectionModifier::SELECTION_DEFAULT);
     }
 }
 
@@ -537,6 +465,7 @@ cvSelectionToolController::createActions(QWidget* parent) {
                          bool checkable) -> QAction* {
         auto* a = new QAction(QIcon(icon), text, parent);
         a->setObjectName(name);
+        a->setProperty("shortcutCategory", QObject::tr("Selection"));
         a->setToolTip(tip);
         a->setCheckable(checkable);
         return a;
@@ -546,23 +475,23 @@ cvSelectionToolController::createActions(QWidget* parent) {
     a.selectSurfaceCells =
             make("actionSelectSurfaceCells",
                  ":/Resources/images/svg/pq/pqSurfaceSelectionCell.svg",
-                 QObject::tr("Select Cells On (s)"),
-                 QObject::tr("Select Cells On (s)"), true);
+                 QObject::tr("Select Cells On"), QObject::tr("Select Cells On"),
+                 true);
     a.selectSurfacePoints =
             make("actionSelectSurfacePoints",
                  ":/Resources/images/svg/pq/pqSurfaceSelectionPoint.svg",
-                 QObject::tr("Select Points On (d)"),
-                 QObject::tr("Select Points On (d)"), true);
+                 QObject::tr("Select Points On"),
+                 QObject::tr("Select Points On"), true);
     a.selectFrustumCells =
             make("actionSelectFrustumCells",
                  ":/Resources/images/svg/pq/pqFrustumSelectionCell.svg",
-                 QObject::tr("Select Cells Through (f)"),
-                 QObject::tr("Select Cells Through (f)"), true);
+                 QObject::tr("Select Cells Through"),
+                 QObject::tr("Select Cells Through"), true);
     a.selectFrustumPoints =
             make("actionSelectFrustumPoints",
                  ":/Resources/images/svg/pq/pqFrustumSelectionPoint.svg",
-                 QObject::tr("Select Points Through (g)"),
-                 QObject::tr("Select Points Through (g)"), true);
+                 QObject::tr("Select Points Through"),
+                 QObject::tr("Select Points Through"), true);
     a.selectPolygonCells =
             make("actionSelectPolygonCells",
                  ":/Resources/images/svg/pq/pqPolygonSelectSurfaceCell.svg",
@@ -573,15 +502,14 @@ cvSelectionToolController::createActions(QWidget* parent) {
                  ":/Resources/images/svg/pq/pqPolygonSelectSurfacePoint.svg",
                  QObject::tr("Select Points With Polygon"),
                  QObject::tr("Select Points With Polygon"), true);
-    a.selectBlocks = make("actionSelectBlocks",
-                          ":/Resources/images/svg/pq/pqSelectBlock.svg",
-                          QObject::tr("Select Block (b)"),
-                          QObject::tr("Select Block (b)"), true);
+    a.selectBlocks = make(
+            "actionSelectBlocks", ":/Resources/images/svg/pq/pqSelectBlock.svg",
+            QObject::tr("Select Block"), QObject::tr("Select Block"), true);
     a.selectFrustumBlocks =
             make("actionSelectFrustumBlocks",
                  ":/Resources/images/svg/pq/pqFrustumSelectionBlock.svg",
-                 QObject::tr("Select Blocks Through (n)"),
-                 QObject::tr("Select Blocks Through (n)"), true);
+                 QObject::tr("Select Blocks Through"),
+                 QObject::tr("Select Blocks Through"), true);
     a.interactiveSelectCells = make(
             "actionInteractiveSelectCells",
             ":/Resources/images/svg/pq/pqSurfaceSelectionCellInteractive.svg",
@@ -623,21 +551,37 @@ cvSelectionToolController::createActions(QWidget* parent) {
 
     a.growSelection =
             make("actionGrowSelection", ":/Resources/images/svg/pq/pqPlus.svg",
-                 QObject::tr("Grow Selection"),
-                 QObject::tr("Grow selection (+)"), false);
+                 QObject::tr("Grow Selection"), QObject::tr("Grow selection"),
+                 false);
     a.shrinkSelection = make("actionShrinkSelection",
                              ":/Resources/images/svg/pq/pqMinus.svg",
                              QObject::tr("Shrink Selection"),
-                             QObject::tr("Shrink selection (-)"), false);
+                             QObject::tr("Shrink selection"), false);
     a.clearSelection = make("actionClearSelection",
                             ":/Resources/images/svg/pq/pqClearSort.svg",
                             QObject::tr("Clear Selection"),
-                            QObject::tr("Clear selection (Esc)"), false);
+                            QObject::tr("Clear selection"), false);
 
     a.zoomToBox = make("actionZoomToBox",
                        ":/Resources/images/svg/misc/zoom_to_selection.svg",
                        QObject::tr("Zoom to Box"),
                        QObject::tr("Zoom to selection"), false);
+    const QPair<QAction*, int> defaults[] = {
+            {a.selectSurfaceCells, Qt::Key_S},
+            {a.selectSurfacePoints, Qt::Key_D},
+            {a.selectFrustumCells, Qt::Key_F},
+            {a.selectFrustumPoints, Qt::Key_G},
+            {a.selectBlocks, Qt::Key_B},
+            {a.selectFrustumBlocks, Qt::Key_N},
+            {a.growSelection, Qt::Key_Plus},
+            {a.shrinkSelection, Qt::Key_Minus}};
+    for (const auto& entry : defaults)
+        entry.first->setProperty(
+                "shortcutDefault",
+                QVariant::fromValue(QKeySequence(entry.second)));
+    for (auto* modifier :
+         {a.addSelection, a.subtractSelection, a.toggleSelection})
+        modifier->setProperty("shortcutGesture", true);
     return a;
 }
 

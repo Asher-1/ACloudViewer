@@ -123,5 +123,9 @@ function(aicore_trellis_wire_cumesh target trellis_src_dir)
         cloudViewer_install_targets(aicore_cumesh)
         InstallSharedLibrary(TARGET aicore_cumesh)
     endif()
+    install(TARGETS aicore_cumesh EXPORT ACloudViewerTargets
+            RUNTIME DESTINATION ${CloudViewer_INSTALL_BIN_DIR}
+            LIBRARY DESTINATION ${CloudViewer_INSTALL_LIB_DIR}
+            ARCHIVE DESTINATION ${CloudViewer_INSTALL_LIB_DIR})
     message(STATUS "AICore: CuMesh GPU chart clustering enabled")
 endfunction()

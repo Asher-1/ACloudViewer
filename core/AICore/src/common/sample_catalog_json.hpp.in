@@ -1,0 +1,5 @@
+// Generated from the AICore-owned sample catalog; do not edit.
+#pragma once
+static constexpr unsigned char kAICoreSampleCatalogBytes[] = {
+@AICORE_SAMPLE_CATALOG_BYTES@
+};

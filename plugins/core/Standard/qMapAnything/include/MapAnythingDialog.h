@@ -30,6 +30,7 @@
 #include <QStackedWidget>
 #include <QTimer>
 #include <QToolButton>
+#include <QVector>
 
 #include "MapAnythingModelCatalog.h"
 #include "MapAnythingWorker.h"
@@ -40,6 +41,7 @@
 class ecvMainAppInterface;
 class QShowEvent;
 class QSplitter;
+class VideoPlaybackWidget;
 
 /** One model-variant panel: its own model combo (the variant's four
  *  quantizations), custom-path row, preprocessing params and output
@@ -60,7 +62,33 @@ struct MapAnythingPanel {
     QCheckBox* addPerViewCheck = nullptr;
     QCheckBox* responsiveCheck = nullptr;
     QDoubleSpinBox* minConfSpin = nullptr;
+
+    // pi4 page only (official Pi4 Space contract); nullptr otherwise.
+    QComboBox* inputTypeCombo = nullptr;  // 0 = Video, 1 = Images
+    QLineEdit* videoPath = nullptr;
+    QWidget* videoRow = nullptr;
+    QCheckBox* trackingCheck = nullptr;  // "Enable dense motion tracking"
+    QSpinBox* strideSpin = nullptr;      // "Take every Nth source frame"
+    QSpinBox* maxFramesSpin = nullptr;   // "Maximum sampled frames"
+    QSpinBox* queryFrameSpin = nullptr;  // query frame (after sampling)
+    QComboBox* exampleCombo = nullptr;   // official example catalog (7)
+    // One-click Pi4 chrome switch (dock + render-window panels); enabled
+    // once a scene studio exists. The render window keeps no persistent UI.
+    QPushButton* pi4ChromeToggle = nullptr;
 };
+
+/** The official Pi4 Space example catalog (examples/catalog.json of
+ *  yyfz233/Pi4 @ 37c42173): one row per RGB video with its published
+ *  sampling stride preset. */
+struct MapAnythingPi4Example {
+    const char* file;   // mp4 name inside the Pi4Examples dataset
+    const char* title;  // official card title
+    const char* meta;   // official card meta (frames / duration)
+    int stride;         // official preset stride
+    int coverFrame;     // official cover frame index
+};
+/// The 7 official examples in catalog order.
+const QVector<MapAnythingPi4Example>& mapAnythingPi4Examples();
 
 class MapAnythingDialog : public QDialog {
     Q_OBJECT
@@ -85,13 +113,20 @@ public:
         // "<image_name> X Y Z" per line); wins over scene_meta.json.
         QString refImagesPath;
         bool refIsGps = false;  // X Y Z are WGS84 lat lon alt
+        // pi4 page (official Pi4 Space contract).
+        bool pi4Input = false;  // the pi4 page produced these settings
+        int inputType = 0;      // 0 = Video, 1 = Images (shared list)
+        QString videoPath;
+        int stride = 1;         // take every Nth source frame (1..60)
+        int maxFrames = 0;      // sampled-frame limit (0 = all)
+        bool tracking = false;  // dense motion tracking head
+        int queryFrame = 0;     // tracked query frame (after sampling)
     };
 
     explicit MapAnythingDialog(QWidget* parent = nullptr);
     ~MapAnythingDialog() override;
 
     void setAppInterface(ecvMainAppInterface* app);
-    Settings getSettings();
     void appendLog(const QString& msg);
     void setProgress(int current, int total);
     void setTaskStage(const QString& stage, int percent = -1);
@@ -99,6 +134,11 @@ public:
     void refreshModelList();
     /** Appends DB image entity names to the shared input list. */
     void applyDbTreeSelection(const QStringList& imageNames);
+    /** Syncs the pi4 page's chrome toggle with the scene studio state
+     *  (never re-emits the request). */
+    void setPi4ChromeVisible(bool visible);
+    /** Wanted chrome state held by the toggle before the studio exists. */
+    bool pi4ChromeWanted() const;
 
     static QString modelCacheDir();
 
@@ -107,6 +147,9 @@ signals:
     void cancelRequested();
     void refreshDbImagesRequested();
     void importDbImagesRequested();
+    /** The pi4 page's chrome toggle was clicked (the plugin forwards it to
+     *  the scene studio, the chrome-state owner). */
+    void pi4ChromeVisibilityRequested(bool visible);
 
 private slots:
     void onModelComboChanged(int index);
@@ -119,6 +162,16 @@ private slots:
     void onBrowseCustomModel();
     void onBrowseReferenceCameras();
     void onUseTestData();
+    /** The shared test-data scene combo follows the active page: pi4
+     *  samples the official example videos, every other family an ETH3D
+     *  image scene (the last image scene is restored on leaving pi4). */
+    void onModelPageChanged(int row);
+    // pi4 page: video picker, input-type switch, tracking toggle and the
+    // official example loader (catalog preset + cached video).
+    void onBrowseVideo();
+    void onPi4InputTypeChanged(int index);
+    void onPi4TrackingToggled(bool checked);
+    void onLoadPi4Example();
 
     void onModelDownloadProgress(qint64 received, qint64 total);
     void onModelDownloadLog(const QString& msg);
@@ -142,6 +195,7 @@ protected:
     void closeEvent(QCloseEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void showEvent(QShowEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     void setupUi();
@@ -153,6 +207,11 @@ private:
     /** Show/hide the custom-GGUF row of one panel (custom combo entry). */
     void applyModelRowVisibility(MapAnythingPanel& panel);
     void updatePreview();
+    /** Show the shared video playback widget (scrubbable seek slider +
+     *  playback) when the active page is pi4 in Video mode with an existing
+     *  file; otherwise show the image-list preview + transport. The widget
+     *  is the single owner of video decode/seek (video_base). */
+    void syncVideoPreview();
     /** Shows shared-input frame \p index (no-op when out of range); the
      *  single preview funnel used by the transport, the list selection and
      *  the reconstruction progress sync. */
@@ -166,8 +225,22 @@ private:
     QStringList resolveInputPaths() const;
     /** Fill the shared input list from a MapAnything test-data scene. */
     bool loadTestDataScene(ecvTestDataRepository::Dataset kind);
+    /** pi4 example: apply the catalog preset (input Video, tracking on,
+     *  query 0, stride, 150 frames) to the pi4 page and, when the official
+     *  video is cached, fill its path + preview. Filling never runs the
+     *  model: a cache miss chains the shared ensureDatasetReady(Pi4Examples)
+     *  -> fill flow and the user starts inference explicitly with Run. */
+    bool applyPi4Example(int index);
+    /** Shows the pi4 page (model list row) so its fields are the ones the
+     *  user sees being filled. */
+    void showPi4Page();
+    /** View cap of the current page: 64 for the stacked-attention
+     *  families, 300 for pi4 (official Space image limit). */
+    int viewCap() const;
 
     MapAnythingPanel* currentPanel() const;
+    /** The pi4 page (the only panel carrying the Pi4 Space controls). */
+    MapAnythingPanel* pi4Panel() const;
     MapAnythingPanel* panelForVariant(const QString& variant) const;
     MapAnythingPanel* panelForFilename(const QString& filename) const;
 
@@ -194,6 +267,10 @@ private:
     QPushButton* m_clearImagesBtn = nullptr;
     QPushButton* m_importDbBtn = nullptr;
     ecvClickableImageLabel* m_previewLabel = nullptr;
+    // pi4 Video-mode preview: the shared video playback widget (background
+    // decode + draggable seek slider + speed). Hidden outside pi4 Video.
+    VideoPlaybackWidget* m_videoPreview = nullptr;
+    QWidget* m_previewTransportBox = nullptr;
     // Preview transport row (qLingbotMap replay semantics: Play / Pause /
     // Prev / Reset plus a frame counter; the worker's progress events take
     // the preview over during a reconstruction run).
@@ -230,4 +307,11 @@ private:
     bool m_testDataBusy = false;
     ecvTestDataRepository::Dataset m_pendingScene =
             ecvTestDataRepository::Dataset::MapAnythingCourtyard;
+    // Pi4 example requested through the shared test-data row while the
+    // dataset was not cached yet: fill once datasetReady settles (Run stays
+    // a separate, explicit user action).
+    int m_pendingPi4Example = -1;
+    // The user's last image-scene row, restored when leaving the pi4 page
+    // (whose page entry selects the official example-video row).
+    int m_lastImageSceneIndex = 0;
 };

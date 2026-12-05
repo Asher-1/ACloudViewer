@@ -176,9 +176,12 @@ bool CVTools::FileMappingReader(const std::string& filename,
                                 void* data,
                                 unsigned long& size) {
 #if defined(CV_WINDOWS)
-    HANDLE hFile = CreateFile(filename.c_str(), GENERIC_READ | GENERIC_WRITE,
-                              FILE_SHARE_READ, NULL, OPEN_EXISTING,
-                              FILE_ATTRIBUTE_NORMAL, NULL);
+    // Qt6 targets define UNICODE, so CreateFile maps to CreateFileW and the
+    // narrow path no longer converts; call the wide API explicitly with the
+    // existing UTF-8 helper so the charset define cannot change the meaning.
+    HANDLE hFile = CreateFileW(
+            Char2Wchar(filename.c_str()).c_str(), GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
 
     if (hFile == INVALID_HANDLE_VALUE) {
         CVLog::Error("FileMappingReader: %d", GetLastError());
@@ -229,9 +232,10 @@ bool CVTools::FileMappingWriter(const std::string& filename,
                                 const void* data,
                                 unsigned long size) {
 #if defined(CV_WINDOWS)
-    HANDLE hFile = CreateFile(filename.c_str(), GENERIC_READ | GENERIC_WRITE,
-                              FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
-                              CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    HANDLE hFile = CreateFileW(Char2Wchar(filename.c_str()).c_str(),
+                               GENERIC_READ | GENERIC_WRITE,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                               CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
 
     if (hFile == INVALID_HANDLE_VALUE) {
         CVLog::Error("FileMappingWriter: %d", GetLastError());

@@ -63,6 +63,14 @@ add_subdirectory(core)
 set_target_properties(core PROPERTIES FOLDER "Modules")
 add_subdirectory(data)
 set_target_properties(data PROPERTIES FOLDER "Modules")
+if(AICore_ENABLED AND TARGET AICore)
+    add_subdirectory(aicore)
+    set_target_properties(aicore PROPERTIES FOLDER "Modules")
+    target_sources(${CLOUDVIEWER_APP_NAME} PRIVATE $<TARGET_OBJECTS:aicore>)
+    target_sources(data PRIVATE data/AICoreAssetData.cpp)
+    target_link_libraries(data PRIVATE AICore)
+    target_link_libraries(${CLOUDVIEWER_APP_NAME} PUBLIC CloudViewer::AICore)
+endif()
 add_subdirectory(t/geometry)
 set_target_properties(tgeometry PROPERTIES FOLDER "Modules")
 add_subdirectory(t/io)
@@ -154,12 +162,17 @@ target_link_options(${CLOUDVIEWER_APP_NAME} INTERFACE
 add_library(${CLOUDVIEWER_APP_NAME}::${CLOUDVIEWER_APP_NAME} ALIAS ${CLOUDVIEWER_APP_NAME})
 
 include(CMakePackageConfigHelpers)
+if(UNIX)
+    set(_cloudviewer_package_dir "${CloudViewer_INSTALL_LIB_DIR}/cmake/CloudViewer")
+else()
+    set(_cloudviewer_package_dir "${CloudViewer_INSTALL_CMAKE_DIR}")
+endif()
 
 # find_package CloudViewer
 configure_package_config_file(CloudViewerConfig.cmake.in
                               "${PROJECT_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/CloudViewerConfig.cmake"
-                              INSTALL_DESTINATION ${CloudViewer_INSTALL_CMAKE_DIR}
-                              PATH_VARS CloudViewer_INSTALL_INCLUDE_DIR
+                              INSTALL_DESTINATION ${_cloudviewer_package_dir}
+                              PATH_VARS CloudViewer_INSTALL_INCLUDE_DIR CloudViewer_INSTALL_LIB_DIR CloudViewer_INSTALL_CMAKE_DIR
                               NO_CHECK_REQUIRED_COMPONENTS_MACRO
 )
 
@@ -168,15 +181,12 @@ write_basic_package_version_file("${PROJECT_BINARY_DIR}/CloudViewerConfigVersion
                                  VERSION ${PROJECT_VERSION_THREE_NUMBER}
                                  COMPATIBILITY ExactVersion)
 
-# Installation
-if (WIN32 OR APPLE) 
-    install(TARGETS ${CLOUDVIEWER_APP_NAME} EXPORT CloudViewerTargets
-            RUNTIME DESTINATION ${CloudViewer_INSTALL_BIN_DIR}
-            LIBRARY DESTINATION ${CloudViewer_INSTALL_LIB_DIR}
-            ARCHIVE DESTINATION ${CloudViewer_INSTALL_LIB_DIR}
-    )
-endif()
-
+# Installation and SDK export use the same target set on every platform.
+install(TARGETS ${CLOUDVIEWER_APP_NAME} EXPORT ACloudViewerTargets
+        RUNTIME DESTINATION ${CloudViewer_INSTALL_BIN_DIR}
+        LIBRARY DESTINATION ${CloudViewer_INSTALL_LIB_DIR}
+        ARCHIVE DESTINATION ${CloudViewer_INSTALL_LIB_DIR}
+        INCLUDES DESTINATION ${CloudViewer_INSTALL_INCLUDE_DIR})
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     DESTINATION ${CloudViewer_INSTALL_INCLUDE_DIR}
     FILES_MATCHING
@@ -188,7 +198,7 @@ install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
 install(FILES
         "${PROJECT_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/CloudViewerConfig.cmake"
         "${PROJECT_BINARY_DIR}/CloudViewerConfigVersion.cmake"
-        DESTINATION "${CloudViewer_INSTALL_CMAKE_DIR}" COMPONENT dev)
+        DESTINATION "${_cloudviewer_package_dir}" COMPONENT dev)
 
 # uninstall target
 if(NOT TARGET uninstall)

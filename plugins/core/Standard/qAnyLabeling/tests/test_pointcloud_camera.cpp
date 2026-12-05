@@ -5,6 +5,9 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 
+#include <QtCompat.h>
+#include <gtest/gtest.h>
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -62,6 +65,12 @@ bool writeJson(const QString& path, const QJsonObject& object) {
 
 QJsonArray point(const QPointF& p) { return {p.x(), p.y()}; }
 
+QJsonArray nested(std::initializer_list<std::initializer_list<double>> rows) {
+    QJsonArray result;
+    for (const auto& row : rows) result.append(array(row));
+    return result;
+}
+
 QJsonObject probe(const PointCloudCalibration& calibration,
                   const QVector<PointCloudCuboid>& cuboids) {
     const float nan = std::numeric_limits<float>::quiet_NaN();
@@ -105,8 +114,7 @@ QJsonObject probe(const PointCloudCalibration& calibration,
 }
 }  // namespace
 
-int main(int argc, char** argv) {
-    QCoreApplication app(argc, argv);
+int runCameraProbe(int argc, char** argv) {
     QString error;
     if (argc == 3 &&
         QString::fromLocal8Bit(argv[1]) == QStringLiteral("--viewport-probe")) {
@@ -198,21 +206,6 @@ int main(int argc, char** argv) {
                           .constData());
         return 0;
     }
-    // Z-up axis presets retain their exact 90-degree top direction, including
-    // the degenerate single-point fit and portrait-window scale correction.
-    PointCloudViewTransform view;
-    view.fit({QVector4D(2, 3, 4, 1)}, QSize(100, 200));
-    REQUIRE(std::abs(view.scale - 0.22) < 1e-12);
-    view.setView(0);
-    const auto top = view.matrix(QSize(100, 200));
-    REQUIRE(std::abs(top(0, 0) - 1 / 0.11) < 1e-6);
-    REQUIRE(std::abs(top(1, 1) - 1 / 0.22) < 1e-6);
-    REQUIRE(std::abs(top(1, 2)) < 1e-12);
-    const auto previous = view.scale;
-    view.zoom(120);
-    REQUIRE(view.scale < previous);
-    view.orbit(0, 1000);
-    REQUIRE(view.pitch == 90);
     if (argc == 4 &&
         QString::fromLocal8Bit(argv[1]) == QStringLiteral("--probe")) {
         PointCloudCalibration calibration;
@@ -238,88 +231,279 @@ int main(int argc, char** argv) {
         return 0;
     }
 
-    QTemporaryDir directory;
-    REQUIRE(directory.isValid());
-    const QString calibrationPath =
-            directory.filePath(QStringLiteral("calibration.json"));
-    REQUIRE(writeJson(calibrationPath, calibrationJson()));
-    PointCloudCalibration calibration;
-    REQUIRE(loadPointCloudCalibration(calibrationPath, &calibration, &error));
-    REQUIRE(calibration.imageSize == QSize(100, 80));
+    return 0;
+}
 
+TEST(PointCloudViewTransform, PreservesAxisPresetsAndScaleBounds) {
+    // Z-up axis presets retain their exact 90-degree top direction, including
+    // the degenerate single-point fit and portrait-window scale correction.
+    PointCloudViewTransform view;
+    view.fit({QVector4D(2, 3, 4, 1)}, QSize(100, 200));
+    ASSERT_TRUE(std::abs(view.scale - 0.22) < 1e-12);
+    view.setView(0);
+    const auto top = view.matrix(QSize(100, 200));
+    ASSERT_TRUE(std::abs(top(0, 0) - 1 / 0.11) < 1e-6);
+    ASSERT_TRUE(std::abs(top(1, 1) - 1 / 0.22) < 1e-6);
+    ASSERT_TRUE(std::abs(top(1, 2)) < 1e-12);
+    const auto previous = view.scale;
+    view.zoom(120);
+    ASSERT_TRUE(view.scale < previous);
+    view.orbit(0, 1000);
+    ASSERT_TRUE(view.pitch == 90);
+}
+
+TEST(PointCloudViewTransform, LoadedCloudAndCuboidFocusObeyZoomLimits) {
+    // Upstream test_loaded_cloud_zoom_is_limited_before_first_wheel and
+    // test_cuboid_focus_obeys_zoom_limits: a distant cloud, a refit and a huge
+    // box land on the perspective maximum, a tiny box on the minimum, and
+    // wheel zoom never leaves the range.
+    PointCloudViewTransform view;
+    view.perspective = true;
+    view.minimumScale = view.perspectiveMinimumScale();
+    view.maximumScale = view.perspectiveMaximumScale();
+    const QSize size(600, 400);
+    const QVector<QVector4D> points{QVector4D(-1000, -1000, -1000, 0),
+                                    QVector4D(1000, 1000, 1000, 0)};
+    view.fit(points, size);
+    EXPECT_DOUBLE_EQ(view.scale, view.maximumScale);
+    view.zoom(-120);
+    EXPECT_DOUBLE_EQ(view.scale, view.maximumScale);
+    view.setScale(1);
+    view.fit(points, size);
+    EXPECT_DOUBLE_EQ(view.scale, view.maximumScale);
+    PointCloudCuboid box;
+    box.id = 1;
+    box.size = {{0.01, 0.01, 0.01}};
+    view.focus(box, size);
+    EXPECT_DOUBLE_EQ(view.scale, view.minimumScale);
+    box.size = {{1000, 1000, 1000}};
+    view.focus(box, size);
+    EXPECT_DOUBLE_EQ(view.scale, view.maximumScale);
+    for (int i = 0; i < 100; ++i) view.zoom(120);
+    EXPECT_DOUBLE_EQ(view.scale, view.minimumScale);
+}
+
+class PointCloudCameraTest : public ::testing::Test {
+protected:
+    void SetUp() override {
+        ASSERT_TRUE(directory.isValid());
+        calibrationPath = directory.filePath("calibration.json");
+        ASSERT_TRUE(writeJson(calibrationPath, calibrationJson()));
+        ASSERT_TRUE(loadPointCloudCalibration(calibrationPath, &calibration,
+                                              &error));
+        ASSERT_EQ(calibration.imageSize, QSize(100, 80));
+    }
+    QTemporaryDir directory;
+    QString calibrationPath, error;
+    PointCloudCalibration calibration;
+};
+
+TEST_F(PointCloudCameraTest, ProjectsDepthOrderedPointsAndClippedCuboidEdges) {
     QVector<QVector4D> points{{0, 0, 5, 0},  {0, 0, 10, 0}, {1, 0, 5, 0},
                               {-1, 0, 5, 0}, {0, 1, 5, 0},  {100, 100, 1, 0},
                               {0, 0, -1, 0}};
     QVector<int> indices;
     QVector<QPoint> pixels;
-    REQUIRE(projectPointCloud(points, calibration, &indices, &pixels, &error));
-    REQUIRE(indices == QVector<int>({1, 0, 2, 3, 4}));
-    REQUIRE(pixels ==
-            QVector<QPoint>({QPoint(50, 40), QPoint(50, 40), QPoint(60, 40),
-                             QPoint(40, 40), QPoint(50, 50)}));
+    ASSERT_TRUE(
+            projectPointCloud(points, calibration, &indices, &pixels, &error));
+    ASSERT_TRUE(indices == QVector<int>({1, 0, 2, 3, 4}));
+    ASSERT_TRUE(pixels ==
+                QVector<QPoint>({QPoint(50, 40), QPoint(50, 40), QPoint(60, 40),
+                                 QPoint(40, 40), QPoint(50, 50)}));
 
     PointCloudCuboid cuboid;
     cuboid.center = {{0, 0, 5}};
     cuboid.size = {{2, 2, 2}};
     QVector<QLineF> segments;
-    REQUIRE(projectCuboid(cuboid, calibration, &segments, &error));
-    REQUIRE(segments.size() == 12);
+    ASSERT_TRUE(projectCuboid(cuboid, calibration, &segments, &error));
+    ASSERT_TRUE(segments.size() == 12);
     for (const QLineF& line : segments) {
-        REQUIRE(line.x1() >= 0 && line.x1() <= 99 && line.y1() >= 0 &&
-                line.y1() <= 79);
-        REQUIRE(line.x2() >= 0 && line.x2() <= 99 && line.y2() >= 0 &&
-                line.y2() <= 79);
+        ASSERT_TRUE(line.x1() >= 0 && line.x1() <= 99 && line.y1() >= 0 &&
+                    line.y1() <= 79);
+        ASSERT_TRUE(line.x2() >= 0 && line.x2() <= 99 && line.y2() >= 0 &&
+                    line.y2() <= 79);
     }
 
     const QString distortedPath =
             directory.filePath(QStringLiteral("distorted.json"));
-    REQUIRE(writeJson(distortedPath,
-                      calibrationJson(QStringLiteral("opencv5"))));
+    ASSERT_TRUE(writeJson(distortedPath,
+                          calibrationJson(QStringLiteral("opencv5"))));
     PointCloudCalibration distorted;
-    REQUIRE(loadPointCloudCalibration(distortedPath, &distorted, &error));
-    REQUIRE(projectCuboid(cuboid, distorted, &segments, &error));
-    REQUIRE(segments.size() == 12 * 32);
+    ASSERT_TRUE(loadPointCloudCalibration(distortedPath, &distorted, &error));
+    ASSERT_TRUE(projectCuboid(cuboid, distorted, &segments, &error));
+    ASSERT_TRUE(segments.size() == 12 * 32);
+}
 
+TEST_F(PointCloudCameraTest, RejectsUnsupportedCameraModel) {
     QJsonObject invalid = calibrationJson();
     invalid[QStringLiteral("camera_model")] = QStringLiteral("fisheye");
-    REQUIRE(writeJson(directory.filePath(QStringLiteral("invalid.json")),
-                      invalid));
-    REQUIRE(!loadPointCloudCalibration(
+    ASSERT_TRUE(writeJson(directory.filePath(QStringLiteral("invalid.json")),
+                          invalid));
+    ASSERT_TRUE(!loadPointCloudCalibration(
             directory.filePath(QStringLiteral("invalid.json")), &calibration,
             &error));
+}
 
+// Upstream tests/test_pointcloud/test_camera.py
+// test_invalid_calibration_fields: a rejected value names its field. Qt's JSON
+// number model has no int/float distinction, so the upstream "1.0" version and
+// "[40.0, 40]" size rows are the same JSON numbers as their valid forms here.
+TEST_F(PointCloudCameraTest, InvalidCalibrationFieldsAreRejected) {
+    struct Case {
+        const char* name;
+        QJsonValue value;
+    };
+    const double inf = std::numeric_limits<double>::infinity();
+    const Case cases[]{
+            {"schema_version", 2},
+            {"schema_version", true},
+            {"image_size", QJsonArray{40, 0}},
+            {"image_size", QJsonArray{true, 40}},
+            {"image_size", QJsonArray{40}},
+            {"camera_matrix", nested({{1, 0, 0}})},
+            {"camera_matrix", nested({{-10, 0, 20}, {0, 10, 20}, {0, 0, 1}})},
+            {"camera_matrix", nested({{10, 1, 20}, {0, 10, 20}, {0, 0, 1}})},
+            {"camera_matrix", nested({{10, 0, 20}, {0, 10, 20}, {0, 0, 2}})},
+            // Qt serializes NaN and infinity as JSON null.
+            {"camera_matrix", nested({{10, 0, 20}, {0, inf, 20}, {0, 0, 1}})},
+            {"camera_matrix", QJsonArray{QJsonValue(QStringLiteral("10")),
+                                         QJsonValue(QStringLiteral("0")),
+                                         QJsonValue(QStringLiteral("20"))}},
+            {"T_pointcloud_to_camera",
+             nested({{1, 0, 0}, {0, 1, 0}, {0, 0, 1}})},
+            {"T_pointcloud_to_camera",
+             nested({{2, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}})},
+            {"T_pointcloud_to_camera",
+             nested({{-1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}})},
+            {"T_pointcloud_to_camera",
+             nested({{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 2}})},
+            {"T_pointcloud_to_camera", nested({{1, 0, 0, inf},
+                                               {0, 1, 0, 0},
+                                               {0, 0, 1, 0},
+                                               {0, 0, 0, 1}})},
+            {"distortion_model", QStringLiteral("fisheye")},
+            {"distortion_coefficients", array({0, 0, 0, 0, 0})},
+    };
+    for (const Case& item : cases) {
+        QJsonObject invalid = calibrationJson();
+        invalid[QString::fromLatin1(item.name)] = item.value;
+        const QString path = directory.filePath(QStringLiteral("case.json"));
+        ASSERT_TRUE(writeJson(path, invalid));
+        PointCloudCalibration parsed;
+        error.clear();
+        EXPECT_FALSE(loadPointCloudCalibration(path, &parsed, &error))
+                << item.name;
+        EXPECT_TRUE(error.contains(QString::fromLatin1(item.name)))
+                << item.name << ": " << error.toStdString();
+    }
+}
+
+TEST_F(PointCloudCameraTest, InvalidOpenCv5CoefficientsAreRejected) {
+    const double inf = std::numeric_limits<double>::infinity();
+    for (const QJsonArray& coefficients :
+         {QJsonArray(), array({0, 0, 0, 0}), array({0, 0, 0, 0, 0, 0, 0, 0}),
+          array({0, 0, 0, 0, inf})}) {
+        QJsonObject invalid = calibrationJson(QStringLiteral("opencv5"));
+        invalid[QStringLiteral("distortion_coefficients")] = coefficients;
+        const QString path = directory.filePath(QStringLiteral("case.json"));
+        ASSERT_TRUE(writeJson(path, invalid));
+        PointCloudCalibration parsed;
+        error.clear();
+        EXPECT_FALSE(loadPointCloudCalibration(path, &parsed, &error));
+        EXPECT_TRUE(error.contains(QStringLiteral("distortion_coefficients")))
+                << error.toStdString();
+    }
+}
+
+TEST_F(PointCloudCameraTest, RejectsInvalidRootAndOldFormat) {
+    // "[]", "null" and the pre-schema projection_matrix layout.
+    for (const QByteArray& document :
+         {QByteArray("[]"), QByteArray("null"),
+          QByteArray(
+                  R"({"projection_matrix": [[1, 0, 0], [0, 1, 0], [0, 0, 1]]})")}) {
+        const QString path = directory.filePath(QStringLiteral("case.json"));
+        QFile file(path);
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        ASSERT_EQ(file.write(document), document.size());
+        PointCloudCalibration parsed;
+        error.clear();
+        EXPECT_FALSE(loadPointCloudCalibration(path, &parsed, &error));
+        EXPECT_FALSE(error.isEmpty());
+    }
+}
+
+TEST_F(PointCloudCameraTest, RejectsMissingAndUnknownFields) {
+    QJsonObject missing = calibrationJson();
+    missing.remove(QStringLiteral("distortion_model"));
+    const QString path = directory.filePath(QStringLiteral("case.json"));
+    ASSERT_TRUE(writeJson(path, missing));
+    PointCloudCalibration parsed;
+    error.clear();
+    EXPECT_FALSE(loadPointCloudCalibration(path, &parsed, &error));
+    EXPECT_TRUE(error.contains(QStringLiteral("Missing")) &&
+                error.contains(QStringLiteral("distortion_model")))
+            << error.toStdString();
+    QJsonObject unknown = calibrationJson();
+    unknown[QStringLiteral("extrinsic")] =
+            nested({{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}});
+    ASSERT_TRUE(writeJson(path, unknown));
+    error.clear();
+    EXPECT_FALSE(loadPointCloudCalibration(path, &parsed, &error));
+    EXPECT_TRUE(error.contains(QStringLiteral("Unknown")) &&
+                error.contains(QStringLiteral("extrinsic")))
+            << error.toStdString();
+}
+
+TEST_F(PointCloudCameraTest, ListsImagesAndRejectsAmbiguousBasenames) {
     const QString imageDirectory = directory.filePath(QStringLiteral("images"));
-    REQUIRE(QDir().mkpath(imageDirectory));
-    REQUIRE(QImage(100, 80, QImage::Format_RGB32)
-                    .save(QDir(imageDirectory)
-                                  .filePath(QStringLiteral("000001.png"))));
-    REQUIRE(QImage(100, 80, QImage::Format_RGB32)
-                    .save(QDir(imageDirectory)
-                                  .filePath(QStringLiteral("000002.jpg"))));
+    ASSERT_TRUE(QDir().mkpath(imageDirectory));
+    ASSERT_TRUE(QImage(100, 80, QImage::Format_RGB32)
+                        .save(QDir(imageDirectory)
+                                      .filePath(QStringLiteral("000001.png"))));
+    ASSERT_TRUE(QImage(100, 80, QImage::Format_RGB32)
+                        .save(QDir(imageDirectory)
+                                      .filePath(QStringLiteral("000002.jpg"))));
     QHash<QString, QString> imagePaths;
-    REQUIRE(listPointCloudCameraImages(imageDirectory, &imagePaths, &error));
+    ASSERT_TRUE(
+            listPointCloudCameraImages(imageDirectory, &imagePaths, &error));
     const QSet<QString> expectedStems = QSet<QString>()
                                         << QStringLiteral("000001")
                                         << QStringLiteral("000002");
-    REQUIRE(imagePaths.keys().toSet() == expectedStems);
+    ASSERT_TRUE(qtCompatQSetFromList(imagePaths.keys()) == expectedStems);
     PointCloudCameraSource source;
-    REQUIRE(loadPointCloudCameraSource(imageDirectory, calibrationPath, &source,
-                                       &error));
-    REQUIRE(source.hasCalibration && source.imagePaths == imagePaths);
+    ASSERT_TRUE(loadPointCloudCameraSource(imageDirectory, calibrationPath,
+                                           &source, &error));
+    ASSERT_TRUE(source.hasCalibration && source.imagePaths == imagePaths);
     const QString duplicateDirectory =
             directory.filePath(QStringLiteral("duplicate-images"));
-    REQUIRE(QDir().mkpath(duplicateDirectory));
-    REQUIRE(QImage(2, 2, QImage::Format_RGB32)
-                    .save(QDir(duplicateDirectory)
-                                  .filePath(QStringLiteral("frame.png"))));
-    REQUIRE(QImage(2, 2, QImage::Format_RGB32)
-                    .save(QDir(duplicateDirectory)
-                                  .filePath(QStringLiteral("frame.jpg"))));
-    REQUIRE(!listPointCloudCameraImages(duplicateDirectory, &imagePaths,
-                                        &error));
-    REQUIRE(error.contains(QStringLiteral("same basename")));
-    std::puts(
-            "PASS point-cloud camera calibration, projection, clipping and "
-            "distortion sampling");
-    return 0;
+    ASSERT_TRUE(QDir().mkpath(duplicateDirectory));
+    ASSERT_TRUE(QImage(2, 2, QImage::Format_RGB32)
+                        .save(QDir(duplicateDirectory)
+                                      .filePath(QStringLiteral("frame.png"))));
+    ASSERT_TRUE(QImage(2, 2, QImage::Format_RGB32)
+                        .save(QDir(duplicateDirectory)
+                                      .filePath(QStringLiteral("frame.jpg"))));
+    ASSERT_TRUE(!listPointCloudCameraImages(duplicateDirectory, &imagePaths,
+                                            &error));
+    ASSERT_TRUE(error.contains(QStringLiteral("same basename")));
+}
+
+// pathlib.Path.expanduser, shared by the camera source and the export dialog.
+TEST(PointCloudPath, ExpandUserNamesTheHomeDirectory) {
+    const QString home = QDir::homePath();
+    EXPECT_EQ(expandUserPath(QStringLiteral("~")), home);
+    EXPECT_EQ(expandUserPath(QStringLiteral("~/a.zip")),
+              home + QStringLiteral("/a.zip"));
+    EXPECT_EQ(expandUserPath(QStringLiteral("/tmp/~x.zip")),
+              QStringLiteral("/tmp/~x.zip"));
+    EXPECT_EQ(expandUserPath(QString()), QString());
+}
+
+int main(int argc, char** argv) {
+    QCoreApplication app(argc, argv);
+    if ((argc == 3 && QString::fromLocal8Bit(argv[1]) == "--viewport-probe") ||
+        (argc == 4 && QString::fromLocal8Bit(argv[1]) == "--probe"))
+        return runCameraProbe(argc, argv);
+    ::testing::InitGoogleTest(&argc, argv);
+    return RUN_ALL_TESTS();
 }

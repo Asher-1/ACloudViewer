@@ -1,6 +1,5 @@
 #pragma once
 
-
 // ----------------------------------------------------------------------------
 // -                        CloudViewer: www.cloudViewer.org                  -
 // ----------------------------------------------------------------------------
@@ -19,7 +18,6 @@
 #include "tasks/yolo/yolo_common.hpp"
 #include "tasks/yolo/yolo_postprocess.hpp"
 
-
 namespace yolo {
 
 /* Non-owning view over an interleaved RGB/RGBA/GRAY8 image. A zero stride
@@ -33,20 +31,28 @@ struct Image {
     bool bgr = false;
 };
 
-// Ultralytics-equivalent LetterBox(auto=True, stride=32): resize keeping
-// aspect then pad to a stride-multiple rectangle inside imgsz x imgsz.
+// LetterBox(stride=32): resize keeping aspect, then pad to a stride-multiple
+// rectangle (auto_pad=true) or the full target_w x target_h export canvas.
 // Bilinear resampling matches cv2.INTER_LINEAR bit-for-bit. `out` receives
 // the CHW float canvas [3, canvas_h, canvas_w] in [0, 1]; the canvas dims
 // are reported through info.imgsz_w / info.imgsz_h (they vary with the image
 // aspect ratio — the session rebuilds its graph when they change).
-void letterbox_image(const Image& img, int imgsz, LetterboxInfo& info,
-                     std::vector<float>& out);
+void letterbox_image(const Image& img,
+                     int target_w,
+                     int target_h,
+                     LetterboxInfo& info,
+                     std::vector<float>& out,
+                     bool auto_pad = true);
 
 // Classification preprocessing (checkpoint-baked torchvision classify
 // transforms): resize the shortest edge to `size` (antialiased bilinear),
 // center-crop size x size, then a plain /255 (ImageNet mean/std are NOT
-// applied). Output is the same CHW F32 layout as letterbox_image.
-void classify_preprocess(const Image& img, int size, std::vector<float>& out);
+// applied). crop_first selects the X-AnyLabeling square center-crop before
+// OpenCV-compatible linear resize. Output has the letterbox CHW F32 layout.
+void classify_preprocess(const Image& img,
+                         int size,
+                         std::vector<float>& out,
+                         bool crop_first = false);
 
 // Map boxes from the letterboxed canvas back to original image pixels. When
 // source image dims are given, the result is clipped into [0, w]x[0, h]
@@ -61,7 +67,11 @@ void unscale_boxes(std::vector<Detection>& dets,
 // Map pose keypoints from the letterboxed canvas back to original pixels
 // (same scale/pad transform as unscale_boxes; visibility dims untouched).
 void unscale_pose(std::vector<PoseDetection>& poses,
-                  const LetterboxInfo& info);
+                  const LetterboxInfo& info,
+                  int kpt_ndim,
+                  int image_w,
+                  int image_h,
+                  bool face_landmarks = false);
 
 // Map OBB centers/extents back to original image pixels (angle unchanged).
 void unscale_obb(std::vector<OBBDetection>& obbs, const LetterboxInfo& info);
@@ -72,13 +82,18 @@ void unscale_obb(std::vector<OBBDetection>& obbs, const LetterboxInfo& info);
 // need source-space pixels. Each mask becomes a full-size image_w x image_h
 // bitmap (x = y = 0) sampled nearest-neighbor from its canvas window, so
 // the result aligns 1:1 with boxes already processed by unscale_boxes().
-void unscale_masks(std::vector<SegMask>& masks, const LetterboxInfo& info,
-                   int image_w, int image_h);
+void unscale_masks(std::vector<SegMask>& masks,
+                   const LetterboxInfo& info,
+                   int image_w,
+                   int image_h);
 
 // Restore a model-resolution depth map to the original image size, matching
 // DepthPredictor's bilinear resize, letterbox crop, and final resize.
-std::vector<float> restore_depth(const std::vector<float>& depth, int depth_w,
-                                 int depth_h, const LetterboxInfo& info,
-                                 int image_w, int image_h);
+std::vector<float> restore_depth(const std::vector<float>& depth,
+                                 int depth_w,
+                                 int depth_h,
+                                 const LetterboxInfo& info,
+                                 int image_w,
+                                 int image_h);
 
 }  // namespace yolo

@@ -12,12 +12,6 @@
  * @brief Selection algebra operations and cvSelectionFilter (ParaView style).
  */
 
-// Protect against Windows macro conflicts - must be before any includes
-// Note: Windows headers may define DIFFERENCE as a macro
-#ifdef DIFFERENCE
-#undef DIFFERENCE
-#endif
-
 // clang-format off
 // Qt - must be included before qVTK.h and cvSelectionData.h for MOC to work correctly
 // QObject must be fully defined before Q_ENUM macro
@@ -54,16 +48,12 @@ class QVTK_ENGINE_LIB_API cvSelectionAlgebra : public QObject {
 
 public:
     /**
-     * @brief Algebra operations
-     * Using enum class to avoid macro conflicts (e.g., DIFFERENCE may be
-     * defined as a macro on Windows)
-     * Note: Q_ENUM requires QObject to be fully defined before the enum
-     * Note: DIFFERENCE macro protection is handled at file scope (top of file)
+     * @brief Algebra operations.
      */
     enum class Operation {
         UNION,
         INTERSECTION,
-        DIFFERENCE,
+        SUBTRACTION,  // DIFFERENCE is a Windows SDK macro.
         SYMMETRIC_DIFF,
         COMPLEMENT
     };

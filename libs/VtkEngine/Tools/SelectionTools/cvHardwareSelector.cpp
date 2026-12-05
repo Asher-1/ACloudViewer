@@ -22,12 +22,37 @@
 #include <vtkActor.h>
 #include <vtkActorCollection.h>
 #include <vtkDataObject.h>
+#include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkMapper.h>
 #include <vtkObjectFactory.h>
 #include <vtkProp.h>
+#include <vtkPropCollection.h>
 #include <vtkRenderWindow.h>
 #include <vtkRenderer.h>
 #include <vtkSelection.h>
+#include <vtkSmartPointer.h>
+
+#include <vector>
+
+namespace {
+
+/// Version of the geometry a prop currently displays. LOD actors expose their
+/// active mapper, so a LOD switch is seen as the data/actor version it is.
+vtkMTimeType displayedDataMTime(vtkProp* prop) {
+    auto* actor = vtkActor::SafeDownCast(prop);
+    auto* mapper = actor ? actor->GetMapper() : nullptr;
+    vtkDataObject* data = mapper ? mapper->GetInputDataObject(0, 0) : nullptr;
+    return data ? data->GetMTime() : 0;
+}
+
+bool readyForSelection(vtkRenderer* renderer) {
+    auto* window = renderer ? renderer->GetRenderWindow() : nullptr;
+    if (!window) return false;
+    auto* generic = vtkGenericOpenGLRenderWindow::SafeDownCast(window);
+    return !generic || generic->GetReadyForRendering();
+}
+
+}  // namespace
 
 // For debug output (optional)
 // #define cvHardwareSelectorDEBUG
@@ -57,6 +82,96 @@ cvHardwareSelector::cvHardwareSelector() {
 cvHardwareSelector::~cvHardwareSelector() { this->PropMap.clear(); }
 
 //----------------------------------------------------------------------------
+void cvHardwareSelector::SetSelectableProps(const std::set<vtkProp*>& props) {
+    // Refreshing the same data-prop set is not a scene change: the buffers stay
+    // reusable. Geometry edits on an unchanged set are detected by
+    // sceneMatchesCapture().
+    if (this->SelectableProps == props) return;
+    this->SelectableProps = props;
+    this->Modified();
+}
+
+//----------------------------------------------------------------------------
+void cvHardwareSelector::recordSceneDependencies() {
+    this->CapturedProps.clear();
+    this->CapturedValid = false;
+    if (!this->Renderer) return;
+    for (vtkProp* prop : this->SelectableProps) {
+        CapturedProp entry;
+        entry.prop = prop;
+        entry.propMTime = prop->GetMTime();
+        entry.dataMTime = displayedDataMTime(prop);
+        entry.visible = prop->GetVisibility();
+        entry.pickable = prop->GetPickable();
+        this->CapturedProps.push_back(entry);
+    }
+    // vtkRenderer::GetMTime() covers the active camera (position, projection,
+    // clipping); the viewport extent is not part of it and is stored
+    // separately.
+    this->CapturedRendererMTime = this->Renderer->GetMTime();
+    const int* origin = this->Renderer->GetOrigin();
+    const int* size = this->Renderer->GetSize();
+    this->CapturedViewport[0] = origin[0];
+    this->CapturedViewport[1] = origin[1];
+    this->CapturedViewport[2] = size[0];
+    this->CapturedViewport[3] = size[1];
+    this->CapturedValid = true;
+}
+
+//----------------------------------------------------------------------------
+bool cvHardwareSelector::sceneMatchesCapture() const {
+    if (!this->CapturedValid || !this->Renderer) return false;
+    if (this->Renderer->GetMTime() != this->CapturedRendererMTime) return false;
+    const int* origin = this->Renderer->GetOrigin();
+    const int* size = this->Renderer->GetSize();
+    if (origin[0] != this->CapturedViewport[0] ||
+        origin[1] != this->CapturedViewport[1] ||
+        size[0] != this->CapturedViewport[2] ||
+        size[1] != this->CapturedViewport[3])
+        return false;
+    if (this->CapturedProps.size() != this->SelectableProps.size())
+        return false;
+    size_t index = 0;
+    for (vtkProp* prop : this->SelectableProps) {
+        const CapturedProp& entry = this->CapturedProps[index++];
+        if (entry.prop != prop || entry.propMTime != prop->GetMTime() ||
+            entry.dataMTime != displayedDataMTime(prop) ||
+            entry.visible != prop->GetVisibility() ||
+            entry.pickable != prop->GetPickable())
+            return false;
+    }
+    return true;
+}
+
+//----------------------------------------------------------------------------
+bool cvHardwareSelector::CaptureBuffers() {
+    if (!readyForSelection(this->Renderer)) {
+        this->CapturedValid = false;
+        return false;
+    }
+
+    // PickableOff alone still lets point helpers occlude the depth pass.
+    // Hide non-data props ONLY during capture and restore even on failure;
+    // normal visibility and mouse pickability are otherwise untouched.
+    struct VisibilityScope {
+        std::vector<vtkSmartPointer<vtkProp>> excluded;
+        ~VisibilityScope() {
+            for (const auto& prop : excluded) prop->VisibilityOn();
+        }
+    } scope;
+    auto* props = this->Renderer->GetViewProps();
+    props->InitTraversal();
+    while (auto* prop = props->GetNextProp()) {
+        if (prop->GetVisibility() &&
+            (!this->SelectableProps.count(prop) || !prop->GetPickable())) {
+            scope.excluded.emplace_back(prop);
+            prop->VisibilityOff();
+        }
+    }
+    return this->Superclass::CaptureBuffers();
+}
+
+//----------------------------------------------------------------------------
 bool cvHardwareSelector::PassRequired(int pass) {
     // Reference: vtkPVHardwareSelector::PassRequired() lines 63-84
     // Always require the process pass on first iteration
@@ -69,16 +184,14 @@ bool cvHardwareSelector::PassRequired(int pass) {
 
 //----------------------------------------------------------------------------
 bool cvHardwareSelector::PrepareSelect() {
-    // Reference: vtkPVHardwareSelector::PrepareSelect() lines 87-102
-    bool needRender = this->NeedToRenderForSelection();
+    // A generic window can skip Render() while VTK still returns a
+    // successful buffer capture. Invalidate even a previously valid capture.
+    if (!readyForSelection(this->Renderer)) {
+        this->CapturedValid = false;
+        return false;
+    }
 
-    if (needRender) {
-        if (!this->Renderer) {
-            CVLog::Error(
-                    "[cvHardwareSelector::PrepareSelect] No renderer set!");
-            return false;
-        }
-
+    if (this->NeedToRenderForSelection()) {
         int* size = this->Renderer->GetSize();
         int* origin = this->Renderer->GetOrigin();
 
@@ -86,13 +199,20 @@ bool cvHardwareSelector::PrepareSelect() {
                       origin[1] + size[1] - 1);
 
         if (this->CaptureBuffers() == false) {
-            CVLog::Error(
-                    "[cvHardwareSelector::PrepareSelect] CaptureBuffers "
-                    "failed!");
-            this->CaptureTime.Modified();
-            return false;
+            // The window may not have a current context yet; one forced render
+            // initializes it. A failed capture is never recorded as reusable,
+            // so the next query tries again instead of reading absent buffers.
+            if (vtkRenderWindow* window = this->Renderer->GetRenderWindow())
+                window->Render();
+            if (this->CaptureBuffers() == false) {
+                CVLog::Error(
+                        "[cvHardwareSelector::PrepareSelect] CaptureBuffers "
+                        "failed!");
+                return false;
+            }
         }
         this->CaptureTime.Modified();
+        this->recordSceneDependencies();
     }
     return true;
 }
@@ -151,11 +271,11 @@ vtkSelection* cvHardwareSelector::PolygonSelect(int* polygonPoints,
 
 //----------------------------------------------------------------------------
 bool cvHardwareSelector::NeedToRenderForSelection() {
-    // Reference: vtkPVHardwareSelector::NeedToRenderForSelection() lines
-    // 144-150 We rely on external logic to ensure that the MTime for the
-    // cvHardwareSelector is explicitly modified when some action happens that
-    // would result in invalidation of captured buffers.
-    return this->CaptureTime < this->GetMTime();
+    // Explicit invalidation (association, area, renderer, selectable set) plus
+    // the real scene dependencies of the captured buffers. A pure selection
+    // query, an invert or an appearance change touches none of them.
+    if (this->CaptureTime < this->GetMTime()) return true;
+    return !this->sceneMatchesCapture();
 }
 
 //----------------------------------------------------------------------------

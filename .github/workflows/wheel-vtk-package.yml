@@ -1,0 +1,81 @@
+name: Wheel VTK Packages (static, no Qt)
+permissions: {}
+
+on:
+  # Allows you to run this workflow manually from the Actions tab
+  workflow_dispatch:
+
+# Static, Qt-free VTK archives for the Linux **wheel** builds,
+# aligned with the upstream Open3D wheel mechanism (prebuilt static VTK
+# consumed by BUILD_VTK_FROM_SOURCE=OFF). The VTKArchiveBuild project below
+# uses VTK_GROUP_ENABLE_Qt=NO, so vtk_build_or_download.cmake disables
+# the Qt-bound modules (GUISupportQt / RenderingQt / ViewsQt) in both the link
+# list and the source build.
+#
+# Windows has NO job here: the Windows wheel build (util/ci_utils.ps1
+# Build-PipPackage) leaves STATIC_WINDOWS_RUNTIME at its OFF default, so the
+# WIN32 branch of vtk_build_or_download.cmake consumes the SAME dllrt shared
+# Qt6 archive as the Windows app (linking only the non-Qt libraries via
+# USE_VTK_BACKEND=OFF). That shared archive is produced solely by
+# app-prebuild-deps.yml's Windows job; a staticrt variant would have no
+# consumer and is intentionally not built.
+#
+# The app builds consume their own prebuilt packages instead, produced by
+# app-prebuild-deps.yml (Linux Docker tarballs + the Windows Qt6-linked
+# shared VTK archive); macOS app uses conda pcl/vtk directly. The two
+# workflows are intentionally separate. macOS App and wheel use conda VTK;
+# no macOS archive is built.
+
+jobs:
+
+  Linux:
+    permissions:
+      contents: write
+    # One focal-built archive covers ALL Linux wheel consumers (ubuntu-wheel
+    # focal/jammy/noble/resolute): build on the OLDEST supported release, glibc and
+    # libstdc++ are forward-compatible, so the static objects link into
+    # newer-distro wheels. Per-codename packages are only needed on the app
+    # track (app-prebuild-deps), where Qt5/Qt6 couples VTK/PCL to the distro.
+    # aarch64 has no wheel consumer yet (source-build default in CMakeLists
+    # until an arm64 producer/consumer pair lands).
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        BUILD_SHARED_LIBS: [OFF]
+        include:
+          # - BUILD_SHARED_LIBS: ON
+          #   ARCHIVE_SUFFIX: "shared"
+          - BUILD_SHARED_LIBS: OFF
+            ARCHIVE_SUFFIX: "static"
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up fixed CMake
+        uses: ./.github/actions/setup-cmake
+
+      - name: Build static VTK on Ubuntu 20.04
+        run: |
+          # Keep the oldest glibc baseline even though its hosted runner is
+          # retired. This archive has no Qt/Python/conda dependency.
+          cmake_root="$(dirname "$(dirname "$CLOUDVIEWER_CMAKE_BIN")")"
+          docker run --rm -e DEBIAN_FRONTEND=noninteractive \
+            -v "$GITHUB_WORKSPACE:/src" -v "$cmake_root:/opt/cmake:ro" \
+            -w /src ubuntu:20.04 bash -euc '
+              bash docker/scripts/apt_install.sh --no-install-recommends \
+                build-essential ca-certificates libgl1-mesa-dev libxt-dev
+              /opt/cmake/bin/cmake -S 3rdparty/vtk -B build \
+                -DBUILD_WITH_CONDA=OFF -DBUILD_SHARED_LIBS=OFF
+              /opt/cmake/bin/cmake --build build --parallel 4
+              /opt/cmake/bin/cmake -E sha256sum build/vtk*.tar.gz \
+                > build/checksum_linux_static.txt
+            '
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: vtk_linux_${{matrix.ARCHIVE_SUFFIX}}
+          path: |
+            build/vtk*.tar.gz
+            build/checksum*.txt
+          if-no-files-found: error

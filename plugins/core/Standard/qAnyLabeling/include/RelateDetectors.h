@@ -8,8 +8,8 @@
 #pragma once
 // Detector catalog of the RelateAnything object stage. It offers the same
 // rows, in the same groups, as the standalone qRelateAnything plugin (YOLOE
-// prompt-free, YOLOE, YOLO-World, YOLO segment, RF-DETR, YOLO detect; F16 and
-// Q8_0 rows with a pinned digest), read from the AICore catalogs.
+// prompt-free, YOLOE, YOLO-World, YOLO segment, RF-DETR, D-FINE, YOLO detect;
+// pinned rows from the AICore catalogs).
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -19,6 +19,7 @@ namespace RelateDetectors {
 struct Info {
     QString filename, display, group, url, dir;
     bool rfdetr = false;
+    bool dfine = false;
     // Open vocabulary model that needs the RA-4M class list and a text
     // encoder (YOLO-World and YOLOE checkpoints that are not prompt-free).
     bool vocabulary = false;

@@ -115,7 +115,15 @@ def check_plugin_root(root: Path, plugin: str | None = None,
                 for line_no, line in enumerate(text.splitlines(), 1):
                     if FORBIDDEN_INCLUDE.search(line):
                         issues.append(f"{relative}:{line_no}: private AICore/ggml include")
-                    if FORBIDDEN_ENV.search(line) and not is_test:
+                    # The remote transport owns authentication, not a local
+                    # task option. Permit only its upstream credential name.
+                    remote_auth = (
+                        remote_transport and
+                        path.name == "GroundingDinoApiClient.cpp" and
+                        not FORBIDDEN_ENV.search(line.replace(
+                            'qEnvironmentVariable("GROUNDING_DINO_API_TOKEN")',
+                            '')))
+                    if FORBIDDEN_ENV.search(line) and not is_test and not remote_auth:
                         issues.append(f"{relative}:{line_no}: environment-controlled plugin behavior")
                     # Test assertions may mention the catalog URL or digest;
                     # boundary debt is about production ownership, so keep

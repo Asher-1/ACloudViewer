@@ -43,8 +43,8 @@
 | ---------------- | ------------------------------------------------- |
 | **OS**           | macOS 13+ (Intel or Apple Silicon)                |
 | **Xcode CLI**    | `xcode-select --install`                          |
-| **CMake**        | ≥ 3.20 (`brew install cmake`)                     |
-| **Python**       | 3.10 – 3.12 (via Conda)                           |
+| **CMake**        | ≥ 3.24 (the conda env from `.ci/conda_macos_cloudViewer.yml` ships 3.31.8; `brew install cmake` works standalone) |
+| **Python**       | 3.10 – 3.13 (via Conda; the env files ship Qt6)  |
 | **Conda**        | Miniconda or Anaconda                              |
 | **AICore GPU (default)** | **Metal → CPU** (Vulkan is not supported on macOS) |
 | **Homebrew**     | https://brew.sh                                    |
@@ -71,10 +71,11 @@ brew install gcc --without-multilib
 ## Set Up Python (Conda)
 
 ```bash
-PYTHON_VERSION=3.12
+PYTHON_VERSION=3.13
 
 cp .ci/conda_macos_cloudViewer.yml /tmp/conda_macos_cloudViewer.yml
-sed -i "" "s/3.10/${PYTHON_VERSION}/g" /tmp/conda_macos_cloudViewer.yml
+# only the conda `python=` pin; the env name (cloudViewer) comes from the file
+sed -i "" "s/python=3\.[0-9]*/python=${PYTHON_VERSION}/" /tmp/conda_macos_cloudViewer.yml
 
 conda env create -f /tmp/conda_macos_cloudViewer.yml
 conda activate cloudViewer
@@ -88,6 +89,19 @@ export PATH="$CONDA_PREFIX/lib:$CONDA_PREFIX/lib/pkgconfig:$CONDA_PREFIX/lib/cma
 ```
 
 ---
+
+### VTK / PCL dependency source
+
+Both App and wheel builds use conda-forge VTK 9.4 shared dylibs, discovered
+through the active conda prefix. The App environment also provides PCL 1.15.1;
+the wheel does not enable the PCL plugins. No macOS VTK archive needs to be
+built or downloaded. Current macOS CI covers Apple Silicon (`macos-15`) only.
+
+`USE_VTK_BACKEND` defaults ON for the application's VtkEngine rendering.
+Wheel build scripts set it OFF and still link VTK algorithms. The existing
+wheel bundler embeds required dylibs and rewrites their loading paths, so
+installing the wheel does not require the build conda environment. Packaging
+checks every bundled Mach-O against `MACOSX_DEPLOYMENT_TARGET` before release.
 
 ## Building the APP (GUI + CLI)
 
@@ -121,7 +135,7 @@ cmake \
     -DWITH_IPP=ON \
     -DWITH_SIMD=ON \
     -DUSE_SIMD=ON \
-    -DUSE_QT6=OFF \
+    -DUSE_QT6=ON  \
     -DPACKAGE=ON \
     -DUSE_VTK_BACKEND=ON \
     -DBUILD_WEBRTC=OFF \
@@ -204,6 +218,7 @@ cmake \
     -DPLUGIN_STANDARD_QOPENPCDET=ON \
     -DPLUGIN_STANDARD_QINSTANTMESH=ON \
     -DPLUGIN_STANDARD_QVLXSEEK=ON \
+    -DPLUGIN_STANDARD_QWEVISONE=ON \
     -DPLUGIN_STANDARD_QQUERYSPLAT=ON \
     -DPLUGIN_PYTHON=ON \
     -DBUILD_PYTHON_MODULE=ON \
@@ -223,9 +238,9 @@ make install -j"$(sysctl -n hw.logicalcpu)"
 PYTHON_VERSION=3.12
 
 cp .ci/conda_macos.yml /tmp/conda_macos.yml
-sed -i "" "s/3.10/${PYTHON_VERSION}/g" /tmp/conda_macos.yml
+sed -i "" "s/python=3\.[0-9]*/python=${PYTHON_VERSION}/" /tmp/conda_macos.yml
 
-conda env create -f /tmp/conda_macos.yml
+conda env create -n python${PYTHON_VERSION} -f /tmp/conda_macos.yml
 conda activate python${PYTHON_VERSION}
 ```
 
@@ -278,7 +293,7 @@ cmake \
     -DWITH_IPP=OFF \
     -DWITH_SIMD=ON \
     -DUSE_SIMD=ON \
-    -DUSE_QT6=OFF \
+    -DUSE_QT6=ON  \
     -DCVCORELIB_SHARED=ON \
     -DCVCORELIB_USE_CGAL=ON \
     -DCVCORELIB_USE_QT_CONCURRENT=ON \
@@ -337,18 +352,21 @@ lldb python3
 ### Unit tests from CMake
 
 ```bash
-cd build
-cmake -DBUILD_UNIT_TESTS=ON ..
-make -j"$(sysctl -n hw.logicalcpu)"
-./bin/cloudviewer_test/tests
+# From the repository root; retain your configured platform options.
+cmake -S . -B build -DBUILD_UNIT_TESTS=ON
+cmake -DBUILD_DIR=build -DJOBS=4 -P tests/Run.cmake
 ```
+
+The root [tests module](../../../tests/README.md) builds prerequisites and runs every enabled first-party headless suite.
+Use `-DPROFILE=graphics`, `gpu`, `model`, or `all` for explicit capabilities;
+`ci,gpu` selects the union. Test sources stay with their production owner.
 
 ### Python unit tests
 
 ```bash
 pip install pytest
-make install-pip-package
-pytest ../python/test
+cmake --build build --target install-pip-package
+pytest python/test
 ```
 
 ---

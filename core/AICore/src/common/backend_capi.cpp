@@ -102,8 +102,10 @@ std::vector<OwnedDevice> build_devices() {
 
     std::string order;
     for (const char* const* p = ggml_common::auto_backend_ids(); *p; ++p) {
-        std::string resolved;
-        if (!ggml_common::find_gpu_backend(*p, 0, resolved)) continue;
+        const bool present = std::any_of(
+                result.begin() + 1, result.end(),
+                [p](const OwnedDevice& device) { return device.id == *p; });
+        if (!present) continue;
         if (!order.empty()) order += " -> ";
         order += backend_display_name(*p);
     }
@@ -184,22 +186,12 @@ bool has_device(const char* device) {
 }
 
 std::string resolved_backend_id(const char* device) {
-    const std::string requested =
-            ggml_common::to_lower(device && device[0] ? device : "auto");
+    const std::string resolved = ggml_common::resolve_device_request(
+            device && device[0] ? device : "auto");
     std::string name;
     int index = 0;
-    ggml_common::parse_device(requested, name, index);
-    if (name.empty() || name == "auto" || name == "gpu") {
-        for (const char* const* p = ggml_common::auto_backend_ids(); *p; ++p) {
-            std::string resolved;
-            ggml_backend_t be = ggml_common::find_gpu_backend(*p, 0, resolved);
-            if (be) {
-                ggml_backend_free(be);
-                return *p;
-            }
-        }
-        return "cpu";
-    }
+    ggml_common::parse_device(resolved, name, index);
+    if (name.empty() || name == "auto" || name == "gpu") return "cpu";
     return name;
 }
 
@@ -236,6 +228,12 @@ bool FillModelDeviceInfo(enum aicore_model_kind model,
             // ~2 GB of intermediate tensors at 640x640 (compact gallocr reuse
             // shrinks the live footprint, but the scratch still needs
             // headroom).
+            minimum = 512ull * 1024 * 1024;
+            recommended = 2ull * 1024 * 1024 * 1024;
+            break;
+        case AICORE_MODEL_DFINE:
+            // D-FINE-S F32 is ~42 MB; same 640x640 attention-dominated
+            // scratch envelope as RF-DETR.
             minimum = 512ull * 1024 * 1024;
             recommended = 2ull * 1024 * 1024 * 1024;
             break;
@@ -290,6 +288,12 @@ bool FillModelDeviceInfo(enum aicore_model_kind model,
             // ViT backbone, candidate-pair graph and optional text student.
             minimum = 512ull * 1024 * 1024;
             recommended = 2ull * 1024 * 1024 * 1024;
+            break;
+        case AICORE_MODEL_VISION_LANGUAGE:
+        case AICORE_MODEL_GROUNDING:
+            // Large vision/language weights and multi-scale attention scratch.
+            minimum = 2ull * 1024 * 1024 * 1024;
+            recommended = 6ull * 1024 * 1024 * 1024;
             break;
         default:
             return false;

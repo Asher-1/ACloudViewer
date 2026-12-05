@@ -15,6 +15,7 @@
 #include <unordered_map>
 #include <utility>
 
+#include "common/ggml_extend.hpp"
 #include "ggml-alloc.h"
 #include "ggml-metal.h"
 #include "ggml.h"
@@ -23,6 +24,125 @@ namespace rmbg {
 namespace {
 
 constexpr size_t kMaxGraphNodes = 65536;
+
+float source_sigmoid(float x) {
+    // Match the source export's packet rational sigmoid, including explicit
+    // FMA. A one-ULP change can cross a dynamic activation quantization bin.
+    const float v = std::min(x, 15.7243833541870117f), v2 = v * v;
+    float p = std::fma(v2, 4.37031012579801e-11f, 1.15627324459942e-07f);
+    p = std::fma(v2, p, 6.08574864600143e-05f);
+    p = std::fma(v2, p, 8.51377133304701e-03f);
+    p = std::fma(v2, p, 2.48287947061529e-01f) * v;
+    float q = std::fma(v2, 6.10247389755681e-13f, 5.76102136993427e-09f);
+    q = std::fma(v2, q, 6.29106785017040e-06f);
+    q = std::fma(v2, q, 1.70198817374094e-03f);
+    q = std::fma(v2, q, 1.16817656904453e-01f);
+    q = std::fma(v2, q, 9.93151921023180e-01f);
+    return x < -9.f ? aicore::source_math::exp(x) : p / q + 0.5f;
+}
+
+void source_global_average(ggml_tensor *dst, int ith, int nth, void *) {
+    const ggml_tensor *source = dst->src[0];
+    const int64_t size = source->ne[0] * source->ne[1];
+    const int64_t channels = source->ne[2] * source->ne[3];
+    const float *input = static_cast<const float *>(source->data);
+    float *output = static_cast<float *>(dst->data);
+    for (int64_t c = ith; c < channels; c += nth) {
+        // Preserve the source's four-lane reduction: even a one-ULP change
+        // in the maximum pooled value changes the next quantization scale.
+        float lanes[4] = {};
+        int64_t i = 0;
+        for (; i + 4 <= size; i += 4)
+            for (int lane = 0; lane < 4; ++lane)
+                lanes[lane] += input[c * size + i + lane];
+        float sum = (lanes[0] + lanes[2]) + (lanes[1] + lanes[3]);
+        for (; i < size; ++i) sum += input[c * size + i];
+        output[c] = sum / float(size);
+    }
+}
+
+void source_resize(ggml_tensor *dst, int ith, int nth, void *) {
+    // The source multiplies coordinates before division and accumulates four
+    // weighted corners sequentially. Coincident border neighbors split weight.
+    const ggml_tensor *source = dst->src[0];
+    const int w = int(source->ne[0]), h = int(source->ne[1]);
+    const int ow = int(dst->ne[0]), oh = int(dst->ne[1]);
+    const int channels = int(source->ne[2] * source->ne[3]);
+    const auto *input = static_cast<const float *>(source->data);
+    auto *output = static_cast<float *>(dst->data);
+    for (int row = ith; row < channels * oh; row += nth) {
+        const int c = row / oh, y = row % oh;
+        const float fy = oh > 1 ? (float(y) * (h - 1)) / (oh - 1) : 0.f;
+        const int y0 = std::min(int(fy), h - 1), y1 = std::min(y0 + 1, h - 1);
+        const float dy = y0 == y1 ? 0.5f : fy - y0, ly = 1.f - dy;
+        for (int x = 0; x < ow; ++x) {
+            const float fx = ow > 1 ? (float(x) * (w - 1)) / (ow - 1) : 0.f;
+            const int x0 = std::min(int(fx), w - 1),
+                      x1 = std::min(x0 + 1, w - 1);
+            const float dx = x0 == x1 ? 0.5f : fx - x0, lx = 1.f - dx;
+            const float a = input[(c * h + y0) * w + x0];
+            const float b = input[(c * h + y0) * w + x1];
+            const float d = input[(c * h + y1) * w + x0];
+            const float e = input[(c * h + y1) * w + x1];
+            output[row * ow + x] = (ly * lx) * a + (ly * dx) * b +
+                                   (dy * lx) * d + (dy * dx) * e;
+        }
+    }
+}
+
+void source_affine_norm(ggml_tensor *dst,
+                        const ggml_tensor *source,
+                        const ggml_tensor *gamma,
+                        const ggml_tensor *beta,
+                        int ith,
+                        int nth,
+                        void *profile) {
+    const int columns = int(source->ne[0]);
+    const int64_t rows = ggml_nelements(source) / columns;
+    const auto *input = static_cast<const float *>(source->data);
+    const auto *scale = static_cast<const float *>(gamma->data);
+    const auto *bias = static_cast<const float *>(beta->data);
+    auto *output = static_cast<float *>(dst->data);
+    const auto kind = reinterpret_cast<intptr_t>(profile);
+    for (int64_t row = ith; row < rows; row += nth) {
+        const float *values = input + row * columns;
+        float *result = output + row * columns;
+        if (kind == 1 || kind == 4) {
+            if (kind == 1)
+                aicore::source_math::centered_normalize(values, result, columns,
+                                                        1e-5f);
+            else
+                aicore::source_math::welford_normalize(values, result, columns,
+                                                       1e-5f);
+            for (int c = 0; c < columns; ++c)
+                result[c] = result[c] * scale[c] + bias[c];
+            continue;
+        }
+        float mean = 0.f;
+        if (kind == 2) {
+            for (int c = 0; c < columns; ++c) mean += values[c];
+            mean /= columns;
+        } else {
+            double sum = 0.;
+            for (int c = 0; c < columns; ++c) sum += values[c];
+            mean = float(sum / columns);
+        }
+        float square[8] = {};
+        for (int c = 0; c < columns; ++c) {
+            const float value = values[c] - mean;
+            square[c % 8] = std::fma(value, value, square[c % 8]);
+        }
+        const float variance =
+                ((square[0] + square[4]) + (square[2] + square[6])) +
+                ((square[1] + square[5]) + (square[3] + square[7]));
+        const float inverse = 1.f / std::sqrt(variance / columns + 1e-5f);
+        for (int c = 0; c < columns; ++c) {
+            const float normalized = (values[c] - mean) * inverse;
+            result[c] = kind == 2 ? normalized * scale[c] + bias[c]
+                                  : std::fma(normalized, scale[c], bias[c]);
+        }
+    }
+}
 
 struct StaticBlob {
     ggml_tensor *tensor = nullptr;
@@ -64,9 +184,12 @@ struct GraphBuilder {
     bool is_cpu_backend = false;
     bool use_f16_gemm = false;
     bool use_nn_gemm = false;
+    bool source_quantized = false;
     int f16_min_stage = 2;
     const WeightMap &weights;
     std::unordered_map<std::string, ggml_tensor *> weight_cache;
+    std::unordered_map<ggml_tensor *, std::pair<ggml_tensor *, ggml_tensor *>>
+            quantized_inputs;
     std::vector<StaticBlob> blobs;
     int constant_id = 0;
 
@@ -80,6 +203,8 @@ struct GraphBuilder {
           backend(backend_),
           weights(weights_),
           opts(options_) {
+        source_quantized =
+                weights.get_tensor("bb_patch_embed_proj_scale") != nullptr;
         const char *name = ggml_backend_name(backend);
         use_cuda_custom = name && std::strstr(name, "CUDA");
         use_vulkan_custom = name && std::strstr(name, "Vulkan");
@@ -107,6 +232,7 @@ struct GraphBuilder {
         use_f16_gemm =
                 (use_cuda_custom && !opts.strict_math && opts.cuda_f16_gemm) ||
                 (use_metal && !opts.strict_math && opts.metal_f16_gemm);
+        if (source_quantized) use_f16_gemm = false;
         f16_min_stage = std::max(0, opts.cuda_f16_min_stage);
         // Pre-transposed NN weights for the Swin QKV/projection GEMMs.
         // Measured on RTX 3060: fast (TF32) mode is bit-identical either way,
@@ -308,6 +434,20 @@ struct GraphBuilder {
         ggml_tensor *gamma = weight(prefix + "weight");
         ggml_tensor *beta = weight(prefix + "bias");
         if (!gamma || !beta) return nullptr;
+        if (source_quantized) {
+            // The pinned export uses unfused patch normalization, one
+            // simplified norm, standalone norms and a final residual norm.
+            // Their reduction and affine arithmetic are observably different.
+            const intptr_t profile = prefix == "bb_patch_embed_norm_" ? 1
+                                     : prefix == "bb_layers_0_blocks_0_norm1_"
+                                             ? 2
+                                     : prefix == "bb_norm3_" ? 4
+                                                             : 3;
+            return ggml_map_custom3(ctx, ggml_cont(ctx, x), gamma, beta,
+                                    source_affine_norm, GGML_N_TASKS_MAX,
+                                    reinterpret_cast<void *>(profile));
+        }
+
         // One fused norm+scale+shift node replaces the norm -> mul -> add
         // chain; backends without the custom op keep the primitive path.
         ggml_tensor *args[] = {x, gamma, beta};
@@ -331,18 +471,46 @@ struct GraphBuilder {
         // only requested on the CUDA fast path; strict mode keeps F32.
         ggml_tensor *w = fp16 ? weight_f16(weight_name) : weight(weight_name);
         if (!w) return nullptr;
-        ggml_tensor *out = ggml_mul_mat(ctx, w, x);
+        const auto quantized = quantize(x, weight_name);
+        ggml_tensor *out = ggml_mul_mat(ctx, w, quantized.first);
         if (!fp16) ggml_mul_mat_set_prec(out, GGML_PREC_F32);
         out = mark_matmul(out, weight_name);
+        if (quantized.second) out = ggml_mul(ctx, out, quantized.second);
         return bias_name.empty() ? out : add_bias_tokens(out, bias_name);
+    }
+
+    std::pair<ggml_tensor *, ggml_tensor *> quantize(
+            ggml_tensor *input, const std::string &weight_name) {
+        ggml_tensor *scale = weight(
+                weight_name.substr(0, weight_name.size() - 7) + "_scale");
+        if (!scale) return {input, nullptr};
+        auto found = quantized_inputs.find(input);
+        if (found == quantized_inputs.end()) {
+            auto *source = ggml_cont(ctx, input);
+            auto *params = ggml_map_custom2(
+                    ctx, ggml_view_1d(ctx, source, 2, 0), source,
+                    ggml_common::quantization_parameters, 1, nullptr);
+            auto *quantized = ggml_map_custom2(ctx, source, params,
+                                               ggml_common::quantize_activation,
+                                               GGML_N_TASKS_MAX, nullptr);
+            found = quantized_inputs
+                            .emplace(input, std::make_pair(quantized, params))
+                            .first;
+        }
+        return {found->second.first,
+                ggml_mul(ctx, ggml_view_1d(ctx, found->second.second, 1, 0),
+                         scale)};
     }
 
     ggml_tensor *conv2d(ggml_tensor *input,
                         const std::string &prefix,
                         int stride,
-                        int pad) {
+                        int pad,
+                        int dilation = 1) {
         ggml_tensor *w = weight(prefix + "weight");
-        if (!w) return nullptr;
+        if (!w || !input) return nullptr;
+        const auto quantized = quantize(input, prefix + "weight");
+        input = quantized.first;
         char custom_name[GGML_MAX_NAME];
         ggml_tensor *out = nullptr;
         // CUDA: no custom-op dispatch anymore (the cuDNN conv was removed from
@@ -352,9 +520,9 @@ struct GraphBuilder {
         // runs the im2col decomposition below: F16 im2col + F16 weights on the
         // fast profile (F16 matrix-unit GEMM, mirrors the Metal branch), pure
         // F32 under strict_math.
-        if (use_vulkan_direct_conv) {
+        if (use_vulkan_direct_conv && !quantized.second) {
             out = ggml_conv_2d_direct(ctx, w, input, stride, stride, pad, pad,
-                                      1, 1);
+                                      dilation, dilation);
             std::snprintf(custom_name, sizeof(custom_name), "rmbg_conv2d_%s",
                           prefix.c_str());
             ggml_set_name(out, custom_name);
@@ -369,12 +537,12 @@ struct GraphBuilder {
         // scalar dequantize_f32 load inside kernel_mul_mm_f32_f32, which is
         // several times slower for the short-K conv GEMMs of this model.
         // The F16 im2col also halves the col buffer write bandwidth.
-        if (use_metal) {
+        if (use_metal && !quantized.second) {
             ggml_tensor *w16 = weight_f16(prefix + "weight");
             if (w16) {
                 ggml_tensor *col16 =
                         ggml_im2col(ctx, w16, input, stride, stride, pad, pad,
-                                    1, 1, true, GGML_TYPE_F16);
+                                    dilation, dilation, true, GGML_TYPE_F16);
                 out = ggml_mul_mat(
                         ctx,
                         ggml_reshape_2d(
@@ -397,12 +565,12 @@ struct GraphBuilder {
         // matrix-unit path (same rationale as the Metal branch above; the
         // GeForce F16 rate is twice the TF32 rate). Default on the fast
         // profile; strict_math keeps the pure-F32 im2col decomposition.
-        if (use_cuda_custom && !opts.strict_math) {
+        if (use_cuda_custom && !opts.strict_math && !quantized.second) {
             ggml_tensor *w16 = weight_f16(prefix + "weight");
             if (w16) {
                 ggml_tensor *col16 =
                         ggml_im2col(ctx, w16, input, stride, stride, pad, pad,
-                                    1, 1, true, GGML_TYPE_F16);
+                                    dilation, dilation, true, GGML_TYPE_F16);
                 out = ggml_mul_mat(
                         ctx,
                         ggml_reshape_2d(
@@ -422,7 +590,7 @@ struct GraphBuilder {
             }
         }
         ggml_tensor *col = ggml_im2col(ctx, w, input, stride, stride, pad, pad,
-                                       1, 1, true, GGML_TYPE_F32);
+                                       dilation, dilation, true, GGML_TYPE_F32);
         out = ggml_mul_mat(
                 ctx,
                 ggml_reshape_2d(ctx, col, col->ne[0],
@@ -434,6 +602,7 @@ struct GraphBuilder {
         out = ggml_reshape_4d(ctx, out, col->ne[1], col->ne[2], col->ne[3],
                               w->ne[3]);
         out = ggml_cont(ctx, ggml_permute(ctx, out, 0, 1, 3, 2));
+        if (quantized.second) out = ggml_mul(ctx, out, quantized.second);
         return weights.get_f32((prefix + "bias").c_str())
                        ? add_bias_spatial(out, prefix + "bias")
                        : out;
@@ -484,10 +653,112 @@ struct GraphBuilder {
         return batch_norm_impl(x, prefix, true);
     }
 
-    ggml_tensor *resize(ggml_tensor *x, int H, int W) {
+    static void source_sigmoid_cpu(ggml_tensor *dst,
+                                   const ggml_tensor *src,
+                                   int ith,
+                                   int nth,
+                                   void *) {
+        const float *input = static_cast<const float *>(src->data);
+        float *output = static_cast<float *>(dst->data);
+        for (int64_t i = ggml_nelements(src) * ith / nth;
+             i < ggml_nelements(src) * (ith + 1) / nth; ++i)
+            output[i] = source_sigmoid(input[i]);
+    }
+
+    ggml_tensor *sigmoid(ggml_tensor *x) {
+        return source_quantized ? ggml_map_custom1(ctx, ggml_cont(ctx, x),
+                                                   source_sigmoid_cpu,
+                                                   GGML_N_TASKS_MAX, nullptr)
+                                : ggml_sigmoid(ctx, x);
+    }
+
+    ggml_tensor *resize(ggml_tensor *x,
+                        int H,
+                        int W,
+                        bool align_corners = true) {
+        if (source_quantized && align_corners) {
+            ggml_tensor *args[] = {ggml_cont(ctx, x)};
+            return ggml_custom_4d(ctx, GGML_TYPE_F32, W, H, x->ne[2], x->ne[3],
+                                  args, 1, source_resize, GGML_N_TASKS_MAX,
+                                  nullptr);
+        }
         return ggml_interpolate(
                 ctx, x, W, H, x->ne[2], x->ne[3],
-                GGML_SCALE_MODE_BILINEAR | GGML_SCALE_FLAG_ALIGN_CORNERS);
+                GGML_SCALE_MODE_BILINEAR |
+                        (align_corners ? GGML_SCALE_FLAG_ALIGN_CORNERS : 0));
+    }
+
+    ggml_tensor *bria_conv(ggml_tensor *input,
+                           const std::string &prefix,
+                           int dilation = 1) {
+        ggml_tensor *out =
+                conv2d(input, prefix + "_conv_s1_", 1, dilation, dilation);
+        return out ? ggml_relu(ctx, out) : nullptr;
+    }
+
+    ggml_tensor *bria_pool(ggml_tensor *input) {
+        if (!input) return nullptr;
+        // All pinned 1024-input RSU stages have even spatial dimensions,
+        // so the source's ceil-mode 2x2 max pooling has no padded tail.
+        return ggml_pool_2d(ctx, input, GGML_OP_POOL_MAX, 2, 2, 2, 2, 0, 0);
+    }
+
+    ggml_tensor *bria_resize_like(ggml_tensor *input, ggml_tensor *target) {
+        return input && target
+                       ? resize(input, target->ne[1], target->ne[0], false)
+                       : nullptr;
+    }
+
+    ggml_tensor *bria_join(ggml_tensor *input, ggml_tensor *skip) {
+        return input && skip ? ggml_concat(ctx, input, skip, 2) : nullptr;
+    }
+
+    ggml_tensor *bria_rsu(ggml_tensor *input,
+                          const std::string &stage,
+                          int depth) {
+        ggml_tensor *residual = bria_conv(input, stage + "_rebnconvin");
+        if (!residual) return nullptr;
+        std::vector<ggml_tensor *> skips;
+        ggml_tensor *x = residual;
+        const int levels = depth ? depth - 1 : 3;
+        for (int i = 1; i <= levels; ++i) {
+            x = bria_conv(x, stage + "_rebnconv" + std::to_string(i),
+                          depth ? 1 : 1 << (i - 1));
+            if (!x) return nullptr;
+            skips.push_back(x);
+            if (depth && i < levels) x = bria_pool(x);
+        }
+        x = bria_conv(x,
+                      stage + "_rebnconv" + std::to_string(depth ? depth : 4),
+                      depth ? 2 : 8);
+        for (int i = levels; i >= 1; --i) {
+            x = bria_conv(bria_join(x, skips[i - 1]),
+                          stage + "_rebnconv" + std::to_string(i) + "d",
+                          depth ? 1 : 1 << (i - 1));
+            if (!x) return nullptr;
+            if (depth && i > 1) x = bria_resize_like(x, skips[i - 2]);
+        }
+        return ggml_add(ctx, x, residual);
+    }
+
+    ggml_tensor *bria_rmbg(ggml_tensor *input) {
+        ggml_tensor *x = conv2d(input, "conv_in_", 2, 1);
+        ggml_tensor *skips[6] = {};
+        const int depths[] = {7, 6, 5, 4, 0, 0};
+        for (int i = 0; i < 6; ++i) {
+            x = bria_rsu(x, "stage" + std::to_string(i + 1), depths[i]);
+            if (!x) return nullptr;
+            skips[i] = x;
+            if (i < 5) x = bria_pool(x);
+        }
+        for (int i = 4; i >= 0; --i) {
+            x = bria_rsu(bria_join(bria_resize_like(x, skips[i]), skips[i]),
+                         "stage" + std::to_string(i + 1) + "d", depths[i]);
+            if (!x) return nullptr;
+        }
+        x = conv2d(x, "side1_", 1, 1);
+        x = bria_resize_like(x, input);
+        return x ? sigmoid(x) : nullptr;
     }
 
     ggml_tensor *add_scalar(ggml_tensor *x, float value) {
@@ -522,47 +793,45 @@ struct GraphBuilder {
         return ggml_mul(ctx, values, weight);
     }
 
-    static void deform_im2col_cpu(ggml_tensor *dst, int ith, int nth, void *) {
-        const ggml_tensor *input = dst->src[0];
-        const ggml_tensor *offset = dst->src[1];
-        const ggml_tensor *modulator = dst->src[2];
-        const int W = (int)input->ne[0];
-        const int H = (int)input->ne[1];
-        const int C = (int)input->ne[2];
-        const int K = (int)modulator->ne[2];
-        const int KW = (int)std::sqrt((float)K);
-        const int KH = K / KW;
-        const int64_t HW = (int64_t)H * W;
-        const int64_t total = HW * C * K;
-        const int64_t begin = total * ith / nth;
-        const int64_t end = total * (ith + 1) / nth;
+    static void source_deform_im2col(ggml_tensor *dst,
+                                     int ith,
+                                     int nth,
+                                     void *) {
+        const ggml_tensor *input = dst->src[0], *offset = dst->src[1],
+                          *modulator = dst->src[2];
+        const int W = int(input->ne[0]), H = int(input->ne[1]),
+                  C = int(input->ne[2]);
+        const int K = int(modulator->ne[2]), KW = int(std::sqrt(float(K))),
+                  KH = K / KW;
+        const int pad = std::max(1, KH / 2);
+        const int64_t HW = int64_t(H) * W, total = HW * C * K;
         const float *in = static_cast<const float *>(input->data);
         const float *off = static_cast<const float *>(offset->data);
         const float *mod = static_cast<const float *>(modulator->data);
         float *out = static_cast<float *>(dst->data);
-        for (int64_t index = begin; index < end; ++index) {
-            const int kc = (int)(index % (C * K));
-            const int p = (int)(index / (C * K));
-            const int k = kc % K;
-            const int c = kc / K;
-            const int yb = p / W;
-            const int xb = p - yb * W;
+        for (int64_t index = total * ith / nth; index < total * (ith + 1) / nth;
+             ++index) {
+            const int kc = int(index % (C * K)), p = int(index / (C * K));
+            const int k = kc % K, c = kc / K, yb = p / W, xb = p % W;
             const float y =
-                    (float)(yb + k / KW - KH / 2) + off[p + HW * (2 * k)];
-            const float x =
-                    (float)(xb + k % KW - KW / 2) + off[p + HW * (2 * k + 1)];
-            const int y0 = (int)std::floor(y), x0 = (int)std::floor(x);
+                    float(yb + k / KW + pad - KH / 2) + off[p + HW * (2 * k)];
+            const float x = float(xb + k % KW + pad - KW / 2) +
+                            off[p + HW * (2 * k + 1)];
+            const int y0 = int(std::floor(y)), x0 = int(std::floor(x));
             const float dy = y - y0, dx = x - x0;
-            float value = 0.f;
-            auto add = [&](int sy, int sx, float scale) {
-                if ((unsigned)sy < (unsigned)H && (unsigned)sx < (unsigned)W)
-                    value += in[sx + (int64_t)W * sy + HW * c] * scale;
+            auto read = [&](int sy, int sx) {
+                sy = std::clamp(sy, 0, H + 2 * pad - 1) - pad;
+                sx = std::clamp(sx, 0, W + 2 * pad - 1) - pad;
+                return unsigned(sy) < unsigned(H) && unsigned(sx) < unsigned(W)
+                               ? in[sx + int64_t(W) * sy + HW * c]
+                               : 0.f;
             };
-            add(y0, x0, (1.f - dy) * (1.f - dx));
-            add(y0, x0 + 1, (1.f - dy) * dx);
-            add(y0 + 1, x0, dy * (1.f - dx));
-            add(y0 + 1, x0 + 1, dy * dx);
-            out[index] = value * (2.f / (1.f + std::exp(-mod[p + HW * k])));
+            const float a = ((1.f - dx) * (1.f - dy)) * read(y0, x0);
+            const float b = (dx * dy) * read(y0 + 1, x0 + 1);
+            const float d = ((1.f - dx) * dy) * read(y0 + 1, x0);
+            const float e = (dx * (1.f - dy)) * read(y0, x0 + 1);
+            out[index] = (((a + b) + d) + e) *
+                         (source_sigmoid(mod[p + HW * k]) * 2.f);
         }
     }
 
@@ -624,8 +893,7 @@ struct GraphBuilder {
         ggml_tensor *samples =
                 ggml_add(ctx, ggml_add(ctx, s00, s01), ggml_add(ctx, s10, s11));
         ggml_tensor *mask = ggml_reshape_2d(ctx, modulator, 1, HW * K);
-        samples = ggml_mul(ctx, samples,
-                           ggml_scale(ctx, ggml_sigmoid(ctx, mask), 2.f));
+        samples = ggml_mul(ctx, samples, ggml_scale(ctx, sigmoid(mask), 2.f));
         samples = ggml_reshape_3d(ctx, samples, C, HW, K);
         samples = ggml_cont(ctx, ggml_permute(ctx, samples, 1, 2, 0, 3));
         return ggml_reshape_2d(ctx, samples, (int64_t)C * K, HW);
@@ -655,7 +923,8 @@ struct GraphBuilder {
         // fused shader still accepts one so its writeback is uniform; a static
         // zero vector preserves the bias-free operator exactly.
         if (!regular_bias && regular) regular_bias = zeros(regular->ne[3]);
-        const bool deform_project_enabled = opts.vulkan_deform_project;
+        const bool deform_project_enabled =
+                opts.vulkan_deform_project && !source_quantized;
         const bool deform_project_coop = opts.vulkan_deform_project_coop;
         // F16 exists only as a static CM multiplicand copy; F32 fallback
         // continues to use the source tensor without a conversion node.
@@ -685,20 +954,28 @@ struct GraphBuilder {
         ggml_tensor *args[] = {input, offset, modulator};
         ggml_tensor *stacked = ggml_custom_4d(
                 ctx, GGML_TYPE_F32, (int64_t)C * K, HW, 1, 1, args, 3,
-                deform_im2col_cpu, GGML_N_TASKS_MAX, nullptr);
-        ggml_set_name(stacked, "rmbg_deform_im2col");
-        if (!use_backend_custom ||
-            !ggml_backend_supports_op(backend, stacked)) {
+                source_quantized ? source_deform_im2col : nullptr,
+                GGML_N_TASKS_MAX, nullptr);
+        // Source sampling preserves padded coordinates and ordered sums.
+        // Its CPU callback must not dispatch to the floating model's shader.
+        ggml_set_name(stacked, source_quantized ? "rmbg_source_deform_im2col"
+                                                : "rmbg_deform_im2col");
+        if (!source_quantized &&
+            (!use_backend_custom ||
+             !ggml_backend_supports_op(backend, stacked))) {
             stacked = deform_im2col_legacy(input, offset, modulator, H, W, C,
                                            KH, KW, pad);
         }
+        const auto quantized =
+                quantize(stacked, prefix + "atrous_conv_regular_conv_weight");
         ggml_tensor *out = ggml_mul_mat(
                 ctx,
                 ggml_reshape_2d(ctx, regular, (int64_t)C * K, regular->ne[3]),
-                stacked);
+                quantized.first);
         ggml_mul_mat_set_prec(out, GGML_PREC_F32);
         out = mark_matmul(out, prefix);
         out = tokens_to_spatial(out, H, W);
+        if (quantized.second) out = ggml_mul(ctx, out, quantized.second);
         return weights.get_f32(bias_name.c_str())
                        ? add_bias_spatial(out, bias_name)
                        : out;
@@ -716,8 +993,15 @@ struct GraphBuilder {
         ggml_tensor *b4 = aspp_branch(input, prefix + "aspp_deforms_2_");
         if (!b1 || !b2 || !b3 || !b4) return nullptr;
         const int H = (int)input->ne[1], W = (int)input->ne[0];
-        ggml_tensor *gap =
-                ggml_pool_2d(ctx, input, GGML_OP_POOL_AVG, W, H, W, H, 0, 0);
+        ggml_tensor *gap;
+        if (source_quantized) {
+            ggml_tensor *args[] = {ggml_cont(ctx, input)};
+            gap = ggml_custom_4d(ctx, GGML_TYPE_F32, 1, 1, input->ne[2],
+                                 input->ne[3], args, 1, source_global_average,
+                                 GGML_N_TASKS_MAX, nullptr);
+        } else {
+            gap = ggml_pool_2d(ctx, input, GGML_OP_POOL_AVG, W, H, W, H, 0, 0);
+        }
         gap = conv2d(gap, prefix + "global_avg_pool_1_", 1, 0);
         gap = gap ? batch_norm_relu(gap, prefix + "global_avg_pool_2_")
                   : nullptr;
@@ -795,7 +1079,7 @@ struct GraphBuilder {
         ggml_tensor *gate = conv2d(input, gdt + "0_", 1, 1);
         gate = gate ? batch_norm_relu(gate, gdt + "1_") : nullptr;
         gate = gate ? conv2d(gate, attn + "0_", 1, 0) : nullptr;
-        gate = gate ? ggml_sigmoid(ctx, gate) : nullptr;
+        gate = gate ? sigmoid(gate) : nullptr;
         return gate ? ggml_mul(ctx, input, gate) : nullptr;
     }
 
@@ -852,7 +1136,7 @@ struct GraphBuilder {
         p1 = p1 ? resize(p1, H, W) : nullptr;
         p1 = p1 ? input_concat(image, p1, "ipt1_") : nullptr;
         ggml_tensor *logits = p1 ? conv2d(p1, "out1_", 1, 0) : nullptr;
-        return logits ? ggml_sigmoid(ctx, logits) : nullptr;
+        return logits ? sigmoid(logits) : nullptr;
     }
 
     ggml_tensor *spatial_to_tokens(ggml_tensor *x) {
@@ -981,10 +1265,11 @@ struct GraphBuilder {
                                GGML_N_TASKS_MAX, nullptr);
         char fused_name[GGML_MAX_NAME];
         std::snprintf(fused_name, sizeof(fused_name),
-                      "rmbg_swin_attn_h%d_w%d_sh%d", H, W, shift);
+                      "rmbg_swin_attn_h%d_w%d_sh%d%s", H, W, shift,
+                      opts.strict_math ? "_strict" : "");
         ggml_set_name(fused, fused_name);
-        const bool can_fuse =
-                use_cuda_custom && ggml_backend_supports_op(backend, fused);
+        const bool can_fuse = use_cuda_custom && !source_quantized &&
+                              ggml_backend_supports_op(backend, fused);
         const bool need_debug_path = taps && stage == 0 && block == 0;
 
         if (can_fuse) {
@@ -1032,9 +1317,14 @@ struct GraphBuilder {
             // accumulation order is unchanged.
             ggml_tensor *windows_flat =
                     ggml_reshape_2d(ctx, windows, C, N * nW);
-            ggml_tensor *qkv_mm = ggml_mul_mat(ctx, qkv_weight, windows_flat);
+            const auto qkv_input =
+                    quantize(windows_flat, p + "attn_qkv_weight");
+            ggml_tensor *qkv_mm =
+                    ggml_mul_mat(ctx, qkv_weight, qkv_input.first);
             ggml_mul_mat_set_prec(qkv_mm, GGML_PREC_F32);
             mark_matmul(qkv_mm, p + "attn_qkv_weight");
+            if (qkv_input.second)
+                qkv_mm = ggml_mul(ctx, qkv_mm, qkv_input.second);
             ggml_tensor *qkv = ggml_reshape_3d(ctx, qkv_mm, 3 * C, N, nW);
 
             // Vulkan consumes the QKV projection directly in the layout used by
@@ -1101,7 +1391,7 @@ struct GraphBuilder {
             // so the same scalar path applies (measured -825 ms vs the
             // primitive QK/softmax/AV chain on M2 Max).
             const bool use_flash = (use_vulkan_custom || use_metal) &&
-                                   !flash_disabled &&
+                                   !flash_disabled && !source_quantized &&
                                    (!disable_vk_f16 || !flash_coop);
             ggml_tensor *swin_mask = nullptr;
             if (use_flash) {
@@ -1183,9 +1473,19 @@ struct GraphBuilder {
                 // channel axis; permuting here would scramble head ownership.
                 attended = ggml_reshape_2d(ctx, attn, C, N * nW);
             } else {
-                ggml_tensor *attn_scores = ggml_mul_mat(
-                        ctx, k, ggml_scale(ctx, q, 1.f / std::sqrt((float)hd)));
-                ggml_mul_mat_set_prec(attn_scores, GGML_PREC_F32);
+                ggml_tensor *attn_scores =
+                        source_quantized
+                                ? ggml_scale(ctx,
+                                             ggml_common::source_mul_mat(ctx, k,
+                                                                         q),
+                                             1.f / std::sqrt((float)hd))
+                                : ggml_mul_mat(
+                                          ctx, k,
+                                          ggml_scale(
+                                                  ctx, q,
+                                                  1.f / std::sqrt((float)hd)));
+                if (!source_quantized)
+                    ggml_mul_mat_set_prec(attn_scores, GGML_PREC_F32);
                 mark_matmul(attn_scores, "attn_scores");
                 attn_scores = ggml_add(ctx, attn_scores,
                                        constant(GGML_TYPE_F32, {N, N, heads, 1},
@@ -1198,18 +1498,32 @@ struct GraphBuilder {
                                      constant(GGML_TYPE_F32, {N, N, 1, nW},
                                               strict_mask, "mask_strict"));
                 }
-                attn_scores = ggml_soft_max(ctx, attn_scores);
+                attn_scores =
+                        source_quantized
+                                ? ggml_map_custom1(ctx,
+                                                   ggml_cont(ctx, attn_scores),
+                                                   ggml_common::source_softmax,
+                                                   GGML_N_TASKS_MAX, nullptr)
+                                : ggml_soft_max(ctx, attn_scores);
                 ggml_tensor *vt = ggml_cont(ctx, ggml_transpose(ctx, v));
-                attended = ggml_mul_mat(ctx, vt, attn_scores);
-                ggml_mul_mat_set_prec(attended, GGML_PREC_F32);
+                attended = source_quantized
+                                   ? ggml_common::source_mul_mat(ctx, vt,
+                                                                 attn_scores)
+                                   : ggml_mul_mat(ctx, vt, attn_scores);
+                if (!source_quantized)
+                    ggml_mul_mat_set_prec(attended, GGML_PREC_F32);
                 mark_matmul(attended, "attn_av");
                 attended =
                         ggml_cont(ctx, ggml_permute(ctx, attended, 0, 2, 1, 3));
                 attended = ggml_reshape_2d(ctx, attended, C, N * nW);
             }
-            ggml_tensor *proj_mm = ggml_mul_mat(ctx, proj_weight, attended);
+            const auto proj_input = quantize(attended, p + "attn_proj_weight");
+            ggml_tensor *proj_mm =
+                    ggml_mul_mat(ctx, proj_weight, proj_input.first);
             ggml_mul_mat_set_prec(proj_mm, GGML_PREC_F32);
             mark_matmul(proj_mm, p + "attn_proj_weight");
+            if (proj_input.second)
+                proj_mm = ggml_mul(ctx, proj_mm, proj_input.second);
             windows = ggml_reshape_3d(ctx, proj_mm, C, N, nW);
             windows = ggml_add(ctx, windows, proj_bias);
             if (taps && stage == 0 && block == 0)
@@ -1254,7 +1568,11 @@ struct GraphBuilder {
         tokens = linear(tokens, p + "mlp_fc1_weight", p + "mlp_fc1_bias",
                         mlp_f16);
         if (!tokens) return nullptr;
-        tokens = ggml_gelu_erf(ctx, tokens);
+        tokens = source_quantized
+                         ? ggml_map_custom1(ctx, ggml_cont(ctx, tokens),
+                                            ggml_common::source_gelu,
+                                            GGML_N_TASKS_MAX, nullptr)
+                         : ggml_gelu_erf(ctx, tokens);
         tokens = linear(tokens, p + "mlp_fc2_weight", p + "mlp_fc2_bias",
                         mlp_f16);
         return tokens ? ggml_add(ctx, tokens, shortcut) : nullptr;
@@ -1336,11 +1654,13 @@ struct GraphBuilder {
 }  // namespace
 
 struct RmbgDeviceGraph::Impl {
+    aicore::runtime::BackendLease primary, cpu;
     ggml_backend_t backend = nullptr;
     ggml_context *ctx_static = nullptr;
     ggml_context *ctx_compute = nullptr;
     ggml_backend_buffer_t static_buffer = nullptr;
     ggml_gallocr_t allocator = nullptr;
+    ggml_backend_sched_t scheduler = nullptr;
     ggml_cgraph *graph = nullptr;
     ggml_tensor *input = nullptr;
     ggml_tensor *alpha = nullptr;
@@ -1354,6 +1674,8 @@ struct RmbgDeviceGraph::Impl {
     void *progress_user = nullptr;
 
     ~Impl() {
+        auto lock = aicore::runtime::lock_backend_leases({primary, cpu});
+        if (scheduler) ggml_backend_sched_free(scheduler);
         if (allocator) ggml_gallocr_free(allocator);
         if (static_buffer) ggml_backend_buffer_free(static_buffer);
         if (ctx_compute) ggml_free(ctx_compute);
@@ -1364,12 +1686,14 @@ struct RmbgDeviceGraph::Impl {
 RmbgDeviceGraph::RmbgDeviceGraph() : impl_(new Impl) {}
 RmbgDeviceGraph::~RmbgDeviceGraph() = default;
 
-bool RmbgDeviceGraph::init(ggml_backend_t backend,
+bool RmbgDeviceGraph::init(const aicore::runtime::BackendLease &lease,
                            const WeightMap &weights,
                            int input_size,
                            const GraphOptions &options,
+                           int n_threads,
                            std::string &err) {
     impl_.reset(new Impl);
+    ggml_backend_t backend = lease.handle();
     if (!backend) {
         err = "null backend";
         return false;
@@ -1379,7 +1703,17 @@ bool RmbgDeviceGraph::init(ggml_backend_t backend,
         return false;
     }
     impl_->backend = backend;
+    impl_->primary = lease;
     impl_->input_size = input_size;
+    const bool source_quantized =
+            weights.get_tensor("bb_patch_embed_proj_scale") != nullptr;
+    if (source_quantized && !lease.is_cpu()) {
+        impl_->cpu =
+                aicore::runtime::acquire_backend_lease("cpu", n_threads, &err);
+        if (!impl_->cpu) return false;
+    }
+    auto lock =
+            aicore::runtime::lock_backend_leases({impl_->primary, impl_->cpu});
 
     ggml_init_params ps{ggml_tensor_overhead() * 8192, nullptr, true};
     ggml_init_params pc{
@@ -1399,25 +1733,38 @@ bool RmbgDeviceGraph::init(ggml_backend_t backend,
                                       input_size, input_size, 3, 1);
     ggml_set_name(impl_->input, "rmbg_input");
     ggml_set_input(impl_->input);
-    impl_->encoder4 = b.encoder_4scale(impl_->input, input_size, input_size,
-                                       impl_->encoder);
-    if (!impl_->encoder.x1 || !impl_->encoder.x2 || !impl_->encoder.x3 ||
-        !impl_->encoder.x4) {
-        err = "failed to build Swin graph: missing weights or invalid tensor "
-              "shape";
-        return false;
-    }
-
-    if (weights.get_f32("sq0_conv_in_weight")) {
-        impl_->alpha = b.decoder(impl_->input, impl_->encoder4, input_size,
-                                 input_size);
+    if (weights.get_tensor("conv_in_weight")) {
+        impl_->alpha = b.bria_rmbg(impl_->input);
         if (!impl_->alpha) {
-            err = "failed to build decoder graph: missing weights or invalid "
-                  "tensor shape";
+            err = "failed to build BRIA RMBG-1.4 graph: missing convolution "
+                  "weights";
             return false;
         }
         ggml_set_name(impl_->alpha, "rmbg_alpha");
         ggml_set_output(impl_->alpha);
+    } else {
+        impl_->encoder4 = b.encoder_4scale(impl_->input, input_size, input_size,
+                                           impl_->encoder);
+        if (!impl_->encoder.x1 || !impl_->encoder.x2 || !impl_->encoder.x3 ||
+            !impl_->encoder.x4) {
+            err = "failed to build Swin graph: missing weights or invalid "
+                  "tensor "
+                  "shape";
+            return false;
+        }
+
+        if (weights.get_f32("sq0_conv_in_weight")) {
+            impl_->alpha = b.decoder(impl_->input, impl_->encoder4, input_size,
+                                     input_size);
+            if (!impl_->alpha) {
+                err = "failed to build decoder graph: missing weights or "
+                      "invalid "
+                      "tensor shape";
+                return false;
+            }
+            ggml_set_name(impl_->alpha, "rmbg_alpha");
+            ggml_set_output(impl_->alpha);
+        }
     }
     impl_->graph =
             ggml_new_graph_custom(impl_->ctx_compute, kMaxGraphNodes, false);
@@ -1470,15 +1817,32 @@ bool RmbgDeviceGraph::init(ggml_backend_t backend,
                                 blob.bytes.size());
     }
 
-    impl_->allocator =
-            ggml_gallocr_new(ggml_backend_get_default_buffer_type(backend));
-    if (!impl_->allocator ||
-        !ggml_gallocr_reserve(impl_->allocator, impl_->graph) ||
-        !ggml_gallocr_alloc_graph(impl_->allocator, impl_->graph)) {
-        err = "compute graph allocation failed";
-        return false;
+    if (source_quantized) {
+        // Dynamic activation quantization uses the shared CPU callbacks. The
+        // scheduler keeps supported matrix/conv work on the selected backend.
+        ggml_backend_t backends[] = {backend, impl_->cpu.handle()};
+        const int count = lease.is_cpu() ? 1 : 2;
+        impl_->scheduler = ggml_backend_sched_new(backends, nullptr, count,
+                                                  kMaxGraphNodes, false, true);
+        if (!impl_->scheduler ||
+            !ggml_backend_sched_alloc_graph(impl_->scheduler, impl_->graph)) {
+            err = "quantized compute graph allocation failed";
+            return false;
+        }
+        for (int i = 0; i < count; ++i)
+            impl_->compute_size += ggml_backend_sched_get_buffer_size(
+                    impl_->scheduler, backends[i]);
+    } else {
+        impl_->allocator =
+                ggml_gallocr_new(ggml_backend_get_default_buffer_type(backend));
+        if (!impl_->allocator ||
+            !ggml_gallocr_reserve(impl_->allocator, impl_->graph) ||
+            !ggml_gallocr_alloc_graph(impl_->allocator, impl_->graph)) {
+            err = "compute graph allocation failed";
+            return false;
+        }
+        impl_->compute_size = ggml_gallocr_get_buffer_size(impl_->allocator, 0);
     }
-    impl_->compute_size = ggml_gallocr_get_buffer_size(impl_->allocator, 0);
     return true;
 }
 
@@ -1488,6 +1852,8 @@ bool RmbgDeviceGraph::forward_encoder(const std::vector<float> &input_nchw,
                                       std::vector<float> &x3,
                                       std::vector<float> &x4,
                                       std::string &err) {
+    auto lock =
+            aicore::runtime::lock_backend_leases({impl_->primary, impl_->cpu});
     if (!impl_->graph || !impl_->input) {
         err = "graph not initialized";
         return false;
@@ -1499,8 +1865,12 @@ bool RmbgDeviceGraph::forward_encoder(const std::vector<float> &input_nchw,
     }
     ggml_backend_tensor_set(impl_->input, input_nchw.data(), 0,
                             expected * sizeof(float));
-    if (ggml_backend_graph_compute(impl_->backend, impl_->graph) !=
-        GGML_STATUS_SUCCESS) {
+    const auto status =
+            impl_->scheduler
+                    ? ggml_backend_sched_graph_compute(impl_->scheduler,
+                                                       impl_->graph)
+                    : ggml_backend_graph_compute(impl_->backend, impl_->graph);
+    if (status != GGML_STATUS_SUCCESS) {
         err = "backend graph compute failed";
         return false;
     }
@@ -1519,6 +1889,8 @@ bool RmbgDeviceGraph::forward_encoder(const std::vector<float> &input_nchw,
 bool RmbgDeviceGraph::forward(const std::vector<float> &input_nchw,
                               std::vector<float> &alpha,
                               std::string &err) {
+    auto lock =
+            aicore::runtime::lock_backend_leases({impl_->primary, impl_->cpu});
     if (!impl_->alpha) {
         err = "decoder graph not built";
         return false;
@@ -1530,8 +1902,12 @@ bool RmbgDeviceGraph::forward(const std::vector<float> &input_nchw,
     }
     ggml_backend_tensor_set(impl_->input, input_nchw.data(), 0,
                             expected * sizeof(float));
-    if (ggml_backend_graph_compute(impl_->backend, impl_->graph) !=
-        GGML_STATUS_SUCCESS) {
+    const auto status =
+            impl_->scheduler
+                    ? ggml_backend_sched_graph_compute(impl_->scheduler,
+                                                       impl_->graph)
+                    : ggml_backend_graph_compute(impl_->backend, impl_->graph);
+    if (status != GGML_STATUS_SUCCESS) {
         err = "backend graph compute failed";
         return false;
     }

@@ -19,7 +19,7 @@
 //       [--steps N] [--dtype f16|q8_0|q4_k] [--backend auto|cpu|cuda|vulkan]
 //       [--out-ply <path>] [--mesh-vertices <path>] [--mesh-faces <path>]
 //       [--dbg-dir <dir>] [--dump-slat-steps] [--ss-flow-only]
-//       [--slat-flow-only]
+//       [--slat-flow-only] [--coords-path <ss_coords.samt>]
 //       [--debug-stage <name>] [--dino-dbg <out.bin>]
 
 #include <cstdio>
@@ -67,6 +67,8 @@ int main(int argc, char** argv) {
             e2e.stage = next();
         else if (arg == "--debug-stage")
             e2e.debug_stage = next();
+        else if (arg == "--debug-taps")
+            e2e.debug_taps = next();
         else if (arg == "--dino-dbg") {
             e2e.dino_dbg = true;
             e2e.dino_dbg_out = next();
@@ -74,6 +76,10 @@ int main(int argc, char** argv) {
             e2e.seed = static_cast<unsigned>(std::atoi(next()));
         else if (arg == "--steps")
             e2e.ss_steps = e2e.slat_steps = std::atoi(next());
+        else if (arg == "--ss-steps")
+            e2e.ss_steps = std::atoi(next());
+        else if (arg == "--slat-steps")
+            e2e.slat_steps = std::atoi(next());
         else if (arg == "--dtype")
             e2e.dtype = next();
         else if (arg == "--backend")
@@ -86,6 +92,8 @@ int main(int argc, char** argv) {
             e2e.out_mesh_faces = next();
         else if (arg == "--dbg-dir")
             e2e.dbg_dir = next();
+        else if (arg == "--coords-path")
+            e2e.coords_path = next();
         else if (arg == "--dump-slat-steps")
             e2e.dump_slat_steps = true;
         else if (arg == "--ss-flow-only")
@@ -94,6 +102,8 @@ int main(int argc, char** argv) {
             e2e.slat_flow_only = true;
         else if (arg == "--keep-quant-gemm")
             e2e.keep_quant_gemm = true;
+        else if (arg == "--strict-ss-attn")
+            e2e.ss_strict_attention = true;
         else {
             std::fprintf(stderr, "unknown argument: %s\n", arg.c_str());
             return 1;

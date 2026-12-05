@@ -42,9 +42,8 @@ TEST(InstantMeshCatalog, RmbgValidityUsesPinnedDigestNotCatalogLookup) {
     const QString path = tmp.filePath(name);
     writeGgufShapedFile(path);
     ASSERT_FALSE(ecvAssetIntegrity::PinnedDigest(name).isEmpty());
-    // No ledger yet: presence + GGUF magic acceptance (RMBG publishes no
-    // size, so there is no exact-size fallback).
-    EXPECT_TRUE(InstantMeshHelpers::isValidModelFile(path, name));
+    // The shared digest requires verification even without a published size.
+    EXPECT_FALSE(InstantMeshHelpers::isValidModelFile(path, name));
 
     // A recorded verification (size + mtime trust) stays accepted.
     ASSERT_TRUE(ecvAssetIntegrity::markVerified(

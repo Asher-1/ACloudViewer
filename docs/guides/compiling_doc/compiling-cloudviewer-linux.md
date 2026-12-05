@@ -9,7 +9,7 @@
 >
 > **One-click local builder (Ubuntu, pyenv path):** the script below automates
 > the whole Option A flow for a **fresh machine** — apt packages (skips what is
-> already installed), pyenv + Python 3.12, Vulkan SDK, VTK/PCL (prebuilt
+> already installed), pyenv + Python 3.13, Vulkan SDK, VTK/PCL (prebuilt
 > tarball via `docker/build_vtk_pcl_deps.sh consume`, source-build fallback),
 > configure, build and the `.run` installer:
 >
@@ -57,7 +57,7 @@
 | Item             | Requirement                                    |
 | ---------------- | ---------------------------------------------- |
 | **OS**           | Ubuntu 20.04 / 22.04 / 24.04                   |
-| **CMake**        | ≥ 3.20                                         |
+| **CMake**        | ≥ 3.24 — `util/install_deps_ubuntu.sh` auto-installs the pinned 3.31.10 pip wheel when the apt one is older (Ubuntu 20.04/22.04 ship 3.16/3.22) |
 | **Python**       | 3.10 – 3.13                                    |
 | **Compiler**     | GCC ≥ 9 or Clang (provided by `install_deps`)  |
 | **AICore GPU (default)** | **Vulkan** — `AICore_USE_VULKAN=ON` on Linux (CMake default); run `util/vulkan/install_vulkan_env.sh` or `install_deps_ubuntu.sh` for build-time SDK/glslc |
@@ -80,7 +80,7 @@
 
 ```bash
 # From the ACloudViewer repository root:
-utils/install_deps_ubuntu.sh assume-yes
+util/install_deps_ubuntu.sh assume-yes
 ```
 
 This script installs all required system packages (`xorg-dev`, `libglu1-mesa-dev`,
@@ -116,18 +116,18 @@ sudo apt install libxxf86vm-dev libudev-dev
 
 ```bash
 export PYENV_ROOT=~/.pyenv
-export PYTHON_VERSION=3.12
+export PYTHON_VERSION=3.13
 export PATH="$PYENV_ROOT/shims:$PYENV_ROOT/bin:$PYENV_ROOT/versions/$PYTHON_VERSION/bin:$PATH"
 
 # Install pyenv itself only when missing; `-s` skips versions that already
-# exist (note: a partial version like 3.12 resolves to the *latest* 3.12.x,
-# so an already-built 3.12.12 is reused through the symlink below).
+# exist (note: a partial version like 3.13 resolves to the *latest* 3.13.x,
+# so an already-built 3.13 patch release is reused through the symlink below).
 command -v pyenv >/dev/null 2>&1 || curl https://pyenv.run | bash
 pyenv update \
     && pyenv install -s $PYTHON_VERSION \
     && pyenv global $PYTHON_VERSION \
     && pyenv rehash
-# Pin "3.12" to the newest installed 3.12.x build (-sfn keeps this re-runnable).
+# Pin "3.13" to the newest installed 3.13.x build (-sfn keeps this re-runnable).
 _real=$(ls -d "$PYENV_ROOT"/versions/${PYTHON_VERSION}.* 2>/dev/null | sort -V | tail -1 | xargs basename)
 if [[ -n "${_real}" && "${_real}" != "${PYTHON_VERSION}" ]]; then
     ln -sfn "$PYENV_ROOT/versions/${_real}" "$PYENV_ROOT/versions/${PYTHON_VERSION}"
@@ -164,7 +164,7 @@ python -m pip install -r \
 #   Ubuntu apt (qtbase5-dev): /usr            (configs at
 #       /usr/lib/<arch>/cmake/Qt5 — NOT /usr/lib/x86_64-linux-gnu/qt5, which
 #       only holds plugins/qml)
-#   Qt online installer:      /opt/Qt/5.15.2/gcc_64  (or /opt/Qt5.14.2/5.14.2/gcc_64)
+#   Qt online installer:      /opt/Qt/5.15.2/gcc_64  (or /opt/Qt5.14.2/5.14.2/gcc_64 or /opt/qt515)
 QT_DIR="/opt/Qt5.14.2/5.14.2/gcc_64"
 
 mkdir -p build_app && cd build_app
@@ -276,6 +276,7 @@ cmake \
     -DPLUGIN_STANDARD_QOPENPCDET=ON \
     -DPLUGIN_STANDARD_QINSTANTMESH=ON \
     -DPLUGIN_STANDARD_QVLXSEEK=ON \
+    -DPLUGIN_STANDARD_QWEVISONE=ON \
     -DPLUGIN_STANDARD_QQUERYSPLAT=ON \
     -DPLUGIN_PYTHON=ON \
     -DBUILD_PYTHON_MODULE=ON \
@@ -381,7 +382,7 @@ python3 -c "import cloudViewer as cv3d; print(cv3d.__version__)"
 The base system tools are still needed even with Conda:
 
 ```bash
-utils/install_deps_ubuntu.sh assume-yes
+util/install_deps_ubuntu.sh assume-yes
 ```
 
 ### B2. Create the Conda environment
@@ -393,7 +394,7 @@ utils/install_deps_ubuntu.sh assume-yes
 > (`conda env remove -n cloudViewer`) and recreate it.
 
 ```bash
-PYTHON_VERSION=3.12
+PYTHON_VERSION=3.13
 cp .ci/conda_cloudViewer.yml /tmp/conda_cloudViewer.yml
 sed -i "s/3.10/${PYTHON_VERSION}/g" /tmp/conda_cloudViewer.yml
 
@@ -527,6 +528,7 @@ cmake \
     -DPLUGIN_STANDARD_QOPENPCDET=ON \
     -DPLUGIN_STANDARD_QINSTANTMESH=ON \
     -DPLUGIN_STANDARD_QVLXSEEK=ON \
+    -DPLUGIN_STANDARD_QWEVISONE=ON \
     -DPLUGIN_STANDARD_QQUERYSPLAT=ON \
     -DPLUGIN_PYTHON=ON \
     -DBUILD_PYTHON_MODULE=ON \
@@ -650,18 +652,21 @@ gdb python3
 ### Unit tests from CMake
 
 ```bash
-cd build
-cmake -DBUILD_UNIT_TESTS=ON ..
-make -j"$(nproc)"
-./bin/cloudviewer_test/tests
+# From the repository root; retain your configured platform options.
+cmake -S . -B build -DBUILD_UNIT_TESTS=ON
+cmake -DBUILD_DIR=build -DJOBS=4 -P tests/Run.cmake
 ```
+
+The root [tests module](../../../tests/README.md) builds prerequisites and runs every enabled first-party headless suite.
+Use `-DPROFILE=graphics`, `gpu`, `model`, or `all` for explicit capabilities;
+`ci,gpu` selects the union. Test sources stay with their production owner.
 
 ### Python unit tests
 
 ```bash
 pip install pytest
-make install-pip-package
-pytest ../python/test
+cmake --build build --target install-pip-package
+pytest python/test
 ```
 
 ---

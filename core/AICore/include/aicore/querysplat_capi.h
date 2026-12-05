@@ -89,6 +89,10 @@ AICORE_CAPI void aicore_querysplat_options_set_tto_lr(
 /** TTO LPIPS term weight (default 0.05; 0 skips the LPIPS metric graph). */
 AICORE_CAPI void aicore_querysplat_options_set_tto_lpips_weight(
         aicore_querysplat_options* opts, double weight);
+/** Optional explicit path to the prepared LPIPS model used by TTO. An empty
+ *  path preserves the native task cache default. */
+AICORE_CAPI void aicore_querysplat_options_set_tto_lpips_model(
+        aicore_querysplat_options* opts, const char* model_path);
 /** Gaussian PLY export opacity threshold (default 0.05; the official
  *  --gaussian_save_opacity_threshold). */
 AICORE_CAPI void aicore_querysplat_options_set_opacity_threshold(

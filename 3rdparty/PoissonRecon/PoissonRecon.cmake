@@ -95,6 +95,8 @@ target_include_directories(poisson_recon_lib
         $<BUILD_INTERFACE:${CMAKE_CURRENT_LIST_DIR}/PoissonReconLib>
 )
 target_compile_definitions(poisson_recon_lib PRIVATE RELEASE)
+install(TARGETS poisson_recon_lib EXPORT ACloudViewerTargets
+        ARCHIVE DESTINATION ${CloudViewer_INSTALL_LIB_DIR})
 if(MSVC)
     target_compile_options(poisson_recon_lib PRIVATE /bigobj)
 endif()

@@ -8,6 +8,7 @@
 #include "VideoTab.h"
 
 #include <CVLog.h>
+#include <QtCompat.h>
 #include <aicore/backend_capi.h>
 #include <aicore/sam3_capi.h>
 #include <ecvAICoreDeviceUiHelper.h>
@@ -192,13 +193,22 @@ VideoTab::VideoTab(QWidget* parent) : QWidget(parent) {
 VideoTab::~VideoTab() {
     releaseModel();
     if (m_reader) {
+#ifdef HAS_OPENCV_FACE_CAPTURE
         m_reader->release();
+#endif
         delete m_reader;
         m_reader = nullptr;
     }
 }
 
 void VideoTab::releaseModel() {
+    // This is the dialog-close owner as well as explicit model release.
+    // Keep a shared cache preparation alive for peers, but detach its UI
+    // intent.
+    m_testDataDownloadInProgress = false;
+    setTestDataControlsEnabled(true);
+    if (m_progress) m_progress->setVisible(false);
+    if (m_downloadLabel) m_downloadLabel->setVisible(false);
     if (!m_videoExportDir.isEmpty())
         finishVideoExport(false, tr("Model released."));
     if (m_exportVideoBtn) m_exportVideoBtn->setEnabled(false);
@@ -279,7 +289,7 @@ void VideoTab::setupUi() {
     modeGroup->addButton(m_modeText, 0);
     modeGroup->addButton(m_modeBox, 1);
     modeGroup->addButton(m_modePoints, 2);
-    connect(modeGroup, QOverload<int>::of(&QButtonGroup::buttonClicked), this,
+    connect(modeGroup, qtCompatButtonGroupIdClicked(), this,
             &VideoTab::onModeChanged);
 
     m_textPrompt = new QLineEdit();
@@ -336,6 +346,7 @@ void VideoTab::setupUi() {
             tr("Download (cached) and open the selected sample video for "
                "one-click testing"));
     m_openBtn = new QPushButton(tr("Open video..."));
+    m_openBtn->setEnabled(VideoPlaybackWidget::isAvailable());
 
     row1b->addWidget(m_testVideoCombo);
     row1b->addWidget(m_testDataBtn);
@@ -355,11 +366,6 @@ void VideoTab::setupUi() {
     m_modelCombo->setObjectName(QStringLiteral("SAM3VideoModel"));
     m_modelCombo->setMinimumWidth(ecvAICoreUi::dpiScaled(240));
     m_loadBtn = new QPushButton(tr("Load"));
-    m_loadBtn->setStyleSheet(
-            "QPushButton { background: #00897b; color: white; font-weight: "
-            "bold;"
-            "  border: none; border-radius: 4px; padding: 5px 14px; }"
-            "QPushButton:hover { background: #00796b; }");
     // No manual Load step: the model loads automatically on first use
     // (Play / Step / Reset / annotate), matching upstream main_video.cpp.
     // The button is kept hidden for the Browse fallback in onLoadModel().
@@ -566,6 +572,8 @@ void VideoTab::populateModelCombo() {
     for (int i = 0; i < n; ++i) {
         const auto* entry = aicore_sam3_model_at(i);
         if (!entry || !entry->filename) continue;
+        // SAM-HQ provides still-image masks without a video-memory tracker.
+        if (qstrcmp(entry->model_family, "sam-hq") == 0) continue;
         const QString file = cacheDir + QLatin1Char('/') +
                              QString::fromUtf8(entry->filename);
         QFileInfo fi(file);
@@ -699,6 +707,10 @@ void VideoTab::onOpenVideo() {
 }
 
 void VideoTab::openVideoFile(const QString& path) {
+#ifndef HAS_OPENCV_FACE_CAPTURE
+    Q_UNUSED(path);
+    setStatus(tr("Video capture is unavailable in this build."));
+#else
     if (!m_videoExportDir.isEmpty())
         finishVideoExport(false, tr("Video changed."));
     // A stale playback timer must never fire into the newly opened video
@@ -793,6 +805,7 @@ void VideoTab::openVideoFile(const QString& path) {
         m_trackerPromptDirty = true;
         m_pendingRetrack = true;
     }
+#endif
 }
 
 void VideoTab::onLoadModel() {
@@ -1151,10 +1164,13 @@ void VideoTab::trackNextFrame() {
         setStatus(tr("End of video."));
         return;
     }
+#ifdef HAS_OPENCV_FACE_CAPTURE
     m_reader->seekToFrame(m_currentFrame);
     m_reader->readFrame();  // async: frameReady() delivers the decoded frame
+#endif
 }
 
+#ifdef HAS_OPENCV_FACE_CAPTURE
 void VideoTab::onFrameReady(const cv::Mat& rgbFrame, int frameIndex) {
     if (!m_videoExportDir.isEmpty() &&
         frameIndex != m_videoExportExpectedFrame) {
@@ -1206,6 +1222,7 @@ void VideoTab::onFrameReady(const cv::Mat& rgbFrame, int frameIndex) {
         schedulePlayback();
     }
 }
+#endif
 
 void VideoTab::onFrameResult(const SAM3WorkerResult& result, int frameIndex) {
     // A latest-wins worker can finish an older request after a newer frame was
@@ -1883,7 +1900,7 @@ void VideoTab::finishVideoExport(bool complete, const QString& error) {
         m_videoExportProgress->deleteLater();
         m_videoExportProgress = nullptr;
     }
-    m_openBtn->setEnabled(true);
+    m_openBtn->setEnabled(VideoPlaybackWidget::isAvailable());
     m_testVideoCombo->setEnabled(true);
     m_testDataBtn->setEnabled(true);
     m_resetBtn->setEnabled(true);
@@ -2163,11 +2180,6 @@ void VideoTab::onUseTestData() {
     if (loadRequestedTestVideo()) return;
 
     auto& repo = ecvTestDataRepository::instance();
-    if (repo.isDownloadInProgress()) {
-        appendLog(tr("[Test data] Another test-data download is running."));
-        return;
-    }
-
     const auto kind = ecvTestDataRepository::Dataset::SAM3;
     m_testDataDownloadInProgress = true;
     setTestDataControlsEnabled(false);

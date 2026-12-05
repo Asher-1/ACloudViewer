@@ -5,7 +5,12 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 
+// VTK's TBB backend declares emit(), which must precede Qt's emit macro.
+// clang-format off
+#include <vtkSMPTools.h>
+
 #include "cvSelectionHighlighter.h"
+// clang-format on
 
 #include "cvSelectionPipeline.h"
 #include "cvViewSelectionManager.h"
@@ -13,6 +18,7 @@
 // LOCAL
 #include <QVector>
 #include <algorithm>
+#include <deque>
 #include <vector>
 
 #include "Visualization/VtkVis.h"
@@ -33,6 +39,7 @@
 #include <VtkRendering/Core/VtkLODHelper.h>
 #include <VtkRendering/Core/VtkRenderingUtils.h>
 
+#include <QAbstractEventDispatcher>
 #include <QCoreApplication>
 #include <QTimer>
 #include <QWidget>
@@ -57,6 +64,7 @@
 #include <vtkMapper.h>
 #include <vtkMaskPoints.h>
 #include <vtkPointData.h>
+#include <vtkPointSet.h>
 #include <vtkPoints.h>
 #include <vtkPolyData.h>
 #include <vtkPolyDataMapper.h>
@@ -70,6 +78,7 @@
 #include <vtkSelectionNode.h>
 #include <vtkTextProperty.h>
 #include <vtkTransform.h>
+#include <vtkTransformPolyDataFilter.h>
 #include <vtkUnsignedCharArray.h>
 #include <vtkUnstructuredGrid.h>
 
@@ -100,9 +109,61 @@ static vtkSmartPointer<vtkActor> cloneHighlightActor(vtkActor* source) {
     return clone;
 }
 
+namespace {
+
+// The merged overlay is a pure function of its resolved blocks: display
+// geometry version, actor transform version and effective local IDs. The
+// active-view highlight, the all-view refresh, comparative/slice views and
+// annotations request the same overlay within one commit, so the last few
+// results are remembered instead of re-extracting, re-baking transforms and
+// re-appending for every caller. Appearance is not part of the key: it is
+// applied to the view-owned actor property.
+struct OverlayBlockKey {
+    vtkWeakPointer<vtkPolyData> poly;
+    vtkMTimeType polyMTime = 0;
+    vtkWeakPointer<vtkActor> actor;
+    vtkMTimeType actorMTime = 0;
+    QVector<qint64> ids;  ///< implicitly shared: keying copies no IDs
+
+    bool matches(const cvActorSelectionInfo& info) const {
+        return poly.GetPointer() == info.polyData.GetPointer() &&
+               actor.GetPointer() == info.actor.GetPointer() &&
+               polyMTime == info.polyData->GetMTime() &&
+               actorMTime == info.actor->GetMTime() && ids == info.selectedIds;
+    }
+};
+
+struct OverlayMemoEntry {
+    int association = -1;
+    QVector<OverlayBlockKey> blocks;
+    vtkSmartPointer<vtkPolyData> merged;
+};
+
+// Explicit budget: a hot invert must not retain unbounded full-size geometry.
+constexpr size_t kOverlayMemoEntries = 4;
+constexpr vtkIdType kOverlayMemoPoints = 2000000;
+
+// The highlighter owns the cache contents: prepareForShutdown() and
+// clearHighlights() empty it, and prepareForShutdown() also runs from
+// ~cvViewSelectionManager. That singleton is constructed before the first
+// overlay is built, so its destructor runs *after* namespace-scope statics are
+// destroyed — a static deque would already be gone by then and clearing it
+// would destroy its elements twice. Keep the storage alive for the whole
+// process so the highlighter stays the cache's only owner.
+std::deque<OverlayMemoEntry>& overlayMemo() {
+    static auto* memo = new std::deque<OverlayMemoEntry>;
+    return *memo;
+}
+
+void clearOverlayMemo() { overlayMemo().clear(); }
+
+}  // namespace
+
 void cvSelectionHighlighter::prepareForShutdown() {
     if (m_shuttingDown) return;
     m_shuttingDown = true;
+    if (m_viewUpdateTimer) m_viewUpdateTimer->stop();
+    clearOverlayMemo();
     m_highlightInstances.clear();
     m_hoverActor = nullptr;
     m_preselectedActor = nullptr;
@@ -114,6 +175,20 @@ void cvSelectionHighlighter::prepareForShutdown() {
 void cvSelectionHighlighter::scheduleAllViewsUpdate() const {
     if (m_shuttingDown) return;
     if (!QCoreApplication::instance()) return;
+
+    // One selection commit must produce one redraw. Every schedule request
+    // within the same event-loop turn is coalesced into a single deferred
+    // refresh (ParaView issues exactly one StillRender per selection Show).
+    // Without a running event loop (headless probes/tests) refresh now.
+    if (!m_viewUpdateTimer || !QAbstractEventDispatcher::instance()) {
+        flushViewsUpdate();
+        return;
+    }
+    if (!m_viewUpdateTimer->isActive()) m_viewUpdateTimer->start();
+}
+
+void cvSelectionHighlighter::flushViewsUpdate() const {
+    if (m_shuttingDown) return;
 
     Visualization::VtkVis* vis = getVtkVis();
     const auto& views = ecvViewManager::instance().getAllViews();
@@ -178,6 +253,29 @@ static const char* overlayIdForMode(
     }
 }
 
+void cvSelectionHighlighter::refreshOverlayStyle(HighlightMode mode) const {
+    if (m_shuttingDown) return;
+    const auto style = overlayStyleForMode(mode);
+    const std::string id = overlayIdForMode(mode);
+    for (auto* view : ecvViewManager::instance().getAllViews()) {
+        auto* glView = dynamic_cast<vtkGLView*>(view);
+        auto* vis = glView ? dynamic_cast<Visualization::VtkVis*>(
+                                     glView->getVisualizer3D())
+                           : nullptr;
+        if (!vis || !vis->contains(id)) continue;
+        vtkActor* actor = vis->getActorById(id);
+        if (!actor || !actor->GetProperty()) continue;
+        // Appearance only: no re-extraction and no whole-cloud RGB rebuild.
+        if (auto* mapper = actor->GetMapper()) mapper->ScalarVisibilityOff();
+        vtkProperty* prop = actor->GetProperty();
+        prop->SetColor(style.color[0], style.color[1], style.color[2]);
+        prop->SetOpacity(style.opacity);
+        prop->SetPointSize(style.pointSize);
+        prop->SetLineWidth(style.lineWidth);
+        actor->Modified();
+    }
+}
+
 static vtkSmartPointer<vtkPolyData> extractSelectionPolyData(
         vtkPolyData* polyData,
         vtkIdTypeArray* selection,
@@ -215,7 +313,11 @@ static vtkSmartPointer<vtkPolyData> extractSelectionPolyData(
 
     vtkSmartPointer<vtkExtractSelection> extractor =
             vtkSmartPointer<vtkExtractSelection>::New();
-    extractor->SetInputData(0, polyData);
+    // VTK may add/replace vtkOriginal*Ids on its input while extracting.
+    // Isolate the attribute containers without copying the large geometry.
+    vtkNew<vtkPolyData> selectionInput;
+    selectionInput->ShallowCopy(polyData);
+    extractor->SetInputData(0, selectionInput);
     extractor->SetInputData(1, vtkSel);
     extractor->Update();
 
@@ -238,6 +340,53 @@ static vtkSmartPointer<vtkPolyData> extractSelectionPolyData(
     return result;
 }
 
+// Mirrors vtkExtractSelection::ExtractSelectedPoints: preallocated points,
+// parallel coordinate copy and a bulk vertex connectivity array instead of
+// per-point InsertNextPoint/InsertNextCell growth.
+static vtkSmartPointer<vtkPolyData> buildVertexMarkers(
+        vtkPointSet* source, vtkIdTypeArray* selection) {
+    const vtkIdType numPoints = source->GetNumberOfPoints();
+    std::vector<vtkIdType> ids;
+    ids.reserve(static_cast<size_t>(selection->GetNumberOfTuples()));
+    for (vtkIdType i = 0; i < selection->GetNumberOfTuples(); ++i) {
+        const vtkIdType id = selection->GetValue(i);
+        if (id >= 0 && id < numPoints) ids.push_back(id);
+    }
+    const vtkIdType n = static_cast<vtkIdType>(ids.size());
+    if (n == 0) return {};
+
+    vtkNew<vtkPoints> pts;
+    pts->SetDataType(source->GetPoints()->GetDataType());
+    pts->SetNumberOfPoints(n);
+    vtkSMPTools::For(0, n, [&](vtkIdType begin, vtkIdType end) {
+        double p[3];
+        for (vtkIdType i = begin; i < end; ++i) {
+            source->GetPoint(ids[static_cast<size_t>(i)], p);
+            pts->SetPoint(i, p);
+        }
+    });
+
+    // One vtk_vertex per point: connectivity is 0..n-1, offsets 0..n.
+    vtkNew<vtkIdTypeArray> connectivity;
+    connectivity->SetNumberOfValues(n);
+    vtkNew<vtkIdTypeArray> offsets;
+    offsets->SetNumberOfValues(n + 1);
+    vtkSMPTools::For(0, n, [&](vtkIdType begin, vtkIdType end) {
+        for (vtkIdType i = begin; i < end; ++i) {
+            connectivity->SetValue(i, i);
+            offsets->SetValue(i, i);
+        }
+    });
+    offsets->SetValue(n, n);
+    vtkNew<vtkCellArray> verts;
+    verts->SetData(offsets, connectivity);
+
+    vtkSmartPointer<vtkPolyData> marker = vtkSmartPointer<vtkPolyData>::New();
+    marker->SetPoints(pts);
+    marker->SetVerts(verts);
+    return marker;
+}
+
 static vtkSmartPointer<vtkPolyData> buildSelectionMarkerPolyData(
         vtkPolyData* polyData,
         vtkIdTypeArray* selection,
@@ -246,43 +395,17 @@ static vtkSmartPointer<vtkPolyData> buildSelectionMarkerPolyData(
         return {};
     }
 
-    const bool isPointSelection = (fieldAssociation != 0);
-    vtkSmartPointer<vtkPolyData> marker = vtkSmartPointer<vtkPolyData>::New();
-    vtkNew<vtkPoints> pts;
-    vtkNew<vtkCellArray> verts;
-
-    if (isPointSelection) {
-        for (vtkIdType i = 0; i < selection->GetNumberOfTuples(); ++i) {
-            const vtkIdType pid = selection->GetValue(i);
-            if (pid < 0 || pid >= polyData->GetNumberOfPoints()) continue;
-            double p[3];
-            polyData->GetPoint(pid, p);
-            const vtkIdType newId = pts->InsertNextPoint(p);
-            verts->InsertNextCell(1);
-            verts->InsertCellPoint(newId);
-        }
-    } else {
-        vtkNew<vtkCellCenters> centers;
-        centers->SetInputData(polyData);
-        centers->VertexCellsOn();
-        centers->Update();
-        auto* centersPoly = centers->GetOutput();
-        if (!centersPoly) return {};
-        for (vtkIdType i = 0; i < selection->GetNumberOfTuples(); ++i) {
-            const vtkIdType cid = selection->GetValue(i);
-            if (cid < 0 || cid >= centersPoly->GetNumberOfPoints()) continue;
-            double p[3];
-            centersPoly->GetPoint(cid, p);
-            const vtkIdType newId = pts->InsertNextPoint(p);
-            verts->InsertNextCell(1);
-            verts->InsertCellPoint(newId);
-        }
+    if (fieldAssociation != 0) {
+        return buildVertexMarkers(polyData, selection);
     }
 
-    if (pts->GetNumberOfPoints() == 0) return {};
-    marker->SetPoints(pts);
-    marker->SetVerts(verts);
-    return marker;
+    vtkNew<vtkCellCenters> centers;
+    centers->SetInputData(polyData);
+    centers->VertexCellsOn();
+    centers->Update();
+    auto* centersPoly = centers->GetOutput();
+    if (!centersPoly) return {};
+    return buildVertexMarkers(centersPoly, selection);
 }
 
 void cvSelectionHighlighter::clearSelectionOverlay(Visualization::VtkVis* vis,
@@ -302,11 +425,34 @@ void cvSelectionHighlighter::clearAllSelectionOverlays(
     clearSelectionOverlay(vis, kPreselectOverlayId);
 }
 
+cvSelectionHighlighter::SelectionOverlayStyle
+cvSelectionHighlighter::overlayStyleForMode(HighlightMode mode) {
+    SelectionOverlayStyle style;
+    const auto* highlighter =
+            cvViewSelectionManager::instance()->getHighlighter();
+    if (!highlighter) {
+        // No shared state yet: ParaView InteractiveSelectionColor.
+        if (mode == HOVER || mode == PRESELECTED) style.color[0] = 0.5;
+        return style;
+    }
+    if (const double* color = highlighter->getHighlightColor(mode)) {
+        style.color[0] = color[0];
+        style.color[1] = color[1];
+        style.color[2] = color[2];
+    }
+    style.opacity = highlighter->getHighlightOpacity(mode);
+    style.pointSize = static_cast<float>(highlighter->getPointSize(mode));
+    style.lineWidth = static_cast<float>(highlighter->getLineWidth(mode));
+    return style;
+}
+
 void cvSelectionHighlighter::styleSelectionOverlayProperty(
-        vtkProperty* prop, SelectionOverlayKind kind) {
+        vtkProperty* prop,
+        SelectionOverlayKind kind,
+        const SelectionOverlayStyle& style) {
     if (!prop) return;
-    prop->SetColor(1.0, 0.0, 1.0);
-    prop->SetOpacity(1.0);
+    prop->SetColor(style.color[0], style.color[1], style.color[2]);
+    prop->SetOpacity(style.opacity);
     prop->SetAmbient(1.0);
     prop->SetDiffuse(0.0);
     prop->SetSpecular(0.0);
@@ -315,17 +461,19 @@ void cvSelectionHighlighter::styleSelectionOverlayProperty(
     prop->SetRenderPointsAsSpheres(false);
     if (kind == SelectionOverlayPoints) {
         prop->SetRepresentationToPoints();
-        prop->SetPointSize(5.0f);
+        prop->SetPointSize(style.pointSize);
         prop->EdgeVisibilityOff();
     } else if (kind == SelectionOverlaySurface) {
         prop->SetRepresentationToWireframe();
         prop->EdgeVisibilityOff();
-        prop->SetLineWidth(2.0f);
+        prop->SetLineWidth(style.lineWidth);
     }
 }
 
 vtkSmartPointer<vtkActor> cvSelectionHighlighter::createSelectionOverlayActor(
-        vtkPolyData* poly, SelectionOverlayKind kind) {
+        vtkPolyData* poly,
+        SelectionOverlayKind kind,
+        const SelectionOverlayStyle& style) {
     if (!poly) return {};
 
     if (kind == SelectionOverlayPoints) {
@@ -335,7 +483,7 @@ vtkSmartPointer<vtkActor> cvSelectionHighlighter::createSelectionOverlayActor(
         mapper->ScalarVisibilityOff();
         auto actor = vtkSmartPointer<vtkActor>::New();
         actor->SetMapper(mapper);
-        styleSelectionOverlayProperty(actor->GetProperty(), kind);
+        styleSelectionOverlayProperty(actor->GetProperty(), kind, style);
         actor->SetPickable(0);
         return actor;
     }
@@ -351,7 +499,7 @@ vtkSmartPointer<vtkActor> cvSelectionHighlighter::createSelectionOverlayActor(
             mapper->SetRelativeCoincidentTopologyPolygonOffsetParameters(-1,
                                                                          -1);
         }
-        styleSelectionOverlayProperty(actor->GetProperty(), kind);
+        styleSelectionOverlayProperty(actor->GetProperty(), kind, style);
         actor->SetPickable(0);
         return actor.GetPointer();
     }
@@ -359,18 +507,33 @@ vtkSmartPointer<vtkActor> cvSelectionHighlighter::createSelectionOverlayActor(
     return {};
 }
 
-void cvSelectionHighlighter::applySelectionOverlay(Visualization::VtkVis* vis,
-                                                   vtkPolyData* poly,
-                                                   SelectionOverlayKind kind,
-                                                   const char* overlayId,
-                                                   bool interactiveColor) {
+void cvSelectionHighlighter::applySelectionOverlay(
+        Visualization::VtkVis* vis,
+        vtkPolyData* poly,
+        SelectionOverlayKind kind,
+        const char* overlayId,
+        const SelectionOverlayStyle& style) {
     if (!vis || !poly) return;
     const char* id = overlayId ? overlayId : kSelectionOverlayId;
-    clearSelectionOverlay(vis, id);
 
-    const double cr = interactiveColor ? 0.5 : 1.0;
-    const double cg = 0.0;
-    const double cb = 1.0;
+    // The actor belongs to this view; when its representation already matches,
+    // swapping the mapper input reuses it instead of rebuilding mapper and GPU
+    // buffers for every selection update.
+    const int wantedRepresentation =
+            kind == SelectionOverlayPoints ? VTK_POINTS : VTK_WIREFRAME;
+    vtkActor* existing = vis->contains(id) ? vis->getActorById(id) : nullptr;
+    const bool usable =
+            existing && existing->GetProperty() &&
+            existing->GetProperty()->GetRepresentation() ==
+                    wantedRepresentation &&
+            (kind == SelectionOverlayPoints || poly->GetNumberOfCells() > 0);
+    if (usable && vis->updatePointCloud(poly, id)) {
+        if (auto* mapper = existing->GetMapper()) mapper->ScalarVisibilityOff();
+        styleSelectionOverlayProperty(existing->GetProperty(), kind, style);
+        existing->SetPickable(0);
+        return;
+    }
+    clearSelectionOverlay(vis, id);
 
     if (kind == SelectionOverlayPoints) {
         if (!vis->addPointCloud(poly, id)) {
@@ -379,17 +542,20 @@ void cvSelectionHighlighter::applySelectionOverlay(Visualization::VtkVis* vis,
                     "overlay");
             return;
         }
-        vis->setPointCloudUniqueColor(cr, cg, cb, id);
+        vis->setPointCloudUniqueColor(style.color[0], style.color[1],
+                                      style.color[2], id);
         vis->setPointCloudRenderingProperties(
-                Visualization::VtkVis::PCL_VISUALIZER_POINT_SIZE, 5.0, id);
+                Visualization::VtkVis::PCL_VISUALIZER_POINT_SIZE,
+                style.pointSize, id);
         vis->setPointCloudRenderingProperties(
                 Visualization::VtkVis::PCL_VISUALIZER_REPRESENTATION,
                 Visualization::VtkVis::PCL_VISUALIZER_REPRESENTATION_POINTS,
                 id);
         if (vtkActor* a = vis->getActorById(id)) {
+            // Single-color appearance must win over any scalar array.
+            if (auto* mapper = a->GetMapper()) mapper->ScalarVisibilityOff();
             styleSelectionOverlayProperty(a->GetProperty(),
-                                          SelectionOverlayPoints);
-            a->GetProperty()->SetColor(cr, cg, cb);
+                                          SelectionOverlayPoints, style);
             a->SetPickable(0);
         }
         return;
@@ -402,17 +568,25 @@ void cvSelectionHighlighter::applySelectionOverlay(Visualization::VtkVis* vis,
                     "surface overlay");
             return;
         }
+        if (vtkActor* actor = vis->getActorById(id)) {
+            if (auto* mapper = actor->GetMapper())
+                mapper->ScalarVisibilityOff();
+            styleSelectionOverlayProperty(actor->GetProperty(),
+                                          SelectionOverlaySurface, style);
+            actor->SetPickable(0);
+        }
     }
 }
 
 static cvSelectionHighlighter::SelectionOverlayKind
-upsertParaViewSelectionOverlay(Visualization::VtkVis* vis,
-                               vtkPolyData* polyData,
-                               vtkIdTypeArray* selection,
-                               int fieldAssociation,
-                               vtkSmartPointer<vtkPolyData>& outPoly,
-                               const char* overlayId = kSelectionOverlayId,
-                               bool interactiveColor = false) {
+upsertParaViewSelectionOverlay(
+        Visualization::VtkVis* vis,
+        vtkPolyData* polyData,
+        vtkIdTypeArray* selection,
+        int fieldAssociation,
+        vtkSmartPointer<vtkPolyData>& outPoly,
+        const char* overlayId,
+        const cvSelectionHighlighter::SelectionOverlayStyle& style) {
     outPoly = nullptr;
     if (!vis) return cvSelectionHighlighter::SelectionOverlayNone;
 
@@ -423,7 +597,7 @@ upsertParaViewSelectionOverlay(Visualization::VtkVis* vis,
         if (!outPoly) return cvSelectionHighlighter::SelectionOverlayNone;
         cvSelectionHighlighter::applySelectionOverlay(
                 vis, outPoly, cvSelectionHighlighter::SelectionOverlayPoints,
-                overlayId, interactiveColor);
+                overlayId, style);
         return cvSelectionHighlighter::SelectionOverlayPoints;
     }
 
@@ -431,7 +605,7 @@ upsertParaViewSelectionOverlay(Visualization::VtkVis* vis,
     if (!outPoly) return cvSelectionHighlighter::SelectionOverlayNone;
     cvSelectionHighlighter::applySelectionOverlay(
             vis, outPoly, cvSelectionHighlighter::SelectionOverlaySurface,
-            overlayId, interactiveColor);
+            overlayId, style);
     return cvSelectionHighlighter::SelectionOverlaySurface;
 }
 
@@ -537,6 +711,12 @@ cvSelectionHighlighter::cvSelectionHighlighter()
     m_preselectedActorId = "__highlight_preselected__";
     m_selectedActorId = "__highlight_selected__";
     m_boundaryActorId = "__highlight_boundary__";
+
+    m_viewUpdateTimer = new QTimer(this);
+    m_viewUpdateTimer->setSingleShot(true);
+    m_viewUpdateTimer->setInterval(0);
+    connect(m_viewUpdateTimer, &QTimer::timeout, this,
+            [this]() { flushViewsUpdate(); });
 }
 
 //-----------------------------------------------------------------------------
@@ -547,9 +727,19 @@ cvSelectionHighlighter::~cvSelectionHighlighter() {
 
 //-----------------------------------------------------------------------------
 void cvSelectionHighlighter::setVisualizer(ecvGenericVisualizer3D* viewer) {
+    if (getVisualizer() == viewer) return;
+    // Preselection belongs to the old view, unlike source-qualified selection.
+    if (auto* oldVis = getVtkVis()) {
+        clearSelectionOverlay(oldVis, kHoverOverlayId);
+        clearSelectionOverlay(oldVis, kPreselectOverlayId);
+    }
     cvGenericSelectionTool::setVisualizer(viewer);
-    pruneSelectionOverlayRenderers(
-            getVtkVis() ? getVtkVis()->getCurrentRenderer() : nullptr);
+    auto* vis = getVtkVis();
+    pruneSelectionOverlayRenderers(vis ? vis->getCurrentRenderer() : nullptr);
+    if (vis) {
+        renderSelectionForView(
+                vis, cvViewSelectionManager::instance()->currentSelection());
+    }
 }
 
 //-----------------------------------------------------------------------------
@@ -591,8 +781,10 @@ void cvSelectionHighlighter::setHighlightColor(double r,
         if (actor && *actor) {
             (*actor)->GetProperty()->SetColor(r, g, b);
             (*actor)->Modified();
-            scheduleAllViewsUpdate();
         }
+        // The rendered selection is the VtkVis overlay, not the legacy actor.
+        refreshOverlayStyle(mode);
+        if (changed) scheduleAllViewsUpdate();
 
         // Emit signals for property change notification
         if (changed) {
@@ -635,12 +827,12 @@ void cvSelectionHighlighter::setHighlightOpacity(double opacity,
     if (actor && *actor) {
         (*actor)->GetProperty()->SetOpacity(opacity);
         (*actor)->Modified();  // Mark actor as modified for VTK pipeline
-
-        scheduleAllViewsUpdate();
     }
+    refreshOverlayStyle(mode);
 
     // Emit signals for property change notification
     if (oldOpacity != opacity) {
+        scheduleAllViewsUpdate();
         emit opacityChanged(static_cast<int>(mode));
         emit propertiesChanged();
     }
@@ -753,7 +945,7 @@ bool cvSelectionHighlighter::highlightSelection(
         if (vis) {
             overlayKind = static_cast<int>(upsertParaViewSelectionOverlay(
                     vis, polyData, selection, fieldAssociation, overlayPoly,
-                    kSelectionOverlayId, false));
+                    kSelectionOverlayId, overlayStyleForMode(SELECTED)));
         }
         if (overlayKind == SelectionOverlayNone) {
             return false;
@@ -768,10 +960,9 @@ bool cvSelectionHighlighter::highlightSelection(
         Visualization::VtkVis* vis = getVtkVis();
         if (!vis) return false;
         vtkSmartPointer<vtkPolyData> overlayPoly;
-        const bool interactive = true;
         auto kind = upsertParaViewSelectionOverlay(
                 vis, polyData, selection, fieldAssociation, overlayPoly,
-                overlayIdForMode(mode), interactive);
+                overlayIdForMode(mode), overlayStyleForMode(mode));
         if (kind == SelectionOverlayNone) {
             return false;
         }
@@ -799,102 +990,136 @@ bool cvSelectionHighlighter::highlightSelection(
 }
 
 //-----------------------------------------------------------------------------
+vtkSmartPointer<vtkPolyData> cvSelectionHighlighter::buildSelectionOverlay(
+        const cvSelectionData& resolvedSelection) {
+    const int association =
+            static_cast<int>(resolvedSelection.fieldAssociation());
+    const bool isPointSelection = (resolvedSelection.fieldAssociation() !=
+                                   cvSelectionData::FieldAssociation::CELLS);
+
+    QVector<const cvActorSelectionInfo*> participants;
+    QVector<OverlayBlockKey> keys;
+    // actorInfos() returns a copy; keep it alive while participants point into
+    // it.
+    const QVector<cvActorSelectionInfo> infos = resolvedSelection.actorInfos();
+    for (const auto& info : infos) {
+        if (!info.actor || !info.polyData || info.selectedIds.isEmpty())
+            continue;
+        participants.append(&info);
+        keys.append({info.polyData, info.polyData->GetMTime(), info.actor,
+                     info.actor->GetMTime(), info.selectedIds});
+    }
+
+    auto& memo = overlayMemo();
+    for (auto it = memo.begin(); it != memo.end(); ++it) {
+        if (it->association != association || it->blocks.size() != keys.size())
+            continue;
+        bool same = true;
+        for (int i = 0; i < keys.size(); ++i) {
+            if (!it->blocks[i].matches(*participants[i])) {
+                same = false;
+                break;
+            }
+        }
+        if (!same) continue;
+        vtkSmartPointer<vtkPolyData> hit = it->merged;
+        // Most recently used last: the next request is usually this one.
+        std::rotate(it, it + 1, memo.end());
+        return hit;
+    }
+
+    vtkNew<vtkAppendPolyData> append;
+    bool anyBlock = false;
+    for (const cvActorSelectionInfo* participant : participants) {
+        const auto& info = *participant;
+        vtkNew<vtkIdTypeArray> ids;
+        ids->SetNumberOfTuples(static_cast<vtkIdType>(info.selectedIds.size()));
+        for (vtkIdType k = 0; k < ids->GetNumberOfTuples(); ++k) {
+            ids->SetValue(k, static_cast<vtkIdType>(info.selectedIds[k]));
+        }
+        vtkSmartPointer<vtkPolyData> blockOverlay;
+        if (isPointSelection) {
+            blockOverlay = buildSelectionMarkerPolyData(info.polyData, ids,
+                                                        association);
+        } else {
+            blockOverlay =
+                    extractSelectionPolyData(info.polyData, ids, association);
+        }
+        if (blockOverlay && blockOverlay->GetNumberOfPoints() > 0) {
+            // Each selection node indexes its actor's LOCAL geometry.
+            // The merged overlay has no source actor transform, so bake
+            // each actor matrix before merging (composite actors normally
+            // have identity matrices and already-world-space blocks).
+            if (info.actor && !info.actor->GetIsIdentity()) {
+                vtkNew<vtkTransform> transform;
+                transform->SetMatrix(info.actor->GetMatrix());
+                vtkNew<vtkTransformPolyDataFilter> toWorld;
+                toWorld->SetTransform(transform);
+                toWorld->SetInputData(blockOverlay);
+                toWorld->Update();
+                blockOverlay = toWorld->GetOutput();
+            }
+            append->AddInputData(blockOverlay);
+            anyBlock = true;
+        }
+    }
+    if (!anyBlock) return {};
+    append->Update();
+    vtkSmartPointer<vtkPolyData> merged = append->GetOutput();
+    if (!merged || merged->GetNumberOfPoints() == 0) return {};
+
+    if (merged->GetNumberOfPoints() <= kOverlayMemoPoints) {
+        memo.push_back({association, keys, merged});
+        vtkIdType total = 0;
+        for (const auto& entry : memo)
+            total += entry.merged->GetNumberOfPoints();
+        while (!memo.empty() && (memo.size() > kOverlayMemoEntries ||
+                                 total > kOverlayMemoPoints)) {
+            total -= memo.front().merged->GetNumberOfPoints();
+            memo.pop_front();
+        }
+    }
+    return merged;
+}
+
+vtkSmartPointer<vtkPolyData> cvSelectionHighlighter::renderSelectionForView(
+        Visualization::VtkVis* vis,
+        const cvSelectionData& selection,
+        HighlightMode mode) {
+    if (!vis) return {};
+    const char* id = overlayIdForMode(mode);
+    const auto resolved =
+            cvSelectionPipeline::resolveSelectionForView(selection, vis);
+    auto poly = buildSelectionOverlay(resolved);
+    if (!poly) {
+        clearSelectionOverlay(vis, id);
+        return {};
+    }
+    const auto kind = selection.fieldAssociation() == cvSelectionData::POINTS
+                              ? SelectionOverlayPoints
+                              : SelectionOverlaySurface;
+    applySelectionOverlay(vis, poly, kind, id, overlayStyleForMode(mode));
+    return poly;
+}
+
 bool cvSelectionHighlighter::highlightSelection(
         const cvSelectionData& selectionData, HighlightMode mode) {
-    // High-level interface that accepts cvSelectionData directly
-    // This keeps UI code (like MainWindow) free from VTK types
-
-    if (selectionData.isEmpty()) {
-        CVLog::Warning("[cvSelectionHighlighter] Selection data is empty");
-        return false;
+    if (!m_enabled || !m_viewer) return false;
+    if (mode == SELECTED) {
+        removeActorFromVisualizer(m_selectedActorId);
+        m_selectedActor = nullptr;
     }
-
-    // actorInfo IDs address the displayed polydata. Primary IDs may instead
-    // address the source object after vtkOriginal{Point,Cell}Ids remapping;
-    // using them to index the displayed polydata highlights unrelated points.
-    // Merge every available actor-local overlay, including a single actor.
-    const auto infos = selectionData.actorInfos();
-    const bool hasRenderableActorInfo = std::any_of(
-            infos.cbegin(), infos.cend(), [](const cvActorSelectionInfo& info) {
-                return info.polyData && !info.selectedIds.isEmpty();
-            });
-    if (hasRenderableActorInfo) {
-        Visualization::VtkVis* vis = getVtkVis();
-        if (!vis) return false;
-        const bool isPointSelection =
-                (selectionData.fieldAssociation() !=
-                 cvSelectionData::FieldAssociation::CELLS);
-        vtkNew<vtkAppendPolyData> append;
-        bool anyBlock = false;
-        for (const auto& info : infos) {
-            if (!info.polyData || info.selectedIds.isEmpty()) continue;
-            vtkNew<vtkIdTypeArray> ids;
-            ids->SetNumberOfTuples(
-                    static_cast<vtkIdType>(info.selectedIds.size()));
-            for (vtkIdType k = 0; k < ids->GetNumberOfTuples(); ++k) {
-                ids->SetValue(k, static_cast<vtkIdType>(info.selectedIds[k]));
-            }
-            vtkSmartPointer<vtkPolyData> blockOverlay;
-            if (isPointSelection) {
-                blockOverlay = buildSelectionMarkerPolyData(
-                        info.polyData, ids,
-                        static_cast<int>(selectionData.fieldAssociation()));
-            } else {
-                blockOverlay = extractSelectionPolyData(
-                        info.polyData, ids,
-                        static_cast<int>(selectionData.fieldAssociation()));
-            }
-            if (blockOverlay && blockOverlay->GetNumberOfPoints() > 0) {
-                append->AddInputData(blockOverlay);
-                anyBlock = true;
-            }
-        }
-        if (!anyBlock) return false;
-        append->Update();
-        vtkSmartPointer<vtkPolyData> merged = append->GetOutput();
-        if (!merged || merged->GetNumberOfPoints() == 0) return false;
-        const int kind = isPointSelection ? SelectionOverlayPoints
-                                          : SelectionOverlaySurface;
-        applySelectionOverlay(vis, merged,
-                              static_cast<SelectionOverlayKind>(kind),
-                              kSelectionOverlayId, false);
-        if (mode == SELECTED) {
-            removeActorFromVisualizer(m_selectedActorId);
-            m_selectedActor = nullptr;
-            emit selectionOverlayUpdated(merged, kind);
-            scheduleAllViewsUpdate();
-        } else if (mode == HOVER || mode == PRESELECTED) {
-            if (mode == HOVER) {
-                removeActorFromVisualizer(m_hoverActorId);
-                m_hoverActor = nullptr;
-            } else {
-                removeActorFromVisualizer(m_preselectedActorId);
-                m_preselectedActor = nullptr;
-            }
-            scheduleAllViewsUpdate();
-        }
-        return true;
+    auto poly = renderSelectionForView(getVtkVis(), selectionData, mode);
+    if (mode == SELECTED && !m_shuttingDown) {
+        const int kind =
+                !poly ? SelectionOverlayNone
+                : selectionData.fieldAssociation() == cvSelectionData::POINTS
+                        ? SelectionOverlayPoints
+                        : SelectionOverlaySurface;
+        emit selectionOverlayUpdated(poly, kind);
     }
-
-    vtkPolyData* polyData = getPolyDataForSelection(&selectionData);
-    if (!polyData && selectionData.primaryActor()) {
-        if (auto* mapper = selectionData.primaryActor()->GetMapper()) {
-            polyData = vtkPolyData::SafeDownCast(mapper->GetInput());
-        }
-    }
-    if (!polyData) {
-        return false;
-    }
-
-    Visualization::VtkVis* vis = getVtkVis();
-    m_highlightSourceActor =
-            resolveRegisteredMeshActor(vis, selectionData.primaryActor());
-
-    const bool ok = highlightSelection(
-            polyData, selectionData.vtkArray(),
-            static_cast<int>(selectionData.fieldAssociation()), mode);
-    m_highlightSourceActor = nullptr;
-    return ok;
+    scheduleAllViewsUpdate();
+    return poly != nullptr;
 }
 
 //-----------------------------------------------------------------------------
@@ -951,7 +1176,11 @@ bool cvSelectionHighlighter::highlightMultiColorSelections(
 
         vtkSmartPointer<vtkExtractSelection> extractor =
                 vtkSmartPointer<vtkExtractSelection>::New();
-        extractor->SetInputData(0, polyData);
+        // VTK may add/replace vtkOriginal*Ids on its input while extracting.
+        // Isolate the attribute containers without copying the large geometry.
+        vtkNew<vtkPolyData> selectionInput;
+        selectionInput->ShallowCopy(polyData);
+        extractor->SetInputData(0, selectionInput);
         extractor->SetInputData(1, vtkSel);
         extractor->Update();
 
@@ -1128,6 +1357,7 @@ bool cvSelectionHighlighter::highlightElement(vtkPolyData* polyData,
 
 //-----------------------------------------------------------------------------
 void cvSelectionHighlighter::clearHighlights() {
+    clearOverlayMemo();
     if (m_shuttingDown) {
         m_hoverActor = nullptr;
         m_preselectedActor = nullptr;
@@ -1231,11 +1461,9 @@ void cvSelectionHighlighter::setHighlightsVisible(bool visible) {
         stripHighlightTemplatesFromVisualizer(getVtkVis(), m_hoverActor,
                                               m_preselectedActor,
                                               m_selectedActor, m_boundaryActor);
-        if (cvViewSelectionManager* mgr = cvViewSelectionManager::instance()) {
-            if (cvSelectionPipeline* pipeline = mgr->getPipeline()) {
-                pipeline->invalidateCachedSelection();
-            }
-        }
+        // Overlays are not selectable props: cvHardwareSelector hides every
+        // non-data prop for the duration of a capture, so hiding them here does
+        // not change what the ID buffers encode.
     }
 
     scheduleAllViewsUpdate();
@@ -1358,7 +1586,11 @@ vtkSmartPointer<vtkActor> cvSelectionHighlighter::createHighlightActor(
     // Extract selected elements
     vtkSmartPointer<vtkExtractSelection> extractor =
             vtkSmartPointer<vtkExtractSelection>::New();
-    extractor->SetInputData(0, polyData);
+    // VTK may add/replace vtkOriginal*Ids on its input while extracting.
+    // Isolate the attribute containers without copying the large geometry.
+    vtkNew<vtkPolyData> selectionInput;
+    selectionInput->ShallowCopy(polyData);
+    extractor->SetInputData(0, selectionInput);
     extractor->SetInputData(1, vtkSel);
 
     extractor->Update();
@@ -1604,9 +1836,11 @@ void cvSelectionHighlighter::setPointSize(int size, HighlightMode mode) {
     if (actor && *actor) {
         (*actor)->GetProperty()->SetPointSize(static_cast<float>(size));
     }
+    refreshOverlayStyle(mode);
 
     // Emit signals for property change notification
     if (oldSize != size) {
+        scheduleAllViewsUpdate();
         emit pointSizeChanged(static_cast<int>(mode));
         emit propertiesChanged();
     }
@@ -1660,9 +1894,11 @@ void cvSelectionHighlighter::setLineWidth(int width, HighlightMode mode) {
     if (actor && *actor) {
         (*actor)->GetProperty()->SetLineWidth(static_cast<float>(width));
     }
+    refreshOverlayStyle(mode);
 
     // Emit signals for property change notification
     if (oldWidth != width) {
+        scheduleAllViewsUpdate();
         emit lineWidthChanged(static_cast<int>(mode));
         emit propertiesChanged();
     }
@@ -1793,7 +2029,7 @@ void cvSelectionHighlighter::updateLabelActor(bool isPointLabels) {
 
     // Remove existing label actor
     if (labelActor) {
-        renderer->RemoveActor2D(labelActor);
+        renderer->RemoveViewProp(labelActor);
         labelActor = nullptr;
     }
 
@@ -1934,7 +2170,7 @@ void cvSelectionHighlighter::updateLabelActor(bool isPointLabels) {
     labelActor->SetMapper(labelMapper);
 
     // Add to renderer
-    renderer->AddActor2D(labelActor);
+    renderer->AddViewProp(labelActor);
 
     scheduleAllViewsUpdate();
 }
@@ -2008,7 +2244,7 @@ QString cvTooltipFormatter::getPlainTooltipInfo(vtkPolyData* polyData,
 
     // Simple HTML tag removal
     QString plainText = htmlTooltip;
-    plainText.remove(QtCompatRegExp("<[^>]*>"));
+    qtCompatReplace(plainText, qtCompatRegExp("<[^>]*>"), QString());
     plainText.replace("&nbsp;", " ");
 
     return plainText;

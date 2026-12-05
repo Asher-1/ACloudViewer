@@ -7,15 +7,15 @@
 
 #include "common/image_utils.hpp"
 
+#include <Parallel.h>
+
 #include <QBuffer>
 #include <QImage>
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
-#include <thread>
 #include <utility>
 
 #include "common/capi_utils.hpp"
@@ -238,27 +238,96 @@ void cv_resize_linear_u8(
             }
         }
     };
-    const unsigned hw = std::max(1u, std::thread::hardware_concurrency());
-    if (hw > 1 && dh >= 256 && (unsigned)dh > hw) {
-        std::atomic<int> nextRow{0};
-        std::vector<std::thread> pool;
-        pool.reserve(hw - 1);
-        for (unsigned i = 1; i < hw; ++i)
-            pool.emplace_back([&] {
-                for (;;) {
-                    const int dy = nextRow.fetch_add(1);
-                    if (dy >= dh) return;
-                    fillRow(dy);
-                }
-            });
-        for (;;) {
-            const int dy = nextRow.fetch_add(1);
-            if (dy >= dh) break;
-            fillRow(dy);
+    // Share the caller's OpenMP budget instead of creating a second pool
+    // sized from all logical CPUs. Each row keeps its original arithmetic.
+    CV_OMP_PARALLEL_FOR(schedule(static) if (dh >= 256))
+    for (int dy = 0; dy < dh; ++dy) fillRow(dy);
+}
+
+static inline float cubic_w(
+        float x) {  // Catmull-Rom, a=-0.75 (cv2 INTER_CUBIC)
+    const float a = -0.75f;
+    x = std::fabs(x);
+    if (x < 1) return ((a + 2) * x - (a + 3)) * x * x + 1;
+    if (x < 2) return (((x - 5) * x + 8) * x - 4) * a;
+    return 0.f;
+}
+
+// Separable bicubic, float intermediate, single saturate at the end.
+// Coordinate mapping: src = (dst+0.5)*scale - 0.5, scale = src_size/dst_size.
+// Source indices clamped to [0, src-1] (cv2 border replicate).
+void cv_resize_cubic_u8(const Image& src,
+                        uint8_t* dst,
+                        int dw,
+                        int dh,
+                        CubicArithmetic arithmetic) {
+    if (src.empty() || !dst || dw <= 0 || dh <= 0) return;
+    const int sw = src.width, sh = src.height;
+    const double sx = (double)sw / dw, sy = (double)sh / dh;
+    // Precompute x taps.
+    std::vector<int> xidx((size_t)dw * 4);
+    std::vector<float> xwt((size_t)dw * 4);
+    for (int x = 0; x < dw; ++x) {
+        double fx = (x + 0.5) * sx - 0.5;
+        int ix = (int)std::floor(fx);
+        float t = (float)(fx - ix);
+        float w[4] = {cubic_w(t + 1), cubic_w(t), cubic_w(t - 1),
+                      cubic_w(t - 2)};
+        for (int k = 0; k < 4; ++k) {
+            int s = std::clamp(ix - 1 + k, 0, sw - 1);
+            xidx[(size_t)x * 4 + k] = s;
+            xwt[(size_t)x * 4 + k] = w[k];
         }
-        for (auto& t : pool) t.join();
-    } else {
-        for (int dy = 0; dy < dh; ++dy) fillRow(dy);
+    }
+    // Horizontal pass: sh x dw x 3 float.
+    std::vector<float> tmp((size_t)sh * dw * 3);
+    for (int y = 0; y < sh; ++y)
+        for (int x = 0; x < dw; ++x)
+            for (int c = 0; c < 3; ++c) {
+                float acc = 0;
+                if (arithmetic == CubicArithmetic::Fused) {
+                    const int* index = xidx.data() + (size_t)x * 4;
+                    const float* w = xwt.data() + (size_t)x * 4;
+                    acc = w[3] * src.channel(index[3], y, c) +
+                          std::fma(
+                                  w[0], (float)src.channel(index[0], y, c),
+                                  std::fma(w[1],
+                                           (float)src.channel(index[1], y, c),
+                                           w[2] * src.channel(index[2], y, c)));
+                } else {
+                    for (int k = 0; k < 4; ++k) {
+                        int s = xidx[(size_t)x * 4 + k];
+                        acc += xwt[(size_t)x * 4 + k] *
+                               (float)src.channel(s, y, c);
+                    }
+                }
+                tmp[((size_t)y * dw + x) * 3 + c] = acc;
+            }
+    // Vertical pass + saturate.
+    for (int y = 0; y < dh; ++y) {
+        double fy = (y + 0.5) * sy - 0.5;
+        int iy = (int)std::floor(fy);
+        float t = (float)(fy - iy);
+        float w[4] = {cubic_w(t + 1), cubic_w(t), cubic_w(t - 1),
+                      cubic_w(t - 2)};
+        int yi[4];
+        for (int k = 0; k < 4; ++k) yi[k] = std::clamp(iy - 1 + k, 0, sh - 1);
+        for (int x = 0; x < dw; ++x)
+            for (int c = 0; c < 3; ++c) {
+                float acc = 0;
+                if (arithmetic == CubicArithmetic::Fused) {
+                    const float a = tmp[((size_t)yi[0] * dw + x) * 3 + c];
+                    const float b = tmp[((size_t)yi[1] * dw + x) * 3 + c];
+                    const float d = tmp[((size_t)yi[2] * dw + x) * 3 + c];
+                    const float e = tmp[((size_t)yi[3] * dw + x) * 3 + c];
+                    acc = (a * w[0] + b * w[1]) + std::fma(d, w[2], e * w[3]);
+                } else {
+                    for (int k = 0; k < 4; ++k)
+                        acc += w[k] * tmp[((size_t)yi[k] * dw + x) * 3 + c];
+                }
+                dst[((size_t)y * dw + x) * 3 + c] = static_cast<uint8_t>(
+                        std::clamp(std::lrintf(acc), 0L, 255L));
+            }
     }
 }
 

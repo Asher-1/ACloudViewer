@@ -624,7 +624,9 @@ python plugins/core/Standard/qAnyLabeling/tests/compare_shape_batch_upstream.py 
 Each checks eight cases and records the upstream commit and source hashes.
 The batch comparison covers all four operations with default and alternate
 output directories. Run the plugin regressions with
-`ctest --test-dir build_app -R '^test_qanylabeling_' --output-on-failure`.
+`ctest --test-dir build_app -R '^test_qanylabeling_' --output-on-failure`;
+the model-asset corpus probe in that selection skips under a bare ctest, so
+export `CLOUDVIEWER_TEST_RUN_HEAVY=1` to include it.
 
 The 2026-10-17 default/interaction comparison uses the same v4.1.3 revision.
 `AnnotationDefaults.inc` records the source configuration and its SHA-256;
@@ -748,6 +750,28 @@ of the public C ABI, the basic UI, the common runner and release is in
 [MODEL_MATRIX.md](MODEL_MATRIX.md); a local recipe is not treated as a published
 asset.
 
+`ANYLABEL_INFER TASK classify-vlm` is the headless form of the upstream
+`auto_run_batch` chat classification: the saved GUI chat selection (provider,
+API address, key, model, temperature, max length, system prompt) is the
+default; `URL`, `API_KEY` and `MODEL` override it. `TEXT` is the comma-separated
+class list, `SINGLE_LABEL 1` requires exactly one true class, and every image
+is sent as `@image` with the shared classifier prompt. The answer is parsed
+strictly (key set equal to the class list, boolean values) and the flags are
+committed to `OUT_DIR/<stem>.json` as unchecked, exactly like the GUI batch; an
+invalid answer fails the item without writing. `LIST_MODELS 1` asks the
+service `/models` endpoint; there is no AICore catalog. `API_KEY` is written as
+`***` into `RESULT_JSON`.
+
+```bash
+ACloudViewer -SILENT -ANYLABEL_INFER TASK classify-vlm HELP RESULT_JSON schema.json
+ACloudViewer -SILENT -ANYLABEL_INFER TASK classify-vlm LIST_MODELS 1 RESULT_JSON models.json
+ACloudViewer -SILENT -ANYLABEL_INFER TASK classify-vlm TEXT cat,dog SINGLE_LABEL 1 \
+  IMAGE /path/to/image.jpg OUT_DIR /path/to/output RESULT_JSON result.json
+```
+
+`test_qanylabeling_classify_batch <absolute-plugin-path>` runs the task against
+an in-process OpenAI-compatible mock and loads no model.
+
 The current source also registers the independent `LLM_GENERATE` command,
 consuming the public LLM/VLM C ABI rather than an `ANYLABEL_INFER TASK`.
 Use the agent toolchain to discover the selected binary's schema before running
@@ -791,12 +815,32 @@ labelled-page gates; gate ownership lives in the structured
 reports under `build_app/Testing/aicore_validation_ocr_*.json`) and the open
 rows are listed in the "Open parity gap ledger" of
 [UPSTREAM_PARITY_AUDIT.md](UPSTREAM_PARITY_AUDIT.md). These candidates
-require the named source checkout and its pinned ONNX assets and remain
-unpublished.
+require the named source checkout and its pinned ONNX assets. Corrected
+2026-11-28: the F16/Q8_0 candidates are published PP-OCR release assets in the
+OCR catalog with the shared automatic cache; what stays open is the
+original-source Paddle comparison, which needs the reference interpreter
+(`{reference:ocr_paddle}` / `{reference:ocr_paddle_gpu}`; an unconfigured
+reference makes those probes exit 77).
 
-All files in `images/` are copied unchanged from X-AnyLabeling-GGML commit
+`images/` carries only the icons the plugin actually resolves at runtime.
+Upstream-named files come from X-AnyLabeling-GGML commit
 `926017d09b22564a78c55eb2f368c7b20faa0466` and remain under that
-project's GPL-3.0-only license. See `UPSTREAM-LICENSE`. `AnnotationCuboid.h/.cpp`
+project's GPL-3.0-only license; upstream icons for features the plugin does
+not implement, and upstream icons the plugin never references, are
+intentionally absent. The twelve canvas-toggle/display-mode SVGs
+(`badge-percent.svg`, `component.svg`, `contrast.svg`, `layers.svg`,
+`link.svg`, `list-checks.svg`, `network.svg`, `ruler.svg`, `scan-text.svg`,
+`swatch-book.svg`, `tag.svg`, `tags.svg`) are plugin-owned artwork for the
+ported canvas controls, and `settings.svg` keeps the upstream artwork with
+its viewBox cropped to the glyph for small buttons. The chat provider logos
+(`alibaba.png`, `anthropic.png`, `deepseek.png`, `google.png`,
+`ollama.png`, `openai.png`, `openrouter.png`) are taken from the same
+pinned commit. Bundled `docs/` keeps the upstream documentation set as
+reference (these upstream guides describe the source application the port
+follows; plugin-specific gaps stay in this file and the parity audit), and
+`docs/images/` keeps the upstream
+`assets/resources` baselines used by the parity audit. See
+`UPSTREAM-LICENSE`. `AnnotationCuboid.h/.cpp`
 adapt the upstream image-cuboid interaction rules and carry the same license
 and source attribution. The configuration snapshot, label palette and reused
 upstream translations also retain their source attribution and GPL-3.0-only
@@ -877,3 +921,78 @@ Evidence is under `build_app/Testing/qanylabeling-service-*`,
 The full-window dark snapshots (`qanylabeling-window-dark.png` and
 `qanylabeling-upstream-window-dark.png`) retain visible layout/font differences;
 passing style/default gates are not a full-window parity verdict.
+
+## 2026-11-29: window-level proofs, upstream point-cloud map, OCR reference contract
+
+`test_qanylabeling_training_dialog` (`tests/`) loads the real plugin with
+`QPluginLoader`, opens the Ultralytics training dialog and drives the three
+`proceed_to_config` cases plus the export/stop/recover flow through the
+worker's real `eventReceived` connections. Mutation proofs on
+`UltralyticsTrainDialog.cpp`: M1 always replace the project directory, M2
+replace only when empty, M3 `stopExport` without recovery, M4 `export_stopped`
+without the dialog reset — all killed. The Replace toggle / mask fineness
+mutants (M1 `replaceShapes` ignores `preserveShapes`, M2 constant mask
+epsilon, M3 `annotationHasMaskFineness` without the WeVisOne term) are killed
+by `test_qanylabeling_wevisone_run_path`. Restoring a header after a mutation
+must `touch` it: a `copy2` restore keeps the backup mtime, the build then
+skips recompiling objects compiled from the mutant and the relinked binary
+keeps the mutated behaviour. The full `ctest -R qanylabeling` suite is 50/50.
+
+`tests/upstream_pointcloud_test_map.json` maps the 368 tests of the upstream
+`pointcloud` suite at `52017c62` to local counterparts (77 covered, 82
+adapted, 205 gap, 4 excluded). `tests/check_pointcloud_upstream_map.py`
+validates it (every upstream id exactly once, referenced local tests exist in
+the CTest set, every gap row names a reason). The 205 gap rows are the
+backlog, not a parity claim.
+
+OCR `--full` matrix references: `--reference ocr_paddle=<venv>/bin/python`
+and `ocr_paddle_gpu=<venv>/bin/python` take the Paddle interpreter, while
+`ocr_cuda` is consumed as `--source-benchmark-root` / `--source-root` and
+takes the onnxruntime-gpu **venv directory** (`parse_references` re-appends
+the final path component, so passing its `bin/python` yields
+`bin/python/bin/python` and the row fails with "GPU accuracy requires a
+working original-source CUDA interpreter"). The orientation rows also
+read `{reference:xanylabeling}` (the upstream checkout that owns the OCR
+dictionaries; pass its repository root) and fail with rc=1 when it is absent,
+while the source-pipeline rows exit 77 (skipped) without it. An
+unconfigured `ocr_cuda` makes the 113 ONNX rows fail with rc=1 rather than
+skip.
+
+## 2026-12-05: current-source audit supersedes historical backlog counts
+
+The point-cloud map at the pinned upstream revision now has 368 rows:
+247 covered, 114 adapted, seven excluded and zero gaps. The static map/owner
+checker passes with `--upstream ... --fail-on-gap`; it does not execute GUI
+tests. Earlier counts of 205 gaps describe an older snapshot.
+
+Rich-text block editing is implemented by `PpocrRichTextEditor`. Remaining
+document-workspace gaps include rendering an uncached PDF locally and the
+upstream formula preview: the current PDF path consumes cached page images,
+and formula correction uses a multiline text dialog. Complete window visual,
+gesture and native-platform acceptance remains a separate surface.
+
+The detailed v813 findings and all 48 unmatched source declarations are in
+[UPSTREAM_PARITY_AUDIT.md](UPSTREAM_PARITY_AUDIT.md). Florence-2-large-ft,
+custom GGUF/file management and original-export RMBG-2.0 have scoped passing
+evidence; they must not be described as unstarted ports. Complete current
+204-config qualification, retained grounding numeric failures and repeated
+current-artifact aggregates remain open. Both root TODO documents are needed.
+
+
+The original YOLOv6Lite Face F32 models are now published at
+[Asher-1/YOLOv6Face-GGUF](https://huggingface.co/Asher-1/YOLOv6Face-GGUF/tree/cf23001e6d98efd3c715dbb11631086a07f10b5e).
+All 18 reviewed files passed anonymous full-download hash verification.
+Built-in catalog/digest entries and twelve common source scenarios are still
+prepared candidates: schema and prior-receipt checks pass, while current
+builds, cold preparation, process repeats and catalog UI acceptance wait for
+the existing serial queue. F16/Q8_0 remain unqualified. Exact-source Hyper-YOLO
+and CC3M native candidates also await their numerical gates; acquisition and
+static graph inspection alone do not qualify either model. See the incremental
+v824-v828 audit in UPSTREAM_PARITY_AUDIT.md for evidence and remaining limits.
+
+The v829 source binding uses the existing inventory checker and shared sample
+catalog to bind the registered Florence repository id to one immutable eight-file
+snapshot. All 56 existing scenarios require that snapshot; 33 parser/unit checks
+and both manifest views pass. Evidence lives in florence-v829-source-binding.
+The resulting 157/204 count measures checkpoint-dependency declarations only;
+it does not promote historical numerical evidence to current workflow acceptance.

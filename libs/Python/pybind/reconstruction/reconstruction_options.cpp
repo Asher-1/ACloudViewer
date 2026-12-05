@@ -1258,10 +1258,11 @@ void pybind_delaunay_meshing_options(py::module& m) {
                            &colmap::mvs::DelaunayMeshingOptions::num_threads,
                            "int: (Default ``'-1'``) The number of threads to "
                            "use for reconstruction. Default is all threads.")
-            // Upstream pycolmap parity: the meshing entry points attached
-            // to their options class. The fork engine exposes the same
-            // operations as free functions (Sparse/DenseDelaunayMeshing,
-            // PoissonMeshing).
+    // Upstream pycolmap parity: the meshing entry points attached
+    // to their options class. The fork engine exposes the same
+    // operations as free functions (Sparse/DenseDelaunayMeshing,
+    // PoissonMeshing).
+#ifdef CGAL_ENABLED
             .def(
                     "sparse_delaunay_meshing",
                     [](const colmap::mvs::DelaunayMeshingOptions& options,
@@ -1285,6 +1286,7 @@ void pybind_delaunay_meshing_options(py::module& m) {
                     "Delaunay mesh the dense workspace (fused point cloud "
                     "with visibility); input is a processed dense COLMAP "
                     "workspace folder.")
+#endif
             .def(
                     "poisson_meshing",
                     [](const colmap::mvs::DelaunayMeshingOptions&,

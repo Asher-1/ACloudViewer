@@ -23,11 +23,6 @@ if(WIN32)
     endif()
 endif()
 
-if (APPLE)
-    set (CMAKE_OSX_DEPLOYMENT_TARGET "12.6" CACHE STRING
-        "Minimum OS X deployment version" FORCE)
-endif()
-
 # copy of var definitions from find_dependencies.cmake
 
 # CMake arguments for configuring ExternalProjects. Use the second _hidden
@@ -132,7 +127,7 @@ set(VTK_LIBRARIES
 )
 
 foreach(item IN LISTS VTK_LIBRARIES)
-    list(APPEND VTK_BUILD_BYPRODUCTS <INSTALL_DIR>/${CloudViewer_INSTALL_LIB_DIR}/${CMAKE_SHARED_LIBRARY_PREFIX}${item}${CMAKE_SHARED_LIBRARY_SUFFIX})
+    list(APPEND VTK_BUILD_BYPRODUCTS <INSTALL_DIR>/${CloudViewer_INSTALL_LIB_DIR}/${CMAKE_IMPORT_LIBRARY_PREFIX}${item}${CMAKE_IMPORT_LIBRARY_SUFFIX})
 endforeach()
 
 if (BUILD_WITH_CONDA)
@@ -167,7 +162,9 @@ ExternalProject_Add(ext_vtk
         -DVTK_BUILD_TESTING=OFF
         -DVTK_BUILD_EXAMPLES=OFF
         -DVTK_SMP_ENABLE_STDTHREAD=OFF # fix error LNK2019
-        -DVTK_QT_VERSION:STRING=5
+        -DVTK_QT_VERSION:STRING=${QT_VERSION_MAJOR}
+        "-D${QT_PREFIX}_DIR:PATH=${${QT_PREFIX}_DIR}"
+        "-D${QT_PREFIX}_ROOT:PATH=${QT_ROOT_PATH}"
         -DVTK_GROUP_ENABLE_Qt=YES
         -DVTK_MODULE_ENABLE_VTK_GUISupportQt=YES
         -DVTK_MODULE_ENABLE_VTK_GUISupportQtQuick=YES

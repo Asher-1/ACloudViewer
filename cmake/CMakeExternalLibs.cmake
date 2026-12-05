@@ -31,7 +31,6 @@ if(USE_QT6)
             OpenGLWidgets
             Widgets
             Network
-            WebSockets
             Concurrent
             PrintSupport
             Sql
@@ -39,6 +38,31 @@ if(USE_QT6)
         REQUIRED
     )
     
+    # Named legacy archive codecs use OS services, never Qt Core5Compat.
+    if(WIN32)
+        set(QT_COMPAT_PLATFORM_LIBRARIES ole32 oleaut32 uuid)
+    else()
+        # macOS CI passes CMAKE_PREFIX_PATH=$CONDA_PREFIX/lib, so FindIconv's
+        # find_library locates conda's libiconv.dylib (directly under that
+        # prefix) while find_path searches the nonexistent lib/include and
+        # falls back to the SDK <iconv.h>. conda-forge's iconv.h #defines
+        # iconv* to libiconv* and its dylib exports only libiconv_*, so the
+        # SDK-header/conda-dylib mix leaves plain _iconv undefined at link
+        # (test_qt_compat). Pin header and library to the same env prefix
+        # when both exist; envs without conda libiconv keep the consistent
+        # SDK pair via the normal search.
+        if(APPLE AND DEFINED CONDA_PREFIX
+                AND EXISTS "${CONDA_PREFIX}/include/iconv.h"
+                AND EXISTS "${CONDA_PREFIX}/lib/libiconv.dylib")
+            set(Iconv_INCLUDE_DIR "${CONDA_PREFIX}/include" CACHE PATH
+                "iconv include directory" FORCE)
+            set(Iconv_LIBRARY "${CONDA_PREFIX}/lib/libiconv.dylib" CACHE
+                FILEPATH "iconv library" FORCE)
+        endif()
+        find_package(Iconv REQUIRED)
+        set(QT_COMPAT_PLATFORM_LIBRARIES Iconv::Iconv)
+    endif()
+
     # Set Qt6 as the active Qt version
     set(QT_PREFIX Qt6)
     
@@ -161,11 +185,21 @@ if(USE_QT6)
     # fix nvcc fatal : Unknown option 'fPIC'
     if ( BUILD_CUDA_MODULE AND NOT WIN32)
         get_property(core_options TARGET Qt6::Core PROPERTY INTERFACE_COMPILE_OPTIONS)
-        string(REPLACE "-fPIC" "" new_core_options ${core_options})
+        # Quote: Qt 6.10 expresses -fPIC via INTERFACE_POSITION_INDEPENDENT_CODE,
+        # leaving INTERFACE_COMPILE_OPTIONS empty; unquoted expansion would drop
+        # the fourth string(REPLACE) argument and error out.
+        string(REPLACE "-fPIC" "" new_core_options "${core_options}")
         set_property(TARGET Qt6::Core PROPERTY INTERFACE_COMPILE_OPTIONS ${new_core_options})
         set_property(TARGET Qt6::Core PROPERTY INTERFACE_POSITION_INDEPENDENT_CODE "ON")
     endif()
     
+    if(MSVC)
+        # Qt's CXX-only /Zc:__cplusplus requirement also applies to the
+        # MSVC host compiler when CUDA translation units include Qt headers.
+        target_compile_options(Qt6::Core INTERFACE
+            "$<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:-Xcompiler=/Zc:__cplusplus>")
+    endif()
+
     message(STATUS "QT_BIN_DIR: " ${QT_BIN_DIR})
     message(STATUS "QT_ROOT_PATH: " ${QT_ROOT_PATH})
     message(STATUS "QT_LIB_DIR: " ${QT_LIB_DIR})
@@ -174,7 +208,7 @@ if(USE_QT6)
     # Create unified Qt:: aliases pointing to Qt6:: targets
     # This allows code to use Qt::Core instead of Qt6::Core or Qt5::Core
     # Also create Qt5:: aliases for backward compatibility
-    set(QT_COMPONENTS Core Gui Widgets OpenGL Svg Network WebSockets Concurrent PrintSupport Sql)
+    set(QT_COMPONENTS Core Gui Widgets OpenGL Svg Network Concurrent PrintSupport Sql)
     foreach(COMPONENT ${QT_COMPONENTS})
         # Create unified Qt:: alias
         if(NOT TARGET Qt::${COMPONENT})
@@ -193,12 +227,14 @@ if(USE_QT6)
     endforeach()
     
     # Qt6-specific components (not available in Qt5)
-    if(NOT TARGET Qt::OpenGLWidgets)
-        add_library(Qt::OpenGLWidgets INTERFACE IMPORTED)
-        set_target_properties(Qt::OpenGLWidgets PROPERTIES
-            INTERFACE_LINK_LIBRARIES Qt6::OpenGLWidgets
-        )
-    endif()
+    foreach(COMPONENT OpenGLWidgets)
+        if(NOT TARGET Qt::${COMPONENT})
+            add_library(Qt::${COMPONENT} INTERFACE IMPORTED)
+            set_target_properties(Qt::${COMPONENT} PROPERTIES
+                INTERFACE_LINK_LIBRARIES Qt6::${COMPONENT}
+            )
+        endif()
+    endforeach()
     
     # Create unified Qt::qmake alias
     if(NOT TARGET Qt::qmake)
@@ -234,7 +270,6 @@ else()
             OpenGL
             Widgets
             Network
-            WebSockets
             Concurrent
             PrintSupport
             Sql
@@ -282,7 +317,7 @@ else()
     
     # Create unified Qt:: aliases pointing to Qt5:: targets
     # This allows code to use Qt::Core instead of Qt5::Core or Qt6::Core
-    set(QT_COMPONENTS Core Gui Widgets OpenGL Svg Network WebSockets Concurrent PrintSupport Sql)
+    set(QT_COMPONENTS Core Gui Widgets OpenGL Svg Network Concurrent PrintSupport Sql)
     foreach(COMPONENT ${QT_COMPONENTS})
         # Create unified Qt:: alias
         if(NOT TARGET Qt::${COMPONENT})

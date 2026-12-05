@@ -1,0 +1,74 @@
+# ----------------------------------------------------------------------------
+# -                        CloudViewer: www.cloudViewer.org                  -
+# ----------------------------------------------------------------------------
+# Copyright (c) 2018-2024 www.cloudViewer.org
+# SPDX-License-Identifier: MIT
+# ----------------------------------------------------------------------------
+"""Shared runtime, lifetime and owned array contracts."""
+
+import ast
+import numpy as np
+import pytest
+
+
+def test_session_lifetime_surface(session_type):
+    for name in ("close", "__enter__", "__exit__"):
+        assert callable(getattr(session_type, name)), (session_type, name)
+
+
+def test_missing_local_model_fails_without_download(session_type, tmp_path,
+                                                    monkeypatch):
+    monkeypatch.setenv("CLOUDVIEWER_DATA_ROOT", str(tmp_path / "absent-cache"))
+    line = session_type.__init__.__doc__.splitlines()[0].replace(
+        "IntVector[]", "[]")
+    args = ast.parse("def " + line + ":\n    pass\n").body[0].args
+    required = [
+        arg.arg for arg in args.args[:-len(args.defaults)] if arg.arg != "self"
+    ]
+    options = {
+        name: {} if name == "paths" else str(tmp_path / "absent-model")
+        for name in required
+    }
+    with pytest.raises((RuntimeError, ValueError)):
+        session_type(device="cpu", **options)
+    assert not (tmp_path / "absent-cache").exists()
+
+
+def test_feature_arrays_own_their_storage(ai):
+    keypoints = np.ones((2, 4), dtype=np.float32)
+    descriptors = np.arange(16, dtype=np.float32).reshape(2, 8)
+    features = ai.FeatureResult(keypoints, descriptors, 640, 480)
+    keypoints[:] = 0
+    descriptors[:] = 0
+    assert features.width == 640 and features.height == 480
+    np.testing.assert_array_equal(features.keypoints, np.ones((2, 4)))
+    owned = features.descriptors
+    del features
+    np.testing.assert_array_equal(owned, np.arange(16).reshape(2, 8))
+
+
+@pytest.mark.parametrize("keypoints,descriptors,width,height", [
+    (np.zeros((2, 3), np.float32), np.zeros((2, 8), np.float32), 640, 480),
+    (np.zeros((2, 4), np.float32), np.zeros((1, 8), np.float32), 640, 480),
+    (np.zeros((2, 4), np.float32), np.zeros((2, 0), np.float32), 640, 480),
+    (np.zeros((2, 4), np.float64), np.zeros((2, 8), np.float32), 640, 480),
+    (np.full((2, 4), np.nan, np.float32), np.zeros(
+        (2, 8), np.float32), 640, 480),
+    (np.zeros((2, 4), np.float32), np.full(
+        (2, 8), np.inf, np.float32), 640, 480),
+    (np.zeros((2, 4), np.float32), np.zeros((2, 8), np.float32), 0, 480),
+])
+def test_feature_array_validation(ai, keypoints, descriptors, width, height):
+    with pytest.raises((ValueError, TypeError)):
+        ai.FeatureResult(keypoints, descriptors, width, height)
+
+
+def test_public_devices(ai):
+    rows = ai.devices()
+    ids = [row["id"] for row in rows]
+    assert len(ids) == len(set(ids)) and "cpu" in ids and "auto" in ids
+    assert "blas" not in ids
+    assert all(
+        row["label"] and ai.is_device_available(row["id"]) for row in rows)
+    assert sum(row["is_default"] for row in rows) == 1
+    assert ai.auto_device_order()

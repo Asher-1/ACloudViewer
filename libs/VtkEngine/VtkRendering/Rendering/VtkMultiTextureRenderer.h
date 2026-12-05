@@ -122,7 +122,7 @@ public:
      * @param actor VTK actor object
      * @param material PBR material structure
      * @param polydata Polygon data (for texture coordinates)
-     * @param renderer VTK renderer (for IBL configuration)
+     * @param renderer VTK renderer (for lighting setup)
      * @return Returns true on success
      */
     bool ApplyPBRMaterial(vtkSmartPointer<vtkActor> actor,

@@ -81,7 +81,9 @@ private slots:
     void onReset();
     void onModelReady(const QString& backend, bool visualOnly);
     void onTrackerReset(const QString& textPrompt, bool ok);
+#ifdef HAS_OPENCV_FACE_CAPTURE
     void onFrameReady(const cv::Mat& rgbFrame, int frameIndex);
+#endif
     void onFrameResult(const SAM3WorkerResult& result, int frameIndex);
     void onInstanceAdded(int instanceId);
     void onInstanceRefined(int instanceId, bool ok);

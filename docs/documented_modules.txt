@@ -3,6 +3,7 @@
 # This file is used by PyAPIDocsBuilder in make_docs.py
 
 # Core modules
+cloudViewer.aicore
 cloudViewer.camera
 cloudViewer.core
 cloudViewer.core.cuda

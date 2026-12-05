@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 import os
+import contextlib
+import io
 import json
 import subprocess
 import tempfile
@@ -16,7 +18,8 @@ except ModuleNotFoundError:  # test host without the opencv dep
     import sys
     print("SKIP: paddle reference tests require cv2")
     sys.exit(77)
-from run_ocr_paddle_probe import comparison, execute, passes, run, source_environment
+from run_ocr_paddle_probe import (comparison, execute, main, passes, run,
+                                  source_environment)
 from digest_utils import sha256_file
 from ocr_paddle_metadata import distribution_environment
 from runtime_environment import windows_reference_path
@@ -244,6 +247,28 @@ class PaddleGraphTests(unittest.TestCase):
                 self.assertEqual(report['argmax_match'], 1)
                 self.assertEqual(report['source_gpu_argmax_match'], 1)
                 self.assertEqual(report['source_cuda_fixture_comparison']['argmax_match'], 0)
+
+    def test_unconfigured_reference_environment_skips_instead_of_failing(self):
+        # An unconfigured {reference:ocr_paddle} expands to an empty path; the
+        # release profile skips the same way instead of a usage error.
+        release = ['--measurement-profile', 'release', '--warmups', '2', '--runs', '10']
+        for backend, extra in (('cpu', []), ('cuda', []), ('cuda', release)):
+            with self.subTest(backend=backend, argv=extra), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                argv = ['run_ocr_paddle_probe.py', '--source-root', str(root),
+                    '--source-pins', str(root/'pins.json'), '--source-python', '',
+                    '--source-role', 'rec_en', '--model', str(root/'model.gguf'),
+                    '--input', str(root/'input.npy'), '--input-sha256', 'x',
+                    '--reference', str(root/'reference.npy'), '--reference-sha256', 'x',
+                    '--probe', str(root/'probe'), '--report', str(root/'report.json'),
+                    '--backend', backend, '--max-diff', '.1', '--mean-diff', '.01',
+                    *extra]
+                stderr = io.StringIO()
+                with patch('sys.argv', argv), contextlib.redirect_stderr(stderr):
+                    code = main()
+                self.assertEqual(code, 77)
+                self.assertIn('not configured, skipping', stderr.getvalue())
+                self.assertFalse((root/'report.json').exists())
 
 
 if __name__ == "__main__":

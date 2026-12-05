@@ -1,0 +1,35 @@
+diff --git a/src/ggml-vulkan/ggml-vulkan.cpp b/src/ggml-vulkan/ggml-vulkan.cpp
+index a6f942c..a8efaf7 100644
+--- a/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -1,5 +1,6 @@
+ #include "ggml-vulkan-common.h"
+ #include "ggml-vk-refiner.h"  // ACV 0043: pi4 refiner conv0 on device
++#include "ggml-vulkan.h"  // ACV 0050: ggml_vk_submconv_tc_fun declaration
+ 
+ static vk_device_architecture get_device_architecture(const vk::PhysicalDevice& device) {
+     vk::PhysicalDeviceProperties props = device.getProperties();
+@@ -17987,6 +17988,23 @@ static void * ggml_backend_vk_get_proc_address(ggml_backend_reg_t reg, const cha
+     GGML_VK_ALIKED_PROC(ggml_vulkan_aliked_run_sddh)
+     GGML_VK_ALIKED_PROC(ggml_vulkan_aliked_upsample_bilinear)
+ #undef GGML_VK_ALIKED_PROC
++    // ACV 0050: pi4 refiner device-index procs and the coopmat2 submconv
++    // tag. The task builder resolves these through
++    // ggml_backend_reg_get_proc_address: the backend is a dlopen'd module,
++    // so its symbols cannot be linked directly from libAICore (the CUDA
++    // twin of this whitelist extension lives in ACV 0038).
++    if (strcmp(name, "ggml_vk_refiner_bins_fused") == 0) {
++        return reinterpret_cast<void *>(ggml_vk_refiner_bins_fused);
++    }
++    if (strcmp(name, "ggml_vk_refiner_pool_chain_fused") == 0) {
++        return reinterpret_cast<void *>(ggml_vk_refiner_pool_chain_fused);
++    }
++    if (strcmp(name, "ggml_vk_refiner_fill") == 0) {
++        return reinterpret_cast<void *>(ggml_vk_refiner_fill);
++    }
++    if (strcmp(name, "ggml_vk_submconv_tc_fun") == 0) {
++        return reinterpret_cast<void *>(ggml_vk_submconv_tc_fun);
++    }
+     return nullptr;
+     GGML_UNUSED(reg);
+ }

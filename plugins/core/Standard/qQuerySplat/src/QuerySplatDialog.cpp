@@ -21,7 +21,6 @@
 #include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QFormLayout>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -91,18 +90,21 @@ QString QuerySplatDialog::decoderCacheDir() const {
 
 void QuerySplatDialog::buildUi() {
     setWindowTitle(tr("QuerySplat Gaussian Prediction"));
-    // Fixed-area height budget (the geometry contract: input/actions/
-    // progress stay visible outside the config scroll):
-    //   input page ~ 150 (list/preview capped at 140 + two button rows)
-    //   action row ~ 32, progress ~ 22, status label ~ 20, margins ~ 40
-    //   => ~ 264 px; the minimum window height reserves ~ 280 px of config
-    //   scroll viewport on top of that so the lowest checkbox row is
-    //   reachable without resizing. The config section itself scrolls.
+    // The input page (list/preview up to 140 + two button rows), the
+    // two-column configuration form (six rows, the Outputs grid the tallest)
+    // and the action/progress/status block form the size hint; the default
+    // window height is taken from it (platform font aware) so every block shows
+    // without scrolling and no slack remains under smaller fonts. The minimum
+    // height keeps the config viewport usable. The config section itself still
+    // scrolls for long translations and small screens.
+    // The default width also has to clear the form's two-column minimum
+    // width (label + field columns, ~680 px): the scroll area does not
+    // propagate the content width to the dialog, so a narrower window shows
+    // a horizontal scrollbar instead of shrinking the fields.
     // The two-row button split keeps every label fully visible at the
     // minimum width on all DPI scales (six controls on one row force text
     // elision at 640-700 px widths).
-    setMinimumSize(700, 660);
-    resize(760, 800);
+    setMinimumSize(700, 420);
 
     auto* rootLayout = new QVBoxLayout(this);
 
@@ -172,6 +174,10 @@ void QuerySplatDialog::buildUi() {
     connect(&ecvTestDataRepository::instance(),
             &ecvTestDataRepository::downloadLogMessage, this,
             &QuerySplatDialog::onTestDataLog);
+
+    // Default width clears the form's two-column minimum; the height is the
+    // content's size hint (platform font aware) instead of a fixed pixel count.
+    resize(760, sizeHint().height());
 }
 
 QWidget* QuerySplatDialog::buildInputPage() {
@@ -243,22 +249,20 @@ QWidget* QuerySplatDialog::buildInputPage() {
 
 QWidget* QuerySplatDialog::buildConfigPage() {
     auto* box = new QWidget(this);
-    auto* form = new QFormLayout(box);
-    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    // Two-column form (label, field, label, field): model / runtime pairs on
+    // the first rows, the output knobs next, TTO last; the Outputs grid
+    // spans the remaining width. The grid keeps its natural height at the
+    // top so spare height goes below the form, never between the rows.
+    auto* form = new QGridLayout(box);
+    ecvAICoreUi::setupFormGrid(form, 96);
+    form->setAlignment(Qt::AlignTop);
 
     m_modelCombo = new QComboBox(box);
-    // Long catalog labels live in the popup only: the combo elides so the
-    // form's minimum width stays fixed (no horizontal overflow).
-    m_modelCombo->setSizeAdjustPolicy(
-            QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    m_modelCombo->setMinimumContentsLength(12);
     connect(m_modelCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, [this](int) { m_downloadLabel->clear(); });
-    form->addRow(tr("Decoder model"), m_modelCombo);
 
     m_deviceCombo = new QComboBox(box);
     ecvAICoreUi::populateDeviceCombo(m_deviceCombo);
-    form->addRow(tr("Device"), m_deviceCombo);
 
     m_threadsSpin = new QSpinBox(box);
     m_threadsSpin->setRange(0, 256);
@@ -270,7 +274,6 @@ QWidget* QuerySplatDialog::buildConfigPage() {
             tr("CPU worker threads for CPU inference. 0 = backend default\n"
                "(ggml picks the thread count); 1-256 pins an explicit\n"
                "limit. Ignored by GPU backends."));
-    form->addRow(tr("CPU threads"), m_threadsSpin);
 
     m_imageSizeSpin = new QSpinBox(box);
     m_imageSizeSpin->setRange(0, 2048);
@@ -282,14 +285,12 @@ QWidget* QuerySplatDialog::buildConfigPage() {
                "released paper checkpoints (the number shown here); a\n"
                "future checkpoint with a different stored size wins over\n"
                "this label. Other values override it explicitly."));
-    form->addRow(tr("Image size"), m_imageSizeSpin);
 
     m_opacitySpin = new QDoubleSpinBox(box);
     m_opacitySpin->setRange(0.0, 1.0);
     m_opacitySpin->setSingleStep(0.01);
     m_opacitySpin->setDecimals(3);
     m_opacitySpin->setValue(0.05);
-    form->addRow(tr("Opacity threshold"), m_opacitySpin);
 
     m_bgSpin = new QDoubleSpinBox(box);
     m_bgSpin->setRange(0.0, 1.0);
@@ -299,7 +300,6 @@ QWidget* QuerySplatDialog::buildConfigPage() {
     m_bgSpin->setToolTip(
             tr("Grayscale background of the rendered views (gsplat "
                "rasterizer); 0 = black, 1 = white. Official default: 0."));
-    form->addRow(tr("Render background"), m_bgSpin);
 
     m_ttoCheck = new QCheckBox(tr("Test-time optimization (TTO)"), box);
     m_ttoCheck->setToolTip(
@@ -314,22 +314,18 @@ QWidget* QuerySplatDialog::buildConfigPage() {
                "24 GB GPU at 512x512 — CPU or a larger device then. Upstream\n"
                "default is off; the refined gaussians replace the\n"
                "feed-forward ones in every output."));
-    form->addRow(QString(), m_ttoCheck);
     m_ttoStepsSpin = new QSpinBox(box);
     m_ttoStepsSpin->setRange(1, 500);
     m_ttoStepsSpin->setValue(20);
-    form->addRow(tr("TTO steps"), m_ttoStepsSpin);
     m_ttoLrSpin = new QDoubleSpinBox(box);
     m_ttoLrSpin->setRange(1e-5, 1e-1);
     m_ttoLrSpin->setDecimals(5);
     m_ttoLrSpin->setSingleStep(1e-3);
     m_ttoLrSpin->setValue(5e-3);
-    form->addRow(tr("TTO learning rate"), m_ttoLrSpin);
     m_ttoLpipsSpin = new QDoubleSpinBox(box);
     m_ttoLpipsSpin->setRange(0.0, 1.0);
     m_ttoLpipsSpin->setSingleStep(0.01);
     m_ttoLpipsSpin->setValue(0.05);
-    form->addRow(tr("TTO LPIPS weight"), m_ttoLpipsSpin);
     m_ttoStepsSpin->setEnabled(false);
     m_ttoLrSpin->setEnabled(false);
     m_ttoLpipsSpin->setEnabled(false);
@@ -350,9 +346,8 @@ QWidget* QuerySplatDialog::buildConfigPage() {
     m_pointCloudCheck->setChecked(true);
     m_plyCheck = new QCheckBox(tr("Export 3DGS PLY"), box);
     m_plyCheck->setChecked(true);
-    // The five export switches share a two-column grid: five QFormLayout
-    // rows would dominate the config scroll viewport and hide the lowest
-    // rows behind the fold even at the minimum window height.
+    // The five export switches share a two-column grid: five single-column
+    // rows would dominate the config viewport.
     auto* outputsGrid = new QGridLayout();
     outputsGrid->setContentsMargins(0, 0, 0, 0);
     outputsGrid->addWidget(m_camerasCheck, 0, 0);
@@ -362,7 +357,29 @@ QWidget* QuerySplatDialog::buildConfigPage() {
     outputsGrid->addWidget(m_plyCheck, 2, 0);
     auto* outputsHolder = new QWidget(box);
     outputsHolder->setLayout(outputsGrid);
-    form->addRow(tr("Outputs"), outputsHolder);
+
+    form->addWidget(ecvAICoreUi::makeLabel(tr("Decoder model:")), 0, 0);
+    form->addWidget(m_modelCombo, 0, 1);
+    form->addWidget(ecvAICoreUi::makeLabel(tr("Device:")), 0, 2);
+    form->addWidget(m_deviceCombo, 0, 3);
+    form->addWidget(ecvAICoreUi::makeLabel(tr("CPU threads:")), 1, 0);
+    form->addWidget(m_threadsSpin, 1, 1);
+    form->addWidget(ecvAICoreUi::makeLabel(tr("Image size:")), 1, 2);
+    form->addWidget(m_imageSizeSpin, 1, 3);
+    form->addWidget(ecvAICoreUi::makeLabel(tr("Opacity threshold:")), 2, 0);
+    form->addWidget(m_opacitySpin, 2, 1);
+    form->addWidget(ecvAICoreUi::makeLabel(tr("Render background:")), 2, 2);
+    form->addWidget(m_bgSpin, 2, 3);
+    // TTO: the switch and its three knobs as two paired rows.
+    form->addWidget(m_ttoCheck, 3, 0, 1, 2);
+    form->addWidget(ecvAICoreUi::makeLabel(tr("TTO steps:")), 3, 2);
+    form->addWidget(m_ttoStepsSpin, 3, 3);
+    form->addWidget(ecvAICoreUi::makeLabel(tr("TTO learning rate:")), 4, 0);
+    form->addWidget(m_ttoLrSpin, 4, 1);
+    form->addWidget(ecvAICoreUi::makeLabel(tr("TTO LPIPS weight:")), 4, 2);
+    form->addWidget(m_ttoLpipsSpin, 4, 3);
+    form->addWidget(ecvAICoreUi::makeLabel(tr("Outputs:")), 5, 0);
+    form->addWidget(outputsHolder, 5, 1, 1, 3);
     return box;
 }
 
@@ -372,9 +389,15 @@ void QuerySplatDialog::refreshModelList() {
     m_modelCombo->blockSignals(true);
     m_modelCombo->clear();
     const auto decoders = QuerySplatHelpers::decoderModels();
+    // Every row is the same "QuerySplat paper decoder" checkpoint, and the
+    // catalog note is "<quantization> - <note>": the rows carry the
+    // quantization label and keep the name, size and note in the tooltip.
     for (const auto& m : decoders) {
-        m_modelCombo->addItem(tr("%1 (%2)").arg(m.displayName, m.quantNote),
-                              m.filename);
+        const int note = m.quantNote.indexOf(QStringLiteral(" - "));
+        ecvAICoreUi::addQuantRow(
+                m_modelCombo, m.displayName,
+                note < 0 ? m.quantNote : m.quantNote.left(note), m.sizeBytes,
+                m.filename, m.quantNote);
     }
     if (!previous.isEmpty()) {
         const int idx = m_modelCombo->findData(previous);
@@ -487,11 +510,13 @@ void QuerySplatDialog::onTestDataReady(bool ok,
 
 void QuerySplatDialog::onTestDataProgress(int percent,
                                           const QString& statusText) {
+    if (!m_testDataBusy) return;
     setProgress(percent, 100);
     m_taskStatusLabel->setText(statusText);
 }
 
 void QuerySplatDialog::onTestDataLog(const QString& message) {
+    if (!m_testDataBusy) return;
     appendLog(message);
 }
 

@@ -246,11 +246,18 @@ public:
         return false;
     }
 
+    /** Every parsed option for the manifest; credentials are redacted so
+     *  RESULT_JSON never carries a secret. */
     QJsonObject toJson() const {
+        static const QSet<QString> secrets{QStringLiteral("API_KEY"),
+                                           QStringLiteral("PASSWORD"),
+                                           QStringLiteral("TOKEN")};
         QJsonObject out;
         for (auto it = m_values.constBegin(); it != m_values.constEnd(); ++it) {
             if (it.key() == QStringLiteral("IMAGE")) continue;  // in items
-            if (it->size() == 1) {
+            if (secrets.contains(it.key())) {
+                out[it.key()] = QStringLiteral("***");
+            } else if (it->size() == 1) {
                 out[it.key()] = it->first();
             } else {
                 out[it.key()] = QJsonArray::fromStringList(*it);

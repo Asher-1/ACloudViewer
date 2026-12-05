@@ -8,7 +8,11 @@
 // Background VLX-Seek inference worker. The three-model context is created
 // inside run() on the worker thread and released on the main thread via
 // releaseContextOnMainThread() so GPU teardown never races the render
-// thread. One request per run; the dialog serializes runs.
+// thread. One request per run; the dialog serializes runs. The dialog keeps
+// one worker instance alive across runs and the worker caches the loaded
+// context while its load-defining settings (model paths, device, threads,
+// token budget, precision) stay unchanged — a 10B-class GGUF set reloads
+// multi-GB weights on every run otherwise.
 
 #pragma once
 
@@ -94,6 +98,10 @@ public:
     explicit VLXSeekWorker(const Settings& settings, QObject* parent = nullptr);
     ~VLXSeekWorker() override;
 
+    /** Replace the settings for the next run() (persistent-worker reuse:
+     *  only the load-defining subset triggers a context reload). */
+    void setSettings(const Settings& settings) { m_settings = settings; }
+
     /** Move the pending model context back to the main thread and free it.
      *  Safe to call from the main thread while the worker is idle. */
     void releaseContextOnMainThread();
@@ -125,7 +133,13 @@ private:
 #endif
 
     Settings m_settings;
-    struct aicore_vlx_seek_ctx* m_pendingCtx = nullptr;
+#ifdef AICore_ENABLED
+    /** Context cached across runs; owned by the worker and freed on the
+     *  main thread through releaseContextOnMainThread(). */
+    struct aicore_vlx_seek_ctx* m_cachedCtx = nullptr;
+    /** Load-defining settings of m_cachedCtx (empty = nothing cached). */
+    QString m_ctxKey;
+#endif
 };
 
 Q_DECLARE_METATYPE(VLXSeekWorker::Settings)

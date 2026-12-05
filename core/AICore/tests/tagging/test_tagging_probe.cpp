@@ -304,7 +304,11 @@ int main(int argc, char** argv) {
         const bool cpu_quantized_reference =
                 QString::fromUtf8(aicore_tagging_context_device(ctx.get()))
                         .startsWith("cpu", Qt::CaseInsensitive) &&
-                QString::fromStdString(model).endsWith("-q8_0.gguf");
+                QString::fromStdString(model).endsWith("-q8_0.gguf") &&
+                !(options.cpu_precision == AICORE_TAGGING_CPU_AUTO &&
+                  QFileInfo(QString::fromStdString(model))
+                          .fileName()
+                          .startsWith("ram_plus_"));
         const bool automatic_cpu_reference =
                 cpu_quantized_reference &&
                 options.cpu_precision == AICORE_TAGGING_CPU_AUTO &&

@@ -1,0 +1,624 @@
+diff --git a/src/ggml-vulkan/ggml-vulkan-push-constants.h b/src/ggml-vulkan/ggml-vulkan-push-constants.h
+index 3fc32d7..cc6b937 100644
+--- a/src/ggml-vulkan/ggml-vulkan-push-constants.h
++++ b/src/ggml-vulkan/ggml-vulkan-push-constants.h
+@@ -273,6 +273,23 @@ struct vk_refiner_conv0_push_constants {
+ struct vk_refiner_bins_push_constants {
+     uint32_t N0;
+ };
++// ACV 0045: pi4 refiner pool step push constants (all 4 passes share
++// one block; field order == the shaders' `parameter` block)
++struct vk_refiner_pool_push_constants {
++    int32_t n;
++    int32_t l0;
++    int32_t H;
++    int32_t W;
++    int32_t Hp;
++    int32_t Wp;
++    int32_t zdomp;
++    int32_t Rp;         // parent reachable rows (parent table rows)
++    int32_t Cp;         // parent reachable cols (parent table row pitch)
++    int32_t zdomc;
++    int32_t sentinel;
++    int32_t nb;
++};
++static_assert(sizeof(vk_refiner_pool_push_constants) <= 128, "sizeof(vk_refiner_pool_push_constants) must be <= 128");
+ 
+ static vk_op_unary_push_constants vk_op_unary_push_constants_init(const ggml_tensor * src0, const ggml_tensor * dst, int64_t ne = 0) {
+     GGML_ASSERT(ne != 0 || (ggml_nelements(src0) == ggml_nelements(dst)));
+diff --git a/src/ggml-vulkan/ggml-vulkan-types.h b/src/ggml-vulkan/ggml-vulkan-types.h
+index cafe4d7..016e389 100644
+--- a/src/ggml-vulkan/ggml-vulkan-types.h
++++ b/src/ggml-vulkan/ggml-vulkan-types.h
+@@ -857,6 +857,8 @@ struct vk_device_struct {
+     vk_pipeline pipeline_refiner_conv0;
+     // ACV 0044: pi4 refiner phase-1 bins on device (raw + sub)
+     vk_pipeline pipeline_refiner_bins_raw, pipeline_refiner_bins_sub;
++    // ACV 0045: pi4 refiner pool step on device (4 passes)
++    vk_pipeline pipeline_refiner_pool_claim, pipeline_refiner_pool_reduce, pipeline_refiner_pool_root, pipeline_refiner_pool_emit;
+     vk_pipeline pipeline_cpy_32, pipeline_cpy_f32_f16, pipeline_cpy_16, pipeline_cpy_f16_f32, pipeline_cpy_f32_bf16, pipeline_cpy_bf16_f32, pipeline_cpy_bf16_f16, pipeline_cpy_f32_i32, pipeline_cpy_i32_f32;
+     vk_pipeline pipeline_contig_cpy_32, pipeline_contig_cpy_f32_f16, pipeline_contig_cpy_16, pipeline_contig_cpy_f16_f32, pipeline_contig_cpy_f32_bf16, pipeline_contig_cpy_bf16_f32, pipeline_contig_cpy_bf16_f16, pipeline_contig_cpy_f32_i32, pipeline_contig_cpy_i32_f32;
+     vk_pipeline pipeline_cpy_f32_quant[GGML_TYPE_COUNT];
+diff --git a/src/ggml-vulkan/ggml-vulkan.cpp b/src/ggml-vulkan/ggml-vulkan.cpp
+index bf19e95..288a35d 100644
+--- a/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -3499,6 +3499,12 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+     ggml_vk_create_pipeline(device, device->pipeline_refiner_bins_raw, "refiner_bins_raw", refiner_bins_raw_len, refiner_bins_raw_data, "main", 3, sizeof(vk_refiner_bins_push_constants), {256, 1, 1}, {}, 1);
+     ggml_vk_create_pipeline(device, device->pipeline_refiner_bins_sub, "refiner_bins_sub", refiner_bins_sub_len, refiner_bins_sub_data, "main", 3, sizeof(vk_refiner_bins_push_constants), {256, 1, 1}, {}, 1);
+ 
++    // ACV 0045: pi4 refiner pool step on device (claim/reduce/root/emit)
++    ggml_vk_create_pipeline(device, device->pipeline_refiner_pool_claim, "refiner_pool_claim", refiner_pool_claim_len, refiner_pool_claim_data, "main", 3, sizeof(vk_refiner_pool_push_constants), {256, 1, 1}, {}, 1);
++    ggml_vk_create_pipeline(device, device->pipeline_refiner_pool_reduce, "refiner_pool_reduce", refiner_pool_reduce_len, refiner_pool_reduce_data, "main", 4, sizeof(vk_refiner_pool_push_constants), {256, 1, 1}, {}, 1);
++    ggml_vk_create_pipeline(device, device->pipeline_refiner_pool_root, "refiner_pool_root", refiner_pool_root_len, refiner_pool_root_data, "main", 2, sizeof(vk_refiner_pool_push_constants), {512, 1, 1}, {}, 1);
++    ggml_vk_create_pipeline(device, device->pipeline_refiner_pool_emit, "refiner_pool_emit", refiner_pool_emit_len, refiner_pool_emit_data, "main", 11, sizeof(vk_refiner_pool_push_constants), {256, 1, 1}, {}, 1);
++
+ #define CREATE_UNARY(name)  \
+     ggml_vk_create_pipeline(device, device->pipeline_ ## name [0], #name "_f32", name ## _f32_len, name ## _f32_data, "main", 2, sizeof(vk_op_unary_push_constants), {512, 1, 1}, {}, 1);  \
+     ggml_vk_create_pipeline(device, device->pipeline_ ## name [1], #name "_f16", name ## _f16_len, name ## _f16_data, "main", 2, sizeof(vk_op_unary_push_constants), {512, 1, 1}, {}, 1);
+@@ -16301,6 +16307,136 @@ void ggml_vk_refiner_bins(ggml_backend_t backend, const ggml_tensor * ld, ggml_t
+     ggml_vk_queue_command_pools_cleanup(device);
+ }
+ 
++// ACV 0045 (upstream 0017, lev14 Gap1 S2): ONE pooled level of the pi4
++// refiner active-set build on device — the Vulkan twin of one `l` iteration
++// of the pool loop in Pi4Impl::build_refiner_slots (first-touch slot
++// numbering + 2x2x2 pool members + member counts), computed WITHOUT the
++// CUDA twin's radix sort: parent indices are already ascending, so
++//   da[key(t)] = atomicMin over t   (first toucher)
++//   is_first[t] = (da[key(t)] == t),  slot = rank of t among the first-touchers
++// (block sums -> single-workgroup root scan -> block-local scan).
++// Four passes fused into ONE synchronous submit:
++//   fill da = INT_MAX (addressed prefix) -> barrier -> claim -> barrier ->
++//   reduce -> barrier -> root -> barrier -> emit -> barrier
++// LAYOUT CONTRACT: see include/ggml-vk-refiner.h (ggml_vk_refiner_pool).
++// Same submit/fence protocol as ggml_vk_refiner_bins.
++void ggml_vk_refiner_pool(ggml_backend_t backend, const ggml_tensor * bins, const ggml_tensor * in_xyz,
++                         ggml_tensor * da, ggml_tensor * da_s, const ggml_tensor * da_p,
++                         ggml_tensor * bsum, ggml_tensor * boff,
++                         ggml_tensor * out_xyz, ggml_tensor * out_cnt, ggml_tensor * out_pidx, ggml_tensor * out_n,
++                         const ggml_vk_refiner_pool_params * prm) {
++    GGML_ASSERT(backend != nullptr && bins != nullptr && da != nullptr && da_s != nullptr);
++    GGML_ASSERT(bsum != nullptr && boff != nullptr && out_xyz != nullptr && out_cnt != nullptr);
++    GGML_ASSERT(out_pidx != nullptr && out_n != nullptr && prm != nullptr);
++    for (const ggml_tensor * t : { (const ggml_tensor *) bins, (const ggml_tensor *) in_xyz, (const ggml_tensor *) da, (const ggml_tensor *) da_s,
++                                 (const ggml_tensor *) da_p, (const ggml_tensor *) bsum, (const ggml_tensor *) boff, (const ggml_tensor *) out_xyz,
++                                 (const ggml_tensor *) out_cnt, (const ggml_tensor *) out_pidx, (const ggml_tensor *) out_n }) {
++        if (t == nullptr) {
++            continue;
++        }
++        GGML_ASSERT(t->type == GGML_TYPE_I32 && ggml_is_contiguous(t) && t->buffer != nullptr);
++    }
++    GGML_ASSERT(prm->l0 >= 1 && prm->l0 <= 4);
++    GGML_ASSERT(prm->Wp > 0 && prm->zdomp > 0 && prm->zdomc > 0 && prm->sentinel > 0);
++    // n is only bounded by the buffers: the root scan chunks nb = ceil(n/256)
++    // block counts over 512 threads with a generic per-thread loop (262145+
++    // parents, e.g. a 518x518 grid -> 1049 blocks, is the normal case there)
++    GGML_ASSERT(prm->n > 0 && prm->n <= (1 << 27));
++    if (prm->l0 == 1) {
++        // parents = the dense level-0 grid: bins carries them
++        GGML_ASSERT(in_xyz == nullptr && da_p == nullptr);
++        GGML_ASSERT(prm->n == ggml_nelements(bins));
++        GGML_ASSERT(prm->H > 0 && prm->W > 0 && prm->n == prm->H * prm->W);
++        GGML_ASSERT(prm->Hp == prm->H && prm->Wp == prm->W);
++        GGML_ASSERT(prm->Rp == prm->H && prm->Cp == prm->W);
++    } else {
++        GGML_ASSERT(in_xyz != nullptr && da_p != nullptr);
++        GGML_ASSERT(ggml_nelements(in_xyz) >= 3 * prm->n);
++        // parent table (previous level's da_s): the parent's reachable dims
++        GGML_ASSERT(prm->Rp >= prm->Hp && prm->Cp >= prm->Wp);
++        GGML_ASSERT(ggml_nelements(da_p) >= (int64_t) prm->Rp * prm->Cp * prm->zdomp);
++    }
++    // table cells: child reachable dims Rp2 = ceil(Rp/2), Cp2 = ceil(Cp/2)
++    // (reach compounds: 518 -> 259 -> 130 -> 65 -> 33 while Hl = H>>l gives
++    // 129/64/32 — the host keeps child coords one past the Hl grid)
++    const int64_t cells = (int64_t) ((prm->Rp + 1) / 2) * ((prm->Cp + 1) / 2) * prm->zdomc;
++    GGML_ASSERT(ggml_nelements(da) >= cells && ggml_nelements(da_s) >= cells);
++    const int nb = (prm->n + 255) / 256;
++    GGML_ASSERT(ggml_nelements(bsum) >= nb && ggml_nelements(boff) >= nb + 1);
++    GGML_ASSERT(ggml_nelements(out_xyz) >= 3 * prm->n && ggml_nelements(out_cnt) >= prm->n &&
++                ggml_nelements(out_pidx) >= 8 * prm->n && ggml_nelements(out_n) >= 1);
++
++    ggml_backend_vk_context * ctx = (ggml_backend_vk_context *)backend->context;
++    vk_device device = ctx->device;
++    std::lock_guard<std::recursive_mutex> guard(device->mutex);
++
++    vk_context subctx = ggml_vk_create_temporary_context(device->compute_queue->cmd_pool);
++    ggml_vk_ctx_begin(device, subctx);
++
++    ggml_pipeline_request_descriptor_sets(ctx, device->pipeline_refiner_pool_claim, 1);
++    ggml_pipeline_request_descriptor_sets(ctx, device->pipeline_refiner_pool_reduce, 1);
++    ggml_pipeline_request_descriptor_sets(ctx, device->pipeline_refiner_pool_root, 1);
++    ggml_pipeline_request_descriptor_sets(ctx, device->pipeline_refiner_pool_emit, 1);
++
++    vk_subbuffer b_buf = ggml_vk_tensor_subbuffer(ctx, bins);
++    // unused bindings (nullptr in: parent coords / parent table at l0 == 1)
++    // are bound to bins: never read, the descriptor still needs a valid buffer
++    vk_subbuffer x_buf = in_xyz ? ggml_vk_tensor_subbuffer(ctx, in_xyz) : b_buf;
++    vk_subbuffer p_buf = da_p ? ggml_vk_tensor_subbuffer(ctx, da_p) : b_buf;
++    vk_subbuffer d_buf = ggml_vk_tensor_subbuffer(ctx, da);
++    vk_subbuffer s_buf = ggml_vk_tensor_subbuffer(ctx, da_s);
++    vk_subbuffer m_buf = ggml_vk_tensor_subbuffer(ctx, bsum);
++    vk_subbuffer o_buf = ggml_vk_tensor_subbuffer(ctx, boff);
++    vk_subbuffer xz_buf = ggml_vk_tensor_subbuffer(ctx, out_xyz);
++    vk_subbuffer ct_buf = ggml_vk_tensor_subbuffer(ctx, out_cnt);
++    vk_subbuffer px_buf = ggml_vk_tensor_subbuffer(ctx, out_pidx);
++    vk_subbuffer nn_buf = ggml_vk_tensor_subbuffer(ctx, out_n);
++
++    const vk_refiner_pool_push_constants pc{
++        prm->n,        prm->l0, prm->H, prm->W, prm->Hp, prm->Wp, prm->zdomp,
++        prm->Rp,       prm->Cp, prm->zdomc, prm->sentinel, nb };
++
++    // da prefix = INT_MAX (empty marker; atomicMin identity)
++    // da_s prefix = INT_MAX too: emit only writes first-toucher cells, and the
++    // NEXT level reads this table as its da_p (INT_MAX == absent) — without
++    // the fill, unclaimed cells would hold garbage and fake pool members.
++    // v0.27.0: record vkCmdFillBuffer directly instead of
++    // ggml_vk_buffer_memset_async: its UMA host-visible path defers the fill
++    // into subctx->memsets, which only graph compute / the synchronous write
++    // wrappers flush (this fused submit does neither), and the stock flush is
++    // a byte-wise memset (0x7fffffff would become -1, not INT_MAX). fillBuffer
++    // is dword-wise on the GPU timeline on every device; I32 cells give the
++    // required 4-byte aligned offset/size.
++    const size_t bytes = (size_t) cells * sizeof(int32_t);
++    subctx->s->buffer->buf.fillBuffer(d_buf.buffer->buffer, d_buf.offset, bytes, 0x7fffffffu);
++    subctx->s->buffer->buf.fillBuffer(s_buf.buffer->buffer, s_buf.offset, bytes, 0x7fffffffu);
++    ggml_vk_sync_buffers(ctx, subctx);  // transfer write -> shader read/write
++
++    // pass 1: da[key(t)] = first-toucher (atomicMin)
++    ggml_vk_dispatch_pipeline(ctx, subctx, device->pipeline_refiner_pool_claim,
++        { b_buf, x_buf, d_buf }, pc, { (uint32_t) prm->n, 1, 1 });
++    ggml_vk_sync_buffers(ctx, subctx);
++    // pass 2: per-block first-toucher counts
++    ggml_vk_dispatch_pipeline(ctx, subctx, device->pipeline_refiner_pool_reduce,
++        { b_buf, x_buf, d_buf, m_buf }, pc, { (uint32_t) prm->n, 1, 1 });
++    ggml_vk_sync_buffers(ctx, subctx);
++    // pass 3: single-workgroup exclusive scan of the block counts
++    ggml_vk_dispatch_pipeline(ctx, subctx, device->pipeline_refiner_pool_root,
++        { m_buf, o_buf }, pc, { 1, 1, 1 });
++    ggml_vk_sync_buffers(ctx, subctx);
++    // pass 4: emit slots + members + counts + total
++    ggml_vk_dispatch_pipeline(ctx, subctx, device->pipeline_refiner_pool_emit,
++        { b_buf, x_buf, d_buf, s_buf, p_buf, m_buf, o_buf, xz_buf, ct_buf, px_buf, nn_buf },
++        pc, { (uint32_t) prm->n, 1, 1 });
++    ggml_vk_sync_buffers(ctx, subctx);  // shader write -> tensor_get (separate submit)
++
++    ggml_vk_ctx_end(subctx);
++    ggml_vk_submit(subctx, device->fence);
++    VK_CHECK(device->device.waitForFences({ device->fence }, true, UINT64_MAX), "refiner_pool waitForFences", device);
++    device->device.resetFences({ device->fence });
++    ggml_vk_queue_command_pools_cleanup(device);
++}
++
+ static vk::PhysicalDeviceType ggml_backend_vk_get_device_type(int device_idx) {
+     GGML_ASSERT(device_idx >= 0 && device_idx < (int) vk_instance.device_indices.size());
+ 
+diff --git a/src/ggml-vulkan/vulkan-shaders/refiner_pool_claim.comp b/src/ggml-vulkan/vulkan-shaders/refiner_pool_claim.comp
+new file mode 100644
+index 0000000..6aa5f64
+--- /dev/null
++++ b/src/ggml-vulkan/vulkan-shaders/refiner_pool_claim.comp
+@@ -0,0 +1,79 @@
++#version 450
++
++// ACV 0045 (upstream 0017, lev14 Gap1 S2): pi4 sparse-refiner POOL step on
++// device — the Vulkan twin of one `l` iteration of the pool loop in
++// Pi4Impl::build_refiner_slots (map_anything_graph.cpp), pass 1 of 4 (claim).
++//
++// WHAT THE HOST LOOP DOES (essence): every parent t maps to exactly ONE
++// child bucket key(t) = (r>>1, c>>1, z>>1); a bucket's slot number is its
++// FIRST-TOUCH rank (smallest t that maps to it) and its member set is every
++// parent mapping into it. No sort is needed: t is already ascending, so
++//   is_first[t] = (first_toucher[key(t)] == t),  slot = exclusive_rank(is_first)
++// which is what the 4 passes compute:
++//   claim  da[key(t)] = min over t of t          (atomicMin, INT_MAX = empty)
++//   reduce bsum[b] = #first-touchers in block b  (over t, NOT over the table)
++//   root   boff[b]  = exclusive scan of bsum     (single workgroup)
++//   emit   slot = boff[b] + block-local rank -> out_xyz / da_s / members / cnt
++//
++// LAYOUT (iron rule #4, both sides verbatim):
++//   bins   ggml {N0}        I32  flat t = r*W + c: level-0 z-bins
++//            (l0 == 1 only; == host slot_z[0][t]); otherwise unused (dummy)
++//   in_xyz ggml {3, cap}    I32  flat 3*t + {0,1,2} = {r, c, z}: parent slot
++//            coords (l0 >= 2 only; == host slot_r/c/z[l0-1][t]); dummy for
++//            l0 == 1 (n = nelements(bins) parents)
++//   da     ggml {Rp2*Cp2*zdomc} I32  in INT_MAX (caller memsets the addressed
++//            prefix); out da[(r2*Cp2 + c2)*zdomc + z2] = first-toucher t of
++//            that bucket, Rp2 = ceil(Rp/2), Cp2 = ceil(Cp/2) = the CHILD's
++//            reachable dims (reach[0] = H, reach[l+1] = ceil(reach[l]/2)).
++//            SAME cell formula as the host DACell table for even dims; for
++//            odd dims the host keeps child coords one past the Hl grid, so a
++//            pitch derived from Hl/Hp would alias them into the next row.
++//   parents with z>>1 >= zdomc are DROPPED exactly like the host `continue`.
++// Integer math only — bit-identical to the host first-touch numbering.
++
++layout (push_constant) uniform parameter
++{
++    int n;        // number of parents
++    int l0;       // parent level (1 = level 0 -> 1: parents are the dense grid)
++    int H;        // level-0 grid rows (l0 == 1)
++    int W;        // level-0 grid cols (l0 == 1)
++    int Hp;       // parent grid rows   (find_slot bounds)
++    int Wp;       // parent grid cols   (find_slot bounds)
++    int zdomp;    // parent z domain     (find_slot bounds)
++    int Rp;        // parent reachable rows (parent table rows)
++    int Cp;        // parent reachable cols (parent table row pitch)
++    int zdomc;    // child z domain (z stride of the da table)
++    int sentinel; // "no member" index (host gb_caps[l0-1])
++    int nb;       // ceil(n / 256) = number of reduce blocks
++} p;
++
++layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
++
++layout (binding = 0) readonly buffer B { int bins[]; };
++layout (binding = 1) readonly buffer X { int in_xyz[]; };
++layout (binding = 2) buffer D { int da[]; };
++
++void main() {
++    const int t = int(gl_GlobalInvocationID.x);
++    if (t >= p.n) {
++        return;
++    }
++    int r, c, z;
++    if (p.l0 == 1) {
++        r = t / p.W;
++        c = t % p.W;
++        z = bins[t];
++    } else {
++        r = in_xyz[3 * t];
++        c = in_xyz[3 * t + 1];
++        z = in_xyz[3 * t + 2];
++    }
++    const int z2 = z >> 1;
++    // host: if (z2 >= zdom[l + 1]) continue;
++    if (z2 >= p.zdomc) {
++        return;
++    }
++    const int r2 = r >> 1, c2 = c >> 1;
++    const int cell = (r2 * ((p.Cp + 1) >> 1) + c2) * p.zdomc + z2;
++    atomicMin(da[cell], t);
++}
+\ No newline at end of file
+diff --git a/src/ggml-vulkan/vulkan-shaders/refiner_pool_emit.comp b/src/ggml-vulkan/vulkan-shaders/refiner_pool_emit.comp
+new file mode 100644
+index 0000000..fbc1780
+--- /dev/null
++++ b/src/ggml-vulkan/vulkan-shaders/refiner_pool_emit.comp
+@@ -0,0 +1,159 @@
++#version 450
++
++// ACV 0045 (upstream 0017, lev14 Gap1 S2): pi4 sparse-refiner POOL step on
++// device (see refiner_pool_claim.comp for the algorithm), pass 4 of 4 (emit).
++//
++// Each first-toucher t writes its child slot s = boff[block] + block-local
++// exclusive rank and gathers the slot's pool members ITSELF (zero races: a
++// member is a parent cell, and a parent cell is looked up, never claimed).
++//
++//   out_xyz flat 3*s + {0,1,2} = {r>>1, c>>1, z>>1}   == host slot_r/c/z[l0]
++//   da_s   [(r2*Wc + c2)*zdomc + z2] = s   (SEPARATE table: da must keep the
++//          first-toucher indices until every parent has tested them; writing
++//          s into da would let a late parent read s == t and fake a hit)
++//   out_pidx flat s*8 + k: parent slot at
++//            (r2*2 + ((k>>2)&1), c2*2 + ((k>>1)&1), z2*2 + (k&1))
++//            == host find_slot(l0-1, nr, nc, nz) (or `sentinel` if absent),
++//            k-bit order EXACTLY as the host fill (not sorted)
++//   out_cnt[s] = host pool_cnt[s] = EVERY parent mapping into the bucket,
++//     including parents find_slot rejects: level-0 z >= zdomp (hard-cap
++//     span) and slots stored one past the child grid (odd parent dims)
++//     (level 0: every parent (nr, nc) exists with ONE z, so a parent is in the
++//      cube <=> its bin equals nz; deeper: a parent cell has at most one slot)
++//   out_n[0] = boff[nb] = number of child slots == host n_alive[l0]
++//
++// find_slot bounds are essential with odd grids (518x518 input: level 1 is
++// 259 rows, so nr = 2*r2+1 can reach Hp and must yield "absent").
++//
++// LAYOUT (iron rule #4, both sides verbatim):
++//   da / da_s {Rp2*Cp2*zdomc} I32, cell (r2*Cp2 + c2)*zdomc + z2 with
++//     Rp2 = ceil(Rp/2), Cp2 = ceil(Cp/2) = the CHILD's reachable dims.
++//   Reachable dims compound: reach[0] = H, reach[l+1] = ceil(reach[l]/2)
++//     (518 -> 259 -> 130 -> 65 -> 33) while Hl[l] = H>>l (259 -> 129 -> 64
++//     -> 32): once any level is odd the host keeps storing child coords one
++//     past the Hl grid, so a pitch derived from Hl/Hp aliases those cells
++//     into the next row. The caller passes the parent's TRUE reachable dims.
++//   bins {N0} I32 | in_xyz {3,cap} I32 | da (first-toucher)
++//   da_s out | da_p {Rp*Cp*zdomp} I32 parent table = the PREVIOUS level's
++//     da_s (dims Rp x Cp; l0 == 1: no table, Rp == H, Cp == W)
++//     (l0 >= 2 only: parent cell -> slot, INT_MAX = empty; dummy for l0 == 1)
++//   bsum {nb} I32 (unused, layout parity) | boff {nb+1} I32
++//   out_xyz {3,cap} I32 | out_cnt {cap} I32 | out_pidx {8,cap} I32
++//   out_n {1} I32
++
++layout (push_constant) uniform parameter
++{
++    int n;
++    int l0;
++    int H;
++    int W;
++    int Hp;
++    int Wp;
++    int zdomp;
++    int Rp;        // parent reachable rows (parent table rows)
++    int Cp;        // parent reachable cols (parent table row pitch)
++    int zdomc;
++    int sentinel;
++    int nb;
++} p;
++
++layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
++
++layout (binding = 0) readonly buffer B { int bins[]; };
++layout (binding = 1) readonly buffer X { int in_xyz[]; };
++layout (binding = 2) readonly buffer D { int da[]; };
++layout (binding = 3) buffer DS { int da_s[]; };
++layout (binding = 4) readonly buffer DP { int da_p[]; };
++layout (binding = 5) readonly buffer S { int bsum[]; };
++layout (binding = 6) readonly buffer O { int boff[]; };
++layout (binding = 7) buffer OX { int out_xyz[]; };
++layout (binding = 8) buffer OC { int out_cnt[]; };
++layout (binding = 9) buffer OP { int out_pidx[]; };
++layout (binding = 10) buffer ON { int out_n[]; };
++
++shared int s_flag[256];
++
++void main() {
++    const int t = int(gl_GlobalInvocationID.x);
++    const int li = int(gl_LocalInvocationIndex.x);
++    int r2 = 0, c2 = 0, z2 = 0, cell = 0;
++    int flag = 0;
++    if (t < p.n) {
++        int r, c, z;
++        if (p.l0 == 1) {
++            r = t / p.W;
++            c = t % p.W;
++            z = bins[t];
++        } else {
++            r = in_xyz[3 * t];
++            c = in_xyz[3 * t + 1];
++            z = in_xyz[3 * t + 2];
++        }
++        z2 = z >> 1;
++        if (z2 < p.zdomc) {
++            r2 = r >> 1;
++            c2 = c >> 1;
++            cell = (r2 * ((p.Cp + 1) >> 1) + c2) * p.zdomc + z2;
++            flag = (da[cell] == t) ? 1 : 0;
++        }
++    }
++    s_flag[li] = flag;
++    barrier();
++    // Hillis-Steele INCLUSIVE scan (a reduction tree would leave s_flag[li-1]
++    // = raw flag for li >= 129): read / barrier / write / barrier
++    for (int s = 1; s < 256; s <<= 1) {
++        int v = 0;
++        if (li >= s) {
++            v = s_flag[li - s];
++        }
++        barrier();
++        if (li >= s) {
++            s_flag[li] += v;
++        }
++        barrier();
++    }
++    if (flag == 0) {
++        if (t == 0) {
++            out_n[0] = boff[p.nb];
++        }
++        return;
++    }
++    // exclusive rank inside the block = inclusive scan of the thread before
++    const int excl = (li == 0) ? 0 : s_flag[li - 1];
++    const int slot = boff[int(gl_WorkGroupID.x)] + excl;
++    out_xyz[3 * slot] = r2;
++    out_xyz[3 * slot + 1] = c2;
++    out_xyz[3 * slot + 2] = z2;
++    da_s[cell] = slot;
++    int cnt = 0;
++    for (int k = 0; k < 8; k++) {
++        const int nr = r2 * 2 + ((k >> 2) & 1);
++        const int nc = c2 * 2 + ((k >> 1) & 1);
++        const int nz = z2 * 2 + (k & 1);
++        // `ex` = a parent cell (nr, nc) exists in the cube with bin nz:
++        // counts toward pool_cnt even when find_slot rejects it
++        bool ex = false;
++        int hit = -1;
++        if (p.l0 == 1) {
++            // dense grid: the parent (nr, nc) always exists (Rp == H, Cp == W)
++            if (nr < p.Rp && nc < p.Cp) {
++                ex = bins[nr * p.W + nc] == nz;
++                // host find_slot bounds: z >= zdom[0] -> absent
++                hit = (ex && nz < p.zdomp) ? nr * p.W + nc : -1;
++            }
++        } else if (nr < p.Rp && nc < p.Cp && nz < p.zdomp) {
++            const int v = da_p[(nr * p.Cp + nc) * p.zdomp + nz];
++            if (v != 2147483647) {
++                ex = true;
++                // host find_slot bounds: r >= Hl / c >= Wl -> absent
++                hit = (nr < p.Hp && nc < p.Wp) ? v : -1;
++            }
++        }
++        out_pidx[slot * 8 + k] = (hit >= 0) ? hit : p.sentinel;
++        cnt += ex ? 1 : 0;
++    }
++    out_cnt[slot] = cnt;
++    if (t == 0) {
++        out_n[0] = boff[p.nb];
++    }
++}
+\ No newline at end of file
+diff --git a/src/ggml-vulkan/vulkan-shaders/refiner_pool_reduce.comp b/src/ggml-vulkan/vulkan-shaders/refiner_pool_reduce.comp
+new file mode 100644
+index 0000000..fe2a870
+--- /dev/null
++++ b/src/ggml-vulkan/vulkan-shaders/refiner_pool_reduce.comp
+@@ -0,0 +1,73 @@
++#version 450
++
++// ACV 0045 (upstream 0017, lev14 Gap1 S2): pi4 sparse-refiner POOL step on
++// device (see refiner_pool_claim.comp for the algorithm), pass 2 of 4 (reduce).
++//
++// One thread per PARENT t (not per table cell): re-derive key(t) and test
++// is_first[t] = (da[key(t)] == t). Block sums of the flags over 256 parents
++// go to bsum[block]. n = 262144 -> 1024 blocks (root scan: generic chunks).
++//
++// LAYOUT (iron rule #4, both sides verbatim):
++//   bins / in_xyz / da  as in refiner_pool_claim.comp (all readonly here)
++//   bsum  ggml {nb} I32  flat block index: #first-touchers among parents
++//         [256*b, 256*b+256)  (the tail block counts only t < n)
++
++layout (push_constant) uniform parameter
++{
++    int n;
++    int l0;
++    int H;
++    int W;
++    int Hp;
++    int Wp;
++    int zdomp;
++    int Rp;        // parent reachable rows (parent table rows)
++    int Cp;        // parent reachable cols (parent table row pitch)
++    int zdomc;
++    int sentinel;
++    int nb;
++} p;
++
++layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
++
++layout (binding = 0) readonly buffer B { int bins[]; };
++layout (binding = 1) readonly buffer X { int in_xyz[]; };
++layout (binding = 2) readonly buffer D { int da[]; };
++layout (binding = 3) buffer S { int bsum[]; };
++
++shared int s_flag[256];
++
++void main() {
++    const int t = int(gl_GlobalInvocationID.x);
++    const int li = int(gl_LocalInvocationIndex.x);
++    int flag = 0;
++    if (t < p.n) {
++        int r, c, z;
++        if (p.l0 == 1) {
++            r = t / p.W;
++            c = t % p.W;
++            z = bins[t];
++        } else {
++            r = in_xyz[3 * t];
++            c = in_xyz[3 * t + 1];
++            z = in_xyz[3 * t + 2];
++        }
++        const int z2 = z >> 1;
++        if (z2 < p.zdomc) {
++            const int cell = ((r >> 1) * ((p.Cp + 1) >> 1) + (c >> 1)) * p.zdomc + z2;
++            flag = (da[cell] == t) ? 1 : 0;
++        }
++    }
++    // every invocation reaches the barriers (the tail contributes 0)
++    s_flag[li] = flag;
++    barrier();
++    for (int s = 128; s > 0; s >>= 1) {
++        if (li < s) {
++            s_flag[li] += s_flag[li + s];
++        }
++        barrier();
++    }
++    if (li == 0) {
++        bsum[gl_WorkGroupID.x] = s_flag[0];
++    }
++}
+\ No newline at end of file
+diff --git a/src/ggml-vulkan/vulkan-shaders/refiner_pool_root.comp b/src/ggml-vulkan/vulkan-shaders/refiner_pool_root.comp
+new file mode 100644
+index 0000000..2f6a435
+--- /dev/null
++++ b/src/ggml-vulkan/vulkan-shaders/refiner_pool_root.comp
+@@ -0,0 +1,73 @@
++#version 450
++
++// ACV 0045 (upstream 0017, lev14 Gap1 S2): pi4 sparse-refiner POOL step on
++// device (see refiner_pool_claim.comp for the algorithm), pass 3 of 4 (root scan).
++//
++// SINGLE workgroup exclusive prefix sum of the per-block first-toucher counts:
++//   boff[i] = bsum[0] + ... + bsum[i-1],   boff[nb] = total (#child slots)
++// Dispatched as exactly one workgroup of 512 threads; thread li owns the
++// contiguous chunk [li*per, min(nb, (li+1)*per)) so its exclusive prefix is
++// the scanned thread totals (per = ceil(nb / 512); n = 262144 -> nb = 1024
++// -> per = 2; the chunk loop is generic, a 518x518 grid gives nb = 1049).
++//
++// LAYOUT (iron rule #4, both sides verbatim):
++//   bsum ggml {nb}    I32 flat block index (reduce output)
++//   boff ggml {nb+1}  I32 flat block index; boff[nb] = total child slots
++//         == host n_alive[l + 1]
++
++layout (push_constant) uniform parameter
++{
++    int n;
++    int l0;
++    int H;
++    int W;
++    int Hp;
++    int Wp;
++    int zdomp;
++    int Rp;        // parent reachable rows (parent table rows)
++    int Cp;        // parent reachable cols (parent table row pitch)
++    int zdomc;
++    int sentinel;
++    int nb;
++} p;
++
++layout(local_size_x = 512, local_size_y = 1, local_size_z = 1) in;
++
++layout (binding = 0) readonly buffer S { int bsum[]; };
++layout (binding = 1) buffer O { int boff[]; };
++
++shared int s_tot[512];
++
++void main() {
++    const int li = int(gl_LocalInvocationIndex.x);
++    const int per = (p.nb + 511) / 512;
++    const int b0 = li * per;
++    const int b1 = min(p.nb, b0 + per);
++    int sum = 0;
++    for (int i = b0; i < b1; i++) {
++        sum += bsum[i];
++    }
++    s_tot[li] = sum;
++    barrier();
++    // Hillis-Steele inclusive scan: read / barrier / write / barrier (a read
++    // in step d+1 may target a cell written in step d)
++    for (int d = 1; d < 512; d <<= 1) {
++        int v = 0;
++        if (li >= d) {
++            v = s_tot[li - d];
++        }
++        barrier();
++        if (li >= d) {
++            s_tot[li] += v;
++        }
++        barrier();
++    }
++    int run = (li == 0) ? 0 : s_tot[li - 1];
++    for (int i = b0; i < b1; i++) {
++        boff[i] = run;
++        run += bsum[i];
++    }
++    if (li == 511) {
++        boff[p.nb] = s_tot[511];
++    }
++}
+\ No newline at end of file
+diff --git a/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp b/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
+index a74ce85..53c84f9 100644
+--- a/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
++++ b/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
+@@ -852,6 +852,12 @@ void process_shaders() {
+     // ACV 0044: pi4 refiner phase-1 bins on device (raw + sub)
+     string_to_spv("refiner_bins_raw", "refiner_bins.comp", {{"PHASE_SUB", "0"}});
+     string_to_spv("refiner_bins_sub", "refiner_bins.comp", {{"PHASE_SUB", "1"}});
++
++    // ACV 0045: pi4 refiner pool step on device (claim/reduce/root/emit)
++    string_to_spv("refiner_pool_claim", "refiner_pool_claim.comp", {});
++    string_to_spv("refiner_pool_reduce", "refiner_pool_reduce.comp", {});
++    string_to_spv("refiner_pool_root", "refiner_pool_root.comp", {});
++    string_to_spv("refiner_pool_emit", "refiner_pool_emit.comp", {});
+     string_to_spv("rmbg_gather_f32", "rmbg_gather.comp", {});
+     string_to_spv("rmbg_deform_im2col_f32", "rmbg_deform_im2col.comp", {});
+     string_to_spv("rmbg_deform_project_f32", "rmbg_deform_project.comp", {});

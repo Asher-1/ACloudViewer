@@ -92,6 +92,11 @@ void restore_ggml_env_snapshot(const GgmlEnvSnapshot& snapshot) {
 
 void apply_vulkan_runtime_defaults() {
     std::lock_guard<std::mutex> lock(g_mutex);
+#ifndef AICORE_VULKAN_BUILT
+    // Only ggml-vulkan reads GGML_VK_ALLOW_SYSMEM_FALLBACK; on Metal/CUDA-only
+    // builds the default would be a silent no-op with a misleading log.
+    return;
+#endif
     // Shell wins: an explicit GGML_VK_ALLOW_SYSMEM_FALLBACK setting (either
     // direction) is the user's choice and is left untouched.
     const char* shell = std::getenv("GGML_VK_ALLOW_SYSMEM_FALLBACK");
@@ -109,16 +114,6 @@ void apply_vulkan_runtime_defaults() {
                     "(GGML_VK_ALLOW_SYSMEM_FALLBACK=1): a device allocation "
                     "that no longer fits VRAM degrades to host memory "
                     "instead of failing the run\n");
-}
-
-void apply_vulkan_f32_accuracy_profile() {
-    GgmlEnvOverrides vo;
-    vo.vk_disable_f16 = true;
-    vo.vk_disable_coopmat = true;
-    vo.vk_disable_coopmat2 = true;
-    vo.vk_disable_integer_dot_product = true;
-    vo.vk_disable_dot2 = true;
-    apply_ggml_env_overrides(vo);
 }
 
 void mark_ggml_backends_loaded() {

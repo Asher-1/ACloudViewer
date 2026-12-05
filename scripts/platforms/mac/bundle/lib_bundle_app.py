@@ -21,6 +21,8 @@ from bundle_slim import (
     should_skip_cuda_runtime_lib,
 )
 
+from deploy_qt_app import is_mach_o, is_system, read_load_commands
+
 logger = logging.getLogger(__name__)
 
 
@@ -155,7 +157,11 @@ class CCBundler:
     def __init__(self, config: CCAppBundleConfig) -> None:
         """Construct a CCBundler object"""
         self.config = config
-        
+        self.library_paths = {config.extra_pathlib}
+        if config.embed_python:
+            self.library_paths.add(config.base_python_libs.parent)
+        self.absolute_dependencies: dict[Path, set[Path]] = {}
+
     @staticmethod
     def create_symlink(source: str, target: str, working_directory: Path):
         try:
@@ -176,6 +182,7 @@ class CCBundler:
         self._embed_libraries(libs_found, libs_ex_found, libs_in_cv_plugins, libs_in_plugins)
         self._repair_qt_version_mismatch()
         self._remove_non_compliant_plugins()
+        self._rewrite_absolute_dependencies()
 
         # output debug files if needed
         if self.config.output_dependencies:
@@ -220,9 +227,13 @@ class CCBundler:
         """
         import re
         fw = self.config.frameworks_path
-        core = fw / "libQt5Core.5.dylib"
-        if not core.is_file():
+        # QtCore carries the Qt major in its name: libQt6Core.dylib (Qt6) or
+        # libQt5Core.5.dylib (Qt5); the bundle ships either, never both.
+        core = next((c for c in (fw / "libQt6Core.dylib", fw / "libQt5Core.5.dylib")
+                     if c.is_file()), None)
+        if core is None:
             return
+        qt_major = "6" if core.name.startswith("libQt6") else "5"
 
         def _qt_current_version(lib: Path) -> str | None:
             out = subprocess.run(
@@ -242,7 +253,7 @@ class CCBundler:
 
         qt_src_dir = self.config.extra_pathlib
         replaced = 0
-        for qt_lib in fw.glob("libQt5*.dylib"):
+        for qt_lib in fw.glob(f"libQt{qt_major}*.dylib"):
             ver = _qt_current_version(qt_lib)
             if ver and ver != target_ver:
                 src = qt_src_dir / qt_lib.name
@@ -265,91 +276,66 @@ class CCBundler:
                     logger.warning("No replacement found for %s (version %s)", qt_lib.name, ver)
         logger.info("Qt version repair: replaced %d libraries", replaced)
 
-    def _get_lib_dependencies(self, mainlib: Path) -> tuple[list[str], list[str]]:
-        """List dependencies of mainlib (using otool -L).
-
-        We only look for dependencies with @rpath and @executable_path.
-        We consider @executable_path being relative to the ACloudViewer executable.
-        We keep record and debug /usr and /System for debug purposes.
-
-        Args:
-        ----
-            mainlib (Path): Path to a binary (lib, executable)
-
-        Returns:
-        -------
-            libs (list[Path]): lib @rpath or @executable_path
-            lib_ex (list[(Path, Path)]): lib @executable_path
-
-        """
+    def _get_lib_dependencies(
+            self, binary: Path,
+    ) -> tuple[list[Path], list[tuple[str, Path]], list[str]]:
+        """Collect Mach-O load commands and known runtime library dependencies."""
+        _, install_names, rpaths = read_load_commands(binary)
         libs: list[Path] = []
-        lib_ex: list[Path] = []
-        warning_libs = []
-        with subprocess.Popen(["otool", "-L", str(mainlib)], stdout=subprocess.PIPE) as proc:
-            lines = proc.stdout.readlines()
-            logger.debug(mainlib)
-            lines.pop(0)  # Drop the first line as it contains the name of the lib / binary
-            # now first line is LC_ID_DYLIB (should be @rpath/libname)
-            for line in lines:
-                vals = line.split()
-                if len(vals) < 2:
+        lib_ex: list[tuple[str, Path]] = []
+        warnings: list[str] = []
+        for name in install_names:
+            dependency = Path(name)
+            if name.startswith("@rpath/"):
+                libs.append(Path(name[len("@rpath/"):]))
+            elif name.startswith("@executable_path/"):
+                lib_ex.append((binary.name, Path(name[len("@executable_path/"):])))
+            elif dependency.is_absolute() and self.library_paths.intersection(dependency.parents):
+                if should_skip_cuda_runtime_lib(dependency):
                     continue
-                pathlib = vals[0].decode()
-                logger.debug("->pathlib: %s", pathlib)
-                if pathlib == self.config.extra_pathlib:
-                    logger.info("%s lib from additional extra pathlib", mainlib)
-                    libs.append(Path(pathlib))
+                if not dependency.is_file():
+                    raise FileNotFoundError(f"{binary} requires {dependency}")
+                libs.append(dependency)
+                bundled_binary = binary
+                if self.config.bundle_abs_path not in binary.parents:
+                    bundled_binary = self.config.frameworks_path / binary.name
+                self.absolute_dependencies.setdefault(bundled_binary, set()).add(dependency)
+            elif not is_system(name):
+                warnings.append(name)
+                logger.warning("%s depends on undeclared path: %s", binary, name)
+
+        # sdl2-compat opens SDL3 by filename during its library initializer.
+        if (binary.name == "libSDL2-2.0.0.dylib"
+                and b"@loader_path/libSDL3.dylib\0" in binary.read_bytes()):
+            for directory in (binary.parent, self.config.extra_pathlib):
+                sdl3 = directory / "libSDL3.dylib"
+                if is_mach_o(sdl3):
+                    libs.append(sdl3)
+                    break
+            else:
+                raise FileNotFoundError(f"{binary} requires libSDL3.dylib for sdl2-compat")
+
+        self.warnings[str(binary)] = str(warnings)
+        self.dependencies[binary.name] = str(libs)
+        return libs, lib_ex, rpaths
+
+    def _rewrite_absolute_dependencies(self) -> None:
+        """Relocate Conda load paths after the app and Python libraries are copied."""
+        for binary, dependencies in sorted(self.absolute_dependencies.items()):
+            if not binary.is_file():
+                continue
+            _, install_names, _ = read_load_commands(binary)
+            args = []
+            for dependency in sorted(dependencies):
+                if str(dependency) not in install_names:
                     continue
-                dirs = pathlib.split("/")
-                if len(dirs) <= 0:
-                    continue
-                # TODO: should be better with startswith
-                # we are likely to have only @rpath values
-                if dirs[0] == "@rpath":
-                    libs.append(Path(dirs[1]))
-                elif dirs[0] == "@loader_path":
-                    logger.warning("%s declares a dependencies with @loader_path, this won't be resolved", mainlib)
-                elif dirs[0] == "@executable_path":
-                    logger.warning("%s declares a dependencies with %s", mainlib, pathlib)
-                    # TODO: check if mainlib is in the bundle in order to be sure that
-                    # the executable path is relative to the application
-
-                    lib_ex.append(
-                        (
-                            mainlib.name,
-                            Path(pathlib[len("@executable_path/"):]),
-                        ),
-                    )
-                elif len(dirs) >= 2 and (dirs[1] != "usr") and (dirs[1] != "System"):
-                    logger.warning("%s depends on undeclared pathlib: %s", mainlib, pathlib)
-            self.warnings[str(mainlib)] = str(warning_libs)
-            self.dependencies[mainlib.name] = str(libs)
-        return libs, lib_ex
-
-    @staticmethod
-    def _get_rpath(binary_path: Path) -> list[str]:
-        """Retrieve paths stored in LC_RPATH part of the binary.
-
-        Paths are expected to be in the form @loader_path/xxx, @executable_path/xxx, or abs/relative paths
-
-        Args:
-        ----
-            binary_path (Path): Path to a binary (lib, executable)
-
-        Returns:
-        -------
-        list[str]: rpath list (string representation)
-
-        """
-        rpaths = []
-        with subprocess.Popen(["otool", "-l", str(binary_path)], stdout=subprocess.PIPE) as proc:
-            lines = proc.stdout.readlines()
-            for line in lines:
-                res = line.decode()
-                vals = res.split()
-                if len(vals) > 1 and vals[0] == "path":
-                    rpaths.append(vals[1])
-        return rpaths
+                bundled = self.config.frameworks_path / dependency.name
+                if not bundled.is_file():
+                    raise FileNotFoundError(f"{binary} requires {bundled}")
+                relative_path = os.path.relpath(bundled, binary.parent)
+                args.extend(("-change", str(dependency), f"@loader_path/{relative_path}"))
+            if args:
+                subprocess.run(["install_name_tool", *args, str(binary)], check=True)
 
     @staticmethod
     def _convert_rpaths(binary_path: Path, rpaths: list[str]) -> list[Path]:
@@ -472,10 +458,8 @@ class CCBundler:
 
             libs_found.add(lib2check)
 
-            libs, lib_ex = self._get_lib_dependencies(lib2check)
+            libs, lib_ex, rpaths = self._get_lib_dependencies(lib2check)
             lib_ex_found.update(lib_ex)
-
-            rpaths = CCBundler._get_rpath(lib2check)
 
             abs_rpaths = CCBundler._convert_rpaths(lib2check, rpaths)
             if self.config.extra_pathlib not in abs_rpaths:
@@ -565,7 +549,7 @@ class CCBundler:
             return
 
         search_dirs: list[Path] = [aicore_path.parent]
-        rpaths = CCBundler._get_rpath(aicore_path)
+        _, _, rpaths = read_load_commands(aicore_path)
         search_dirs.extend(CCBundler._convert_rpaths(aicore_path, rpaths))
         # Derive install prefix lib dir: <prefix>/bin/<app>/<app>.app → <prefix>/lib
         install_lib = self.config.bundle_abs_path.parent.parent.parent / "lib"
@@ -617,7 +601,8 @@ class CCBundler:
         libs_to_check.append(self.config.cc_bin_path)
         logger.info("Adding lib already available in Frameworks to the libsToCheck")
         for file_path in self.config.frameworks_path.iterdir():
-            libs_to_check.append(file_path)
+            if is_mach_o(file_path):
+                libs_to_check.append(file_path)
         logger.info("number of libs already in Frameworks directory: %i", len(libs_to_check))
 
         if self.config.plugin_path.exists():
@@ -654,17 +639,12 @@ class CCBundler:
             # Add the current lib to the already processed libs
             libs_found.add(lib2check)
 
-            # search for @rpath and @executable_path dependencies in the current lib
-            lib_deps, lib_ex = self._get_lib_dependencies(lib2check)
+            lib_deps, lib_ex, rpaths = self._get_lib_dependencies(lib2check)
 
             # @executable_path are handled in a seperate set
             lib_ex_found.update(lib_ex)
 
-            # TODO: group these two functions since we do not need
-            # get all rpath for the current lib
-            rpaths_str = CCBundler._get_rpath(lib2check)
-            # get absolute path from found rpath
-            abs_search_paths = CCBundler._convert_rpaths(lib2check, rpaths_str)
+            abs_search_paths = CCBundler._convert_rpaths(lib2check, rpaths)
 
             # If the extra_pathlib is not already added, we ad it
             # TODO:: there is no way it can be False

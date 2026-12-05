@@ -14,6 +14,7 @@
 #include <QImage>
 
 #include "RFDetrModelCatalog.h"
+#include "aicore/rfdetr_capi.h"
 
 TEST(RFDetrHelpers, ParseDetectionsJsonBasic) {
     const QByteArray json =
@@ -139,19 +140,22 @@ TEST(RFDetrHelpers, FilenameIsSegmentationSeg) {
 }
 
 TEST(RFDetrHelpers, CatalogMirror) {
-    // 44 models = 11 variants (5 detection + 6 segmentation) x 4 quants
-    // (f32, f16, q8_0, q4_K), mirroring the AICore catalog.
     const QVector<RFDetrModelEntry> all = RFDetrHelpers::catalogModels();
-    ASSERT_EQ(all.size(), 44);
-    EXPECT_EQ(RFDetrHelpers::detectionModels().size(), 20);
-    EXPECT_EQ(RFDetrHelpers::segmentationModels().size(), 24);
-    EXPECT_TRUE(all.size() ==
-                RFDetrHelpers::detectionModels().size() +
-                        RFDetrHelpers::segmentationModels().size());
+    ASSERT_EQ(all.size(), aicore_rfdetr_model_count());
+    EXPECT_EQ(RFDetrHelpers::detectionModels().size(),
+              aicore_rfdetr_detection_model_count());
+    EXPECT_EQ(RFDetrHelpers::segmentationModels().size(),
+              aicore_rfdetr_segmentation_model_count());
     bool foundBase = false;
-    for (const RFDetrModelEntry& e : all) {
+    for (int i = 0; i < all.size(); ++i) {
+        const auto& e = all[i];
+        const auto* source = aicore_rfdetr_model_at(i);
+        ASSERT_NE(source, nullptr);
         EXPECT_FALSE(e.filename.isEmpty());
         EXPECT_TRUE(e.downloadUrl.startsWith(QStringLiteral("https://")));
+        EXPECT_EQ(e.filename, QString::fromUtf8(source->filename));
+        EXPECT_EQ(e.downloadUrl, QString::fromUtf8(source->download_url));
+        EXPECT_EQ(e.segmentationCapable, source->segmentation_capable != 0);
         if (e.filename == QStringLiteral("rfdetr-base-f16.gguf")) {
             foundBase = true;
         }

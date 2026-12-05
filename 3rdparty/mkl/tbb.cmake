@@ -58,37 +58,16 @@ endif()
 set(BUILD_SHARED_LIBS ${_build_shared_libs})
 set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ${_win_exp_all_syms})
 
-# TBB is built and linked as a shared library - this is different from all other CloudViewer dependencies.
-# On Windows, install TBB only if target exists and files are available
-# TBB DLL may have version numbers (e.g., tbb12.dll) which can cause install(TARGETS) to fail
-if(TARGET tbb)
-    if(WIN32)
-        # On Windows, use install(FILES) with generator expressions to handle versioned DLL names
-        # This is more reliable than install(TARGETS) when DLL names have version numbers
-        install(FILES $<TARGET_FILE:tbb>
-            DESTINATION ${CloudViewer_INSTALL_BIN_DIR}
-            COMPONENT tbb
-            OPTIONAL
-        )
-        # Install the import library (.lib file)
-        install(FILES $<TARGET_LINKER_FILE:tbb>
-            DESTINATION ${CloudViewer_INSTALL_LIB_DIR}
-            COMPONENT tbb
-            OPTIONAL
-        )
-    else()
-        # On non-Windows platforms, use standard install(TARGETS)
-        install(TARGETS tbb EXPORT ${PROJECT_NAME}Targets
-          ARCHIVE DESTINATION ${CloudViewer_INSTALL_LIB_DIR}
-          COMPONENT tbb
-          LIBRARY DESTINATION ${CloudViewer_INSTALL_LIB_DIR}
-          COMPONENT tbb
-          RUNTIME DESTINATION ${CloudViewer_INSTALL_BIN_DIR}
-          COMPONENT tbb
-        )
-    endif()
-else()
-    message(STATUS "TBB target not found, skipping TBB installation")
-endif()
+# Export the same shared target that CloudViewer links. On Windows, CMake
+# installs the versioned DLL as RUNTIME and its import library as ARCHIVE.
+install(TARGETS tbb EXPORT ${PROJECT_NAME}Targets
+    ARCHIVE DESTINATION ${CloudViewer_INSTALL_LIB_DIR} COMPONENT tbb
+    LIBRARY DESTINATION ${CloudViewer_INSTALL_LIB_DIR} COMPONENT tbb
+    RUNTIME DESTINATION ${CloudViewer_INSTALL_BIN_DIR} COMPONENT tbb
+)
+install(DIRECTORY "${ext_tbb_SOURCE_DIR}/include/"
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+    COMPONENT dev
+)
 
 add_library(3rdparty_tbb ALIAS tbb)

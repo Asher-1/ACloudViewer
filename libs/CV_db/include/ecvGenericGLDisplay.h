@@ -426,10 +426,12 @@ public:
 
     virtual bool renderToFile(const QString& filename,
                               float zoomFactor = 1.0f,
-                              bool dontScale = false) {
+                              bool dontScale = false,
+                              bool renderOverlayItems = false) {
         Q_UNUSED(filename);
         Q_UNUSED(zoomFactor);
         Q_UNUSED(dontScale);
+        Q_UNUSED(renderOverlayItems);
         return false;
     }
     virtual void removeBB(const QString& viewId) { Q_UNUSED(viewId); }
@@ -528,6 +530,26 @@ public:
         Q_UNUSED(y);
         Q_UNUSED(w);
         Q_UNUSED(h);
+    }
+    //! ParaView-aligned point pick (GPU ID buffer): resolve the point that
+    //! was actually rendered at the given physical pixel, with a halo search
+    //! of pickRadius pixels when the exact pixel carries no point. Depth
+    //! tested by construction, so occluded and hidden points can never be
+    //! returned. x/y arrive in physical pixels (already DPR-scaled by
+    //! StartPicking). Returns false when this backend cannot resolve a point
+    //! entity at the pixel; the caller then falls back to the CPU octree
+    //! sweep.
+    virtual bool pick3DPoint(int x,
+                             int y,
+                             int pickRadius,
+                             ccHObject*& pickedEntity,
+                             int& pickedItemIndex) {
+        Q_UNUSED(x);
+        Q_UNUSED(y);
+        Q_UNUSED(pickRadius);
+        Q_UNUSED(pickedEntity);
+        Q_UNUSED(pickedItemIndex);
+        return false;
     }
     virtual void redraw2DLabel() {}
 

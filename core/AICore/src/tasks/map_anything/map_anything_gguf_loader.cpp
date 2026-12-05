@@ -139,6 +139,25 @@ void parse_meta(const gguf_context* g, VGGTMeta& m) {
         m.dec_num_heads = get_i32(g, "dust3r.dec_num_heads", 0);
         m.num_register_tokens = 0;
         read_img_norm("dust3r.img_mean", "dust3r.img_std");
+    } else if (m.architecture == "pi4") {
+        // Pi4 (yyfz233): patch 16, embed 1024, 16 heads, 5 prefix tokens
+        // (kPrefix in Pi4Impl), encoder blocks 11/17 concatenated into the
+        // gdec projection (fixed in Pi4Impl). dec_steps is the number of
+        // decoder iterations (TimeGates encoding rows); head_depth is the
+        // camera-head block count (official model: 2). motion_steps is the
+        // MotionDecoder iteration count (mdec.* gates); the tracking weights
+        // (mdec/trk/mmask) are consumed by Pi4Impl under
+        // RuntimeOptions::tracking.
+        m.dtype = get_str(g, "pi4.dtype", "?");
+        m.patch_size = get_i32(g, "pi4.patch_size", 16);
+        m.embed_dim = get_i32(g, "pi4.embed_dim", 1024);
+        m.depth = get_i32(g, "pi4.enc_depth", 18);
+        m.aa_depth = get_i32(g, "pi4.dec_steps", 16);
+        m.num_heads = get_i32(g, "pi4.num_heads", 16);
+        m.num_register_tokens = 5;
+        m.head_depth = get_i32(g, "pi4.head_depth", 2);
+        m.motion_steps = get_i32(g, "pi4.motion_steps", 8);
+        read_img_norm("pi4.img_mean", "pi4.img_std");
     } else {
         // vggt-omega / original-VGGT (vggt.* key space; both keys were
         // written by convert_vggt_omega_to_gguf.py / convert_vggt_to_gguf.py

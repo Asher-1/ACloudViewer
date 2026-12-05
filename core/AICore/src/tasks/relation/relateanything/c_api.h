@@ -80,7 +80,8 @@ typedef struct ra_timings {
             e2e_ms;
 } ra_timings;
 /* Independent ownership: valid after context destruction. Release exactly once.
- * Raw arrays are [pair_count,predicate_count], in returned candidate-ID order.
+ * Predicate logits are [pair_count,predicate_count]; pair logits and candidate
+ * IDs are [pair_count], in returned candidate-ID order.
  */
 typedef struct ra_result {
     uint32_t struct_size, abi_version;

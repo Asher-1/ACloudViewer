@@ -1,6 +1,6 @@
 # AI inference plugins (AICore)
 
-ACloudViewer provides twenty-two AI plugins through the unified inference library **`libAICore.so`** (ggml). **No Python/PyTorch runtime is required.**
+ACloudViewer provides twenty-three AI plugins through the unified inference library **`libAICore.so`** (ggml). **No Python/PyTorch runtime is required.**
 
 | Plugin | Guide | CMake option | Summary |
 |--------|-------|--------------|---------|
@@ -17,7 +17,7 @@ ACloudViewer provides twenty-two AI plugins through the unified inference librar
 | **qGKD** | [qGKD user guide](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qGKD.md) | `PLUGIN_STANDARD_QGKD` | GKDT-L (ECCV 2026) open-world keypoint detection: text / visual 1-shot / multimodal / multi-object (YOLO-World) prompts |
 | **qInstantMesh** | [qInstantMesh user guide](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qInstantMesh.md) | `PLUGIN_STANDARD_QINSTANTMESH` | InstantMesh: single image → textured 3D mesh (Zero123++ multi-view diffusion → FlexiCubes → xatlas GLB/OBJ export) |
 | **qLingbotMap** | [qLingbotMap user guide](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qLingbotMap.md) | `PLUGIN_STANDARD_QLINGBOTMAP` | LingBot-Map GCT: streaming RGB-D 3D reconstruction from ordered image folders / video with live per-frame map, frustums and sky masking |
-| **qMapAnything** | [qMapAnything user guide](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qMapAnything.md) | `PLUGIN_STANDARD_QMAPANYTHING` | MapAnything: feed-forward metric multi-view reconstruction across VGGT-Omega / MapAnything / Pi3 / Pi3X / VGGT-1B / DUSt3R variants, ETH3D benchmark anchoring |
+| **qMapAnything** | [qMapAnything user guide](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qMapAnything.md) | `PLUGIN_STANDARD_QMAPANYTHING` | MapAnything: feed-forward metric multi-view reconstruction across VGGT-Omega / MapAnything / Pi4 / Pi3X / Pi3 / VGGT-1B / DUSt3R variants, ETH3D benchmark anchoring; Pi4 page = official Space video sampling, dense motion tracking, Scene Studio, `pi4_scene_v1` export |
 | **qOCR** | [qOCR user guide](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qOCR.md) | `PLUGIN_STANDARD_QOCR` | PP-OCRv4 detection + recognition (English / Japanese / Chinese+English recipes) with opt-in SLANet_plus layout and table stages, PP-Structure style DB overlay |
 | **qOpenPCDet** | [qOpenPCDet user guide](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qOpenPCDet.md) | `PLUGIN_STANDARD_QOPENPCDET` | OpenPCDet LiDAR 3D detection: 18 KITTI/nuScenes checkpoints × 3 quantizations; per-class wireframe boxes + CSV export |
 | **qQuerySplat** | [qQuerySplat user guide](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qQuerySplat.md) | `PLUGIN_STANDARD_QQUERYSPLAT` | QuerySplat: 2–16 unposed photos → 3D Gaussian Splatting scene (524 288 gaussians) with optional test-time optimization |
@@ -25,6 +25,7 @@ ACloudViewer provides twenty-two AI plugins through the unified inference librar
 | **qRelateAnything** | [qRelateAnything user guide](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qRelateAnything.md) | `PLUGIN_STANDARD_QRELATEANYTHING` | Scene relation graphs: interchangeable detector (YOLOE / YOLO-World / RF-DETR) → subject–predicate–object edges with Kalman-tracked video smoothing |
 | **qSAM3D** | [qSAM3D user guide](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qSAM3D.md) | `PLUGIN_STANDARD_QSAM3D` | SAM 3D Objects: single image → Gaussian splat PLY + optional FlexiCubes mesh |
 | **qVLXSeek** | [qVLXSeek user guide](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qVLXSeek.md) | `PLUGIN_STANDARD_QVLXSEEK` | VLX-Seek 1.5-10B open-vocabulary grounding: detection / counting / VQA / region OCR via region retrieval |
+| **qWeVisOne** | [qWeVisOne user guide](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qWeVisOne.md) | `PLUGIN_STANDARD_QWEVISONE` | WeVisOne-VL 2B/4B (Qwen3-VL) unified perception: detection / counting / VQA / region OCR / matting via structured box tokens + pixel-decoder alpha matte |
 | **qAnyLabeling** | [qAnyLabeling user guide](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qAnyLabeling.md) | `PLUGIN_STANDARD_QANYLABELING` | X-AnyLabeling-style annotation workbench — shapes, brush, magic wand, video/3D annotation; every AI assist runs locally through the AICore catalogs |
 
 **3D Gaussian Splatting toolkit:** real-time rendering and novel-view
@@ -72,6 +73,7 @@ cmake -B build_app \
   -DPLUGIN_STANDARD_QOPENPCDET=ON \
   -DPLUGIN_STANDARD_QINSTANTMESH=ON \
   -DPLUGIN_STANDARD_QVLXSEEK=ON \
+  -DPLUGIN_STANDARD_QWEVISONE=ON \
   -DPLUGIN_STANDARD_QQUERYSPLAT=ON \
   -DPLUGIN_STANDARD_QSIBR=ON \
   -DBUILD_RECONSTRUCTION=ON \
@@ -106,6 +108,7 @@ cmake --build build_app --target ACloudViewer QDA3_PLUGIN QFACEDETECT_PLUGIN QFR
   [`qRelateAnything`](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qRelateAnything/README.md) ·
   [`qSAM3D`](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qSAM3D/README.md) ·
   [`qVLXSeek`](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qVLXSeek/README.md) ·
+  [`qWeVisOne`](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qWeVisOne/README.md) ·
   [`qAnyLabeling`](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qAnyLabeling/README.md)
 - Plugin catalog: [`plugins/README.md`](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/README.md)
 - Sphinx doc build syncs the above READMEs into `docs/source/plugins/` (see `docs/source/conf.py`)
@@ -120,3 +123,33 @@ of their different relative directories (guides are copied into the Sphinx
 srcdir at build time, so relative paths would break there). `docs/source/_static/plugin-assets/`
 remains for Sphinx-owned pages such as the documentation landing page; it is
 not the image source for guides in this directory.
+
+```{toctree}
+:hidden:
+:maxdepth: 1
+
+qDA3 <qDA3>
+qDeepLSD <qDeepLSD>
+qFaceDetect <qFaceDetect>
+qLightGlue <qLightGlue>
+qFreeSplatter <qFreeSplatter>
+qSAM3 <qSAM3>
+qTrellis <qTrellis>
+qYOLO <qYOLO>
+qRFDetr <qRFDetr>
+qRMBG <qRMBG>
+qGKD <qGKD>
+qInstantMesh <qInstantMesh>
+qLingbotMap <qLingbotMap>
+qMapAnything <qMapAnything>
+qOCR <qOCR>
+qOpenPCDet <qOpenPCDet>
+qQuerySplat <qQuerySplat>
+qRAM <qRAM>
+qRelateAnything <qRelateAnything>
+qSAM3D <qSAM3D>
+qVLXSeek <qVLXSeek>
+qWeVisOne <qWeVisOne>
+qAnyLabeling <qAnyLabeling>
+qSpirula <qSpirula>
+```

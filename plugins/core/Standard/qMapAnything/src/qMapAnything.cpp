@@ -7,6 +7,7 @@
 
 #include "qMapAnything.h"
 
+#include <ecvAICoreUiHelper.h>
 #include <ecvCameraSensor.h>
 #include <ecvCameraSensorDisplayUtils.h>
 #include <ecvImage.h>
@@ -27,8 +28,11 @@
 #include <functional>
 #include <vector>
 
+#include "MapAnythingGeometry.h"
 #include "MapAnythingReconstructCommand.h"
+#include "MapAnythingScene.h"
 #include "MapAnythingSceneMeta.h"
+#include "MapAnythingSceneStudio.h"
 #include "aicore/inference_log.h"
 #include "ecvPersistentSettings.h"
 
@@ -118,7 +122,7 @@ qMapAnything::qMapAnything(QObject* parent)
     m_action = new QAction(tr("MapAnything Multi-View Reconstruction"), this);
     m_action->setToolTip(
             tr("Universal feed-forward metric 3D reconstruction "
-               "(VGGT-Omega / Pi3 / MapAnything / DUSt3R, "
+               "(VGGT-Omega / Pi3 / Pi4 / MapAnything / DUSt3R, "
                "GGML)"));
     m_action->setIcon(
             QIcon(":/CC/plugin/qMapAnything/images/qMapAnything.svg"));
@@ -194,6 +198,7 @@ void qMapAnything::showDialog() {
     if (!m_dialog) {
         m_dialog = new MapAnythingDialog(
                 static_cast<QWidget*>(m_app->getMainWindow()));
+        ecvAICoreUi::bindDialogAction(m_action, m_dialog);
         m_dialog->setAppInterface(m_app);
         connect(m_dialog, &MapAnythingDialog::runRequested, this,
                 &qMapAnything::executeTask);
@@ -201,6 +206,13 @@ void qMapAnything::showDialog() {
                 &qMapAnything::cancelTask);
         connect(m_dialog, &MapAnythingDialog::refreshDbImagesRequested, this,
                 [this]() { refreshDbImages(); });
+        // Chrome request wiring lives here (not in the export path) so a
+        // pre-run toggle choice is remembered until the studio exists.
+        connect(m_dialog, &MapAnythingDialog::pi4ChromeVisibilityRequested,
+                this, [this](bool visible) {
+                    if (m_sceneStudio != nullptr)
+                        m_sceneStudio->setChromeVisible(visible);
+                });
     }
     m_dialog->refreshModelList();
     refreshDbImages();
@@ -255,7 +267,9 @@ void qMapAnything::executeTask(const MapAnythingDialog::Settings& settings) {
     // Materialized-result cleanup (qLingbotMap lesson): remove the previous
     // run's outputs before starting a new one, otherwise the old cloud /
     // depth rasters alias the new run in the DB tree and read as
-    // "reconstruction out of sync".
+    // "reconstruction out of sync". The scene studio holds pointers into
+    // that subtree: detach it first.
+    if (m_sceneStudio) m_sceneStudio->reset();
     if (m_app != nullptr) {
         ccHObject* root = m_app->dbRootObject();
         if (root != nullptr) {
@@ -305,17 +319,22 @@ void qMapAnything::executeTask(const MapAnythingDialog::Settings& settings) {
     }
     clearStagedInputFiles();
 
+    const bool pi4Video = !settings.videoPath.isEmpty();
     if (settings.modelPath.isEmpty()) {
         m_dialog->appendLog(tr("[Error] Model required."));
         return;
     }
-    if (settings.imagePaths.isEmpty()) {
+    if (settings.imagePaths.isEmpty() && !pi4Video) {
         m_dialog->appendLog(tr("[Error] No input images."));
         return;
     }
 
     MapAnythingDialog::Settings workerSettings = settings;
-    if (!resolveInputPaths(workerSettings)) {
+    // pi4 Video input: the worker samples the video itself; the image list
+    // (and its DB staging) is not part of that run.
+    if (pi4Video) workerSettings.imagePaths.clear();
+    if (!workerSettings.imagePaths.isEmpty() &&
+        !resolveInputPaths(workerSettings)) {
         m_dialog->appendLog(tr("[Error] No resolvable input images."));
         return;
     }
@@ -346,13 +365,21 @@ void qMapAnything::executeTask(const MapAnythingDialog::Settings& settings) {
     ws.addPerViewClouds = workerSettings.addPerViewClouds;
     ws.responsiveStreaming = workerSettings.responsiveStreaming;
     ws.minConf = workerSettings.minConf;
+    // pi4 page: video sampling (official loader) + dense motion tracking;
+    // the per-frame dense points feed the scene studio.
+    ws.videoPath = workerSettings.videoPath;
+    ws.stride = workerSettings.stride;
+    ws.maxFrames = workerSettings.maxFrames;
+    ws.tracking = workerSettings.pi4Input && workerSettings.tracking;
+    ws.queryFrame = workerSettings.queryFrame;
+    ws.keepFramePoints = workerSettings.pi4Input;
     if (!workerSettings.refImagesPath.isEmpty()) {
         // The user's own camera positions (model_aligner text). Names are
         // matched against the resolved paths, so DB-staged copies (random
         // file names) are not matched and fail the run loudly.
         ws.refImagesPath = workerSettings.refImagesPath;
         ws.refIsGps = workerSettings.refIsGps;
-    } else if (workerSettings.anchorToReferenceFrame) {
+    } else if (workerSettings.anchorToReferenceFrame && !pi4Video) {
         // Resolved paths: DB-staged copies never sit in a benchmark scene.
         ws.gtMetaPath = MapAnythingSceneMeta::discover(ws.imagePaths);
         if (ws.gtMetaPath.isEmpty()) {
@@ -433,6 +460,7 @@ void qMapAnything::addResultToDb(const MapAnythingResult& result) {
                 QStringLiteral("MapAnything_%1_%2").arg(modelTag, deviceTag));
         rootGroup->setMetaData(QStringLiteral("MapAnything"), true);
         dbStage = QStringLiteral("depth/conf/cam folders");
+        ccHObject* mergedCloud = nullptr;  // the DB selection target
         auto* depthFolder = new ccHObject(
                 QStringLiteral("MapAnythingDepth_%1").arg(modelTag));
         auto* confFolder = new ccHObject(
@@ -503,8 +531,9 @@ void qMapAnything::addResultToDb(const MapAnythingResult& result) {
                             static_cast<double>(result.referenceScale));
                 }
                 if (result.hasMetricScale) {
-                    // mapanything only: multiply the local geometry by this to
-                    // obtain metric units.
+                    // mapanything / pi4: the exported poses and points are
+                    // already metric (AICore folds the factor into them), so
+                    // this is reference metadata, not a factor to apply.
                     cloud->setMetaData(
                             QStringLiteral("MapAnything/MetricScale"),
                             static_cast<double>(result.metricScale));
@@ -514,6 +543,7 @@ void qMapAnything::addResultToDb(const MapAnythingResult& result) {
                                        result.resolvedDevice);
                 }
                 rootGroup->addChild(cloud);
+                mergedCloud = cloud;
                 m_dialog->appendLog(
                         tr("[MapAnything] Added point cloud '%1' (%2 points).")
                                 .arg(name)
@@ -631,8 +661,14 @@ void qMapAnything::addResultToDb(const MapAnythingResult& result) {
                                       ecvCameraSensorDisplay::kBaseCameraWidth /
                                       std::max(1, result.camWidth);
             int added = 0;
-            for (int i = 0; i < result.viewCount; ++i) {
-                const float focal = result.camFocalPx.value(i, 0.0f);
+            // Official CameraLayer: at most 72 cameras sampled along the
+            // trajectory; Pi4 publishes no focal, so the display focal is
+            // synthesized from the official glyph (camera-layer.js corners
+            // (+-aspect, +-1, 2.5)) instead of dropping the camera layer.
+            for (int i : MapAnythingGeometry::camera_layer_view_indices(
+                         result.viewCount)) {
+                const float focal = MapAnythingGeometry::camera_layer_focal_px(
+                        result.camFocalPx.value(i, 0.0f), result.camHeight);
                 auto* sensor = buildMapCameraSensor(
                         result.camPoses16.constData() + (size_t)i * 16, focal,
                         result.camWidth, result.camHeight, displaySize);
@@ -734,13 +770,19 @@ void qMapAnything::addResultToDb(const MapAnythingResult& result) {
         depthFolder->setEnabled(false);
         confFolder->setEnabled(false);
         maskFolder->setEnabled(false);
+        // Camera frusta follow the same birth contract: the studio's
+        // "Camera views" toggle (born unchecked) is their live owner.
+        camFolder->setEnabled(false);
         dbStage = QStringLiteral("finalize folders");
         if (depthFolder->getChildrenNumber() == 0)
             rootGroup->removeChild(depthFolder);
         if (confFolder->getChildrenNumber() == 0)
             rootGroup->removeChild(confFolder);
-        if (camFolder->getChildrenNumber() == 0)
+        ccHObject* cameraFolderForStudio = camFolder;
+        if (camFolder->getChildrenNumber() == 0) {
             rootGroup->removeChild(camFolder);
+            cameraFolderForStudio = nullptr;  // removed with DP_DELETE_OTHER
+        }
         if (maskFolder->getChildrenNumber() == 0)
             rootGroup->removeChild(maskFolder);
         if (perViewFolder->getChildrenNumber() == 0)
@@ -749,17 +791,103 @@ void qMapAnything::addResultToDb(const MapAnythingResult& result) {
             delete rootGroup;
             return;
         }
+        // pi4 scene studio: per-frame static clouds + dynamic layer + track
+        // polylines under the run group, driven by the official viewer rules.
+        if (!result.framePoints.isEmpty()) {
+            dbStage = QStringLiteral("scene studio");
+            MapAnythingScene::Scene scene;
+            QString sceneError;
+            if (!MapAnythingScene::build(result, &scene, &sceneError)) {
+                m_dialog->appendLog(tr("[Warning] Scene studio skipped: %1")
+                                            .arg(sceneError));
+            } else {
+                if (m_sceneStudio == nullptr) {
+                    m_sceneStudio = new MapAnythingSceneStudio(
+                            m_app,
+                            static_cast<QMainWindow*>(m_app->getMainWindow()));
+                    m_app->getMainWindow()->addDockWidget(
+                            Qt::RightDockWidgetArea, m_sceneStudio);
+                    connect(m_sceneStudio, &MapAnythingSceneStudio::logMessage,
+                            m_dialog, &MapAnythingDialog::appendLog);
+                    // One-click chrome: the toggle lives on the dialog's pi4
+                    // page; the studio stays the chrome-state owner. Apply
+                    // the wanted state chosen before the studio existed.
+                    connect(m_sceneStudio,
+                            &MapAnythingSceneStudio::chromeChanged, m_dialog,
+                            &MapAnythingDialog::setPi4ChromeVisible);
+                    m_sceneStudio->setChromeVisible(
+                            m_dialog->pi4ChromeWanted());
+                    m_dialog->setPi4ChromeVisible(
+                            m_sceneStudio->chromeVisible());
+                }
+                QString studioError;
+                if (m_sceneStudio->setScene(scene, rootGroup, modelTag,
+                                            globalShift, cameraFolderForStudio,
+                                            &studioError)) {
+                    m_dialog->appendLog(
+                            tr("[MapAnything] Scene studio: %1 frames, %2 "
+                               "points/frame cap, %3 tracks%4.")
+                                    .arg(scene.frameCount)
+                                    .arg(scene.pointLimit)
+                                    .arg(scene.hasTracks
+                                                 ? QString::number(
+                                                           scene.tracks
+                                                                   .queryCount)
+                                                 : tr("no"))
+                                    .arg(scene.hasMotionMask
+                                                 ? tr(", motion mask")
+                                                 : QString()));
+                    m_showSceneStudio = true;
+                    if (mergedCloud != nullptr) {
+                        // The studio plays the official incremental per-frame
+                        // build; the static merged cloud would occlude it, so
+                        // it ships UNCHECKED (the DB-tree checkbox is the
+                        // enabled state - tick the cloud to show it instead).
+                        mergedCloud->setEnabled(false);
+                        m_dialog->appendLog(
+                                tr("[MapAnything] Merged cloud unchecked while "
+                                   "the scene studio plays the incremental "
+                                   "build."));
+                    }
+                } else {
+                    m_dialog->appendLog(tr("[Warning] Scene studio skipped: %1")
+                                                .arg(studioError));
+                }
+            }
+        }
+
         m_app->addToDB(rootGroup, true, true, false, true);
-        if (result.pointCount > 0) {
-            // Child order: [depth?, conf?, cameras?, cloud] — the cloud is the
-            // LAST child whenever it exists.
-            ccHObject* cloudNode =
-                    rootGroup->getChild(rootGroup->getChildrenNumber() - 1);
-            m_app->setSelectedInDB(
-                    cloudNode && cloudNode->isA(CV_TYPES::POINT_CLOUD)
-                            ? cloudNode
-                            : rootGroup,
-                    true);
+        // Frame the reconstructed geometry explicitly: addToDB's generic
+        // auto-zoom is suppressed whenever the subtree contains IMAGE
+        // children (the depth/conf rasters), which left the default view
+        // zoomed into a tiny local region. zoomOnEntities targets the cloud
+        // bounds directly so the whole reconstruction is visible at once.
+        // Official open() order: fitCloud(true) BEFORE enterCamera(true) -
+        // the follow distance is captured from the live (already fitted)
+        // camera, so entering the frame-0 pose first would seed the follow
+        // distance from the unfitted default view.
+        m_app->zoomOnEntities(mergedCloud != nullptr ? mergedCloud : rootGroup);
+        if (m_showSceneStudio && m_sceneStudio != nullptr) {
+            m_showSceneStudio = false;
+            // The pre-run chrome choice is authoritative: showing the dock
+            // here would re-enable a Pi4 UI the user asked to keep hidden.
+            if (m_sceneStudio->chromeVisible()) {
+                m_sceneStudio->show();
+                m_sceneStudio->raise();
+            }
+            // Official open(): snap onto the frame-0 camera, then auto-play
+            // the incremental build. Playback stops on the last frame; the
+            // next Play press restarts the accumulation from frame 0.
+            if (m_sceneStudio->hasCameras()) m_sceneStudio->enterCamera(true);
+            if (m_sceneStudio->frameCount() > 1)
+                m_sceneStudio->setPlaying(true);
+        }
+        if (mergedCloud != nullptr) {
+            // The scene studio appends its folders after the cloud, so the
+            // selection target is the cloud itself, not the last child.
+            m_app->setSelectedInDB(mergedCloud, true);
+        } else if (rootGroup->getChildrenNumber() > 0) {
+            m_app->setSelectedInDB(rootGroup, true);
         }
         m_dialog->appendLog(tr("[MapAnything] Results grouped under '%1'.")
                                     .arg(rootGroup->getName()));

@@ -61,6 +61,7 @@ set(AICORE_DEEPLSD_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/deeplsd)
 set(AICORE_ALIKED_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/aliked)
 set(AICORE_FACEDETECT_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/facedetect)
 set(AICORE_RFDETR_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/rfdetr)
+set(AICORE_DFINE_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/dfine)
 set(AICORE_RMBG_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/rmbg)
 set(AICORE_OCR_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/ocr)
 set(AICORE_TABLE_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/table)
@@ -93,6 +94,20 @@ if(NOT EXISTS ${AICORE_LIGHTGLUE_SRC_DIR}/matcher.cpp)
     return()
 endif()
 
+# Embed the catalog bytes in the library. The full JSON exceeds MSVC's
+# string literal limits, and a byte array preserves its exact UTF-8 encoding.
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/data/sample_assets.json" AICORE_SAMPLE_CATALOG_HEX HEX)
+string(REPEAT ".." 16 _aicore_catalog_line)
+string(REGEX REPLACE "(${_aicore_catalog_line})" "\\1\n" AICORE_SAMPLE_CATALOG_HEX
+       "${AICORE_SAMPLE_CATALOG_HEX}")
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," AICORE_SAMPLE_CATALOG_BYTES
+       "${AICORE_SAMPLE_CATALOG_HEX}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+             "${CMAKE_CURRENT_SOURCE_DIR}/data/sample_assets.json")
+configure_file("${AICORE_COMMON_SRC_DIR}/sample_catalog_json.hpp.in"
+               "${CMAKE_CURRENT_BINARY_DIR}/generated/sample_catalog_json.hpp" @ONLY)
+
+
 file(GLOB AICORE_COMMON_SOURCES CONFIGURE_DEPENDS ${AICORE_COMMON_SRC_DIR}/*.cpp)
 file(GLOB AICORE_COMMON_HEADERS CONFIGURE_DEPENDS ${AICORE_COMMON_SRC_DIR}/*.hpp)
 # The env-bridge TU calls into the shared log-level accessor, so any target
@@ -113,6 +128,7 @@ file(GLOB AICORE_DEEPLSD_SOURCES CONFIGURE_DEPENDS ${AICORE_DEEPLSD_SRC_DIR}/*.c
 file(GLOB AICORE_ALIKED_SOURCES CONFIGURE_DEPENDS ${AICORE_ALIKED_SRC_DIR}/*.cpp)
 file(GLOB AICORE_FACEDETECT_SOURCES CONFIGURE_DEPENDS ${AICORE_FACEDETECT_SRC_DIR}/*.cpp)
 file(GLOB AICORE_RFDETR_SOURCES CONFIGURE_DEPENDS ${AICORE_RFDETR_SRC_DIR}/*.cpp)
+file(GLOB AICORE_DFINE_SOURCES CONFIGURE_DEPENDS ${AICORE_DFINE_SRC_DIR}/*.cpp)
 file(GLOB AICORE_RMBG_SOURCES CONFIGURE_DEPENDS ${AICORE_RMBG_SRC_DIR}/*.cpp)
 file(GLOB AICORE_OCR_SOURCES CONFIGURE_DEPENDS ${AICORE_OCR_SRC_DIR}/*.cpp)
 file(GLOB AICORE_TABLE_SOURCES CONFIGURE_DEPENDS ${AICORE_TABLE_SRC_DIR}/*.cpp)
@@ -124,10 +140,15 @@ file(GLOB AICORE_ANYCALIB_SOURCES CONFIGURE_DEPENDS ${AICORE_ANYCALIB_SRC_DIR}/*
 file(GLOB AICORE_SAM3_SOURCES CONFIGURE_DEPENDS ${AICORE_SAM3_SRC_DIR}/*.cpp)
 file(GLOB AICORE_RELATION_SOURCES CONFIGURE_DEPENDS ${AICORE_TASKS_SRC_DIR}/relation/*.cpp)
 file(GLOB AICORE_TAGGING_SOURCES CONFIGURE_DEPENDS ${AICORE_TASKS_SRC_DIR}/tagging/*.cpp)
+file(GLOB AICORE_FLORENCE2_SOURCES CONFIGURE_DEPENDS ${AICORE_TASKS_SRC_DIR}/florence2/*.cpp)
+file(GLOB AICORE_GROUNDING_SOURCES CONFIGURE_DEPENDS ${AICORE_TASKS_SRC_DIR}/grounding/*.cpp)
 file(GLOB AICORE_LLM_SOURCES CONFIGURE_DEPENDS ${AICORE_TASKS_SRC_DIR}/llm/*.cpp)
 set(AICORE_VLX_SEEK_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/vlx_seek)
 file(GLOB AICORE_VLX_SEEK_SOURCES CONFIGURE_DEPENDS
     ${AICORE_VLX_SEEK_SRC_DIR}/*.cpp)
+set(AICORE_WEVISONE_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/wevisone)
+file(GLOB AICORE_WEVISONE_SOURCES CONFIGURE_DEPENDS
+    ${AICORE_WEVISONE_SRC_DIR}/*.cpp)
 file(GLOB AICORE_ATTRIBUTE_SOURCES CONFIGURE_DEPENDS ${AICORE_TASKS_SRC_DIR}/attribute/*.cpp)
 file(GLOB AICORE_GKD_SOURCES CONFIGURE_DEPENDS ${AICORE_GKD_SRC_DIR}/*.cpp)
 file(GLOB AICORE_MAP_ANYTHING_SOURCES CONFIGURE_DEPENDS
@@ -163,6 +184,9 @@ if(NOT EXISTS ${AICORE_FACEDETECT_SRC_DIR}/model.cpp)
 endif()
 if(NOT EXISTS ${AICORE_RFDETR_SRC_DIR}/rfdetr_model.cpp)
     message(FATAL_ERROR "AICore: missing RF-DETR module at ${AICORE_RFDETR_SRC_DIR}")
+endif()
+if(NOT EXISTS ${AICORE_DFINE_SRC_DIR}/session.cpp)
+    message(FATAL_ERROR "AICore: missing D-FINE module at ${AICORE_DFINE_SRC_DIR}")
 endif()
 if(NOT EXISTS ${AICORE_RMBG_SRC_DIR}/rmbg_graph.cpp)
     message(FATAL_ERROR "AICore: missing RMBG module at ${AICORE_RMBG_SRC_DIR}")
@@ -215,6 +239,7 @@ add_library(${PROJECT_NAME} SHARED
     ${AICORE_ALIKED_SOURCES}
     ${AICORE_FACEDETECT_SOURCES}
     ${AICORE_RFDETR_SOURCES}
+    ${AICORE_DFINE_SOURCES}
     ${AICORE_RMBG_SOURCES}
     ${AICORE_OCR_SOURCES}
     ${AICORE_TABLE_SOURCES}
@@ -226,8 +251,11 @@ add_library(${PROJECT_NAME} SHARED
     ${AICORE_INSTANTMESH_SOURCES}
     ${AICORE_RELATION_SOURCES}
     ${AICORE_TAGGING_SOURCES}
+    ${AICORE_FLORENCE2_SOURCES}
+    ${AICORE_GROUNDING_SOURCES}
     ${AICORE_LLM_SOURCES}
     ${AICORE_VLX_SEEK_SOURCES}
+    ${AICORE_WEVISONE_SOURCES}
     ${AICORE_ATTRIBUTE_SOURCES}
     ${AICORE_GKD_SOURCES}
     ${AICORE_MAP_ANYTHING_SOURCES}
@@ -237,6 +265,8 @@ add_library(${PROJECT_NAME} SHARED
     ${AICORE_SAM3D_SOURCES} ${AICORE_SAM3D_HEADERS}
     ${AICORE_API_HEADERS}
 )
+add_library(CloudViewer::AICore ALIAS ${PROJECT_NAME})
+set_target_properties(${PROJECT_NAME} PROPERTIES EXPORT_NAME AICore)
 
 # LingBot host-side floating-point parity: the reference implementation
 # (upstream cpp_ggml) compiles WITHOUT -march (x86-64 baseline, no FMA),
@@ -313,6 +343,7 @@ endif()
 # contract without /fp:contract.
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     set_source_files_properties(
+        ${AICORE_COMMON_SRC_DIR}/image_resample.cpp
         ${AICORE_VLX_SEEK_SRC_DIR}/vlx_image_prep.cpp
         ${AICORE_VLX_SEEK_SRC_DIR}/vlx_pipeline_common.cpp
         ${AICORE_VLX_SEEK_SRC_DIR}/vlx_radio_graph.cpp
@@ -324,6 +355,33 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 
+# WeVisOne-VL host-side floating-point parity: the reference implementation
+# (upstream Asher-1/WeVisOne-VL-GGML cpp_ggml) compiles WITHOUT -march
+# (x86-64 baseline, no FMA anywhere), while CMakeFindSSE adds
+# -march=x86-64-v3 to this tree. The torch-exact bicubic canvas spells its
+# single tap FMA as std::fma; every other host mul+add (smart-resize grids,
+# sine pos tables, box-Fourier log terms, decoder assembly) must stay
+# unfused. Disabling contraction on every wevisone TU reproduces the
+# upstream no-FMA contract; ggml kernels are unaffected (they are compiled
+# in the dependency project without -march). MSVC does not contract
+# without /fp:contract.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    set_source_files_properties(
+        ${AICORE_WEVISONE_SOURCES}
+        PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+endif()
+
+# Dynamic activation quantization in GroundingDINO, SAM-HQ and RMBG amplifies
+# ULP drift.
+# Preserve source packet arithmetic; required fused operations use std::fma.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    set_source_files_properties(
+        ${AICORE_TASKS_SRC_DIR}/grounding/session.cpp
+        ${AICORE_TASKS_SRC_DIR}/rmbg/rmbg_graph.cpp
+        ${AICORE_COMMON_SRC_DIR}/source_math.cpp
+        PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+endif()
+
 # VLX-Seek JPEG decode parity: libjpeg-turbo ISLOW + fancy upsampling equals
 # the PIL default decode the upstream parity feeds use; stb differs by
 # +-1..2 LSB on real photos, enough to flip near-tied greedy tokens. Link
@@ -331,6 +389,9 @@ endif()
 # it exists; stb stays the non-JPEG fallback.
 if(TARGET 3rdparty_jpeg)
     target_compile_definitions(${PROJECT_NAME} PRIVATE ACV_VLX_HAVE_LIBJPEG=1)
+    # WeVisOne-VL shares the same PIL-exact JPEG decode contract; the Qt
+    # image_utils fallback covers non-JPEG files (no stb dependency).
+    target_compile_definitions(${PROJECT_NAME} PRIVATE ACV_WEV_HAVE_LIBJPEG=1)
 endif()
 
 # QuerySplat host kernels gate their OpenMP loops behind QS_USE_OPENMP
@@ -385,6 +446,7 @@ if(UNIX AND NOT APPLE)
 endif()
 
 target_include_directories(${PROJECT_NAME}
+    PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated"
     PUBLIC
         $<BUILD_INTERFACE:${AICORE_INC_DIR}>
         $<INSTALL_INTERFACE:include/AICore>
@@ -426,6 +488,19 @@ add_dependencies(${PROJECT_NAME} ${GGML_DEPENDENCY_TARGET})
 add_dependencies(${PROJECT_NAME} 3rdparty_meshoptimizer)
 # Build: ggml headers/targets stay PRIVATE (see AICore/README.md).
 target_link_libraries(${PROJECT_NAME} PRIVATE ${GGML_DEPENDENCY_TARGET} 3rdparty_meshoptimizer 3rdparty_jsoncpp)
+if(NOT TARGET 3rdparty_curl)
+    message(FATAL_ERROR "AICore asset preparation requires the 3rdparty_curl target")
+endif()
+target_link_libraries(${PROJECT_NAME} PRIVATE 3rdparty_curl)
+# Reuse the archive support already used by CloudViewer and plugin consumers.
+if(TARGET 3rdparty_zlib)
+    target_link_libraries(${PROJECT_NAME} PRIVATE 3rdparty_zlib)
+elseif(TARGET 3rdparty_minizip)
+    find_package(ZLIB REQUIRED)
+    target_link_libraries(${PROJECT_NAME} PRIVATE 3rdparty_minizip ZLIB::ZLIB)
+else()
+    message(FATAL_ERROR "AICore assets require existing zlib/minizip support")
+endif()
 if(TARGET 3rdparty_jpeg)
     # VLX-Seek PIL-exact JPEG decode (see the ACV_VLX_HAVE_LIBJPEG note above).
     target_link_libraries(${PROJECT_NAME} PRIVATE 3rdparty_jpeg)
@@ -465,7 +540,9 @@ endif()
 # executables resolve libggml alongside libAICore. Backend MODULE libs remain
 # dlopen'd from libAICore's directory at runtime.
 if(GGML_CORE_LINK_LIBS)
-    target_link_libraries(${PROJECT_NAME} INTERFACE ${GGML_CORE_LINK_LIBS})
+    foreach(_ggml_lib IN LISTS GGML_CORE_LINK_LIBS)
+        target_link_libraries(${PROJECT_NAME} INTERFACE $<BUILD_INTERFACE:${_ggml_lib}>)
+    endforeach()
 endif()
 # GGML_BACKEND_DL: direct AICore C API executables need allow-shlib-undefined on
 # Linux so libAICore.so can leave backend symbols unresolved until dlopen.
@@ -550,7 +627,7 @@ if(AICore_USE_SAM3D_PBR)
     if(NOT AICore_CUDA_ENABLED)
         message(
             FATAL_ERROR
-                "AICore: AICore_USE_SAM3D_PBR requires AICore_USE_CUDA=ON: the official PBR chain is CUDA-only (same as upstream SAM3D_GGML_NATIVE_PBR). The auto-enable only fires with CUDA already ON, so this value was set explicitly — set AICore_USE_SAM3D_PBR=OFF to keep a CUDA-less build."
+                "AICore: AICore_USE_SAM3D_PBR requires AICore_USE_CUDA=ON: the official PBR chain is CUDA-only (same as upstream SAM3D_GGML_NATIVE_PBR). Set AICore_USE_SAM3D_PBR=OFF to keep a CUDA-less build."
         )
     endif()
     include(${AICORE_SAM3D_SRC_DIR}/cmake/pbr.cmake)
@@ -674,6 +751,11 @@ if(NOT APPLE)
     cloudViewer_install_targets(${PROJECT_NAME})
     InstallSharedLibrary(TARGET ${PROJECT_NAME})
 endif()
+install(TARGETS ${PROJECT_NAME} EXPORT ACloudViewerTargets
+    RUNTIME DESTINATION ${CloudViewer_INSTALL_BIN_DIR}
+    LIBRARY DESTINATION ${CloudViewer_INSTALL_LIB_DIR}
+    ARCHIVE DESTINATION ${CloudViewer_INSTALL_LIB_DIR}
+    INCLUDES DESTINATION ${CloudViewer_INSTALL_INCLUDE_DIR}/AICore)
 install(DIRECTORY ${AICORE_INC_DIR}/aicore
         DESTINATION include/AICore
         FILES_MATCHING PATTERN "*.h")
@@ -778,9 +860,9 @@ if(GGML_DYNAMIC_BACKENDS AND GGML_RUNTIME_LIB_DIR AND GGML_BACKEND_DIR)
 endif()
 
 set(_aicore_enabled_task_names
-    aliked deeplsd depth facedetect gaussian gkd lightglue lingbot loma ocr
-    openpcdet querysplat reid rfdetr rmbg sam3 sam3d tagging relation table
-    trellis instantmesh yolo llm vlx_seek)
+    aliked deeplsd depth dfine facedetect gaussian gkd lightglue lingbot loma
+    ocr openpcdet querysplat reid rfdetr rmbg sam3 sam3d tagging relation
+    table trellis instantmesh yolo llm vision_language grounding vlx_seek wevisone)
 list(JOIN _aicore_enabled_task_names "," _aicore_enabled_tasks_csv)
 
 if(AICore_BUILD_TESTS)
@@ -793,6 +875,7 @@ if(AICore_BUILD_TESTS)
             ${AICORE_LOMA_SOURCES}
             ${AICORE_FACEDETECT_SOURCES}
             ${AICORE_RFDETR_SOURCES}
+            ${AICORE_DFINE_SOURCES}
             ${AICORE_RMBG_SOURCES}
             ${AICORE_OCR_SOURCES}
             ${AICORE_YOLO_SOURCES}
@@ -806,6 +889,9 @@ if(AICore_BUILD_TESTS)
             ${AICORE_REID_SOURCES}
             ${AICORE_OPENPCDET_SOURCES}
             ${AICORE_SAM3D_SOURCES}
+            # asset-free answer parser contract only; the rest of the task
+            # needs its GGUF runtime and is covered by test_wevisone_probe
+            ${AICORE_WEVISONE_SRC_DIR}/wevisone_result_parser.cpp
         )
         list(FILTER AICORE_TEST_SOURCES EXCLUDE REGEX
              ".*/(capi|image_depth)\\.cpp$")
@@ -846,7 +932,14 @@ if(AICore_BUILD_TESTS)
         add_dependencies(AICore_test ${GGML_DEPENDENCY_TARGET} 3rdparty_meshoptimizer)
         target_include_directories(AICore_test PRIVATE ${AICORE_TASKS_SRC_DIR}/relation)
         target_include_directories(AICore_test PRIVATE ${AICORE_VLX_SEEK_SRC_DIR})
+        target_include_directories(AICore_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
         target_link_libraries(AICore_test PUBLIC ${GGML_DEPENDENCY_TARGET} 3rdparty_meshoptimizer CVCoreLib 3rdparty_jsoncpp)
+        target_link_libraries(AICore_test PRIVATE 3rdparty_curl)
+        if(TARGET 3rdparty_zlib)
+            target_link_libraries(AICore_test PRIVATE 3rdparty_zlib)
+        else()
+            target_link_libraries(AICore_test PRIVATE 3rdparty_minizip ZLIB::ZLIB)
+        endif()
         if(DEFINED GGML_INCLUDE_DIRS)
             target_include_directories(AICore_test PUBLIC ${GGML_INCLUDE_DIRS})
         endif()
@@ -955,6 +1048,7 @@ set_target_properties(anycalib_parity_probe PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/aicore_tests)
 cloudviewer_set_aicore_test_runtime_layout(anycalib_parity_probe)
 set_target_properties(test_ocr_runtime PROPERTIES
+    CLOUDVIEWER_TEST_KIND integration
     POSITION_INDEPENDENT_CODE ON CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
     # The backend .so modules (ggml-cuda/vulkan/cpu-*) live beside
     # libAICore.so; without $ORIGIN the DL loader cannot resolve them and
@@ -968,24 +1062,23 @@ cloudviewer_set_aicore_test_runtime_layout(test_ocr_runtime)
 if(TARGET aicore-fast-tests)
     # The model-free graph contract reuses the same OCR interpreter target
     # instead of adding a second inference implementation.
-    add_dependencies(aicore-fast-tests test_ocr_runtime)
-    add_test(NAME test_paddle_program_io_contract COMMAND test_ocr_runtime --program-io-contract)
+    cloudviewer_add_test(NAME test_paddle_program_io_contract COMMAND test_ocr_runtime --program-io-contract)
     set_tests_properties(test_paddle_program_io_contract PROPERTIES LABELS "common;contract")
     cloudviewer_set_test_runtime_environment(test_paddle_program_io_contract)
-    add_test(NAME test_ocr_dw_bias_cpu COMMAND test_ocr_runtime
+    cloudviewer_add_test(NAME test_ocr_dw_bias_cpu COMMAND test_ocr_runtime
         --dw-bias-contract CPU "${GGML_MODULE_DIR}")
     set_tests_properties(test_ocr_dw_bias_cpu PROPERTIES LABELS "ocr;ggml"
         SKIP_RETURN_CODE 77)
     cloudviewer_set_test_runtime_environment(test_ocr_dw_bias_cpu)
     if(AICore_CUDA_ENABLED)
-        add_test(NAME test_ocr_dw_bias_cuda COMMAND test_ocr_runtime
+        cloudviewer_add_test(NAME test_ocr_dw_bias_cuda COMMAND test_ocr_runtime
             --dw-bias-contract CUDA0 "${GGML_MODULE_DIR}")
         set_tests_properties(test_ocr_dw_bias_cuda PROPERTIES LABELS "ocr;ggml;gpu"
             SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
         cloudviewer_set_test_runtime_environment(test_ocr_dw_bias_cuda)
     endif()
     if(AICore_VULKAN_ENABLED)
-        add_test(NAME test_ocr_dw_bias_vulkan COMMAND test_ocr_runtime
+        cloudviewer_add_test(NAME test_ocr_dw_bias_vulkan COMMAND test_ocr_runtime
             --dw-bias-contract Vulkan0 "${GGML_MODULE_DIR}")
         set_tests_properties(test_ocr_dw_bias_vulkan PROPERTIES LABELS "ocr;ggml;gpu"
             SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
@@ -994,7 +1087,7 @@ if(TARGET aicore-fast-tests)
     if(APPLE)
         # Metal joins the same depthwise-bias contract (0030 patch): the
         # device name is the ggml dev_name "MTL0" (registry family "metal").
-        add_test(NAME test_ocr_dw_bias_metal COMMAND test_ocr_runtime
+        cloudviewer_add_test(NAME test_ocr_dw_bias_metal COMMAND test_ocr_runtime
             --dw-bias-contract MTL0 "${GGML_MODULE_DIR}")
         set_tests_properties(test_ocr_dw_bias_metal PROPERTIES LABELS "ocr;ggml;gpu"
             SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
@@ -1023,19 +1116,13 @@ target_compile_options(test_table_runtime PRIVATE
     $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-fPIC>)
 aicore_apply_compile_definitions(test_table_runtime)
 set_target_properties(test_table_runtime PROPERTIES
+    CLOUDVIEWER_TEST_KIND integration
     POSITION_INDEPENDENT_CODE ON CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
     BUILD_RPATH "$ORIGIN"
     INSTALL_RPATH "$ORIGIN")
 cloudviewer_set_aicore_test_runtime_layout(test_table_runtime)
-# The probe_ocr_* / probe_table CTests (tests/CMakeLists.txt, labels
-# capi;model) run these binaries, but tests/ is configured before they
-# exist, so the label-derived tier DEPENDS cannot see them: attach here.
-if(TARGET aicore-model-tests)
-    add_dependencies(aicore-model-tests test_ocr_runtime test_table_runtime)
-endif()
-if(TARGET aicore-contract-tests AND AICORE_TEST_ENABLE_MODEL_TESTS)
-    add_dependencies(aicore-contract-tests test_ocr_runtime test_table_runtime)
-endif()
+# Root tests/ resolves the late-created OCR/table prerequisites after all
+# owner directories have registered their commands.
 if(TARGET AICore_capi_link)
     target_link_libraries(aicore_gguf_quantize PRIVATE AICore_capi_link)
 endif()

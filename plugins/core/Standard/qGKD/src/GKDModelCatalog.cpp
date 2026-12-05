@@ -29,6 +29,10 @@ namespace GKDHelpers {
 
 namespace {
 
+// The visible "(recommended)" marker every task catalog puts in its quant
+// note (the AICore default_index() looks for the same text).
+constexpr char kRecommendedMarker[] = "(recommended)";
+
 // Role-filtered catalog view over the AICore GKD catalog.
 QVector<GKDModelEntry> catalogFromApi() {
     QVector<GKDModelEntry> out;
@@ -156,13 +160,30 @@ QString modelCacheDir() {
     return QString();
 }
 
+/** Compact combo row: the catalog name plus the visible "(recommended)"
+ *  marker when the quant note carries it; the long quant note would otherwise
+ *  set the combo's sizeHint and widen the whole dialog. */
 QString modelDisplayLabel(const GKDModelEntry& entry) {
     QString label = entry.displayName;
-    if (!entry.quantNote.isEmpty() && !label.contains(entry.quantNote)) {
-        label += QStringLiteral(" ") + QChar(0x2014) + QStringLiteral(" ") +
-                 entry.quantNote;
+    const QString marker = QString::fromLatin1(kRecommendedMarker);
+    if (entry.quantNote.contains(marker) && !label.contains(marker)) {
+        label += QStringLiteral(" ") + marker;
     }
     return label;
+}
+
+/** Combo row tooltip: the full quant note and the download size. */
+QString modelToolTip(const GKDModelEntry& entry) {
+    QString tip = modelDisplayLabel(entry);
+    if (!entry.quantNote.isEmpty() && !tip.contains(entry.quantNote)) {
+        tip += QStringLiteral(" ") + QChar(0x2014) + QStringLiteral(" ") +
+               entry.quantNote;
+    }
+    if (entry.sizeBytes > 0) {
+        tip += QLatin1Char('\n') + QString::number(entry.sizeBytes >> 20) +
+               QStringLiteral(" MiB ") + entry.filename;
+    }
+    return tip;
 }
 
 bool imageView(QImage* image, aicore_image_view* out) {
@@ -958,7 +979,7 @@ QImage renderResult(const QImage& source,
                     static_cast<int>(pixel * std::sqrt(double(budget) / area)));
             area = measure();
             if (area > budget) {
-                const int avg = std::max(1, area / labels.size());
+                const int avg = std::max(1, area / qtCompatSizeInt(labels));
                 const int keep = std::max(1, budget / avg);
                 if (keep < labels.size()) {
                     std::vector<int> order(labels.size());

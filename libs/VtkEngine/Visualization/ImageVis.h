@@ -259,6 +259,10 @@ private:
                                      void* callData);
     void onWindowResize();
     void updateImageScales();
+    /// Hide slices fully covered by a higher opaque slice in render order.
+    /// Stacked same-size rasters otherwise reslice/overdraw every layer
+    /// each frame although only the topmost one reaches the screen.
+    void updateOcclusionCulling();
     void updateImageSliceTransform(vtkImageSlice* imageSlice,
                                    unsigned width,
                                    unsigned height);
@@ -287,6 +291,12 @@ private:
         unsigned originalHeight;
         vtkSmartPointer<vtkImageSlice> imageSlice;
         vtkSmartPointer<vtkImageMapper3D> imageMapper;
+        /// User-intended visibility (hideShowActors / changeOpacity), kept
+        /// separate from the render visibility that occlusion culling writes.
+        bool logicalVisible = true;
+        /// Source pixels are all fully opaque: this slice can cover lower
+        /// layers when its property opacity is 1.
+        bool opaqueCover = false;
     };
     std::map<std::string, ImageInfo> m_imageInfoMap;
     /// Layer id kept on top of the render order (set by raiseLayer).

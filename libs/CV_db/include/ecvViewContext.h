@@ -108,8 +108,6 @@ struct CV_DB_LIB_API ecvViewContext {
     // ================================================================
 
     CCVector3 lastPickedPoint{0, 0, 0};
-    int lastPointIndex = -1;
-    QString lastPickedId;
 
     // ================================================================
     // Mouse / Touch
@@ -187,7 +185,5 @@ struct CV_DB_LIB_API ecvViewContext {
         lastMouseMovePos = QPoint();
         lastMousePressPos = QPoint();
         lastPickedPoint = CCVector3(0, 0, 0);
-        lastPointIndex = -1;
-        lastPickedId.clear();
     }
 };

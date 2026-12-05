@@ -4,8 +4,9 @@
 # Modes (pass via -D):
 #   COPY_CORE_SHARED=ON — copy libggml + libggml-base + libllama + libmtmd
 #                         (the llama.cpp source owner's shared core, all
-#                         DT_NEEDED by libAICore) without duplicating symlink
-#                         targets (configure_file/wheel/archive flattening fix)
+#                         DT_NEEDED by libAICore) with their versioned symlinks
+#   COPY_ELF_SONAME_ONLY=ON — in COPY_CORE_SHARED mode, copy each ELF library
+#                             under its SONAME for archives that flatten links
 #   COPY_BACKEND_MODULES=ON — copy CPU module(s) + optional GPU modules
 #   REQUESTED_FILES_PIPE — legacy explicit backend module list (| separated)
 #   (default) — legacy glob of all libggml* in GGML_BACKEND_DIR
@@ -101,9 +102,6 @@ function(ggml_copy_core_shared_libs src_dir dest_dir lib_prefix lib_suffix)
 
     foreach(_path IN LISTS _versioned_files)
         get_filename_component(_name "${_path}" NAME)
-        ggml_run_file_command(copy_if_different
-            "${_path}" "${dest_dir}/${_name}")
-        message(STATUS "CopyGgmlBackends: ${_name}")
 
         # Linux: libggml.so.<full-version> → soname libggml.so.<major> → link libggml.so
         if(_name MATCHES "^${lib_prefix}(ggml-base|ggml|llama|mtmd)${_lib_suffix_regex}\\.([0-9]+)\\.[0-9]+\\.[0-9]+$")
@@ -119,6 +117,17 @@ function(ggml_copy_core_shared_libs src_dir dest_dir lib_prefix lib_suffix)
             set(_link_name "${lib_prefix}${_base_name}${lib_suffix}")
         else()
             # Plain DLL (Windows) — no symlinks needed.
+            set(_soname "")
+        endif()
+
+        if(COPY_ELF_SONAME_ONLY AND lib_suffix STREQUAL ".so" AND _soname)
+            set(_name "${_soname}")
+            set(_soname "")
+        endif()
+        ggml_run_file_command(copy_if_different
+            "${_path}" "${dest_dir}/${_name}")
+        message(STATUS "CopyGgmlBackends: ${_name}")
+        if(NOT _soname)
             continue()
         endif()
         foreach(_alias IN ITEMS "${_soname}" "${_link_name}")

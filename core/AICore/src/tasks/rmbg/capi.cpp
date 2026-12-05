@@ -59,6 +59,7 @@ struct aicore_rmbg_options {
     std::string math_profile;
     // Fine-tuning switches beyond the profile (see rmbg_graph.hpp).
     rmbg::GraphOptions graph;
+    bool normalized_linear_matting = false;
 };
 
 struct aicore_rmbg_ctx {
@@ -66,6 +67,7 @@ struct aicore_rmbg_ctx {
     std::string model_path;
     std::string device;
     int32_t threads = 0;
+    bool normalized_linear_matting = false;
     std::string last_error;
     aicore_rmbg_timings timings{};
     bool has_timings = false;
@@ -89,6 +91,11 @@ AICORE_CAPI void aicore_rmbg_options_set_device(aicore_rmbg_options* opts,
 AICORE_CAPI void aicore_rmbg_options_set_threads(aicore_rmbg_options* opts,
                                                  int n_threads) {
     if (opts != nullptr) aicore::capi::set_threads(opts->common, n_threads);
+}
+
+AICORE_CAPI void aicore_rmbg_options_set_normalized_linear_matting(
+        aicore_rmbg_options* opts, int enable) {
+    if (opts != nullptr) opts->normalized_linear_matting = enable != 0;
 }
 
 AICORE_CAPI void aicore_rmbg_options_set_math_profile(aicore_rmbg_options* opts,
@@ -152,6 +159,7 @@ AICORE_CAPI aicore_rmbg_ctx* aicore_rmbg_load_opts(
     ctx->model_path = gguf_path;
     ctx->device = opts != nullptr ? opts->common.device : "auto";
     ctx->threads = opts != nullptr ? opts->common.threads : 0;
+    ctx->normalized_linear_matting = opts && opts->normalized_linear_matting;
     const char* profile = opts != nullptr && !opts->math_profile.empty()
                                   ? opts->math_profile.c_str()
                                   : nullptr;
@@ -161,7 +169,7 @@ AICORE_CAPI aicore_rmbg_ctx* aicore_rmbg_load_opts(
     std::string err;
     if (!rmbg::load_gguf(gguf_path, ctx->device.c_str(), ctx->threads, profile,
                          graph_opts, ctx->model, err)) {
-        ctx->last_error = "failed to load RMBG-2.0 GGUF: " + err;
+        ctx->last_error = "failed to load RMBG GGUF: " + err;
     }
     return ctx;
 }
@@ -312,7 +320,8 @@ AICORE_CAPI int aicore_rmbg_remove_background_path(aicore_rmbg_ctx* ctx,
     std::vector<uint8_t> png;
     if (!rmbg::encode_result_png(rgba, width, height, alpha,
                                  ctx->model.cfg.input_size,
-                                 ctx->model.cfg.input_size, png, err)) {
+                                 ctx->model.cfg.input_size, png, err,
+                                 ctx->normalized_linear_matting)) {
         ctx->last_error = err;
         return -1;
     }
@@ -356,7 +365,8 @@ AICORE_CAPI int aicore_rmbg_remove_background_image_view(
     std::vector<uint8_t> png;
     if (!rmbg::encode_result_png(rgba, out_w, out_h, alpha,
                                  ctx->model.cfg.input_size,
-                                 ctx->model.cfg.input_size, png, err)) {
+                                 ctx->model.cfg.input_size, png, err,
+                                 ctx->normalized_linear_matting)) {
         ctx->last_error = err;
         return -1;
     }
@@ -418,7 +428,8 @@ AICORE_CAPI int aicore_rmbg_remove_background_rgba_image_view(
      * without the encode/decode round-trip for in-memory consumers. */
     if (!rmbg::compose_alpha(rgba, out_w, out_h, alpha,
                              ctx->model.cfg.input_size,
-                             ctx->model.cfg.input_size, err)) {
+                             ctx->model.cfg.input_size, err,
+                             ctx->normalized_linear_matting)) {
         ctx->last_error = err;
         return -1;
     }
@@ -480,7 +491,7 @@ AICORE_CAPI int aicore_rmbg_alpha_mat_image_view(aicore_rmbg_ctx* ctx,
     std::vector<uint8_t> alpha8;
     if (!rmbg::upsample_alpha(alpha, ctx->model.cfg.input_size,
                               ctx->model.cfg.input_size, out_w, out_h, alpha8,
-                              err)) {
+                              err, ctx->normalized_linear_matting)) {
         ctx->last_error = err;
         return -1;
     }
@@ -515,7 +526,11 @@ AICORE_CAPI int aicore_rmbg_alpha_mat_rgb(aicore_rmbg_ctx* ctx,
 AICORE_CAPI char* aicore_rmbg_info_json(aicore_rmbg_ctx* ctx) {
     if (ctx == nullptr || !ctx->model.graph_ready) return nullptr;
     std::ostringstream o;
-    o << "{\"model\":\"RMBG-2.0 (BiRefNet-Swin-L)\","
+    o << "{\"model\":\""
+      << (ctx->model.cfg.backbone == "bria_rmbg_1_4"
+                  ? "RMBG-1.4 (BRIA residual U-Net)"
+                  : "RMBG-2.0 (BiRefNet-Swin-L)")
+      << "\","
       << "\"input_size\":" << ctx->model.cfg.input_size << ","
       << "\"backend\":\"" << ctx->model.backend_name << "\","
       << "\"math_profile\":\"" << ctx->model.math_profile << "\","

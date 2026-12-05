@@ -20,8 +20,10 @@
 #include <vtkPoints.h>
 #include <vtkPolyData.h>
 #include <vtkPolyDataMapper.h>
+#include <vtkProperty.h>
 #include <vtkSmartPointer.h>
 #include <vtkSphereSource.h>
+#include <vtkTexture.h>
 
 #include "point3f.h"
 #include "qVTK.h"
@@ -63,6 +65,74 @@ void vtkInitOnce(vtkSmartPointer<T>& obj) {
 template <class T>
 void vtkSafeDelete(T* obj) {
     if (obj) obj->Delete();
+}
+
+/// @brief Independent GL texture object for another render window or thread.
+/// One vtkTextureObject serves one render window: vtkOpenGLTexture::Load only
+/// repoints the texture object's context when a shared texture is rendered in
+/// a second window, after which vtkTextureObject::GetTextureUnit() reads the
+/// other window's unit table and the mappers sample whatever is bound there
+/// (hot-zone / orientation labels showed the mesh texture). vtkTexture has no
+/// copy API (VTK 9.x), so the clone shares the image input and copies every
+/// attribute vtkTexture.h exposes (identical set in 9.2 ... 9.5).
+/// @param source texture to clone
+/// @return clone, or nullptr for a texture without an image input
+static inline vtkSmartPointer<vtkTexture> cloneTexture(vtkTexture* source) {
+    if (!source) return {};
+    auto clone = vtkSmartPointer<vtkTexture>::Take(source->NewInstance());
+    // A cube map needs the flag before its six inputs.
+    clone->SetCubeMap(source->GetCubeMap());
+    for (int port = 0; port < source->GetNumberOfInputPorts(); ++port) {
+        if (auto* producer = source->GetInputConnection(port, 0))
+            clone->SetInputConnection(port, producer);
+        else if (auto* data = source->GetInputDataObject(port, 0))
+            clone->SetInputData(port, data);
+    }
+    if (!clone->GetInput()) return {};
+    clone->SetInterpolate(source->GetInterpolate());
+    clone->SetMipmap(source->GetMipmap());
+    clone->SetMaximumAnisotropicFiltering(
+            source->GetMaximumAnisotropicFiltering());
+    clone->SetQuality(source->GetQuality());
+    clone->SetColorMode(source->GetColorMode());
+    clone->SetLookupTable(source->GetLookupTable());
+    clone->SetTransform(source->GetTransform());
+    clone->SetBlendingMode(source->GetBlendingMode());
+    clone->SetPremultipliedAlpha(source->GetPremultipliedAlpha());
+    clone->SetRestrictPowerOf2ImageSmaller(
+            source->GetRestrictPowerOf2ImageSmaller());
+    // vtkProperty::SetTexture rejects textures in the wrong color space.
+    clone->SetUseSRGBColorSpace(source->GetUseSRGBColorSpace());
+    float border[4];
+    source->GetBorderColor(border);
+    clone->SetBorderColor(border);
+    clone->SetWrap(source->GetWrap());
+    return clone;
+}
+
+/// @brief DeepCopy a vtkProperty with balanced texture ownership.
+/// vtkProperty::DeepCopy (VTK 9.x) stores the source texture pointers without
+/// Register(), while RemoveAllTextures() and ~vtkProperty UnRegister() them;
+/// the unbalanced release destroys textures the source property still uses.
+/// @param target property receiving the copy
+/// @param source property copied from
+/// @param ownTextures give the target its own GL texture objects, required when
+/// it renders in another render window or thread (same-window copies share to
+/// save GPU memory)
+static inline void deepCopyProperty(vtkProperty* target,
+                                    vtkProperty* source,
+                                    bool ownTextures = false) {
+    if (!target || !source) return;
+    target->DeepCopy(source);
+    for (auto& entry : target->GetAllTextures()) entry.second->Register(target);
+    if (!ownTextures) return;
+    // SetTexture rekeys the map: iterate over a snapshot. A texture that cannot
+    // be cloned (no image input) or that SetTexture rejects stays shared.
+    const auto shared = target->GetAllTextures();
+    for (const auto& entry : shared) {
+        if (auto clone = cloneTexture(entry.second))
+            target->SetTexture(entry.first.c_str(), clone);
+    }
 }
 
 /// @param algo VTK poly data algorithm
@@ -161,6 +231,18 @@ static inline vtkActor* createActorFromData(DataObject* data) {
 
     return actor;
 }
+
+/// @brief Copy an actor appearance into another view, owning its textures.
+///
+/// Exported form of deepCopyProperty(target, source, /*ownTextures=*/true) for
+/// consumers outside this header: the copy renders in another render window
+/// (orthographic slice, comparative view, grid axes, exporter), so it must not
+/// share the source's vtkTextureObject. Never use a bare
+/// GetProperty()->DeepCopy(): it stores the source's texture pointers without
+/// registering them and the next RemoveAllTextures releases a reference the
+/// target never owned.
+void QVTK_ENGINE_LIB_API copyPropertyAppearance(vtkProperty* target,
+                                                vtkProperty* source);
 
 /// @param actor VTK actor to export
 /// @param outfile Output file path

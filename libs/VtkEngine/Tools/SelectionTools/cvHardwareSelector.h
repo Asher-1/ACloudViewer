@@ -24,6 +24,8 @@
 #include <vtkTimeStamp.h>
 
 #include <map>
+#include <set>
+#include <vector>
 
 #include "qVTK.h"
 
@@ -59,6 +61,11 @@ public:
      * @return Selection result (caller must Delete())
      */
     virtual vtkSelection* Select(int region[4]);
+
+    // Restrict data-selection rendering without changing normal mouse picking.
+    // An empty set intentionally selects nothing. Refresh before each capture.
+    void SetSelectableProps(const std::set<vtkProp*>& props);
+    bool CaptureBuffers() override;
 
     /**
      * @brief Perform polygon selection
@@ -179,6 +186,26 @@ private:
 
     /// Map from prop pointer to unique ID
     std::map<void*, int> PropMap;
+    std::set<vtkProp*> SelectableProps;
+
+    /// The captured ID buffers encode one viewport of one scene state. Their
+    /// real dependencies are sampled at capture time so a query only recaptures
+    /// when one of them actually changed; comparing prop identities alone would
+    /// miss in-place geometry edits on an unchanged actor.
+    struct CapturedProp {
+        vtkProp* prop = nullptr;
+        vtkMTimeType propMTime = 0;
+        vtkMTimeType dataMTime = 0;
+        int visible = 0;
+        int pickable = 0;
+    };
+    bool sceneMatchesCapture() const;
+    void recordSceneDependencies();
+
+    std::vector<CapturedProp> CapturedProps;
+    vtkMTimeType CapturedRendererMTime = 0;
+    int CapturedViewport[4] = {0, 0, 0, 0};
+    bool CapturedValid = false;
 };
 
 #endif  // cvHardwareSelector_h

@@ -48,6 +48,15 @@ struct Options {
     bool buildCloud = true;
     /** Official depth_edge rtol (0 = off). */
     float depthEdgeRtol = 0.03f;
+    /** pi4 dense motion tracking head (motion decoder + tracker + motion
+     *  mask): every view is tracked against the query frame in ONE forward,
+     *  so a tracking run is always a single pass. Other architectures
+     *  ignore it. */
+    bool tracking = false;
+    int queryFrame = 0;
+    /** Keep every view's dense global-frame points and raw confidence
+     *  (Result::framePoints / frameConf) for the per-frame scene studio. */
+    bool keepFramePoints = false;
 };
 
 /** World-frame cloud, one entry per point, in view order. */
@@ -106,9 +115,31 @@ struct Result {
     int requestedFramesPerPass = 0;
     int framesPerPass = 0;
     std::vector<std::string> memoryNotes;
-    bool hasMetricScale = false;  // mapanything: points already metric
+    bool hasMetricScale = false;  // mapanything / pi4: points already metric
     float metricScale = 1.0f;
     std::vector<float> textEmbedding;
+    /** Options::tracking: the single pass's tracking outputs, in the global
+     *  frame: tracks [views*H*W*2] = (x, y) pixel of query-frame pixel
+     *  (x_q, y_q) in each view; visibility / trackConf / dynamicMask
+     *  [views*H*W] probabilities; tracks3d [views*H*W*3] world points
+     *  sampled at the tracks (NaN off-frame). Empty when tracking produced
+     *  nothing (non-pi4 or fewer than 2 views). */
+    bool tracking = false;
+    int queryFrame = 0;
+    std::vector<float> tracks;
+    std::vector<float> visibility;
+    std::vector<float> trackConf;
+    std::vector<float> dynamicMask;
+    std::vector<float> tracks3d;
+    /** Options::keepFramePoints: per view, the dense global-frame points
+     *  (H*W*3, NaN padded) and the per-pixel confidence (H*W, NaN outside
+     *  the model's valid rect). pi4 follows pi4/io.py: the points keep their
+     *  depth edges (no NaN gate) and frameConf is the official
+     *  geometry_confidence (0 on invalid pixels and depth-normal edges); the
+     *  other architectures publish the cloud's edge-gated points and raw
+     *  confidence. */
+    std::vector<std::vector<float>> framePoints;
+    std::vector<std::vector<float>> frameConf;
     double e2eMs = 0.0;
 };
 
@@ -144,7 +175,7 @@ int run(aicore_map_anything_ctx* ctx,
 struct FilterOptions {
     /** mapanything: per-view percentile (e.g. 3 = drop the lowest 3% of
      *  each view); 1+exp families: normalized (c-1)/c gate; pi3/pi3x:
-     *  sigmoid gate. */
+     *  sigmoid gate; pi4: direct probability gate (official 0.05). */
     float minConf = 0.0f;
     /** 1+exp families: scene-wide floor max(2, p<confPercentile>). */
     float confPercentile = 20.0f;
@@ -155,7 +186,7 @@ struct FilterOptions {
 struct FilterReport {
     bool ok = true;
     std::string rule;  // "percentile/view" | "floor+normalized" | "sigmoid" |
-                       // "none"
+                       // "threshold" | "none"
     float confFloor = 0.0f;  // scene floor; NaN when per-view or no floor
     size_t input = 0;
     size_t kept = 0;  // after the confidence rule
@@ -174,7 +205,8 @@ FilterReport filter_scene(Cloud& cloud,
                           const FilterOptions& options,
                           bool metricFrame);
 
-/** Move every global-frame output by \p s (cloud, cameras, chunk maps). */
+/** Move every global-frame output by \p s (cloud, cameras, chunk maps,
+ *  tracks3d, frame points). */
 void transform_result(Result& result, const MapAnythingGeometry::Sim3& s);
 
 struct ReferenceAnchor {

@@ -9,8 +9,16 @@ f32 (S,3,H,W) tensor AICore consumed.  The row is:
      output under the vggt-cli file names (candidate/).
   2. ``<reference>/cpp_ggml/build-<backend>/bin/vggt-cli --bin frames.bin``
      runs the same tensor on the same backend kind (ref/).
-  3. compare_map_anything_parity.py --profile frames requires atol 0 on every
-     common raw tensor.
+  3. compare_map_anything_parity.py requires every common typed output
+     inside its comparator profile: ``frames`` (atol 0) wherever the two
+     ggml builds compute the same operator path bit-identically;
+     ``frames-pi4`` for the Pi4 checkpoint (its iterative depth refiner is
+     numerically chaotic, so mean/within-tolerance bounds replace the exact
+     ones); ``frames-ggml-drift`` for the measured (model, backend) pairs
+     whose operator path the two ggml builds implement differently -- see
+     GGML_DRIFT_ROWS / parity_profile; ``frames-pi4-tracking`` when
+     --tracking-query >= 0 (pi4 only: the dense motion tracking head on a
+     square feed, since the reference tracker aborts on non-square frames).
 
 Fail-closed contract:
 
@@ -33,6 +41,7 @@ validate_all's structured accuracy checks and fingerprint stability apply.
 import argparse
 import hashlib
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -40,6 +49,43 @@ import sys
 from pathlib import Path
 from digest_utils import sha256_file
 from runtime_environment import loader_variable
+
+
+def bound_ratio(report: dict, thresholds: dict) -> float:
+    """Worst normalized margin against the profile bounds over every file.
+
+    0 when no sample differs; 1 at a bound; > 1 when the comparator failed.
+    A zero threshold (the exact ``frames`` contract) yields inf for any
+    residual, so one scalar carries both contracts to the manifest checks.
+    """
+    worst = 0.0
+
+    def raise_to(stat: float, bound: float) -> None:
+        nonlocal worst
+        if bound > 0:
+            worst = max(worst, stat / bound)
+        elif stat > 0:
+            worst = float("inf")
+
+    for name, stats in report["raw"].items():
+        atol = thresholds["raw_atol"].get(name, thresholds["raw_atol"]["*"])
+        if math.isfinite(atol):
+            raise_to(stats["max_abs"], atol)
+        mean_max = thresholds["raw_mean_abs_max"].get(name)
+        if mean_max is not None:
+            raise_to(stats["mean_abs"], mean_max)
+        within = thresholds["raw_within"].get(name)
+        if within is not None:
+            # inlier-mass shortfall: 0 while met, 1 at the bound, above
+            # 1 when short
+            shortfall = within["min_fraction"] - stats["within_fraction"]
+            if shortfall > 0:
+                worst = max(worst, 1.0 + shortfall / within["min_fraction"])
+        nan_max = thresholds.get("raw_nan_mismatch_max", {}).get(name)
+        if nan_max is not None:
+            raise_to(stats.get("nan_mismatch_fraction", 0.0), nan_max)
+    return worst
+
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 COMPARATOR = SCRIPT_DIR / "compare_map_anything_parity.py"
@@ -53,7 +99,10 @@ UPSTREAM_BACKEND_NAMES = {"cpu": "CPU", "cuda": "CUDA0", "vulkan": "Vulkan0",
 #                      (AICore exposes the assembled pose.bin, compared);
 #   points_conf.bin -- original VGGT point-head confidence (AICore exposes
 #                      the depth-head confidence, compared as depth_conf.bin).
-UPSTREAM_ONLY_OUTPUTS = {"pose_raw.bin", "points_conf.bin"}
+UPSTREAM_ONLY_OUTPUTS = {"pose_raw.bin", "points_conf.bin",
+                         # pi4 --tracking motion-decoder tokens: an internal
+                         # head input, not a public AICore result
+                         "motion.bin"}
 # map_anything_merged vendors the reference ggml's flash-attention sources
 # for mapany_* nodes (src/ggml-cuda/mapany/mapany-fattn.cuh): CUDA stream-k
 # partitions by the compiled kernel's occupancy, so only the reference's own
@@ -61,6 +110,67 @@ UPSTREAM_ONLY_OUTPUTS = {"pose_raw.bin", "points_conf.bin"}
 MAPANY_PATCH = (SCRIPT_DIR.parents[2] / "3rdparty" / "llama" / "llama-patches" /
                 "map_anything_merged" / "0001-map-anything-ggml-parity.patch")
 MAPANY_TWIN_DIR = "src/ggml-cuda/mapany/ggml-v0.24.0/"
+
+# (catalog model stem, backend) rows measured NOT bit-exact against the
+# pinned reference (sacre_coeur 3 views / dust3r 2 views, 2026-11-28, every
+# catalog row on cpu/cuda/vulkan, 75 rows).  Bit-exactness is a per-row fact,
+# not a quant-class or architecture fact: dust3r / omega / vggt-1b are
+# bit-exact on every backend and quantization, pi3-q5_K / q8_0 are bit-exact
+# on CUDA and Vulkan while pi3-f16 is not, and pi3x-q8_0 is bit-exact on
+# Vulkan while pi3x-f16 / q6_K are not -- so the rows are listed, not
+# derived.  test_run_map_anything_upstream_parity.py checks every stem
+# against the catalog source so a retired model cannot linger here.
+GGML_DRIFT_ROWS = frozenset({
+    # CPU: every K-quant row (decoder/head native vec_dot with Q8_K
+    # activation quantization), pi3x and vggt-1b f16/q8_0 (F32 vectorized
+    # reduction order)
+    ("dust3r-q6_K", "cpu"),
+    ("mapanything-q5_K", "cpu"),
+    ("pi3-q5_K", "cpu"),
+    ("pi3x-f16", "cpu"),
+    ("pi3x-q6_K", "cpu"),
+    ("pi3x-q8_0", "cpu"),
+    ("vggt-1b-f16", "cpu"),
+    ("vggt-1b-q8_0", "cpu"),
+    ("vggt-omega-1b-256-text-q6_K", "cpu"),
+    ("vggt-omega-1b-416-reproduce-q6_K", "cpu"),
+    ("vggt-omega-1b-512-q6_K", "cpu"),
+    # CUDA: pi3x (the reference ggml-cuda is compiled -use_fast_math, so its
+    # approximate expf feeds the exp(z) point map); mapanything (every
+    # quantization) and pi3-f16 (ULP-level, <= 1.4e-5 points / 1.9e-6 pose)
+    ("mapanything-f16", "cuda"),
+    ("mapanything-q5_K", "cuda"),
+    ("mapanything-q8_0", "cuda"),
+    ("pi3-f16", "cuda"),
+    ("pi3x-f16", "cuda"),
+    ("pi3x-q6_K", "cuda"),
+    ("pi3x-q8_0", "cuda"),
+    # Vulkan: same mapanything / pi3-f16 ULP-level residues, pi3x f16/q6_K
+    ("mapanything-f16", "vulkan"),
+    ("mapanything-q5_K", "vulkan"),
+    ("mapanything-q8_0", "vulkan"),
+    ("pi3-f16", "vulkan"),
+    ("pi3x-f16", "vulkan"),
+    ("pi3x-q6_K", "vulkan"),
+})
+
+
+def parity_profile(architecture: str, model_name: str, backend: str,
+                   tracking: bool = False) -> str:
+    """Comparator profile for one (model, backend) row.
+
+    ``frames`` (atol 0) is the default contract: the pinned AICore ggml and
+    the reference ggml were measured bit-identical on every catalog row
+    outside GGML_DRIFT_ROWS.  A row listed there has no bit-exact contract
+    and is bounded by the frames-ggml-drift profile of
+    compare_map_anything_parity.py instead.  ``tracking`` (the --tracking
+    head enabled) is only defined for pi4.
+    """
+    if architecture == "pi4":
+        return "frames-pi4-tracking" if tracking else "frames-pi4"
+    if (Path(model_name).stem, backend) in GGML_DRIFT_ROWS:
+        return "frames-ggml-drift"
+    return "frames"
 
 
 def parse_args() -> argparse.Namespace:
@@ -83,6 +193,15 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--views", type=int, default=3)
     parser.add_argument("--threads", type=int, default=0)
     parser.add_argument("--timeout", type=int, default=3600)
+    parser.add_argument("--tracking-query", type=int, default=-1,
+                        help="pi4 dense motion tracking query frame after "
+                             "sampling (>= 0 enables --tracking on both "
+                             "sides; needs a pi4 model)")
+    parser.add_argument("--square-feed", action="store_true",
+                        help="tracking rows: centre-crop the pair feed to a "
+                             "square of the shorter side (PNG, under --out) "
+                             "before both programs run; the reference "
+                             "tracker aborts on non-square frames")
     return parser.parse_args()
 
 
@@ -247,6 +366,30 @@ def run(command: list, env: dict | None, log: Path, timeout: int) -> tuple[int, 
     return completed.returncode, completed.stdout
 
 
+def square_feed(image: Path, image2: Path,
+                out: Path) -> tuple[Path, Path, int]:
+    """Deterministic square crop of the pair feed.
+
+    Both frames take the same square: the shorter side of the smaller frame,
+    centred in each image."""
+    from PIL import Image  # the comparator's decoder; no new dependency
+
+    square_dir = out / "square"
+    square_dir.mkdir(parents=True, exist_ok=True)
+    with Image.open(image) as first, Image.open(image2) as second:
+        side = min(first.size[0], first.size[1], second.size[0], second.size[1])
+    paths = []
+    for index, source in enumerate((image, image2)):
+        with Image.open(source) as handle:
+            handle = handle.convert("RGB")
+            left = (handle.width - side) // 2
+            top = (handle.height - side) // 2
+            target = square_dir / f"{index}.png"
+            handle.crop((left, top, left + side, top + side)).save(target)
+        paths.append(target)
+    return paths[0], paths[1], side
+
+
 def last_json(text: str) -> dict | None:
     for line in reversed(text.splitlines()):
         line = line.strip()
@@ -311,8 +454,20 @@ def main() -> int:
         shutil.rmtree(out)
     (out / "ref").mkdir(parents=True)
 
+    square_side = 0
+    if args.square_feed:
+        if args.tracking_query < 0:
+            return fail("--square-feed only applies to --tracking-query rows")
+        try:
+            args.image, args.image2, square_side = square_feed(
+                Path(args.image), Path(args.image2), out)
+        except (OSError, ValueError) as exc:
+            return fail(f"cannot build the square feed: {exc}")
+
+    tracking = [str(args.tracking_query)] if args.tracking_query >= 0 else []
     code, text = run([str(args.probe), str(args.model), args.image, args.image2,
-                      backend, str(out), str(args.views), "1", "0", str(threads)],
+                      backend, str(out), str(args.views), "1", "0", str(threads),
+                      ""] + tracking,
                      None, out / "candidate.log", args.timeout)
     if code != 0:
         print(text[-4000:], file=sys.stderr)
@@ -322,11 +477,25 @@ def main() -> int:
     if probe_json is None:
         return fail("candidate probe printed no validation JSON")
 
+    tracking = args.tracking_query >= 0
+    if tracking:
+        # The reference tracker only exists for pi4 and builds a square
+        # refinement grid (G = h/4 for both axes), so it aborts in
+        # ggml_reshape on a non-square frame.
+        if geometry["architecture"] != "pi4":
+            return fail(f"--tracking-query needs a pi4 model, got "
+                        f"{geometry['architecture']}")
+        if geometry["H"] != geometry["W"]:
+            return fail("--tracking-query needs square frames, got "
+                        f"{geometry['W']}x{geometry['H']}")
+    tracking_cli = (["--tracking", "--query-frame",
+                     str(args.tracking_query)]
+                    if args.tracking_query >= 0 else [])
     code, text = run([str(cli), "--model", str(args.model),
                       "--bin", str(out / "frames.bin"),
                       "--H", str(geometry["H"]), "--W", str(geometry["W"]),
                       "--S", str(geometry["S"]), "--threads", str(threads),
-                      "--out-prefix", str(out / "ref" / "up")],
+                      "--out-prefix", str(out / "ref" / "up")] + tracking_cli,
                      ref_env, out / "reference.log", args.timeout)
     if code != 0:
         print(text[-4000:], file=sys.stderr)
@@ -349,7 +518,9 @@ def main() -> int:
                     f"reference-only {unexpected}")
 
     report_path = out / "parity.json"
-    code, text = run([sys.executable, str(COMPARATOR), "--profile", "frames",
+    profile = parity_profile(geometry["architecture"], args.model.name,
+                             backend, tracking)
+    code, text = run([sys.executable, str(COMPARATOR), "--profile", profile,
                       "--candidate-raw", str(out / "candidate"),
                       "--reference-raw", str(out / "ref"),
                       "--report", str(report_path)],
@@ -358,11 +529,14 @@ def main() -> int:
     max_diff = max((stats["max_abs"] for stats in report["raw"].values()
                     if "max_abs" in stats), default=float("inf"))
     probe_json["upstream_parity"] = {
-        "profile": "frames",
+        "profile": profile,
+        "square_feed_side": square_side,
         "architecture": geometry["architecture"],
         "views": geometry["S"], "height": geometry["H"], "width": geometry["W"],
         "threads": threads,
         "max_diff": max_diff,
+        "bound_ratio": bound_ratio(report, report["thresholds"]),
+        "per_file": report["raw"],
         "raw_files_compared": len(report.get("raw_files", [])),
         "per_file_max_abs": {name: stats["max_abs"]
                              for name, stats in report["raw"].items()
@@ -374,8 +548,9 @@ def main() -> int:
     print(json.dumps(probe_json, sort_keys=True))
     if code != 0 or not report["pass"]:
         return fail("upstream frames parity: " + "; ".join(report["failures"][:6]))
-    # A passing row is fully summarized by parity.json (every max_abs is 0);
-    # its ~20 MB of raw tensors per model are only kept for failing rows,
+    # A passing row is fully summarized by parity.json (every bound met; the
+    # per-file mean_abs / within_fraction carry the tolerance profiles); its
+    # ~20 MB of raw tensors per model are only kept for failing rows,
     # where they are the diagnosis input.
     (out / "frames.bin").unlink()
     shutil.rmtree(out / "candidate")

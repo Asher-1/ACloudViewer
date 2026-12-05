@@ -8,6 +8,7 @@
 #pragma once
 
 #include <QCache>
+#include <QDialog>
 #include <QImage>
 #include <QLineF>
 #include <QPoint>
@@ -20,13 +21,75 @@
 
 class QButtonGroup;
 class QToolButton;
+class QPushButton;
 class QSlider;
 class QGraphicsView;
 class QGraphicsItem;
 class QPainter;
 class QLabel;
 class QMenu;
+class QScrollArea;
 class QSettings;
+class QTimer;
+class QVBoxLayout;
+class PointCloudCameraSourceFields;
+
+// Upstream camera.py CameraConfigurationDialog: the camera sources with a
+// live preview that cycles one thumbnail per configured directory.
+class PointCloudCameraConfigurationDialog final : public QDialog {
+    Q_OBJECT
+
+public:
+    // embedded: no dialog buttons; the Create task wizard validates through
+    // readConfiguration() instead.
+    explicit PointCloudCameraConfigurationDialog(
+            QWidget* parent,
+            const QVector<PointCloudCameraSource>& sources,
+            bool embedded = false);
+    ~PointCloudCameraConfigurationDialog() override = default;
+    // Validates the entries; on failure the error names the failing camera.
+    bool readConfiguration(QString* error);
+    QPushButton* addButton() const { return m_addButton; }
+    const QVector<PointCloudCameraSource>& configuration() const {
+        return m_configuration;
+    }
+    // Introspection for the offscreen UI tests.
+    int previewCount() const { return m_previews.size(); }
+    QString previewDirectory() const;
+    QString previewCaption() const;
+    // The reserved vertical-scrollbar width the fields stay clear of; the
+    // Create task wizard indents its footer and data page by the same amount.
+    int scrollbarGutter() const { return m_scrollbarGutter; }
+    // The view the wheel steps when zoom is disabled.
+    QGraphicsView* previewView() const { return m_preview; }
+
+protected:
+    void accept() override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
+private:
+    void addCamera(const PointCloudCameraSource* source);
+    void removeCamera(PointCloudCameraSourceFields* entry);
+    void updateSourcesHeight();
+    void refreshPreviews();
+    void showPreview();
+    void stepPreview(int delta);
+
+    QVector<PointCloudCameraSourceFields*> m_entries;
+    QVector<QPair<QString, QImage>> m_previews;
+    QCache<QString, QImage> m_previewCache{8};
+    QVector<PointCloudCameraSource> m_configuration;
+    QScrollArea* m_scroll = nullptr;
+    QVBoxLayout* m_sourcesLayout = nullptr;
+    QLabel* m_error = nullptr;
+    QGraphicsView* m_preview = nullptr;
+    QLabel* m_caption = nullptr;
+    QTimer* m_previewTimer = nullptr;
+    int m_previewIndex = 0;
+    int m_scrollbarGutter = 0;
+    bool m_embedded = false;
+    QPushButton* m_addButton = nullptr;
+};
 
 class PointCloudCameraPanel final : public QWidget {
     Q_OBJECT
@@ -45,9 +108,8 @@ public:
     void resizeImageRegion(const QSize& size);
     void clearSource();
     void setFrame(const PointCloudFrame* frame);
-    void setOverlayEnabled(bool enabled);
     void setVisibility(const QSet<quint16>& hiddenSemantics,
-                       const QSet<quint16>& hiddenInstances,
+                       const QSet<quint32>& hiddenInstances,
                        const QSet<int>& hiddenCuboids);
     void setCuboidStyle(const QHash<int, QColor>& colors,
                         int selectedId,
@@ -62,7 +124,6 @@ public:
 
     bool hasImage() const { return !m_image.isNull(); }
     QString imagePath() const { return m_imagePath; }
-    bool overlayEnabled() const { return m_overlayEnabled; }
     bool projectionEnabled() const { return m_projectionEnabled; }
     QString statusMessage() const { return m_statusMessage; }
 
@@ -89,7 +150,6 @@ private:
     QWidget* m_cameraControls = nullptr;
     QGraphicsView* m_cameraView = nullptr;
     QGraphicsItem* m_imageItem = nullptr;
-    QLabel* m_message = nullptr;
     QToolButton* m_pointsToggle = nullptr;
     QToolButton* m_cuboidsToggle = nullptr;
     QButtonGroup* m_overlayColor = nullptr;
@@ -102,8 +162,9 @@ private:
     bool m_hasFrame = false;
     PointCloudCameraSource m_source;
     bool m_hasSource = false;
-    bool m_overlayEnabled = true;
     bool m_projectionEnabled = false;
+    // Calibration present and image size equal to the calibration size.
+    bool m_sizeMatch = false;
     QImage m_image;
     QCache<QString, QImage> m_images{4};
     QString m_imagePath;
@@ -125,7 +186,8 @@ private:
     bool m_hasCreationPreview = false;
     PointCloudCuboid m_editPreview;
     bool m_hasEditPreview = false;
-    QSet<quint16> m_hiddenSemantics, m_hiddenInstances;
+    QSet<quint16> m_hiddenSemantics;
+    QSet<quint32> m_hiddenInstances;
     QSet<int> m_hiddenCuboids;
     QHash<int, QColor> m_classColors;
     int m_selectedCuboid = 0;

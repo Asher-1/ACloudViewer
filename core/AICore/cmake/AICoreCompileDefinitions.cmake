@@ -13,11 +13,12 @@
 #   AICORE_BACKEND_DL       — ggml backends are loadable modules (default packaging)
 #   AICORE_CUDA_STATIC_LINKED — CUDA linked into libAICore (non-DL developer builds)
 #   AICORE_CUDA_BUILT       — a CUDA backend was built; orders Auto device priority
+#   AICORE_VULKAN_BUILT     — a Vulkan backend was built; gates Vulkan-only env defaults
 #   AICORE_CUDA_ALIKED      — ALIKED CUDA custom kernels (aliked_cuda.cu)
 #   AICORE_VULKAN_ALIKED    — ALIKED Vulkan dispatch sources + ggml-vulkan-aliked patch
 #   AICore_HAS_CVLOG        — CVLog integration (set in core/AICore/CMakeLists.txt)
 #
-# There is intentionally NO AICORE_VULKAN_BUILT: auto_backend_ids() in
+# Vulkan has no Auto-priority macro: auto_backend_ids() in
 # src/common/ggml_backend_utils.hpp already defaults to Vulkan on Linux/Windows
 # when no CUDA backend was built, so Vulkan needs no compile-time priority
 # macro (CUDA needs AICORE_CUDA_BUILT only because it must be ordered BEFORE
@@ -42,6 +43,10 @@ function(aicore_apply_compile_definitions target)
         target_compile_definitions(${target} PRIVATE AICORE_CUDA_ALIKED)
     endif()
     if(AICore_VULKAN_ENABLED)
+        # A Vulkan backend exists in this build. Compile-time only for
+        # "was it built" questions (e.g. Vulkan-only env defaults); runtime
+        # device dispatch still goes through the aicore_device_* C API.
+        target_compile_definitions(${target} PRIVATE AICORE_VULKAN_BUILT)
         # 3rdparty/llama/llama-patches/aliked_merged/0001-vulkan-aliked.patch
         # (ALIKED-only: compiles the vulkan dispatch sources and enables the
         # patched ggml-vulkan-aliked custom compute ops.)

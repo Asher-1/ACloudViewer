@@ -18,7 +18,7 @@ Complete guide for building ACloudViewer from source code on Windows, Linux, and
 
 > 💡 **First time building?** The platform-specific guides include detailed setup instructions, dependency installation, and troubleshooting tips.
 >
-> 🐧 **Linux one-click script** runs end-to-end on a fresh Ubuntu machine: apt deps → pyenv Python 3.12 → Vulkan SDK env → VTK/PCL deps → qPythonRuntime requirements → CMake configure → build + `.run` installer. It is idempotent (re-running only redoes what is missing); see `--jobs N`, `--qt-dir DIR`, `--source-dir DIR`, `--prefix DIR`, `--skip-build` in the script header.
+> 🐧 **Linux one-click script** runs end-to-end on a fresh Ubuntu machine: apt deps → pyenv Python 3.13 → Vulkan SDK env → VTK/PCL deps → qPythonRuntime requirements → CMake configure → build + `.run` installer. It is idempotent (re-running only redoes what is missing); see `--jobs N`, `--qt-dir DIR`, `--source-dir DIR`, `--prefix DIR`, `--skip-build` in the script header.
 >
 > 🐳 **Docker scripts** build inside pinned Ubuntu 22.04 containers (`build-release.sh` = pyenv/system path, `build-release-conda.sh` = `BUILD_WITH_CONDA=ON`); both require Docker and run from the repo root.
 
@@ -61,6 +61,13 @@ acloudviewer install --wheel           # alternative: install the Python cloudVi
 - **Python** 3.10+ (for build scripts)
 - **Qt** 5.12+ or Qt 6.2+
 - **C++17** compliant compiler
+
+Qt6 builds do not require **Core5Compat**, which is an optional Qt Add-On.
+Regular expressions use QtCore; named legacy codecs use native Windows services
+or the system iconv implementation (provided by libc on Linux and libiconv on
+macOS). The central compatibility API covers Qt6.0/6.1;
+Qt6.2+ above remains the recommended full-application dependency baseline, not
+an API lower bound or a claim of full Qt6 application acceptance.
 
 **Recommended:**
 - **Conda/Miniconda** (for dependency management)
@@ -136,7 +143,7 @@ cmake --build . --config Release --target install
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `USE_VTK_BACKEND` | ON | Use VTK as rendering backend |
+| `USE_VTK_BACKEND` | ON | Enable the App's VtkEngine renderer; wheel scripts set OFF while retaining VTK algorithms |
 | `ENABLE_HEADLESS_RENDERING` | OFF | Use OSMesa for headless rendering (no GPU) |
 | `USE_QT6` | OFF | Use Qt6 instead of Qt5 (requires Qt6 6.2+) |
 
@@ -171,7 +178,7 @@ cmake --build . --config Release --target install
 | `AICore_OPENCL_TARGET_VERSION` | 200 | OpenCL host API target: 120, 200, or 300 |
 | `AICore_BUNDLE_CUDA_RUNTIME` | OFF | **`option()`** in `cmake/AICoreOptions.cmake`: redist CUDA runtime into installer; **requires `AICore_USE_CUDA=ON`**. Bundles `libcublas.so.*` (Linux) / cudart64_*.dll + cublas64_*.dll etc. (Windows) into `lib/cuda-runtime/` for **driver-only deployment** — required on both platforms since `libggml-cuda.so` always links cuBLAS. `ACloudViewer.sh` / `ACloudViewer.bat` auto-add this dir to `LD_LIBRARY_PATH` / `%PATH%`. |
 | `AICore_CPU_ALL_VARIANTS` | OFF | Build all ggml CPU ISA variants (`libggml-cpu-*.so`; compiler-adaptive; CI release/wheel default ON). Matches [llama.cpp release](https://github.com/ggml-org/llama.cpp/blob/master/.github/workflows/release.yml) flags: `-DGGML_BACKEND_DL=ON -DGGML_NATIVE=OFF -DGGML_CPU_ALL_VARIANTS=ON`. Older GCC (e.g. Ubuntu 20.04) skips BF16/AMX/VNNI variants automatically. |
-| `AICore_USE_SAM3D_PBR` | (auto) | **`option()`**: SAM3D official native PBR assembly (CUDA-only, mirrors upstream `SAM3D_GGML_NATIVE_PBR`): VTK quadric simplify → nvdiffrast visibility min-cut → pymeshfix repair → xatlas UV → 100-view mip-splatting render → 2500-step Adam/TV texture bake → Telea → Y-up GLB. **Default: auto-ON when `AICore_USE_CUDA=ON` and `PLUGIN_STANDARD_QSAM3D=ON`** (the plugin switch is pre-declared in `cmake/AICoreOptions.cmake` for this); an explicit `-DAICore_USE_SAM3D_PBR=ON/OFF` always wins. Requires the project-managed `3rdparty_vtk` (a prebuilt 9.3 archive is downloaded, VTK is built from source, or `USE_SYSTEM_VTK` opt-ins the system package) — when that target was never created the chain degrades with a warning (info_json reports `"pbr":false`, the plugin falls back to the backend-agnostic CPU projection bake); OpenCV `photo` is wired automatically from this switch on a bundled `BUILD_OPENCV=ON` build. All four third-party trees are **vendored** under `core/AICore/src/tasks/sam3d/pbr/third_party/` at pinned upstream commits (nvdiffrast `253ac4f`, pymeshfix `79adef9`) with their license texts — no configure-time network fetch. License-gated compile/link opt-ins `AICore_USE_SAM3D_PBR_NVDIFFRAST` (nvdiffrast, NVIDIA non-commercial) / `AICore_USE_SAM3D_PBR_MESHFIX` (pymeshfix TMesh, GPL-3.0) both default ON under this gate — never compiled or linked otherwise. qSAM3D exposes the result as its "Official PBR texture bake" option. |
+| `AICore_USE_SAM3D_PBR` | (auto) | **`option()`**: SAM3D official native PBR assembly (CUDA-only, mirrors upstream `SAM3D_GGML_NATIVE_PBR`): VTK quadric simplify → nvdiffrast visibility min-cut → pymeshfix repair → xatlas UV → 100-view mip-splatting render → 2500-step Adam/TV texture bake → Telea → Y-up GLB. **Default: follows `AICore_USE_CUDA`**, independently of plugin consumers; an explicit `-DAICore_USE_SAM3D_PBR=ON/OFF` always wins. Requires the project-managed `3rdparty_vtk` (a prebuilt 9.3 archive is downloaded, VTK is built from source, or `USE_SYSTEM_VTK` opt-ins the system package) — when that target was never created the chain degrades with a warning (info_json reports `"pbr":false`, the plugin falls back to the backend-agnostic CPU projection bake); OpenCV `photo` is wired automatically from this switch on a bundled `BUILD_OPENCV=ON` build. All four third-party trees are **vendored** under `core/AICore/src/tasks/sam3d/pbr/third_party/` at pinned upstream commits (nvdiffrast `253ac4f`, pymeshfix `79adef9`) with their license texts — no configure-time network fetch. License-gated compile/link opt-ins `AICore_USE_SAM3D_PBR_NVDIFFRAST` (nvdiffrast, NVIDIA non-commercial) / `AICore_USE_SAM3D_PBR_MESHFIX` (pymeshfix TMesh, GPL-3.0) both default ON under this gate — never compiled or linked otherwise. qSAM3D exposes the result as its "Official PBR texture bake" option. |
 | `AICore_METAL_ENABLED` | (auto) | Read-only: ON when Metal backend was built |
 | `AICore_VULKAN_ENABLED` | (auto) | Read-only: ON when Vulkan backend was built |
 | `AICore_CUDA_ENABLED` | (auto) | Read-only: ON when CUDA backend was built |
@@ -219,7 +226,7 @@ Use pre-installed system libraries instead of bundled versions:
 | `USE_SYSTEM_EIGEN3` | OFF | Use system Eigen3 |
 | `USE_SYSTEM_OPENCV` | OFF | Use system OpenCV |
 | `USE_SYSTEM_PCL` | OFF | Use system PCL |
-| `USE_SYSTEM_VTK` | OFF | Use system VTK |
+| `USE_SYSTEM_VTK` | Platform-dependent | macOS: ON; Linux: follows `USE_VTK_BACKEND`; Windows: OFF (shared prebuilt archive) |
 | `USE_SYSTEM_FLANN` | OFF | Use system FLANN |
 | `USE_SYSTEM_ASSIMP` | OFF | Use system Assimp |
 | `USE_SYSTEM_GLFW` | OFF | Use system GLFW |
@@ -230,6 +237,46 @@ Use pre-installed system libraries instead of bundled versions:
 | `USE_BLAS` | OFF (ON for ARM) | Use BLAS/LAPACK instead of MKL |
 
 > ⚠️ **Note**: Using system libraries may cause compatibility issues. Only enable if you know what you're doing.
+
+### App / Wheel Dependency Matrix
+
+The release build scripts select these dependencies. `BUILD_SHARED_LIBS=OFF`
+describes CloudViewer's own libraries; it does not force VTK or PCL to be static.
+
+| Platform | App VTK / PCL | Wheel VTK / PCL | Dependency delivery |
+|----------|---------------|-----------------|---------------------|
+| macOS 13+ (CI: Apple Silicon only) | Conda VTK 9.4 shared dylibs + PCL 1.15.1 | Conda VTK 9.4 shared dylibs; PCL plugins disabled | App and wheel use conda-forge with Qt6 and `MACOSX_DEPLOYMENT_TARGET=13.0`; package the required dylibs. No macOS VTK archive producer or download. |
+| Windows x64 | Prebuilt VTK 9.3.1 shared DLLs; PCL 1.14.1 built from source against that VTK | The same VTK archive, linking non-Qt modules; PCL plugins disabled | Qt6 conda environment plus the pinned VTK archive; bundle required DLLs. MSVC runtime is MD/MDd (`STATIC_WINDOWS_RUNTIME=OFF`). |
+| Linux x86_64 (20.04 / 22.04) | Prebuilt VTK 9.3.1 + PCL 1.14.1 shared libraries, matched to distro Qt5 | VTK 9.3.1 static archive built on 20.04, linking non-Qt modules; PCL plugins disabled | App uses the distro-specific dependency prefix; wheel embeds VTK in its extension. |
+| Linux x86_64 (24.04 / 26.04) | Prebuilt VTK 9.4.2 + PCL 1.15.1 shared libraries, matched to distro Qt6 | VTK 9.3.1 static archive, linking non-Qt modules; PCL plugins disabled | App prefixes remain separate per distro/Qt minor; wheel reuses the 20.04-built static VTK archive. |
+
+Ubuntu wheel CI covers focal/jammy/noble/resolute with Python 3.10–3.13 on
+main/tags. All four Ubuntu versions build and test only Python 3.13 on
+non-main branches, including PRs. Each focal cell tests both CPU and CUDA
+wheels with the original Python suite inside its Ubuntu 20.04 build image,
+preserving the glibc 2.31 baseline without requiring a retired hosted runner.
+
+The pinned Linux archive also contains three legacy Qt support libraries;
+wheels do not link them. The archive producer excludes Qt modules through
+its existing `VTK_GROUP_ENABLE_Qt=NO` setting.
+
+`USE_VTK_BACKEND` defaults to ON on all three operating systems. App scripts
+set it ON and wheel scripts set it OFF. It selects VtkEngine rendering, not
+the VTK dependency source or shared/static linkage. Linux arm64 retains a
+source-build fallback because no matching prebuilt archive is published.
+
+Conda is a build dependency on macOS; installed Apps and pip wheels must carry
+their required runtime libraries and work without the build conda environment.
+Windows prebuild output is published to `ACloudViewer/windows-prebuild-deps`;
+consumers currently use the checksum-pinned `cloudViewer_downloads/vtk` asset.
+Promoting a new archive requires publishing the real asset and updating its URL
+and SHA-256 together; running the producer alone does not change the consumer.
+
+This matrix aligns dependency ownership and App/wheel build policy. It does
+not establish interchangeable C++ ABIs between platforms, Linux distributions,
+Qt minors, or App and wheel binaries. In particular, Linux App and wheel VTK
+versions/linkage differ. Each release still needs native build, package-load,
+and runtime tests; conda version ranges alone do not lock identical builds.
 
 ### Plugin Options
 
@@ -288,6 +335,7 @@ Expand the `INSTALL` group in CMake GUI to enable plugins:
 | qInstantMesh            | PLUGIN_STANDARD_QINSTANTMESH             | OFF           | InstantMesh image-to-3D mesh/gaussian reconstruction (DINO + LRM + FlexiCubes, optional Zero123++ multi-view diffusion; f32/f16/q8_0 GGUFs, geometry-only or textured GLB) ([README](plugins/core/Standard/qInstantMesh/README.md)). Requires `AICore_ENABLED=ON` (sources in `core/AICore/src/tasks/instantmesh`). |
 | qQuerySplat             | PLUGIN_STANDARD_QQUERYSPLAT              | OFF           | QuerySplat multi-view image-to-3DGS prediction (VGGT-Omega encoder shared with qMapAnything + QuerySplat decoder, gsplat-semantics rendering, TTO, 3DGS PLY export) ([README](plugins/core/Standard/qQuerySplat/README.md)). Requires `AICore_ENABLED=ON` (sources in `core/AICore/src/tasks/querysplat`). |
 | qVLXSeek                | PLUGIN_STANDARD_QVLXSEEK                 | OFF           | VLX-Seek 1.5-10B fine-grained open-vocabulary grounding (region-reference retrieval: detection / grounding / counting / region caption / region OCR; en+zh templates; f16/q8_0 GGUFs) ([README](plugins/core/Standard/qVLXSeek/README.md)). Requires `AICore_ENABLED=ON` (sources in `core/AICore/src/tasks/vlx_seek`). |
+| qWeVisOne               | PLUGIN_STANDARD_QWEVISONE                | OFF           | WeVisOne-VL 2B/4B unified vision-language grounding (detection / referring / point / count_box / count_point / OCR / OCR grounding / segmentation / matting / visual prompt / freeform; pixel-decoder alpha mattes; f16/q8_0/q4_K_M GGUFs) ([README](plugins/core/Standard/qWeVisOne/README.md)). Requires `AICore_ENABLED=ON` (sources in `core/AICore/src/tasks/wevisone`). |
 | qRAM                    | PLUGIN_STANDARD_QRAM                     | OFF           | Recognize Anything — RAM, RAM++, and Tag2Text image tagging/captions through all published F32/F16/Q8_0 GGUF models ([README](plugins/core/Standard/qRAM/README.md)). Requires `AICore_ENABLED=ON` (sources in `core/AICore/src/tasks/tagging`). |
 | qRelateAnything | PLUGIN_STANDARD_QRELATEANYTHING | OFF | Scene relations for images/video, all 12 published relation/text GGUFs; public YOLO regions and shared cache ([README](plugins/core/Standard/qRelateAnything/README.md)). Requires `AICore_ENABLED=ON`. |
 | qManualCalib            | PLUGIN_STANDARD_QMANUAL_CALIB            | OFF           | Manual sensor extrinsic calibration and AVM view adjustment — **lives on the `qcalib` branch only** (one-click test data, ROS bag v2.0, BEV, LiDAR projection). Requires `BUILD_OPENCV=ON`. |
@@ -388,6 +436,7 @@ cmake -DBUILD_CUDA_MODULE=ON \
       -DPLUGIN_STANDARD_QOPENPCDET=ON \
       -DPLUGIN_STANDARD_QINSTANTMESH=ON \
       -DPLUGIN_STANDARD_QVLXSEEK=ON \
+      -DPLUGIN_STANDARD_QWEVISONE=ON \
       -DPLUGIN_STANDARD_QQUERYSPLAT=ON \
       ..
 cmake --build . --config Release
@@ -422,6 +471,7 @@ cmake -DBUILD_GUI=ON \
       -DPLUGIN_STANDARD_QOPENPCDET=ON \
       -DPLUGIN_STANDARD_QINSTANTMESH=ON \
       -DPLUGIN_STANDARD_QVLXSEEK=ON \
+      -DPLUGIN_STANDARD_QWEVISONE=ON \
       -DPLUGIN_STANDARD_QQUERYSPLAT=ON \
       ..
 cmake --build . --config Release --target ACloudViewer
@@ -750,8 +800,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for build requirements and development gu
 
 **Windows:**
 - Use Visual Studio 2022 for best compatibility
-- Static runtime linking is recommended for distribution
-- Qt 5.12 or Qt 6.2+ supported
+- Release App and wheels use the dynamic MSVC runtime and Qt6.
 
 **Linux:**
 - Ubuntu 20.04+ recommended
@@ -759,9 +808,40 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for build requirements and development gu
 - Consider using system Qt for easier deployment
 
 **macOS:**
-- Universal binaries (ARM64) supported
+- CI builds Apple Silicon packages targeting macOS 13.0 or later.
 - Code signing required for distribution
-- Homebrew or Conda for dependency management
+- Build dependencies come from conda-forge.
+
+### Qt Serialization Compatibility
+
+Binary archives containing persistent object metadata use DB format **5.9 (59)**
+and the **Qt 5.12 QDataStream wire format** on both Qt majors. Metadata-free
+objects and `.nosave` metadata retain their previous minimum file version.
+Older application builds that support at most format 58 cannot read the new
+metadata archives.
+
+Format 58 and earlier retain their original compiled-SDK stream interpretation;
+those files did not record the Qt stream version, so historical cross-major
+readability is not guaranteed. The legacy LAS fallback still uses ABI-specific
+raw records; this change does not make that payload architecture-independent.
+
+### CloudCompare Qt6 Migration Reference
+
+The local CloudCompare reference at commit
+`c7d5bb7eb9187203c17fb557bc7bf372638a31d4` uses Qt6 directly and
+`QRegularExpression` in the matrix dialogs and filename validation. ACloudViewer
+uses the same regex API through its existing `core/include/QtCompat.h` owner,
+while retaining Qt 5.12 support and explicit whole-string matching where needed.
+
+CloudCompare's bundled QuaZIP still optionally discovers Core5Compat. Without
+it, its `QuazipTextCodec` uses `QStringEncoder`/`QStringDecoder`, reduces the
+available encodings, and defaults unrecognized names to UTF-8. ACloudViewer does
+not copy that fallback: Qt6 Unicode conversion uses QtCore, legacy named codecs
+use platform services, and unavailable names return `nullptr`. This preserves
+the declared archive encoding rather than silently changing it. Platform codec
+availability and malformed-input behavior still require platform-specific tests.
+The format-59 and bounded LAS restoration rules above are independent of this
+migration and must not be reverted to CloudCompare's unconditional LAS skip.
 
 ### Build Performance Tips
 
@@ -769,3 +849,21 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for build requirements and development gu
 - Enable Unity builds for faster compilation
 - Use `ccache` or `sccache` for incremental builds
 - Disable unused plugins to reduce build time
+
+## Unified C++ Tests
+
+After configuring your normal platform options, enable and run tests from the
+repository root:
+
+```bash
+cmake -S . -B build_app -DBUILD_UNIT_TESTS=ON
+cmake -DBUILD_DIR=build_app -DCONFIG=Release -DJOBS=4 -P tests/Run.cmake
+```
+
+For AICore suites enable `AICore_BUILD_TESTS`; whitebox suites additionally need
+`AICore_BUILD_WHITEBOX_TESTS`. The root [tests module](tests/README.md) derives
+prerequisites and runs all enabled headless registrations. Select
+`-DPROFILE=graphics`, `gpu`, `model`, `all`, or a union such as `ci,gpu` explicitly.
+New modules register tests in CMake without CI execution lists. GoogleTest is
+the first-party C++ unit framework; third-party suites, standalone compiler
+fixtures, Python/package tests and strict model validation retain their scope.

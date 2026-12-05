@@ -210,6 +210,10 @@ BoxLabel Annotation::getBoxLabel() {
     BoxLabel label;
     label.type = type;
 
+    // Semantic annotations (built from a slice only) carry no geometry; return
+    // the typed default label instead of dereferencing a null transform.
+    if (!transform) return label;
+
     double p[3];
     double s[3];
     double o[3];
@@ -307,7 +311,9 @@ void Annotation::adjustToAnchor() {
     t->RotateY(r[1]);
     t->Scale(s);
 
-    boxWidget->SetTransform(t);
+    // The widget only exists while the annotation is picked; the anchor fit
+    // itself is independent of it.
+    if (boxWidget) boxWidget->SetTransform(t);
     applyTransform(t);
 }
 
@@ -354,18 +360,17 @@ std::vector<std::string>* Annotation::GetTypes() {
 }
 
 std::size_t Annotation::GetTypeIndex(std::string type_) {
-    assert(types);
-    for (std::size_t i = 0; i < types->size(); i++) {
-        if (types->at(i) == type_) return i;
+    std::vector<std::string>* registry = GetTypes();
+    for (std::size_t i = 0; i < registry->size(); i++) {
+        if (registry->at(i) == type_) return i;
     }
 
-    types->push_back(type_);
-    return types->size() - 1;
+    registry->push_back(type_);
+    return registry->size() - 1;
 }
 
 std::string Annotation::GetTypeByIndex(size_t index) {
-    assert(types);
-    if (index > types->size() - 1) {
+    if (!types || index >= types->size()) {
         return "";
     }
 
@@ -411,6 +416,13 @@ Annotaions::Annotaions(vtkRenderWindowInteractor* interactor)
     }
 }
 
+Annotaions::~Annotaions() {
+    // The collection owns its annotations and the label buffer; release() only
+    // frees the buffer and the type registry, so drop the annotations first.
+    clear();
+    release();
+}
+
 void Annotaions::preserve(size_t num) {
     if (num != 0) {
         delete[] m_labeledCloudIndex;
@@ -433,13 +445,15 @@ void Annotaions::release() {
     }
     m_capacity = 0;
 
-    if (Annotation::GetTypes()) {
+    if (Annotation::types) {
         delete Annotation::types;
         Annotation::types = nullptr;
     }
 }
 
 void Annotaions::add(Annotation* anno) {
+    if (!anno) return;
+
     // add balloon tip
     if (m_balloonWidget) {
         m_balloonWidget->AddBalloon(anno->getActor(), anno->getType().c_str(),
@@ -453,6 +467,7 @@ void Annotaions::add(Annotation* anno) {
 }
 
 void Annotaions::remove(Annotation* anno) {
+    if (!anno) return;
     if (m_balloonWidget) {
         m_balloonWidget->RemoveBalloon(anno->getActor());
     }
@@ -461,6 +476,9 @@ void Annotaions::remove(Annotation* anno) {
     m_annotations.erase(
             std::remove(m_annotations.begin(), m_annotations.end(), anno),
             m_annotations.end());
+    // add() takes ownership and clear() deletes; remove() must too, otherwise
+    // every removed annotation leaks.
+    delete anno;
 }
 
 void Annotaions::clear() {
@@ -480,40 +498,44 @@ void Annotaions::updateLabels(Annotation* anno, bool resetFlag) {
     if (!anno) return;
 
     int num = static_cast<int>(anno->getSlice().size());
-    int Annotype = static_cast<int>(Annotation::GetTypeIndex(anno->getType()));
-    if (m_labeledCloudIndex && num != 0) {
+    if (!m_labeledCloudIndex || num == 0) return;
+
+    // GetTypeIndex auto-registers: resolving it on the reset path would
+    // resurrect a type that initAnnotationLabels just dropped from the class
+    // set.
+    const int label = resetFlag ? 0
+                                : static_cast<int>(Annotation::GetTypeIndex(
+                                          anno->getType()));
 #ifdef USE_TBB
-        tbb::parallel_for(
-                0, num,
-                [&](int dataIndex)
+    tbb::parallel_for(
+            0, num,
+            [&](int dataIndex)
 #else
 
 #if defined(_OPENMP)
 #pragma omp parallel for
 #endif
-        for (int dataIndex = 0; dataIndex < num; ++dataIndex)
+    for (int dataIndex = 0; dataIndex < num; ++dataIndex)
 #endif
-                {
-                    if (resetFlag)  // reset labels which are related to this
-                                    // annotation
-                    {
-                        m_labeledCloudIndex[anno->getSlice()[static_cast<
-                                std::size_t>(dataIndex)]] = 0;
-                    } else {
-                        m_labeledCloudIndex[anno->getSlice()[static_cast<
-                                std::size_t>(dataIndex)]] = Annotype;
-                    }
-                }
+            {
+                const int idx =
+                        anno->getSlice()[static_cast<std::size_t>(dataIndex)];
+                // The slice may outlive a re-input cloud with fewer points;
+                // never write past the label buffer.
+                if (idx < 0 || static_cast<size_t>(idx) >= m_capacity) continue;
+                m_labeledCloudIndex[idx] = label;
+            }
 #ifdef USE_TBB
-        );
+    );
 #endif
-    }
 }
 
 typedef map<size_t, std::vector<int>> AnnotationMap;
 
 void Annotaions::loadAnnotations(string filename, int mode) {
-    m_annotations.clear();
+    // Drop any previous collection (and its labels/balloons) before reloading;
+    // clear() owns deletion, a bare vector::clear() would leak the annotations.
+    clear();
 
     if (mode == 0)  // semantic annotation
     {
@@ -674,7 +696,7 @@ Annotation* Annotaions::getAnnotation(vtkActor* actor) {
 
 int Annotaions::getAnnotationIndex(Annotation* anno) {
     int index = -1;
-    if (!anno->getActor()) return index;
+    if (!anno || !anno->getActor()) return index;
 
     for (auto anno2 : m_annotations) {
         index++;
@@ -686,7 +708,7 @@ int Annotaions::getAnnotationIndex(Annotation* anno) {
 }
 
 Annotation* Annotaions::getAnnotation(std::size_t index) {
-    if (index > getSize() - 1) return nullptr;
+    if (index >= getSize()) return nullptr;
     return m_annotations[static_cast<std::size_t>(index)];
 }
 
@@ -700,7 +722,7 @@ void Annotaions::getAnnotations(const std::string& type,
 }
 
 void Annotaions::updateBalloonByIndex(std::size_t index) {
-    if (index > getSize() - 1) return;
+    if (index >= getSize()) return;
     if (!getAnnotation(index) || !getAnnotation(index)->getActor()) return;
 
     if (m_balloonWidget) {
@@ -712,7 +734,7 @@ void Annotaions::updateBalloonByIndex(std::size_t index) {
 }
 
 void Annotaions::updateBalloonByAnno(Annotation* anno) {
-    if (!m_balloonWidget || !anno->getActor()) return;
+    if (!anno || !m_balloonWidget || !anno->getActor()) return;
     int annIndex = getAnnotationIndex(anno);
     if (annIndex < 0) return;
     updateBalloonByIndex(static_cast<std::size_t>(annIndex));

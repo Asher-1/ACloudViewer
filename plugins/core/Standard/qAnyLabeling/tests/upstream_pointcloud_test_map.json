@@ -1,0 +1,2596 @@
+{
+  "schema": "qanylabeling-upstream-pointcloud-test-map/1",
+  "upstream": {
+    "repository": "https://github.com/CVHub520/X-AnyLabeling",
+    "revision": "52017c62",
+    "version": "4.3.4",
+    "paths": [
+      "tests/test_pointcloud",
+      "tests/test_canvas/test_cuboid_interaction.py"
+    ]
+  },
+  "statuses": {
+    "covered": "a plugin owner asserts the behavior with the same inputs and expectations or against an executed upstream reference",
+    "adapted": "a plugin owner asserts the behavior through a different surface or a subset of its scenarios",
+    "gap": "no plugin test asserts the behavior",
+    "excluded": "not a behavior gate for the C++ port"
+  },
+  "rows": [
+    {
+      "file": "test_autosave.py",
+      "test": "test_annotation_tool_displays_committed_semantic_color",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.CommittedBrushStrokeShowsSemanticColor",
+      "note": "brush commits class 10 and pointColorAt reports #6496F5 before and after the autosave"
+    },
+    {
+      "file": "test_autosave.py",
+      "test": "test_output_directory_is_reused_when_reopening_dataset",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.OutputDirectoryIsReusedWhenReopeningDataset",
+      "note": "the chosen directory is remembered per dataset and a new window binds the frame to output/1.label"
+    },
+    {
+      "file": "test_autosave.py",
+      "test": "test_autosave_debounces_edits_and_preserves_complete_frame",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.UpstreamAutosaveAndClassFileInterop",
+      "note": "edit reaches disk 350 ms later without a save command"
+    },
+    {
+      "file": "test_autosave.py",
+      "test": "test_active_selection_defers_autosave_without_cancelling_it",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.ActiveSelectionDefersAutosave",
+      "note": "a held brush stroke keeps the timer pending; release flushes the edit to disk"
+    },
+    {
+      "file": "test_autosave.py",
+      "test": "test_undo_and_redo_automatically_save_restored_labels",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.UndoAndRedoSaveRestoredLabels",
+      "note": "undo and redo each reach disk through the autosave timer"
+    },
+    {
+      "file": "test_autosave.py",
+      "test": "test_leaving_flushes_pending_autosave_without_save_prompt",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.LeavingFlushesPendingAutosaveWithoutPrompt",
+      "note": "opening another frame flushes the pending edit without a decision box"
+    },
+    {
+      "file": "test_autosave.py",
+      "test": "test_failed_autosave_retains_labels_and_original_leave_protection",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.FailedAutosaveKeepsLeaveProtection",
+      "note": "a read-only folder keeps the edits; Cancel/Save stay, Discard leaves; every failed write reports once"
+    },
+    {
+      "file": "test_autosave.py",
+      "test": "test_class_only_autosave_uses_settings_directory_without_file_dialog",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudConfigPersistenceTest.ClassOnlyAutosaveUsesSettingsDirectory",
+      "note": "Edits a class without a frame and observes the canonical JSON autosave under the isolated settings directory, without a file dialog."
+    },
+    {
+      "file": "test_autosave.py",
+      "test": "test_partial_autosave_keeps_failed_class_configuration_dirty",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceControlsTest.PartialSaveKeepsOnlyConfigDirty",
+      "note": "A real unwritable config destination fails after labels persist; retry writes only the remaining configuration and the failed autosave timer stops."
+    },
+    {
+      "file": "test_autosave.py",
+      "test": "test_output_directory_preserves_source_labels_and_missing_output_reload",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.OutputDirectoryPreservesSourceAndReloadsMissingOutput",
+      "note": "an absent output label reads the source labels and stays the unsaved target; the source file is never rewritten"
+    },
+    {
+      "file": "test_autosave.py",
+      "test": "test_existing_output_labels_take_priority_over_source",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.ExistingOutputLabelsTakePriorityOverSource",
+      "note": "an existing output label wins over the source label"
+    },
+    {
+      "file": "test_autosave.py",
+      "test": "test_failed_output_directory_change_retains_original_session",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.FailedOutputDirectoryChangeKeepsSession",
+      "note": "a declined overwrite or an unwritable target keeps the directory, the overrides and both files unchanged"
+    },
+    {
+      "file": "test_autosave.py",
+      "test": "test_existing_invalid_output_never_falls_back_to_source",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.InvalidOutputNeverFallsBackToSource",
+      "note": "a truncated or dangling output label reports the error and keeps the current frame"
+    },
+    {
+      "file": "test_autosave.py",
+      "test": "test_source_discovery_failure_during_output_fallback_preserves_frame",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.SourceDiscoveryFailureKeepsFrame",
+      "note": "an unreadable source label folder reports its path and restores the file list row"
+    },
+    {
+      "file": "test_autosave.py",
+      "test": "test_output_created_during_fallback_load_requires_overwrite_confirmation",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.OutputCreatedDuringFallbackNeedsConfirmation",
+      "note": "a label file that appeared after the load asks before it is replaced; a refusal keeps the work dirty"
+    },
+    {
+      "file": "test_autosave.py",
+      "test": "test_cancelled_save_as_resumes_pending_autosave",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.CancelledSaveAsResumesAutosave",
+      "note": "a cancelled Save as, with or without a rename confirmation, resumes the pending autosave"
+    },
+    {
+      "file": "test_autosave.py",
+      "test": "test_save_as_keeps_global_output_directory_and_only_binds_current_frame",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.SaveAsKeepsOutputDirectoryAndBindsFrame",
+      "note": "Save as binds only the current frame and leaves the session output directory in place"
+    },
+    {
+      "file": "test_camera.py",
+      "test": "test_directory_matching_and_duplicate_names",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_camera:PointCloudCameraTest.ListsImagesAndRejectsAmbiguousBasenames",
+      "note": "image listing by basename and ambiguous basename rejection"
+    },
+    {
+      "file": "test_camera.py",
+      "test": "test_camera_directory_projection_and_missing_frame",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CameraProjectionSourcesConfigurationAndViewportState",
+      "note": "basename match, projection, missing frame keeps no image"
+    },
+    {
+      "file": "test_camera.py",
+      "test": "test_cancel_image_directory_leaves_panel_hidden",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudCameraTest.RejectedAndBlankConfigurationKeepPanelHidden",
+      "note": "The native standalone camera configuration dialog is rejected without applying sources; the panel stays hidden. Upstream chooses a directory through its workspace method."
+    },
+    {
+      "file": "test_camera.py",
+      "test": "test_invalid_calibration_does_not_apply_configuration",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CameraProjectionSourcesConfigurationAndViewportState",
+      "note": "configuration dialog is driven standalone; an invalid entry keeps the dialog open and the draft unchanged"
+    },
+    {
+      "file": "test_camera.py",
+      "test": "test_bundled_example_projects_into_image",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.NativeFixtureAndCompositedScreenshotRetainProjectedGeometry",
+      "note": "runs only with explicit screenshot/fixture arguments, otherwise skipped"
+    },
+    {
+      "file": "test_camera.py",
+      "test": "test_projection_rejects_points_behind_camera_and_outside_image",
+      "status": "covered",
+      "owner": "compare_pointcloud_camera_upstream.py",
+      "note": "upstream camera.py project_points executed as reference"
+    },
+    {
+      "file": "test_camera.py",
+      "test": "test_projection_uses_pointcloud_to_camera_direction",
+      "status": "covered",
+      "owner": "compare_pointcloud_camera_upstream.py",
+      "note": "T_pointcloud_to_camera direction versus upstream project_points"
+    },
+    {
+      "file": "test_camera.py",
+      "test": "test_projection_matches_opencv",
+      "status": "adapted",
+      "owner": "compare_pointcloud_camera_upstream.py",
+      "note": "reference is upstream camera.py in its own environment; OpenCV is not re-run here"
+    },
+    {
+      "file": "test_camera.py",
+      "test": "test_projection_handles_empty_and_unprojectable_points",
+      "status": "covered",
+      "owner": "compare_pointcloud_camera_upstream.py",
+      "note": "empty input and unprojectable points versus upstream project_points"
+    },
+    {
+      "file": "test_camera.py",
+      "test": "test_invalid_calibration_fields",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_camera:PointCloudCameraTest.InvalidCalibrationFieldsAreRejected",
+      "note": "every rejected value names its field"
+    },
+    {
+      "file": "test_camera.py",
+      "test": "test_invalid_opencv5_coefficients",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_camera:PointCloudCameraTest.InvalidOpenCv5CoefficientsAreRejected",
+      "note": "five finite coefficients or rejection"
+    },
+    {
+      "file": "test_camera.py",
+      "test": "test_rejects_invalid_root_and_old_format",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_camera:PointCloudCameraTest.RejectsInvalidRootAndOldFormat",
+      "note": "array, null and pre-schema layouts are rejected"
+    },
+    {
+      "file": "test_camera.py",
+      "test": "test_rejects_missing_and_unknown_fields",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_camera:PointCloudCameraTest.RejectsMissingAndUnknownFields",
+      "note": "missing and unknown fields are rejected"
+    },
+    {
+      "file": "test_camera.py",
+      "test": "test_mismatched_image_size_rejects_projection",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CameraProjectionSourcesConfigurationAndViewportState",
+      "note": "calibration image size must match the image"
+    },
+    {
+      "file": "test_camera.py",
+      "test": "test_mismatched_image_keeps_reference_and_recovers",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CameraProjectionSourcesConfigurationAndViewportState",
+      "note": "mismatch keeps the image; recovery goes through a re-matched source"
+    },
+    {
+      "file": "test_camera.py",
+      "test": "test_projection_depth_is_independent_and_filter_range_is_stable",
+      "status": "covered",
+      "owner": "compare_pointcloud_camera_upstream.py",
+      "note": "depth colors and depth range versus upstream _update_depth_colors"
+    },
+    {
+      "file": "test_camera.py",
+      "test": "test_projection_controls_preserve_geometry_and_remember_settings",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CameraProjectionSourcesConfigurationAndViewportState",
+      "note": "zoom, fit, pan, limits and settings persistence across panels"
+    },
+    {
+      "file": "test_camera.py",
+      "test": "test_enlarged_projected_points_keep_nearest_color",
+      "status": "adapted",
+      "owner": "compare_pointcloud_camera_render_upstream.py",
+      "note": "pixel comparison at point sizes 1, 3 and 7"
+    },
+    {
+      "file": "test_camera.py",
+      "test": "test_projection_depth_resets_on_empty_frame",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudCameraTest.EmptyProjectionResetsDepthLegendAndOverlay",
+      "note": "A populated projection followed by no in-front points resets the depth legend and removes the rendered point overlay."
+    },
+    {
+      "file": "test_camera.py",
+      "test": "test_projected_cuboid_edges_match_opencv",
+      "status": "covered",
+      "owner": "compare_pointcloud_camera_upstream.py",
+      "note": "upstream project_cuboid executed as reference"
+    },
+    {
+      "file": "test_camera.py",
+      "test": "test_projected_cuboids_clip_near_plane_and_image",
+      "status": "covered",
+      "owner": "compare_pointcloud_camera_upstream.py",
+      "note": "clipping-none and clipping-opencv5 cases"
+    },
+    {
+      "file": "test_camera.py",
+      "test": "test_projected_edge_can_cross_image_with_both_corners_outside",
+      "status": "adapted",
+      "owner": "compare_pointcloud_camera_upstream.py",
+      "note": "covered only through the synthetic clipping cases"
+    },
+    {
+      "file": "test_camera.py",
+      "test": "test_camera_boxes_follow_preview_commit_selection_and_undo",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.VisibleSurfacePickingMatchesOcclusionAndCreationPreview",
+      "note": "creation preview reaches the floating camera; edit preview/commit/cancel pixel cases run in the camera-render comparison"
+    },
+    {
+      "file": "test_camera.py",
+      "test": "test_camera_box_visibility_is_independent_of_point_overlay",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CameraProjectionSourcesConfigurationAndViewportState",
+      "note": "PointCloudCameraCuboids and PointCloudCameraPoints toggles are independent"
+    },
+    {
+      "file": "test_camera.py",
+      "test": "test_camera_boxes_clear_on_frame_or_calibration_change",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CameraProjectionSourcesConfigurationAndViewportState",
+      "note": "size mismatch and frame change; calibration-change clearing is not isolated"
+    },
+    {
+      "file": "test_camera.py",
+      "test": "test_camera_boxes_show_and_clear_creation_preview",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.VisibleSurfacePickingMatchesOcclusionAndCreationPreview",
+      "note": "creation preview reaches the floating camera and clears on Leave/Escape"
+    },
+    {
+      "file": "test_camera_controls.py",
+      "test": "test_camera_buttons_and_shortcuts_match_cvat_without_editing_boxes",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudCameraControlsTest.ButtonsAndShortcutsAnimateOnlyMainCamera",
+      "note": "Qt5 and Qt6 real-widget and GL assertions of the upstream commands, animation targets, focus guards, layout, fixed world axes and depth ownership; three repetitions passed."
+    },
+    {
+      "file": "test_camera_controls.py",
+      "test": "test_repeated_camera_commands_accumulate_without_reversing",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudCameraControlsTest.RepeatedCommandsAccumulateAndClamp",
+      "note": "Qt5 and Qt6 real-widget and GL assertions of the upstream commands, animation targets, focus guards, layout, fixed world axes and depth ownership; three repetitions passed."
+    },
+    {
+      "file": "test_camera_controls.py",
+      "test": "test_camera_shortcuts_do_not_override_text_editing",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudCameraControlsTest.ShortcutsPreserveTextEditing",
+      "note": "Qt5 and Qt6 real-widget and GL assertions of the upstream commands, animation targets, focus guards, layout, fixed world axes and depth ownership; three repetitions passed."
+    },
+    {
+      "file": "test_camera_controls.py",
+      "test": "test_camera_controls_remain_at_canvas_corners",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudCameraControlsTest.PanelsStayAtCanvasCorners",
+      "note": "Qt5 and Qt6 real-widget and GL assertions of the upstream commands, animation targets, focus guards, layout, fixed world axes and depth ownership; three repetitions passed."
+    },
+    {
+      "file": "test_camera_controls.py",
+      "test": "test_camera_controls_default_hidden_and_toggle_preserves_navigation",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudCameraControlsTest.HiddenControlsKeepShortcutsActive",
+      "note": "Qt5 and Qt6 real-widget and GL assertions of the upstream commands, animation targets, focus guards, layout, fixed world axes and depth ownership; three repetitions passed."
+    },
+    {
+      "file": "test_camera_controls.py",
+      "test": "test_world_axes_anchor_matches_cvat_and_stays_fixed",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudCameraAxesTest.BoundsAnchorStaysFixedDuringNavigationAndFocus",
+      "note": "Qt5 and Qt6 real-widget and GL assertions of the upstream commands, animation targets, focus guards, layout, fixed world axes and depth ownership; three repetitions passed."
+    },
+    {
+      "file": "test_camera_controls.py",
+      "test": "test_world_axes_depth_and_point_picking_use_real_gl",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudCameraAxesTest.DepthOcclusionAndPickingUseRealGL",
+      "note": "Qt5 and Qt6 real-widget and GL assertions of the upstream commands, animation targets, focus guards, layout, fixed world axes and depth ownership; three repetitions passed."
+    },
+    {
+      "file": "test_camera_controls.py",
+      "test": "test_shortcuts_panel_lists_all_camera_bindings",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudCameraControlsTest.ShortcutDialogListsEveryCameraBinding",
+      "note": "Qt5 and Qt6 real-widget and GL assertions of the upstream commands, animation targets, focus guards, layout, fixed world axes and depth ownership; three repetitions passed."
+    },
+    {
+      "file": "test_class_workspace.py",
+      "test": "test_task_panels_and_colors_use_independent_definitions",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.TaskClassesAndDatasetDialogsPreserveTransactionalImports",
+      "note": "detection and segmentation class tables stay independent"
+    },
+    {
+      "file": "test_class_workspace.py",
+      "test": "test_delete_class_preserves_other_task",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.TaskClassesAndDatasetDialogsPreserveTransactionalImports",
+      "note": "independent class tables; deletion is not isolated"
+    },
+    {
+      "file": "test_class_workspace.py",
+      "test": "test_edit_detection_class_does_not_change_segmentation",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.TaskClassesAndDatasetDialogsPreserveTransactionalImports",
+      "note": "editing a detection class leaves the segmentation table"
+    },
+    {
+      "file": "test_class_workspace.py",
+      "test": "test_import_and_export_classes_only_affect_active_task",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.TaskClassesAndDatasetDialogsPreserveTransactionalImports",
+      "note": "export dialogs per task; import affects the active task"
+    },
+    {
+      "file": "test_class_workspace.py",
+      "test": "test_import_rejects_file_for_other_task",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.TaskClassesAndDatasetDialogsPreserveTransactionalImports",
+      "note": "NoTaskSection for a file without the task section"
+    },
+    {
+      "file": "test_class_workspace.py",
+      "test": "test_classes_save_and_reload_in_workspace",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.TaskClassesAndDatasetDialogsPreserveTransactionalImports",
+      "note": "grouped version-1 save/load"
+    },
+    {
+      "file": "test_controls.py",
+      "test": "test_repeat_click_clears_selection_and_current",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudControlsTest.RepeatClickClearsSelectionAndCurrent",
+      "note": "a plain second click on the selected current row clears the selection and the current item"
+    },
+    {
+      "file": "test_controls.py",
+      "test": "test_modifier_multiselection_and_last_ctrl_deselection",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudControlsTest.ModifierMultiselectionAndLastCtrlDeselection",
+      "note": "ctrl adds, shift extends and the last ctrl click deselects through the shared release hook"
+    },
+    {
+      "file": "test_controls.py",
+      "test": "test_hover_delete_does_not_select_target_and_release_outside_cancels",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudControlsTest.HoverDeleteDoesNotSelectTargetAndReleaseOutsideCancels",
+      "note": "the trash press keeps the current row, a release elsewhere cancels and a non-removable row never fires"
+    },
+    {
+      "file": "test_controls.py",
+      "test": "test_only_remove_button_has_tooltip",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudControlsTest.OnlyRemoveButtonHasTooltip",
+      "note": "the row tooltip is suppressed and the remove gutter shows only the remove tooltip"
+    },
+    {
+      "file": "test_controls.py",
+      "test": "test_class_double_click_preserves_edit_signal_and_selection",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudControlsTest.ClassDoubleClickPreservesEditSignalAndSelection",
+      "note": "a plain row keeps itemDoubleClicked and the current item"
+    },
+    {
+      "file": "test_controls.py",
+      "test": "test_class_dialog_validates_inline_then_accepts_unique_definition",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudControlsTest.ClassDialogValidatesInlineThenAcceptsUniqueDefinition",
+      "note": "name, #RRGGBB and duplicate-ID errors are inline; the trimmed uppercase definition round-trips"
+    },
+    {
+      "file": "test_controls.py",
+      "test": "test_edit_dialog_locks_id_and_color_picker_updates_preview",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudControlsTest.EditDialogLocksIdAndColorPickerUpdatesPreview",
+      "note": "the ID is locked while editing and the picker hook repaints the preview button icon"
+    },
+    {
+      "file": "test_controls.py",
+      "test": "test_class_dialog_fields_buttons_and_embedded_color_stay_aligned",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudControlsTest.EditDialogFieldsButtonsAndEmbeddedColorStayAligned",
+      "note": "both the new and edit dialogs: one grid column for fields and buttons, labels centered on buddies, the 22px preview embedded in the color input"
+    },
+    {
+      "file": "test_controls.py",
+      "test": "test_class_dialog_cancel_rejects_and_enter_saves",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudControlsTest.ClassDialogEnterSaves",
+      "note": "Return saves through the default button (ClassDialogEnterSaves) and the cancel button rejects (ClassDialogCancelRejects)"
+    },
+    {
+      "file": "test_controls.py",
+      "test": "test_upload_icon_uses_one_theme_color",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudControlsTest.UploadIconUsesOneThemeColor",
+      "note": "the shipped upload.svg renders every non-transparent pixel in the single theme color"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_rotation_roundtrip_and_orthogonality",
+      "status": "covered",
+      "owner": "compare_pointcloud_cuboid_upstream.py",
+      "note": "upstream cuboid.py executed as reference"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_rotated_resize_keeps_opposite_face_fixed",
+      "status": "covered",
+      "owner": "compare_pointcloud_cuboid_upstream.py",
+      "note": "upstream cuboid.py resized executed as reference"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_containment_and_fit_use_object_coordinates",
+      "status": "covered",
+      "owner": "compare_pointcloud_cuboid_upstream.py",
+      "note": "upstream cuboid.py contains and fitted executed as reference"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_invalid_geometry_rejected",
+      "status": "covered",
+      "owner": "compare_pointcloud_cuboid_upstream.py",
+      "note": "degenerate cuboid JSON is rejected"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_shared_undo_history_and_independent_save_baselines",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_cuboid:PointCloudCuboidDocument.TracksMixedUndoLocksAndSavedBaselines",
+      "note": "labels and cuboids share one undo history with separate saved baselines"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_cuboid_json_roundtrip_and_bad_file_retention",
+      "status": "covered",
+      "owner": "compare_pointcloud_cuboid_upstream.py",
+      "note": "--roundtrip versus the KITTI sidecar; bad file retention in test_pointcloud_ui.cpp PointCloudWorkspaceTest.CuboidEditingPreviewUndoCreationAndLoadCancellation"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_three_views_create_preview_cancel_commit_and_undo",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CuboidEditingPreviewUndoCreationAndLoadCancellation",
+      "note": "creation from an orthographic rectangle, preview, cancel and undo"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_each_orthographic_view_rotates_about_its_normal",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudOrthographic.EditEventsCommitOnlyMatchingReleaseAndSnapRotation",
+      "note": "Shift rotation snaps to 15 degrees per view pair"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_overview_drag_changes_camera_without_editing_or_deselecting_box",
+      "status": "adapted",
+      "owner": "compare_pointcloud_view_upstream.py",
+      "note": "camera motion commands versus viewport.py; selection retention is not asserted"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_overview_click_selects_on_release_but_drag_does_not_select",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.OverviewClickSelectsOnReleaseButDragDoesNotSelect",
+      "note": "press selects nothing, release selects, a sub-threshold move stays a click, a drag orbits up to the release position and selects nothing"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_side_view_body_drag_uses_initiating_button_and_one_undo",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudOrthographic.EditEventsCommitOnlyMatchingReleaseAndSnapRotation",
+      "note": "only the matching release commits, a Leave commits once"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_side_view_handle_resizes_instead_of_translating",
+      "status": "covered",
+      "owner": "compare_pointcloud_gestures_upstream.py",
+      "note": "upstream cuboid_viewport.py handlers executed as reference"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_right_drag_can_be_cancelled_and_cannot_edit_locked_box",
+      "status": "covered",
+      "owner": "compare_pointcloud_gestures_upstream.py",
+      "note": "locked and release cases"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_explicit_pan_does_not_change_box",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.ExplicitPanDoesNotChangeBox",
+      "note": "Ctrl-left and middle drags pan the main view and the three side views (30, 20 px) without rotating, zooming or saving a changed box"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_shared_camera_buttons",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.SharedCameraButtons",
+      "note": "left orbits and right pans the main view"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_cuboid_autosave_does_not_write_point_labels",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.UpstreamAutosaveAndClassFileInterop",
+      "note": "cuboid autosave is asserted; label non-write is not"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_copy_across_frames_and_output_directory",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CuboidEditingPreviewUndoCreationAndLoadCancellation",
+      "note": "copy/paste/duplicate on one frame"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_save_failure_retains_cuboid_dirty_state",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.SaveFailureRetainsCuboidDirtyState",
+      "note": "no patched OSError: a read-only output folder fails the write. The error names the destination, the work stays dirty and the previous cuboid file is complete for a successful retry"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_escape_exits_creation_and_segmentation_remains_available",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.VisibleSurfacePickingMatchesOcclusionAndCreationPreview",
+      "note": "Escape exits creation; the segmentation tab stays usable"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_point_labels_and_cuboids_share_the_workspace",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.UpstreamAutosaveAndClassFileInterop",
+      "note": "both class sections load into one window"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_three_view_default_height_and_restore",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CuboidEditingPreviewUndoCreationAndLoadCancellation",
+      "note": "toggle_expanded_view restores the layout"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_loaded_cloud_zoom_is_limited_before_first_wheel",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_camera:PointCloudViewTransform.LoadedCloudAndCuboidFocusObeyZoomLimits",
+      "note": "PointCloudView installs PointCloudViewTransform::perspectiveMinimumScale/MaximumScale; a 2000 m cloud, a refit and wheel zoom out stay on the maximum; asserted on the transform the view owns, not through the widget wheel event; the main view has no focus_indices"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_cuboid_focus_obeys_zoom_limits",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudOrthographic.FocusAndWheelObeyZoomLimits",
+      "note": "focusCuboid on the three side views puts a 0.01 m box on the minimum and a 1000 m box on the maximum (PointCloudCuboidView::minimumScale/MaximumScale); the perspective half is asserted on the transform in the camera test"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_view_wheel_zoom_limits",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudOrthographic.FocusAndWheelObeyZoomLimits",
+      "note": "100 wheel events in each direction stop exactly on the side-view limits; the perspective wheel clamp is asserted on the transform in test_qanylabeling_pointcloud_camera:PointCloudViewTransform.LoadedCloudAndCuboidFocusObeyZoomLimits; compare_pointcloud_view_upstream.py keeps the camera command comparison"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_three_view_toggle_stays_at_toolbar_right",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CuboidEditingPreviewUndoCreationAndLoadCancellation",
+      "note": "plugin toolbars are overlay rows without the upstream scrollable view toolbar; the views button lives in the views entry and its show/hide behaviour is asserted, the toolbar-right placement is layout only"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_drawing_a_cuboid_expands_views_and_uses_browse",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CuboidEditingPreviewUndoCreationAndLoadCancellation",
+      "note": "CuboidDraw enters the creation tool"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_destination_cuboids_override_source_even_without_destination_labels",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.DestinationCuboidsOverrideUnreadableSource",
+      "note": "the frame loader reads the cuboids of the output folder first and falls back to the file next to the source only until a file loads; an unreadable source file stays untouched and an empty save at the destination then wins"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_source_cuboids_are_retained_when_changing_to_empty_output",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.CuboidPathFollowsTheLabelThenTheSource",
+      "note": "cuboids next to the source load with the labels of an empty output folder and cuboid_path points at that folder"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_invalid_cuboid_load_retains_open_document",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CuboidEditingPreviewUndoCreationAndLoadCancellation",
+      "note": "a bad cuboid file warns and keeps the open document"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_visibility_lock_and_precise_numeric_edit",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CuboidEditingPreviewUndoCreationAndLoadCancellation",
+      "note": "lock, numeric rotation fields, lock all"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_resizing_orthographic_view_keeps_all_box_corners_visible",
+      "status": "adapted",
+      "owner": "compare_pointcloud_view_upstream.py",
+      "note": "fit and resize matrices versus viewport.py"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_newly_appeared_cuboid_output_is_not_overwritten_without_confirmation",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.NewlyAppearedCuboidOutputIsNotOverwrittenWithoutConfirmation",
+      "note": "a cuboid file that appeared since the load asks before it is replaced; Cancel keeps the file and the dirty state, Ok saves"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_segmentation_filters_do_not_hide_detection_points",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.SegmentationFiltersDoNotHideDetectionPoints",
+      "note": "the plugin keeps one class list for both tasks: unchecking class 10 on the segmentation task hides its 2 points (98 visible), the detection task shows all 100 and the filter is back after the switch"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_create_box_from_instance_preserves_labels",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CreateBoxFromInstancePreservesLabels",
+      "note": "upstream never adds instance_action to a widget; the plugin offers it in the context menu of the object list, enabled by the current instance. The box takes the class of the instance, encloses its points and the labels stay as loaded"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_click_selection_fills_only_active_box_and_blank_clears",
+      "status": "adapted",
+      "owner": "compare_pointcloud_render_upstream.py",
+      "note": "selected and occluded box fill versus upstream GL frames"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_side_view_focus_animates_and_manual_navigation_interrupts",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CuboidEditingPreviewUndoCreationAndLoadCancellation",
+      "note": "250 ms focus animation; manual interruption is not isolated"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_switching_targets_restarts_focus_from_current_camera",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.SwitchingTargetsRestartsFocusFromCurrentCamera",
+      "note": "selecting a second box keeps each side view on the camera it has, starts the 250 ms focus animation and ends on the new box center"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_side_view_blank_click_preserves_selection_and_focus",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.SideViewBlankClickPreservesSelectionAndFocus",
+      "note": "left and right clicks at (0, 0) in every side view, mid-animation and settled, keep the selection, origin, pan, scale and animation state of every view"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_main_blank_double_click_smoothly_restores_initial_camera",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.VisibleSurfacePickingMatchesOcclusionAndCreationPreview",
+      "note": "empty-space double click fits the cloud; smoothness is not measured"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_main_object_double_click_smoothly_focuses_box",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CuboidEditingPreviewUndoCreationAndLoadCancellation",
+      "note": "CuboidFocus action with Linear animation"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_main_focus_enlarges_distant_box_without_a_visual_jump",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.MainFocusEnlargesDistantBoxWithoutAVisualJump",
+      "note": "zoomed out to the perspective maximum, a double click starts the exponential-decay focus; sampled at 8, 16 and 33 ms the projected box height only grows, by less than 3 percent per 16 ms frame, and the file is not written"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_main_focus_retargets_from_current_camera_and_drag_interrupts",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CuboidEditingPreviewUndoCreationAndLoadCancellation",
+      "note": "a shortcut interrupts the focus animation"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_side_blank_double_click_does_not_reset_camera",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.SideBlankDoubleClickDoesNotResetCamera",
+      "note": "a double click on blank space in each side view keeps the selection, origin, pan and scale"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_rotation_preview_keeps_side_boxes_fixed_and_rotates_cloud",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.RotationPreviewKeepsSideBoxesFixedAndRotatesCloud",
+      "note": "three views by left and right button, commit and cancel: the corner handles stay fixed in every side view while the cloud turns around them, the main matrix is unchanged, commit keeps the boxes fixed and undo or Escape restores origin, orientation and cloud"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_translation_keeps_other_side_boxes_fixed",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.TranslationKeepsOtherSideBoxesFixed",
+      "note": "three views by left and right button, commit and cancel: the dragged box follows the pointer with its cloud fixed, the other side views keep their box and move the cloud, the main matrix is unchanged, commit lands on before.center + R(before.rotation) * localDelta and undo or Escape restores the views"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_side_view_expand_button_hover_and_layout_restore",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CuboidEditingPreviewUndoCreationAndLoadCancellation",
+      "note": "Expand button hover visibility and layout restore"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_expanded_view_can_edit_and_toolbar_collapse_restores_layout",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CuboidEditingPreviewUndoCreationAndLoadCancellation",
+      "note": "toolbar collapse restores the layout"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_edit_then_zoom_keeps_box_at_view_center",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.EditThenZoomKeepsBoxAtViewCenter",
+      "note": "a move or corner resize leaves the box at the view center in every side view; 120 wheel steps scale the corners around it by scale_before/scale_after; undo and redo move the origins with the box"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_top_keeps_cloud_depth_and_side_crops_do_not_hide_main",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudOrthographic.DepthCropRespectsCreationVisibilityColorsAndPointSize",
+      "note": "Side/Front 0.1 m depth crop, Top and creation bypass"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_rotation_fields_keep_world_center_and_main_cloud_registered",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CuboidEditingPreviewUndoCreationAndLoadCancellation",
+      "note": "rotation fields edit without moving the center"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_repeated_moves_and_rotations_keep_cuboid_registration",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.RepeatedMovesAndRotationsKeepCuboidRegistration",
+      "note": "six moves and rotations across the three side views: each move lands on before.center + R(before.rotation) * localDelta, each rotation keeps the center and size, the main matrix is unchanged and the box stays at the view center"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_cuboid_drag_stops_at_subview_boundary",
+      "status": "covered",
+      "owner": "compare_pointcloud_gestures_upstream.py",
+      "note": "outside-move and outside-release cases"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_small_cuboid_body_drag_does_not_resize",
+      "status": "covered",
+      "owner": "compare_pointcloud_gestures_upstream.py",
+      "note": "handle versus body hit testing"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_main_creation_previews_until_double_click_and_undoes_once",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.VisibleSurfacePickingMatchesOcclusionAndCreationPreview",
+      "note": "double-click creation and a single undo"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_main_creation_preview_clears_without_saving",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.VisibleSurfacePickingMatchesOcclusionAndCreationPreview",
+      "note": "Escape clears the preview and the document stays unchanged"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_n_starts_preview_at_current_mouse_position",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.VisibleSurfacePickingMatchesOcclusionAndCreationPreview",
+      "note": "CuboidDraw action followed by a mouse-move preview"
+    },
+    {
+      "file": "test_cuboids.py",
+      "test": "test_creation_restores_main_view_and_refreshes_preview_after_zoom",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.VisibleSurfacePickingMatchesOcclusionAndCreationPreview",
+      "note": "the preview follows the view after a wheel zoom"
+    },
+    {
+      "file": "test_detection_panel.py",
+      "test": "test_task_panel_layout_and_counts",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudDetectionPanelTest.TaskPanelLayoutAndCounts",
+      "note": "counted headings, the four header buttons in order, draw visibility, color mode and the view toolbar; the plugin detection page has no properties panel"
+    },
+    {
+      "file": "test_detection_panel.py",
+      "test": "test_switching_tasks_restores_segmentation_filters_and_tools",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudDetectionPanelTest.SwitchingTasksRestoresSegmentationFiltersAndTools",
+      "note": "filters, colors, tool, color mode, selection and cuboids restored on both visits; undo depth is compared through the Undo action state, which has no public depth accessor"
+    },
+    {
+      "file": "test_detection_panel.py",
+      "test": "test_switching_tasks_cancels_creation_and_disables_detection_shortcuts",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CuboidEditingPreviewUndoCreationAndLoadCancellation",
+      "note": "switching tasks exits the expanded view"
+    },
+    {
+      "file": "test_detection_panel.py",
+      "test": "test_task_switch_preserves_three_view_visibility_and_exits_fullscreen",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudDetectionPanelTest.TaskSwitchPreservesThreeViewVisibilityAndExitsFullscreen",
+      "note": "a hidden pane stays hidden across the switch and an expanded view leaves the fullscreen layout"
+    },
+    {
+      "file": "test_detection_panel.py",
+      "test": "test_hover_lock_changes_only_target_and_preserves_selection",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudDetectionPanelTest.HoverLockChangesOnlyTargetAndPreservesSelection",
+      "note": "the row lock touches its own box, keeps the selection, blocks remove/delete/fit and the document refuses a locked edit with \"Unlock\""
+    },
+    {
+      "file": "test_detection_panel.py",
+      "test": "test_label_lock_and_global_lock_are_single_undo_steps",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudDetectionPanelTest.LabelLockAndGlobalLockAreSingleUndoSteps",
+      "note": "one undo restores every flag and disables Undo again; the step count is observed through the Undo action, not a depth counter"
+    },
+    {
+      "file": "test_detection_panel.py",
+      "test": "test_visibility_controls_only_filter_boxes_and_aggregate_labels",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.ObjectRowControlsFollowUpstream",
+      "note": "object eye toggles visibility"
+    },
+    {
+      "file": "test_detection_panel.py",
+      "test": "test_delete_unselected_object_keeps_selection_and_updates_count",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.ObjectRowControlsFollowUpstream",
+      "note": "remove on an unlocked object; selection retention is not asserted"
+    },
+    {
+      "file": "test_detection_panel.py",
+      "test": "test_class_headers_lock_and_hide_without_changing_definitions",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.ObjectRowControlsFollowUpstream",
+      "note": "label row locks every object of its class"
+    },
+    {
+      "file": "test_detection_panel.py",
+      "test": "test_row_controls_cancel_when_released_elsewhere",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudDetectionPanelTest.RowControlsCancelWhenReleasedElsewhere",
+      "note": "press on the lock rect and release at (12, 100) leaves every box unlocked"
+    },
+    {
+      "file": "test_detection_panel.py",
+      "test": "test_selecting_label_sets_creation_class_without_relabeling_objects",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CuboidEditingPreviewUndoCreationAndLoadCancellation",
+      "note": "creation from an orthographic rectangle takes the detection-page class"
+    },
+    {
+      "file": "test_dialog.py",
+      "test": "test_open_single_ply_uses_adjacent_labels",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.PlyLoadCancellationAndLabelSizeValidation",
+      "note": "ASCII PLY with adjacent label file"
+    },
+    {
+      "file": "test_dialog.py",
+      "test": "test_open_edit_instance_save_reload_preserves_geometry",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.SegmentationRowLocksFollowUpstream",
+      "note": "create instance, save, reload"
+    },
+    {
+      "file": "test_dialog.py",
+      "test": "test_discard_then_failed_replacement_retains_both_dirty_states",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceControlsTest.DiscardRestoresConfigOnlyAfterReplacementSucceeds",
+      "note": "Failed native open preserves dirty labels, undo and unsaved class definitions. The plugin has no separate reload/label-file/label-directory entry points."
+    },
+    {
+      "file": "test_dialog.py",
+      "test": "test_successful_discard_restores_config_baseline_and_clears_history",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceControlsTest.DiscardRestoresConfigOnlyAfterReplacementSucceeds",
+      "note": "A real Discard followed by successful replacement restores the saved class definitions and clears label history; a preceding failed replacement retains both dirty states and undo."
+    },
+    {
+      "file": "test_dialog.py",
+      "test": "test_cancelled_async_load_retains_current_labels_config_and_history",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.CancelledBinLoadPreservesExistingFrame",
+      "note": "also test_pointcloud_ui.cpp PointCloudWorkspaceTest.CuboidEditingPreviewUndoCreationAndLoadCancellation"
+    },
+    {
+      "file": "test_dialog.py",
+      "test": "test_leave_cancel_or_save_failure_cannot_replace_current_frame",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CuboidEditingPreviewUndoCreationAndLoadCancellation",
+      "note": "a clean frame switches without the unsaved-work prompt"
+    },
+    {
+      "file": "test_dialog.py",
+      "test": "test_discard_close_approval_does_not_destroy_or_mutate_pending_work",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudDialogTest.DiscardCloseKeepsPendingWork",
+      "note": "the leave approval neither saves nor drops the pending work; the window hides and keeps its widgets, destruction belongs to the owner that sets WA_DeleteOnClose"
+    },
+    {
+      "file": "test_dialog.py",
+      "test": "test_partial_save_keeps_only_config_dirty",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceControlsTest.PartialSaveKeepsOnlyConfigDirty",
+      "note": "Real sidecar success plus config failure preserves only configuration dirty state."
+    },
+    {
+      "file": "test_dialog.py",
+      "test": "test_save_as_affects_only_current_frame_and_survives_navigation",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudAutosaveTest.SaveAsKeepsOutputDirectoryAndBindsFrame",
+      "note": "the window's Save as binds only the current frame, keeps the global output directory and survives a navigation round trip"
+    },
+    {
+      "file": "test_dialog.py",
+      "test": "test_failed_save_as_preserves_previous_association_and_file",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudDialogTest.FailedSaveAsKeepsAssociationAndFile",
+      "note": "a Save as into a read-only folder reports the target, keeps the previous label path and its bytes and leaves the frame dirty"
+    },
+    {
+      "file": "test_dialog.py",
+      "test": "test_semantic_overwrite_is_direct_and_same_class_preserves_instance",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.SemanticAndInstanceOperationsRetainExactLabels",
+      "note": "semantic assignment on labeled points"
+    },
+    {
+      "file": "test_dialog.py",
+      "test": "test_filtered_points_are_excluded_from_selection_but_whole_instance_delete_is_explicit",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.SegmentationRowLocksFollowUpstream",
+      "note": "instance delete asks for confirmation; the filter part is asserted in test_pointcloud_ui.cpp PointCloudWorkspaceTest.CameraProjectionSourcesConfigurationAndViewportState"
+    },
+    {
+      "file": "test_dialog.py",
+      "test": "test_dataset_config_is_loaded_and_unknown_ids_survive_definition_changes",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceControlsTest.UnknownNamesAndMissingDefinitionDeletion",
+      "note": "Native missing-definition deletion and Undo preserve unknown IDs until explicit removal. Undefined class rows retain the numeric ID in Unknown(id); edit defaults use Unknown/Unknown(n)."
+    },
+    {
+      "file": "test_dialog.py",
+      "test": "test_failed_render_preparation_retains_previous_document",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudDisplayUpdatesTest.FailedRenderingRetainsDocumentAndDisplay",
+      "note": "Exceeds the real GL renderbuffer dimension limit before loading; failed preparation preserves the document, dirty labels, undo and filters in all three modes."
+    },
+    {
+      "file": "test_dialog.py",
+      "test": "test_leaving_with_only_config_changes_does_not_rewrite_labels",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceControlsTest.PartialSaveKeepsOnlyConfigDirty",
+      "note": "A partial save writes labels once and retains config dirtiness on a real filesystem failure; repairing and saving the remaining configuration leaves the label modification time unchanged."
+    },
+    {
+      "file": "test_dialog.py",
+      "test": "test_unknown_name_defaults_and_missing_definition_deletion",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceControlsTest.UnknownNamesAndMissingDefinitionDeletion",
+      "note": "Exercises the real class dialog default-name sequence, missing definition removal and undo."
+    },
+    {
+      "file": "test_dialog.py",
+      "test": "test_close_hides_workspace_and_reopen_preserves_session",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceControlsTest.CloseHidesAndReopenPreservesSession",
+      "note": "Ordinary close hides; reopening retains the camera, tool, dirty labels and undo."
+    },
+    {
+      "file": "test_dialog.py",
+      "test": "test_approved_application_close_deletes_hidden_workspace",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudDialogTest.ApprovedCloseDeletesHiddenWorkspace",
+      "note": "Approved close deletes a hidden workspace through DeferredDelete."
+    },
+    {
+      "file": "test_dialog_review.py",
+      "test": "test_first_save_protects_a_newly_appeared_label_target",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceControlsTest.FirstSaveProtectsNewlyAppearedTarget",
+      "note": "An externally created label file is protected by overwrite confirmation; Cancel preserves its bytes and the dirty in-memory edit."
+    },
+    {
+      "file": "test_dialog_review.py",
+      "test": "test_merging_special_zero_semantic_instances_reports_error",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceControlsTest.ZeroSemanticMergeReportsError",
+      "note": "Two zero-semantic instances reach the real Merge action and report an error without editing labels."
+    },
+    {
+      "file": "test_dialog_review.py",
+      "test": "test_explicit_classes_loaded_in_empty_workspace_survive_first_cloud",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CuboidEditingPreviewUndoCreationAndLoadCancellation",
+      "note": "classes load before the cloud; survival is implied by later assertions"
+    },
+    {
+      "file": "test_display_updates.py",
+      "test": "test_bulk_visibility_preserves_labels_and_refresh",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudDisplayUpdatesTest.BulkVisibilitySurvivesRefresh",
+      "note": "The upstream 12-point mixed-label/nonfinite-intensity fixture asserts visibility, pair-key instance state, real-GL incremental/full image equality and unchanged position buffers across edits, saves and tools; Qt5 and Qt6 three repetitions passed."
+    },
+    {
+      "file": "test_display_updates.py",
+      "test": "test_multiple_instances_highlight_and_filter_together",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudDisplayUpdatesTest.PairKeysPreserveSelectionAndFocus",
+      "note": "The upstream 12-point mixed-label/nonfinite-intensity fixture asserts visibility, pair-key instance state, real-GL incremental/full image equality and unchanged position buffers across edits, saves and tools; Qt5 and Qt6 three repetitions passed."
+    },
+    {
+      "file": "test_display_updates.py",
+      "test": "test_incremental_edits_match_full_refresh_with_modes_and_filters",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudDisplayUpdatesTest.ModesFiltersAndHistoryMatchFullUpload",
+      "note": "The upstream 12-point mixed-label/nonfinite-intensity fixture asserts visibility, pair-key instance state, real-GL incremental/full image equality and unchanged position buffers across edits, saves and tools; Qt5 and Qt6 three repetitions passed."
+    },
+    {
+      "file": "test_display_updates.py",
+      "test": "test_target_noops_and_save_state_do_not_recolor",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudDisplayUpdatesTest.NoopsAndSaveDoNotUploadPointAttributes",
+      "note": "The upstream 12-point mixed-label/nonfinite-intensity fixture asserts visibility, pair-key instance state, real-GL incremental/full image equality and unchanged position buffers across edits, saves and tools; Qt5 and Qt6 three repetitions passed."
+    },
+    {
+      "file": "test_display_updates.py",
+      "test": "test_revision_jump_requires_full_refresh",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudDisplayUpdatesTest.CoalescedEditsAndNoopPreserveRedo",
+      "note": "The private document is refreshed after every public workspace mutation, so the upstream direct two-revision jump is not an exposed entry point. Two edits before painting match a full color refresh; a no-op preserves redo and does not upload positions."
+    },
+    {
+      "file": "test_display_updates.py",
+      "test": "test_instance_filter_and_palette_changes_invalidate_display",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CameraProjectionSourcesConfigurationAndViewportState",
+      "note": "hidden instance clears the projected pixel"
+    },
+    {
+      "file": "test_display_updates.py",
+      "test": "test_replacement_document_resets_intensity_range_at_same_revision",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudDisplayUpdatesTest.ReplacementResetsIntensityAtSameRevision",
+      "note": "Replaces an unedited 0..10 intensity frame with an unedited 100..200 frame and checks both palette endpoints and real GL full-refresh equality."
+    },
+    {
+      "file": "test_display_updates.py",
+      "test": "test_failed_render_preparation_restores_previous_colors_and_filters",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudDisplayUpdatesTest.FailedRenderingRetainsDocumentAndDisplay",
+      "note": "Real framebuffer allocation failure in semantic, instance and intensity modes retains the old point colors and visible indices and matches a full refresh."
+    },
+    {
+      "file": "test_display_updates.py",
+      "test": "test_color_mode_stays_selected_when_switching_tools",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudDisplayUpdatesTest.ToolsPreserveEveryColorMode",
+      "note": "The upstream 12-point mixed-label/nonfinite-intensity fixture asserts visibility, pair-key instance state, real-GL incremental/full image equality and unchanged position buffers across edits, saves and tools; Qt5 and Qt6 three repetitions passed."
+    },
+    {
+      "file": "test_display_updates.py",
+      "test": "test_original_display_uses_rgb_or_white",
+      "status": "covered",
+      "owner": "compare_pointcloud_colors_upstream.py",
+      "note": "four color modes versus pointcloud_dialog.py methods"
+    },
+    {
+      "file": "test_export.py",
+      "test": "test_formats_preserve_boxes_empty_frames_and_optional_media",
+      "status": "adapted",
+      "owner": "compare_pointcloud_dataset_upstream.py",
+      "note": "datumaro, kitti_raw and sly_pointcloud archives versus upstream export.py/importers.py"
+    },
+    {
+      "file": "test_export.py",
+      "test": "test_deleted_current_boxes_do_not_reappear",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_dataset:PointCloudDatasetExporter.CurrentCuboidsComeFromMemoryNotFromDisk",
+      "note": "a frame whose in-memory cuboids are empty exports no annotation in the three formats although its cuboid file still holds a box on disk"
+    },
+    {
+      "file": "test_export.py",
+      "test": "test_images_and_ply_colors_are_preserved",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_dataset:PointCloudDatasetExporter.ExportsFormatsAndPreservesExistingArchives",
+      "note": "PLY with intensity and RGB"
+    },
+    {
+      "file": "test_export.py",
+      "test": "test_pcd_colors_are_preserved",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_dataset:PointCloudDatasetExporter.ExportsFormatsAndPreservesExistingArchives",
+      "note": "PCD fields in upstream order"
+    },
+    {
+      "file": "test_export.py",
+      "test": "test_cancellation_and_failure_preserve_existing_zip",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_dataset:PointCloudDatasetExporter.ExportsFormatsAndPreservesExistingArchives",
+      "note": "a cancelled or failed export leaves the existing archive"
+    },
+    {
+      "file": "test_export.py",
+      "test": "test_cuboid_paths_match_loader_and_export_handles_unknown_classes",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_dataset:PointCloudDatasetExporter.UnknownClassesGetDefaultNames",
+      "note": "an unconfigured class exports under the upstream default name; the loader half is asserted by test_qanylabeling_pointcloud:PointCloudDocumentTest.CuboidPathFollowsTheLabelThenTheSource"
+    },
+    {
+      "file": "test_export.py",
+      "test": "test_duplicate_names_and_source_protection",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_dataset:PointCloudDatasetExporter.DuplicateNamesStayUniqueAndSourcesAreProtected",
+      "note": "same file names get distinct item IDs; a symbolic or a hard link to a frame is refused as a source file. A link to a non-source file is refused as well, because QSaveFile would write through it while the upstream os.replace swaps the link only"
+    },
+    {
+      "file": "test_export.py",
+      "test": "test_invalid_annotations_do_not_create_partial_export",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_dataset:PointCloudDatasetExporter.InvalidCuboidCreatesNoArchive",
+      "note": "invalid cuboids are rejected before the archive is created. The exporter receives the cuboids in memory: a corrupt cuboid file is refused by the loader, which the window calls before the export"
+    },
+    {
+      "file": "test_export_dialog.py",
+      "test": "test_dialog_layout_browse_radios_and_export",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.TaskClassesAndDatasetDialogsPreserveTransactionalImports",
+      "note": "three export format dialogs"
+    },
+    {
+      "file": "test_export_dialog.py",
+      "test": "test_toolbar_exports_all_frames_and_current_unsaved_boxes",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.ToolbarExportsAllFramesAndUnsavedBoxes",
+      "note": "the toolbar export takes the boxes of the current frame from memory and the other frames from disk; a hidden box is exported; the unsaved box is not written and the dirty state stays"
+    },
+    {
+      "file": "test_export_dialog.py",
+      "test": "test_cancel_waits_for_worker_and_does_not_accept",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CancelledExportCreatesNoArchiveAndReportsNothing",
+      "note": "no worker thread: the export runs inside a progress dialog, so the ignored close and the disabled cancel button of the upstream dialog have no counterpart. A cancelled export leaves no archive and reports neither success nor an error"
+    },
+    {
+      "file": "test_export_dialog.py",
+      "test": "test_invalid_path_and_worker_error_allow_retry",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.InvalidExportPathKeepsTheDialogOpen",
+      "note": "a path that is not a ZIP file in an existing directory warns and keeps the dialog open; a path without a suffix gets .zip. The retry half is asserted by test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.FailedExportAllowsRetry with a real read failure instead of the patched OSError"
+    },
+    {
+      "file": "test_import.py",
+      "test": "test_export_import_roundtrip",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_dataset_importer:PointCloudDatasetImporter.RoundTripFormatsAndAtomicApplyRollback",
+      "note": "also compare_pointcloud_dataset_upstream.py"
+    },
+    {
+      "file": "test_import.py",
+      "test": "test_import_without_class_file_preserves_existing_config",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_dataset_importer:PointCloudDatasetImporter.RoundTripFormatsAndAtomicApplyRollback",
+      "note": "segmentation classes survive a detection import"
+    },
+    {
+      "file": "test_import.py",
+      "test": "test_new_classes_do_not_reuse_reserved_detection_ids",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.TaskClassesAndDatasetDialogsPreserveTransactionalImports",
+      "note": "import plan reserves class IDs"
+    },
+    {
+      "file": "test_import.py",
+      "test": "test_import_keeps_segmentation_names_and_ids_independent",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_dataset_importer:PointCloudDatasetImporter.RoundTripFormatsAndAtomicApplyRollback",
+      "note": "detection import keeps segmentation names and IDs"
+    },
+    {
+      "file": "test_import.py",
+      "test": "test_subset_empty_frames_replace_only_matching_targets",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_dataset_importer:PointCloudDatasetImporter.EmptySubsetPreservesUnmatchedTargets",
+      "note": "An imported empty frame clears its matched cuboids, preserves unmatched target bytes and creates no sidecar for an unmatched absent frame."
+    },
+    {
+      "file": "test_import.py",
+      "test": "test_failed_or_cancelled_import_rolls_back_all_files",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_dataset_importer:PointCloudDatasetImporter.RoundTripFormatsAndAtomicApplyRollback",
+      "note": "every replaced file is restored on cancel"
+    },
+    {
+      "file": "test_import.py",
+      "test": "test_changed_destination_aborts_before_replacing_files",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_dataset_importer:PointCloudDatasetImporter.RoundTripFormatsAndAtomicApplyRollback",
+      "note": "stale plan is rejected"
+    },
+    {
+      "file": "test_import.py",
+      "test": "test_invalid_datumaro_archive_does_not_write",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_dataset_importer:PointCloudDatasetImporter.RoundTripFormatsAndAtomicApplyRollback",
+      "note": "corrupt ZIP checksum"
+    },
+    {
+      "file": "test_import.py",
+      "test": "test_kitti_tracks_keep_original_frame_indices",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_dataset_importer:PointCloudDatasetImporter.KittiTruncationKeepsOriginalFrameIndices",
+      "note": "Skipping a truncated middle pose preserves the original frame index of the later pose."
+    },
+    {
+      "file": "test_import.py",
+      "test": "test_duplicate_source_stems_roundtrip_and_reject_ambiguous_subset",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_dataset_importer:PointCloudDatasetImporter.RoundTripFormatsAndAtomicApplyRollback",
+      "note": "ambiguous frame stem is rejected"
+    },
+    {
+      "file": "test_import.py",
+      "test": "test_unsafe_archive_and_xml_entities_are_rejected",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_dataset_importer:PointCloudDatasetImporter.UnsafeArchiveAndXmlEntitiesAreRejected",
+      "note": "Actual ZIP traversal entries and KITTI XML entity declarations are rejected."
+    },
+    {
+      "file": "test_import_dialog.py",
+      "test": "test_upload_imports_and_preserves_unsaved_segmentation",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.TaskClassesAndDatasetDialogsPreserveTransactionalImports",
+      "note": "import confirmation and segmentation class retention"
+    },
+    {
+      "file": "test_import_dialog.py",
+      "test": "test_import_preview_decline_does_not_change_files",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.TaskClassesAndDatasetDialogsPreserveTransactionalImports",
+      "note": "declining the confirmation rolls back"
+    },
+    {
+      "file": "test_import_dialog.py",
+      "test": "test_fixed_task_import_keeps_class_definitions",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.TaskClassesAndDatasetDialogsPreserveTransactionalImports",
+      "note": "existing class definitions are kept across an import"
+    },
+    {
+      "file": "test_import_dialog.py",
+      "test": "test_cancel_waits_for_import_validation",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CancelledImportFinishesValidationBeforeReturn",
+      "note": "Native validation is synchronous with progress-event processing. Cancellation completes on the calling stack before returning, with no remaining progress dialog, confirmation, file changes or success message; there is no worker thread to join."
+    },
+    {
+      "file": "test_integration.py",
+      "test": "TestPointCloudIntegration.test_main_starts_with_entry_enabled_and_pointcloud_unloaded",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_integration:PointCloudIntegrationTest.EntryEnabledAndPointCloudLazy",
+      "note": "Real plugin launcher is enabled and the point cloud workspace is created lazily on first trigger; the workflow menu order (right after Video Classifier) is pinned by test_plugin.cpp."
+    },
+    {
+      "file": "test_integration.py",
+      "test": "TestPointCloudIntegration.test_open_without_image_reuses_and_restores_window",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_integration:PointCloudIntegrationTest.ReusesAndRestoresMinimizedWindow",
+      "note": "A second open reuses the same workspace and restores it from minimized via showNormal instead of rebuilding; the image task is untouched."
+    },
+    {
+      "file": "test_integration.py",
+      "test": "TestPointCloudIntegration.test_destroyed_workspace_clears_session_reference",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_integration:PointCloudIntegrationTest.DestroyedWindowReopensFresh",
+      "note": "The QPointer session reference auto-clears on destroy, so reopening after a close builds a fresh window."
+    },
+    {
+      "file": "test_integration.py",
+      "test": "TestPointCloudIntegration.test_initialization_failure_stays_inside_workspace_boundary",
+      "status": "excluded",
+      "owner": "",
+      "note": "Upstream injects ImportError/RuntimeError from a dynamically imported PointCloudDialog constructor; the C++ port has no dynamic-import failure boundary and the constructor cannot fail analogously, so this is not a behavior gate for the C++ port."
+    },
+    {
+      "file": "test_integration.py",
+      "test": "TestPointCloudIntegration.test_image_cancellation_preserves_pointcloud_and_settings_session",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_integration:PointCloudIntegrationTest.ImageCancelKeepsPointCloudAlive",
+      "note": "Cancelling the image save vetoes the close chain before the point cloud gate runs; the point cloud workspace stays alive and visible."
+    },
+    {
+      "file": "test_integration.py",
+      "test": "TestPointCloudIntegration.test_pointcloud_cancellation_preserves_image_task",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_integration:PointCloudIntegrationTest.PointCloudCancelKeepsImageTask",
+      "note": "A cancelled point cloud leave decision vetoes the close and keeps the image task intact; closeAfterApproval does not run."
+    },
+    {
+      "file": "test_integration.py",
+      "test": "TestPointCloudIntegration.test_workspace_closes_only_after_both_tasks_approve",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_integration:PointCloudIntegrationTest.ClosesAfterBothApproveInOrder",
+      "note": "The image gate runs before the point cloud gate; only after both approve is the point cloud window closed for good via closeAfterApproval."
+    },
+    {
+      "file": "test_integration.py",
+      "test": "TestPointCloudIntegration.test_another_tool_veto_keeps_pointcloud_alive",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_integration:PointCloudIntegrationTest.VideoVetoKeepsPointCloudAlive",
+      "note": "Upstream loops training and video mock subtests; the plugin ports the video branch as a real dirty-video Cancel veto (confirmSave honours Cancel). The training veto occupies the same chain slot and is owned by test_training_dialog.cpp."
+    },
+    {
+      "file": "test_integration.py",
+      "test": "TestPointCloudIntegration.test_failed_or_cancelled_image_save_blocks_exit",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_integration:PointCloudIntegrationTest.FailedImageSaveBlocksExit",
+      "note": "A Save that cannot write (read-only folder) keeps the image dirty, reports a warning and blocks the exit."
+    },
+    {
+      "file": "test_integration.py",
+      "test": "TestPointCloudIntegration.test_successful_image_save_allows_exit",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_integration:PointCloudIntegrationTest.SuccessfulImageSaveAllowsExit",
+      "note": "A Save that writes clears the dirty flag and allows the exit."
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_pcd_ascii_preserves_order_and_optional_intensity",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.PcdAsciiBinaryAndCompressedLoadsFollowUpstream",
+      "note": "ASCII PCD with comments and a blank row"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_pcd_binary_preserves_packed_rgb",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.PcdAsciiBinaryAndCompressedLoadsFollowUpstream",
+      "note": "binary PCD with a packed uint32 rgb"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_pcd_binary_compressed_preserves_field_order",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.PcdAsciiBinaryAndCompressedLoadsFollowUpstream",
+      "note": "field-major LZF buffer"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_pcd_labels_use_header_point_count",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.SavedLabelCountComesFromTheSourceHeader",
+      "note": "the saved label count is taken from the re-read source header for binary, PLY and PCD sources"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_bin_without_labels_and_unknown_label_exact_roundtrip",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.BinLabelsRoundTripAndMixedUndo",
+      "note": "labels round trip exactly; the without-labels branch is not isolated"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_ply_encodings_preserve_order_and_optional_attributes",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.PlyEncodingsPreserveOrderAndOptionalAttributes",
+      "note": "twelve encoding, intensity and face list cases; binary vertex records are read"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_incomplete_bin_rejected",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.IncompleteBinRejectedWithFileName",
+      "note": "all four payloads are rejected with the file name prefix"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_invalid_coordinates_rejected_without_removing_points",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.InvalidCoordinatesReportCountAndIndices",
+      "note": "the count and the first ten indices are reported; the previous frame is kept"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_nonfinite_intensity_is_preserved_with_warning",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.NonfiniteIntensityAndInstanceWarnings",
+      "note": "the nonfinite intensity and the instance warning survive a label round trip"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_corrupt_labels_never_treated_as_missing",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.CorruptLabelsNeverTreatedAsMissing",
+      "note": "all four payloads are rejected with the expected size message"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_label_candidates_find_conflicts_and_match_complete_stem",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.LegacyAndAdjacentLabelCandidates",
+      "note": "adjacent priority, the velodyne redirect and the complete stem are read; the candidate list is not exposed"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_adjacent_labels_take_priority_and_explicit_source_stays_isolated",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.LegacyAndAdjacentLabelCandidates",
+      "note": "adjacent priority and the explicit label path are asserted; the _path_present call record is not ported"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_legacy_labels_are_read_without_creating_a_new_default",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.LegacyAndAdjacentLabelCandidates",
+      "note": "all four directory and extension cases; the adjacent label file is not created"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_legacy_alias_does_not_duplicate_adjacent_candidate",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.LabelSymlinksAreNotSkipped",
+      "note": "loading resolves the adjacent file; the candidate list is not exposed"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_missing_explicit_directory_does_not_read_other_candidate",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.MissingExplicitLabelDirectoryStaysIsolated",
+      "note": "the adjacent and legacy labels are ignored; saving creates the directory"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_natural_discovery_is_stable_direct_only_and_supports_sequence",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.NaturalDiscoverySupportsVelodyneSequences",
+      "note": "both directories in natural order and the absent or empty directory; default_label_path of a velodyne scan is not asserted"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_broken_label_symlink_reports_missing_file",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.LabelSymlinksAreNotSkipped",
+      "note": "explicit and discovered dangling links fail with the path prefix"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_label_permission_failure_is_not_treated_as_missing",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.LabelPermissionFailureIsNotTreatedAsMissing",
+      "note": "an unreadable label directory or file fails the load with the label path; it is never read as a frame without labels"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_atomic_save_failure_preserves_previous_result_and_dirty_state",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.AtomicSaveFailureKeepsTargetAndDirtyState",
+      "note": "an occupied target and a read-only directory both fail the save, keep the previous label bytes and keep the document dirty"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_atomic_fsync_failure_leaves_existing_target_complete",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.AtomicSaveFailureKeepsTargetAndDirtyState",
+      "note": "no fsync seam: the save goes through QSaveFile (fdatasync and atomic replace); a failing temporary file leaves the target complete"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_save_rejects_original_alias_and_count_mismatch",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.SaveRejectsSourceAliasAndCountMismatch",
+      "note": "hard link alias, count mismatch and the unchanged source bytes are asserted"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_load_with_different_path_and_handle_ctime",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.SourceChangedDuringReadIsRejected",
+      "note": "no handle-only seam: a renamed file changes the path signature, an appended file changes the handle signature; the ctime field itself is not isolated"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_source_changed_during_read_is_rejected",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.SourceChangedDuringReadIsRejected",
+      "note": "the source file and the label file are appended to after the read; both loads are rejected with the upstream message"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_file_replaced_during_read_is_rejected",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.SourceChangedDuringReadIsRejected",
+      "note": "the source file and the label file are replaced after the read; the replacement branch is skipped on Windows, where an open file cannot be replaced"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_truncated_ply_and_extra_records_rejected",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.TruncatedPlyAndExtraRecordsRejected",
+      "note": "three encodings; truncated records and trailing data are rejected"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_invalid_ply_headers_report_path",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.InvalidPlyHeadersAndValuesReportPath",
+      "note": "the six headers and further value errors carry the path prefix"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_ply_invalid_integer_attribute_rejected",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.InvalidPlyHeadersAndValuesReportPath",
+      "note": "the upstream 255 to 256 fixture is rejected"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_class_configuration_roundtrip_and_atomic_failure",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.TaskClassesAndDatasetDialogsPreserveTransactionalImports",
+      "note": "roundtrip and invalid file retention; the failure injection is not isolated"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_invalid_class_config_never_partially_applies",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.TaskClassesAndDatasetDialogsPreserveTransactionalImports",
+      "note": "an invalid class file leaves the loaded classes"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_invalid_class_entries_report_path",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.InvalidClassEntriesReportPath",
+      "note": "every upstream class error is prefixed with the configuration path and leaves no partial result; all task sections are validated"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_single_task_class_file_roundtrip",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.UpstreamAutosaveAndClassFileInterop",
+      "note": "version-1 single-task class file saves and reloads"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_core_benchmark_and_fifty_work_cycles",
+      "status": "excluded",
+      "owner": "",
+      "note": "benchmark, not a behavior gate"
+    },
+    {
+      "file": "test_io.py",
+      "test": "test_ply_rgb_preserves_colors_and_reports_missing_intensity",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.PlyRgbPreservesColorsAndReportsMissingIntensity",
+      "note": "three encodings; float colors are not read"
+    },
+    {
+      "file": "test_model.py",
+      "test": "test_semantic_assignment_preserves_same_class_instances_and_unknown_ids",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.SemanticAndInstanceOperationsRetainExactLabels",
+      "note": "same-class instance identity is kept; unknown IDs are not isolated"
+    },
+    {
+      "file": "test_model.py",
+      "test": "test_instance_lifecycle_uses_combined_identity_and_preserves_semantics",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.SemanticAndInstanceOperationsRetainExactLabels",
+      "note": "create, remove, add and split keep the combined label"
+    },
+    {
+      "file": "test_model.py",
+      "test": "test_invalid_instance_operations_are_atomic",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.InvalidInstanceOperationsAreAtomic",
+      "note": "all ten upstream invalid instance operations report the upstream message and leave the labels, the dirty state and the undo stack unchanged"
+    },
+    {
+      "file": "test_model.py",
+      "test": "test_undo_removes_lock_for_deleted_instance_without_reusing_it",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.LockedClassesAndInstancesRejectEdits",
+      "note": "an instance lock ends when the instance is gone"
+    },
+    {
+      "file": "test_model.py",
+      "test": "test_twenty_operations_save_baseline_and_new_branch",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.BinLabelsRoundTripAndMixedUndo",
+      "note": "undo, redo and a saved baseline"
+    },
+    {
+      "file": "test_model.py",
+      "test": "test_dirty_is_content_based_beyond_history_limit",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.DirtyIsContentBasedBeyondHistoryLimit",
+      "note": "dirty compares the labels with the saved baseline after the undo stack is trimmed; the history limit is fixed to the upstream default of 50, so 70 edits replace the 26 used upstream"
+    },
+    {
+      "file": "test_model.py",
+      "test": "test_id_exhaustion_and_maximum_id_no_wraparound",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.IdExhaustionAndMaximumIdNeverWrapAround",
+      "note": "65535 occupied IDs report exhaustion without an edit, and a freed maximum ID is reused without wrapping"
+    },
+    {
+      "file": "test_model.py",
+      "test": "test_special_zero_semantic_instance_is_preserved_until_explicit_edit",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.SpecialZeroSemanticInstanceIsPreservedUntilExplicitEdit",
+      "note": "a zero-semantic instance rejects add, and remove and delete edit it with one undo step each; assigning class 0 again yields no edit, but the C++ API reports success instead of a change count"
+    },
+    {
+      "file": "test_model.py",
+      "test": "test_invalid_semantic_ids_rejected_without_edit",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.BinLabelsRoundTripAndMixedUndo",
+      "note": "an out-of-range selection is rejected without an edit"
+    },
+    {
+      "file": "test_model.py",
+      "test": "test_invalid_point_selection_rejected",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.BinLabelsRoundTripAndMixedUndo",
+      "note": "an out-of-range point index is rejected"
+    },
+    {
+      "file": "test_model.py",
+      "test": "test_selection_duplicates_masks_and_read_only_arrays",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.SelectionDuplicatesAreIgnored",
+      "note": "duplicate indices change a point once; there is no boolean mask form, the brush passes point indices"
+    },
+    {
+      "file": "test_model.py",
+      "test": "test_invalid_labels_never_silently_wrap",
+      "status": "excluded",
+      "owner": "",
+      "note": "labels are a QVector<quint32>: negative, overflowing, float and two-dimensional values cannot be stored, and the loader sizes the labels to the point count"
+    },
+    {
+      "file": "test_model.py",
+      "test": "test_label_views_are_live_read_only_and_snapshots_remain_independent",
+      "status": "excluded",
+      "owner": "",
+      "note": "numpy view semantics have no aliasing counterpart in the C++ API"
+    },
+    {
+      "file": "test_model.py",
+      "test": "test_edit_revisions_track_actual_changes_and_preserve_history",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud:PointCloudDocumentTest.EditRevisionsTrackActualChangesAndPreserveHistory",
+      "note": "The native revision and changed-index contract follows actual edits, no-ops, saving, undo and redo. A copied index snapshot remains unchanged; cuboid-only history does not advance label revisions, and frame replacement resets the contract."
+    },
+    {
+      "file": "test_model.py",
+      "test": "test_live_view_metadata_changes_do_not_change_document_views",
+      "status": "excluded",
+      "owner": "",
+      "note": "numpy view semantics have no aliasing counterpart in the C++ API"
+    },
+    {
+      "file": "test_model.py",
+      "test": "test_cached_counts_follow_edits_save_undo_redo_and_history_eviction",
+      "status": "excluded",
+      "owner": "",
+      "note": "no cached counts: the window recount on every refresh is the equivalent of the upstream cache, so there is no cache to invalidate"
+    },
+    {
+      "file": "test_multicamera.py",
+      "test": "test_blank_configuration_accepts_and_ignores_empty_rows",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudCameraTest.RejectedAndBlankConfigurationKeepPanelHidden",
+      "note": "An accepted whitespace-only camera row ignores its invalid calibration path, returns no sources and keeps the camera panel hidden."
+    },
+    {
+      "file": "test_multicamera.py",
+      "test": "test_multi_configuration_preview_and_scroll_after_three_sources",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CameraProjectionSourcesConfigurationAndViewportState",
+      "note": "two sources; wheel steps one camera at a time"
+    },
+    {
+      "file": "test_multicamera.py",
+      "test": "test_invalid_second_camera_does_not_apply_partial_changes",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CameraProjectionSourcesConfigurationAndViewportState",
+      "note": "an invalid draft calibration keeps the configuration empty"
+    },
+    {
+      "file": "test_multicamera.py",
+      "test": "test_switching_camera_updates_point_and_box_projection",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CameraProjectionSourcesConfigurationAndViewportState",
+      "note": "next/previous camera switches the image and the projection"
+    },
+    {
+      "file": "test_multicamera.py",
+      "test": "test_missing_frame_and_uncalibrated_camera_keep_navigation",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CameraProjectionSourcesConfigurationAndViewportState",
+      "note": "a missing frame or missing calibration disables projection and keeps navigation"
+    },
+    {
+      "file": "test_multicamera.py",
+      "test": "test_hide_show_across_tasks_and_frames_keeps_camera_configuration",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CameraProjectionSourcesConfigurationAndViewportState",
+      "note": "hide/show keeps the sources; task switching is not isolated"
+    },
+    {
+      "file": "test_multicamera.py",
+      "test": "test_camera_resize_stays_anchored_and_respects_minimum",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CameraProjectionSourcesConfigurationAndViewportState",
+      "note": "corner resize drag updates the geometry"
+    },
+    {
+      "file": "test_navigation.py",
+      "test": "test_navigation_reuses_frame_rows_and_delays_progress",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceControlsTest.NavigationKeepsRowsPendingTargetAndFocus",
+      "note": "Real progress events retain frame-row identity, keep the progress hidden before its delay, disable central editing and restore the original focus."
+    },
+    {
+      "file": "test_navigation.py",
+      "test": "test_rapid_navigation_keeps_pending_target",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceControlsTest.NavigationKeepsRowsPendingTargetAndFocus",
+      "note": "D, D, A issued while a frame is loading accumulate against the pending target and finish on frame two."
+    },
+    {
+      "file": "test_navigation.py",
+      "test": "test_navigation_shortcuts_survive_loading_and_restore_focus",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceControlsTest.NavigationKeepsRowsPendingTargetAndFocus",
+      "note": "Navigation uses the saved pre-load focus while central editing is disabled; completion restores that focus."
+    },
+    {
+      "file": "test_perspective.py",
+      "test": "test_perspective_projection_depth_and_overlay_match",
+      "status": "adapted",
+      "owner": "compare_pointcloud_render_upstream.py",
+      "note": "GL geometry frames versus upstream cuboid_viewport.py"
+    },
+    {
+      "file": "test_perspective.py",
+      "test": "test_dolly_enlarges_near_points_and_preserves_target",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.DollyAndVariableFootprintsPreserveTarget",
+      "note": "Dolly enlarges measured near/far footprints while retaining the camera target; mouse picking follows the rendered size."
+    },
+    {
+      "file": "test_perspective.py",
+      "test": "test_cuboid_crossing_near_plane_remains_selectable",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudPerspectiveTest.CuboidsCrossNearPlaneAndHitNearestSurface",
+      "note": "The upstream near-plane-crossing box remains selectable by the native perspective ray."
+    },
+    {
+      "file": "test_perspective.py",
+      "test": "test_side_views_keep_fixed_screen_point_sizes",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudOrthographic.DepthCropRespectsCreationVisibilityColorsAndPointSize",
+      "note": "side-view point size is a pixel size"
+    },
+    {
+      "file": "test_perspective.py",
+      "test": "test_variable_point_footprints",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.DollyAndVariableFootprintsPreserveTarget",
+      "note": "The same screen offset hits the larger near footprint and misses the smaller far footprint in through and real-GL surface modes."
+    },
+    {
+      "file": "test_perspective.py",
+      "test": "test_gpu_perspective_footprints_and_occlusion_match_selection",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.VisibleSurfacePickingMatchesOcclusionAndCreationPreview",
+      "note": "occlusion, equal-depth ties, footprints, through selection"
+    },
+    {
+      "file": "test_perspective.py",
+      "test": "test_selected_cuboid_fill_and_clear_use_real_gl",
+      "status": "adapted",
+      "owner": "compare_pointcloud_render_upstream.py",
+      "note": "selected and occluded cases"
+    },
+    {
+      "file": "test_perspective.py",
+      "test": "test_overlapping_cuboids_select_nearest_surface",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudPerspectiveTest.CuboidsCrossNearPlaneAndHitNearestSurface",
+      "note": "Overlapping boxes select the nearest surface in both input orders."
+    },
+    {
+      "file": "test_perspective.py",
+      "test": "test_rotating_offset_cuboid_stays_registered_with_rendered_points",
+      "status": "covered",
+      "owner": "compare_pointcloud_render_upstream.py",
+      "note": "rotated box in the frame comparison"
+    },
+    {
+      "file": "test_perspective.py",
+      "test": "test_creation_ray_chooses_nearest_visible_depth_and_ignores_template",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.VisibleSurfacePickingMatchesOcclusionAndCreationPreview",
+      "note": "created center sits on the nearest visible point; also compare_pointcloud_view_upstream.py"
+    },
+    {
+      "file": "test_perspective.py",
+      "test": "test_creation_preview_is_amber_and_uses_same_gl_camera_as_cloud",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.VisibleSurfacePickingMatchesOcclusionAndCreationPreview",
+      "note": "gold preview pixels on the camera panel survive zoom"
+    },
+    {
+      "file": "test_selection.py",
+      "test": "TestPointCloudSelection.test_surface_selects_ties_and_partially_visible_footprints",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.VisibleSurfacePickingMatchesOcclusionAndCreationPreview",
+      "note": "equal-depth ties and point footprints follow the rendered surface"
+    },
+    {
+      "file": "test_selection.py",
+      "test": "TestPointCloudSelection.test_occluded_fragment_of_partially_visible_point_is_not_hit",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.VisibleSurfacePickingMatchesOcclusionAndCreationPreview",
+      "note": "brush on the outer footprint"
+    },
+    {
+      "file": "test_selection.py",
+      "test": "TestPointCloudSelection.test_hidden_front_points_reveal_back_surface",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.VisibleSurfacePickingMatchesOcclusionAndCreationPreview",
+      "note": "through mode selects the occluded far point"
+    },
+    {
+      "file": "test_selection.py",
+      "test": "TestPointCloudSelection.test_through_still_excludes_hidden_and_clipped_points",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.ThroughStillExcludesHiddenAndClippedPoints",
+      "note": "through mode still drops the hidden semantic, the off-viewport center and the negative clip w"
+    },
+    {
+      "file": "test_selection.py",
+      "test": "TestPointCloudSelection.test_complete_brush_segment_includes_points_between_events",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.VisibleSurfacePickingMatchesOcclusionAndCreationPreview",
+      "note": "fast stroke"
+    },
+    {
+      "file": "test_selection.py",
+      "test": "TestPointCloudSelection.test_point_size_controls_edge_hit",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.VisibleSurfacePickingMatchesOcclusionAndCreationPreview",
+      "note": "Ctrl+wheel changes the brush; edge hit is not isolated"
+    },
+    {
+      "file": "test_selection.py",
+      "test": "TestPointCloudSelection.test_visibility_is_frozen_for_stroke",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.VisibilityChangeInvalidatesTheProjection",
+      "note": "a filter change uploads and rebuilds the projection, so the next query uses the new mask instead of stale local indices"
+    },
+    {
+      "file": "test_selection.py",
+      "test": "TestPointCloudSelection.test_depth_tolerance_is_limited_to_one_depth_quantization_bin",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.DepthBinDoesNotAdmitTwoBinsBehindSurface",
+      "note": "The native renderer accepts float32 world positions rather than an injected float64 depth snapshot. Real GL picking retains representable front ties and rejects a point two 24-bit bins behind; no wider tolerance is added to exact owner-depth comparisons."
+    },
+    {
+      "file": "test_selection.py",
+      "test": "TestPointCloudSelection.test_polygon_obeys_surface_and_includes_pixel_center_boundary",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.PolygonObeysSurfaceAndPixelCenterBoundary",
+      "note": "the contour edge through a pixel center selects the boundary point; moving the edge inward drops it; through mode adds the occluded tie"
+    },
+    {
+      "file": "test_selection.py",
+      "test": "TestPointCloudSelection.test_invalid_polygons_are_rejected",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.InvalidPolygonsAreRejected",
+      "note": "the five upstream contours are rejected with the upstream reasons and the drawn contour stays active"
+    },
+    {
+      "file": "test_selection.py",
+      "test": "TestPointCloudSelection.test_projection_rejects_behind_camera_and_outside_frustum",
+      "status": "adapted",
+      "owner": "compare_pointcloud_view_upstream.py",
+      "note": "creation ray queries versus viewport.py"
+    },
+    {
+      "file": "test_selection.py",
+      "test": "TestPointCloudSelection.test_empty_filter_produces_no_selection",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.EmptyFilterProducesNoSelection",
+      "note": "an empty visible list produces no selection callback"
+    },
+    {
+      "file": "test_selection.py",
+      "test": "TestPointCloudSelection.test_indexed_queries_match_complete_footprint_scan",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.IndexedQueriesMatchCompleteFootprintScan",
+      "note": "aligned and misaligned viewport partitions select exactly the complete-scan set for three footprint sizes and both modes"
+    },
+    {
+      "file": "test_selection.py",
+      "test": "TestPointCloudSelection.test_surface_owner_query_expands_exact_footprint_depth_ties",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.SurfaceOwnerQueryExpandsExactDepthTies",
+      "note": "the real GL owner buffer expands exact ties and a zero-radius brush isolates one footprint column"
+    },
+    {
+      "file": "test_selection.py",
+      "test": "TestPointCloudSelection.test_surface_owners_with_mixed_depths_at_one_origin",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.MixedDepthsAtOneOriginKeepOnlyTheFrontTies",
+      "note": "a real renderer writes one owner per footprint, so the strictly farther point at the same origin stays occluded; upstream fabricates a mixed owner buffer"
+    },
+    {
+      "file": "test_selection.py",
+      "test": "TestPointCloudSelection.test_large_surface_region_preserves_footprints_and_ties",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.LargeSurfaceRegionPreservesFootprintsAndTies",
+      "note": "an 800x600 region keeps the two-pixel footprints and the exact ties"
+    },
+    {
+      "file": "test_selection.py",
+      "test": "TestPointCloudSelection.test_packed_surface_index_preserves_ties_and_clipped_corners",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.PackedIndexPreservesTiesAndClippedCorners",
+      "note": "a 5000-point pack keeps the corner ties at the clipped viewport corners; every rendered point selects, unlike the fabricated owner holes"
+    },
+    {
+      "file": "test_selection.py",
+      "test": "TestPointCloudSelection.test_derived_indexes_do_not_change_snapshot_equality",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.DerivedIndexesPreserveFrameAndQueries",
+      "note": "The native owner has no comparable SelectionSnapshot value. Repeated indexed queries preserve point/label bytes and selection results while reusing projection and position buffers."
+    },
+    {
+      "file": "test_selection.py",
+      "test": "TestPointCloudSelection.test_indexed_brush_preserves_nonfinite_radius_behavior",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.BrushWheelBoundsKeepFiniteQueries",
+      "note": "The native brush radius is an integer; NaN and infinity cannot enter its query. Actual Ctrl-wheel gestures exercise the finite 2..100 bounds and the resulting selected point footprints."
+    },
+    {
+      "file": "test_selection.py",
+      "test": "TestPointCloudSelection.test_orthographic_fast_projection_preserves_pixel_boundaries",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.ProjectionPreservesPixelBoundaries",
+      "note": "the perspective main view keeps the first and last pixel rows/columns and culls centers outside the viewport or behind the camera; the orthographic branch belongs to PointCloudCuboidView"
+    },
+    {
+      "file": "test_task_dialog.py",
+      "test": "test_toolbar_has_one_task_entry",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudTaskDialogTest.ToolbarHasOneTaskEntry",
+      "note": "the pointcloudFileTools toolbar opens with Create task alone; the standalone Open file / Open dir / Output dir / Camera image entries are absent"
+    },
+    {
+      "file": "test_task_dialog.py",
+      "test": "test_class_edits_validation_and_task_drafts",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudTaskDialogTest.ClassValidationAndTaskDrafts",
+      "note": "an empty or unnamed or duplicate-ID class set cannot advance, an unnamed or duplicate row cannot advance; each task keeps its own draft, the rows never hold the unlabeled class and segmentation prepends Unlabeled id 0"
+    },
+    {
+      "file": "test_task_dialog.py",
+      "test": "test_upload_requires_confirmation_and_matching_task",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudTaskDialogTest.LoadClassesRequiresConfirmationAndTaskMatch",
+      "note": "a class file replaces the rows only after the confirmation is accepted; a file without the selected task's section reports and keeps the rows"
+    },
+    {
+      "file": "test_task_dialog.py",
+      "test": "test_back_preserves_paths_classes_and_camera_settings",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudTaskDialogTest.BackPreservesPathsClassesAndCameras",
+      "note": "Back from the camera page keeps the directory, the classes and the camera fields; accepting afterwards yields the whole configuration"
+    },
+    {
+      "file": "test_task_dialog.py",
+      "test": "test_camera_page_keyboard_finishes_or_cancels_wizard",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudTaskDialogTest.CameraPageKeyboardFinishesOrCancels",
+      "note": "Return in a camera field accepts the wizard with a configuration, Escape cancels without one; only Next is the default button"
+    },
+    {
+      "file": "test_task_dialog.py",
+      "test": "test_camera_browse_buttons_align_with_wizard_footer",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudTaskDialogTest.CameraBrowseButtonsAlignWithWizardFooter",
+      "note": "every camera row's browse buttons share the wizard footer's right edge through the reserved scrollbar gutter for one to four cameras; the wizard keeps an adaptive height instead of the upstream fixed size, so the scroll-bar precondition of the upstream case does not apply"
+    },
+    {
+      "file": "test_task_dialog.py",
+      "test": "test_invalid_directories_and_calibration_keep_current_step",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudTaskDialogTest.InvalidDataAndCalibrationKeepCurrentStep",
+      "note": "an empty or frame-less directory and an output pointing at a file keep the data step and report the reason; a missing calibration file rejects the wizard without a configuration"
+    },
+    {
+      "file": "test_task_dialog.py",
+      "test": "test_create_loads_task_without_saving_classes",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudTaskDialogTest.CreateLoadsTaskWithoutSavingClasses",
+      "note": "creating a detection or segmentation task over a two-frame sequence loads it in the natural order, sets the task color mode, locks the other tab, keeps the classes in the session only and leaves the dataset's own class file untouched; the autosave and navigation keep them"
+    },
+    {
+      "file": "test_task_dialog.py",
+      "test": "test_save_labels_exports_current_classes_and_keeps_setup",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudTaskDialogTest.SaveLabelsExportsCurrentClassesAndKeepsSetup",
+      "note": "Save labels writes one version 1 file with the current task's classes (segmentation including Unlabeled id 0) and the wizard stays on the classes step; the button follows the step"
+    },
+    {
+      "file": "test_task_dialog.py",
+      "test": "test_save_labels_validation_cancel_and_write_failure",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudTaskDialogTest.SaveLabelsValidationCancelAndFailure",
+      "note": "saving without classes reports before any file dialog, a cancelled chooser keeps the rows, and a write failure reports and leaves no file"
+    },
+    {
+      "file": "test_task_dialog.py",
+      "test": "test_fixed_wizard_size_alignment_and_camera_removal",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CameraProjectionSourcesConfigurationAndViewportState",
+      "note": "camera removal and renumbering are asserted in the standalone camera dialog"
+    },
+    {
+      "file": "test_task_dialog.py",
+      "test": "test_created_task_classes_cannot_be_edited_or_deleted",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudTaskDialogTest.CreatedTaskClassesAreImmutable",
+      "note": "the task's class rows carry no editor or remove control and the definitions survive navigation; the output directory is remembered for the dataset"
+    },
+    {
+      "file": "test_task_dialog.py",
+      "test": "test_cancel_or_failed_creation_preserves_previous_task",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudTaskDialogTest.CancelledOrFailedCreationPreservesTask",
+      "note": "a rejected wizard and a load that fails keep the previous frame, classes, file list, tab and empty output directory; upstream's third failure (an interrupted load) fails the load through the same guarded branch, and the synchronous plugin loader reaches it from the progress dialog's cancel path"
+    },
+    {
+      "file": "test_task_dialog.py",
+      "test": "test_create_calibrated_task_initializes_point_display",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudTaskDialogTest.CreateCalibratedTaskInitializesDisplay",
+      "note": "creating a task over a calibrated camera shows the source for the loaded frame and initialises the viewport colours and the point display"
+    },
+    {
+      "file": "test_task_dialog.py",
+      "test": "test_create_applies_multiple_cameras_and_replaces_previous_sources",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CameraProjectionSourcesConfigurationAndViewportState",
+      "note": "dialog result replaces the panel sources"
+    },
+    {
+      "file": "test_ui_details.py",
+      "test": "test_segmentation_class_lock_protects_points_targets_and_deletion",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.SegmentationRowLocksFollowUpstream",
+      "note": "a locked class blocks brush edits with No editable points selected."
+    },
+    {
+      "file": "test_ui_details.py",
+      "test": "test_segmentation_instance_lock_blocks_merge_split_delete_and_relabel",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.SegmentationRowLocksFollowUpstream",
+      "note": "a locked instance blocks brush edits and deletion"
+    },
+    {
+      "file": "test_ui_details.py",
+      "test": "test_segmentation_lock_and_eye_do_not_change_row_selection",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.SegmentationLockAndEyeKeepRowSelection",
+      "note": "row lock and eye keep the current class row and schedule no autosave"
+    },
+    {
+      "file": "test_ui_details.py",
+      "test": "test_segmentation_header_locks_all_classes_without_changing_labels",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.SegmentationRowLocksFollowUpstream",
+      "note": "Lock all classes / Unlock all classes"
+    },
+    {
+      "file": "test_ui_details.py",
+      "test": "test_header_icons_share_row_columns_even_with_scrollbars",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.HeaderIconsShareRowColumnsEvenWithScrollbars",
+      "note": "the panel joins the page layout and the header right margin follows the viewport at 1050 and 1450 px"
+    },
+    {
+      "file": "test_ui_details.py",
+      "test": "test_file_checkbox_aligns_with_panel_toggle",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.FileCheckboxAlignsWithPanelToggle",
+      "note": "the frame row padding keeps the result checkbox under the panel toggle"
+    },
+    {
+      "file": "test_ui_details.py",
+      "test": "test_rotation_handle_is_hollow_unlinked_and_uses_grab_cursor",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudOrthographic.EditEventsCommitOnlyMatchingReleaseAndSnapRotation",
+      "note": "OpenHand/ClosedHand cursors; hollow rendering is not asserted"
+    },
+    {
+      "file": "test_ui_details.py",
+      "test": "test_resize_handle_hover_matches_hit_and_clears_after_drag",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudUiDetails.ResizeHandleHoverMatchesHitAndClearsAfterDrag",
+      "note": "hover paints the hit handle white, starts the matching resize signs and clears on cancel, commit and leave"
+    },
+    {
+      "file": "test_ui_details.py",
+      "test": "test_subviews_only_draw_view_titles",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudUiDetails.SubviewsOnlyDrawViewTitles",
+      "note": "side views draw the title and extents only; the main viewport keeps the class-colored id label"
+    },
+    {
+      "file": "test_ui_details.py",
+      "test": "test_draw_cuboid_icon_is_distinct_from_view_icons",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudUiDetails.DrawCuboidIconIsDistinctFromViewIcons",
+      "note": "draw-cuboid differs from top, front and side at 32 px"
+    },
+    {
+      "file": "test_ui_details.py",
+      "test": "test_workspace_prepares_gl_before_native_show",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudUiDetails.WorkspaceShowsReadyRendererAndThemeBackground",
+      "note": "Qt5 cannot pre-render a hidden QOpenGLWidget; the theme background is asserted at the Show event and renderer readiness after the show sequence"
+    },
+    {
+      "file": "test_ui_details.py",
+      "test": "test_file_and_folder_choosers_use_qt_without_shell_icon_lookup",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.FileAndFolderChoosersUseQtWithoutShellIconLookup",
+      "note": "the workspace has no open_file or open_directory dialog; save-as and output-directory are driven, the task and dataset choosers carry the same options"
+    },
+    {
+      "file": "test_viewport.py",
+      "test": "TestPointCloudViewport.test_polygon_closes_near_start_and_on_double_click",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudViewportTest.PolygonClosesNearStartAndOnDoubleClick",
+      "note": "a click within ten pixels of the first vertex and a double click both complete the contour"
+    },
+    {
+      "file": "test_viewport.py",
+      "test": "TestPointCloudViewport.test_polygon_survives_zoom_and_control_pan",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudViewportTest.PolygonSurvivesZoomAndControlPan",
+      "note": "the contour tracks the camera through a wheel zoom and a control pan and commits the same points"
+    },
+    {
+      "file": "test_viewport.py",
+      "test": "TestPointCloudViewport.test_polygon_right_drag_pans_without_cancelling",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudViewportTest.PolygonRightDragPansWithoutCancelling",
+      "note": "a right drag pans the camera and translates the unfinished contour"
+    },
+    {
+      "file": "test_viewport.py",
+      "test": "TestPointCloudViewport.test_display_changes_preserve_points_and_fit_ignores_filter",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudViewportTest.DisplayChangesPreservePointsAndFitIgnoresFilter",
+      "note": "fit frames every source point while the filter hides them all; the cloud is untouched"
+    },
+    {
+      "file": "test_viewport.py",
+      "test": "TestPointCloudViewport.test_camera_drag_buttons_pan_or_rotate_without_changing_points",
+      "status": "adapted",
+      "owner": "compare_pointcloud_view_upstream.py",
+      "note": "pan/orbit camera commands versus viewport.py"
+    },
+    {
+      "file": "test_viewport.py",
+      "test": "TestPointCloudViewport.test_fixed_view_signal_survives_pan_zoom_and_clears_on_rotation",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudViewportTest.FixedViewLabelSurvivesPanZoomAndClearsOnOrbit",
+      "note": "pan, zoom and fit keep the preset label; a moving orbit clears it"
+    },
+    {
+      "file": "test_viewport.py",
+      "test": "TestPointCloudViewport.test_brush_commits_entire_path_once_and_cancellation_commits_nothing",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.VisibleSurfacePickingMatchesOcclusionAndCreationPreview",
+      "note": "the whole path commits; cancellation is not isolated"
+    },
+    {
+      "file": "test_viewport.py",
+      "test": "TestPointCloudViewport.test_filter_change_cancels_unfinished_selection",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudViewportTest.FilterChangeCancelsUnfinishedSelection",
+      "note": "the filter write cancels the unfinished stroke; the plugin has no separate cancellation signal, the window reads selectionActive()"
+    },
+    {
+      "file": "test_viewport.py",
+      "test": "TestPointCloudViewport.test_selection_cache_tracks_geometry_without_rebuilding_for_colors",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.VisibleSurfacePickingMatchesOcclusionAndCreationPreview",
+      "note": "the projection cache is reused inside a tile; color changes are not isolated"
+    },
+    {
+      "file": "test_viewport.py",
+      "test": "TestPointCloudViewport.test_indexed_display_updates_preserve_other_points",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudViewportTest.IndexedDisplayUpdatesPreserveOtherPoints",
+      "note": "per-point colour and visibility isolation through the frame data and the semantic filter; the plugin has no indexed setter to reject"
+    },
+    {
+      "file": "test_viewport.py",
+      "test": "TestPointCloudViewport.test_polygon_requires_valid_contour_and_explicit_completion",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudViewportTest.PolygonRequiresValidContourAndExplicitCompletion",
+      "note": "an incomplete contour stays active with its reason; explicit completion commits without moving the camera"
+    },
+    {
+      "file": "test_viewport.py",
+      "test": "TestPointCloudViewport.test_unsupported_qt_platform_does_not_construct_opengl_widget",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudViewportUnavailableTest.MissingOpenGLReportsAndKeepsTheCloud",
+      "note": "no software fallback renderer; an unready GL context reports the OpenGL error and keeps the cloud"
+    },
+    {
+      "file": "test_viewport.py",
+      "test": "TestPointCloudViewport.test_native_renderer_uses_matching_square_point_footprint",
+      "status": "covered",
+      "owner": "compare_pointcloud_render_upstream.py",
+      "note": "GL frames versus upstream cuboid_viewport.py"
+    },
+    {
+      "file": "test_viewport.py",
+      "test": "TestNativeSurfaceSelection.test_scene_allocation_failure_clears_stale_errors_before_fallback",
+      "status": "adapted",
+      "note": "The native owner directly renders each invalidated owner framebuffer and has no cached-scene blit fallback. A real invalid GL command leaves a stale error before capture; capture clears it and returns the correct owners without an error.",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudSelectionTest.StaleGlErrorDoesNotPoisonSurfaceCapture"
+    },
+    {
+      "file": "test_viewport.py",
+      "test": "TestNativeSurfaceSelection.test_preview_reuses_scene_color_and_depth_without_drawing_cloud",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.VisibleSurfacePickingMatchesOcclusionAndCreationPreview",
+      "note": "surface picking is available after the first brush event"
+    },
+    {
+      "file": "test_viewport.py",
+      "test": "TestNativeSurfaceSelection.test_color_and_filter_updates_only_upload_changed_attributes",
+      "status": "covered",
+      "note": "Separate position/color/index buffers are observed through actual upload counters; palette, filters, edits and undo match a full reference refresh while preserving position uploads.",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudDisplayUpdatesTest.ModesFiltersAndHistoryMatchFullUpload"
+    },
+    {
+      "file": "test_viewport.py",
+      "test": "TestNativeSurfaceSelection.test_surface_follows_rendered_depth_and_freezes_filter_snapshot",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.VisibleSurfacePickingMatchesOcclusionAndCreationPreview",
+      "note": "selection follows the rendered depth; the filter snapshot is not isolated"
+    },
+    {
+      "file": "test_workflow_benchmark.py",
+      "test": "test_native_workflow_benchmark",
+      "status": "excluded",
+      "owner": "",
+      "note": "benchmark, not a behavior gate"
+    },
+    {
+      "file": "test_workspace_controls.py",
+      "test": "test_instance_actions_show_and_edit_the_actual_target_class",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceControlsTest.InstanceActionsTargetTheSelectedInstanceClassAdd",
+      "note": "the add joins the class of the selected instance (key[0]), not the class list target; remove and split run the same target rule with the undo restoring the frame"
+    },
+    {
+      "file": "test_workspace_controls.py",
+      "test": "test_clear_removes_both_labels_and_restores_them_with_undo",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceControlsTest.ClearRemovesBothLabelsAndRestoresThemWithUndo",
+      "note": "the assign operation with class 0 clears both halfwords and the undo restores them"
+    },
+    {
+      "file": "test_workspace_controls.py",
+      "test": "test_class_and_instance_controls_follow_valid_selections",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.SegmentationRowLocksFollowUpstream",
+      "note": "class and instance rows drive the brush target"
+    },
+    {
+      "file": "test_workspace_controls.py",
+      "test": "test_polygon_actions_follow_start_invalid_finish_cancel_and_commit",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceControlsTest.PolygonActionsFollowInvalidFinishCancelAndCommit",
+      "note": "the finish and cancel actions track the polygon, an invalid finish keeps the contour, a commit paints the class through the real viewport gestures"
+    },
+    {
+      "file": "test_workspace_controls.py",
+      "test": "test_file_toolbar_exports_labels_and_preserves_edit_shortcut_scope",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceControlsTest.FileToolbarExportsLabelsAndPreservesEditShortcutScope",
+      "note": "the file toolbar owns the save-as flow and the output directory switch; the viewport keeps the edit shortcuts as WidgetWithChildrenShortcut"
+    },
+    {
+      "file": "test_workspace_controls.py",
+      "test": "test_loading_blocks_file_actions_and_restores_edit_controls",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceControlsTest.LoadingBlocksFileActionsAndRestoresEditControls",
+      "note": "the loading bracket disables the file and edit actions and their slots stay inert; the bracket restores the undo/redo pair"
+    },
+    {
+      "file": "test_workspace_controls.py",
+      "test": "test_toolbar_groups_and_brush_wheel",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.VisibleSurfacePickingMatchesOcclusionAndCreationPreview",
+      "note": "Ctrl+wheel resizes the brush"
+    },
+    {
+      "file": "test_workspace_controls.py",
+      "test": "test_instance_second_click_clears_target_and_restores_point_colors",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceControlsTest.InstanceSecondClickClearsTargetAndRestoresPointColors",
+      "note": "a second click clears the target and the selected-instance tint with it; the labels and the eye filters are untouched"
+    },
+    {
+      "file": "test_workspace_controls.py",
+      "test": "test_frame_navigation_shortcuts",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceControlsTest.FrameNavigationShortcutsFollowFocus",
+      "note": "A/D navigate the sequence while the workspace viewport or the frame list holds the focus"
+    },
+    {
+      "file": "test_workspace_controls.py",
+      "test": "test_instance_eyes_filter_without_selecting_or_editing",
+      "status": "adapted",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.CameraProjectionSourcesConfigurationAndViewportState",
+      "note": "a hidden instance clears its projected pixel; the eye toggle never selects or edits"
+    },
+    {
+      "file": "test_workspace_controls.py",
+      "test": "test_class_eye_toggles_visibility_without_changing_target",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceTest.ObjectRowControlsFollowUpstream",
+      "note": "object eye toggles visibility only"
+    },
+    {
+      "file": "test_workspace_controls.py",
+      "test": "test_frame_list_selection_saves_only_the_edited_frame",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceControlsTest.FrameListSelectionSavesOnlyTheEditedFrame",
+      "note": "the dirty frame autosaves on the switch, the untouched frames keep their files"
+    },
+    {
+      "file": "test_workspace_controls.py",
+      "test": "test_file_checkboxes_and_review_dots_track_saved_labels",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceControlsTest.FileCheckboxesAndReviewDotsTrackSavedLabels",
+      "note": "the checkbox mirrors the label file state and is not user-checkable; the reviewed dot follows toggleReviewed and the saved labels"
+    },
+    {
+      "file": "test_workspace_controls.py",
+      "test": "test_cancelled_frame_list_selection_restores_current_frame",
+      "status": "covered",
+      "owner": "test_qanylabeling_pointcloud_ui:PointCloudWorkspaceControlsTest.CancelledFrameListSelectionRestoresCurrentFrame",
+      "note": "the leave decision cancel keeps the frame, its row and the edited labels in memory"
+    },
+    {
+      "file": "test_cuboid_interaction.py",
+      "test": "TestCuboidInteraction.test_visible_controls_follow_cvat_11_node_model",
+      "status": "covered",
+      "owner": "compare_cuboid_upstream.py",
+      "note": "upstream Shape/Canvas executed as reference"
+    },
+    {
+      "file": "test_cuboid_interaction.py",
+      "test": "TestCuboidInteraction.test_cuboid_controls_require_selection",
+      "status": "covered",
+      "owner": "test_qanylabeling_cuboid:CuboidTest.ControlsRequireSelection",
+      "note": "The source fixture and constraints are asserted through the image canvas or its geometry owner on Qt5 and Qt6 (three repetitions); the executed upstream geometry comparison also passed 120 cases / 4440 steps."
+    },
+    {
+      "file": "test_cuboid_interaction.py",
+      "test": "TestCuboidInteraction.test_cuboid_control_drag_keeps_depth_parallel",
+      "status": "covered",
+      "owner": "compare_cuboid_upstream.py",
+      "note": "every control and each draggable face"
+    },
+    {
+      "file": "test_cuboid_interaction.py",
+      "test": "TestCuboidInteraction.test_non_front_face_drag_updates_geometry",
+      "status": "covered",
+      "owner": "compare_cuboid_upstream.py",
+      "note": "left, right and back face drags versus upstream Canvas"
+    },
+    {
+      "file": "test_cuboid_interaction.py",
+      "test": "TestCuboidInteraction.test_left_face_drag_moves_in_xy_and_respects_back_right_constraint",
+      "status": "covered",
+      "owner": "compare_cuboid_upstream.py",
+      "note": "left face drag versus upstream move_cuboid_face_by"
+    },
+    {
+      "file": "test_cuboid_interaction.py",
+      "test": "TestCuboidInteraction.test_right_face_drag_moves_in_xy_and_respects_back_left_constraint",
+      "status": "covered",
+      "owner": "compare_cuboid_upstream.py",
+      "note": "right face drag versus upstream move_cuboid_face_by"
+    },
+    {
+      "file": "test_cuboid_interaction.py",
+      "test": "TestCuboidInteraction.test_top_face_drag_is_invalid",
+      "status": "covered",
+      "owner": "test_qanylabeling_cuboid:CuboidTest.TopFaceDragIsInvalid",
+      "note": "The source fixture and constraints are asserted through the image canvas or its geometry owner on Qt5 and Qt6 (three repetitions); the executed upstream geometry comparison also passed 120 cases / 4440 steps."
+    },
+    {
+      "file": "test_cuboid_interaction.py",
+      "test": "TestCuboidInteraction.test_back_center_has_front_margin_constraint",
+      "status": "covered",
+      "owner": "test_qanylabeling_cuboid:CuboidTest.BackCenterHasFrontMarginConstraint",
+      "note": "The source fixture and constraints are asserted through the image canvas or its geometry owner on Qt5 and Qt6 (three repetitions); the executed upstream geometry comparison also passed 120 cases / 4440 steps."
+    },
+    {
+      "file": "test_cuboid_interaction.py",
+      "test": "TestCuboidInteraction.test_back_center_moves_with_depth_slope",
+      "status": "covered",
+      "owner": "test_qanylabeling_cuboid:CuboidTest.BackCenterMovesWithDepthSlope",
+      "note": "The source fixture and constraints are asserted through the image canvas or its geometry owner on Qt5 and Qt6 (three repetitions); the executed upstream geometry comparison also passed 120 cases / 4440 steps."
+    },
+    {
+      "file": "test_cuboid_interaction.py",
+      "test": "TestCuboidInteraction.test_back_face_drag_crosses_orientation_and_switches_controls",
+      "status": "covered",
+      "owner": "compare_cuboid_upstream.py",
+      "note": "back face drag and visible control switching versus upstream Canvas"
+    },
+    {
+      "file": "test_cuboid_interaction.py",
+      "test": "TestCuboidInteraction.test_visible_back_top_vertex_moves_only_vertically",
+      "status": "covered",
+      "owner": "test_qanylabeling_cuboid:CuboidTest.VisibleBackTopVertexMovesOnlyVertically",
+      "note": "The source fixture and constraints are asserted through the image canvas or its geometry owner on Qt5 and Qt6 (three repetitions); the executed upstream geometry comparison also passed 120 cases / 4440 steps."
+    },
+    {
+      "file": "test_cuboid_interaction.py",
+      "test": "TestCuboidInteraction.test_front_edit_preserves_per_vertex_back_offsets",
+      "status": "covered",
+      "owner": "compare_cuboid_upstream.py",
+      "note": "non-uniform rear offsets case"
+    },
+    {
+      "file": "test_cuboid_interaction.py",
+      "test": "TestCuboidInteraction.test_left_orientation_back_controls_mirror_constraints",
+      "status": "covered",
+      "owner": "test_qanylabeling_cuboid:CuboidTest.LeftOrientationBackControlsMirrorConstraints",
+      "note": "The source fixture and constraints are asserted through the image canvas or its geometry owner on Qt5 and Qt6 (three repetitions); the executed upstream geometry comparison also passed 120 cases / 4440 steps."
+    },
+    {
+      "file": "test_cuboid_interaction.py",
+      "test": "TestCuboidInteraction.test_front_vertex_constraint_keeps_margin",
+      "status": "covered",
+      "owner": "test_qanylabeling_cuboid:CuboidTest.FrontVertexConstraintKeepsMargin",
+      "note": "The source fixture and constraints are asserted through the image canvas or its geometry owner on Qt5 and Qt6 (three repetitions); the executed upstream geometry comparison also passed 120 cases / 4440 steps."
+    },
+    {
+      "file": "test_cuboid_interaction.py",
+      "test": "TestCuboidInteraction.test_cuboid_save_reload_keeps_order_and_depth_vector",
+      "status": "adapted",
+      "owner": "compare_cuboid_upstream.py",
+      "note": "depth vector after randomized sequential edits; save/reload is not covered here"
+    },
+    {
+      "file": "test_cuboid_interaction.py",
+      "test": "TestShapeRegression.test_non_cuboid_nearest_vertex_unchanged",
+      "status": "covered",
+      "owner": "test_qanylabeling_cuboid:CuboidTest.NonCuboidNearestVertexUnchanged",
+      "note": "The source fixture and constraints are asserted through the image canvas or its geometry owner on Qt5 and Qt6 (three repetitions); the executed upstream geometry comparison also passed 120 cases / 4440 steps."
+    }
+  ]
+}

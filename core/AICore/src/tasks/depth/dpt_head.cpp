@@ -105,6 +105,8 @@ ggml_tensor* DptHead::build_depth_graph(ggml_context* ctx,
                                         std::vector<float>* sky_cap,
                                         std::vector<float>* aux_cap) {
     const Config& cfg = ml_.config();
+    // V1/V2 checkpoints multiply align-corners coordinates before dividing.
+    const bool direct_coords = cfg.arch == "depthanything2";
     const int patch = (int)cfg.patch_size;
     const int pw = W / patch, ph = H / patch;
     const int C = (cfg.cat_token ? 2 : 1) * (int)cfg.embed_dim;
@@ -178,29 +180,29 @@ ggml_tensor* DptHead::build_depth_graph(ggml_context* ctx,
             t("head.scratch.rn4.rc2.c1.bias"),
             t("head.scratch.rn4.rc2.c2.weight"),
             t("head.scratch.rn4.rc2.c2.bias"), t("head.scratch.rn4.out.weight"),
-            t("head.scratch.rn4.out.bias"), pw, ph);
+            t("head.scratch.rn4.out.bias"), pw, ph, direct_coords);
     // refinenet3: lateral=l3_rn, size=l2 (2pw,2ph)
-    out = feature_fusion(ctx, out, l3_rn, t("head.scratch.rn3.rc1.c1.weight"),
-                         t("head.scratch.rn3.rc1.c1.bias"),
-                         t("head.scratch.rn3.rc1.c2.weight"),
-                         t("head.scratch.rn3.rc1.c2.bias"),
-                         t("head.scratch.rn3.rc2.c1.weight"),
-                         t("head.scratch.rn3.rc2.c1.bias"),
-                         t("head.scratch.rn3.rc2.c2.weight"),
-                         t("head.scratch.rn3.rc2.c2.bias"),
-                         t("head.scratch.rn3.out.weight"),
-                         t("head.scratch.rn3.out.bias"), 2 * pw, 2 * ph);
+    out = feature_fusion(
+            ctx, out, l3_rn, t("head.scratch.rn3.rc1.c1.weight"),
+            t("head.scratch.rn3.rc1.c1.bias"),
+            t("head.scratch.rn3.rc1.c2.weight"),
+            t("head.scratch.rn3.rc1.c2.bias"),
+            t("head.scratch.rn3.rc2.c1.weight"),
+            t("head.scratch.rn3.rc2.c1.bias"),
+            t("head.scratch.rn3.rc2.c2.weight"),
+            t("head.scratch.rn3.rc2.c2.bias"), t("head.scratch.rn3.out.weight"),
+            t("head.scratch.rn3.out.bias"), 2 * pw, 2 * ph, direct_coords);
     // refinenet2: lateral=l2_rn, size=l1 (4pw,4ph)
-    out = feature_fusion(ctx, out, l2_rn, t("head.scratch.rn2.rc1.c1.weight"),
-                         t("head.scratch.rn2.rc1.c1.bias"),
-                         t("head.scratch.rn2.rc1.c2.weight"),
-                         t("head.scratch.rn2.rc1.c2.bias"),
-                         t("head.scratch.rn2.rc2.c1.weight"),
-                         t("head.scratch.rn2.rc2.c1.bias"),
-                         t("head.scratch.rn2.rc2.c2.weight"),
-                         t("head.scratch.rn2.rc2.c2.bias"),
-                         t("head.scratch.rn2.out.weight"),
-                         t("head.scratch.rn2.out.bias"), 4 * pw, 4 * ph);
+    out = feature_fusion(
+            ctx, out, l2_rn, t("head.scratch.rn2.rc1.c1.weight"),
+            t("head.scratch.rn2.rc1.c1.bias"),
+            t("head.scratch.rn2.rc1.c2.weight"),
+            t("head.scratch.rn2.rc1.c2.bias"),
+            t("head.scratch.rn2.rc2.c1.weight"),
+            t("head.scratch.rn2.rc2.c1.bias"),
+            t("head.scratch.rn2.rc2.c2.weight"),
+            t("head.scratch.rn2.rc2.c2.bias"), t("head.scratch.rn2.out.weight"),
+            t("head.scratch.rn2.out.bias"), 4 * pw, 4 * ph, direct_coords);
     // refinenet1: lateral=l1_rn, scale_factor 2 -> 128x128
     out = feature_fusion(ctx, out, l1_rn, t("head.scratch.rn1.rc1.c1.weight"),
                          t("head.scratch.rn1.rc1.c1.bias"),
@@ -211,7 +213,7 @@ ggml_tensor* DptHead::build_depth_graph(ggml_context* ctx,
                          t("head.scratch.rn1.rc2.c2.weight"),
                          t("head.scratch.rn1.rc2.c2.bias"),
                          t("head.scratch.rn1.out.weight"),
-                         t("head.scratch.rn1.out.bias"), 0, 0);
+                         t("head.scratch.rn1.out.bias"), 0, 0, direct_coords);
     // output_conv1: 3x3 pad1, 128 -> 64
     out = conv2d(ctx, t("head.scratch.out1.weight"),
                  t("head.scratch.out1.bias"), out, 1, 1);
@@ -220,7 +222,7 @@ ggml_tensor* DptHead::build_depth_graph(ggml_context* ctx,
     // upsample to (H,W), + 0.1*UV(64). This shared feature `feat_map` drives
     // BOTH the main head and (metric) the parallel sky head (DPT._forward_impl:
     // feat=fused).
-    out = interp_bilinear_ac(ctx, out, W, H);  // [W,H,feat_half]
+    out = interp_bilinear_ac(ctx, out, W, H, direct_coords);  // [W,H,feat_half]
     ggml_tensor* feat_map = out;
     if (cfg.head_pos_embed) {
         ggml_tensor* pe2 =

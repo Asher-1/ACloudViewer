@@ -46,8 +46,9 @@ typedef struct aicore_tagging_options {
     const char* threshold_path;
     const char* label_embedding_path;
     int32_t cpu_precision; /**< AUTO preserves floating QKV activations in
-                            * RAM Q8's first two high-resolution stages and
-                            * keeps CUDA RAM++ Q8 on its faster MMQ path;
+                            * RAM Q8's first two high-resolution stages, uses
+                            * weight-only CPU RAM++ Q8 arithmetic, and keeps
+                            * CUDA RAM++ Q8 on its MMQ path;
                             * UPSTREAM retains the original CPU activation
                             * quantization and the weight-only CUDA Q8 graph.
                             * Caption math is unchanged.

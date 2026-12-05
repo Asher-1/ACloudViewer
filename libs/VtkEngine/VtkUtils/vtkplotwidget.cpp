@@ -36,7 +36,7 @@ VtkPlotWidgetPrivate::~VtkPlotWidgetPrivate() {
     VtkUtils::vtkSafeDelete(contextView);
 }
 
-VtkPlotWidget::VtkPlotWidget(QWidget* parent) : QVTKOpenGLNativeWidget(parent) {
+VtkPlotWidget::VtkPlotWidget(QWidget* parent) : QVTKOpenGLWidgetBase(parent) {
     setWindowTitle(tr("ChartXY"));
     d_ptr = new VtkPlotWidgetPrivate;
     init();

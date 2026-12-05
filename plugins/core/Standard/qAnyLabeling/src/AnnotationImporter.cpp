@@ -21,10 +21,18 @@
 #include <QXmlStreamReader>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <limits>
 
 #include "AnnotationDocument.h"
 #include "MaskPolygon.h"
+
+QStringList splitLabelTextLines(const QByteArray& bytes) {
+    QByteArray text = bytes;
+    if (text.startsWith("\xEF\xBB\xBF")) text.remove(0, 3);
+    return QString::fromUtf8(text).split(QLatin1Char('\n'));
+}
 
 namespace {
 
@@ -146,10 +154,10 @@ YoloImport importYolo(const QByteArray& labels,
         QJsonArray shapes;
         int maxKeypoints = 0;
         for (const PoseClass& poseClass : poseConfig->classes)
-            maxKeypoints = std::max(maxKeypoints, poseClass.keypoints.size());
+            maxKeypoints = std::max(maxKeypoints,
+                                    qtCompatSizeInt(poseClass.keypoints));
         const int stride = poseConfig->hasVisible ? 3 : 2;
-        const QStringList lines =
-                QString::fromUtf8(labels).split(QLatin1Char('\n'));
+        const QStringList lines = splitLabelTextLines(labels);
         const QRegularExpression whitespace(QStringLiteral("\\s+"));
         for (int lineIndex = 0; lineIndex < lines.size(); ++lineIndex) {
             const QString line = lines[lineIndex].trimmed();
@@ -222,7 +230,7 @@ YoloImport importYolo(const QByteArray& labels,
                         {QStringLiteral("shape_type"), QStringLiteral("point")},
                         {QStringLiteral("flags"), QJsonObject()},
                         {QStringLiteral("points"),
-                         QJsonArray{QJsonArray{x, y}}},
+                         QJsonArray{QJsonValue(QJsonArray{x, y})}},
                         {QStringLiteral("group_id"), group},
                         {QStringLiteral("description"), QJsonValue::Null},
                         {QStringLiteral("difficult"), visibility == 1},
@@ -244,8 +252,7 @@ YoloImport importYolo(const QByteArray& labels,
         return result;
     }
     QJsonArray shapes;
-    const QStringList lines =
-            QString::fromUtf8(labels).split(QLatin1Char('\n'));
+    const QStringList lines = splitLabelTextLines(labels);
     const QRegularExpression whitespace(QStringLiteral("\\s+"));
     for (int lineIndex = 0; lineIndex < lines.size(); ++lineIndex) {
         const QString line = lines[lineIndex].trimmed();
@@ -320,6 +327,97 @@ YoloImport importYolo(const QByteArray& labels,
     result.count = shapes.size();
     result.document = {{QStringLiteral("version"), annotationFormatVersion()},
                        {QStringLiteral("flags"), QJsonObject()},
+                       {QStringLiteral("shapes"), shapes},
+                       {QStringLiteral("imagePath"), imageName},
+                       {QStringLiteral("imageData"), QJsonValue::Null},
+                       {QStringLiteral("imageHeight"), size.height()},
+                       {QStringLiteral("imageWidth"), size.width()}};
+    return result;
+}
+
+AnnotationImport importMmgd(const QByteArray& json,
+                            const QStringList& classes,
+                            const QHash<QString, double>& thresholds,
+                            const QString& imageName,
+                            const QSize& size) {
+    AnnotationImport result;
+    QJsonParseError error;
+    const QJsonDocument parsed = QJsonDocument::fromJson(json, &error);
+    if (!size.isValid() || size.isEmpty() ||
+        error.error != QJsonParseError::NoError || !parsed.isObject()) {
+        result.error =
+                QStringLiteral("Invalid MM-Grounding-DINO JSON or image size");
+        return result;
+    }
+    const QJsonObject record = parsed.object();
+    for (const auto* key : {"labels", "scores", "bboxes"}) {
+        if (!record.value(QLatin1String(key)).isArray()) {
+            result.error = QStringLiteral(
+                    "MM-Grounding-DINO needs labels, scores and bboxes arrays");
+            return result;
+        }
+    }
+    const QJsonArray labels = record.value(QStringLiteral("labels")).toArray();
+    const QJsonArray scores = record.value(QStringLiteral("scores")).toArray();
+    const QJsonArray boxes = record.value(QStringLiteral("bboxes")).toArray();
+    if (labels.size() != scores.size() || labels.size() != boxes.size()) {
+        result.error = QStringLiteral("MM-Grounding-DINO array lengths differ");
+        return result;
+    }
+    QJsonArray shapes;
+    for (int i = 0; i < labels.size(); ++i) {
+        const double index = labels[i].toDouble(-1);
+        const double score =
+                scores[i].toDouble(std::numeric_limits<double>::quiet_NaN());
+        if (!std::isfinite(index) || index < 0 || index != std::floor(index) ||
+            !std::isfinite(score) || score < 0 || score > 1) {
+            result.error = QStringLiteral(
+                                   "Invalid MM-Grounding-DINO label or score "
+                                   "at row %1")
+                                   .arg(i + 1);
+            return result;
+        }
+        if (index >= classes.size()) continue;
+        const QString label = classes[int(index)];
+        const auto threshold = thresholds.constFind(label);
+        if (threshold == thresholds.cend() || score < threshold.value())
+            continue;
+        const QJsonArray bbox = boxes[i].toArray();
+        if (bbox.size() != 4 ||
+            std::any_of(bbox.begin(), bbox.end(),
+                        [](const QJsonValue& value) {
+                            return !value.isDouble() ||
+                                   !std::isfinite(value.toDouble());
+                        }) ||
+            bbox[2].toDouble() <= bbox[0].toDouble() ||
+            bbox[3].toDouble() <= bbox[1].toDouble()) {
+            result.error =
+                    QStringLiteral("Invalid MM-Grounding-DINO bbox at row %1")
+                            .arg(i + 1);
+            return result;
+        }
+        // Format the original binary value directly, matching Python's
+        // round(score, 2) without rounding score * 100 first.
+        char rounded[16];
+        std::snprintf(rounded, sizeof(rounded), "%.2f", score);
+        shapes.append(QJsonObject{
+                {QStringLiteral("label"), label},
+                {QStringLiteral("score"), std::strtod(rounded, nullptr)},
+                {QStringLiteral("description"), QString()},
+                {QStringLiteral("points"),
+                 QJsonArray{QJsonArray{bbox[0], bbox[1]},
+                            QJsonArray{bbox[2], bbox[1]},
+                            QJsonArray{bbox[2], bbox[3]},
+                            QJsonArray{bbox[0], bbox[3]}}},
+                {QStringLiteral("group_id"), QJsonValue::Null},
+                {QStringLiteral("difficult"), false},
+                {QStringLiteral("shape_type"), QStringLiteral("rectangle")},
+                {QStringLiteral("flags"), QJsonObject()}});
+    }
+    result.count = shapes.size();
+    result.document = {{QStringLiteral("version"), annotationFormatVersion()},
+                       {QStringLiteral("flags"), QJsonObject()},
+                       {QStringLiteral("checked"), false},
                        {QStringLiteral("shapes"), shapes},
                        {QStringLiteral("imagePath"), imageName},
                        {QStringLiteral("imageData"), QJsonValue::Null},
@@ -455,11 +553,16 @@ AnnotationImport importDota(const QByteArray& text,
     }
     QJsonArray shapes;
     const QRegularExpression whitespace(QStringLiteral("\\s+"));
-    const QStringList lines = QString::fromUtf8(text).split(QLatin1Char('\n'));
+    const QStringList lines = splitLabelTextLines(text);
     for (int line = 0; line < lines.size(); ++line) {
         const QStringList fields = lines[line].trimmed().split(
                 whitespace, QtCompat::SkipEmptyParts);
         if (fields.isEmpty()) continue;
+        // Official DOTA labelTxt files start with imagesource/gsd headers.
+        if (fields.first().startsWith("imagesource:") ||
+            fields.first().startsWith("gsd:")) {
+            continue;
+        }
         if (fields.size() != 10) {
             result.error = QStringLiteral(
                                    "Line %1: DOTA needs 8 coordinates, label, "
@@ -762,7 +865,7 @@ CocoImport importCoco(const QByteArray& json, CocoFormat format) {
                              QStringLiteral("point")},
                             {QStringLiteral("flags"), QJsonObject()},
                             {QStringLiteral("points"),
-                             QJsonArray{QJsonArray{px, py}}},
+                             QJsonArray{QJsonValue(QJsonArray{px, py})}},
                             {QStringLiteral("group_id"), group},
                             {QStringLiteral("description"), QJsonValue::Null},
                             {QStringLiteral("difficult"), visibility == 1},

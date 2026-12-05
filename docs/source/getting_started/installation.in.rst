@@ -31,19 +31,19 @@ Download wheel files from `GitHub Releases <https://github.com/Asher-1/ACloudVie
    wget https://github.com/Asher-1/ACloudViewer/releases/download/v@cv_version@/cloudviewer_cpu-@cv_version@-cp313-cp313-manylinux_2_35_x86_64.whl
    pip install cloudviewer_cpu-@cv_version@-cp313-cp313-manylinux_2_35_x86_64.whl
 
-**macOS (ARM64, Python 3.12)**
+**macOS (ARM64, Python 3.13)**
 
 .. code-block:: bash
 
-   wget https://github.com/Asher-1/ACloudViewer/releases/download/v@cv_version@/cloudViewer-@cv_version@-cp312-cp312-macosx_11_0_arm64.whl
-   pip install cloudViewer-@cv_version@-cp312-cp312-macosx_11_0_arm64.whl
+   wget https://github.com/Asher-1/ACloudViewer/releases/download/v@cv_version@/cloudViewer-@cv_version@-cp313-cp313-macosx_11_0_arm64.whl
+   pip install cloudViewer-@cv_version@-cp313-cp313-macosx_11_0_arm64.whl
 
-**Windows (Python 3.12, CUDA)**
+**Windows (Python 3.13, CUDA)**
 
 .. code-block:: powershell
 
    # Download from GitHub Releases
-   pip install cloudViewer-@cv_version@-cp312-cp312-win_amd64.whl
+   pip install cloudViewer-@cv_version@-cp313-cp313-win_amd64.whl
 
 .. tip::
    
@@ -187,7 +187,7 @@ Import Errors (Python)
 
 If you get ``ImportError``:
 
-1. Check Python version (3.8-3.12 supported)
+1. Check Python version (3.10-3.13 supported)
 2. Ensure correct wheel file for your system
 3. Install in a clean virtual environment
 

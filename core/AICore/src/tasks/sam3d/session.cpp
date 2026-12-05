@@ -561,7 +561,10 @@ ggml_tensor* build_fuser(GraphContext& gctx,
         return t->type == GGML_TYPE_F32 ? t : ggml_cast(ctx, t, GGML_TYPE_F32);
     };
     auto matmul_weight = [&](ggml_tensor* t) {
-        return ggml_is_quantized(t->type) ? t : as_f32(t);
+        // One-shot fuser graph: F32-upcast K-quant weights so the projections
+        // run the strict_f32 PREC contract (the backend quantized GEMM uses
+        // half-precision MMA math and drifts from the true-F32 contract).
+        return as_f32(t);
     };
     ggml_tensor* idx_emb =
             as_f32(m.get(cemb_prefix + ".idx_emb"));  // ne = [C, n_groups]
@@ -575,12 +578,15 @@ ggml_tensor* build_fuser(GraphContext& gctx,
                 gb_layer_norm(ctx, x, as_f32(m.get(p + ".proj_ln.weight")),
                               as_f32(m.get(p + ".proj_ln.bias")), 1e-5f);
         ggml_tensor* g1 = gb_linear(
-                ctx, matmul_weight(m.get(p + ".proj.w1.weight")), nullptr, h);
+                ctx, matmul_weight(m.get(p + ".proj.w1.weight")), nullptr, h,
+                /*strict_f32=*/true);
         ggml_tensor* g3 = gb_linear(
-                ctx, matmul_weight(m.get(p + ".proj.w3.weight")), nullptr, h);
+                ctx, matmul_weight(m.get(p + ".proj.w3.weight")), nullptr, h,
+                /*strict_f32=*/true);
         ggml_tensor* act = ggml_mul(ctx, ggml_silu(ctx, g1), g3);
         ggml_tensor* o = gb_linear(
-                ctx, matmul_weight(m.get(p + ".proj.w2.weight")), nullptr, act);
+                ctx, matmul_weight(m.get(p + ".proj.w2.weight")), nullptr, act,
+                /*strict_f32=*/true);
         ggml_tensor* pe =
                 ggml_view_1d(ctx, idx_emb, C, s.pos_idx * C * sizeof(float));
         o = ggml_add(ctx, o, pe);  // (C,1) broadcasts over (C,n)
@@ -1395,6 +1401,19 @@ int cmd_e2e(const E2eOptions& opt) {
         // SS debug probe: ss_flow_graph's build() short-circuits and returns
         // the debug-stage tensor as the only output when debug_stage is set.
         if (!opt.debug_stage.empty()) sfg.debug_stage = opt.debug_stage;
+        // Full-graph taps: comma-separated intermediate names captured as
+        // extra outputs (no short-circuit; the production node set stays).
+        if (!opt.debug_taps.empty()) {
+            size_t pos = 0;
+            while (pos < opt.debug_taps.size()) {
+                const size_t comma = opt.debug_taps.find(',', pos);
+                const std::string name = opt.debug_taps.substr(
+                        pos, comma == std::string::npos ? comma : comma - pos);
+                if (!name.empty()) sfg.tap_names.push_back(name);
+                if (comma == std::string::npos) break;
+                pos = comma + 1;
+            }
+        }
         auto outs = sfg.build();  // dict order: 6drot, scale, shape,
                                   // translation, ts
         ggml_cgraph* fgraph = ggml_new_graph_custom(fg.ctx(), 32768, false);
@@ -1402,14 +1421,30 @@ int cmd_e2e(const E2eOptions& opt) {
             ggml_set_output(o);
             ggml_build_forward_expand(fgraph, o);
         }
+        for (auto& tp : sfg.taps) {
+            ggml_set_output(tp.second);
+            ggml_build_forward_expand(fgraph, tp.second);
+        }
         record_dtype_contract_graph("ss_flow", fgraph);
-        // ACV: hoist invariant weight dequantize/upcast CPY out of the per-step
+        // Hoist the invariant weight dequantize/upcast CPY out of the per-step
         // replay. A weight CPY (src is a leaf GGUF tensor) yields the same F32
-        // values on every Euler/CFG step; computing it once into a persistent
-        // buffer removes ~963M redundant elements per replay (bit-exact).
-        // Metal-only; CUDA/Vulkan keep their existing per-replay path.
+        // values on every Euler/CFG step; computing it once into an external
+        // persistent buffer removes ~963M redundant elements per replay
+        // (bit-exact). Metal-only; CUDA/Vulkan keep their existing per-replay
+        // path.
         std::vector<ggml_tensor*> weight_cpy;
         std::vector<ggml_backend_buffer_t> weight_bufs;
+        // Cross-attn K/V GEMMs are pure functions of the step-invariant cond
+        // tokens (their weight operand is a hoisted weight CPY), so every
+        // Euler/CFG replay recomputes identical values. Hoist them like the
+        // weight CPYs, with one persistent buffer per CFG variant (real cond
+        // / zeroed cond); the replay only swaps the active variant pointer.
+        struct KvHoist {
+            ggml_tensor* node;
+            ggml_backend_buffer_t cond_buf;
+            ggml_backend_buffer_t zeros_buf;
+        };
+        std::vector<KvHoist> kv_hoist;
         bool hoist_weights = be_is_metal(ssf.backend->device_name()) &&
                              sfg.debug_stage.empty();
         if (hoist_weights) {
@@ -1433,6 +1468,27 @@ int cmd_e2e(const E2eOptions& opt) {
                     weight_cpy.push_back(n);
                 }
             }
+            for (int i = 0; i < ggml_graph_n_nodes(fgraph); i++) {
+                ggml_tensor* n = ggml_graph_node(fgraph, i);
+                if (n->op != GGML_OP_MUL_MAT || n->src[1] != sfg.cond) continue;
+                KvHoist kh;
+                kh.node = n;
+                kh.cond_buf = ggml_backend_buft_alloc_buffer(
+                        ssf.backend->weights_buffer_type(), ggml_nbytes(n));
+                kh.zeros_buf = ggml_backend_buft_alloc_buffer(
+                        ssf.backend->weights_buffer_type(), ggml_nbytes(n));
+                if (!kh.cond_buf || !kh.zeros_buf) {
+                    LOGE("e2e: ss kv buffer alloc failed");
+                    return 1;
+                }
+                // Bind the cond variant BEFORE alloc so the gallocr treats
+                // the node as external; the zeros variant is filled by the
+                // second prep replay below.
+                n->data = ggml_backend_buffer_get_base(kh.cond_buf);
+                n->buffer = kh.cond_buf;
+                ggml_set_output(n);
+                kv_hoist.push_back(kh);
+            }
         }
         if (!ssf.backend->alloc(fgraph)) {
             LOGE("e2e: ss flow alloc failed");
@@ -1455,6 +1511,43 @@ int cmd_e2e(const E2eOptions& opt) {
         LOGI("e2e: ss flow graph built (%d nodes)", ggml_graph_n_nodes(fgraph));
 
         std::vector<float> zeros_cond(ss_cond.size(), 0.0f);
+        if (hoist_weights && !kv_hoist.empty()) {
+            // One prep replay per CFG variant fills the persistent K/V
+            // buffers with the same kernel/operands the per-step graph would
+            // use (bit-exact); the main loop then skips the GEMM nodes and
+            // only swaps the active variant pointer.
+            ggml_cgraph* kv_prep =
+                    ggml_new_graph_custom(fg.ctx(), 32768, false);
+            for (auto& kh : kv_hoist)
+                ggml_build_forward_expand(kv_prep, kh.node);
+            for (int variant = 0; variant < 2; variant++) {
+                for (auto& kh : kv_hoist) {
+                    ggml_backend_buffer_t buf =
+                            variant == 0 ? kh.cond_buf : kh.zeros_buf;
+                    kh.node->data = ggml_backend_buffer_get_base(buf);
+                    kh.node->buffer = buf;
+                }
+                const std::vector<float>& cv =
+                        variant == 0 ? ss_cond : zeros_cond;
+                if (!ssf.backend->set_input_f32(sfg.cond, cv.data(),
+                                                cv.size())) {
+                    LOGE("e2e: ss kv prep cond upload failed");
+                    return 1;
+                }
+                if (!ssf.backend->run(kv_prep)) {
+                    LOGE("e2e: ss kv prep failed");
+                    return 1;
+                }
+            }
+            for (auto& kh : kv_hoist) {
+                kh.node->data = ggml_backend_buffer_get_base(kh.cond_buf);
+                kh.node->buffer = kh.cond_buf;
+                kh.node->flags &= ~GGML_TENSOR_FLAG_COMPUTE;
+            }
+            LOGI("e2e: ss flow hoisted %zu cross-attn K/V GEMMs (2 CFG "
+                 "variants)",
+                 kv_hoist.size());
+        }
         // Table values are invariant for all Euler/CFG replays. A Vulkan A/B
         // experiment produced different sparse coordinates when caching this
         // input, so the path remains opt-in until buffer lifetime is proven.
@@ -1511,6 +1604,12 @@ int cmd_e2e(const E2eOptions& opt) {
                      rb_c[0], rb_x[0], t_v, (zero_cond ? 0.0f : ss_cond[0]),
                      x_shape[0]);
             }
+            for (auto& kh : kv_hoist) {
+                ggml_backend_buffer_t buf =
+                        zero_cond ? kh.zeros_buf : kh.cond_buf;
+                kh.node->data = ggml_backend_buffer_get_base(buf);
+                kh.node->buffer = buf;
+            }
             return ssf.backend->run(fgraph);
         };
         auto get_outs = [&](std::vector<std::vector<float>>& v) {
@@ -1536,7 +1635,10 @@ int cmd_e2e(const E2eOptions& opt) {
             // block (b0_adaln -> b0_qkv -> b0_attn_out -> b0_res ...).
             // The decoder boundary names (im2col/gemm/convout) are handled by
             // the SS decoder probe further down.
-            if (outs.size() != 1) {
+            // Debug stages short-circuit to one tensor, or two for the
+            // dual-stream slots (proj_in / blockN: shape + pose). The full
+            // 5-output graph means the stage name did not match any slot.
+            if (outs.empty() || outs.size() > 2) {
                 LOGE("e2e: ss debug stage '%s' did not short-circuit build",
                      sfg.debug_stage.c_str());
                 return 1;
@@ -1546,21 +1648,24 @@ int cmd_e2e(const E2eOptions& opt) {
                 LOGE("e2e: ss debug probe run failed");
                 return 1;
             }
-            std::vector<float> vals;
-            if (!ssf.backend->get_tensor_f32(outs[0], vals)) {
-                LOGE("e2e: ss debug probe readback failed");
-                return 1;
+            for (size_t oi = 0; oi < outs.size(); oi++) {
+                std::vector<float> vals;
+                if (!ssf.backend->get_tensor_f32(outs[oi], vals)) {
+                    LOGE("e2e: ss debug probe readback failed");
+                    return 1;
+                }
+                const std::string suffix =
+                        outs.size() > 1 ? "_" + std::to_string(oi) : "";
+                const std::string dbg_out =
+                        (dbg_dir.empty() ? "" : dbg_dir + "/") + "ss_dbg_" +
+                        sfg.debug_stage + suffix + ".samt";
+                save_raw_tensor_f32(
+                        dbg_out,
+                        std::vector<int64_t>{outs[oi]->ne[0], outs[oi]->ne[1]},
+                        vals.data());
+                LOGI("e2e: ss debug stage '%s' dumped (%zu elems) -> %s",
+                     sfg.debug_stage.c_str(), vals.size(), dbg_out.c_str());
             }
-            const std::string dbg_out =
-                    dbg_dir.empty()
-                            ? "ss_dbg_" + sfg.debug_stage + ".samt"
-                            : dbg_dir + "/ss_dbg_" + sfg.debug_stage + ".samt";
-            save_raw_tensor_f32(
-                    dbg_out,
-                    std::vector<int64_t>{outs[0]->ne[0], outs[0]->ne[1]},
-                    vals.data());
-            LOGI("e2e: ss debug stage '%s' dumped (%zu elems) -> %s",
-                 sfg.debug_stage.c_str(), vals.size(), dbg_out.c_str());
             return 0;
         }
         for (int step = 0; step < ss_steps; ++step) {
@@ -1571,6 +1676,23 @@ int cmd_e2e(const E2eOptions& opt) {
             }
             std::vector<std::vector<float>> vc;
             get_outs(vc);
+            if (step == 0 && !dbg_dir.empty()) {
+                for (auto& tp : sfg.taps) {
+                    std::vector<float> tv;
+                    if (!ssf.backend->get_tensor_f32(tp.second, tv)) {
+                        LOGE("e2e: ss tap '%s' readback failed",
+                             tp.first.c_str());
+                        return 1;
+                    }
+                    save_raw_tensor_f32(
+                            dbg_dir + "/ss_tap_" + tp.first + ".samt",
+                            std::vector<int64_t>{tp.second->ne[0],
+                                                 tp.second->ne[1]},
+                            tv.data());
+                }
+                if (!sfg.taps.empty())
+                    LOGI("e2e: ss taps dumped (%zu)", sfg.taps.size());
+            }
             std::vector<std::vector<float>> vu;
             const bool cfg_active = t_v >= kSsCfgStart && t_v <= kSsCfgEnd;
             if (cfg_active) {
@@ -1646,6 +1768,11 @@ int cmd_e2e(const E2eOptions& opt) {
         LOGI("e2e: ss flow done in %.1fs", elapsed_seconds());
         for (auto* b : weight_bufs) ggml_backend_buffer_free(b);
         weight_bufs.clear();
+        for (auto& kh : kv_hoist) {
+            ggml_backend_buffer_free(kh.cond_buf);
+            ggml_backend_buffer_free(kh.zeros_buf);
+        }
+        kv_hoist.clear();
         ssf.close();
         if (!dbg_dir.empty())
             save_raw_tensor_f32(dbg_dir + "/e2e_ss_shape_latent.samt",
@@ -2275,7 +2402,13 @@ int cmd_e2e(const E2eOptions& opt) {
     gs.backend->get_tensor_f32(pert, perturb);
     GGML_ASSERT(perturb.size() == static_cast<size_t>(GS_NGAUSS * 3));
 
-    GraphContext gg;
+    // Same per-bucket tensor explosion as the mesh decoder: the portable
+    // swin path materializes one tensor object per attention bucket, so a
+    // large real-surface support exhausts the default 32 MB pool mid-build
+    // and ggml_new_graph_custom then dereferences the NULL object returned
+    // by ggml_new_object (SIGSEGV). Reserve the same headroom as
+    // run_mesh_decoder.
+    GraphContext gg(256u * 1024 * 1024);
     GsDecoderGraph gdg;
     gdg.g = &gg;
     gdg.m = gs.model.get();

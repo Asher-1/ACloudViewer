@@ -310,14 +310,18 @@ struct Model {
                     caption && source->type == GGML_TYPE_F16 &&
                     (name.rfind(architecture + ".tag_encoder.", 0) == 0 ||
                      name.rfind(architecture + ".text_decoder.", 0) == 0);
-            // CUDA MMQ quantizes activations as well as the GGUF weight.
-            // Dequantizing once at load keeps the weight-only Q8 contract
-            // without re-dequantizing every weight on each matmul call.
-            // RAM++ AUTO keeps its faster native MMQ path unless UPSTREAM
-            // arithmetic is requested.
+            // Quantized matmul quantizes activations as well as the GGUF
+            // weight. Dequantizing once at load keeps the weight-only Q8
+            // contract without re-dequantizing every weight on each matmul
+            // call. CPU RAM++ AUTO also needs weight-only arithmetic to retain
+            // the source-selected tags. UPSTREAM keeps the original CPU Q8
+            // path.
             const bool q8_weight_only =
-                    is_cuda && !caption && ggml_is_quantized(source->type) &&
-                    (architecture != "ram_plus" || upstream_q8_arithmetic);
+                    !caption && ggml_is_quantized(source->type) &&
+                    ((is_cuda &&
+                      (architecture != "ram_plus" || upstream_q8_arithmetic)) ||
+                     (is_cpu && architecture == "ram_plus" &&
+                      !upstream_q8_arithmetic));
             Tensor *dst =
                     q8_weight_only
                             ? ggml_new_tensor(weights, GGML_TYPE_F16,

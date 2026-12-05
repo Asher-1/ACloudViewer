@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 //
-// RMBG-2.0 (BRIA background removal) C API. In-tree port of
+// RMBG-1.4 and RMBG-2.0 (BRIA background removal) C API. Extends the port of
 // https://github.com/Asher-1/RMBG-2.0-GGML.
 //
 // The engine lives in core/AICore/src/tasks/rmbg/ and is accelerated by ggml
@@ -66,6 +66,12 @@ AICORE_CAPI void aicore_rmbg_options_set_device(aicore_rmbg_options* opts,
 AICORE_CAPI void aicore_rmbg_options_set_threads(aicore_rmbg_options* opts,
                                                  int n_threads);
 
+/** Select linear alpha resizing followed by per-image min/max normalization
+ *  and Pillow-compatible RGBA masking (enable != 0). Default 0 preserves the
+ *  bicubic alpha and original RGB contract. Used by source annotation tasks. */
+AICORE_CAPI void aicore_rmbg_options_set_normalized_linear_matting(
+        aicore_rmbg_options* opts, int enable);
+
 /** Select the math profile (default "optimized"): one of "default",
  *  "optimized", "strict", "fast", "unsafe-fast".
  *  "optimized" — historical default: Vulkan coopmat whitelist + scalar
@@ -105,7 +111,7 @@ AICORE_CAPI void aicore_rmbg_options_set_vulkan_deform_project(
 AICORE_CAPI void aicore_rmbg_options_set_vulkan_flash_attn(
         aicore_rmbg_options* opts, const char* mode);
 
-/** Load the unified RMBG-2.0 GGUF (encoder + decoder in one file). Returns
+/** Load a unified RMBG-1.4 or RMBG-2.0 GGUF. Returns
  *  NULL on failure; inspect aicore_rmbg_last_error() for the reason. */
 AICORE_CAPI aicore_rmbg_ctx* aicore_rmbg_load_opts(
         const char* gguf_path, const aicore_rmbg_options* opts);

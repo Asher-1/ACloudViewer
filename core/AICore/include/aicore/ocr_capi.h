@@ -161,7 +161,7 @@ typedef struct aicore_ocr_box {
     float quad[4][2]; /**< corner polygon, image pixel coordinates */
     const char* text; /**< UTF-8 transcription (owned by the result) */
     float score;      /**< recognition confidence */
-    char language[8]; /**< script tag from the rec catalog entry */
+    char language[8]; /**< script tag from the embedded rec source identity */
 } aicore_ocr_box;
 
 typedef struct aicore_ocr_region {

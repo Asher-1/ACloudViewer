@@ -56,6 +56,18 @@ float sigmoid(float x);
  *  (pi3 family): world = M[:3,:3] * cam + M[:3,3]. */
 void transform_by_c2w(const float* pose16, const float* cam, float* out_world);
 
+/** Display focal of the official viewer camera layer (camera-layer.js):
+ *  models that publish no intrinsics (Pi4) still get frusta synthesized
+ *  from pose + image aspect — corners (+-aspect, +-1, 2.5), i.e.
+ *  tan(vfov/2) = 1/2.5, so the nominal focal is 1.25 * imageHeight.
+ *  Published focals pass through untouched. */
+float camera_layer_focal_px(float published_focal_px, int image_height);
+
+/** The official CameraLayer draws at most 72 cameras sampled along the
+ *  trajectory (point-sampling.js linspaceIndices:
+ *  floor(i * (total-1) / (count-1)), count = min(total, 72)). */
+std::vector<int> camera_layer_view_indices(int view_count);
+
 // ---- official end-to-end filter stack (upstream e2e_full_scene.py) -------
 
 /** Official visual_util.depth_edge: per-pixel 1 when the 3x3 depth window
@@ -64,6 +76,20 @@ void transform_by_c2w(const float* pose16, const float* cam, float* out_world);
  *  \p out_mask has h*w entries (1 = edge, drop it). */
 void depth_edge_mask(
         const float* depth, int h, int w, float rtol, uint8_t* out_mask);
+
+/** Official Pi4 display confidence rule (pi4/postprocess.py geometry_confidence
+ *  + pi4/geometry.py depth_normal_edge, Space 37c42173): 1 where the published
+ *  confidence is 0 - an invalid pixel (non-finite camera-frame point, z <= 0,
+ *  non-finite or negative confidence) or a depth-normal edge (3x3 depth jump
+ *  > 3% AND a local normal discontinuity > 5 degrees over the 4-neighbour
+ *  cross-product normals, the normal edges dilated 3x3; invalid pixels never
+ *  contribute). \p points are camera-frame points (h*w*3), \p confidence h*w,
+ *  \p out_mask h*w. */
+void geometry_confidence_zero_mask(const float* points,
+                                   const float* confidence,
+                                   int h,
+                                   int w,
+                                   uint8_t* out_mask);
 
 /** Linear-interpolated percentile over the m finite entries of \p v -
  *  the numpy.percentile / torch.quantile default: rank r = p/100*(m-1),

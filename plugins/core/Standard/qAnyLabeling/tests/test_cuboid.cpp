@@ -5,11 +5,15 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 
+#include <gtest/gtest.h>
+
 #include <QApplication>
 #include <QFile>
 #include <QJsonDocument>
 #include <QLineF>
 #include <QMouseEvent>
+#include <QSettings>
+#include <QTemporaryDir>
 #include <cmath>
 #include <cstdio>
 
@@ -17,7 +21,7 @@
 
 namespace {
 bool check(bool condition, const char* message) {
-    if (!condition) std::fprintf(stderr, "%s\n", message);
+    EXPECT_TRUE(condition) << message;
     return condition;
 }
 
@@ -101,10 +105,12 @@ bool upstreamReference(const QString& filename) {
     return true;
 }
 
+// The canvas fits the image (source scale_fit_window, int(100 * scale)) and
+// the zooms below keep it centred, so the image origin follows the scale.
 void mouse(AnnotationCanvas& canvas,
            QEvent::Type type,
-           const QPointF& imagePoint,
-           double scale = 1.0) {
+           const QPointF& imagePoint) {
+    const double scale = canvas.zoomFactor();
     const QPointF origin((canvas.width() - 400 * scale) / 2.0,
                          (canvas.height() - 400 * scale) / 2.0);
     QMouseEvent event(
@@ -114,13 +120,10 @@ void mouse(AnnotationCanvas& canvas,
     QCoreApplication::sendEvent(&canvas, &event);
 }
 
-void drag(AnnotationCanvas& canvas,
-          const QPointF& from,
-          const QPointF& to,
-          double scale = 1.0) {
-    mouse(canvas, QEvent::MouseButtonPress, from, scale);
-    mouse(canvas, QEvent::MouseMove, to, scale);
-    mouse(canvas, QEvent::MouseButtonRelease, to, scale);
+void drag(AnnotationCanvas& canvas, const QPointF& from, const QPointF& to) {
+    mouse(canvas, QEvent::MouseButtonPress, from);
+    mouse(canvas, QEvent::MouseMove, to);
+    mouse(canvas, QEvent::MouseButtonRelease, to);
 }
 
 bool interactions() {
@@ -282,14 +285,14 @@ bool interactions() {
     reset();
     // Control editing remains valid outside image bounds and at another zoom.
     canvas.setZoomFactor(2);
-    drag(canvas, QPointF(80, 100), QPointF(-20, 80), 2);
+    drag(canvas, QPointF(80, 100), QPointF(-20, 80));
     if (!check(canvas.shapes().first().points[0] == QPointF(-20, 80),
                "Cuboid control edits must use unclipped image coordinates at "
                "any zoom"))
         return false;
 
     reset();
-    drag(canvas, QPointF(145, 170), QPointF(-55, 170), 2);
+    drag(canvas, QPointF(145, 170), QPointF(-55, 170));
     if (!check(canvas.shapes().first().points[0] == QPointF(-120, 100),
                "Whole cuboids must remain movable beyond the image boundary"))
         return false;
@@ -318,10 +321,171 @@ bool interactions() {
 }
 }  // namespace
 
+TEST(CuboidTest, CanvasInteractions) { ASSERT_TRUE(interactions()); }
+
+namespace {
+QVector<QPointF> sourceCuboid(double dx = 24, double dy = -12) {
+    QVector<QPointF> points{{20, 30}, {120, 30}, {120, 140}, {20, 140}};
+    for (int i = 0; i < 4; ++i) points.append(points[i] + QPointF(dx, dy));
+    return points;
+}
+}  // namespace
+
+TEST(CuboidTest, ControlsRequireSelection) {
+    AnnotationCanvas canvas;
+    canvas.resize(424, 424);
+    QImage image(400, 400, QImage::Format_RGB32);
+    image.fill(Qt::black);
+    canvas.setImage(image);
+    canvas.setShowLabels(false);
+    canvas.setCrosshair(false, 2, Qt::green, .5);
+    canvas.setShapeStyle(12, 1);
+    canvas.setShapeStyleColors(Qt::white, Qt::transparent, Qt::cyan, Qt::white,
+                               Qt::transparent, Qt::cyan);
+    AnnotationShape shape;
+    shape.type = QStringLiteral("cuboid");
+    shape.points = sourceCuboid();
+    canvas.setShapes({shape});
+    canvas.show();
+    QApplication::processEvents();
+    const QPointF origin((canvas.width() - 400 * canvas.zoomFactor()) / 2,
+                         (canvas.height() - 400 * canvas.zoomFactor()) / 2);
+    QMouseEvent hover(QEvent::MouseMove,
+                      origin + QPointF(70, 80) * canvas.zoomFactor(),
+                      Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(&canvas, &hover);
+    const auto controls = [&] {
+        const QImage rendered = canvas.grab().toImage();
+        int count = 0;
+        for (int y = 0; y < rendered.height(); ++y)
+            for (int x = 0; x < rendered.width(); ++x) {
+                const QColor c = rendered.pixelColor(x, y);
+                count += c.red() < 50 && c.green() > 200 && c.blue() > 200;
+            }
+        return count;
+    };
+    EXPECT_EQ(controls(), 0);
+    canvas.selectShape(0);
+    EXPECT_GT(controls(), 0);
+}
+
+TEST(CuboidTest, TopFaceDragIsInvalid) {
+    auto points = sourceCuboid(30, -10);
+    const auto before = points;
+    EXPECT_FALSE(annotationCuboid::moveFace(
+            points, annotationCuboid::Face::None, {0, -20}, 5));
+    EXPECT_EQ(points, before);
+}
+
+TEST(CuboidTest, BackCenterHasFrontMarginConstraint) {
+    auto points = sourceCuboid();
+    ASSERT_TRUE(annotationCuboid::moveControl(
+            points, annotationCuboid::BackRightCenter, {-80, 0}, 5));
+    EXPECT_GE(annotationCuboid::controlPoint(points,
+                                             annotationCuboid::BackRightCenter)
+                      .x(),
+              122);
+}
+
+TEST(CuboidTest, BackCenterMovesWithDepthSlope) {
+    auto points = sourceCuboid();
+    const auto before = annotationCuboid::controlPoint(
+            points, annotationCuboid::BackRightCenter);
+    ASSERT_TRUE(annotationCuboid::moveControl(points,
+                                              annotationCuboid::BackRightCenter,
+                                              before + QPointF(20, 120), 5));
+    const auto after = annotationCuboid::controlPoint(
+            points, annotationCuboid::BackRightCenter);
+    EXPECT_DOUBLE_EQ(after.x() - before.x(), 20);
+    EXPECT_DOUBLE_EQ(after.y() - before.y(), -10);
+}
+
+TEST(CuboidTest, VisibleBackTopVertexMovesOnlyVertically) {
+    auto points = sourceCuboid();
+    const auto before = points;
+    ASSERT_TRUE(annotationCuboid::moveControl(points, 5,
+                                              points[5] + QPointF(30, 8), 5));
+    for (int i : {0, 1, 4, 5}) EXPECT_EQ(points[i], before[i] + QPointF(0, 8));
+    for (int i : {2, 3, 6, 7}) EXPECT_EQ(points[i], before[i]);
+    EXPECT_LE(points[5].y(), points[6].y() - 2);
+}
+
+TEST(CuboidTest, LeftOrientationBackControlsMirrorConstraints) {
+    auto points = sourceCuboid(-24, -12);
+    const auto controls = annotationCuboid::visibleControls(points);
+    for (int i : {4, 7, int(annotationCuboid::BackLeftCenter)})
+        EXPECT_TRUE(controls.contains(i));
+    EXPECT_FALSE(controls.contains(annotationCuboid::BackRightCenter));
+    ASSERT_TRUE(annotationCuboid::moveControl(
+            points, annotationCuboid::BackLeftCenter, {220, 0}, 5));
+    EXPECT_LE(annotationCuboid::controlPoint(points,
+                                             annotationCuboid::BackLeftCenter)
+                      .x(),
+              18);
+}
+
+TEST(CuboidTest, FrontVertexConstraintKeepsMargin) {
+    auto points = sourceCuboid();
+    ASSERT_TRUE(annotationCuboid::moveControl(points, 0, {320, 340}, 5));
+    EXPECT_LE(points[0].x(), points[2].x() - 2);
+    EXPECT_LE(points[0].y(), points[2].y() - 2);
+}
+
+TEST(CuboidTest, NonCuboidNearestVertexUnchanged) {
+    AnnotationCanvas canvas;
+    canvas.resize(424, 424);
+    QImage image(400, 400, QImage::Format_RGB32);
+    image.fill(Qt::black);
+    canvas.setImage(image);
+    canvas.show();
+    QApplication::processEvents();
+    struct Scenario {
+        QString type;
+        QVector<QPointF> points;
+        QPointF query;
+        int index;
+        double radius;
+    };
+    const QVector<Scenario> cases{
+            {"rectangle",
+             {{10, 10}, {50, 10}, {50, 40}, {10, 40}},
+             {11, 9},
+             0,
+             5},
+            {"polygon", {{0, 0}, {8, 0}, {8, 8}}, {8, 7.5}, 2, 2},
+            {"rotation",
+             {{20, 20}, {40, 20}, {40, 40}, {20, 40}},
+             {21, 21},
+             0,
+             3}};
+    for (const auto& scenario : cases) {
+        SCOPED_TRACE(scenario.type.toStdString());
+        AnnotationShape shape;
+        shape.type = scenario.type;
+        shape.points = scenario.points;
+        canvas.setShapes({shape});
+        canvas.setHitEpsilon(scenario.radius * canvas.zoomFactor());
+        const QPointF target = scenario.points[scenario.index] + QPointF(2, 3);
+        drag(canvas, scenario.query, target);
+        ASSERT_EQ(canvas.selectedIndex(), 0);
+        EXPECT_EQ(canvas.shapes()[0].points[scenario.index], target);
+    }
+}
+
 int main(int argc, char** argv) {
-    QApplication app(argc, argv);
+    QTemporaryDir settingsDir;
+    if (!settingsDir.isValid()) return 1;
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                       settingsDir.path());
+    QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope,
+                       settingsDir.path());
+    QCoreApplication::setOrganizationName(QStringLiteral("ACloudViewerTests"));
+    QCoreApplication::setApplicationName(QStringLiteral("test_cuboid"));
     if (argc == 3 && QString::fromLocal8Bit(argv[1]) ==
                              QStringLiteral("--upstream-reference"))
         return upstreamReference(QString::fromLocal8Bit(argv[2])) ? 0 : 1;
-    return interactions() ? 0 : 1;
+    QApplication app(argc, argv);
+    ::testing::InitGoogleTest(&argc, argv);
+    return RUN_ALL_TESTS();
 }

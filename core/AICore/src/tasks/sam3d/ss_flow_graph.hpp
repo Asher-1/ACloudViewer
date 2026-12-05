@@ -29,6 +29,13 @@ struct SsFlowGraph {
     const GGUFModel* m = nullptr;
     ggml_context* ctx() const { return g->ctx(); }
     std::string debug_stage;  // proj_in | block<N> | t_emb
+    // Non-short-circuit diagnostics: named intermediate tensors captured as
+    // extra outputs of the FULL production graph. Unlike debug_stage (which
+    // truncates the reachable node set and changes the allocator layout),
+    // taps keep every production node, so the dumped values are the ones the
+    // real sampling loop consumes.
+    std::vector<std::string> tap_names;
+    std::vector<std::pair<std::string, ggml_tensor*>> taps;
     // Strict SS parity uses an explicit F32 QK^T -> softmax -> V graph. It is
     // scoped to this diffusion graph rather than a process-wide diagnostic.
     // The delivery default is the F16-KV flash path; the session always

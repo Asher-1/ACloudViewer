@@ -63,6 +63,7 @@ cvSelectionData::cvSelectionData(const QVector<qint64>& ids,
 cvSelectionData::cvSelectionData(const cvSelectionData& other)
     : m_vtkArray(nullptr),
       m_fieldAssociation(other.m_fieldAssociation),
+      m_insideOut(other.m_insideOut),
       m_actorInfos(other.m_actorInfos) {
     if (other.m_vtkArray) {
         // CRITICAL FIX: Validate array before DeepCopy
@@ -87,6 +88,7 @@ cvSelectionData& cvSelectionData::operator=(const cvSelectionData& other) {
     if (this != &other) {
         // Copy new data (smart pointer handles cleanup automatically)
         m_fieldAssociation = other.m_fieldAssociation;
+        m_insideOut = other.m_insideOut;
         m_actorInfos = other.m_actorInfos;
 
         if (other.m_vtkArray) {
@@ -116,12 +118,27 @@ cvSelectionData::~cvSelectionData() {
 }
 
 //-----------------------------------------------------------------------------
+cvSelectionData cvSelectionData::sharedCopy() const {
+    cvSelectionData snapshot;
+    snapshot.m_vtkArray = m_vtkArray;
+    snapshot.m_fieldAssociation = m_fieldAssociation;
+    snapshot.m_insideOut = m_insideOut;
+    snapshot.m_actorInfos = m_actorInfos;
+    return snapshot;
+}
+
+//-----------------------------------------------------------------------------
 bool cvSelectionData::isEmpty() const {
     return !m_vtkArray || m_vtkArray->GetNumberOfTuples() == 0;
 }
 
 //-----------------------------------------------------------------------------
 int cvSelectionData::count() const {
+    if (!m_actorInfos.isEmpty()) {
+        int total = 0;
+        for (const auto& info : m_actorInfos) total += info.sourceIds.size();
+        if (total > 0) return total;
+    }
     return m_vtkArray ? m_vtkArray->GetNumberOfTuples() : 0;
 }
 
@@ -142,6 +159,7 @@ QVector<qint64> cvSelectionData::ids() const {
 void cvSelectionData::clear() {
     m_vtkArray = nullptr;  // Smart pointer handles cleanup automatically
     m_actorInfos.clear();
+    m_insideOut = false;
 }
 
 //-----------------------------------------------------------------------------
@@ -151,13 +169,13 @@ QString cvSelectionData::fieldTypeString() const {
 
 //-----------------------------------------------------------------------------
 void cvSelectionData::addActorInfo(const cvActorSelectionInfo& info) {
-    m_actorInfos.append(info);
-
-    // Sort by Z-value (front to back: smaller Z = closer to camera)
-    std::sort(m_actorInfos.begin(), m_actorInfos.end(),
-              [](const cvActorSelectionInfo& a, const cvActorSelectionInfo& b) {
-                  return a.zValue < b.zValue;
-              });
+    cvActorSelectionInfo stored = info;
+    if (stored.sourceIds.isEmpty() && m_actorInfos.isEmpty()) {
+        stored.sourceIds = ids();
+    }
+    // Keep the primary source IDs and their representation in the same order.
+    // Node order/attribute IDs are not a measurement of camera depth.
+    m_actorInfos.append(stored);
 }
 
 //-----------------------------------------------------------------------------
@@ -170,6 +188,8 @@ void cvSelectionData::setActorInfo(vtkActor* actor,
     info.actor = actor;
     info.polyData = polyData;
     info.zValue = zValue;
+    info.sourceIds = ids();
+    info.selectedIds = ids();
 
     m_actorInfos.append(info);
 }

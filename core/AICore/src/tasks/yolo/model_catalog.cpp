@@ -8,7 +8,6 @@
 #include <FileSystem.h>
 
 #include <QCryptographicHash>
-#include <array>
 #include <cstring>
 #include <fstream>
 #include <string>
@@ -381,6 +380,1210 @@ static std::vector<ModelRow> buildModels() {
             }
         }
     }
+    // Deterministic source conversion recipes; publication remains separate.
+    // All tasks reuse the existing metadata-driven YOLO graph.
+    rows.insert(
+            rows.end(),
+            {
+                    {"yolo11s-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo11s-source-f32.gguf",
+                     "YOLO11s (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 0, 37815968,
+                     "d6db29f5fb2d327cc2a0553b65c25be1b0e20a82e411f544f675a"
+                     "f878484d7b8"},
+                    {"yolo11s-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo11s-source-f16.gguf",
+                     "YOLO11s (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 0, 18959296,
+                     "c09d0240c0823d4a99ff0df9fb32b5068c9b7ac7fd2ce8740245b"
+                     "a931609f19a"},
+                    {"yolo11s-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo11s-source-q8_0.gguf",
+                     "YOLO11s (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 0, 10137088,
+                     "e9ddebd4916e72f8c21db99c107a600802e098ab058d8501d7f86"
+                     "d843d4dd7ac"},
+                    {"yolo11s-seg-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo11s-seg-source-f32.gguf",
+                     "YOLO11s Seg (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "segment", 0, 0, 0, 40437056,
+                     "93f9a0732b43b3bec8768b8f03a8a2c0bd49f125a033ac8c8b7293"
+                     "b3e035ec26"},
+                    {"yolo11s-seg-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo11s-seg-source-f16.gguf",
+                     "YOLO11s Seg (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "segment", 0, 0, 0, 20273760,
+                     "78b694bd8b91f70b2d521dc96d7b8e185ea4e61a60f83de3b0076a"
+                     "38c0e52ac7"},
+                    {"yolo11s-seg-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo11s-seg-source-q8_0.gguf",
+                     "YOLO11s Seg (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "segment", 0, 0, 0, 10900320,
+                     "0152aaf5315f41965efe4da107d3bd2fc37169e86c1db157373c10bc"
+                     "176d26ab"},
+                    {"yolo11s-pose-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo11s-pose-source-f32.gguf",
+                     "YOLO11s Pose (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "pose", 0, 0, 0, 39655680,
+                     "7d111aae7edcd366208153fa153d90a8092c4b2fda6114680de4f0"
+                     "2edeb0584a"},
+                    {"yolo11s-pose-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo11s-pose-source-f16.gguf",
+                     "YOLO11s Pose (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "pose", 0, 0, 0, 19881056,
+                     "701f7d6a8eab89fa2ba6d9013ba6b46195fce1ac39526b06d0f58a"
+                     "0ec9d9f80d"},
+                    {"yolo11s-pose-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo11s-pose-source-q8_0.gguf",
+                     "YOLO11s Pose (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "pose", 0, 0, 0, 10701760,
+                     "c3aab2b87e2a5a5e988a2298c02fa6c8f32b46c4067784721a1eea"
+                     "22a540d7d2"},
+                    {"yolo11s-obb-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo11s-obb-source-f32.gguf",
+                     "YOLO11s OBB (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "obb", 0, 0, 0, 38862144,
+                     "c9558f687b12b3b6a1fb4ecea5825a5f5bf10eed4ff33dfc65d25d"
+                     "53a17feb98"},
+                    {"yolo11s-obb-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo11s-obb-source-f16.gguf",
+                     "YOLO11s OBB (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "obb", 0, 0, 0, 19483808,
+                     "f699a27c53382bcdd754db3d47495b8ba8133df038fae41b895463"
+                     "ea7e8800cf"},
+                    {"yolo11s-obb-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo11s-obb-source-q8_0.gguf",
+                     "YOLO11s OBB (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "obb", 0, 0, 0, 10417056,
+                     "fa7a21024093305e42fd71164bc2fed58da1463682e06bc2850e8a"
+                     "8c2434669a"},
+                    {"yolov5s-cls-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "832d14445627a223324666ff8431b97428ff2e8f/"
+                     "yolo_models/yolov5s-cls-source-f32.gguf",
+                     "YOLOv5s Classification (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "classify", 0, 0, 0, 21823040,
+                     "ec7a89385b4a3a60fe35a1188f5c80a2ce3d6145b35701a6cd39b7"
+                     "9642deacea"},
+                    {"yolov5s-cls-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "832d14445627a223324666ff8431b97428ff2e8f/"
+                     "yolo_models/yolov5s-cls-source-f16.gguf",
+                     "YOLOv5s Classification (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "classify", 0, 0, 0, 10941248,
+                     "b3e418d0fff38be81f79ac1c1ace36b9d9b18b8e381a909d63ec28"
+                     "8e9763cef6"},
+                    {"yolo11s-cls-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo11s-cls-source-f32.gguf",
+                     "YOLO11s Classification (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "classify", 0, 0, 0, 26896480,
+                     "9b8c0b964962a78e0db2d57a711bfdad174a7712765f63ebdb5902"
+                     "ecbc840d02"},
+                    {"yolo11s-cls-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo11s-cls-source-f16.gguf",
+                     "YOLO11s Classification (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "classify", 0, 0, 0, 13485984,
+                     "27b8159cb314c1e707e760bef20cc91daca06173a5a2ea40e19ce4"
+                     "de67ba557f"},
+                    {"yolo11s-cls-source-attention-f16-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo11s-cls-source-attention-f16-q8_0.gguf",
+                     "YOLO11s Classification (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 with F16 attention stage - local source conversion; "
+                     "acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "classify", 0, 0, 0, 9942656,
+                     "9290d427f30da943e5e25a649cf89dfadcae94e714ec1d4e543548"
+                     "16a3c7f2c0"},
+                    {"yolov8s-cls-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8s-cls-source-f32.gguf",
+                     "YOLOv8s Classification (X-AnyLabeling source) - "
+                     "F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "classify", 0, 0, 0, 25455744,
+                     "370fb0ac56e59501ba65e72ec6aba80135982baf35201cb857"
+                     "ed54"
+                     "2908df522f"},
+                    {"yolov8s-cls-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8s-cls-source-f16.gguf",
+                     "YOLOv8s Classification (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "classify", 0, 0, 0, 12756416,
+                     "68d1ebb54eb75be8d010a6352886bad32e6ffa1e89c873d56a6b4c"
+                     "90325743e0"},
+                    {"yolov8s-cls-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8s-cls-source-q8_0.gguf",
+                     "YOLOv8s Classification (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "classify", 0, 0, 0, 8004032,
+                     "8e4409764307e85b5d2dbc1554c277aa1290b4313b0871bc4e40d1"
+                     "a393e12ac4"},
+                    {"yolov8n-pose-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8n-pose-source-f32.gguf",
+                     "YOLOv8n Pose (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "pose", 0, 0, 0, 13193696,
+                     "2c75547eb788a42907fd166ddc0c4e27b8e8b7132acb22465fa4ee"
+                     "9f4facf37f"},
+                    {"yolov8n-pose-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8n-pose-source-f16.gguf",
+                     "YOLOv8n Pose (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "pose", 0, 0, 0, 6625440,
+                     "e4240dbbeaf8d43d52d5c074d143a65b34e1872acce5e9c245bf16"
+                     "8caa58e83d"},
+                    {"yolov8n-pose-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8n-pose-source-q8_0.gguf",
+                     "YOLOv8n Pose (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "pose", 0, 0, 0, 3629408,
+                     "1cc7bc3f07497a346be576ad587e9b077ac7ffd8d91df3a7b8abe2"
+                     "8afc043629"},
+                    {"yolov8s-obb-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8s-obb-source-f32.gguf",
+                     "YOLOv8s OBB (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "obb", 0, 0, 0, 45703200,
+                     "e63f38c939a59bd91957a4cb4e3171f635df20cfe5bb215efec20f"
+                     "e339ed8948"},
+                    {"yolov8s-obb-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8s-obb-source-f16.gguf",
+                     "YOLOv8s OBB (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "obb", 0, 0, 0, 22889344,
+                     "c9695a2192b5a134cb4f5df37deeba5b34e2fd5102785ac2a5273f"
+                     "e899edb09b"},
+                    {"yolov8s-obb-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8s-obb-source-q8_0.gguf",
+                     "YOLOv8s OBB (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "obb", 0, 0, 0, 12195168,
+                     "12a688af59e1029f17e37cfdccd186478e182d4e4e9dfd1bf6a5a1"
+                     "06000b7aa5"},
+                    {"yolov8s-worldv2-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8s-worldv2-source-f32.gguf",
+                     "YOLOv8s World v2 (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 1, 51195488,
+                     "d70f7eabec98f56e2452d4b6db4fcc57a5302d91d997914565df84"
+                     "5c070e251a"},
+                    {"yolov8s-worldv2-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8s-worldv2-source-f16.gguf",
+                     "YOLOv8s World v2 (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 1, 25728896,
+                     "c86d19305ce09373394f2b5c03cc650d4fd7797e6819c37ec2ca50"
+                     "6073b70578"},
+                    {"yolov8s-worldv2-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8s-worldv2-source-q8_0.gguf",
+                     "YOLOv8s World v2 (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 1, 14067680,
+                     "4e08de9d0e98165a4aa47b3da07627f0ee800dea68cb97a1286c5a"
+                     "c8ce3c5f28"},
+                    {"yolov8m-worldv2-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8m-worldv2-source-f32.gguf",
+                     "YOLOv8m World v2 (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 1, 113642144,
+                     "2392dc4553b936b1047f2e4dd3982d922ca2848e462380afed5684"
+                     "a3a0d2c2b6"},
+                    {"yolov8m-worldv2-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8m-worldv2-source-f16.gguf",
+                     "YOLOv8m World v2 (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 1, 56970336,
+                     "dd85edbec82ab0f529a62d4b762a39e7ebd76a93fe45bb00e75c8c"
+                     "b90010abf7"},
+                    {"yolov8m-worldv2-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8m-worldv2-source-q8_0.gguf",
+                     "YOLOv8m World v2 (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 1, 30890656,
+                     "6b8fc4a9f008ed0a6fe9e1deab9f4dfa47a5beac593e0991846e67"
+                     "6829c91b69"},
+                    {"yolov8l-worldv2-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8l-worldv2-source-f32.gguf",
+                     "YOLOv8l World v2 (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 1, 187446944,
+                     "644b365a733619e09186bbd29b06a48b22f2a61153d4b415f2d76a"
+                     "035dc060d5"},
+                    {"yolov8l-worldv2-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8l-worldv2-source-f16.gguf",
+                     "YOLOv8l World v2 (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 1, 93890816,
+                     "f98f9fefbb600f9cf9901e69fd8ed2d18e16a1a047208747709b03"
+                     "df3a45de9d"},
+                    {"yolov8l-worldv2-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8l-worldv2-source-q8_0.gguf",
+                     "YOLOv8l World v2 (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 1, 50466400,
+                     "7a16f7b1608612fe6d29c871c09a1f7f0df9fb76c307fe1d1c1db9"
+                     "886e93dd61"},
+                    {"yolov8x-worldv2-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8x-worldv2-source-f32.gguf",
+                     "YOLOv8x World v2 (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 1, 291640192,
+                     "7196f70832a408f3b7bde80d23439e4f1a4c807791944465374b65"
+                     "9590116c38"},
+                    {"yolov8x-worldv2-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8x-worldv2-source-f16.gguf",
+                     "YOLOv8x World v2 (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 1, 146000000,
+                     "81a32f8b20fb49f0bb42e9bd8229e71c078d0db2ce1c3a5bad6b84"
+                     "b14a8bc982"},
+                    {"yolov8x-worldv2-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8x-worldv2-source-q8_0.gguf",
+                     "YOLOv8x World v2 (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 1, 78937728,
+                     "eccfa3ce26bda0c314fda01bd1af7501a726940fd8eb98489d32a2"
+                     "522eb9c10b"},
+                    {"yolov8n-oiv7-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8n-oiv7-source-f32.gguf",
+                     "YOLOv8n-oiv7 (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 0, 14009856,
+                     "2e82453673103d6b0875a35daf9d6f4b46576917ca6f5288e8e487"
+                     "3e1b876eb7"},
+                    {"yolov8n-oiv7-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8n-oiv7-source-f16.gguf",
+                     "YOLOv8n-oiv7 (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 0, 7039648,
+                     "a1ed9a1d1144ca277e4a3a7a76685decc32ad873025f51cf31e6e1"
+                     "370cf75a6c"},
+                    {"yolov8n-oiv7-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8n-oiv7-source-q8_0.gguf",
+                     "YOLOv8n-oiv7 (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 0, 4204192,
+                     "2f173a0e5b89bcc9b40357d6cf1d74cf1638ec4fef8b36874637e1"
+                     "7f5e2d01cb"},
+                    {"yolov8s-oiv7-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8s-oiv7-source-f32.gguf",
+                     "YOLOv8s-oiv7 (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 0, 45472288,
+                     "1e573e2934920e01f4c9b2b1e09d6e25b89fa4e5a1362352999f28"
+                     "d7fd7eeff8"},
+                    {"yolov8s-oiv7-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8s-oiv7-source-f16.gguf",
+                     "YOLOv8s-oiv7 (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 0, 22779968,
+                     "c80e15cf31640924199b84731da04c03aa744f636f4ef1bb77ffd7"
+                     "bc782b6d8a"},
+                    {"yolov8s-oiv7-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8s-oiv7-source-q8_0.gguf",
+                     "YOLOv8s-oiv7 (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 0, 12142848,
+                     "920c4df3ec87432c936aa8cadd61d074b99004304cf08b682b23bc"
+                     "5efdb7b1c5"},
+                    {"yolov8m-oiv7-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8m-oiv7-source-f32.gguf",
+                     "YOLOv8m-oiv7 (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 0, 104799040,
+                     "12f64644ad66cde8133fdfc70be528e2e345f6f5923186cd8c3202"
+                     "fa793eabf8"},
+                    {"yolov8m-oiv7-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8m-oiv7-source-f16.gguf",
+                     "YOLOv8m-oiv7 (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 0, 52460672,
+                     "a71d08b9292dfec1fd94841478626c5649c0be1372ecb2de555646"
+                     "21e999885c"},
+                    {"yolov8m-oiv7-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8m-oiv7-source-q8_0.gguf",
+                     "YOLOv8m-oiv7 (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 0, 28043744,
+                     "c39aac2f94d4f6a4e4eb0df533f6b390676589a173080d261d1df1"
+                     "797d6e4e14"},
+                    {"yolov8l-oiv7-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8l-oiv7-source-f32.gguf",
+                     "YOLOv8l-oiv7 (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 0, 176336448,
+                     "db51a2409bd8beedf525327a4004916a40d0ce2254f47c0132c5fa"
+                     "9fd4c6759c"},
+                    {"yolov8l-oiv7-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8l-oiv7-source-f16.gguf",
+                     "YOLOv8l-oiv7 (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 0, 88246944,
+                     "d34d5e62e79df36696492b5ada6e1f1d20eaa6d0e0360cd7a8057d"
+                     "d7ac0e9a4f"},
+                    {"yolov8l-oiv7-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8l-oiv7-source-q8_0.gguf",
+                     "YOLOv8l-oiv7 (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 0, 46955072,
+                     "659889281fe2ebe19188fb46a8ca68c8dab4e61494b000844b0d38"
+                     "e94f6863e4"},
+                    {"yolov8x-oiv7-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8x-oiv7-source-f32.gguf",
+                     "YOLOv8x-oiv7 (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 0, 274865856,
+                     "8d421fdd02e35755f7fba5c32110b09308f3374fa9760c08b458ce"
+                     "df98b80f5a"},
+                    {"yolov8x-oiv7-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8x-oiv7-source-f16.gguf",
+                     "YOLOv8x-oiv7 (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 0, 137523264,
+                     "30dd6ce724044733a214b9aacb51dcc0a72a6ceb5d96b107909cde"
+                     "f152e6bbaf"},
+                    {"yolov8x-oiv7-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8x-oiv7-source-q8_0.gguf",
+                     "YOLOv8x-oiv7 (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 0, 73813024,
+                     "168ddda50055228290de2d1fccd579e0c843b309dc125705968a08"
+                     "a4fcf4c1f6"},
+                    {"yolov8x6-oiv7-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8x6-oiv7-source-f32.gguf",
+                     "YOLOv8x6-oiv7 (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 0, 392276160,
+                     "1378bf58badd81bb05225a848b7f90851087449b8e12e1c0b6fb42"
+                     "7ac04ac3ae"},
+                    {"yolov8x6-oiv7-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8x6-oiv7-source-f16.gguf",
+                     "YOLOv8x6-oiv7 (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 0, 196260288,
+                     "9618f2fb971bb3a1a59033d2295b04e44e30beefd96d380281f2ea"
+                     "8fa62d5dc9"},
+                    {"yolov8x6-oiv7-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8x6-oiv7-source-q8_0.gguf",
+                     "YOLOv8x6-oiv7 (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 0, 0, 105105248,
+                     "e45047c86689fcc0d32dcba4b4c4a694ec52545002d90769a3022c"
+                     "6d853c227d"},
+                    {"yolov8x-pose-p6-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8x-pose-p6-source-f32.gguf",
+                     "YOLOv8x-pose-p6 (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "pose", 0, 0, 0, 396631200,
+                     "830c2f087728e0392ce4d79cdb2106c91deca32ef8127201dc5480"
+                     "a6547376bd"},
+                    {"yolov8x-pose-p6-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8x-pose-p6-source-f16.gguf",
+                     "YOLOv8x-pose-p6 (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "pose", 0, 0, 0, 198432288,
+                     "88a25d6890495e1c86981f9faeffbe2d0e1459581251e8bb87058f"
+                     "5b6b2294ff"},
+                    {"yolov8x-pose-p6-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov8x-pose-p6-source-q8_0.gguf",
+                     "YOLOv8x-pose-p6 (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "pose", 0, 0, 0, 106485184,
+                     "1ee8febcbb13adffcf9285a0d67fbaf92943107269afcbd41bdad4"
+                     "3e5565ff87"},
+                    {"yolov10n-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov10n-source-f32.gguf",
+                     "yolov10n (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 1, 0, 9235424,
+                     "422aa372c10f8ad4cca4a795d0e080d4eb06ebf992815c112e60e7e3b"
+                     "03162ea"},
+                    {"yolov10n-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov10n-source-f16.gguf",
+                     "yolov10n (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 1, 0, 4654848,
+                     "813b78b6b707da1e5b02d839a0cca99ca7c59077bd52256ffa5e8059e"
+                     "ac97663"},
+                    {"yolov10n-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov10n-source-q8_0.gguf",
+                     "yolov10n (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 1, 0, 2578400,
+                     "956eb14327c0d9c765eaf4ba7fabe57d8d900d609697473c433e8334c"
+                     "12cc156"},
+                    {"yolov10s-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov10s-source-f32.gguf",
+                     "yolov10s (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 1, 0, 29035392,
+                     "294bbd5ce27b9bc6d09717447efd64759c43ba5dd7bd06fb6883dcaf3"
+                     "5bfeb28"},
+                    {"yolov10s-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov10s-source-f16.gguf",
+                     "yolov10s (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 1, 0, 14573728,
+                     "6eb9339ef8d53d9fc147f55178c0c25b590413da87cd5b627163c684d"
+                     "a0f659f"},
+                    {"yolov10s-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov10s-source-q8_0.gguf",
+                     "yolov10s (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 1, 0, 7871840,
+                     "cb4f2082b1972b06c260487a91de421598418cb2b58073083e055d7d5"
+                     "8f9f677"},
+                    {"yolov10m-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov10m-source-f32.gguf",
+                     "yolov10m (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 1, 0, 61491008,
+                     "8df3f73ca6a25644846575ec618a36b007c4645abec7e6a100d460538"
+                     "956b34a"},
+                    {"yolov10m-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov10m-source-f16.gguf",
+                     "yolov10m (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 1, 0, 30833856,
+                     "13d6ed52943f4c099960f48dd5ffe4d80d7cca897cb843f3a2d6c9d31"
+                     "e7624c2"},
+                    {"yolov10m-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov10m-source-q8_0.gguf",
+                     "yolov10m (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 1, 0, 16660032,
+                     "d828db6829b473e45a852824ace8b84ba12113a27656eb61e4899016c"
+                     "22e6dfc"},
+                    {"yolov10b-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov10b-source-f32.gguf",
+                     "yolov10b (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 1, 0, 76318752,
+                     "2c5af5e27faf1b25d43255b3d6a31f45e3c6d6c59a0d328f50ecfd306"
+                     "1a3b227"},
+                    {"yolov10b-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov10b-source-f16.gguf",
+                     "yolov10b (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 1, 0, 38259840,
+                     "3f14adc58472421c537d8e2ded8243c372e8e8a3b277509401119e7b4"
+                     "db35ca2"},
+                    {"yolov10b-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov10b-source-q8_0.gguf",
+                     "yolov10b (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 1, 0, 20521472,
+                     "191b6a7ffd081835886ccde9d93850df79762588669d252de64785217"
+                     "ccccd1a"},
+                    {"yolov10l-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov10l-source-f32.gguf",
+                     "yolov10l (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 1, 0, 97553120,
+                     "4f967b98531c52d7482503a82a4be8dbf5319609a689ff1761edebaae"
+                     "fec8787"},
+                    {"yolov10l-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov10l-source-f16.gguf",
+                     "yolov10l (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 1, 0, 48901952,
+                     "dbeb4396e5bf023b4feec39aff7c4866d82a91888dd5ab0ed31b32630"
+                     "d277a5f"},
+                    {"yolov10l-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov10l-source-q8_0.gguf",
+                     "yolov10l (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 1, 0, 26232704,
+                     "81050f063dc49b2f101237bd9a493c889ac2d62b95e1971db8524e844"
+                     "dce9724"},
+                    {"yolov10x-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov10x-source-f32.gguf",
+                     "yolov10x (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 1, 0, 117970528,
+                     "23530513e535c3c178499afe62a64ff8e9d115f89686da3dd40767b90"
+                     "fc07736"},
+                    {"yolov10x-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov10x-source-f16.gguf",
+                     "yolov10x (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 1, 0, 59155936,
+                     "a622de9874b9ae87555a672ff4bb97c65a57c745d7c7c5ff920f6550e"
+                     "956431c"},
+                    {"yolov10x-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov10x-source-q8_0.gguf",
+                     "yolov10x (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (Ultralytics)", "detect", 0, 1, 0, 32490432,
+                     "91c93410d5e07aee74e88b196916666cacce05c7c92cfc117048e0fd8"
+                     "f786f3b"},
+                    {"yolov9c-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov9c-source-f32.gguf",
+                     "yolov9c (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv9)", "detect", 0, 0, 0, 136034016,
+                     "298313e1bf98614ee89a724c3e7c1e076497ef8b9b3fa502cc61c9637"
+                     "92d5d68"},
+                    {"yolov9c-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov9c-source-f16.gguf",
+                     "yolov9c (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv9)", "detect", 0, 0, 0, 68119488,
+                     "15b06c61d43f3f631b7a347e283cd73f85da22748076b67bd25b0d4cb"
+                     "5b23569"},
+                    {"yolov9c-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov9c-source-q8_0.gguf",
+                     "yolov9c (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv9)", "detect", 0, 0, 0, 36284896,
+                     "4efe71886fc5cc68030aef7a4520fe8974d7dc9565a64bf8745977381"
+                     "70895cc"},
+                    {"yolov9e-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov9e-source-f32.gguf",
+                     "yolov9e (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv9)", "detect", 0, 0, 0, 97862400,
+                     "9132fb6e3862860f8b5784d60a986ef7b310525135988f306b1762210"
+                     "c668f3a"},
+                    {"yolov9e-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov9e-source-f16.gguf",
+                     "yolov9e (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv9)", "detect", 0, 0, 0, 49022304,
+                     "feb43ebed5f423b6a12cbfce830b4f18757af0d96b861aa194ec13f6f"
+                     "d349ead"},
+                    {"yolov9e-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov9e-source-q8_0.gguf",
+                     "yolov9e (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv9)", "detect", 0, 0, 0, 26156480,
+                     "f4e6ab1f90412c73d56d0f7812d69fc1f90c72b951e359fba4f51da99"
+                     "5c673b7"},
+                    {"gelan-c-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/gelan-c-source-f32.gguf",
+                     "gelan-c (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv9)", "detect", 0, 0, 0, 101977856,
+                     "f70fa31d7101ab706ea411e5f81cabd225cd4a48362e10e880bbf52e8"
+                     "cdf66b8"},
+                    {"gelan-c-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/gelan-c-source-f16.gguf",
+                     "gelan-c (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv9)", "detect", 0, 0, 0, 51085664,
+                     "4334bf4007fa304164b1a099bc5ea4d4394a2ec66fa868b151e58f072"
+                     "91d2fc8"},
+                    {"gelan-c-source-f16-feature-regression-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "832d14445627a223324666ff8431b97428ff2e8f/"
+                     "yolo_models/"
+                     "gelan-c-source-f16-feature-regression-q8_0.gguf",
+                     "gelan-c (X-AnyLabeling source) - F16 features / Q8_0 "
+                     "regression",
+                     "F16 feature/classification paths, Q8_0 regression heads; "
+                     "acceptance pending",
+                     "GPL-3.0 (YOLOv9)", "detect", 0, 0, 0, 50394496,
+                     "95881c903b8aaaf18a27e74ec56fab77ea8a0f82b068d1f37d97a5739"
+                     "afcc4ad"},
+                    {"gelan-e-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/gelan-e-source-f32.gguf",
+                     "gelan-e (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv9)", "detect", 0, 0, 0, 232415776,
+                     "bdd1fad59ddedcf06ee98293b6b121b1e2f95ad224ca28454e7ae2b85"
+                     "ccadea5"},
+                    {"gelan-e-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/gelan-e-source-f16.gguf",
+                     "gelan-e (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv9)", "detect", 0, 0, 0, 116397824,
+                     "808c4d3511cec416fc37674f562d4a1395a2e56609519eb4b729a248a"
+                     "f829dc6"},
+                    {"gelan-e-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/gelan-e-source-q8_0.gguf",
+                     "gelan-e (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv9)", "detect", 0, 0, 0, 62041664,
+                     "c4321aad1c01af10e197d743e6d6d73aaa1bf764f9c760b92f58930f4"
+                     "e6d56f2"},
+                    {"yolo12n-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo12n-source-f32.gguf",
+                     "yolo12n (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (YOLO12)", "detect", 0, 0, 0, 10411552,
+                     "40a0f6b947c93481c6ebcb26df3f636683c137bca60c58be49ee96c4a"
+                     "cc6b35d"},
+                    {"yolo12n-source-backbone-f32-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo12n-source-backbone-f32-f16.gguf",
+                     "yolo12n (X-AnyLabeling source) - F16 (backbone F32)",
+                     "F16 (backbone F32) - local source conversion; acceptance "
+                     "pending",
+                     "AGPL-3.0 (YOLO12)", "detect", 0, 0, 0, 7999904,
+                     "ea02ef0a6580390b5e5fbf46ef0fea6f3af67c9be7d5b1ccbb021d8be"
+                     "de4a382"},
+                    {"yolo12n-source-backbone-f32-last-mlp-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/"
+                     "yolo12n-source-backbone-f32-last-mlp-q8_0.gguf",
+                     "yolo12n (X-AnyLabeling source) - Q8_0 (last projection; "
+                     "backbone F32)",
+                     "Q8_0 (last projection; backbone F32) - local source "
+                     "conversion; "
+                     "acceptance pending",
+                     "AGPL-3.0 (YOLO12)", "detect", 0, 0, 0, 7903616,
+                     "194268aa76757b61abf4f8ef2cde767f7c163f0101047cd73cff014b1"
+                     "a4b2773"},
+                    {"yolo12s-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo12s-source-f32.gguf",
+                     "yolo12s (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (YOLO12)", "detect", 0, 0, 0, 37095616,
+                     "1b6431d1d39418fb6c66c377971a668f98d8945fdbfdb7a77cee4cded"
+                     "248cd7c"},
+                    {"yolo12s-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo12s-source-f16.gguf",
+                     "yolo12s (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (YOLO12)", "detect", 0, 0, 0, 18617312,
+                     "644711904241cddbd6872c504ef8b15fd5f629050df90f5a0d005d3aa"
+                     "47e7e30"},
+                    {"yolo12s-source-mlp-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo12s-source-mlp-q8_0.gguf",
+                     "yolo12s (X-AnyLabeling source) - Q8_0 (feed-forward "
+                     "matrices Q8)",
+                     "Q8_0 (feed-forward matrices Q8) - local source "
+                     "conversion; acceptance pending",
+                     "AGPL-3.0 (YOLO12)", "detect", 0, 0, 0, 17388256,
+                     "c1f2cbfd8bc8d061d817d55e25dde4734c4a26a688cc4720da6a514cf"
+                     "a17ba24"},
+                    {"yolo12m-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo12m-source-f32.gguf",
+                     "yolo12m (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (YOLO12)", "detect", 0, 0, 0, 80718880,
+                     "c4034c1b49bc162c40844f28df62106a2170e195caa16cd45a91f6689"
+                     "8b072e0"},
+                    {"yolo12m-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo12m-source-f16.gguf",
+                     "yolo12m (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (YOLO12)", "detect", 0, 0, 0, 40451712,
+                     "f25bdb2b3713286543f647c18f28a8ffc89d22d6ef228934d9b3febc4"
+                     "80ee198"},
+                    {"yolo12m-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo12m-source-q8_0.gguf",
+                     "yolo12m (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (YOLO12)", "detect", 0, 0, 0, 21687648,
+                     "e2f409b702b6efc995dfac165ea057c9849faf31608b0b3988cda1d04"
+                     "8af9c57"},
+                    {"yolo12l-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo12l-source-f32.gguf",
+                     "yolo12l (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (YOLO12)", "detect", 0, 0, 0, 105686720,
+                     "7e1a228e7dd44b6c58a520812af2da69f7e5a396740171cb23d333b31"
+                     "d8a0ff6"},
+                    {"yolo12l-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo12l-source-f16.gguf",
+                     "yolo12l (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (YOLO12)", "detect", 0, 0, 0, 52988192,
+                     "b804a52582b222f8ae0a89354525b981fd11c6fce1e195657e3551277"
+                     "121473d"},
+                    {"yolo12l-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo12l-source-q8_0.gguf",
+                     "yolo12l (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (YOLO12)", "detect", 0, 0, 0, 29669216,
+                     "27b245b7051abe8798da374995623bc9c620f3557820b7497ea697483"
+                     "b2068e8"},
+                    {"yolo12x-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo12x-source-f32.gguf",
+                     "yolo12x (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (YOLO12)", "detect", 0, 0, 0, 236626624,
+                     "7493d101b36fc6ab21eb2a2d4810e750640d4996d8604a1f9bf78b38b"
+                     "a3d9d82"},
+                    {"yolo12x-source-backbone-head-f32-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo12x-source-backbone-head-f32-f16.gguf",
+                     "yolo12x (X-AnyLabeling source) - F16 (backbone and head "
+                     "F32)",
+                     "F16 (backbone and head F32) - local source conversion; "
+                     "acceptance "
+                     "pending",
+                     "AGPL-3.0 (YOLO12)", "detect", 0, 0, 0, 224977600,
+                     "2fe0bfa93b3fb4fcf3950f46f6f7356a616becb466f373a46a2cb7790"
+                     "d8b106a"},
+                    {"yolo12x-source-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolo12x-source-q8_0.gguf",
+                     "yolo12x (X-AnyLabeling source) - Q8_0",
+                     "Q8_0 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (YOLO12)", "detect", 0, 0, 0, 66254688,
+                     "0cb095c4ea12a19b6276d01c907dfb9be3e36e3180eddaaccd655dc14"
+                     "4615598"},
+                    {"yolov5n-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov5n-source-f32.gguf",
+                     "yolov5n (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv5 v7)", "detect", 0, 0, 0, 7497088,
+                     "3bba7ae7b19c945860cadf6f66560df8247509712f9f059740248e49a"
+                     "46863ce"},
+                    {"yolov5n-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov5n-source-f16.gguf",
+                     "yolov5n (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv5 v7)", "detect", 0, 0, 0, 3773312,
+                     "75f544752fce92577e5fee59fdf99068965d0be65a683bc41697d9b69"
+                     "c6b0920"},
+                    {"yolov5s-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov5s-source-f32.gguf",
+                     "yolov5s (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv5 v7)", "detect", 0, 0, 0, 28931008,
+                     "2ae1eede72f058631ece8135a25862649021f9f2497255fd1584ff7f0"
+                     "c601f01"},
+                    {"yolov5s-source-backbone-f32-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov5s-source-backbone-f32-f16.gguf",
+                     "yolov5s (X-AnyLabeling source) - F16 (backbone F32)",
+                     "F16 (backbone F32) - local source conversion; acceptance "
+                     "pending",
+                     "GPL-3.0 (YOLOv5 v7)", "detect", 0, 0, 0, 23083712,
+                     "1ffe2eeda0f64d6049fa94f0d917d57f33e9955db52ebdd15ef505146"
+                     "bc696bc"},
+                    {"yolov5m-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov5m-source-f32.gguf",
+                     "yolov5m (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv5 v7)", "detect", 0, 0, 0, 84725376,
+                     "fc84db53f761f551d5e7d8d5388afebf7867edbada7902b6e117929f2"
+                     "f7f2c46"},
+                    {"yolov5m-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov5m-source-f16.gguf",
+                     "yolov5m (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv5 v7)", "detect", 0, 0, 0, 42419328,
+                     "d05d865c404869d8c25e86364d30cd8e6fd67e451f00bccfdd1d4dfd4"
+                     "fb32a75"},
+                    {"yolov5l-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov5l-source-f32.gguf",
+                     "yolov5l (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv5 v7)", "detect", 0, 0, 0, 186180768,
+                     "d4ddd462da4a1245055b8bf54e09da7ee5612d60b3edc084efc372314"
+                     "fe17d2e"},
+                    {"yolov5l-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov5l-source-f16.gguf",
+                     "yolov5l (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv5 v7)", "detect", 0, 0, 0, 93174944,
+                     "8bbd31c26e008fa38dd4440bfd2089cc56d3d6c66d9b10f73998891ee"
+                     "d90a625"},
+                    {"yolov5x-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov5x-source-f32.gguf",
+                     "yolov5x (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv5 v7)", "detect", 0, 0, 0, 346875328,
+                     "6ee9a21e4f7d3801b15a4817b14cfd904140b291695edc4b974e2676f"
+                     "177a24b"},
+                    {"yolov5x-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov5x-source-f16.gguf",
+                     "yolov5x (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv5 v7)", "detect", 0, 0, 0, 173555648,
+                     "d6abffee4242a87d85f6ef0ee6d485d15a1f6d089b98f4dd7b590053b"
+                     "1374ef3"},
+                    {"yolov6s-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov6s-source-f32.gguf",
+                     "yolov6s (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv6)", "detect", 0, 0, 0, 74179296,
+                     "b5365216392ea9a7c5262cd82e095be8f8f7e20f0718e7f53240d1811"
+                     "681b950"},
+                    {"yolov6s6-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov6s6-source-f32.gguf",
+                     "yolov6s6 (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv6)", "detect", 0, 0, 0, 165617088,
+                     "83605e03b6178f0115e440144eb53fd873007e110134fb23caf1db568"
+                     "a13e220"},
+                    {"yolov6s_mbla-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov6s_mbla-source-f32.gguf",
+                     "yolov6s_mbla (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv6)", "detect", 0, 0, 0, 46487808,
+                     "e497bd8f632be44028e693658994e96abc86ca3404ef74dde503a7392"
+                     "f303600"},
+                    {"yolov6m_mbla-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov6m_mbla-source-f32.gguf",
+                     "yolov6m_mbla (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv6)", "detect", 0, 0, 0, 104289472,
+                     "3f83973f4cf3d5e808dc1ea0627153bdac74650c0f198aa217e5cd5f0"
+                     "ce76b2a"},
+                    {"yolov6l_mbla-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov6l_mbla-source-f32.gguf",
+                     "yolov6l_mbla (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv6)", "detect", 0, 0, 0, 185147520,
+                     "734ba15efef70125a8d2c7eaa57892c41fd3807a5fb8064697a13a349"
+                     "4002d47"},
+                    {"yolov6x_mbla-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/yolov6x_mbla-source-f32.gguf",
+                     "yolov6x_mbla (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv6)", "detect", 0, 0, 0, 315397408,
+                     "acbe97dcca57f17891a2bca9e479b19013df0318d509f6dbe35ff15d0"
+                     "685ca2a"},
+                    {"gold_yolo_n-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/gold_yolo_n-source-f32.gguf",
+                     "gold_yolo_n (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "GPL-3.0 (Gold-YOLO)", "detect", 0, 0, 0, 22520352,
+                     "b285bb4db621b3347a12a2cdc6c560c597824d4373db3c617369c6d2b"
+                     "07b4bf7"},
+                    {"gold_yolo_s-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/gold_yolo_s-source-f32.gguf",
+                     "gold_yolo_s (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "GPL-3.0 (Gold-YOLO)", "detect", 0, 0, 0, 86072224,
+                     "c655c5bd4bdd6d3ab0d2a22a260ac8727cb94836e06f569abbbe30631"
+                     "1d4f892"},
+                    {"gold_yolo_m-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/gold_yolo_m-source-f32.gguf",
+                     "gold_yolo_m (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "GPL-3.0 (Gold-YOLO)", "detect", 0, 0, 0, 165341088,
+                     "84f771e6d3125f45be65b00fd7b08a33561c6be33b0f51537c863579c"
+                     "0d91794"},
+                    {"gold_yolo_l-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/gold_yolo_l-source-f32.gguf",
+                     "gold_yolo_l (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "GPL-3.0 (Gold-YOLO)", "detect", 0, 0, 0, 300275008,
+                     "afa7c7e97d05e927f138a54e85f9fa72690648ca0c97fa0b21067d03b"
+                     "cd2a362"},
+                    {"doclayout_yolo-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                     "yolo_models/doclayout_yolo-source-f32.gguf",
+                     "DocLayout-YOLO (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "AGPL-3.0 (DocLayout-YOLO)", "detect", 0, 1, 0, 95388608,
+                     "908bac2484c6282efdd2b1a1decf948fdfc016197c3db3ae5e946fa60"
+                     "128212a"},
+                    {"yolov7-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "832d14445627a223324666ff8431b97428ff2e8f/"
+                     "yolo_models/yolov7-source-f32.gguf",
+                     "YOLOv7 (X-AnyLabeling source) - F32",
+                     "F32 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv7)", "detect", 0, 0, 0, 147662112,
+                     "8f32689d9f99c1a8fcbedaca778ecfc18539b25308f3f58a1cc60d37a"
+                     "5d98db7"},
+                    {"yolov7-source-f16.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "832d14445627a223324666ff8431b97428ff2e8f/"
+                     "yolo_models/yolov7-source-f16.gguf",
+                     "YOLOv7 (X-AnyLabeling source) - F16",
+                     "F16 - local source conversion; acceptance pending",
+                     "GPL-3.0 (YOLOv7)", "detect", 0, 0, 0, 73899104,
+                     "7924106e42099f5cc787cc2e6172736c1b4149d284bd5c6a2f8a21ded"
+                     "eeccdf8"},
+                    {"yolov7-source-small-path-f16-q8_0.gguf",
+                     "https://huggingface.co/Asher-1/AnyLabeling-GGUF/resolve/"
+                     "832d14445627a223324666ff8431b97428ff2e8f/"
+                     "yolo_models/yolov7-source-small-path-f16-q8_0.gguf",
+                     "YOLOv7 (X-AnyLabeling source) - Q8_0 (small-object path "
+                     "F16)",
+                     "Q8_0 (small-object path F16) - local source conversion; "
+                     "acceptance pending",
+                     "GPL-3.0 (YOLOv7)", "detect", 0, 0, 0, 61243520,
+                     "ab397af63c91287c45b290292236da623192960482561cc39c0662b06"
+                     "7cecd79"},
+                    {"yolov6lite-l-face-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/YOLOv6Face-GGUF/resolve/"
+                     "cf23001e6d98efd3c715dbb11631086a07f10b5e/"
+                     "yolov6lite-l-face-source-f32.gguf",
+                     "YOLOv6Lite-L Face (X-AnyLabeling source) - F32",
+                     "F32 - full precision", "GPL-3.0 (YOLOv6)", "pose", 0, 0,
+                     0, 4326656,
+                     "e446232f163c21bc85afb2bc0d50a4b09dcabd0bd6cf6acdb1bf1b580"
+                     "20272e2"},
+                    {"yolov6lite-m-face-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/YOLOv6Face-GGUF/resolve/"
+                     "cf23001e6d98efd3c715dbb11631086a07f10b5e/"
+                     "yolov6lite-m-face-source-f32.gguf",
+                     "YOLOv6Lite-M Face (X-AnyLabeling source) - F32",
+                     "F32 - full precision", "GPL-3.0 (YOLOv6)", "pose", 0, 0,
+                     0, 3103552,
+                     "e592036c48f0ce5bd825ee077ac154de79ecd32043ef9b2ebead50a34"
+                     "562b692"},
+                    {"yolov6lite-s-face-source-f32.gguf",
+                     "https://huggingface.co/Asher-1/YOLOv6Face-GGUF/resolve/"
+                     "cf23001e6d98efd3c715dbb11631086a07f10b5e/"
+                     "yolov6lite-s-face-source-f32.gguf",
+                     "YOLOv6Lite-S Face (X-AnyLabeling source) - F32",
+                     "F32 - full precision", "GPL-3.0 (YOLOv6)", "pose", 0, 0,
+                     0, 2175808,
+                     "37d123541dfd6330a3d6df1361508a6c71fda9eaf9473276fd3441915"
+                     "3f7ef85"},
+            });
     return rows;
 }
 
@@ -428,12 +1631,18 @@ static aicore_yolo_model_entry toEntry(const ModelRow& row) {
     // NMS-free heads retain an IoU value for sliced-detection merging only.
     const bool pose = std::strcmp(row.task, "pose") == 0;
     const bool world = std::strstr(row.filename, "-world") != nullptr;
+    // This pinned config uses obsolete aliases ignored by the upstream adapter.
+    const bool sourceWorldMedium =
+            std::strstr(row.filename, "yolov8m-worldv2-source-") ==
+            row.filename;
     const bool yoloe = std::strncmp(row.filename, "yoloe-", 6) == 0;
     const bool nms = std::strcmp(row.task, "detect") == 0 ||
                      std::strcmp(row.task, "segment") == 0 || pose ||
                      std::strcmp(row.task, "obb") == 0;
-    const float confidence = world ? 0.10f : pose ? 0.50f : 0.25f;
-    const float iou = world                               ? 0.30f
+    const float confidence = world && !sourceWorldMedium ? 0.10f
+                             : pose                      ? 0.50f
+                                                         : 0.25f;
+    const float iou = world && !sourceWorldMedium         ? 0.30f
                       : yoloe || row.end2end              ? 0.70f
                       : pose                              ? 0.60f
                       : std::strcmp(row.task, "obb") == 0 ? 0.70f
@@ -448,18 +1657,21 @@ static aicore_yolo_model_entry toEntry(const ModelRow& row) {
             row.end2end,
             row.text_input,
             nms || std::strcmp(row.task, "classify") == 0 ? confidence : -1.0f,
-            nms ? iou : -1.0f};
+            nms ? iou : -1.0f,
+            static_cast<uint64_t>(row.expected_bytes),
+            row.sha256};
 }
 
-// Static (non-thread-local) backing store: unlike the historical
-// thread_local singleton, concurrently held entry pointers never overwrite
-// each other.
-static std::array<aicore_yolo_model_entry, 256> g_entry_store;
+// Immutable catalog-sized storage keeps every exported pointer stable.
+static const std::vector<aicore_yolo_model_entry> g_entry_store = [] {
+    std::vector<aicore_yolo_model_entry> entries;
+    entries.reserve(kModels.size());
+    for (const auto& row : kModels) entries.push_back(toEntry(row));
+    return entries;
+}();
 
 static const aicore_yolo_model_entry* entry_at(size_t index) {
-    if (index >= kModels.size() || index >= g_entry_store.size())
-        return nullptr;
-    g_entry_store[index] = toEntry(kModels[index]);
+    if (index >= g_entry_store.size()) return nullptr;
     return &g_entry_store[index];
 }
 

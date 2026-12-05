@@ -139,16 +139,6 @@ public:
      */
     pcl::PointCloud<pcl::PointNormal>::Ptr getAsPointNormal() const;
 
-    /** @param polydata input VTK polydata
-     *  @return PCLCloud converted from polydata (with colors/normals if
-     * present)
-     */
-    PCLCloud::Ptr getVtkPolyDataAsSM(vtkPolyData* const polydata) const;
-    /** @param polydata input VTK polydata
-     *  @return PCL polygon mesh
-     */
-    PCLMesh::Ptr getVtkPolyDataAsPclMesh(vtkPolyData* const polydata) const;
-
     /** @param mesh input CloudViewer mesh
      *  @return PCL polygon mesh with vertices and triangles
      */

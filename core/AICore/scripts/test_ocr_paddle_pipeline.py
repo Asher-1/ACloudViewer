@@ -25,6 +25,7 @@ except ModuleNotFoundError:  # test host without the opencv dep
     sys.exit(77)
 from run_ocr_source_pipeline import aicore_library_path
 import run_ocr_paddle_pipeline as probe
+from validate_all import DEFAULT_MANIFEST, load_manifest
 
 
 class PaddleReferenceTest(unittest.TestCase):
@@ -111,8 +112,7 @@ class SourceIdentityTest(unittest.TestCase):
         self.assertIn("--threads must be nonnegative", error.getvalue())
 
     def test_holdout_pins_are_disjoint_and_cover_both_languages_and_quants(self):
-        scripts = Path(__file__).resolve().parent
-        manifest = json.loads((scripts / "validation_manifest.json").read_text())
+        manifest = load_manifest(DEFAULT_MANIFEST)
         assets = {a["id"]: a for a in manifest["input_assets"]}
         rows = [s for s in manifest["scenarios"] if s["id"].startswith("ppocr-heldout-")]
         self.assertEqual({(r["args"][r["args"].index("--language") + 1],
@@ -159,7 +159,7 @@ class SourceIdentityTest(unittest.TestCase):
     def test_every_source_and_dictionary_config_is_a_pinned_runner_input(self):
         scripts = Path(__file__).resolve().parent
         pins = json.loads((scripts.parent / "tools/ocr_paddle_sources.json").read_text())
-        manifest = json.loads((scripts / "validation_manifest.json").read_text())
+        manifest = load_manifest(DEFAULT_MANIFEST)
         assets = {a["id"]: a for a in manifest["input_assets"]}
         for role, source in pins.items():
             members = {m["relative_path"]: m["sha256"]
@@ -342,7 +342,7 @@ class GpuPageReferenceTest(unittest.TestCase):
         session = Mock()
         for actual in (["CPUExecutionProvider"], ["CUDAExecutionProvider", "CPUExecutionProvider"]):
             session.get_providers.return_value = actual
-            with patch.object(source.ort, "InferenceSession", return_value=session) as create:
+            with patch("onnxruntime.InferenceSession", return_value=session) as create:
                 if actual[0] == "CPUExecutionProvider":
                     with self.assertRaisesRegex(RuntimeError, "silently fell back"):
                         source.source_session(Path("source.onnx"), 4, True)

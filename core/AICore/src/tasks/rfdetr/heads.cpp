@@ -12,6 +12,7 @@
 #include "ggml.h"
 #include "tasks/rfdetr/common.hpp"
 #include "tasks/rfdetr/trace.hpp"
+#include "tasks/rfdetr/transformer_ops.hpp"
 
 namespace rfdetr {
 
@@ -27,15 +28,6 @@ ggml_tensor* fetch(const Model& m, const std::string& name) {
     return it->second;
 }
 
-ggml_tensor* linear(ggml_context* ctx,
-                    ggml_tensor* x,
-                    ggml_tensor* W,
-                    ggml_tensor* b) {
-    ggml_tensor* y = ggml_mul_mat(ctx, W, x);
-    y = ggml_add(ctx, y, b);
-    return y;
-}
-
 }  // namespace
 
 ggml_tensor* class_head_forward(ggml_context* ctx,
@@ -45,7 +37,8 @@ ggml_tensor* class_head_forward(ggml_context* ctx,
     ggml_tensor* b = fetch(m, "heads.class_embed.bias");
     if (!W || !b) return nullptr;
 
-    ggml_tensor* logits = linear(ctx, decoder_out, W, b);
+    ggml_tensor* logits = ops::linear(ctx, W, decoder_out, b,
+                                      m.config.uses_fused_source_math());
     publish("heads.class_logits", logits);
     return logits;
 }
@@ -61,11 +54,13 @@ ggml_tensor* bbox_head_forward(ggml_context* ctx,
     ggml_tensor* b2 = fetch(m, "heads.bbox_embed.layers.2.bias");
     if (!W0 || !b0 || !W1 || !b1 || !W2 || !b2) return nullptr;
 
-    ggml_tensor* h = linear(ctx, decoder_out, W0, b0);
+    ggml_tensor* h = ops::linear(ctx, W0, decoder_out, b0,
+                                 m.config.uses_fused_source_math());
     h = ggml_relu(ctx, h);
-    h = linear(ctx, h, W1, b1);
+    h = ops::linear(ctx, W1, h, b1, m.config.uses_fused_source_math());
     h = ggml_relu(ctx, h);
-    ggml_tensor* delta = linear(ctx, h, W2, b2);
+    ggml_tensor* delta =
+            ops::linear(ctx, W2, h, b2, m.config.uses_fused_source_math());
     publish("heads.bbox_pred", delta);
     return delta;
 }

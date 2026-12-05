@@ -18,6 +18,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QVBoxLayout>
 
@@ -38,7 +39,7 @@ RemoteServerDialog::RemoteServerDialog(QWidget* parent) : QDialog(parent) {
     m_timeout->setObjectName(QStringLiteral("RemoteServerTimeout"));
     m_timeout->setRange(5, 3600);
     m_timeout->setSuffix(tr(" s"));
-    m_timeout->setValue(30);
+    m_timeout->setValue(RemoteServerClient::Settings{}.timeoutSec);
     form->addRow(tr("Server URL"), m_url);
     form->addRow(tr("API key"), m_apiKey);
     form->addRow(tr("Timeout"), m_timeout);
@@ -52,6 +53,11 @@ RemoteServerDialog::RemoteServerDialog(QWidget* parent) : QDialog(parent) {
     modelRow->addWidget(m_fetchButton, 0);
     modelRow->addWidget(m_models, 1);
     layout->addLayout(modelRow);
+    m_taskForm = new QFormLayout;
+    m_tasks = new QComboBox(this);
+    m_tasks->setObjectName(QStringLiteral("RemoteServerTasks"));
+    m_taskForm->addRow(tr("Task"), m_tasks);
+    layout->addLayout(m_taskForm);
     m_status = new QLabel(this);
     m_status->setWordWrap(true);
     layout->addWidget(m_status);
@@ -71,11 +77,54 @@ RemoteServerDialog::RemoteServerDialog(QWidget* parent) : QDialog(parent) {
                     m_status->setText(error);
                     return;
                 }
+                // Upstream update_remote_server_mode_ui: display_name
+                // with the model id as data, first model selected.
+                m_modelsData = data;
+                const QString previous = m_models->currentData().toString();
                 for (auto it = data.constBegin(); it != data.constEnd(); ++it)
-                    m_models->addItem(it.key());
+                    m_models->addItem(
+                            it.value()
+                                    .toObject()
+                                    .value(QStringLiteral("display_name"))
+                                    .toString(it.key()),
+                            it.key());
+                int index = m_models->findData(previous);
+                if (index < 0) index = 0;
+                m_models->setCurrentIndex(index);
                 m_status->setText(
                         tr("%1 model(s) available").arg(m_models->count()));
             });
+    connect(m_models, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+            [this](int) { updateTasks(m_models->currentData().toString()); });
+}
+
+void RemoteServerDialog::updateTasks(const QString& modelId) {
+    // Upstream update_task_mode_ui: one entry per available task (name with
+    // the id as data), first task selected; the row hides without tasks.
+    const QJsonArray tasks = m_modelsData.value(modelId)
+                                     .toObject()
+                                     .value(QStringLiteral("available_tasks"))
+                                     .toArray();
+    const QSignalBlocker blocker(m_tasks);
+    m_tasks->clear();
+    for (const auto& value : tasks) {
+        const QJsonObject task = value.toObject();
+        const QString id = task.value(QStringLiteral("id")).toString();
+        m_tasks->addItem(task.value(QStringLiteral("name")).toString(id), id);
+    }
+    // The row hides without tasks (combo and its form label).
+    m_tasks->setVisible(!tasks.isEmpty());
+    m_taskForm->labelForField(m_tasks)->setVisible(!tasks.isEmpty());
+    const int restore =
+            m_restoreTask.isEmpty() ? -1 : m_tasks->findData(m_restoreTask);
+    m_tasks->setCurrentIndex(restore >= 0 ? restore : 0);
+}
+
+void RemoteServerDialog::accept() {
+    // Persisted as the dialog's result: the task belongs to the model, so
+    // a model change drops a task the new model does not declare.
+    m_restoreTask = selectedTaskId();
+    QDialog::accept();
 }
 
 void RemoteServerDialog::setSettings(
@@ -94,13 +143,21 @@ RemoteServerClient::Settings RemoteServerDialog::settings() const {
 }
 
 QString RemoteServerDialog::selectedModelId() const {
-    return m_models->currentText();
+    return m_models->currentData().toString();
 }
 
 void RemoteServerDialog::setSelectedModelId(const QString& modelId) {
     if (modelId.isEmpty()) return;
-    const int index = m_models->findText(modelId);
+    const int index = m_models->findData(modelId);
     if (index >= 0) m_models->setCurrentIndex(index);
+}
+
+QString RemoteServerDialog::selectedTaskId() const {
+    return m_tasks->currentData().toString();
+}
+
+void RemoteServerDialog::setSelectedTaskId(const QString& taskId) {
+    m_restoreTask = taskId;
 }
 
 void RemoteServerDialog::fetchModels() {

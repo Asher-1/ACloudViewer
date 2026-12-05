@@ -29,6 +29,15 @@ from `ecvAICoreDeviceUiHelper.h` (the runtime registry projection); a hardcoded
 to prevent. Do not put model mathematics
 into `src/common/` merely because two task files look similar.
 
+A sparse quantization lineup can be an upstream accuracy decision, not a
+missing integration: upstream may retire tiers that fail its numeric gates or
+save no size (map-anything pi4/vggt-1b stop at q8_0 because their non-Linear
+parameters stay F32 in every tier, so q6_K/q5_K were measured, failed, and
+retired upstream). Answer "why only these checkpoints" from the owning catalog
+plus the upstream measurement record, surface the rationale in the UI (combo
+tooltip) and plugin docs, and never widen the list by adding an ungated file
+to the catalog.
+
 ## Static Boundary Check
 
 Run this for every AICore-dependent plugin touched by a change:

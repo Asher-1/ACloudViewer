@@ -127,6 +127,26 @@ ecvGenericGLDisplay* mergeDisplay(ecvGenericGLDisplay* ctxDisp,
     return v;
 }
 
+void dispatchSubtreeVisibility(const ccHObject& root,
+                               const CC_DRAW_CONTEXT& context) {
+    if (context.display) context.display->hideShowEntities(context);
+
+    const auto dispatchOtherViews = [&](const auto& views) {
+        for (auto* view : views) {
+            if (!view || view == context.display) continue;
+            auto viewContext = context;
+            viewContext.display = view;
+            view->hideShowEntities(viewContext);
+        }
+    };
+    const auto& displays = root.getDisplays();
+    if (root.hasExplicitDisplayBinding() && !displays.empty()) {
+        dispatchOtherViews(displays);
+    } else {
+        dispatchOtherViews(ecvViewManager::instance().getAllViews());
+    }
+}
+
 // Default ccHObject shells (I/O file groups, auto-created "Group" nodes) stay
 // m_visible=false but must not suppress their renderable children.
 bool isStructuralHierarchyContainer(const ccHObject* obj) {
@@ -1610,8 +1630,16 @@ int g_pN = 0;
 struct SelfProbeScope {
     double& ms;
     QElapsedTimer t;
-    explicit SelfProbeScope(double& m) : ms(m) { t.start(); }
-    ~SelfProbeScope() { ms += double(t.nsecsElapsed()) / 1e6; }
+    explicit SelfProbeScope(double& m) : ms(m) {
+        if (CVLog::diagnosticsEnabled()) t.start();
+    }
+    void stop() {
+        if (t.isValid()) {
+            ms += double(t.nsecsElapsed()) / 1e6;
+            t.invalidate();
+        }
+    }
+    ~SelfProbeScope() { stop(); }
 };
 
 }  // namespace
@@ -1625,8 +1653,10 @@ void ccHObject::resetDrawSelfProbe() {
 
 void ccHObject::logDrawSelfProbe() {
     if (g_pN == 0) return;
-    const double total = g_pPre + g_pDrawEnt + g_pHideShowBlk + g_pNameBlk +
-                         g_pChildren + g_pTail;
+    // Children is inclusive (each descendant also contributes its own
+    // buckets); do not sum it into the exclusive work threshold.
+    const double total =
+            g_pPre + g_pDrawEnt + g_pHideShowBlk + g_pNameBlk + g_pTail;
     // Silent unless ACV_DIAGNOSTICS=1: rate-limited stage attribution for
     // slow passes, kept out of normal interactive IO.
     if (!CVLog::diagnosticsEnabled() || total < 100.0) {
@@ -1636,7 +1666,7 @@ void ccHObject::logDrawSelfProbe() {
     CVLog::Print(
             "[selfProbe] N=%d pre=%.1f drawEnt=%.1f(dmo=%.1f) "
             "hideShowBlk=%.1f nameBlk=%.1f(walk=%.1f on=%.1f off=%.1f) "
-            "children=%.1f tail=%.1f",
+            "childrenInclusive=%.1f tail=%.1f",
             g_pN, g_pPre, g_pDrawEnt, g_pDmo, g_pHideShowBlk, g_pNameBlk,
             g_pNameWalk, g_pNameOn, g_pNameOff, g_pChildren, g_pTail);
     resetDrawSelfProbe();
@@ -1644,7 +1674,7 @@ void ccHObject::logDrawSelfProbe() {
 
 void ccHObject::draw(CC_DRAW_CONTEXT& context) {
     SelfProbeScope preProbe(g_pPre);
-    ++g_pN;
+    if (CVLog::diagnosticsEnabled()) ++g_pN;
     // for polyline fast removement
     if (getRemoveFlag()) {
         setRemoveType(context);
@@ -1719,6 +1749,7 @@ void ccHObject::draw(CC_DRAW_CONTEXT& context) {
     // below or during drawing and restore them once this entity is done
     // (same scoping as the glTransAccum matrix stack above).
     const unsigned char savedDefaultPointSize = context.defaultPointSize;
+    const float savedOpacity = context.opacity;
     const unsigned char savedDefaultLineWidth = context.defaultLineWidth;
     const unsigned char savedCurrentLineWidth = context.currentLineWidth;
     const float savedNormalScale = context.normalScale;
@@ -1726,10 +1757,18 @@ void ccHObject::draw(CC_DRAW_CONTEXT& context) {
             context.meshRenderingMode;
     const ecvColor::Rgbub savedDefaultPolylineColor =
             context.defaultPolylineColor;
+    // transformInfo is written in-place by some drawMeOnly implementations
+    // (clip-box handles, label markers). Save/restore it like the other
+    // per-entity fields so it cannot leak into siblings drawn afterwards
+    // (a leaked isApplyTransform would both mis-pose the sibling and skip
+    // its GL-trans pass in VtkDisplayTools::draw).
+    const TransformInfo savedTransformInfo = context.transformInfo;
 
-    context.opacity = (viewRep && viewRep->properties().opacity.has_value())
-                              ? viewRep->effectiveOpacity()
-                              : getOpacity();
+    if (!(context.drawingFlags & CC_DRAW_INSTANCE_OPACITY) || !isFixedId()) {
+        context.opacity = (viewRep && viewRep->properties().opacity.has_value())
+                                  ? viewRep->effectiveOpacity()
+                                  : getOpacity();
+    }
 
     if (viewRep && viewRep->properties().pointSize.has_value()) {
         context.defaultPointSize =
@@ -1777,6 +1816,8 @@ void ccHObject::draw(CC_DRAW_CONTEXT& context) {
         }
     }
 
+    preProbe.stop();
+
     // draw entity
     if (m_visible && drawInThisContext && context.forceRedraw) {
         SelfProbeScope drawEntProbe(g_pDrawEnt);
@@ -1813,6 +1854,7 @@ void ccHObject::draw(CC_DRAW_CONTEXT& context) {
     context.normalScale = savedNormalScale;
     context.meshRenderingMode = savedMeshRenderingMode;
     context.defaultPolylineColor = savedDefaultPolylineColor;
+    context.transformInfo = savedTransformInfo;
 
     // hide or show entities
     {
@@ -1868,70 +1910,74 @@ void ccHObject::draw(CC_DRAW_CONTEXT& context) {
     // disabled, must not draw names.
     // Guard with isDisplayedIn() to prevent accessing the wrong VTK pipeline
     // when the object belongs to a secondary view but the primary redraws.
-    SelfProbeScope nameWalkProbe(g_pNameWalk);
-    bool hierarchyAllowsNames = true;
-    for (const ccHObject* parent = m_parent; parent;
-         parent = parent->getParent()) {
-        if (parent->getClassID() == CV_TYPES::HIERARCHY_OBJECT &&
-            !parent->isVisible() && !isStructuralHierarchyContainer(parent)) {
-            hierarchyAllowsNames = false;
-            break;
-        }
-    }
-    bool shouldDrawName = m_showNameIn3D && !MACRO_EntityPicking(context) &&
-                          isDisplayedIn(context.display) && isBranchEnabled() &&
-                          drawInThisContext && cascadeVisible &&
-                          hierarchyAllowsNames;
-    SelfProbeScope nameBlkProbe(g_pNameBlk);
-    if (shouldDrawName) {
-        SelfProbeScope nameOnProbe(g_pNameOn);
-        if (MACRO_Draw3D(context)) {
-            ccBBox bBox = getBB_recursive(true);
-            if (bBox.isValid()) {
-                ccGLCameraParameters camera;
-                ecvGenericGLDisplay* camDisp =
-                        mergeDisplay(context.display, this);
-                if (camDisp) {
-                    camDisp->getGLCameraParameters(camera);
-                } else if (auto* ev = ecvViewManager::instance()
-                                              .getEffectiveView()) {
-                    ev->getGLCameraParameters(camera);
+    {
+        SelfProbeScope nameBlkProbe(g_pNameBlk);
+        bool shouldDrawName = m_showNameIn3D && !MACRO_EntityPicking(context) &&
+                              isDisplayedIn(context.display) &&
+                              isBranchEnabled() && drawInThisContext &&
+                              cascadeVisible;
+        if (shouldDrawName) {
+            SelfProbeScope nameWalkProbe(g_pNameWalk);
+            for (const ccHObject* parent = m_parent; parent;
+                 parent = parent->getParent()) {
+                if (parent->getClassID() == CV_TYPES::HIERARCHY_OBJECT &&
+                    !parent->isVisible() &&
+                    !isStructuralHierarchyContainer(parent)) {
+                    shouldDrawName = false;
+                    break;
                 }
-
-                CCVector3 C = bBox.getCenter();
-                camera.project(C, m_nameIn3DPos);
             }
-        } else if (MACRO_Draw2D(context) && MACRO_Foreground(context)) {
-            drawNameIn3D();
         }
-    } else if (!shouldDrawName && m_nameIn3DOverlayCreated &&
-               isDisplayedIn(context.display)) {
-        // IMAGE entities render through a dedicated 2D overlay (ImageVis)
-        // keyed by the same viewID.  The removeWidgets(WIDGET_T2D) call
-        // would cascade into removeEntities(ECV_TEXT2D) which blindly
-        // removes any 2D layer with that viewID — including the image
-        // layer.  Skip the cleanup for IMAGE since they never create
-        // T2D/RECTANGLE_2D widgets.
-        // One-shot cleanup: the overlay keyed by this viewID can only exist
-        // if drawNameIn3D dispatched it (latched). Dispatching the removal
-        // machinery for every entity on every traversal is O(N) dead weight
-        // on massive scenes.
-        // Latch first: entities whose name overlay was never dispatched
-        // (the default) must not even evaluate isDisplayedIn here — on
-        // massive scenes that per-entity virtual call chain was measurable
-        // on every traversal.
-        if (!isKindOf(CV_TYPES::LABEL_2D) && !isKindOf(CV_TYPES::IMAGE)) {
-            SelfProbeScope nameOffProbe(g_pNameOff);
-            WIDGETS_PARAMETER wpTxt(WIDGETS_TYPE::WIDGET_T2D, getViewId());
-            wpTxt.context.display = mergeDisplay(context.display, this);
-            if (wpTxt.context.display)
-                wpTxt.context.display->removeWidgets(wpTxt);
-            WIDGETS_PARAMETER wpRect(WIDGETS_TYPE::WIDGET_RECTANGLE_2D,
-                                     getViewId());
-            wpRect.context.display = mergeDisplay(context.display, this);
-            if (wpRect.context.display)
-                wpRect.context.display->removeWidgets(wpRect);
-            m_nameIn3DOverlayCreated = false;
+        if (shouldDrawName) {
+            SelfProbeScope nameOnProbe(g_pNameOn);
+            if (MACRO_Draw3D(context)) {
+                ccBBox bBox = getBB_recursive(true);
+                if (bBox.isValid()) {
+                    ccGLCameraParameters camera;
+                    ecvGenericGLDisplay* camDisp =
+                            mergeDisplay(context.display, this);
+                    if (camDisp) {
+                        camDisp->getGLCameraParameters(camera);
+                    } else if (auto* ev = ecvViewManager::instance()
+                                                  .getEffectiveView()) {
+                        ev->getGLCameraParameters(camera);
+                    }
+
+                    CCVector3 C = bBox.getCenter();
+                    camera.project(C, m_nameIn3DPos);
+                }
+            } else if (MACRO_Draw2D(context) && MACRO_Foreground(context)) {
+                drawNameIn3D();
+            }
+        } else if (!shouldDrawName && m_nameIn3DOverlayCreated &&
+                   isDisplayedIn(context.display)) {
+            // IMAGE entities render through a dedicated 2D overlay (ImageVis)
+            // keyed by the same viewID.  The removeWidgets(WIDGET_T2D) call
+            // would cascade into removeEntities(ECV_TEXT2D) which blindly
+            // removes any 2D layer with that viewID — including the image
+            // layer.  Skip the cleanup for IMAGE since they never create
+            // T2D/RECTANGLE_2D widgets.
+            // One-shot cleanup: the overlay keyed by this viewID can only exist
+            // if drawNameIn3D dispatched it (latched). Dispatching the removal
+            // machinery for every entity on every traversal is O(N) dead weight
+            // on massive scenes.
+            // Latch first: entities whose name overlay was never dispatched
+            // (the default) must not even evaluate isDisplayedIn here — on
+            // massive scenes that per-entity virtual call chain was measurable
+            // on every traversal.
+            if (!isKindOf(CV_TYPES::LABEL_2D) && !isKindOf(CV_TYPES::IMAGE)) {
+                SelfProbeScope nameOffProbe(g_pNameOff);
+                WIDGETS_PARAMETER wpTxt(WIDGETS_TYPE::WIDGET_T2D, getViewId());
+                wpTxt.context.display = mergeDisplay(context.display, this);
+                if (wpTxt.context.display)
+                    wpTxt.context.display->removeWidgets(wpTxt);
+                WIDGETS_PARAMETER wpRect(WIDGETS_TYPE::WIDGET_RECTANGLE_2D,
+                                         getViewId());
+                wpRect.context.display = mergeDisplay(context.display, this);
+                if (wpRect.context.display)
+                    wpRect.context.display->removeWidgets(wpRect);
+                m_nameIn3DOverlayCreated = false;
+            }
         }
     }
 
@@ -1992,14 +2038,15 @@ void ccHObject::draw(CC_DRAW_CONTEXT& context) {
     }
 
     if (!m_selected && draw3D) {
-        CC_DRAW_CONTEXT context;
-        context.viewID = getViewId();
-        hideBB(context);
+        auto visibility = CC_DRAW_CONTEXT::ForVisibility();
+        visibility.viewID = getViewId();
+        hideBB(visibility);
     }
 
     // Restore GL transform accumulator (pop the matrix stack).
     context.glTransAccum = savedGLTransAccum;
     context.hasGLTransAccum = savedHasGLTransAccum;
+    context.opacity = savedOpacity;
 
     // Drawing reconciled the entity with its VTK state: clear the redraw
     // flag so subsequent redraws skip unchanged entities. Display-state
@@ -2100,32 +2147,10 @@ ccHObject::GlobalBoundingBox ccHObject::getGlobalBB_recursive(
 
 void ccHObject::hideObject_recursive(bool recursive) {
     std::vector<hideInfo> hdInfos;
-    CC_DRAW_CONTEXT context;
+    auto context = CC_DRAW_CONTEXT::ForVisibility();
     getTypeID_recursive(hdInfos, recursive);
     context.visible = false;
     context.display = mergeDisplay(nullptr, this);
-
-    // Helper: propagate hideShowEntities to all bound displays, or to every
-    // registered view for unbound entities.
-    auto hideInAllViews = [&](CC_DRAW_CONTEXT& ctx) {
-        if (ctx.display) ctx.display->hideShowEntities(ctx);
-        const auto& displays = getDisplays();
-        if (displays.empty() || !hasExplicitDisplayBinding()) {
-            for (auto* view : ecvViewManager::instance().getAllViews()) {
-                if (!view || view == ctx.display) continue;
-                CC_DRAW_CONTEXT vctx = ctx;
-                vctx.display = view;
-                view->hideShowEntities(vctx);
-            }
-        } else {
-            for (auto* view : displays) {
-                if (!view || view == ctx.display) continue;
-                CC_DRAW_CONTEXT vctx = ctx;
-                vctx.display = view;
-                view->hideShowEntities(vctx);
-            }
-        }
-    };
 
     for (const hideInfo& hdInfo : hdInfos) {
         if (hdInfo.hideType == ENTITY_TYPE::ECV_NONE) continue;
@@ -2155,7 +2180,7 @@ void ccHObject::hideObject_recursive(bool recursive) {
         if (hdInfo.hideType == ENTITY_TYPE::ECV_2DLABLE ||
             hdInfo.hideType == ENTITY_TYPE::ECV_2DLABLE_VIEWPORT) {
             context.viewID = hdInfo.hideId;
-            hideInAllViews(context);
+            dispatchSubtreeVisibility(*this, context);
             if (hdInfo.hideType == ENTITY_TYPE::ECV_2DLABLE) {
                 cc2DLabel* label = dynamic_cast<cc2DLabel*>(obj);
                 if (label) {
@@ -2168,25 +2193,17 @@ void ccHObject::hideObject_recursive(bool recursive) {
             if (sensor) {
                 sensor->hideShowDrawings(context);
             }
-            // NO continue: fall through to the generic engine dispatch below.
-            // hideShowDrawings() only pushes to context.display, which comes
-            // from mergeDisplay(nullptr, <disabled node>) — NULL for pure
-            // container folders (they never get a display binding), so the
-            // push silently no-ops and camera frustums kept rendering after
-            // their folder was unchecked (point clouds hide, sensors don't:
-            // every other type reaches hideInAllViews' view-manager
-            // fallback). The extra dispatch is idempotent.
+            // Also dispatch the sensor body to the subtree's target views.
+            // hideShowDrawings() only toggles the body in context.display.
         } else if (hdInfo.hideType == ENTITY_TYPE::ECV_MESH) {
             ccGenericPrimitive* prim = ccHObjectCaster::ToPrimitive(obj);
             if (prim) {
                 prim->hideShowDrawings(context);
             }
-            if (obj) {
-                if (obj->isKindOf(CV_TYPES::FACET)) {
-                    static_cast<ccFacet*>(obj)->hideNormalArrowActors(context);
-                } else if (obj->isKindOf(CV_TYPES::PLANE)) {
-                    static_cast<ccPlane*>(obj)->hideNormalArrowActors(context);
-                }
+            if (auto* facet = dynamic_cast<ccFacet*>(obj)) {
+                facet->hideNormalArrowActors(context);
+            } else if (auto* plane = dynamic_cast<ccPlane*>(obj)) {
+                plane->hideNormalArrowActors(context);
             }
             if (prim) continue;
         } else if (hdInfo.hideType == ENTITY_TYPE::ECV_OCTREE ||
@@ -2194,22 +2211,23 @@ void ccHObject::hideObject_recursive(bool recursive) {
             ccOctreeProxy* proxy = ccHObjectCaster::ToOctreeProxy(obj);
             if (proxy && proxy->getOctree()) {
                 proxy->setOctreeVisibale(false);
-                CC_DRAW_CONTEXT octCtx = context;
+                CC_DRAW_CONTEXT octCtx;
+                octCtx.display = context.display;
+                octCtx.visible = false;
                 octCtx.drawingFlags = CC_DRAW_3D | CC_DRAW_FOREGROUND;
-                octCtx.forceRedraw = true;
                 proxy->getOctree()->draw(octCtx);
             }
             continue;
         }
 
         context.viewID = hdInfo.hideId;
-        hideInAllViews(context);
+        dispatchSubtreeVisibility(*this, context);
     }
 }
 
 void ccHObject::toggleVisibility_recursive(bool visible, bool recursive) {
     std::vector<hideInfo> hdInfos;
-    CC_DRAW_CONTEXT context;
+    auto context = CC_DRAW_CONTEXT::ForVisibility();
     getTypeID_recursive(hdInfos, recursive);
     context.visible = visible;
     context.display = mergeDisplay(nullptr, this);
@@ -2222,9 +2240,10 @@ void ccHObject::toggleVisibility_recursive(bool visible, bool recursive) {
             ccOctreeProxy* proxy = ccHObjectCaster::ToOctreeProxy(obj);
             if (proxy && proxy->getOctree()) {
                 proxy->setOctreeVisibale(visible);
-                CC_DRAW_CONTEXT octCtx = context;
+                CC_DRAW_CONTEXT octCtx;
+                octCtx.display = context.display;
+                octCtx.visible = visible;
                 octCtx.drawingFlags = CC_DRAW_3D | CC_DRAW_FOREGROUND;
-                octCtx.forceRedraw = true;
                 proxy->getOctree()->draw(octCtx);
             }
             continue;
@@ -2232,23 +2251,7 @@ void ccHObject::toggleVisibility_recursive(bool visible, bool recursive) {
 
         context.hideShowEntityType = hdInfo.hideType;
         context.viewID = hdInfo.hideId;
-        if (context.display) context.display->hideShowEntities(context);
-        const auto& displays = getDisplays();
-        if (displays.empty() || !hasExplicitDisplayBinding()) {
-            for (auto* view : ecvViewManager::instance().getAllViews()) {
-                if (!view || view == context.display) continue;
-                CC_DRAW_CONTEXT vctx = context;
-                vctx.display = view;
-                view->hideShowEntities(vctx);
-            }
-        } else {
-            for (auto* view : displays) {
-                if (!view || view == context.display) continue;
-                CC_DRAW_CONTEXT vctx = context;
-                vctx.display = view;
-                view->hideShowEntities(vctx);
-            }
-        }
+        dispatchSubtreeVisibility(*this, context);
 
         if (!visible) {
             // Same rationale as hideObject_recursive(): hideShowEntities()
@@ -2269,21 +2272,17 @@ void ccHObject::toggleVisibility_recursive(bool visible, bool recursive) {
             hideBB(context);
             context.viewID = hdInfo.hideId;
             ccHObject* obj = find(hdInfo.hideId.toUInt());
-            if (obj) {
-                if (obj->isKindOf(CV_TYPES::FACET)) {
-                    static_cast<ccFacet*>(obj)->hideNormalArrowActors(context);
-                } else if (obj->isKindOf(CV_TYPES::PLANE)) {
-                    static_cast<ccPlane*>(obj)->hideNormalArrowActors(context);
-                }
+            if (auto* facet = dynamic_cast<ccFacet*>(obj)) {
+                facet->hideNormalArrowActors(context);
+            } else if (auto* plane = dynamic_cast<ccPlane*>(obj)) {
+                plane->hideNormalArrowActors(context);
             }
         } else {
             ccHObject* obj = find(hdInfo.hideId.toUInt());
-            if (obj) {
-                if (obj->isKindOf(CV_TYPES::FACET)) {
-                    static_cast<ccFacet*>(obj)->showNormalArrowActors(context);
-                } else if (obj->isKindOf(CV_TYPES::PLANE)) {
-                    static_cast<ccPlane*>(obj)->showNormalArrowActors(context);
-                }
+            if (auto* facet = dynamic_cast<ccFacet*>(obj)) {
+                facet->showNormalArrowActors(context);
+            } else if (auto* plane = dynamic_cast<ccPlane*>(obj)) {
+                plane->showNormalArrowActors(context);
             }
         }
     }

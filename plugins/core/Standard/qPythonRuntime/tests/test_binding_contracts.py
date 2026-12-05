@@ -3,13 +3,28 @@ import json
 import locale
 import os
 from pathlib import Path
+import signal
 import shutil
 import subprocess
+import sys
 
 import pytest
 
 
 CASES = {
+    "set_view_orientation_only_signature": """
+method = pycc.ccDisplayTools.setView
+assert "redraw: bool = True" in method.__doc__, method.__doc__
+assert "preserving zoom" in method.__doc__, method.__doc__
+# Reject former box arguments before touching a display/camera.
+for legacy_box in (pycc.ccBBox(), None):
+    try:
+        method(pycc.CC_VIEW_ORIENTATION.CC_TOP_VIEW, legacy_box)
+    except TypeError:
+        pass
+    else:
+        raise AssertionError("setView accepted a non-boolean redraw argument")
+""",
     "histogram_returns_independent_list": """
 cloud = pycc.ccPointCloud("histogram")
 index = cloud.addScalarField("values")
@@ -254,6 +269,83 @@ assert not isinstance(indices, list)
 }
 
 
+def _sample_macos_process_tree(group_id):
+    """Capture live stacks before the timed-out CLI and app are killed."""
+    processes = subprocess.run(
+        ["/bin/ps", "-A", "-o", "pid=", "-o", "pgid=", "-o", "comm="],
+        capture_output=True,
+        text=True,
+        errors="replace",
+        check=True,
+        timeout=3,
+    )
+    for line in processes.stdout.splitlines():
+        fields = line.split(maxsplit=2)
+        if len(fields) != 3 or fields[1] != str(group_id):
+            continue
+        pid, _, executable = fields
+        name = Path(executable).name
+        print(f"macOS CLI timeout: sampling {name} (PID {pid})", file=sys.stderr)
+        try:
+            result = subprocess.run(
+                ["/usr/bin/sample", pid, "1", "10"],
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=8,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            print(f"Could not sample {name}: {error}", file=sys.stderr)
+            continue
+        print(result.stderr, file=sys.stderr)
+        print(result.stdout.partition("\nBinary Images:")[0][:20000], file=sys.stderr)
+
+
+def _run_cli_with_process_tree(command, env, timeout):
+    options = {
+        "env": env,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
+        "text": True,
+        "errors": "replace",
+    }
+    if os.name != "nt":
+        options["start_new_session"] = True
+
+    process = subprocess.Popen(command, **options)
+    try:
+        stdout, stderr = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired as error:
+        if sys.platform == "darwin":
+            try:
+                _sample_macos_process_tree(process.pid)
+            except (OSError, subprocess.SubprocessError) as sampling_error:
+                print(f"Could not list the macOS CLI processes: {sampling_error}",
+                      file=sys.stderr)
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+        else:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        if process.poll() is None:
+            process.kill()
+        stdout, stderr = process.communicate()
+        raise subprocess.TimeoutExpired(
+            error.cmd, error.timeout, output=stdout, stderr=stderr
+        ) from error
+
+    return subprocess.CompletedProcess(
+        process.args, process.returncode, stdout=stdout, stderr=stderr
+    )
+
+
 @pytest.mark.parametrize("case", list(CASES))
 @pytest.mark.parametrize("unicode_paths", [False, True])
 def test_production_binding_contract(case, unicode_paths, acloudviewer_exe, tmp_path):
@@ -288,10 +380,10 @@ def test_production_binding_contract(case, unicode_paths, acloudviewer_exe, tmp_
     if unicode_paths:
         # Exercise a real C-locale child while retaining Unicode filesystem arguments.
         env.update(LC_ALL="C", LANG="C", PYTHONUTF8="1", PYTHONCOERCECLOCALE="0")
-    completed = subprocess.run(
+    completed = _run_cli_with_process_tree(
         [cli, "--json", "--mode", "headless", "plugin", "run", "PYTHON_SCRIPT",
          "--arg=" + str(script)],
-        env=env, capture_output=True, text=True, timeout=60,
+        env, timeout=60,
     )
     assert completed.returncode == 0, completed.stdout + completed.stderr
     report = json.loads(completed.stdout)
@@ -300,5 +392,8 @@ def test_production_binding_contract(case, unicode_paths, acloudviewer_exe, tmp_
     observed = json.loads(marker.read_text(encoding="utf-8"))
     assert observed["case"] == case
     if unicode_paths:
-        assert observed["child_locale"] == "C", observed
+        # Qt can switch LC_CTYPE from C to the platform's neutral UTF-8
+        # locale during QCoreApplication startup.
+        neutral_locales = ("C", "UTF-8") if sys.platform == "darwin" else ("C", "C.UTF-8")
+        assert observed["child_locale"] in neutral_locales, observed
         assert observed["filesystem_encoding"] == "utf-8", observed

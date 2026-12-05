@@ -19,6 +19,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QSet>
 #include <QSettings>
 #include <QStandardItemModel>
 #include <QTimer>
@@ -29,6 +30,12 @@
 #include "ecvProgressDialog.h"
 #include "ecvPropertiesTreeDelegate.h"
 #include "ecvSelectChildrenDlg.h"
+
+#ifdef USE_VTK_BACKEND
+#include <Tools/SelectionTools/cvSelectionHighlighter.h>
+#include <Tools/SelectionTools/cvSelectionToolController.h>
+#include <Tools/SelectionTools/cvViewSelectionManager.h>
+#endif
 
 // CV_CORE_LIB
 #include <CVLog.h>
@@ -132,26 +139,29 @@ private:
         // Special case for default - no icon in general, but a lock if locked
         mDefaultIcons = {
                 {},
-                QIcon(QStringLiteral(":/Resources/images/dbLockSymbol.png"))};
+                QIcon(QStringLiteral(
+                        ":/Resources/images/svg/db/dbLockSymbol.svg"))};
 
         const int hObjectIndex = mIconList.count();
         mIconList.append(
                 {QIcon(QStringLiteral(
-                         ":/Resources/images/dbHObjectSymbol.png")),
-                 QIcon(QStringLiteral(
-                         ":/Resources/images/dbHObjectSymbolLocked.png"))});
+                         ":/Resources/images/svg/db/dbHObjectSymbol.svg")),
+                 QIcon(QStringLiteral(":/Resources/images/svg/db/"
+                                      "dbHObjectSymbolLocked.svg"))});
 
         const int cloudIndex = mIconList.count();
         mIconList.append(
-                {QIcon(QStringLiteral(":/Resources/images/dbCloudSymbol.png")),
-                 QIcon(QStringLiteral(
-                         ":/Resources/images/dbCloudSymbolLocked.png"))});
+                {QIcon(QStringLiteral(
+                         ":/Resources/images/svg/db/dbCloudSymbol.svg")),
+                 QIcon(QStringLiteral(":/Resources/images/svg/db/"
+                                      "dbCloudSymbolLocked.svg"))});
 
         const int geomIndex = mIconList.count();
-        mIconList.append({QIcon(QStringLiteral(
-                                  ":/Resources/images/dbMiscGeomSymbol.png")),
-                          QIcon(QStringLiteral(":/Resources/images/svg/db/"
-                                               "dbMiscGeomSymbolLocked.svg"))});
+        mIconList.append(
+                {QIcon(QStringLiteral(
+                         ":/Resources/images/svg/db/dbMiscGeomSymbol.svg")),
+                 QIcon(QStringLiteral(":/Resources/images/svg/db/"
+                                      "dbMiscGeomSymbolLocked.svg"))});
 
         const int meshIndex = mIconList.count();
         mIconList.append(
@@ -168,14 +178,16 @@ private:
                                       "dbSubMeshSymbolLocked.svg"))});
 
         const int polyLineIndex = mIconList.count();
-        mIconList.append({QIcon(QStringLiteral(
-                                  ":/Resources/images/dbPolylineSymbol.png")),
-                          {}});
+        mIconList.append(
+                {QIcon(QStringLiteral(
+                         ":/Resources/images/svg/db/dbPolylineSymbol.svg")),
+                 {}});
 
         const int lineSetIndex = mIconList.count();
-        mIconList.append({QIcon(QStringLiteral(
-                                  ":/Resources/images/dbPolylineSymbol.png")),
-                          {}});
+        mIconList.append(
+                {QIcon(QStringLiteral(
+                         ":/Resources/images/svg/db/dbPolylineSymbol.svg")),
+                 {}});
 
         const int circleIndex = mIconList.count();
         mIconList.append({QIcon(QStringLiteral(
@@ -190,10 +202,9 @@ private:
                                       "dbOctreeSymbolLocked.svg"))});
 
         const int calibratedImageIndex = mIconList.count();
-        mIconList.append(
-                {QIcon(QStringLiteral(
-                         ":/Resources/images/dbCalibratedImageSymbol.png")),
-                 {}});
+        mIconList.append({QIcon(QStringLiteral(":/Resources/images/svg/db/"
+                                               "dbCalibratedImageSymbol.svg")),
+                          {}});
 
         const int imageIndex = mIconList.count();
         mIconList.append(
@@ -222,24 +233,27 @@ private:
         const int containerIndex = mIconList.count();
         mIconList.append(
                 {QIcon(QStringLiteral(
-                         ":/Resources/images/dbContainerSymbol.svg")),
-                 QIcon(QStringLiteral(
-                         ":/Resources/images/dbContainerSymbolLocked.png"))});
+                         ":/Resources/images/svg/db/dbContainerSymbol.svg")),
+                 QIcon(QStringLiteral(":/Resources/images/svg/db/"
+                                      "dbContainerSymbolLocked.svg"))});
 
         const int labelIndex = mIconList.count();
         mIconList.append(
-                {QIcon(QStringLiteral(":/Resources/images/dbLabelSymbol.png")),
+                {QIcon(QStringLiteral(
+                         ":/Resources/images/svg/db/dbLabelSymbol.svg")),
                  {}});
 
         const int viewportObjIndex = mIconList.count();
-        mIconList.append({QIcon(QStringLiteral(
-                                  ":/Resources/images/dbViewportSymbol.png")),
-                          {}});
+        mIconList.append(
+                {QIcon(QStringLiteral(
+                         ":/Resources/images/svg/db/dbViewportSymbol.svg")),
+                 {}});
 
         const int viewportLabelIndex = mIconList.count();
-        mIconList.append({QIcon(QStringLiteral(
-                                  ":/Resources/images/dbAreaLabelSymbol.png")),
-                          {}});
+        mIconList.append(
+                {QIcon(QStringLiteral(
+                         ":/Resources/images/svg/db/dbAreaLabelSymbol.svg")),
+                 {}});
 
         mIconMap = {{CV_TYPES::HIERARCHY_OBJECT, hObjectIndex},
                     {CV_TYPES::POINT_CLOUD, cloudIndex},
@@ -327,7 +341,12 @@ ccDBRoot::ccDBRoot(ccCustomQTreeView* dbTreeWidget,
     m_alignCameraWithEntity = new QAction(tr("Align camera"), this);
     m_alignCameraWithEntityReverse =
             new QAction(tr("Align camera (reverse)"), this);
-    m_enableBubbleViewMode = new QAction(tr("Bubble-view"), this);
+    m_enableBubbleViewMode = new QAction(
+            QIcon(QStringLiteral(
+                    ":/Resources/images/svg/view/viewSensorTools.svg")),
+            tr("Bubble-view"), this);
+    m_enableBubbleViewMode->setStatusTip(
+            tr("Open the selected sensor in bubble-view mode"));
     m_editLabelScalarValue = new QAction(tr("Edit scalar value"), this);
 
     m_contextMenuPos = QPoint(-1, -1);
@@ -413,6 +432,9 @@ ccDBRoot::ccDBRoot(ccCustomQTreeView* dbTreeWidget,
 
     // Per-view visibility: refresh checkbox states when the active view
     // changes so that checkboxes reflect the new view's visibility.
+    m_propertiesRefreshTimer.setSingleShot(true);
+    connect(&m_propertiesRefreshTimer, &QTimer::timeout, this,
+            &ccDBRoot::updatePropertiesView);
     connect(&ecvViewManager::instance(), &ecvViewManager::activeViewChanged,
             this,
             [this](ecvGenericGLDisplay* /*newActive*/,
@@ -423,11 +445,25 @@ ccDBRoot::ccDBRoot(ccCustomQTreeView* dbTreeWidget,
                 emit layoutChanged();
                 // Also refresh the properties panel so per-view properties
                 // (opacity, normals, etc.) reflect the new active view.
-                updatePropertiesView();
+                schedulePropertiesRefresh();
             });
 }
 
+void ccDBRoot::schedulePropertiesRefresh() {
+    // A rebuild instantiates an editor widget per property row (250 ms and
+    // up), and a view operation such as closing a view switches the active
+    // view several times. The panel only depends on the final state, so one
+    // deferred rebuild per event-loop iteration serves every switch.
+    m_propertiesRefreshTimer.start(0);
+}
+
 ccDBRoot::~ccDBRoot() {
+    // Both tree views are owned by MainWindow and outlive this model; detach
+    // them while the model is still intact. MainWindow::disconnect() on this
+    // object already cut the destroyed() path the view relies on, and Qt 6
+    // item views disconnect from their raw model pointer in their destructor.
+    m_dbTreeWidget->setModel(nullptr);
+    m_propertiesTreeWidget->setModel(nullptr);
     delete m_ccPropDelegate;
     delete m_propertiesModel;
     delete m_treeRoot;
@@ -710,6 +746,41 @@ void ccDBRoot::deleteSelectedEntities() {
         }
     }
 
+    // Invalidate before detaching: source/actor references must not outlive
+    // their DB owner, including when the undo command removes it again.
+    auto invalidateSelectionForRemoval = [](ccHObject* removed) {
+#ifdef USE_VTK_BACKEND
+        auto* window = MainWindow::TheInstance();
+        auto* manager = window ? window->getSelectionManager() : nullptr;
+        if (!removed || !manager) return;
+        auto* source = manager->getSourceObject();
+        bool affected =
+                source && (source == removed || removed->isAncestorOf(source));
+        QSet<QString> selectedSources;
+        for (const auto& info : manager->currentSelection().actorInfos()) {
+            selectedSources.insert(info.sourceId);
+        }
+        std::vector<ccHObject*> pending{removed};
+        while (!affected && !pending.empty()) {
+            auto* object = pending.back();
+            pending.pop_back();
+            affected = selectedSources.contains(object->getViewId());
+            for (unsigned i = 0; i < object->getChildrenNumber(); ++i) {
+                pending.push_back(object->getChild(i));
+            }
+        }
+        if (affected) {
+            manager->clearCurrentSelection();
+            auto* controller = window->getSelectionController();
+            if (controller && controller->highlighter()) {
+                controller->highlighter()->clearHighlights();
+            }
+        }
+#else
+        Q_UNUSED(removed);
+#endif
+    };
+
     qism->clear();
     std::vector<removeInfo> toBeDeletedInfos;
     auto* undoMgr = ecvViewManager::instance().undoManager();
@@ -732,6 +803,7 @@ void ccDBRoot::deleteSelectedEntities() {
         int childPos = parent->getChildIndex(object);
         assert(childPos >= 0);
 
+        invalidateSelectionForRemoval(object);
         beginRemoveRows(index(object).parent(), childPos, childPos);
         parent->detachChild(object);
         endRemoveRows();
@@ -741,11 +813,13 @@ void ccDBRoot::deleteSelectedEntities() {
                 par->addChild(ent);
                 addElement(ent, false);
             };
-            auto removeFunc = [this](ccHObject* ent) {
+            auto removeFunc = [this,
+                               invalidateSelectionForRemoval](ccHObject* ent) {
                 ccHObject* par = ent->getParent();
                 if (!par) return;
                 int pos = par->getChildIndex(ent);
                 if (pos < 0) return;
+                invalidateSelectionForRemoval(ent);
                 beginRemoveRows(index(ent).parent(), pos, pos);
                 par->detachChild(ent);
                 endRemoveRows();
@@ -925,23 +999,24 @@ QVariant ccDBRoot::data(const QModelIndex& index, int role) const {
 
 namespace {
 
-void hideShowObjectOnDisplays(const ccHObject* obj, bool visible) {
-    if (!obj || !ecvViewManager::instance().activeWidget()) return;
-    CC_DRAW_CONTEXT ctx;
-    ctx.visible = visible;
-    ctx.viewID = obj->getViewId();
-    ctx.hideShowEntityType = obj->getEntityType();
-    ctx.display = const_cast<ecvGenericGLDisplay*>(obj->getDisplay());
-    if (ctx.display) ctx.display->hideShowEntities(ctx);
-    if (!obj->getDisplay()) {
-        for (auto* view : ecvViewManager::instance().getAllViews()) {
-            ecvGenericGLDisplay* primary =
-                    ecvViewManager::instance().getEffectiveView();
-            if (!view || view == primary) continue;
-            CC_DRAW_CONTEXT vctx = ctx;
-            vctx.display = view;
-            if (vctx.display) vctx.display->hideShowEntities(vctx);
-        }
+void hideDisabledLabel(const ccHObject& label) {
+    const auto& views = ecvViewManager::instance();
+    if (!views.activeWidget()) return;
+    auto context = CC_DRAW_CONTEXT::ForVisibility();
+    context.visible = false;
+    context.viewID = label.getViewId();
+    context.hideShowEntityType = label.getEntityType();
+    context.display = label.getDisplay();
+    if (context.display) {
+        context.display->hideShowEntities(context);
+        return;
+    }
+
+    const auto* effectiveView = views.getEffectiveView();
+    for (auto* view : views.getAllViews()) {
+        if (!view || view == effectiveView) continue;
+        context.display = view;
+        view->hideShowEntities(context);
     }
 }
 
@@ -1140,7 +1215,7 @@ bool ccDBRoot::setData(const QModelIndex& index,
                         if (auto* v = viewMgr.getEffectiveView())
                             v->updateScene();
                     } else {
-                        hideShowObjectOnDisplays(item, false);
+                        hideDisabledLabel(*item);
                         cc2DLabel* label = ccHObjectCaster::To2DLabel(item);
                         if (label) {
                             label->clearLabel(true);
@@ -1623,6 +1698,8 @@ void ccDBRoot::reflectObjectPropChange(ccHObject* obj) {
 }
 
 void ccDBRoot::updatePropertiesView() {
+    // A synchronous rebuild makes a pending deferred one redundant.
+    m_propertiesRefreshTimer.stop();
     assert(m_dbTreeWidget);
     QItemSelectionModel* qism = m_dbTreeWidget->selectionModel();
     QModelIndexList selectedIndexes = qism->selectedIndexes();

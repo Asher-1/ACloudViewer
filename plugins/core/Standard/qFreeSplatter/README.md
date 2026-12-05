@@ -234,8 +234,8 @@ Unit tests live under [`core/AICore/tests/gaussian/`](../../../../core/AICore/te
 **Fast gate (no model assets):**
 
 ```bash
-ctest -LE model
-# Binaries under build/bin/aicore_tests/
+cmake -DBUILD_DIR=build -DJOBS=4 -P tests/Run.cmake
+# Root headless gate; focused binaries remain under build/bin/aicore_tests/
 ```
 
 **Full parity (needs model + fixtures):**
@@ -243,7 +243,8 @@ ctest -LE model
 ```bash
 export FREE_SPLATTER_GGUF=/path/to/freesplatter-scene-f16.gguf
 export FREE_SPLATTER_FIXTURES=/path/to/scripts/fixtures
-ctest -L model
+# The model tier skips (77) under a bare ctest; the opt-in runs it.
+CLOUDVIEWER_TEST_RUN_HEAVY=1 ctest -L model
 ```
 
 Limit blocks with `FREE_SPLATTER_MAX_BLOCKS` to shorten `test_parity`.

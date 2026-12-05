@@ -47,9 +47,6 @@
 
 using namespace Visualization;
 
-VtkAnnotationTool::VtkAnnotationTool(AnnotationMode mode)
-    : ecvGenericAnnotationTool(mode) {}
-
 VtkAnnotationTool::VtkAnnotationTool(ecvGenericVisualizer3D* viewer,
                                      AnnotationMode mode)
     : ecvGenericAnnotationTool(mode) {
@@ -60,21 +57,17 @@ VtkAnnotationTool::~VtkAnnotationTool() {}
 
 ////////////////////Initialization///////////////////////////
 void VtkAnnotationTool::initialize(ecvGenericVisualizer3D* viewer) {
-    assert(viewer);
     setVisualizer(viewer);
 
     resetMode();
 
-    // init annotation manager
-    m_annoManager.reset(
-            new Annotaions(m_annotationMode == AnnotationMode::BOUNDINGBOX
-                                   ? m_viewer->getRenderWindowInteractor()
-                                   : nullptr));
-
-    m_currPickedAnnotation = nullptr;
-
-    m_baseCloud = nullptr;
-    m_cloudLabel = nullptr;
+    // init annotation manager; only the box mode drives widgets through the
+    // interactor, and a missing view must still leave a usable manager.
+    vtkRenderWindowInteractor* interactor =
+            m_viewer && m_annotationMode == AnnotationMode::BOUNDINGBOX
+                    ? m_viewer->getRenderWindowInteractor()
+                    : nullptr;
+    m_annoManager.reset(new Annotaions(interactor));
 }
 
 bool VtkAnnotationTool::loadClassesFromFile(const std::string& file) {
@@ -161,13 +154,24 @@ void VtkAnnotationTool::getAnnotationLabels(
 }
 
 bool VtkAnnotationTool::getCurrentAnnotations(std::vector<int>& annos) const {
-    return m_annoManager && m_annoManager->getAnnotations(annos);
+    return m_annoManager->getAnnotations(annos);
 }
 
 bool VtkAnnotationTool::setInputCloud(ccPointCloud* cloud, int viewport) {
+    if (!m_viewer || !cloud) {
+        CVLog::Warning(
+                "[VtkAnnotationTool::setInputCloud] needs a view and a cloud");
+        return false;
+    }
     CVLog::PrintDebug(
             "[VtkAnnotationTool::setInputCloud] ENTRY viewer=%p cloud=%p",
             static_cast<void*>(m_viewer), static_cast<void*>(cloud));
+
+    // A re-input replaces the cloud and may replace the whole collection
+    // through loadAnnotations(); the picked annotation and the highlighted
+    // slice belong to the previous input and must not outlive it.
+    unpickCurrent();
+    m_last_selected_slice.clear();
 
     m_baseCloud = Converters::Cc2Vtk::PointCloudToPolyData(cloud, false, false,
                                                            false, false);
@@ -249,6 +253,8 @@ bool VtkAnnotationTool::setInputCloud(ccPointCloud* cloud, int viewport) {
 void VtkAnnotationTool::refresh() {
     CVLog::PrintDebug("[VtkAnnotationTool::refresh] ENTRY");
     vtkIdType npts = m_baseCloud->GetNumberOfPoints();
+    // refresh() may run again on a re-input cloud; release the previous buffer.
+    delete[] m_cloudLabel;
     m_cloudLabel = new int[static_cast<size_t>(npts)];
     memset(m_cloudLabel, DEFAULT_POINT,
            static_cast<size_t>(npts) * sizeof(int));
@@ -317,15 +323,11 @@ void VtkAnnotationTool::stop() {
 }
 
 void VtkAnnotationTool::setVisualizer(ecvGenericVisualizer3D* viewer) {
-    if (viewer) {
-        m_viewer = reinterpret_cast<VtkVis*>(viewer);
-        if (!m_viewer) {
-            CVLog::Warning(
-                    "[VtkAnnotationTool::setVisualizer] viewer is Null!");
-        }
-    } else {
+    if (!viewer) {
         CVLog::Warning("[VtkAnnotationTool::setVisualizer] viewer is Null!");
+        return;
     }
+    m_viewer = static_cast<VtkVis*>(viewer);
 }
 //////////////////////////////////////////////////////////////
 
@@ -355,8 +357,6 @@ void VtkAnnotationTool::resetMode() {
 }
 
 ////////////////////Callback function///////////////////////////
-void VtkAnnotationTool::pointPickingProcess(int index) {}
-
 void VtkAnnotationTool::areaPickingEventProcess(
         const std::vector<int>& new_selected_slice) {
     if (new_selected_slice.empty() || !m_viewer) return;
@@ -393,12 +393,9 @@ void VtkAnnotationTool::areaPickingEventProcess(
 }
 
 void VtkAnnotationTool::pickedEventProcess(vtkActor* actor) {
-    if (m_currPickedAnnotation) {
-        m_currPickedAnnotation->unpicked();
-        m_currPickedAnnotation = nullptr;
-    }
+    unpickCurrent();
 
-    if (!actor) {
+    if (!actor || !m_viewer) {
         return;
     }
 
@@ -520,19 +517,20 @@ void VtkAnnotationTool::changeAnnotationType(const std::string& type) {
 
 void VtkAnnotationTool::selectExistedAnnotation(const std::string& type) {
     if (m_annotationMode == AnnotationMode::SEMANTICS) {
-        m_lastSelectedAnnotations.clear();
-        m_annoManager->getAnnotations(type, m_lastSelectedAnnotations);
-        if (m_lastSelectedAnnotations.empty()) {
+        std::vector<Annotation*> annotations;
+        m_annoManager->getAnnotations(type, annotations);
+        if (annotations.empty()) {
             CVLog::Warning(tr("Cannot find annotation type [%1], ignore it!")
                                    .arg(type.c_str()));
             return;
         } else {
             m_last_selected_slice.clear();
-            for (Annotation* anno : m_lastSelectedAnnotations) {
+            for (Annotation* anno : annotations) {
                 if (anno) {
                     m_last_selected_slice.insert(m_last_selected_slice.end(),
                                                  anno->getSlice().begin(),
                                                  anno->getSlice().end());
+                    // remove() owns deletion; collect the slice first.
                     m_annoManager->remove(anno);
                 }
             }
@@ -603,12 +601,6 @@ void VtkAnnotationTool::resetCloudByAnnotation(const Annotation* anno) {
     }
 
     fastLabelCloud(anno->getSlice(), DEFAULT_POINT);
-}
-
-void VtkAnnotationTool::updateCloudLabel(const std::string& type) {
-    if (!m_cloudLabel || m_last_selected_slice.size() < 1) return;
-
-    fastLabelCloud(m_last_selected_slice, Annotation::GetTypeIndex(type));
 }
 
 void VtkAnnotationTool::loadDefaultClasses() {
@@ -694,6 +686,8 @@ void VtkAnnotationTool::showOrigin() {
 }
 
 void VtkAnnotationTool::hideOrigin() {
+    if (!m_viewer) return;
+
     vtkActor* originActor = m_viewer->getActorById(m_baseCloudId);
     if (originActor) {
         originActor->SetVisibility(0);
@@ -707,7 +701,7 @@ void VtkAnnotationTool::hideOrigin() {
 
 void VtkAnnotationTool::reset() {
     removeAnnotation();
-    m_currPickedAnnotation = nullptr;
+    unpickCurrent();
     m_last_selected_slice.clear();
 }
 
@@ -760,16 +754,20 @@ void VtkAnnotationTool::removeAnnotation(Annotation* anno) {
 }
 
 void VtkAnnotationTool::hideAnnotation(Annotation* anno) {
-    if (m_currPickedAnnotation) {
-        m_currPickedAnnotation->unpicked();
-        m_currPickedAnnotation = nullptr;
-    }
+    unpickCurrent();
 
     resetCloudByAnnotation(anno);
 
     if (m_annotationMode == AnnotationMode::BOUNDINGBOX) {
         if (!m_viewer) return;
         m_viewer->removeActorFromRenderer(anno->getActor());
+    }
+}
+
+void VtkAnnotationTool::unpickCurrent() {
+    if (m_currPickedAnnotation) {
+        m_currPickedAnnotation->unpicked();
+        m_currPickedAnnotation = nullptr;
     }
 }
 ///////////////////////////////////////////////////////////////

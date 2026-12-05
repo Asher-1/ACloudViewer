@@ -366,6 +366,10 @@ X-AnyLabeling 默认开启自动保存功能，用户在初次启动界面时，
 
 除了可以在左侧窗口设置缩放比例和使用快捷键触发外，还可以通过按住 `Ctrl` 键并配合鼠标滚轮对感兴趣的区域进行局部缩放操作，用于精细化和小目标对象标注。如果您想将此更改应用到全局，请务必勾选 `视图` 下拉选项中的 `保留先前的缩放比例` 选项。
 
+在 qAnyLabeling 中，画布与导航器的缩放比例范围均为 10%–1000%。按住 `Ctrl` 滚动滚轮以光标为中心缩放（每格 ×1.1，带短暂动画）；未按 `Ctrl` 时滚轮同样缩放，除非滚轮导航模式设置为传统的滚动模式。**放大**（Ctrl++）将比例乘以 1.1，**缩小**（Ctrl+-）乘以 0.9。
+
+复制或移动选中对象：在编辑模式下选中一个或多个对象，按住 `Ctrl` 并用鼠标右键拖动，预览会跟随光标，松开后菜单提供 **Copy here**（在新位置复制对象）或 **Move here**（移动对象）；直接关闭菜单则取消。复制或移动超出图像边界的部分会被裁剪到图像范围内。
+
 ### 3.2 图片可视化
 
 X-AnyLabeling 支持调整当前图片的显示效果和标注对象的可见性。具体操作如下：
@@ -672,6 +676,8 @@ X-AnyLabeling 支持一键导入/导出以下两种 PPOCR 任务的标签：
 
 - 文本检测与识别：定位出输入图像中的文字区域，并识别出图像中的具体文字内容。
 - 关键信息提取：从图像中提取所需信息，包括语义实体识别和关系抽取两个子任务。
+
+只有四边形与坐标轴对齐时，文本检测结果才会转成矩形；倾斜的检测结果保持原样。
 
 **导入任务**：
 
@@ -1120,6 +1126,8 @@ shape:
 ...
 ```
 
+**Reset Out-of-Bounds Rotation Boxes**（画布设置页，配置键 `canvas/rotation/reset_out_of_bounds`）：开启后，模型输出的旋转框如果角点超出图像，会被重置为图像内的轴对齐旋转框。
+
 ### 7.7 模型下载源配置
 
 X-AnyLabeling 支持从不同的模型中心下载预训练模型。用户可以通过设置环境变量、在 `Settings`（`Ctrl+0`）中修改 `General > Behavior > Model Hub`、修改配置文件 `.xanylabelingrc` 或根据软件语言来指定模型下载源。下载源的优先级顺序如下：
@@ -1216,6 +1224,7 @@ font_family: null  # null 表示使用系统默认字体，也可填写字体名
 
 - Rex-Omni: [链接](../../examples/vision_language/rexomni/README.md)
 - Florence 2：[链接](../../examples/vision_language/florence2/README.md)
+- WeVisOne-VL（qAnyLabeling 本地模型）：参见插件 README 的 [Model panel](../../README.md#model-panel)
 
 ### 8.12 目标计数
 
@@ -1231,6 +1240,8 @@ font_family: null  # null 表示使用系统默认字体，也可填写字体名
 ## 9. 模型
 
 关于如何加载和导出模型可参阅[自定义模型文档](./custom_model.md)。
+
+qAnyLabeling 模型面板中有两个作用于多个任务的控件，说明见插件 README 的 [Model panel](../../README.md#model-panel)：**Replace (On/Off)** 决定加载模型结果时是否清除画布上未锁定的对象；**Mask fineness** 滑块（1–100，默认 10）控制分割多边形贴合掩码轮廓的程度（Douglas-Peucker 容差，值越大顶点越少）。
 
 ## 10. 高级功能
 

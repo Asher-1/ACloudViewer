@@ -1,0 +1,44 @@
+// ----------------------------------------------------------------------------
+// -                        CloudViewer: www.cloudViewer.org                  -
+// ----------------------------------------------------------------------------
+// Copyright (c) 2018-2024 www.cloudViewer.org
+// SPDX-License-Identifier: MIT
+// ----------------------------------------------------------------------------
+
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <string>
+
+#include "aicore/image_view.h"
+#include "cloudViewer/Macro.h"
+#include "cloudViewer/aicore/common/MeshResult.h"
+
+namespace cloudViewer {
+namespace aicore {
+
+class CLOUDVIEWER_API TrellisSession {
+public:
+    TrellisSession(const std::map<std::string, std::string>& paths,
+                   const std::string& device = "auto",
+                   int threads = 0,
+                   const std::string& rmbg_path = "");
+    ~TrellisSession();
+    MeshResult Generate(const aicore_image_view& image,
+                        int pipeline = 0,
+                        int background = 0,
+                        uint64_t seed = 42,
+                        int steps = 12,
+                        float guidance = 7.5,
+                        int texture_steps = 12);
+    void Close();
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace aicore
+}  // namespace cloudViewer

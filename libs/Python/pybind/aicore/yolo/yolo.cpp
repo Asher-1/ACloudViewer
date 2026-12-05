@@ -1,0 +1,99 @@
+// ----------------------------------------------------------------------------
+// -                        CloudViewer: www.cloudViewer.org                  -
+// ----------------------------------------------------------------------------
+// Copyright (c) 2018-2024 www.cloudViewer.org
+// SPDX-License-Identifier: MIT
+// ----------------------------------------------------------------------------
+
+#include "pybind/aicore/yolo/yolo.h"
+
+#include "cloudViewer/aicore/yolo/Yolo.h"
+#include "pybind/aicore/common/utils.h"
+
+namespace cloudViewer {
+namespace py = pybind11;
+using namespace py::literals;
+using namespace aicore_binding;
+
+void pybind_aicore_yolo_Yolo(pybind11::module& ai) {
+    auto yolo = py::class_<aicore::YoloSession>(ai, "YoloSession");
+
+    yolo.def(py::init<const std::string&, const std::string&, int, float, float,
+                      const std::string&, const std::vector<std::string>&,
+                      const std::vector<std::array<float, 4>>&, bool, int>(),
+             "model_path"_a, "device"_a = "auto", "threads"_a = 0,
+             "confidence"_a = 0.25f, "iou"_a = 0.7f, "text_model_path"_a = "",
+             "classes"_a = std::vector<std::string>{},
+             "visual_prompts"_a = std::vector<std::array<float, 4>>{},
+             "letterbox_auto"_a = true, "mask_policy"_a = 0,
+             "letterbox_auto=False uses the fixed model export canvas. "
+             "Mask policies: 0 nearest, 1 bilinear logits, "
+             "2 bilinear probabilities.",
+             py::call_guard<py::gil_scoped_release>())
+            .def(
+                    "detect",
+                    [](aicore::YoloSession& session, py::array image) {
+                        BorrowedImage input(std::move(image));
+                        py::gil_scoped_release release;
+                        return session.Detect(input.view());
+                    },
+                    "image"_a);
+
+    yolo.def(
+            "segment",
+            [](aicore::YoloSession& session, py::array image) {
+                BorrowedImage input(std::move(image));
+                py::gil_scoped_release release;
+                return session.Segment(input.view());
+            },
+            "image"_a);
+
+    yolo.def(
+            "pose",
+            [](aicore::YoloSession& session, py::array image) {
+                BorrowedImage input(std::move(image));
+                py::gil_scoped_release release;
+                return session.Pose(input.view());
+            },
+            "image"_a);
+
+    yolo.def(
+            "detect_oriented",
+            [](aicore::YoloSession& session, py::array image) {
+                BorrowedImage input(std::move(image));
+                py::gil_scoped_release release;
+                return session.DetectOriented(input.view());
+            },
+            "image"_a);
+
+    yolo.def(
+            "semantic",
+            [](aicore::YoloSession& session, py::array image) {
+                BorrowedImage input(std::move(image));
+                py::gil_scoped_release release;
+                return session.Semantic(input.view());
+            },
+            "image"_a);
+
+    yolo.def(
+            "classify",
+            [](aicore::YoloSession& session, py::array image) {
+                BorrowedImage input(std::move(image));
+                py::gil_scoped_release release;
+                return session.Classify(input.view());
+            },
+            "image"_a);
+
+    yolo.def(
+            "depth",
+            [](aicore::YoloSession& session, py::array image) {
+                BorrowedImage input(std::move(image));
+                py::gil_scoped_release release;
+                return session.Depth(input.view());
+            },
+            "image"_a);
+
+    bindSessionLifetime(yolo);
+}
+
+}  // namespace cloudViewer

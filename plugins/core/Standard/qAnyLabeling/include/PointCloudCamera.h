@@ -54,6 +54,9 @@ bool loadPointCloudCalibration(const QString& path,
                                PointCloudCalibration* calibration,
                                QString* error);
 
+// pathlib.Path.expanduser: a leading "~" names the user's home directory.
+QString expandUserPath(const QString& path);
+
 // Returns visible, in-image points ordered from farthest to nearest, matching
 // the upstream stable depth ordering used for the camera overlay.
 bool projectPointCloud(const QVector<QVector4D>& points,

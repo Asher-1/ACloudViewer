@@ -10,26 +10,27 @@ The X-AnyLabeling point cloud workspace supports per-point semantic and instance
 
 ## Prepare your data
 
-The workspace accepts `*.bin` and `*.ply` point clouds.
+The workspace accepts `*.bin`, `*.ply`, and `*.pcd` point clouds.
 
 | File | Requirements |
 | --- | --- |
 | `.bin` | No header. Each point contains X, Y, Z, and intensity as four little-endian float32 values, totaling 16 bytes. Convert XYZ-only BIN files before importing. |
 | `.ply` | PLY 1.0 in ASCII, little-endian binary, or big-endian binary format. The `vertex` element must include `x`, `y`, and `z`; `intensity` is optional. RGB coloring requires `red`, `green`, and `blue` properties, all declared as uchar/uint8. List properties are not supported on vertices. |
+| `.pcd` | PCD v0.5/v0.7 with ASCII, binary, or binary-compressed data. `x`, `y`, and `z` are required; `intensity` and packed `rgb`/`rgba` are optional. |
 | `.label` | Optional existing labels: one little-endian uint32 value per point. The number and order of labels must match the point cloud. See “Saving and output” below. |
 
 > [!NOTE]
 > - Point clouds must not be empty, and coordinates must not contain NaN or infinity.
-> - Convert other formats, such as PCD, LAS, and LAZ, before importing. Intensity and RGB coloring are available only when the corresponding data is present.
+> - Convert other formats, such as LAS and LAZ, before importing. Intensity and RGB coloring are available only when the corresponding data is present.
 > - The workspace requires a working OpenGL display environment. If rendering is unavailable, check your graphics driver and, if applicable, your remote desktop's OpenGL support.
 
-Open a single file or organize a sequence as shown below. The `labels` and `images` directories and the two JSON files are optional.
+Organize a sequence as shown below. The `labels` and `images` directories and the two JSON files are optional.
 
 ```text
 dataset/
 ├── velodyne/
-│   ├── 000000.bin  # or 000000.ply
-│   └── 000001.bin  # or 000001.ply
+│   ├── 000000.bin  # or 000000.ply, 000000.pcd
+│   └── 000001.bin  # or 000001.ply, 000001.pcd
 ├── labels/
 │   ├── 000000.label
 │   └── 000001.label
@@ -40,15 +41,15 @@ dataset/
 └── calibration.json
 ```
 
-Use “Open dir” to select a directory containing BIN/PLY files. If it contains a `velodyne` subdirectory, that subdirectory is used instead. Files are sorted in natural filename order, so numeric portions are ordered numerically. Other subdirectories are not searched recursively.
+In the “Point clouds” step of “Create task”, select the directory that contains the BIN/PLY/PCD files. If it contains a `velodyne` subdirectory, that subdirectory is used instead. Files are sorted in natural order (numbers compare by value, so `2.bin` comes before `10.bin`); zero-padded names such as `000000.bin` keep the same order. Other subdirectories are not searched recursively.
 
-“Open file” uses the `.label` file with the same base name in the point cloud's directory. “Open dir” looks for matching labels both alongside the point clouds and in the dataset's `labels` directory, and prompts you to choose if multiple matches exist. A configured sequence output directory takes priority. Frames without labels start with all label values set to zero. Import `classes.json` through “Load classes”; placing it next to the data does not load it automatically.
+Labels are read from the annotation directory chosen in the same step when one is set, otherwise from next to the point cloud, otherwise from the dataset's `labels` directory. Frames without labels start with all label values set to zero. Import a class file with “Load classes” in the first step of “Create task”; placing it next to the data does not load it automatically.
 
 ## Quick start
 
 1. Click “Point Cloud” (the coordinate axes icon) in the main window's left toolbar. You do not need to load an image first.
-2. Use “Open file” or “Open dir” to load point clouds. To preserve existing labels, choose a different “Output dir” before editing.
-3. In the “Classes” panel, click “New class” and enter an ID, name, and color, or import a JSON file with “Load classes”. Select the class you want to annotate.
+2. Click “Create task”, choose the task type, and add classes with “New class” or import a class file with “Load classes”. Select the directory that contains the point clouds and, optionally, an output directory. To preserve existing labels, choose a different output directory before editing.
+3. Add camera image directories and calibration files if you need them, then create the task. In the “Classes” panel, select the class you want to annotate.
 4. Select “Assign semantic”. Press B to paint with the brush, or P to draw a polygon and Enter to finish it. Completing a selection applies the annotation immediately.
 5. To distinguish individual objects, switch to “Create instance” and select an object you have already assigned to that class. Each completed selection creates a new instance. Use “Add to current instance” to extend an existing one.
 6. Wait for autosave and check the status at the bottom of the window. Press A/D to move to the previous/next frame. After reviewing a frame, right-click it in the frame list and choose “Mark as reviewed”.
@@ -60,7 +61,7 @@ Use “Open dir” to select a directory containing BIN/PLY files. If it contain
 
 | Area | Purpose |
 | --- | --- |
-| Top file toolbar | Open files or directories, set the sequence output directory, save the current frame to another file, and configure camera images. Keyboard shortcuts and help are on the right. |
+| Top file toolbar | “Create task”, “Upload” and “Export” annotations, and “Save as” to save a copy of the current frame's annotations. Keyboard shortcuts and help are on the right. |
 | Left frame list | Navigate frames and check label file and review status. A check mark indicates that a label file exists; the circular indicator shows review status. Hover over a frame to see its point cloud and label paths. |
 | Central viewport and its toolbar | Inspect the point cloud and choose a selection tool, annotation operation, depth selection mode, and coloring mode. |
 | Right Classes and Instances panels | Manage classes, select annotation targets, control visibility, and locate or merge instances. Point counts cover the entire frame. |
@@ -93,36 +94,39 @@ Select a class or instance, choose an operation, then select points with the bru
 | Split current instance | Move part of the current instance into a new instance. The selection must include some, but not all, of its points. |
 | Merge into current instance | Use Ctrl/Shift to select multiple instances of the same class, then click Merge into current instance. The current row is the target whose ID is retained. |
 | Delete instance | Use the delete button on the instance row to clear the instance ID from all its points, retaining their semantic class. |
+| Lock class or instance | Click the lock icon on a class or instance row. Points of a locked class or instance are not painted and cannot be edited or deleted until it is unlocked. Lock all classes in the panel header toggles every class. |
 
-Double-click a class row to edit its name or color; an existing ID cannot be changed. Removing a class definition also clears that class's semantic and instance labels in the current frame. Label files for other frames are unchanged. ID 0 is reserved for unlabeled points and cannot be removed. Class definition changes are not part of the point label undo history. Labels with undefined class IDs retain their IDs; double-click the corresponding class row to add a definition.
+Class definitions are fixed when the task is created; to change them, create the task again. Labels whose class ID has no definition keep their ID and are listed as “Class <ID>” with an automatically assigned color. ID 0 is reserved for unlabeled points. Class definition changes are not part of the point label undo history.
 
 Class checkboxes control class visibility. In the instance list, selecting a row chooses an operation target, while checking a row isolates that instance for display. With the instance visibility switch on, checking one or more instances shows only those instances; clearing all instance checkboxes restores the full view, subject to class visibility. Turning the instance visibility switch off shows only points without an instance. “Locate instance” fits the current instance in the viewport.
 
-Brush and polygon operations exclude hidden points. Deleting an instance, merging instances, or removing a class applies to all affected points in the current frame, including hidden ones. Use polygons for broad regions and a small brush for edges. In dense or occluded scenes, isolate the relevant classes or instances and inspect them from several angles. Use Through selection when you intend to include both front and back layers.
+Brush and polygon operations exclude hidden points. Deleting an instance or merging instances applies to all affected points in the current frame, including hidden ones. Use polygons for broad regions and a small brush for edges. In dense or occluded scenes, isolate the relevant classes or instances and inspect them from several angles. Use Through selection when you intend to include both front and back layers.
 
 ## Saving and output
 
 Edits are autosaved after approximately 350 milliseconds of inactivity. The workspace also attempts to save before switching frames or exiting the application; if saving fails, you can choose Save, Discard, or Cancel. Closing the point cloud window only hides it. Reopening it during the same application session restores its current state.
 
-“Output dir” immediately saves the current frame to the selected directory and sets it as the destination for subsequent frames, using matching `.label` filenames. The directory setting is remembered for the sequence; existing labels are not copied in bulk. If a subsequent frame has no label file in the output directory, the workspace attempts to load its existing labels from the original location, then writes subsequent saves to the output directory. “Save as” changes the destination for the current frame only; further edits in the same session are saved there. Keep the point cloud's base name: labels saved under a different name will not be matched automatically after restarting.
+The annotation output directory is chosen in the “Point clouds” step of “Create task”; when it is left blank, labels are saved next to the point clouds. When a later frame has no label file in the output directory, the workspace loads its existing labels from the original location and then saves to the output directory. “Save as” saves the current frame's labels to another file; when its name differs from the point cloud's, the workspace asks whether to keep that association when reopening.
 
 | Output | Contents |
 | --- | --- |
 | Per-frame `.label` | No header; one little-endian uint32 per point, or 4 bytes. The lower 16 bits hold the semantic ID and the upper 16 bits hold the instance ID: `label = (instance_id << 16) \| semantic_id`. Semantic ID 0 means unlabeled; instance ID 0 means no instance. Both IDs range from 0 to 65535. |
 | Class definitions JSON | Class IDs, names, and colors. Include this file when sharing labels. It contains neither point coordinates nor an instance list. |
 
-Label files always contain labels for every point in the frame, regardless of visibility or filtering. The original BIN/PLY is not modified. Do not reorder, remove, or insert points after annotation, as this breaks the correspondence with the labels. An instance is identified by its class ID and instance ID together; a matching instance ID does not imply the same object across classes or frames.
+Label files always contain labels for every point in the frame, regardless of visibility or filtering. The original point cloud file is not modified. Do not reorder, remove, or insert points after annotation, as this breaks the correspondence with the labels. An instance is identified by its class ID and instance ID together; a matching instance ID does not imply the same object across classes or frames.
 
-The default class configuration is `<work_directory>/xanylabeling_data/pointcloud/pointcloud_classes.json`. If no work directory is specified, the user's home directory is used. Use “Load classes” explicitly when datasets require different class definitions. “Save classes” saves the definitions to another JSON file, which also becomes the destination for subsequent class edits. Importing definitions does not remap existing point labels. In the format below, `version` must be 1, IDs must be unique and include 0, and colors use `#RRGGBB`:
+Classes are defined in the first step of “Create task”: click “New class” to add one or “Load classes” to import a class file, which replaces all classes of the task. Click “Save labels” to save the current classes as a JSON file. Importing definitions does not remap existing point labels. In the format below, `version` must be 1, IDs must be unique, and colors use `#RRGGBB`. Segmentation classes are stored under `segmentation` and must include ID `0`; detection classes are stored under `detection` and cannot use ID `0`:
 
 ```json
 {
   "version": 1,
-  "classes": [
-    {"id": 0, "name": "Unlabeled", "color": "#808080"},
-    {"id": 10, "name": "Vehicle", "color": "#6496F5"},
-    {"id": 40, "name": "Road", "color": "#FF00FF"}
-  ]
+  "segmentation": {
+    "classes": [
+      {"id": 0, "name": "Unlabeled", "color": "#808080"},
+      {"id": 10, "name": "Vehicle", "color": "#6496F5"},
+      {"id": 40, "name": "Road", "color": "#FF00FF"}
+    ]
+  }
 }
 ```
 
@@ -130,9 +134,9 @@ The default class configuration is `<work_directory>/xanylabeling_data/pointclou
 
 ## Camera image assistance
 
-Click “Camera image” in the top toolbar and select an image directory. Images are matched to point clouds by filename without the extension: for example, `000000.bin` matches `000000.png`. PNG, JPEG, and other formats supported by your Qt installation can be used. Subdirectories are not searched. Each image base name must be unique within the directory: `000000.png` and `000000.jpg` cannot coexist there. A message appears when a frame has no matching image.
+Add camera images in the “Camera images” step of “Create task”: click “Add camera” and select an image directory. Images are matched to point clouds by filename without the extension: for example, `000000.bin` matches `000000.png`. PNG, JPEG, and other formats supported by your Qt installation can be used. Subdirectories are not searched. Each image base name must be unique within the directory: `000000.png` and `000000.jpg` cannot coexist there. A message appears when a frame has no matching image.
 
-Selecting an image directory displays a reference image at the top right. To overlay projected points, also select a Calibration JSON file. Drag with the left mouse button to pan the image and scroll to zoom; double-click or click “Fit image” to fit it to the view. “Projected points” toggles the overlay, which follows the point cloud's colors and visibility filters. The image is for visual reference; you cannot select or edit point labels directly in it.
+With only an image directory, a reference image appears at the top right. To overlay projected points, also select a calibration JSON file for that camera. Drag with the left mouse button to pan the image and scroll to zoom; double-click or click “Fit image” to fit it to the view. “Projected points” toggles the overlay, which follows the point cloud's colors and visibility filters. The image is for visual reference; you cannot select or edit point labels directly in it.
 
 Calibration uses an X-AnyLabeling-specific JSON format. The same calibration applies to one camera throughout the sequence. All fields below are required; additional fields are rejected.
 
@@ -150,7 +154,7 @@ Matrices are stored as arrays of rows and applied to column vectors: `X_camera =
 
 For original, distorted images, supply the corresponding intrinsics, extrinsics, and five distortion coefficients. For undistorted or rectified images, use the intrinsics and camera coordinate frame for the processed images, and set `distortion_model` to `"none"`; do not reapply the original distortion. Projection transforms points into camera coordinates, normalizes them, applies distortion, and maps them to pixels using the intrinsics. Points behind the camera or outside the image are excluded. An image size mismatch disables projection while leaving the reference image visible; intrinsics are not rescaled automatically.
 
-The repository includes a matching [point cloud](../../assets/pointcloud/0000000000.bin), [image](../../assets/pointcloud/0000000000.png), and [calibration JSON](../../assets/pointcloud/calibration.json). Open the sample BIN, select `assets/pointcloud` as the image directory, and load its `calibration.json` to view the overlay. The calibration below applies only to the camera used for this sample:
+The repository includes a matching [point cloud](../../assets/pointcloud/0000000000.bin), [image](../../assets/pointcloud/0000000000.png), and [calibration JSON](../../assets/pointcloud/calibration.json). Create a task on the sample BIN, add `assets/pointcloud` as a camera image directory, and select its `calibration.json` to view the overlay. The calibration below applies only to the camera used for this sample:
 
 ```json
 {
@@ -173,4 +177,14 @@ The repository includes a matching [point cloud](../../assets/pointcloud/0000000
 }
 ```
 
-Currently, only a single camera with fixed calibration is supported. Per-frame extrinsics, fisheye and other distortion models, and direct import of KITTI calibration text files are not supported. You must ensure that images and point clouds correspond to the same frame: matching is by filename, without time synchronization. The overlay is a visual aid and does not determine whether points are occluded by real objects in the image. After restarting the application, select the image directory and calibration file again.
+Each configured camera keeps one fixed calibration for the whole sequence; several cameras can be configured and switched with the camera panel. Per-frame extrinsics, fisheye and other distortion models, and direct import of KITTI calibration text files are not supported. You must ensure that images and point clouds correspond to the same frame: matching is by filename, without time synchronization. The overlay is a visual aid and does not determine whether points are occluded by real objects in the image. After restarting the application, add the cameras again when creating the task.
+
+## Camera panel
+
+The `Camera image` view has a panel of its own. Drag with the left mouse button to pan; scroll to zoom around the cursor (×1.2 per step, from 2% to 3200%); double-click or click `Fit image` to fit the image. `Previous camera` / `Next camera` switch between the configured cameras, and the arrow keys do the same when more than one camera is configured.
+
+- **Projected points**: overlays the points through the calibration file. The tooltip reports a missing calibration file or an image size that does not match the calibration.
+- **Projected 3D boxes**: overlays the cuboids of the frame.
+- **Projection settings**: `Color` (`Depth` near → far ramp or `Point cloud colors`), `Point size` (1–7 px, default 1 px) and `Opacity` (0–100%, default 65%), each with a reset button. The values are stored under `qAnyLabeling/pointcloud/camera_overlay`.
+
+The “Camera images” step of the Create task wizard embeds this configuration form: `Add camera` appends an entry with its image directory and calibration file, the remove button deletes one, and the preview cycles one thumbnail from each configured directory. The wizard validates every entry before the task is created; an error names the failing camera.

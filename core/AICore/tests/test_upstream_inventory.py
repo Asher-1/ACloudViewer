@@ -296,6 +296,70 @@ class InventoryTests(unittest.TestCase):
                 declared, _ = self.derive(self.manifest(det_sha=digest))
                 self.assertIsNone(declared["anylabeling/tiny-ocr"]["consumer"])
 
+    def florence_manifest(self):
+        manifest = self.manifest()
+        repository = "microsoft/Florence-2-large-ft"
+        revision = "1" * 40
+        files = {"model.safetensors": "florence-weights",
+                 "config.json": "florence-config", "tokenizer.json": "florence-tokenizer"}
+        manifest["input_assets"].extend(
+            {"id": asset_id, "sha256": "d" * 64,
+             "url": f"https://huggingface.co/{repository}/resolve/{revision}/{filename}"}
+            for filename, asset_id in files.items())
+        manifest["source_snapshots"] = [{"kind": "huggingface", "repository": repository,
+                                         "revision": revision, "model_file": "model.safetensors",
+                                         "files": files}]
+        manifest["scenarios"].append({"id": "florence-caption", "task": "florence2",
+                                      "input_ids": list(files.values())})
+        return manifest
+
+    def test_huggingface_snapshot_requires_every_pinned_file_in_one_scenario(self):
+        manifest = self.florence_manifest()
+        declared, _ = self.derive(manifest)
+        row = declared["anylabeling/florence-large"]
+        self.assertIsNone(row["consumer"])
+        self.assertEqual(row["declared_consumer"], "manifest:florence-caption")
+        self.assertEqual(row["binding"]["unverified_local_roles"], [])
+        self.assertEqual(row["binding"]["roles"], {"model_path": "florence-weights"})
+        self.assertEqual(row["binding"]["source_snapshots"]["model_path"],
+                         manifest["source_snapshots"][0])
+        manifest["scenarios"][-1]["input_ids"].remove("florence-tokenizer")
+        declared, _ = self.derive(manifest)
+        row = declared["anylabeling/florence-large"]
+        self.assertIsNone(row["declared_consumer"])
+        self.assertEqual(row["binding"]["partial_scenarios"], ["florence-caption"])
+
+    def test_huggingface_snapshot_rejects_unpinned_or_substituted_sources(self):
+        for mutation in ("mutable_revision", "missing_input", "wrong_url", "wrong_digest",
+                         "configuration_as_weights", "duplicate_revision", "escaping_file"):
+            with self.subTest(mutation=mutation):
+                manifest = self.florence_manifest()
+                snapshot = manifest["source_snapshots"][0]
+                if mutation == "mutable_revision":
+                    snapshot["revision"] = "main"
+                elif mutation == "missing_input":
+                    manifest["input_assets"].pop()
+                elif mutation == "wrong_url":
+                    manifest["input_assets"][-1]["url"] += "?revision=other"
+                elif mutation == "wrong_digest":
+                    manifest["input_assets"][-1]["sha256"] = "invalid"
+                elif mutation == "configuration_as_weights":
+                    snapshot["model_file"] = "config.json"
+                elif mutation == "duplicate_revision":
+                    manifest["source_snapshots"].append(copy.deepcopy(snapshot))
+                else:
+                    snapshot["files"]["../tokenizer.json"] = snapshot["files"].pop("tokenizer.json")
+                with self.assertRaisesRegex(ValueError, "source snapshot"):
+                    self.derive(manifest)
+        manifest = self.florence_manifest()
+        manifest["source_snapshots"][0]["repository"] = "other/Florence-2-large-ft"
+        for asset in manifest["input_assets"][3:]:
+            asset["url"] = asset["url"].replace("microsoft/", "other/")
+        declared, _ = self.derive(manifest)
+        self.assertIsNone(declared["anylabeling/florence-large"]["declared_consumer"])
+        self.assertEqual(declared["anylabeling/florence-large"]["binding"]["unverified_local_roles"],
+                         ["model_path"])
+
     def test_conflicting_pins_for_one_source_url_are_rejected(self):
         manifest = self.manifest()
         manifest["input_assets"].append(

@@ -36,6 +36,7 @@ The Image Classifier features a dual-panel design with the image preview area on
 | MultiClass | Multi-class classification mode, only one label per image |
 | MultiLabel | Multi-label classification mode, multiple labels per image |
 | AutoRun | Use AI models to automatically classify all images in batch |
+| MultiTask | Assign multiple attributes to each existing object (object-level, replaces the category list while active) |
 
 > [!NOTE]
 > - MultiClass mode: Suitable for mutually exclusive classification tasks, such as animal species recognition (one image can only be one species)
@@ -123,6 +124,31 @@ Set ALL applicable categories to 'true', keep non-applicable ones as 'false'.
 
 > For advanced usage of the intelligent dialog, including special references and template library settings, please refer to the [VQA Annotation Documentation](./vqa.md).
 
+### Object-level MultiTask
+
+Annotate or load objects in the main window, select **MultiTask**, and use the **Attributes...** button beside the object selector to load an [attributes JSON file](../../examples/classification/shape-level/attributes.json). Configuration keys must match object labels; `__widget_types__` selects dropdowns, radio buttons, text inputs or `group_id` selectors. For example:
+
+```json
+{
+  "vehicle": {
+    "bodyColor": ["red", "white", "blue"],
+    "vehicleType": ["SUV", "sedan", "truck"]
+  }
+}
+```
+
+Select an object from the dropdown or click its outline in the preview; click empty preview space or select **All objects** to return to the whole image. The form below the selector edits the attributes of the selected object directly (changes follow the main window's undo history and autosave setting). Dropdown attributes carry a **Search options...** box in their title row that filters the option list while you type. Use the arrow buttons or `Shift+A` / `Shift+D` to step to the previous / next object; the preview follows the selection. While MultiTask is active the category search, the category list, Export and the classification shortcuts are hidden or disabled.
+
+In MultiTask mode the title row adds four toggle buttons: **Show Labels** (category tags while all objects are shown), **Mask Background** (black outside the selected object), **Fit Window** (`Ctrl+F`, whole image) and **Fit Width** (`Ctrl+Shift+F`, image fills the preview width). Scroll the mouse wheel to zoom around the cursor, drag to pan, click an outline to select it and double-click to select and zoom to it.
+
+**AI Assistant** on the object row processes the selected object with the configured vision-language model: it sends a crop of the object expanded by a margin of 10% of its longest side (the longest side counting as at least 20 px), the object category and the attribute schema, and writes back only values that match the schema (choice attributes must equal a listed option; `group_id` is never inferred). With **All objects** selected it processes every object of the current image that has configured attributes. Results that cannot be applied are reported as skipped attributes in the status line.
+
+### Run a Batch
+
+**AutoRun** first opens the image range dialog: an inclusive first/last image pair that defaults to the current image through the last one. The AI panel then lets you pick a model, edit the prompt and set 1–8 concurrent requests (default 2). MultiClass / MultiLabel processes whole images; in MultiTask mode AutoRun processes the configured objects of the images in the range, reading other images from their saved annotation files. A warning asks to confirm that AI results overwrite existing values; select **Don't show again** to skip it for that mode.
+
+The progress dialog can be cancelled and reports completed, skipped and failed items (`Completed / Skipped / Failed`, plus the first five failures). A batch result is only written when it is a complete, valid result: classification results must contain exactly the configured categories (one `true` in MultiClass mode), MultiTask results must match the attribute schema, and an object or annotation file that changed during processing is reported as failed instead of overwritten (other images are compared byte-for-byte against the copy read when the batch started). A reviewed image whose classification changed returns to unchecked. After a successful MultiTask batch the first object of the current image is selected.
+
 ### Add Labels
 
 <img src="../../assets/resources/image_classifier/add_label.png" width="100%" />
@@ -169,6 +195,8 @@ Users can manually click the left/right arrows to switch between previous/next i
 | Ctrl+A or ⌘+A | Previous unlabeled image |
 | Ctrl+D or ⌘+D | Next unlabeled image |
 | 0–9 | Select or deselect categories numbered 0–9 in the original category list |
+| Shift+A / Shift+D | Previous / next object (MultiTask mode) |
+| Ctrl+F / Ctrl+Shift+F | Fit window / fit width (MultiTask mode, follows the configured shortcuts) |
 
 # Data Format
 
