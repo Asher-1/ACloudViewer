@@ -164,6 +164,16 @@ a same-cause follow-up stays a `###` sub-entry under its parent.
   when both are refs). `QJsonArray==QJsonArray` is unambiguous on every Qt version and
   semantically identical (the value IS an array). Do NOT add `#if QT_VERSION` casts.
 - **Verification**: builds + passes on Qt 5.14.2 / 6.5.3 / 6.4.2 / 6.10.2.
+- **Follow-up (2026-12-05)**: the newly added YOLOv6 Face repeat-run assertion
+  reintroduced this comparison in `runYoloFace`. Both
+  [cpu-resolute](https://github.com/Asher-1/ACloudViewer/actions/runs/47530259300/job/145706588785)
+  and [cuda-resolute](https://github.com/Asher-1/ACloudViewer/actions/runs/47530259352/job/145706538608)
+  failed compiling it. Apply the same `.toArray()` conversion, retaining the
+  complete sidecar equality assertion. The original full translation unit
+  reproduces the ambiguity in Ubuntu 26.04 / Qt 6.10.2; the repaired unit passes
+  syntax compilation on Qt 5.12.8, 5.15.2, 6.4.2 and 6.10.2. A focused JSON
+  round-trip executable verifies equality and rejects changed shapes on Qt
+  5.12.8, 5.15.2 and 6.10.2. Full native plugin CI remains a separate gate.
 
 ## 13. Qt 6.10 canonicalizes HTTP header names (case)
 
