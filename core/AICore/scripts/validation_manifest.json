@@ -105662,6 +105662,225 @@
       "required_globs": [
         "ram_models/ram_plus_swin_large_14m-f32.gguf"
       ]
+    },
+    {
+      "id": "sam3-sam2-tiny-camera-negative-points-source",
+      "task": "sam3",
+      "covered_globs": [
+        "sam3_models/sam2_hiera_tiny_f32.gguf"
+      ],
+      "executable": "binary:bench_sam3_backend_acceptance",
+      "args": [
+        "--video-reference",
+        "{assets}/sam3_models/sam2_hiera_tiny_f32.gguf",
+        "d0bd14ced34b2eed68e4ae22a59b0c5b6a3e96ff23ed6ffcaa4f6b1400c1401e",
+        "{reference:sam2_point_video_goldens}/negative.json",
+        "bbfffc79572ada3b11cfad162baae447729b678aa96b1e3910d2bc1c700affb2",
+        "{backend}",
+        "{warmup_runs}",
+        "{inference_runs}",
+        "{threads}"
+      ],
+      "input_ids": [
+        "sam2-original-tiny-video-checkpoint",
+        "objects-detection-samples"
+      ],
+      "accuracy_gate": "Original camera negative point labels and source-resolution masks on three frames; IoU >= 0.99 for every frame, exact count/instance identity, empty prompt rejection, unchanged borrowed pixels and reset/reseed equivalence. No complete video or performance claim.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "bbfffc79572ada3b11cfad162baae447729b678aa96b1e3910d2bc1c700affb2:negative",
+        "checks": [
+          {
+            "metric": "min_source_mask_iou",
+            "op": ">=",
+            "value": 0.99
+          },
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "ordered_instance_ids_equal",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "reset_reuse_exact",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "input_unchanged",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "frames_compared",
+            "op": "==",
+            "value": 3
+          }
+        ],
+        "require_metrics": [
+          "min_source_mask_iou",
+          "count_delta",
+          "ordered_instance_ids_equal",
+          "reset_reuse_exact",
+          "input_unchanged",
+          "frames_compared",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "fingerprint_policy": "exact",
+      "vram_overhead_mib": 2560
+    },
+    {
+      "id": "sam3-sam2-tiny-camera-positive-points-source",
+      "task": "sam3",
+      "covered_globs": [
+        "sam3_models/sam2_hiera_tiny_f32.gguf"
+      ],
+      "executable": "binary:bench_sam3_backend_acceptance",
+      "args": [
+        "--video-reference",
+        "{assets}/sam3_models/sam2_hiera_tiny_f32.gguf",
+        "d0bd14ced34b2eed68e4ae22a59b0c5b6a3e96ff23ed6ffcaa4f6b1400c1401e",
+        "{reference:sam2_point_video_goldens}/positive.json",
+        "59929963a7e48a8d928d7161aced5f56f64d91eb574fd1e279e2c9fa14dddbc0",
+        "{backend}",
+        "{warmup_runs}",
+        "{inference_runs}",
+        "{threads}"
+      ],
+      "input_ids": [
+        "sam2-original-tiny-video-checkpoint",
+        "objects-detection-samples"
+      ],
+      "accuracy_gate": "Original camera positive point labels and source-resolution masks on three frames; IoU >= 0.99 for every frame, exact count/instance identity, empty prompt rejection, unchanged borrowed pixels and reset/reseed equivalence. No complete video or performance claim.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "59929963a7e48a8d928d7161aced5f56f64d91eb574fd1e279e2c9fa14dddbc0:positive",
+        "checks": [
+          {
+            "metric": "min_source_mask_iou",
+            "op": ">=",
+            "value": 0.99
+          },
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "ordered_instance_ids_equal",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "reset_reuse_exact",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "input_unchanged",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "frames_compared",
+            "op": "==",
+            "value": 3
+          }
+        ],
+        "require_metrics": [
+          "min_source_mask_iou",
+          "count_delta",
+          "ordered_instance_ids_equal",
+          "reset_reuse_exact",
+          "input_unchanged",
+          "frames_compared",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "fingerprint_policy": "exact",
+      "vram_overhead_mib": 2560
+    },
+    {
+      "id": "sam3-sam2-tiny-camera-mixed-points-source",
+      "task": "sam3",
+      "covered_globs": [
+        "sam3_models/sam2_hiera_tiny_f32.gguf"
+      ],
+      "executable": "binary:bench_sam3_backend_acceptance",
+      "args": [
+        "--video-reference",
+        "{assets}/sam3_models/sam2_hiera_tiny_f32.gguf",
+        "d0bd14ced34b2eed68e4ae22a59b0c5b6a3e96ff23ed6ffcaa4f6b1400c1401e",
+        "{reference:sam2_point_video_goldens}/mixed.json",
+        "efc641e01b0baadf4a1596c091253e5f73114b1d3489e024c5cbe5c2b2506b0f",
+        "{backend}",
+        "{warmup_runs}",
+        "{inference_runs}",
+        "{threads}"
+      ],
+      "input_ids": [
+        "sam2-original-tiny-video-checkpoint",
+        "objects-detection-samples"
+      ],
+      "accuracy_gate": "Original camera mixed point labels and source-resolution masks on three frames; IoU >= 0.99 for every frame, exact count/instance identity, empty prompt rejection, unchanged borrowed pixels and reset/reseed equivalence. No complete video or performance claim.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "efc641e01b0baadf4a1596c091253e5f73114b1d3489e024c5cbe5c2b2506b0f:mixed",
+        "checks": [
+          {
+            "metric": "min_source_mask_iou",
+            "op": ">=",
+            "value": 0.99
+          },
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "ordered_instance_ids_equal",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "reset_reuse_exact",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "input_unchanged",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "frames_compared",
+            "op": "==",
+            "value": 3
+          }
+        ],
+        "require_metrics": [
+          "min_source_mask_iou",
+          "count_delta",
+          "ordered_instance_ids_equal",
+          "reset_reuse_exact",
+          "input_unchanged",
+          "frames_compared",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "fingerprint_policy": "exact",
+      "vram_overhead_mib": 2560
     }
   ],
   "input_assets_catalog": "aicore_samples_v1",
