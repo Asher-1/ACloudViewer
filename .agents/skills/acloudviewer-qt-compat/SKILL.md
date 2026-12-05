@@ -53,11 +53,11 @@ Official version evidence + environment recipes: [`references/qt-version-matrix.
 | Markdown bold export differs | Qt6 `QFont::Bold` weight export | `QtCompat.h` feature 27 |
 | qlementine EP compile fail on Qt5 | stale `Qt5_DIR` cache / 6.7-only API | `QtCompat.h` features 23/24; check `CMakeCache` `*_DIR` first |
 | macOS Qt6: generate fails, hundreds of `$<TARGET_FILE_DIR:Qt5::Gui>` \"not an executable or library\" | `CMakeExternalLibs.cmake` makes `Qt5::*` INTERFACE aliases under Qt6; `if(TARGET Qt5::Gui)` picks the alias | `tests/Runtime.cmake` type-checks candidates (`TYPE STREQUAL SHARED_LIBRARY`); never trust target existence |
-| Textured (PBR) mesh invisible on the VTK ≥ 9.3 build, untextured meshes fine | `UseImageBasedLightingOn()` without an `EnvironmentTexture` aborts `vtkOpenGLRenderer::DeviceRender`; VTK 9.2 tolerated it; `GlobalWarningDisplayOff()` hides the error | no IBL without an env map (`VtkMultiTextureRenderer.cpp`); reproduce with a standalone probe counting non-background pixels (ledger 23) |
-| Retina: camera drag at half speed, Ctrl/Shift drags dead (Qt5 and Qt6) | a deferred Qt→VTK event replay that skips the `DevicePixelRatio` scaling and modifiers `QVTKInteractorAdapter` applies | map every hand-delivered event by `devicePixelRatioF()` and forward modifiers (`QVTKWidgetCustom.cpp` interaction timer; ledger 23) |
-| `vtkCameraOrientationWidget` distorted/blurry in the corner | Apple-only size/font branches built on a wrong premise; QVTK render windows report *device* pixels on every platform | one rule `100 * dpr`, keep VTK's font size (`VtkVis.cpp cameraOrientationWidgetPixelSize`; ledger 23) |
+| Textured (PBR) mesh invisible on the VTK ≥ 9.3 build, untextured meshes fine | `UseImageBasedLightingOn()` without an `EnvironmentTexture` aborts `vtkOpenGLRenderer::DeviceRender`; VTK 9.2 tolerated it; `GlobalWarningDisplayOff()` hides the error | no IBL without an env map (`VtkMultiTextureRenderer.cpp`); reproduce with a standalone probe counting non-background pixels (ledger 29) |
+| Retina: camera drag at half speed, Ctrl/Shift drags dead (Qt5 and Qt6) | a deferred Qt→VTK event replay that skips the `DevicePixelRatio` scaling and modifiers `QVTKInteractorAdapter` applies | map every hand-delivered event by `devicePixelRatioF()` and forward modifiers (`QVTKWidgetCustom.cpp` interaction timer; ledger 29) |
+| `vtkCameraOrientationWidget` distorted/blurry in the corner | Apple-only size/font branches built on a wrong premise; QVTK render windows report *device* pixels on every platform | one rule `100 * dpr`, keep VTK's font size (`VtkVis.cpp cameraOrientationWidgetPixelSize`; ledger 29) |
 | macOS Qt6: a single-finger trackpad swipe makes every hover rotate the camera (render view, ortho-slice 3D pane, plots) | Qt6 cocoa reports trackpad touch points with `id=0`, so `QVTKInteractorAdapter` turns `TouchBegin` into a VTK left press with no release (Qt5 ids exceeded `VTKI_MAX_POINTERS`); only `QVTKWidgetCustom` filtered them, the other QVTK sites use a raw `QVTKOpenGLWidgetBase` | `QVTKOpenGLWidgetBase::event()` — the common base of all five QVTK sites — consumes `TouchPad` touch events before the VTK adapter (`QtCompat.h` feature 29 `qtCompatTouchEventFromTouchPad`); subclasses chain through the direct base (`QVTKOpenGLWidgetBase::event`, never the qualified `QVTKOpenGLNativeWidget::event`); touch screens keep the VTK path |
-| macOS + VTK ≥ 9.4 (glad): first QVTK widget crashes at `pc=0x0` in `QVTKOpenGLNativeWidget::initializeGL()` | VTK 9.4 loads GL through `QOpenGLContext::getProcAddress()` = tail-called `dlsym(RTLD_NEXT)`; dyld attributes the call to libvtkglad, RTLD_NEXT finds nothing, glad pointers stay NULL and the unconditional `vtkOpenGLState::Reset()` calls 0 | preload the render window with a `dlsym(RTLD_DEFAULT)` loader in `QVTKOpenGLWidgetBase::initializeGL()` (guarded `Q_OS_MAC && VTK >= 9.4.0`, the API's first release; 9.2/GLEW has neither API nor bug; ledger 25) |
+| macOS + VTK ≥ 9.4 (glad): first QVTK widget crashes at `pc=0x0` in `QVTKOpenGLNativeWidget::initializeGL()` | VTK 9.4 loads GL through `QOpenGLContext::getProcAddress()` = tail-called `dlsym(RTLD_NEXT)`; dyld attributes the call to libvtkglad, RTLD_NEXT finds nothing, glad pointers stay NULL and the unconditional `vtkOpenGLState::Reset()` calls 0 | preload the render window with a `dlsym(RTLD_DEFAULT)` loader in `QVTKOpenGLWidgetBase::initializeGL()` (guarded `Q_OS_MAC && VTK >= 9.4.0`, the API's first release; 9.2/GLEW has neither API nor bug; ledger 31) |
 
 ## Mandatory workflow
 
@@ -69,7 +69,13 @@ Official version evidence + environment recipes: [`references/qt-version-matrix.
    test harness → the test registration / `main`. Delete the wrong path, don't guard it.
 4. **Verify both majors** — rebuild affected targets in `build_app` and `build_app_qt6`,
    run the focused `ctest -R` subset, repeat flaky-prone tests 3×.
-5. **Record** — append the new symptom→essence→fix triple to `references/root-causes.md`.
+5. **Record** — append the new symptom→essence→fix triple to `references/root-causes.md`
+   only when the root cause is a cross-Qt-major behavior difference, GL symbol linkage,
+   rpath propagation, a platform-conditional path, or a `QtCompat.h` shim. **A problem
+   that is not a Qt-version-difference class must not be written to this ledger** — fix
+   it at its owner and record it with the owning subsystem instead. Use the next free
+   entry number (numbers are stable: never renumber, never reuse a retired one); a
+   same-cause follow-up stays a `###` sub-entry under its parent.
 
 ## ctest / build pitfalls (verified)
 

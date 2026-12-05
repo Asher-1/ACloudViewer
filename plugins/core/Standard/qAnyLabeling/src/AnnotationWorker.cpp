@@ -423,6 +423,7 @@ void AnnotationWorker::infer(const QString& modelPath,
                 return;
             }
             aicore_rmbg_options_set_device(options, deviceBytes.constData());
+            aicore_rmbg_options_set_math_profile(options, "strict");
             aicore_rmbg_options_set_normalized_linear_matting(options, 1);
             m_context = aicore_rmbg_load_opts(pathBytes.constData(), options);
             aicore_rmbg_options_free(options);

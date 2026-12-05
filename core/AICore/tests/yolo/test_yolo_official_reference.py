@@ -128,7 +128,7 @@ def xanylabeling_reference(args, rgb):
             "letterbox", "refine_contours", "softmax", "resolve_end2end"
     ]), ("utils/points_conversion.py", [
             "xywh2xyxy", "scale_boxes", "clip_boxes", "scale_coords",
-            "clip_coords", "masks2segments"
+            "clip_coords", "masks2segments", "rescale_box_and_landmark"
     ]), ("utils/box.py", [
             "box_area", "box_iou", "numpy_nms", "non_max_suppression_v5",
             "non_max_suppression_v8", "numpy_nms_rotated", "batch_probiou",
@@ -173,13 +173,31 @@ def xanylabeling_reference(args, rgb):
             "yolov8_cls",
             "yolo11_cls",
         ),
-        "pose": ("yolov8_pose", "yolo11_pose", "yolo26_pose"),
+        "pose": ("yolov8_pose", "yolo11_pose", "yolo26_pose", "yolov6_face"),
         "obb": ("yolov8_obb", "yolo11_obb", "yolo26_obb"),
         "seg": ("yolov5_seg", "yolov8_seg", "yolo11_seg", "yolo26_seg")
     }[task]
     if config["type"] not in allowed:
         raise RuntimeError(
             "source config does not match the qualified probe task")
+    face = config["type"] == "yolov6_face"
+    if face:
+        relative = prefix + "yolov6_face.py"
+        adapter = next(
+            n for n in ast.parse(read(relative)).body
+            if isinstance(n, ast.ClassDef) and n.name == "YOLOv6Face")
+        adapter.body = [
+            n for n in adapter.body
+            if isinstance(n, ast.FunctionDef) and n.name in ("postprocess",
+                                                             "predict_shapes")
+        ]
+        if (len(adapter.body) != 2 or len(adapter.bases) != 1 or
+                not isinstance(adapter.bases[0], ast.Name) or
+                adapter.bases[0].id != 'YOLO'):
+            raise RuntimeError("missing pinned YOLOv6Face output methods")
+        exec(
+            compile(ast.Module(body=[adapter], type_ignores=[]), relative,
+                    "exec"), scope)
     if config["type"] in ("yolow", "yolov9", "yolo12", "yolov5", "yolov6",
                           "yolov7", "gold_yolo", "yolov5_seg"):
         adapter = next(
@@ -221,7 +239,7 @@ def xanylabeling_reference(args, rgb):
                     adapter.body) != 1 or not isinstance(
                         adapter.body[0], ast.Pass):
             raise RuntimeError('Pinned DocLayout adapter inheritance differs')
-    source = scope["YOLO"]()
+    source = scope["YOLOv6Face" if face else "YOLO"]()
     source.input_width = source.input_height = args.size
     source.input_shape = (args.size, args.size)
     source.model_type, source.task = config[
@@ -230,9 +248,9 @@ def xanylabeling_reference(args, rgb):
     source.end2end = config.get("end2end", False)
     source.anchors = config.get("anchors", [])
     source.conf_thres, source.iou_thres = args.confidence, args.iou
-    source.filter_classes = ([
-        config["classes"].index(name) for name in args.filter_class
-    ] if args.filter_class else None)
+    source.filter_classes = args.filter_class if face else (
+        [config["classes"].index(name) for name in args.filter_class]
+        if args.filter_class else None)
     source.agnostic = False
     source.max_det, source.nc = config.get("max_det",
                                            300), len(config["classes"])
@@ -242,13 +260,99 @@ def xanylabeling_reference(args, rgb):
         exec(
             compile(ast.Module(body=[source_init.body[-1]], type_ignores=[]),
                     relative, "exec"), {"self": source})
-    blob = source.preprocess(
-        rgb, "centercrop" if task == "classify" else "letterbox")
     options = ort.SessionOptions()
     options.intra_op_num_threads, options.inter_op_num_threads = args.threads, 1
     session = ort.InferenceSession(str(args.checkpoint),
                                    options,
                                    providers=["CPUExecutionProvider"])
+    if face:
+        from types import SimpleNamespace
+        shape = session.get_inputs()[0].shape
+        if (len(shape) != 4 or shape[:2] != [1, 3] or
+                any(type(value) is not int or value <= 0 for value in shape) or
+                max(shape[2:]) != args.size or
+                list(config["classes"]) != ["face"] or
+                len(config["classes"]["face"]) != 5):
+            raise RuntimeError(
+                "pinned face input/class/keypoint contract differs")
+        source.input_height, source.input_width = shape[2:]
+        source.input_shape = tuple(shape[2:])
+        source.classes = list(config["classes"])
+        source.keypoint_name = config["classes"]
+        args.source_canvas, args.keypoint_count = list(shape[2:]), 5
+        captured = {}
+
+        class Shape:
+            # Only the Qt value boundary is replaced. The pinned source owns
+            # inference, NMS, rounding, ordering, labels and grouping.
+            def __init__(self, label, shape_type, group_id, score=None):
+                self.label, self.shape_type = label, shape_type
+                self.group_id, self.score = group_id, score
+                self.points = []
+
+            def add_point(self, point):
+                self.points.append(point)
+
+        def inference(blob):
+            prediction = session.run(None, {session.get_inputs()[0].name: blob})
+            if len(prediction) != 1 or prediction[0].ndim != 3 or \
+                    prediction[0].shape[0] != 1 or prediction[0].shape[2] != 16:
+                raise RuntimeError("pinned face prediction dimensions differ")
+            captured.update(
+                canvas=list(blob.shape[2:]),
+                blob_sha256=hashlib.sha256(blob.tobytes()).hexdigest(),
+                raw_sha256=hashlib.sha256(prediction[0].tobytes()).hexdigest())
+            args.reference_prediction = prediction[0].copy()
+            args.reference_blob = blob.copy()
+            return prediction[0]
+
+        scope.update(
+            Shape=Shape,
+            QtCore=SimpleNamespace(QPointF=lambda x, y: (float(x), float(y))),
+            qt_img_to_rgb_cv_img=lambda image, path: image,
+            AutoLabelingResult=lambda shapes, replace: SimpleNamespace(
+                shapes=shapes, replace=replace))
+        source.net = SimpleNamespace(get_ort_inference=inference)
+        result = source.predict_shapes(rgb)
+        if not result.replace or len(result.shapes) % 6:
+            raise RuntimeError("pinned face shape grouping differs")
+        reference = []
+        shapes = []
+        for offset in range(0, len(result.shapes), 6):
+            box, *points = result.shapes[offset:offset + 6]
+            labels = [point.label for point in points]
+            if (box.shape_type != "rectangle" or len(box.points) != 4 or
+                    box.label != "face" or box.group_id != offset // 6 or
+                    labels != source.keypoint_name[box.label] or
+                    any(point.shape_type != "point" or len(point.points) != 1 or
+                        point.group_id != box.group_id for point in points)):
+                raise RuntimeError("pinned face shape labels/order differ")
+            row = [*box.points[0], *box.points[2], float(box.score), 0.]
+            for point in points:
+                row.extend([*point.points[0], 1.])
+            reference.append(row)
+            shapes.extend(
+                dict(label=item.label,
+                     shape_type=item.shape_type,
+                     group_id=item.group_id,
+                     score=item.score,
+                     points=item.points) for item in [box, *points])
+        return reference, captured['canvas'], {
+            "consumed_files_sha256": files,
+            "config_name": config["name"],
+            "checkpoint_url": config["model_path"],
+            "reference_runtime": ort.__version__,
+            "intra_op_num_threads": args.threads,
+            "inter_op_num_threads": 1,
+            "pose_profile": "yolov6_face",
+            "keypoint_count": 5,
+            "keypoint_names": source.keypoint_name['face'],
+            "source_shapes": shapes,
+            "input_shape": shape,
+            **captured
+        }
+    blob = source.preprocess(
+        rgb, "centercrop" if task == "classify" else "letterbox")
     if config["type"] in ("yolov10", "doclayout_yolo"):
         # Execute the pinned constructor's metadata resolution, whose default
         # is true for older end-to-end exports without an end2end metadata key.
@@ -362,7 +466,7 @@ def oriented_overlap(a, b):
     return area / union if union > 0 else 0.0
 
 
-def compare(reference, candidate, *, pose=False, obb=False):
+def compare(reference, candidate, *, pose=False, obb=False, keypoint_count=17):
     """O(R*C): match small detection sets by same-class IoU, preserving per-box errors that averages could hide."""
     if obb and any(
             len(row) != 7 or not all(math.isfinite(v)
@@ -418,18 +522,20 @@ def compare(reference, candidate, *, pose=False, obb=False):
             row["angle_error_rad"] = abs(
                 (expected[6] - actual[6] + math.pi / 2) % math.pi - math.pi / 2)
         if pose:
-            finite = (len(expected) == len(actual) == 57 and
+            width = 6 + 3 * keypoint_count
+            finite = (keypoint_count > 0 and
+                      len(expected) == len(actual) == width and
                       all(math.isfinite(v) for v in expected + actual))
             valid = (finite and all(0 <= values[k] <= 1
                                     for values in (expected, actual)
-                                    for k in range(8, 57, 3)))
+                                    for k in range(8, width, 3)))
             row["invalid_keypoints"] = int(not valid)
             row["maximum_keypoint_error_px"] = max(
                 (math.hypot(expected[k] - actual[k], expected[k + 1] -
-                            actual[k + 1]) for k in range(6, 57, 3)),
+                            actual[k + 1]) for k in range(6, width, 3)),
                 default=0.0) if finite else 0.0
             row["maximum_visibility_error"] = max(
-                (abs(expected[k] - actual[k]) for k in range(8, 57, 3)),
+                (abs(expected[k] - actual[k]) for k in range(8, width, 3)),
                 default=0.0) if finite else 0.0
         rows.append(row)
     matches = [row for row in rows if row["matched"]]
@@ -554,7 +660,9 @@ def infer(lib, args, rgb):
         lib.aicore_yolo_options_set_conf_thres(options, args.confidence)
         lib.aicore_yolo_options_set_iou_thres(options,
                                               getattr(args, "iou", 0.7))
-        lib.aicore_yolo_options_set_input_size(options, args.size, args.size)
+        canvas_h, canvas_w = getattr(args, 'source_canvas',
+                                     (args.size, args.size))
+        lib.aicore_yolo_options_set_input_size(options, canvas_w, canvas_h)
         if getattr(args, "reference_kind", "ultralytics") == "xanylabeling":
             lib.aicore_yolo_options_set_letterbox_auto(options, 0)
         segment = getattr(args, "task", "detect") == "seg"
@@ -674,9 +782,10 @@ def infer(lib, args, rgb):
                     raise RuntimeError(
                         lib.aicore_yolo_last_error(context).decode())
                 try:
-                    if lib.aicore_yolo_pose_kpt_count(result) != 17:
+                    count = getattr(args, 'keypoint_count', 17)
+                    if lib.aicore_yolo_pose_kpt_count(result) != count:
                         raise RuntimeError(
-                            "native pose result does not contain COCO-17 keypoints"
+                            "native pose keypoint count differs from the source"
                         )
                     for index in range(lib.aicore_yolo_pose_det_count(result)):
                         row = lib.aicore_yolo_pose_det_at(result, index)
@@ -684,7 +793,7 @@ def infer(lib, args, rgb):
                             row.x1, row.y1, row.x2, row.y2, row.score,
                             row.class_id
                         ]
-                        for k in range(17):
+                        for k in range(count):
                             point = lib.aicore_yolo_pose_kpt_at(
                                 result, index, k)
                             values.extend([point.x, point.y, point.visibility])
@@ -968,7 +1077,8 @@ def main():
         report = compare(reference,
                          candidate,
                          pose=args.task == "pose",
-                         obb=args.task == "obb")
+                         obb=args.task == "obb",
+                         keypoint_count=getattr(args, 'keypoint_count', 17))
     report.update({
         "reference_id":
             f"{args.reference_kind}@{actual_revision}:{args.checkpoint_sha256}",
@@ -1055,6 +1165,16 @@ def main():
                           <= (2.0 if quant == "f32" else 5.0) and
                           report["maximum_visibility_error"]
                           <= (0.005 if quant == "f32" else 0.02))
+        if identity.get('pose_profile') == 'yolov6_face':
+            # Source shapes expose rounded integers in reverse-NMS order.
+            # The generic pose distance bound alone cannot certify this UI
+            # contract, even when the predicted landmarks are close.
+            report['ordered_source_geometry_match'] = (
+                len(reference) == len(candidate) and
+                all(expected[:4] == actual[:4] and expected[5:] == actual[5:]
+                    for expected, actual in zip(reference, candidate)))
+            report['pass'] = report['pass'] and report[
+                'ordered_source_geometry_match']
     if args.task == "obb":
         report["pass"] = (report["pass"] and report["maximum_size_error_px"]
                           <= (2.0 if quant == "f32" else 5.0) and

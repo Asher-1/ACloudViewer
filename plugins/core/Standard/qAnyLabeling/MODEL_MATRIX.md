@@ -2825,3 +2825,23 @@ and reference assets; application inference uses the native monolithic AICore.
   completed workflows. RiO N is an unpublished reuse experiment in the existing
   D-FINE executor; it has no completed numeric, UI or publication qualification.
   Both TODO documents remain necessary.
+
+### Continuation v810: exact source identity overrides family aliases
+
+| Scope | Existing owner and verified evidence | Remaining acceptance |
+|---|---|---|
+| RMBG-2.0 | Graph, published catalog and offline source probe are retained on `users/dahailu/v3.9.5`; graph/catalog match the v777 accepted source pins | Keep the original numeric/publication receipts bound to their runtime and source identities |
+| Original SAM2 camera video | Reuse the existing SAM AICore implementation and published weights where exact checkpoint identity matches; Tiny has six independent 20-frame CPU/CUDA/Vulkan comparisons with minimum mask IoU above 0.997 | Small/Base+/Large source-weight identity and camera comparisons, correction/multiple-object workflows, lifetime/reset acceptance and complete workflow registration |
+| YOLOv6Face S/M/L | Exact original exports acquired; existing YOLO GGML and typed pose results are the reuse owners | Source conversion, missing operator semantics, rectangular input, five named landmarks, original-framework numeric gates on three backends, both Qt majors and catalog/manifest consumers |
+| Retained 23-scenario grounding matrix | Current frozen runtime completed Vulkan: 22 passing scenarios and one retained SwinB-bus numerical failure; CUDA/CPU remain in progress | Complete both backends and the matched-thread original-framework attribution without changing thresholds |
+
+The earlier broad YOLO-family alias rows do not qualify YOLOv6Face. Its Small
+export takes `[1,3,192,320]`; Medium/Large take `[1,3,320,320]`. Selected graphs
+contain 154 learned convolutions, 114 parameterized HardSigmoid operations,
+14 squeeze/excitation pools and ten channel shuffles. The source rounds boxes
+and all five landmarks after continuous-padding unscale and emits the exact
+landmark name `nost_tip`. Ordinary square detection or COCO-17 pose routing
+does not establish those semantics. Static evidence is under
+`model-port-inspection/yolov6-face-v809-source/owner-compatibility.json` and is
+explicitly not conversion, inference or release qualification. Both TODOs remain
+required; complete acceptance of all 204 configurations is still open.

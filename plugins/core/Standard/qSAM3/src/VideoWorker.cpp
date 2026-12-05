@@ -197,6 +197,8 @@ void VideoWorker::process(const TrackRequest& req) {
                 aicore_sam3_options_set_device(opts,
                                                req.device.toUtf8().constData());
                 aicore_sam3_options_set_threads(opts, 4);
+                aicore_sam3_options_set_sam2_profile(
+                        opts, AICORE_SAM2_PROFILE_CAMERA);
                 aicore_sam3_options_set_score_threshold(opts,
                                                         req.scoreThreshold);
                 m_ctx = aicore_sam3_load_opts(

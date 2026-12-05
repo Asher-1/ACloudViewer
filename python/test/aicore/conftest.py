@@ -16,6 +16,10 @@ def pytest_addoption(parser):
     group.addoption("--aicore-tasks", default="all")
     group.addoption("--aicore-models", default="all")
     group.addoption("--aicore-device", default="cpu")
+    group.addoption("--aicore-threads",
+                    type=int,
+                    default=4,
+                    help="Native numeric probe thread count (default: 4).")
     group.addoption("--aicore-data-root", default=None)
     group.addoption("--aicore-run-models",
                     action="store_true",
@@ -39,6 +43,8 @@ def pytest_addoption(parser):
 
 def pytest_configure(config):
     config._aicore_results = []
+    if config.getoption("--aicore-threads") < 1:
+        raise pytest.UsageError("--aicore-threads must be positive")
     for marker in ("aicore_model: real model and sample preparation/inference",
                    "aicore_numeric: existing native numerical acceptance gate"):
         config.addinivalue_line("markers", marker)

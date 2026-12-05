@@ -68,16 +68,18 @@ std::vector<float> resize_bilinear_float(
 }  // namespace
 
 void letterbox_image(const Image& img,
-                     int imgsz,
+                     int target_w,
+                     int target_h,
                      LetterboxInfo& info,
                      std::vector<float>& out,
                      bool auto_pad) {
-    const double r = std::min(double(imgsz) / img.w, double(imgsz) / img.h);
+    const double r =
+            std::min(double(target_w) / img.w, double(target_h) / img.h);
     // nearbyint = round-half-to-even, matching Python round().
     const int new_w = (int)std::nearbyint(img.w * r);
     const int new_h = (int)std::nearbyint(img.h * r);
 
-    int dw = imgsz - new_w, dh = imgsz - new_h;
+    int dw = target_w - new_w, dh = target_h - new_h;
     if (auto_pad) {
         dw %= 32;
         dh %= 32;
@@ -277,7 +279,7 @@ void classify_preprocess(const Image& img,
                          img.channels,
                          img.bgr};
         LetterboxInfo info;
-        letterbox_image(crop, size, info, out, false);
+        letterbox_image(crop, size, size, info, out, false);
         return;
     }
     // The released yolo26-cls checkpoint bakes its own transforms:

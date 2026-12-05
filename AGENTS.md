@@ -228,8 +228,12 @@ behavior, never "VTK incompatible with Qt6"; do not downgrade versions to mask i
    `CLOUDVIEWER_TEST_RUN_HEAVY=1` to run them.
 3. A failing test is an unlocated bug: never skip, weaken assertions, or mark
    "legacy". Both Qt majors must pass after the fix.
-4. Every newly diagnosed symptom is appended as a symptom → essence → fix
-   triple to `references/root-causes.md`.
+4. Append a symptom → essence → fix triple to `references/root-causes.md` **only**
+   when the root cause is a cross-Qt-major behavior difference, GL symbol linkage,
+   rpath propagation, a platform-conditional path, or a `QtCompat.h` shim. Any other
+   root cause (generic C++/MSVC/Windows-SDK, model-catalog or inference logic,
+   test-harness/CI plumbing, version-independent VTK rendering ownership) belongs to
+   its owning subsystem, not to this ledger.
 5. CI stays single-sourced: Linux Qt major derives from the Ubuntu release via
    `docker/docker_build.sh` (`set_qt_vars`); macOS/Windows are Qt6-only (conda).
    Never reintroduce parallel Qt6 scripts, env files, or target names.

@@ -36,17 +36,26 @@ TEST(RMBGHelpers, ParseInfoJsonInvalid) {
 }
 
 TEST(RMBGHelpers, CatalogMirror) {
-    // Three published 2.0 variants and the original-source local 1.4 model.
+    // Five published variants and the local RMBG-1.4 source conversion.
     const QVector<RMBGModelEntry> all = RMBGHelpers::catalogModels();
-    ASSERT_EQ(all.size(), 4);
+    ASSERT_EQ(all.size(), 6);
     bool foundRmbg = false;
-    bool foundSource = false;
+    int sourceCount = 0;
     for (const RMBGModelEntry& e : all) {
         EXPECT_FALSE(e.filename.isEmpty());
-        if (e.filename == QStringLiteral("bria-rmbg-1.4-source-f32.gguf")) {
-            foundSource = true;
-            EXPECT_TRUE(e.downloadUrl.isEmpty());
-            EXPECT_TRUE(e.displayName.contains(QStringLiteral("RMBG-1.4")));
+        if (e.filename == QStringLiteral("bria-rmbg-1.4-source-f32.gguf") ||
+            e.filename == QStringLiteral("bria-rmbg-2.0-source-f32.gguf") ||
+            e.filename ==
+                    QStringLiteral("bria-rmbg-2.0-source-dynamic-u8.gguf")) {
+            ++sourceCount;
+            if (e.filename == QStringLiteral("bria-rmbg-1.4-source-f32.gguf")) {
+                EXPECT_TRUE(e.downloadUrl.isEmpty());
+            } else {
+                EXPECT_TRUE(e.downloadUrl.startsWith(QStringLiteral(
+                        "https://huggingface.co/Asher-1/RMBG-2.0-GGUF/"
+                        "resolve/")));
+            }
+            EXPECT_TRUE(e.displayName.contains(QStringLiteral("RMBG-")));
         } else {
             EXPECT_TRUE(e.downloadUrl.startsWith(QStringLiteral("https://")));
         }
@@ -55,7 +64,7 @@ TEST(RMBGHelpers, CatalogMirror) {
         }
     }
     EXPECT_TRUE(foundRmbg);
-    EXPECT_TRUE(foundSource);
+    EXPECT_EQ(sourceCount, 3);
 
     RMBGModelEntry entry;
     EXPECT_TRUE(RMBGHelpers::findModelByFilename(

@@ -1013,3 +1013,14 @@ cloudviewer_add_test(NAME test_qanylabeling_rmbg_v14_run_path
 set_property(TEST test_qanylabeling_rmbg_v14_run_path APPEND PROPERTY LABELS "model;e2e")
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_rmbg_v14_run_path)
 set_tests_properties(test_qanylabeling_rmbg_v14_run_path PROPERTIES TIMEOUT 600)
+
+foreach(_rmbg_source_quant IN ITEMS f32 dynamic-u8)
+    cloudviewer_add_test(NAME test_qanylabeling_rmbg_v20_${_rmbg_source_quant}_run_path
+        COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN>
+            --rmbg "bria-rmbg-2.0-source-${_rmbg_source_quant}.gguf")
+    set_property(TEST test_qanylabeling_rmbg_v20_${_rmbg_source_quant}_run_path
+        APPEND PROPERTY LABELS "model;e2e")
+    cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_rmbg_v20_${_rmbg_source_quant}_run_path)
+    set_tests_properties(test_qanylabeling_rmbg_v20_${_rmbg_source_quant}_run_path
+        PROPERTIES TIMEOUT 600)
+endforeach()

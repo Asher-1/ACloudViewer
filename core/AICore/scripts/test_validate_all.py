@@ -291,6 +291,57 @@ class MinimalTierTests(unittest.TestCase):
 
 class ValidateAllTests(unittest.TestCase):
 
+    def test_failed_preflight_replaces_stale_success_without_running_probes(
+            self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "report.json"
+            manifest = {
+                "tasks": {
+                    "demo": {}
+                },
+                "scenarios": [{
+                    "id": "demo",
+                    "task": "demo",
+                    "accuracy": {
+                        "reference": "probe_invariant",
+                        "reference_id": "shape-only",
+                        "checks": []
+                    }
+                }]
+            }
+            for task, phase, failure in (
+                ("demo", "accuracy_contract", "numeric threshold"),
+                ("unknown", "selection", "unknown tasks"),
+            ):
+                with self.subTest(task=task):
+                    argv = [
+                        "validate_all.py", "--repo",
+                        str(root), "--build",
+                        str(root / "build"), "--full", "--offline", "--threads",
+                        "4", "--output",
+                        str(output), "--tasks", task
+                    ]
+                    output.write_text(
+                        '{"verdict":"PASS","results":[{"status":"pass"}]}')
+                    with mock.patch.object(sys, "argv", argv), \
+                         mock.patch.object(VALIDATE_ALL, "load_manifest", return_value=manifest), \
+                         mock.patch.object(VALIDATE_ALL, "load_model_catalog", return_value=[]), \
+                         mock.patch.object(VALIDATE_ALL, "NativeAssets") as assets, \
+                         mock.patch.object(VALIDATE_ALL, "run_attempt") as probe:
+                        self.assertEqual(VALIDATE_ALL.main(), 1)
+                    report = json.loads(output.read_text())
+                    self.assertEqual(report["verdict"], "FAIL")
+                    self.assertEqual(report["phase"], phase)
+                    self.assertFalse(report["execution_started"])
+                    self.assertEqual(report["selection"]["tasks"], task)
+                    self.assertEqual(report["results"], [])
+                    self.assertIn(failure, report["failures"][0])
+                    self.assertIn("not started",
+                                  output.with_suffix(".md").read_text())
+                    assets.assert_not_called()
+                    probe.assert_not_called()
+
     def publish_fixture(self, path):
 
         class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -2103,6 +2154,15 @@ class ValidateAllTests(unittest.TestCase):
         self.assertEqual(len(failures), 2)
         self.assertTrue(
             all("numeric threshold" in failure for failure in failures))
+        # A numeric shape/count assertion is still only an invariant. A
+        # threshold for another backend cannot certify the selected backend.
+        invariant.accuracy["checks"] = [
+            {"metric": "count", "op": ">=", "value": 1}]
+        numeric = dataclasses.replace(numeric, backend="vulkan")
+        numeric.accuracy["checks"][0]["backends"] = ["cpu"]
+        failures = VALIDATE_ALL.release_accuracy_contract_failures(
+            [invariant, numeric])
+        self.assertEqual(len(failures), 2)
 
     def test_strict_scope_fails_local_only_uncovered_and_unexecuted_scenarios(
             self):
@@ -2213,6 +2273,16 @@ class ValidateAllTests(unittest.TestCase):
         self.assertEqual(
             VALIDATE_ALL.release_manifest_accuracy_contract_failures(
                 manifest, selected_args, selected, assets), [])
+        selected_args.backend = "vulkan"
+        gate = manifest["scenarios"][1]["accuracy"]
+        for reference, backends in (("probe_invariant", ["vulkan"]),
+                                    ("golden", ["cpu"])):
+            with self.subTest(reference=reference, backends=backends):
+                gate["reference"] = reference
+                gate["checks"][0]["backends"] = backends
+                self.assertEqual(len(
+                    VALIDATE_ALL.release_manifest_accuracy_contract_failures(
+                        manifest, selected_args, selected, assets)), 1)
 
     def test_catalog_parser_requires_every_selected_task(self):
         row = {

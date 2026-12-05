@@ -921,8 +921,8 @@ char* run_detect(aicore_yolo_ctx* ctx,
         auto t0 = yolo::Clock::now();
         yolo::LetterboxInfo info;
         std::vector<float> canvas;
-        yolo::letterbox_image(image, s->model.meta.imgsz, info, canvas,
-                              s->opts.letterbox_auto);
+        yolo::letterbox_image(image, s->opts.input_w, s->opts.input_h, info,
+                              canvas, s->opts.letterbox_auto);
         if (!yolo::session_ensure_canvas(s, info.imgsz_w, info.imgsz_h)) {
             ctx->last_error = "graph rebuild for the letterbox canvas failed";
             return nullptr;
@@ -1034,8 +1034,8 @@ float* run_depth(aicore_yolo_ctx* ctx,
         auto t0 = yolo::Clock::now();
         yolo::LetterboxInfo info;
         std::vector<float> canvas;
-        yolo::letterbox_image(image, s->model.meta.imgsz, info, canvas,
-                              s->opts.letterbox_auto);
+        yolo::letterbox_image(image, s->opts.input_w, s->opts.input_h, info,
+                              canvas, s->opts.letterbox_auto);
         if (!yolo::session_ensure_canvas(s, info.imgsz_w, info.imgsz_h)) {
             ctx->last_error = "graph rebuild for the letterbox canvas failed";
             return nullptr;
@@ -1131,8 +1131,8 @@ aicore_yolo_pose_result* run_pose(aicore_yolo_ctx* ctx,
         auto t0 = yolo::Clock::now();
         yolo::LetterboxInfo info;
         std::vector<float> canvas;
-        yolo::letterbox_image(image, s->model.meta.imgsz, info, canvas,
-                              s->opts.letterbox_auto);
+        yolo::letterbox_image(image, s->opts.input_w, s->opts.input_h, info,
+                              canvas, s->opts.letterbox_auto);
         if (!yolo::session_ensure_canvas(s, info.imgsz_w, info.imgsz_h)) {
             ctx->last_error = "graph rebuild for the letterbox canvas failed";
             return nullptr;
@@ -1199,8 +1199,8 @@ aicore_yolo_obb_result* run_obb(aicore_yolo_ctx* ctx,
         auto t0 = yolo::Clock::now();
         yolo::LetterboxInfo info;
         std::vector<float> canvas;
-        yolo::letterbox_image(image, s->model.meta.imgsz, info, canvas,
-                              s->opts.letterbox_auto);
+        yolo::letterbox_image(image, s->opts.input_w, s->opts.input_h, info,
+                              canvas, s->opts.letterbox_auto);
         if (!yolo::session_ensure_canvas(s, info.imgsz_w, info.imgsz_h)) {
             ctx->last_error = "graph rebuild for the letterbox canvas failed";
             return nullptr;
@@ -1270,8 +1270,8 @@ aicore_yolo_semantic_result* run_semantic(aicore_yolo_ctx* ctx,
         auto t0 = yolo::Clock::now();
         yolo::LetterboxInfo info;
         std::vector<float> canvas;
-        yolo::letterbox_image(image, s->model.meta.imgsz, info, canvas,
-                              s->opts.letterbox_auto);
+        yolo::letterbox_image(image, s->opts.input_w, s->opts.input_h, info,
+                              canvas, s->opts.letterbox_auto);
         if (!yolo::session_ensure_canvas(s, info.imgsz_w, info.imgsz_h)) {
             ctx->last_error = "graph rebuild for the letterbox canvas failed";
             return nullptr;
@@ -1700,8 +1700,8 @@ static aicore_yolo_segment_result* run_segment(aicore_yolo_ctx* ctx,
         auto t0 = yolo::Clock::now();
         yolo::LetterboxInfo info;
         std::vector<float> canvas;
-        yolo::letterbox_image(image, s->model.meta.imgsz, info, canvas,
-                              s->opts.letterbox_auto);
+        yolo::letterbox_image(image, s->opts.input_w, s->opts.input_h, info,
+                              canvas, s->opts.letterbox_auto);
 
         // Canvas resize if needed
         if (!yolo::session_ensure_canvas(s, info.imgsz_w, info.imgsz_h)) {

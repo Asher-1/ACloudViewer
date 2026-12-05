@@ -465,6 +465,7 @@ from the `SuperSplat Spirula Studio Gallery
    :maxdepth: 1
    :caption: Python API
 
+   python_api/cloudViewer.aicore
    python_api/cloudViewer.camera
    python_api/cloudViewer.core
    python_api/cloudViewer.data

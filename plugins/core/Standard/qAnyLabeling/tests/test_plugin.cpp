@@ -56,6 +56,7 @@
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPluginLoader>
+#include <QPointer>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScrollArea>
@@ -85,6 +86,164 @@
 #include "ecvTestDataRepository.h"
 
 namespace {
+bool mmgdImportRoundTrip(QMainWindow* window) {
+    QTemporaryDir directory;
+    if (!directory.isValid()) return false;
+    QDir root(directory.path());
+    for (const auto* folder : {"images", "labels"})
+        if (!root.mkdir(folder)) return false;
+    const QString imagePath = root.filePath("images/anchor.png");
+    const QString sidecarPath = root.filePath("images/anchor.json");
+    const QString classesPath = root.filePath("classes.txt");
+    const QString labelsPath = root.filePath("labels/anchor.json");
+    QImage image(64, 48, QImage::Format_RGB32);
+    image.fill(Qt::blue);
+    const auto write = [](const QString& path, const QByteArray& bytes) {
+        QFile file(path);
+        return file.open(QIODevice::WriteOnly) &&
+               file.write(bytes) == bytes.size();
+    };
+    const auto read = [](const QString& path) {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    };
+    const QByteArray original = "{\"shapes\":[],\"custom\":\"keep\"}";
+    const QByteArray predictions = R"({"labels":[0,1,2,0,0,99],
+        "scores":[0.155,0.5,0.99,0.099,0.875,0.9],
+        "bboxes":[[-1,2,30,40],[4,5,9,10],[0,0,5,5],
+                  [1,1,2,2],[1,1,8,8],[1,1,2,2]]})";
+    if (!image.save(imagePath) ||
+        !write(classesPath, "person\nbus\nignored\n") ||
+        !write(sidecarPath, original) || !write(labelsPath, predictions) ||
+        !QMetaObject::invokeMethod(window, "openImage",
+                                   Q_ARG(QString, imagePath)))
+        return false;
+    auto* action = window->findChild<QAction*>("AnnotationImportMmgd");
+    if (!action || !action->isEnabled()) return false;
+    // Cancel, decline replacement, invalid input and successful replacement
+    // all use the shipped action and real Qt dialogs.
+    for (int mode = 0; mode < 4; ++mode) {
+        if (mode == 2 && !write(labelsPath, "{}")) return false;
+        if (mode == 3 && !write(labelsPath, predictions)) return false;
+        int stage = 0, ticks = 0;
+        bool valid = true;
+        QPointer<QWidget> handled;
+        QTimer drive;
+        drive.setInterval(10);
+        QObject::connect(&drive, &QTimer::timeout, window, [&]() {
+            auto* modal = QApplication::activeModalWidget();
+            if (++ticks > 1500) {
+                valid = false;
+                if (auto* dialog = qobject_cast<QDialog*>(modal))
+                    dialog->reject();
+                return;
+            }
+            if (!modal || modal == handled) return;
+            handled = modal;
+            auto* dialog = qobject_cast<QDialog*>(modal);
+            if (!dialog) {
+                valid = false;
+                return;
+            }
+            if (!valid) {
+                dialog->reject();
+                return;
+            }
+            if (auto* file = qobject_cast<QFileDialog*>(modal)) {
+                if (stage == 0) {
+                    ++stage;
+                    if (mode == 0)
+                        file->reject();
+                    else
+                        qtCompatFileDialogSelectAndAccept(file, classesPath);
+                } else if (stage == 2) {
+                    ++stage;
+                    qtCompatFileDialogSelectAndAccept(file,
+                                                      root.filePath("labels"));
+                } else {
+                    valid = false;
+                    file->reject();
+                }
+            } else if (stage == 1 &&
+                       dialog->objectName() == "AnnotationMmgdOptions") {
+                const auto checks =
+                        dialog->findChildren<QCheckBox*>("MmgdCategory");
+                const auto thresholds =
+                        dialog->findChildren<QDoubleSpinBox*>("MmgdThreshold");
+                if (checks.size() != 3 || thresholds.size() != 3) {
+                    valid = false;
+                    dialog->reject();
+                    return;
+                }
+                for (int i = 0; i < 3; ++i)
+                    valid &= checks[i]->isChecked() &&
+                             thresholds[i]->value() == 0.2;
+                checks[2]->setChecked(false);
+                thresholds[0]->setValue(0.1);
+                thresholds[1]->setValue(0.5);
+                ++stage;
+                auto* buttons = dialog->findChild<QDialogButtonBox*>();
+                if (!buttons || !valid) {
+                    valid = false;
+                    dialog->reject();
+                } else
+                    buttons->button(QDialogButtonBox::Ok)->click();
+            } else if (auto* message = qobject_cast<QMessageBox*>(modal)) {
+                valid &= stage == 3;
+                ++stage;
+                const auto answer = mode == 1   ? QMessageBox::No
+                                    : mode == 2 ? QMessageBox::Ok
+                                                : QMessageBox::Yes;
+                auto* button = message->button(answer);
+                if (!button) {
+                    valid = false;
+                    message->reject();
+                } else
+                    button->click();
+            } else {
+                valid = false;
+                dialog->reject();
+            }
+        });
+        drive.start();
+        action->trigger();
+        drive.stop();
+        if (!valid || stage != (mode == 0 ? 1 : 4) ||
+            (mode != 3 && read(sidecarPath) != original)) {
+            std::fprintf(stderr,
+                         "MMGD import failed: mode=%d stage=%d valid=%d\n",
+                         mode, stage, valid);
+            return false;
+        }
+    }
+    const auto document = QJsonDocument::fromJson(read(sidecarPath)).object();
+    const auto shapes = document.value("shapes").toArray();
+    if (document.value("imageWidth").toInt() != 64 ||
+        document.value("imageHeight").toInt() != 48 || shapes.size() != 3 ||
+        shapes[0].toObject().value("score").toDouble() != 0.15 ||
+        shapes[1].toObject().value("label").toString() != "bus" ||
+        shapes[2].toObject().value("score").toDouble() != 0.88 ||
+        read(labelsPath) != predictions)
+        return false;
+    const QString artifacts =
+            QString::fromLocal8Bit(qgetenv("QAL_UI_ARTIFACT_DIR"));
+    if (!artifacts.isEmpty()) {
+        QDir output(artifacts + "/mmgd-import");
+        if (!output.mkpath(".")) return false;
+        for (const auto& item :
+             {qMakePair(classesPath, QString("classes.txt")),
+              qMakePair(labelsPath, QString("predictions.json")),
+              qMakePair(imagePath, QString("anchor.png")),
+              qMakePair(sidecarPath, QString("native.json"))})
+            if (!QFile::copy(item.first, output.filePath(item.second)))
+                return false;
+    }
+    std::puts(
+            "MMGD file import: filtering, thresholds, cancel, rejection, "
+            "malformed input and replacement PASS");
+    return true;
+}
+
 bool reviewStatusRoundTrip(QMainWindow* window) {
     const auto action = [window](const char* id) -> QAction* {
         for (auto* item : window->findChildren<QAction*>())
@@ -1463,14 +1622,6 @@ int main(int argc, char** argv) {
         }
         return true;
     };
-    const auto disabledTodo = [uploadMenu](const QString& objectName) {
-        if (!uploadMenu) return false;
-        for (QAction* action : uploadMenu->actions()) {
-            if (action->objectName() == objectName)
-                return !action->isEnabled() && !action->icon().isNull();
-        }
-        return false;
-    };
     // The implemented template uploads keep their official names, icons
     // and tooltips but are now enabled.
     const auto enabledUpload = [uploadMenu](const QString& objectName) {
@@ -1505,8 +1656,7 @@ int main(int argc, char** argv) {
         !enabledUpload(QStringLiteral("AnnotationUploadLabelFlags")) ||
         !enabledUpload(QStringLiteral("AnnotationUploadAttributes")) ||
         !enabledUpload(QStringLiteral("AnnotationUploadLabelClasses")) ||
-        !disabledTodo(
-                QStringLiteral("AnnotationTODOImport_MM-Grounding-DINO")) ||
+        !enabledUpload(QStringLiteral("AnnotationImportMmgd")) ||
         !imageOpened) {
         std::fprintf(
                 stderr,
@@ -4340,6 +4490,7 @@ int main(int argc, char** argv) {
         QTimer::singleShot(50, &loop, &QEventLoop::quit);
         loop.exec();
     }
+    if (!mmgdImportRoundTrip(window)) return 1;
     window->close();
     QCoreApplication::processEvents();
     // Reopen reuse: closing hides the workspace; a second trigger must

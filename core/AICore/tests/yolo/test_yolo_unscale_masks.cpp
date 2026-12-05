@@ -289,7 +289,7 @@ TEST(YoloMaskGeometry, MatchesOpenCvFixedPointInterpolation) {
                                 41, 51, 61, 59, 69, 79, 71, 81, 91};
     yolo::LetterboxInfo info;
     std::vector<float> canvas;
-    yolo::letterbox_image(yolo::Image{3, 2, source}, 5, info, canvas);
+    yolo::letterbox_image(yolo::Image{3, 2, source}, 5, 5, info, canvas);
     ASSERT_TRUE(info.new_w == 5 && info.new_h == 3);
     ASSERT_TRUE(info.pad_w == 0 && info.pad_h == 1);
     ASSERT_TRUE(info.imgsz_w == 5 && info.imgsz_h == 5);
@@ -303,6 +303,32 @@ TEST(YoloMaskGeometry, MatchesOpenCvFixedPointInterpolation) {
                 ASSERT_EQ(canvas[c * 25 + y * 5 + x], value / 255.0f);
             }
         }
+    }
+}
+
+TEST(YoloMaskGeometry, PreservesRectangularTargetAndAutoPadding) {
+    const std::vector<uint8_t> source(64 * 32 * 3, 255);
+    for (bool automatic : {false, true}) {
+        yolo::LetterboxInfo info;
+        std::vector<float> canvas;
+        yolo::letterbox_image(yolo::Image{64, 32, source.data()}, 320, 192,
+                              info, canvas, automatic);
+        const int height = automatic ? 160 : 192;
+        EXPECT_EQ(info.new_w, 320);
+        EXPECT_EQ(info.new_h, 160);
+        EXPECT_EQ(info.imgsz_w, 320);
+        EXPECT_EQ(info.imgsz_h, height);
+        EXPECT_EQ(info.pad_w, 0);
+        EXPECT_EQ(info.pad_h, automatic ? 0 : 16);
+        EXPECT_EQ(info.scale, 5.0f);
+        ASSERT_EQ(canvas.size(), size_t(3 * 320 * height));
+        for (int c = 0; c < 3; ++c)
+            for (int y = 0; y < height; ++y)
+                for (int x = 0; x < 320; ++x)
+                    EXPECT_EQ(canvas[(c * height + y) * 320 + x],
+                              y < info.pad_h || y >= info.pad_h + 160
+                                      ? 114.0f / 255.0f
+                                      : 1.0f);
     }
 }
 
@@ -325,16 +351,16 @@ TEST(YoloMaskGeometry, HonorsStrideAndImageChannelFormats) {
 
     yolo::LetterboxInfo packedInfo, paddedInfo, rgbaInfo, bgrInfo, bgraInfo;
     std::vector<float> packedOut, paddedOut, rgbaOut, bgrOut, bgraOut;
-    yolo::letterbox_image(yolo::Image{w, h, packed, w * 3, 3}, 32, packedInfo,
-                          packedOut);
-    yolo::letterbox_image(yolo::Image{w, h, padded, 12, 3}, 32, paddedInfo,
+    yolo::letterbox_image(yolo::Image{w, h, packed, w * 3, 3}, 32, 32,
+                          packedInfo, packedOut);
+    yolo::letterbox_image(yolo::Image{w, h, padded, 12, 3}, 32, 32, paddedInfo,
                           paddedOut);
-    yolo::letterbox_image(yolo::Image{w, h, rgba, w * 4, 4}, 32, rgbaInfo,
+    yolo::letterbox_image(yolo::Image{w, h, rgba, w * 4, 4}, 32, 32, rgbaInfo,
                           rgbaOut);
-    yolo::letterbox_image(yolo::Image{w, h, bgr, w * 3, 3, true}, 32, bgrInfo,
-                          bgrOut);
-    yolo::letterbox_image(yolo::Image{w, h, bgra, w * 4, 4, true}, 32, bgraInfo,
-                          bgraOut);
+    yolo::letterbox_image(yolo::Image{w, h, bgr, w * 3, 3, true}, 32, 32,
+                          bgrInfo, bgrOut);
+    yolo::letterbox_image(yolo::Image{w, h, bgra, w * 4, 4, true}, 32, 32,
+                          bgraInfo, bgraOut);
     ASSERT_EQ(packedOut, paddedOut);
     ASSERT_EQ(packedOut, rgbaOut);
     ASSERT_EQ(packedOut, bgrOut);
@@ -358,10 +384,10 @@ TEST(YoloMaskGeometry, HonorsStrideAndImageChannelFormats) {
     const uint8_t grayRgb[w * h * 3] = {10, 10, 10, 40, 40, 40, 70, 70, 70,
                                         11, 11, 11, 41, 41, 41, 71, 71, 71};
     std::vector<float> grayOut, grayRgbOut;
-    yolo::letterbox_image(yolo::Image{w, h, gray, w, 1}, 32, packedInfo,
+    yolo::letterbox_image(yolo::Image{w, h, gray, w, 1}, 32, 32, packedInfo,
                           grayOut);
-    yolo::letterbox_image(yolo::Image{w, h, grayRgb, w * 3, 3}, 32, paddedInfo,
-                          grayRgbOut);
+    yolo::letterbox_image(yolo::Image{w, h, grayRgb, w * 3, 3}, 32, 32,
+                          paddedInfo, grayRgbOut);
     ASSERT_EQ(grayOut, grayRgbOut);
 }
 

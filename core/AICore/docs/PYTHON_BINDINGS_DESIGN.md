@@ -4,6 +4,14 @@ Status: proposed architecture; implementation and model acceptance are pending.
 Research date: 2026-12-03. This document records a design investigation, not a
 claim that the proposed Python interfaces already exist.
 
+Implementation update (2026-12-04): the facade, bindings, native asset adapter
+and recipe tools now exist. The historical proposal below is retained for
+design provenance; current usage is documented in the
+[examples guide](../../../examples/Python/aicore/README.md) and current
+acceptance commands in the [Python tests guide](../../../python/test/aicore/README.md).
+Implementation presence does not close the full numerical, QuerySplat TTO or
+release acceptance gates.
+
 ## Revision R: authoritative ownership and feasibility review
 
 This revision records the clarified requirement that **CloudViewer may depend

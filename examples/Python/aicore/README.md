@@ -47,6 +47,121 @@ unused test data is not downloaded. Point-scene recipes need the declared
 binary/calibration scene layout, not arbitrary image files. Explicit overrides
 do not modify native defaults or qualify as fixed numerical acceptance.
 
+## Choosing an interface
+
+The naming and data conventions follow the local Open3D Python bindings:
+PascalCase classes, snake_case methods, named constructor/method arguments,
+NumPy inputs and typed results. AICore adds explicit preparation and stateful
+inference sessions. Import and catalog enumeration have no download side
+effects; constructing a session loads existing local weights only.
+
+| Need | Interface | Lifetime and output |
+| --- | --- | --- |
+| Inspect support without network/model allocation | `tasks()`, `model_catalog()`, `sample_catalog()`, `example_catalog()` | Copied metadata from the installed native catalog |
+| Cache one asset | `prepare_model(id)`, `prepare_sample(id)` | Verified local path(s); existing native lock, resume and integrity policy |
+| Prepare a whole declared composition | `prepare_examples(tasks=..., models=...)` | Deduplicated dependencies and input fixtures; JSON receipts |
+| One command for a selected task or matrix | `run_examples(tasks=..., models=...)` | Sequential registered recipes, fresh sessions and output directories |
+| One recipe with your own files/options | `run_recipe(id, input_paths=..., session_options=..., call_options=...)` | One receipt, typed results exported as JSON and lossless NPZ |
+| Repeated images, video or interactive prompts | `with <Task>Session(...) as session:` | Reuse loaded weights; call typed methods and keep results in memory |
+| Inspect saved predictions | `visualize_results.py report.json` | No inference or downloads; blocking image/3D windows |
+
+The batch APIs orchestrate registered compositions. They do not create a
+Cartesian product of unrelated models. A model pattern can select more than
+one consuming recipe, including shared dependencies. Python selectors take a
+single name or a sequence of names; the command-line tools accept comma lists.
+`models="default"` selects declared examples; `models="all"` selects the full
+registered recipe matrix and fails on catalog entries without a consumer.
+
+Installed wheels also expose the scripts as Python modules, so the repository
+checkout and current working directory are not required:
+
+```bash
+python -m cloudViewer.examples.aicore.model_zoo list --tasks rmbg
+python -m cloudViewer.examples.aicore.rmbg_inference --models default --device cpu
+python -m cloudViewer.examples.aicore.yolo_inference --models default --device vulkan --visualize
+python -m cloudViewer.examples.aicore.visualize_results ./results/run-123/report.json
+```
+
+Use `python -c 'import cloudViewer as cv; print(cv.__file__); print(cv._build_config)'`
+to identify the installed candidate. `AICore_ENABLED` must be true. A CUDA
+CloudViewer wheel does not imply a ggml CUDA backend; query
+`cv.aicore.is_device_available("cuda")` before selecting it. `device="auto"`
+allows native fallback, while an explicitly unavailable backend raises an
+error. CPU and Vulkan are separate acceptance scopes.
+
+### Direct sessions and array contracts
+
+```python
+import cloudViewer as cv
+import numpy as np
+
+ai = cv.aicore
+recipe = next(r for r in ai.example_catalog()
+              if r["task"] == "rmbg" and r["default"])
+model_path = ai.prepare_model(recipe["models"]["model_path"])
+rgb = np.asarray(cv.io.read_image("photo.jpg"))
+with ai.RmbgSession(model_path=model_path, device="cpu", threads=4) as session:
+    result = session.infer(rgb)
+    # Further infer() calls reuse the same model/session.
+    alpha = result.alpha
+# Typed results and their copied NumPy arrays remain valid after close().
+print(alpha.shape)
+```
+
+For image-view methods, supply nonempty `uint8` arrays with shape `(H,W)`,
+`(H,W,1)`, `(H,W,3)` or `(H,W,4)`. Three/four channels mean RGB/RGBA. Convert
+OpenCV BGR input explicitly. Positive padded row strides are borrowed during
+the synchronous call; unsupported column/channel strides are made contiguous
+while retaining the Python owner. The binding releases the GIL for inference.
+This does not imply simultaneous execution on one backend: native session and
+device locks still apply. Reusing a session avoids repeated model loading.
+
+Not every method consumes image views. `AnyCalibSession.run()` requires a
+C-contiguous `float32` tensor `(3,322,322)` preprocessed for that model.
+`OpenPCDetSession.detect()` takes C-contiguous `float32` points `(N,D)` with
+the checkpoint's feature layout; `detect_scene()` additionally takes camera
+images `(C,H,W,channels)`, per-camera `(C,4,4)` transforms/intrinsics and a
+`(4,4)` LiDAR augmentation. Feature matchers accept the feature structures and
+coordinate conventions shown in their method signatures. Use `help()` and
+the corresponding task example rather than guessing shapes or normalization.
+
+`close()` is idempotent; methods needing a closed session raise an error.
+The context manager closes on both normal return and exceptions. Tracking,
+streaming and cached image prompts belong to that session. In particular,
+QuerySplat `render()` and `run_tto()` require a preceding successful `infer()`;
+LPIPS TTO also requires its metric model at construction. `render(view)`
+returns flat RGB planes, reshaped as `(3,result.height,result.width)` for
+display. Do not reinterpret them as interleaved `(H,W,3)` bytes.
+
+### Batch receipts and failures
+
+`prepare_examples()` and `run_examples()` return a list; `run_recipe()` returns
+one dictionary. Each item identifies `task`, `model`, `recipe` and `status`.
+Completed stages populate verified `model_paths`, ordered `input_paths`,
+absolute `outputs` paths and millisecond `timings` (`prepare_ms`, `load_ms`,
+`inference_ms`, `total_ms`). Export time is included in total time, not native
+inference time. Failed items carry an `error` string and may omit later-stage
+fields. These orchestration timings differ from typed native stage timings.
+
+Each invocation preserves previous output by creating a new `run-*` directory.
+`report.json` is rewritten after each completed recipe, with per-item
+`result.json` and optional `arrays.npz`. Array references in JSON identify NPZ
+keys, shape and dtype. Load arrays with `np.load(path, allow_pickle=False)`.
+The caller owns cleanup of output and cache directories.
+
+Invalid selectors fail before preparation. With `on_error="raise"`, an item
+failure raises `ExampleRunError` and exposes partial receipts as
+`exception.results`. With `on_error="continue"`, inspect **every** returned
+status. The CLI equivalent `--keep-going` continues but exits nonzero after
+any failure. Preparation on a connected machine followed by execution using
+the same cache avoids repeated transfers; there is no Python bypass for
+unverified, corrupt or missing native assets.
+
+For complete Python parameter descriptions, use
+`help(ai.prepare_examples)`, `help(ai.run_examples)` and `help(ai.run_recipe)`.
+The [AICore tutorial](../../../docs/source/tutorial/aicore.rst) links these
+entry points from the documentation site.
+
 For repeated local processing with persistent sessions:
 
 | Script | Functionality and output |

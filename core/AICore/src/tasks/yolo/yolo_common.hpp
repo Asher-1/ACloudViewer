@@ -48,7 +48,7 @@ struct SessionOptions {
     int threads = 0;  // <=0: hardware default
     int input_w = 0;  // 0: square imgsz stored in the GGUF metadata
     int input_h = 0;
-    bool letterbox_auto = true;  // false: fixed square export canvas
+    bool letterbox_auto = true;  // false: fixed configured export canvas
     int log_level = 1;           // 0=DEBUG,1=INFO,2=WARN,3=ERROR
     bool keep_all_ops = false;   // debug: keep every op output alive
     bool profile_ops = false;    // debug: per-op wall-time table

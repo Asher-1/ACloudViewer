@@ -1061,6 +1061,43 @@ TEST_F(AnnotationExporterTest,
                          .error.isEmpty());
 }
 
+TEST_F(AnnotationExporterTest, MmgdFiltersCategoriesAndKeepsSourceBoxGeometry) {
+    const QByteArray input = R"({"labels":[0,1,2,0,0,99],
+        "scores":[0.155,0.5,0.99,0.099,0.875,0.9],
+        "bboxes":[[-1,2,30,40],[4,5,9,10],[0,0,5,5],
+                  [1,1,2,2],[1,1,8,8],[1,1,2,2]]})";
+    const auto parsed = importMmgd(input, {"person", "bus", "ignored"},
+                                   {{"person", 0.1}, {"bus", 0.5}}, "image.png",
+                                   QSize(64, 48));
+    ASSERT_TRUE(parsed.error.isEmpty()) << parsed.error.toStdString();
+    const auto shapes = parsed.document.value("shapes").toArray();
+    ASSERT_EQ(parsed.count, 3);
+    ASSERT_EQ(shapes.size(), 3);
+    EXPECT_EQ(shapes[0].toObject().value("points").toArray(),
+              (QJsonArray{QJsonArray{-1, 2}, QJsonArray{30, 2},
+                          QJsonArray{30, 40}, QJsonArray{-1, 40}}));
+    EXPECT_EQ(shapes[0].toObject().value("score").toDouble(), 0.15);
+    EXPECT_EQ(shapes[1].toObject().value("score").toDouble(), 0.5);
+    EXPECT_EQ(shapes[2].toObject().value("score").toDouble(), 0.88);
+    for (const auto& input :
+         {QByteArray("{}"), QByteArray("{bad json}"),
+          QByteArray(R"({"labels":[0],"scores":[],"bboxes":[]})"),
+          QByteArray(R"({"labels":[-1],"scores":[0.9],"bboxes":[[0,0,1,1]]})"),
+          QByteArray(
+                  R"({"labels":[0],"scores":[0.9],"bboxes":[[2,0,1,1]]})")}) {
+        const auto failed = importMmgd(input, {"person"}, {{"person", 0.2}},
+                                       "image.png", QSize(64, 48));
+        EXPECT_FALSE(failed.error.isEmpty());
+        EXPECT_TRUE(failed.document.isEmpty());
+    }
+    const auto empty =
+            importMmgd(R"({"labels":[],"scores":[],"bboxes":[]})", {"person"},
+                       {{"person", 0.2}}, "image.png", QSize(64, 48));
+    EXPECT_TRUE(empty.error.isEmpty());
+    EXPECT_EQ(empty.count, 0);
+    EXPECT_TRUE(empty.document.value("shapes").toArray().isEmpty());
+}
+
 TEST_F(AnnotationExporterTest,
        VlmRoundTripPreservesEmptyImagesAndRejectsMalformedOrDuplicateRecords) {
     const QVector<CocoImage> odvgImages{

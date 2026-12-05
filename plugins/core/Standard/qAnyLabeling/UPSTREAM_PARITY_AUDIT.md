@@ -6198,3 +6198,206 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   are pending. ONNX remains an offline conversion/reference input only.
 - Both TODO documents remain required. The 204 workflows, strict residual
   failures and aggregate acceptance are not complete.
+
+### Continuation v813: current-source alignment audit — 2026-12-05
+
+The audit baseline is branch `users/dahailu/v3.9.5`, HEAD
+`af8eb6b3785d4cffadd003bb3ed973370c735b09`, and upstream
+`52017c623014d5c8f23bce90761d9f1df9a8a9e1` (the local upstream HEAD).
+This is an audit of that pinned 204-config scope, not a claim about future
+upstream revisions. The working manifest includes other sessions' changes;
+its audited SHA-256 is
+`dff28f2678052bb786a25f9b206eccdadd9b132eee0642bc43778c8cc1861e09`.
+The shared input catalog SHA-256 is
+`d77548dfaa4422842c720b6938bbea2afcd719238d0d2fd970288b5822f9545a`.
+
+Evidence is retained under
+`build_app/Testing/parity-continuation/model-port-inspection/alignment-v813-audit/`:
+`declarations.json` contains every config and asset-role match;
+`evidence-snapshot.json` pins the inspected sources and snapshots 17 receipts.
+Existing heavy jobs remain serial. This audit launches no additional model,
+build or GUI workload, and changes no production inference code or thresholds.
+
+An accepted configuration needs its exact checkpoint/defaults, GGUF, native
+consumer, original-framework numeric proof, supported backend results and
+actual workflow results bound to identifiable artifacts. Merely listing its
+checkpoint among a scenario's dependencies does not establish that chain.
+
+| Audited surface | Result and limit |
+|---|---|
+| Source scope | 204 configs, 91 adapter types |
+| Complete checkpoint-dependency declarations | 156/204; not a workflow or model acceptance count |
+| Unmatched declarations | 48 configs in 30 adapter types; classified below, not 48 missing engines |
+| Retained v804 runtime, full 23 grounding scenarios | CUDA 22 PASS / 1 FAIL; Vulkan 22 PASS / 1 FAIL; CPU still running at snapshot |
+| Latest complete 96-scene dual-Qt aggregate | Not available: v741 was interrupted, with no complete aggregate result |
+| Point-cloud source test map | 368 rows: 247 covered, 114 adapted, 7 excluded, zero gap rows; static owner/list checker passes against the pinned upstream |
+| Florence-2-large-ft | Existing native implementation and historical full developer-profile 56/56 source rows per CPU/CUDA/Vulkan; not an unstarted port |
+| Original-export RMBG-2.0 | v773 scoped 24-row numerical matrix, repeated dual-Qt workflows and GL pass; v777 published cold-cache shared gate passes all six source scenarios per native backend |
+| Custom GGUF/file management | Existing implementation and v88 scoped dual-Qt PASS; later v773 RMBG workflows also pass. The eight v88 source hashes have since changed, so that historical receipt alone does not qualify the current full surface |
+| Published catalog equivalence | v732 mismatch was superseded by v733 PASS, 880 rows per Qt major; not an outstanding v732 defect |
+
+**Confirmed remaining findings, in continuation order:**
+
+1. **P1 — original-source grounding accuracy is failing.** Both finished GPU
+   reports fail `grounding-swinb-bus` in both independent processes:
+   `max_score_error=0.0012439489364624023` against `1e-7`,
+   `raw_box_max_abs=0.010475873947143555` against zero, and
+   `raw_logit_max_abs=0.11336421966552734` against zero. Matching labels,
+   integer boxes, repeat outputs or two backends do not close these gates.
+   The ORT four-thread versus native six-thread profile explanation remains
+   a hypothesis until the queued counterfactual executes. Keep the original
+   references and thresholds. Evidence: `grounding-v806-current-23/receipt.json`
+   and its CUDA/Vulkan reports.
+2. **P1 — tracker storage lifetime is not bounded by its history window.**
+   `sam3.cpp` allocates frame features, spatial PE and pointers into the shared
+   `tracker.ctx` and appends their buffers to `owned_buffers` (around lines
+   12521–12624). Eviction erases bank entries without releasing those buffers;
+   only `sam3_tracker_reset` frees them (around line 13166). Replacing an
+   existing same-frame pointer also allocates before replacing it. The fixed
+   4096-tensor metadata arena remains finite even when the bank length is
+   capped. This is a source-level lifetime defect; the pending 160-frame
+   baseline has not yet measured its runtime growth or failure boundary.
+   The prepared per-slot candidate remains unapplied. SAM2 Tiny's existing
+   20-frame, two-process, three-backend mask proof does not cover four model
+   variants, arbitrary duration, corrections or repeated reset/replay.
+3. **P1 — YOLOv6Face is not a complete model port.** The three original
+   exports and source adapter are pinned, and native attention operators plus
+   a five-point reference adapter are committed. Operator execution and real
+   source capture are queued, not passed. The converter still requires square
+   RGB inputs (`convert_yolo_source_gguf.py:1127`) and distance heads whose
+   regression channels divide by four and classifier channels equal 80
+   (`:1165`). The face exports instead have 14 regression/landmark channels,
+   one class, and Small has a 192x320 canvas. Native head conversion, catalog,
+   shared manifest consumers and model-level backend acceptance remain open.
+4. **P2 — explicit YOLO input dimensions do not drive preprocessing.**
+   `yolo_capi.h:125` promises an inference-size override and session creation
+   uses it, but the public pose path calls letterbox with `meta.imgsz`, then
+   rebuilds the graph to that resulting canvas (`capi.cpp:1134`). Other
+   image paths follow the same pattern. This prevents the promised explicit
+   rectangular canvas from being honored; it is broader than the face port.
+5. **P2 — the pose UI has COCO-specific names and filtering.**
+   `AnnotationWorker.cpp:2667` uses the first entries of the fixed COCO-17
+   label list for every pose model, and filters invisible, zero or out-of-box
+   points. The original face adapter emits all five literal config names,
+   source-rounded coordinates and source group/order semantics. Merely
+   returning five native keypoints would therefore still give incorrect saved
+   face annotations. The reference-probe correction is not a production UI fix.
+6. **P2 — actual source UI/workflow gaps remain.** MM-Grounding-DINO import is
+   disabled in `AnnotationWindow.cpp:6752`, while upstream provides an active
+   annotation-file import. Its current "AICore grounding text result contract"
+   explanation assigns a file-format operation to the wrong owner: importing
+   existing annotations does not require model inference. PDF preview in
+   `PpocrDialog.cpp:1423` only reads existing cached page images; it does not
+   render an uncached PDF. Formula editing at `:1843` uses a plain multiline
+   dialog, whereas the pinned upstream editor has a rendered LaTeX preview.
+   Rich-text editing already exists and must not be listed as absent.
+   Complete window/gesture/screenshot and native Windows/macOS acceptance
+   are not established by the Linux scoped cases or the point-cloud map.
+7. **P2 — complete current-artifact regression is still missing.** The v741
+   96-scene dual-Qt aggregate, v704 192-row CPU source aggregate and v718 GPU
+   controller were interrupted. Later task-local passes remain valid within
+   their scopes, but do not replace those complete aggregates. The current
+   v804 focused contracts and 23-scenario grounding selection also do not
+   qualify the newly committed, still unbuilt YOLO operators. Final release
+   sampling and controlled performance evidence remain separate gates.
+8. **P2 — status documents and receipts contain stale claims.** Earlier
+   ENGINEERING prose says 205 point-cloud gaps and no rich-text editor;
+   current sources contradict both. The retired v744 receipt still says
+   `RUNNING_rmbg-qt6-quant`, but PID 1378851 is absent. Treat that receipt as
+   interrupted/stale, not active or passing, and do not restart its retired
+   dispatcher. Historical RMBG numeric failures and the v732 catalog mismatch
+   have later scoped passing receipts; do not report them as current failures.
+
+The declaration checker leaves `consumer=None` by design. It cannot supply a
+qualified-workflow count, and that field must not be interpreted as proof that
+all 204 existing workflows are broken or unimplemented. Conversely, 156
+dependency matches are insufficient evidence that 156 workflows are complete.
+
+**Exact unmatched declaration inventory:** 39 rows have no matched remote
+asset role; three have partial roles; three have every remote role pinned but
+no joint scenario; Florence uses a non-URL Hugging Face model ID; two are
+service configurations. Existing source exports can be aliases or components
+of existing native models, so compare weights and reuse their owners before
+proposing another engine. Filenames below are relative to upstream
+`anylabeling/configs/auto_labeling/`.
+
+| Adapter type | Config filenames | Remaining binding/acceptance surface |
+|---|---|---|
+| `clrnet` | `clrnet_tusimple_r18.yaml` | Exact source checkpoint, native catalog/consumer and lane truth not bound |
+| `edge_sam` | `edge_sam.yaml`, `edge_sam_with_chinese_clip.yaml` | Encoder/decoder and Chinese-CLIP auxiliary sources unbound |
+| `efficientvit_sam` | `efficientvit_sam_l0_vit_h.yaml`, `efficientvit_sam_l1_vit_h.yaml` | Exact encoder/decoder sources unbound |
+| `florence2` | `florence2_large_ft.yaml` | Existing native port has source proof; non-URL model ID needs explicit receipt binding |
+| `geco` | `geco_sam_hq_vit_h.yaml` | Encoder, external data and decoder sources unbound |
+| `grounding_dino_api` | `grounding_dino_api.yaml` | Service adapter exists; vendor live acceptance remains operator-deferred |
+| `yolov8` | `hyper_yolos.yaml` | Exact Hyper-YOLOS source unbound |
+| `yolov8_seg` | `hyper_yolos_seg.yaml` | Exact Hyper-YOLOS segmentation source unbound |
+| `internimage_cls` | `internimage_l_22kto1k_384.yaml` | Exact classifier checkpoint/catalog/source gate unbound |
+| `segment_anything` | `mobile_sam_vit_h.yaml`, `segment_anything_vit_b_quant.yaml`, `segment_anything_vit_b.yaml`, `segment_anything_vit_h_quant.yaml`, `segment_anything_vit_l_quant.yaml`, `segment_anything_vit_l.yaml` | Existing SAM engine reuse requires exact export/weight/default equivalence, including quantized exports |
+| `remote_server` | `remote_server.yaml` | Existing service adapter; needs service-specific acceptance binding rather than a weight URL |
+| `rtmdet_pose` | `rtmdet_m_coco_person_rtmo_m.yaml` | Exact two-stage detector/pose checkpoint pair unbound |
+| `sam_hq` | `sam_hq_vit_b.yaml`, `sam_hq_vit_h_quant.yaml`, `sam_hq_vit_l.yaml` | Existing HQ path does not bind these full export pairs; L decoder only is pinned |
+| `sam_med2d` | `sam_med2d_vit_b.yaml` | Exact medical encoder/decoder sources unbound |
+| `segment_anything_2_video` | `sam2_hiera_base_video.yaml`, `sam2_hiera_large_video.yaml`, `sam2_hiera_small_video.yaml`, `sam2_hiera_tiny_video.yaml` | Existing SAM2 engine; four original-checkpoint video gates and shared bindings remain queued/open |
+| `segment_anything_3` | `sam3_vit_h.yaml` | Existing SAM3 engine; exact encoder/decoder/language export plus external-data identity not bound |
+| `upn` | `upn.yaml` | Exact original checkpoint/catalog/source gate unbound |
+| `yolo11_obb_track` | `yolo11s_obb_botsort.yaml` | Exact car/bus OBB checkpoint and tracking workflow unbound |
+| `yoloe` | `yoloe_11s.yaml`, `yoloe_v8l.yaml` | Existing YOLOE path; exact promptable/prompt-free/MobileCLIP source trio unbound |
+| `yolov5_obb` | `yolov5m_obb_csl_dotav15.yaml`, `yolov5m_obb_csl_dotav20.yaml`, `yolov5n_obb_drone_vehicle.yaml`, `yolov5s_obb_csl_dotav10.yaml` | Exact CSL/angle head and dataset-specific source checkpoints unbound |
+| `yolov5_ram` | `yolov5m_ram.yaml` | Both roles pinned; no joint composite scenario |
+| `yolov5_sam` | `yolov5s_mobile_sam_vit_h.yaml` | Detector pinned; MobileSAM encoder/decoder and composite proof unbound |
+| `yolov5_resnet` | `yolov5s_resnet50.yaml` | Detector pinned; exact ResNet classification stage and composite proof unbound |
+| `yolov6_face` | `yolov6lite_l_face.yaml`, `yolov6lite_m_face.yaml`, `yolov6lite_s_face.yaml` | Native head/canvas/labels and three-backend original-source model acceptance incomplete |
+| `yolow` | `yolov8l_worldv2_cc3m.yaml` | Exact CC3M detector source unbound |
+| `yolov8_obb_track` | `yolov8n_obb_botsort.yaml` | Exact car/bus OBB checkpoint and tracking workflow unbound |
+| `yolov8_sam2` | `yolov8s_sam2_hiera_base.yaml` | All three roles pinned; no joint detector/SAM2 scenario |
+| `yolow_ram` | `yolov8s_worldv2_ram_plus.yaml` | Both roles pinned; no joint detector/RAM++ scenario |
+| `yolo26` | `yolo26s_trt.yaml` | TensorRT source config still needs equivalent original weights/defaults and native GGML acceptance; do not add TensorRT inference |
+| `yolox_dwpose` | `yolox_l_dwpose_ucoco.yaml` | Exact YOLOX/DWPose pair and full body/hand/face workflow unbound |
+
+The inspected production AICore/qAnyLabeling C++/CMake and frozen native
+libAICore direct ELF dependencies contain no ONNX Runtime or TensorRT inference
+dependency. The training dialog's TensorRT string selects an export format;
+offline ONNX conversion/reference tools are separate from product inference.
+This is a scoped static/link inspection, not a newly built dependency closure.
+GroundingDINO vendor live-token acceptance remains explicitly deferred by the
+operator; it does not explain the local GPU numeric failure or suspend Vulkan.
+
+Continue from the retained serialized matrix, then its queued attribution,
+dual-Qt GL, four-variant video/lifetime and face operator/source gates. Keep
+both root TODO documents. All owned changes remain on the required branch,
+other sessions' staged work is preserved, and command-local heavy concurrency
+stays serial with compute threads <=6, build jobs 2 and CTest jobs 1.
+
+
+### Continuation v814-v819: qualified owner fixes
+
+This follow-up supersedes the corresponding source findings above only within
+these measured scopes. The 204-config declaration count remains 156 matches
+and 48 unmatched declarations; it is not a model or workflow completion count.
+
+| Earlier finding | Current result | Evidence under model-port inspection |
+|---|---|---|
+| Tracker allocations survive history eviction | Per-slot context/buffer ownership and same-frame reuse; all 160 CUDA masks equal before/after, steady allocation span 224 MiB to zero | sam2-v814-slot-owner/lifetime-ab.json |
+| Long tracker lifetime unmeasured | CPU/CUDA/Vulkan each pass 160 frames and reset/reuse; independent original-mask comparison covers the first 20 frames only, all minimum IoU above 0.9973 | sam2-v814-slot-owner/after-{cpu,cuda,vulkan}-160.json |
+| Public YOLO input dimensions ignored | Existing inference paths now consume resolved width/height; rectangular fixed/auto-padding analytic gate passes both Qt majors | alignment-v816-gates/{qt5-contracts.xml,receipt.json} |
+| New face-related YOLO operators unqualified | Seven CUDA operator cases pass; six pass on CPU and Vulkan, each with exactly one declared CUDA-only skip | alignment-v816-gates/operator-{cpu,cuda,vulkan}.xml |
+| MM-Grounding-DINO file import disabled | Existing importer/writer handles selected category thresholds, cancel, rejected replacement, invalid data and successful replacement; real-GL workspace passes three times per Qt major | alignment-v819-ui-gates/receipt.json |
+| MMGD output lacks original-format comparison | Six real UI exports match the unmodified pinned converter/reset/template annotation fields; native/upstream writer versions are reported separately | alignment-v819-ui-gates/qt5-workspace-{1,2,3}/original-comparison.json; Qt6 counterparts under qt6-noble/v819-qt6-workspace-{1,2,3}/ |
+
+The initial v816 UI failure remains recorded: its build queue omitted
+QANYLABELING_PLUGIN and loaded the old shared object. v819 explicitly builds
+both actual plugin targets before repeating every UI case; no assertions or
+product behavior were relaxed. Both Qt builds and all ten focused CTests pass.
+
+The v806 grounding CPU run also finishes 22 PASS / 1 FAIL. v808 confirms that
+four-thread source output matches the original reference and six-thread source
+output matches the prior six-thread candidate, on every backend. The complete
+23-scenario new-runtime rerun at the fixed original thread profile remains
+required; the isolated attribution PASS is not stitched into v806.
+
+YOLOv6Face original source capture is complete for three exports, two face
+images and a zero-image negative, each twice. Native model conversion,
+five-point UI/coordinate semantics, catalog and three-backend numeric gates
+remain open. PDF rendering, formula preview, the remaining exact model/workflow
+bindings, complete current-artifact aggregates and native platform acceptance
+also remain open. Keep both TODOs and the command-local six-thread resource cap.

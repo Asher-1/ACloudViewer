@@ -101,6 +101,24 @@ class QuerySplatComparison(unittest.TestCase):
         self.assertIsNone(self.comparator.run_probe(SimpleNamespace(
             reference_root="", reference_binary="", tto_steps=0, views=4)))
 
+    def test_preflight_failures_replace_stale_success_receipts(self):
+        output = Path(self.directory.name) / "report.json"
+        for extra, code, verdict in (
+                (["--probe", "missing-probe"], 77, "INCOMPLETE"),
+                (["--probe", "missing-probe", "--tto-steps", "2"], 1, "FAIL"),
+                ([], 1, "FAIL")):
+            with self.subTest(extra=extra):
+                output.write_text('{"verdict":"PASS"}')
+                with patch.object(self.comparator.sys, "argv", [
+                        "compare_upstream_bins.py", "--json", str(output),
+                        "--threads", "4", *extra]):
+                    self.assertEqual(self.comparator.main(), code)
+                report = self.comparator.json.loads(output.read_text())
+                self.assertEqual(report["verdict"], verdict)
+                self.assertTrue(report["failures"])
+                self.assertEqual(report["threads"], 4)
+                self.assertNotIn("gaussian_pearson", report)
+
     def test_tto_requires_metric_weights_before_running_inference(self):
         with self.assertRaisesRegex(ValueError, "LPIPS"):
             self.comparator.run_probe(SimpleNamespace(

@@ -66,10 +66,13 @@ AICORE_CAPI void aicore_sam3_options_set_encode_img_size(
         aicore_sam3_options* opts, int img_size);
 /** SAM2 execution contract. Native preserves the existing resize and backend
  *  attention choices. X-AnyLabeling reuses the same model and graph with
- *  float Pillow bilinear resizing and F32 matrix operands/accumulation. */
+ *  float Pillow bilinear resizing and F32 matrix operands/accumulation.
+ *  CAMERA matches the original X-AnyLabeling camera predictor: OpenCV byte
+ *  resizing, exact GELU, F32 convolution/attention and BF16 memory rounding. */
 typedef enum {
     AICORE_SAM2_PROFILE_NATIVE = 0,
-    AICORE_SAM2_PROFILE_XANYLABELING = 1
+    AICORE_SAM2_PROFILE_XANYLABELING = 1,
+    AICORE_SAM2_PROFILE_CAMERA = 2
 } aicore_sam2_profile;
 /** Select a SAM2 profile at context creation (default NATIVE).
  *  Returns 0 on success, -1 for NULL options or an unknown profile. */
