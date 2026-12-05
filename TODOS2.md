@@ -4858,3 +4858,37 @@ continuation evidence root. These checks do not qualify inference accuracy.
   med-sam-v858-owner/{base-identity.json,landing.json,mapping-checks.json,
   preprocess-checks.json,producer-checks.json,adapter-checks.json,
   preparation-checks.json,run_gate.py,queue-registration.json}.
+
+### EfficientViT source candidate and stale-object recovery (v859-v860)
+
+- Exact EfficientViT L0/L1 exports now have delayed candidates in the existing
+  SAM owner. Their traced encoder resizes RGB bytes to 512x384, normalizes and
+  pads 128 bottom rows; their prompt decoder separately uses a 1024-pixel
+  longest-side canvas. Neither the upstream master recipe nor another SAM
+  variant substitutes for those pinned source graphs.
+- Lightweight controls pass: 193 mapped-parameter/topology checks, 89 original
+  adapter/producer checks, 8 synthetic grouped-projection/linear-attention
+  comparisons (maximum error 3.576279e-7), and 47 gate-preparation checks.
+  The non-learned source preprocessing prefix matches every element at ten
+  input sizes, including single-row/column inputs. A separate FMA-enabled
+  caller exposed rounding drift; the interpolation now belongs to the existing
+  unfused image-resampling translation unit. These are candidate controls,
+  not learned-model or native backend acceptance.
+- The two-model, twelve-scenario source gate is registered after MedSAM2D and
+  before CSL recovery in the existing serial aggregate parent. It requires
+  CPU/CUDA/Vulkan plus Qt6 CPU, two independent process repeats, unchanged
+  donor numeric bounds, model-context contracts, and both Qt-major builds.
+  Source landing, conversion and real-model execution have not started.
+- The YOLOv6-face consumer gate retained a real failed pixel assertion after
+  source copies preserved timestamps older than baseline objects. v860 now
+  requires fresh source mtimes, both Qt rebuilds and three helper repetitions
+  before recovery; the initial failure remains archived. Dependent Hyper,
+  YOLO-World and face-catalog gates remain pending that recovery.
+- Evidence: efficient-sam-v859-owner/{landing.json,mapping-checks.json,
+  producer-checks.json,attention-checks.json,preprocess-checks.json,
+  preparation-checks.json,queue-registration.json,run_gate.py},
+  landing-v860-recovery/{source-copy-audit.json,registration.json,run_gate.py}.
+  All paths are under the retained model-port-inspection evidence directory.
+  Declaration coverage remains 163/204. Complete UI/workflow, catalog and
+  publication qualification, fresh aggregate regression and the remaining
+  configurations are still required; both TODO documents remain open.
