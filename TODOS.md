@@ -4129,3 +4129,36 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   rebase.json,run_gate.py}. Pending source pins and the Qt6 mirror were
   updated after retaining previous bytes. Heavy work remains serial behind
   the active Grounding regression with at most six compute threads.
+
+### Independent ViT-L truth and full fresh aggregate prepared (v851/v852)
+
+- Exact floating ViT-L source bytes are now acquired and SHA-256 pinned in
+  the existing original-SAM converter and reference producer. No inference
+  arithmetic, public ABI or product ONNX runtime is added. Thirty-two small
+  source-binding/AST/scenario controls pass; they do not establish model
+  accuracy, complete conversion or successful compilation.
+- The retained source gate expands to sixteen prompt captures. The native
+  large-SAM gate now includes twelve direct floating/quantized source rows
+  and four quantized ViT-L comparisons against independent floating truth.
+  Count, label, mask IoU and score limits are unchanged. Independent floating-H
+  truth, publication/catalog and complete UI acceptance remain outstanding.
+- The current generated qAnyLabeling catalog registers 142 tests, including
+  all 96 run-path tests. Gate v851 builds the generated target closure and
+  validates the resulting catalog after any CMake regeneration, executes all
+  registrations on Qt5 and Qt6, repeats configured graphics checks three
+  times, then checks all 23 retained Grounding scenarios on CPU/CUDA/Vulkan
+  using fresh binaries and two process repeats. Skips, missing rows, failures
+  and source differences retain gaps. This aggregate has not run yet.
+- The sole childless waiting queue now contains twenty serial gates behind
+  the active Grounding owner. Heavy commands remain sequential, with at most
+  six compute threads, two build jobs and one CTest worker. No system,
+  service, affinity, desktop or foreign-agent changes were made.
+- Four exact upstream YOLOv5 CSL OBB source assets are acquired under v850.
+  Their 180 angle bins and source rotated-NMS behavior still require native
+  implementation and numeric acceptance; ordinary OBB support is not proof.
+  No declaration/acceptance completion count is increased by this work.
+- Evidence: sam-v852-independent-large/{before,queue-before,checks.json,
+  rebase.json}, aggregate-v851-current/{run_gate.py,controls.json,
+  queue-registration.json}, yolov5-obb-v850-source/source-downloads.json.
+  Source changes remain on users/dahailu/v3.9.5. Both TODO documents remain
+  because complete 204-configuration migration and acceptance are unfinished.
