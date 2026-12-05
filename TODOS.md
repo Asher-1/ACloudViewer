@@ -3921,3 +3921,21 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
 - Declaration coverage remains 163/204, with 41 unmatched configurations.
   Both TODO documents remain necessary until model, workflow and UI evidence
   closes the remaining gaps.
+
+### v839: original OBB association validation remains open
+
+- Extended the existing qYOLO tracker harness with OBB rows, original tracker
+  configuration and exact RGB8 pixels; retained all six existing comparison
+  routes and their numeric tolerances. No tracker algorithm or public ABI was
+  added, copied or moved. The pinned original source's RGB/BGR grayscale
+  difference remains visible to the new comparison.
+- Removed only the detector probe's duplicate early empty-reference rejection.
+  All 392 existing scenarios retain their explicit result-count checks and
+  unchanged numeric bounds; the two custom car/bus models still require an
+  aggregate real positive input for each model. Thirty-eight tiny transport,
+  malformed-input, field-difference and AST-preservation checks pass.
+- Actual tracker/OBB/GMC comparisons and native/Qt6 builds remain pending in
+  the same serial queue, after the exact detector gate. Evidence is under
+  tracker-v839-original/{checks.json,landing.json,run_gate.py}. Synthetic
+  association checks cannot establish model, real-video or UI acceptance.
+  Declaration coverage remains 163/204; both TODO documents remain required.
