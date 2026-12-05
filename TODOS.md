@@ -4248,3 +4248,40 @@ Evidence under `build_app/Testing/parity-continuation/model-port-inspection/`:
   producer-checks.json,graph-header-checks.json,preparation-checks.json,
   run_gate.py,queue-registration.json}. Active source/model artifacts must be
   retained until their gates finish. Grounding Vulkan supplementation continues.
+
+### Grounding Vulkan completion and MedSAM2D shared-owner candidate (v858)
+
+- The exact v832 Vulkan supplement passed all nine previously skipped rows.
+  Combined with the unchanged frozen v817 runtime and retained reference
+  profile, CPU, CUDA and Vulkan each pass all 23 Grounding scenarios (69
+  backend/scenario rows). This closes that frozen numeric matrix only;
+  the fresh-binary aggregate, publication and complete workflow acceptance
+  remain separate. The vendor-token live service stays user-deferred.
+- All eight exact EdgeSAM, EfficientViT L0/L1 and MedSAM2D source assets are
+  acquired with recorded sizes and SHA-256. Acquisition does not qualify
+  any model or configuration as migrated.
+- A MedSAM2D candidate extends the existing SAM ViT/session/prompt/decoder
+  owner with its native 256-pixel grid and twelve channel/spatial adapters.
+  No product ONNX runtime or parallel task is introduced. The unchanged
+  original adapter normalizes in F64 before linear resize, scales each
+  prompt axis directly, supplies no dummy point and restores masks through
+  two distinct resizes. Encoder and adapter norms retain epsilon=1e-6.
+- Preparation evidence: 10 preprocessing sizes match the original adapter
+  element-for-element; 60 mapped-source parameter controls and 45 tiny
+  producer/packer controls pass. Three eight-channel synthetic GGML CPU
+  adapter cases pass with maximum absolute error below 5e-7. These are
+  scoped controls with zero real model sessions, not full model acceptance.
+- The delayed MedSAM2D gate is registered after EdgeSAM and before CSL
+  recovery and the fresh aggregate in the same sequential heavy queue.
+  It requires source-pinned path-scoped landing on users/dahailu/v3.9.5,
+  both Qt builds/context contracts, six independent source image/prompt
+  scenarios, native CPU/CUDA/Vulkan and Qt6 CPU, two process repeats and
+  unchanged donor accuracy bounds. Real conversion, native comparisons,
+  catalog/publication and UI acceptance have not run. The 204-config
+  completion claim and both TODO removals remain blocked by open work.
+- Evidence under build_app/Testing/parity-continuation/model-port-inspection:
+  grounding-v832-vulkan-completion/{receipt.json,vulkan/report.json},
+  sam-cnn-v854-source/source-downloads.json,
+  med-sam-v858-owner/{base-identity.json,landing.json,mapping-checks.json,
+  preprocess-checks.json,producer-checks.json,adapter-checks.json,
+  preparation-checks.json,run_gate.py,queue-registration.json}.
