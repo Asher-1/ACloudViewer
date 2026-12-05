@@ -41,6 +41,10 @@ class Keypoint(c.Structure):
     _fields_ = [("x", c.c_float), ("y", c.c_float), ("visibility", c.c_float)]
 
 
+class OrientedPolygon(c.Structure):
+    _fields_ = [("xy", c.c_double * 8)]
+
+
 class OrientedBox(c.Structure):
     _fields_ = [("cx", c.c_float), ("cy", c.c_float), ("w", c.c_float),
                 ("h", c.c_float), ("angle", c.c_float), ("score", c.c_float),
@@ -124,6 +128,129 @@ def xanylabeling_reference(args, rgb):
         return pinned.decode()
 
     prefix = "services/auto_labeling/"
+    config = yaml.safe_load(read("configs/auto_labeling/" + args.source_config))
+    if config['type'] == 'yolov5_obb':
+        from types import SimpleNamespace
+        if getattr(args, 'task', 'detect') != 'obb' or args.filter_class:
+            raise RuntimeError('CSL source requires its unfiltered OBB task')
+        scope['math'] = math
+        for relative, names in (('utils/general.py', ('letterbox',)),
+                                ('utils/points_conversion.py', ('rbox2poly',))):
+            nodes = [
+                n for n in ast.parse(read(prefix + relative)).body
+                if isinstance(n, ast.FunctionDef) and n.name in names
+            ]
+            if len(nodes) != len(names):
+                raise RuntimeError('missing pinned CSL numeric functions')
+            exec(
+                compile(ast.Module(body=nodes, type_ignores=[]), relative,
+                        'exec'), scope)
+        relative = prefix + 'yolov5_obb.py'
+        owner = next(n for n in ast.parse(read(relative)).body
+                     if isinstance(n, ast.ClassDef) and n.name == 'YOLOv5OBB')
+        methods = ('preprocess', 'postprocess', 'predict_shapes', 'scale_polys',
+                   'calculate_rotation_theta')
+        owner.bases, owner.decorator_list = [], []
+        owner.body = [
+            n for n in owner.body
+            if isinstance(n, ast.FunctionDef) and n.name in methods
+        ]
+        if len(owner.body) != len(methods):
+            raise RuntimeError('pinned CSL source methods differ')
+        exec(
+            compile(ast.Module(body=[owner], type_ignores=[]), relative,
+                    'exec'), scope)
+        source = scope['YOLOv5OBB']()
+        options = ort.SessionOptions()
+        options.intra_op_num_threads, options.inter_op_num_threads = args.threads, 1
+        session = ort.InferenceSession(str(args.checkpoint),
+                                       options,
+                                       providers=['CPUExecutionProvider'])
+        shape = session.get_inputs()[0].shape
+        if shape[:2] != [1, 3] or len(shape) != 4 or shape[2:] not in ([
+                864, 864
+        ], [1024, 1024]) or shape[2] != args.size:
+            raise RuntimeError('pinned CSL input canvas differs')
+        source.input_shape, source.stride = tuple(shape[2:]), config['stride']
+        source.conf_thres, source.nms_thres = args.confidence, args.iou
+        source.classes, source.replace = config['classes'], True
+        args.source_canvas = list(shape[2:])
+        captured = {}
+
+        class Shape:
+
+            def __init__(self, label, shape_type, direction):
+                self.label, self.shape_type, self.direction = label, shape_type, direction
+                self.points = []
+
+            def add_point(self, point):
+                self.points.append(point)
+
+        def inference(blob):
+            outputs = session.run(None, {session.get_inputs()[0].name: blob})
+            if len(outputs) != 1 or outputs[0].ndim != 3 or outputs[0].shape[
+                    0] != 1 or outputs[0].shape[2] != 5 + len(
+                        source.classes) + 180:
+                raise RuntimeError('pinned CSL prediction dimensions differ')
+            captured.update(
+                canvas=list(blob.shape[2:]),
+                blob_sha256=hashlib.sha256(blob.tobytes()).hexdigest(),
+                raw_sha256=hashlib.sha256(outputs[0].tobytes()).hexdigest())
+            return outputs[0]
+
+        postprocess = source.postprocess
+
+        def record_postprocess(outputs, old_shape):
+            result = postprocess(outputs, old_shape)
+            captured['postprocess'] = np.asarray(result).tolist()
+            return result
+
+        source.postprocess = record_postprocess
+        source.net = SimpleNamespace(get_ort_inference=inference)
+        scope.update(
+            Shape=Shape,
+            QtCore=SimpleNamespace(QPointF=lambda x, y: (float(x), float(y))),
+            qt_img_to_rgb_cv_img=lambda image, path: image,
+            AutoLabelingResult=lambda shapes, replace: SimpleNamespace(
+                shapes=shapes, replace=replace))
+        result = source.predict_shapes(rgb)
+        rows = list(reversed(captured['postprocess']))
+        if not result.replace or len(rows) != len(result.shapes):
+            raise RuntimeError('pinned CSL source shape count differs')
+        reference, shapes = [], []
+        for row, item in zip(rows, result.shapes):
+            points = np.asarray(row[:8], dtype=float).reshape(4, 2)
+            if item.shape_type != 'rotation' or item.label != str(
+                    source.classes[int(
+                        row[-1])]) or not np.array_equal(points, item.points):
+                raise RuntimeError('pinned CSL source polygon emission differs')
+            center = points.mean(axis=0)
+            width = np.linalg.norm(points[1] - points[0])
+            height = np.linalg.norm(points[2] - points[1])
+            reference.append([
+                *center,
+                float(width),
+                float(height),
+                float(row[-2]),
+                float(row[-1]),
+                float(item.direction)
+            ])
+            shapes.append(
+                dict(label=item.label,
+                     shape_type=item.shape_type,
+                     direction=item.direction,
+                     points=item.points))
+        return reference, captured['canvas'], dict(
+            consumed_files_sha256=files,
+            config_name=config['name'],
+            checkpoint_url=config['model_path'],
+            reference_runtime=ort.__version__,
+            obb_profile='yolov5_csl',
+            intra_op_num_threads=args.threads,
+            inter_op_num_threads=1,
+            source_shapes=shapes,
+            input_shape=shape,
+            **captured)
     for relative, names in (("utils/general.py", [
             "letterbox", "refine_contours", "softmax", "resolve_end2end"
     ]), ("utils/points_conversion.py", [
@@ -148,7 +275,6 @@ def xanylabeling_reference(args, rgb):
     source_init = next(
         n for n in cls.body
         if isinstance(n, ast.FunctionDef) and n.name == "__init__")
-    config = yaml.safe_load(read("configs/auto_labeling/" + args.source_config))
     methods = ("preprocess", "postprocess", "process_mask", "crop_mask_np")
     if config["type"] in ("yolov10", "doclayout_yolo"):
         methods += ("postprocess_v10",)
@@ -679,6 +805,13 @@ def bind(library):
 
 
 def infer(lib, args, rgb):
+    csl = getattr(args, 'source_obb_profile', '') == 'yolov5_csl'
+    if csl:
+        lib.aicore_yolo_obb_polygon_at.restype = c.c_int
+        lib.aicore_yolo_obb_polygon_at.argtypes = [
+            c.c_void_p, c.c_int,
+            c.POINTER(OrientedPolygon)
+        ]
     view = ImageView(rgb.ctypes.data_as(c.POINTER(c.c_uint8)), rgb.shape[1],
                      rgb.shape[0], rgb.strides[0], 1)
     options = lib.aicore_yolo_options_new()
@@ -853,12 +986,25 @@ def infer(lib, args, rgb):
                     raise RuntimeError(
                         lib.aicore_yolo_last_error(context).decode())
                 try:
+                    polygons = []
                     for index in range(lib.aicore_yolo_obb_count(result)):
                         row = lib.aicore_yolo_obb_at(result, index)
                         detections.append([
                             row.cx, row.cy, row.w, row.h, row.score,
                             row.class_id, row.angle
                         ])
+                        if csl:
+                            polygon = OrientedPolygon()
+                            if lib.aicore_yolo_obb_polygon_at(
+                                    result, index, c.byref(polygon)) != 0:
+                                raise RuntimeError(
+                                    'native OBB polygon unavailable')
+                            polygons.append(
+                                [[polygon.xy[2 * k], polygon.xy[2 * k + 1]]
+                                 for k in range(4)])
+                    if csl:
+                        args.candidate_polygons = polygons
+                        mask_bytes = json.dumps(polygons).encode()
                 finally:
                     lib.aicore_yolo_obb_result_free(result)
             else:
@@ -1219,6 +1365,7 @@ def main():
     lib = bind(load_shared_library(args.library))
     args.source_pose_profile = identity.get('pose_profile', '')
     args.source_keypoint_names = identity.get('keypoint_names', [])
+    args.source_obb_profile = identity.get('obb_profile', '')
     candidate, device, hashes, times, configured_mode = infer(lib, args, rgb)
     quant = next((q for q in ("f32", "f16", "q8_0")
                   if f"-{q}." in args.model.name.lower()), None)
@@ -1352,6 +1499,28 @@ def main():
                           <= (2.0 if quant == "f32" else 5.0) and
                           report["maximum_angle_error_rad"]
                           <= (0.005 if quant == "f32" else 0.02))
+        if identity.get('obb_profile') == 'yolov5_csl':
+            # Class-matched IoU alone cannot certify source vertex order or
+            # the first-edge direction. Check the ordered typed polygons too.
+            errors = []
+            ordered = len(reference) == len(candidate) == len(
+                args.candidate_polygons)
+            for expected, actual, points, shape in zip(
+                    reference, candidate, args.candidate_polygons,
+                    identity['source_shapes']):
+                x, y, w, h, score, cls, angle = actual
+                ordered = ordered and cls == expected[5]
+                errors.extend(
+                    math.hypot(a[0] - b[0], a[1] - b[1])
+                    for a, b in zip(points, shape['points']))
+                ordered = ordered and abs(
+                    (angle - shape['direction'] + math.pi) %
+                    (2 * math.pi) - math.pi) <= .005
+            report['ordered_source_geometry_match'] = ordered
+            report['maximum_ordered_vertex_error_px'] = max(errors, default=0.0)
+            report['candidate_polygons'] = args.candidate_polygons
+            report['pass'] = (report['pass'] and ordered and
+                              report['maximum_ordered_vertex_error_px'] <= 1)
     if args.task == "seg":
         compare_segment(args, report, rgb)
         report["pass"] = (report["pass"] and report["minimum_mask_iou"]

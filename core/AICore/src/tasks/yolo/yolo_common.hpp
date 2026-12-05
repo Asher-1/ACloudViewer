@@ -121,7 +121,7 @@ struct ModelMeta {
     int kpt_scale = 1;  // pose raw coordinates: 1 for Pose26, 2 for Pose
     std::vector<std::string> keypoint_names;
     std::string pose_annotation_style;
-    int ne = 0;                 // obb: angle channels (1)
+    int ne = 0;                 // obb: one angle or 180 CSL bins
     bool angle_logits = false;  // OBB sigmoid/pi encoding; OBB26 uses radians
     bool classify_crop_first = false;
     int nl = 3;

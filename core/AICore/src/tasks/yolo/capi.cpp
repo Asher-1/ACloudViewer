@@ -154,6 +154,7 @@ struct aicore_yolo_pose_result {
 struct aicore_yolo_obb_result {
     std::vector<yolo::OBBDetection> boxes;
     std::vector<std::string> class_names;
+    bool csl = false;
 };
 
 struct aicore_yolo_semantic_result {
@@ -1198,6 +1199,8 @@ aicore_yolo_pose_result* run_pose(aicore_yolo_ctx* ctx,
 aicore_yolo_obb_result* run_obb(aicore_yolo_ctx* ctx,
                                 const yolo::Image& image) {
     yolo::Session* s = ctx->engine;
+    const bool csl =
+            s->model.meta.anchors_per_cell > 1 && s->model.meta.ne == 180;
     const int32_t width = image.w;
     const int32_t height = image.h;
     try {
@@ -1206,7 +1209,7 @@ aicore_yolo_obb_result* run_obb(aicore_yolo_ctx* ctx,
         yolo::LetterboxInfo info;
         std::vector<float> canvas;
         yolo::letterbox_image(image, s->opts.input_w, s->opts.input_h, info,
-                              canvas, s->opts.letterbox_auto);
+                              canvas, !csl && s->opts.letterbox_auto);
         if (!yolo::session_ensure_canvas(s, info.imgsz_w, info.imgsz_h)) {
             ctx->last_error = "graph rebuild for the letterbox canvas failed";
             return nullptr;
@@ -1234,7 +1237,21 @@ aicore_yolo_obb_result* run_obb(aicore_yolo_ctx* ctx,
         std::vector<yolo::OBBDetection> boxes = yolo::postprocess_obb(
                 raw, no, na, s->model.meta, s->anchors.data(),
                 s->anchor_strides.data(), cfg);
-        yolo::unscale_obb(boxes, info);
+        if (csl) {
+            // YOLOv5OBB.scale_polys uses the unrounded resized dimensions.
+            const double gain = std::min(double(info.imgsz_w) / width,
+                                         double(info.imgsz_h) / height);
+            const double pad_x = (info.imgsz_w - width * gain) * 0.5;
+            const double pad_y = (info.imgsz_h - height * gain) * 0.5;
+            for (auto& box : boxes) {
+                box.cx = (box.cx - pad_x) / gain;
+                box.cy = (box.cy - pad_y) / gain;
+                box.w /= gain;
+                box.h /= gain;
+            }
+        } else {
+            yolo::unscale_obb(boxes, info);
+        }
         // TrackTrack recovery with the upstream semantics: the obb loose
         // pass uses the detect postprocess and an EMPTY tight baseline
         // (the tight rows are rotated boxes with no aabb IoU baseline in
@@ -1250,6 +1267,7 @@ aicore_yolo_obb_result* run_obb(aicore_yolo_ctx* ctx,
         }
         res->boxes = std::move(boxes);
         res->class_names = effective_class_names(ctx);
+        res->csl = csl;
         ctx->timings =
                 aicore_yolo_timings{preprocess_ms, inference_ms, postprocess_ms,
                                     0.0, yolo::ms_since(t_e2e)};
@@ -2099,6 +2117,27 @@ aicore_yolo_obb_at(const aicore_yolo_obb_result* res, int index) {
         box.class_id = b.class_id;
     }
     return box;
+}
+
+AICORE_CAPI int aicore_yolo_obb_polygon_at(const aicore_yolo_obb_result* res,
+                                           int index,
+                                           aicore_yolo_obb_polygon* out) {
+    if (out) *out = {};
+    if (!res || !out || index < 0 || index >= (int)res->boxes.size()) return -1;
+    const auto& b = res->boxes[index];
+    const double c = std::cos(b.angle), s = std::sin(b.angle);
+    // The ordinary source adapter emits xywhr2xyxyxyxy order; CSL's
+    // rbox2poly has the opposite winding and a different starting vertex.
+    const int ordinary[4][2] = {{1, 1}, {1, -1}, {-1, -1}, {-1, 1}};
+    const int csl[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+    const auto& signs = res->csl ? csl : ordinary;
+    for (int i = 0; i < 4; ++i) {
+        const double x = signs[i][0] * b.w * .5;
+        const double y = signs[i][1] * b.h * .5;
+        out->xy[2 * i] = b.cx + c * x - s * y;
+        out->xy[2 * i + 1] = b.cy + s * x + c * y;
+    }
+    return 0;
 }
 
 AICORE_CAPI const char* aicore_yolo_obb_class_name(

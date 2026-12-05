@@ -39,6 +39,10 @@ TEST(YoloCApiContract, AbiAndNullReleaseQueries) {
     EXPECT_EQ(aicore_yolo_is_ready(nullptr), 0);
     EXPECT_EQ(aicore_yolo_set_class_filter(nullptr, nullptr, 0), -1);
     EXPECT_EQ(aicore_yolo_last_error(nullptr), nullptr);
+    aicore_yolo_obb_polygon polygon{{1, 2, 3, 4, 5, 6, 7, 8}};
+    EXPECT_EQ(aicore_yolo_obb_polygon_at(nullptr, 0, &polygon), -1);
+    for (double coordinate : polygon.xy) EXPECT_DOUBLE_EQ(coordinate, 0);
+    EXPECT_EQ(aicore_yolo_obb_polygon_at(nullptr, -1, nullptr), -1);
 }
 
 TEST(YoloCApiContract, AttentionAccumulationValidatesModes) {

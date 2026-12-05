@@ -661,6 +661,16 @@ AICORE_CAPI int aicore_yolo_obb_count(const aicore_yolo_obb_result* res);
 /** Get the i-th oriented box (shallow copy). */
 AICORE_CAPI aicore_yolo_obb_box
 aicore_yolo_obb_at(const aicore_yolo_obb_result* res, int index);
+/** Source annotation vertices in original order, in source-image pixels.
+ *  The first edge determines the saved annotation direction. */
+typedef struct aicore_yolo_obb_polygon {
+    double xy[8];
+} aicore_yolo_obb_polygon;
+/** Copy the i-th polygon. Returns 0 on success, -1 on invalid arguments.
+ *  A non-NULL output is zeroed on failure. */
+AICORE_CAPI int aicore_yolo_obb_polygon_at(const aicore_yolo_obb_result* res,
+                                           int index,
+                                           aicore_yolo_obb_polygon* out);
 /** Class name of the i-th box (owned by the result). */
 AICORE_CAPI const char* aicore_yolo_obb_class_name(
         const aicore_yolo_obb_result* res, int index);

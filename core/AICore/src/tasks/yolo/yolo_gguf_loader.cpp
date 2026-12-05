@@ -222,8 +222,11 @@ std::unique_ptr<ModelDef> load_gguf(const std::string& path) {
             model->meta.anchors_per_cell = (int)op.ip("anchors_per_cell", 1);
             if (model->meta.anchors_per_cell != 1) {
                 model->meta.anchor_wh = op.aparams["anchor_wh"];
-                if ((op.type != "detect" && op.type != "segment") ||
+                const bool csl = op.type == "obb" && model->meta.ne == 180;
+                if ((op.type != "detect" && op.type != "segment" && !csl) ||
                     model->meta.task != op.type || model->meta.reg_max != 1 ||
+                    (csl && (model->meta.anchors_per_cell != 3 ||
+                             model->meta.nl != 3 || model->meta.end2end)) ||
                     model->meta.anchors_per_cell < 2 ||
                     model->meta.anchors_per_cell > 16 ||
                     model->meta.anchor_wh.size() !=

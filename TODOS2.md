@@ -4735,3 +4735,41 @@ continuation evidence root. These checks do not qualify inference accuracy.
   queue-registration.json}, yolov5-obb-v850-source/source-downloads.json.
   Source changes remain on users/dahailu/v3.9.5. Both TODO documents remain
   because complete 204-configuration migration and acceptance are unfinished.
+
+
+### Exact YOLOv5 CSL OBB owner prepared (v853)
+
+- Four original configured exports (DOTA v1.0/v1.5/v2.0 and DroneVehicle)
+  now have pinned offline import routes into the existing YOLO GGML graph.
+  Production inference remains GGML. Only F32 is selected for this first
+  independent qualification; no converted file is yet a published catalog row.
+- The existing postprocess owner decodes the 180 angle bins, retains the
+  source adapter's class-agnostic greedy rotated suppression, score-as-angle
+  quirk, strict confidence comparison, stable ties, reverse output order,
+  fixed canvas and unrounded polygon scaling. The additive public polygon
+  accessor preserves ordered vertices and the first-edge direction through
+  the existing qAnyLabeling worker. Ordinary OBB vertices retain their prior
+  order and precision; no parallel inference engine or plugin model table.
+- Tiny synthetic original-method controls: 52 PASS. Pending gate/source-order
+  and actual scenario-builder controls: 49 PASS, including a C11 public-header
+  check. These controls do not establish native or real-model correctness.
+- The v853 serial gate covers 20 configured/alternate-IoU/image scenarios on
+  native CPU/CUDA/Vulkan and Qt6 CPU, two process repeats with unchanged
+  per-box numeric bounds, exact class/order, ordered vertices and full
+  direction. Each model/backend needs a positive original-source capture.
+  Both Qt worker exports require two stable forwards matching positive
+  original captures at the existing worker default IoU. Native builds,
+  model comparisons and worker exports are still pending; full GUI,
+  download/import, publication and complete 204-config acceptance remain open.
+- The original v817 23-scenario Grounding source gate has now finished:
+  CPU 23/23 PASS and CUDA 23/23 PASS. Vulkan retains 14 PASS plus nine
+  memory-related skips; the exact supplement and fresh aggregate remain
+  required. The vendor-token remote service stays explicitly user-deferred.
+- Pending candidates and their executable source pins were rebased with
+  archived preimages. Foreign staged changes remain byte-identical.
+- Evidence (under build_app/Testing/parity-continuation/model-port-inspection):
+  yolov5-obb-v853-native/{source-semantics.json,orchestration-controls.json,
+  landing.json,queue-rebase-pass3.json,run_gate.py},
+  yolov5-obb-v850-source/source-downloads.json,
+  grounding-v817-reference-profile-23/{receipt.json,cpu/report.json,
+  cuda/report.json,vulkan/report.json}.
