@@ -6574,3 +6574,35 @@ also remain open. Keep both TODOs and the command-local six-thread resource cap.
   This is source/format evidence; current compiled and workflow gates remain
   pending. Shared-GPU occupancy is recorded for numeric runs; their elapsed
   times are diagnostic, with the common VRAM guard unchanged.
+
+
+### Continuation v832-v833: complete the retained Grounding and SAM-HQ gates
+
+- Prepared a serial Vulkan supplement for the nine v817 VRAM skips. It retains
+  the frozen runtime, exact independent references, source identities, original
+  sampling profile and unchanged 8192 MiB guard. The fourteen passing Vulkan
+  rows and original skipped/failed receipts remain intact. CUDA and CPU finish
+  before the supplement; no complete 23-scene backend verdict is claimed yet.
+- The original standalone SAM-HQ configurations require B/L floating encoders
+  and an H dynamic-quantized encoder. The isolated candidate generalizes the
+  existing SAM graph, decoder and offline converter from validated source
+  dimensions; it adds no inference engine, public ABI or production ONNX path.
+  The legacy L encoder's 444 tensors and decoder's 158 tensors retain exact
+  names, shapes, types and bytes. Eleven source-binding format/rejection checks
+  and the sixteen-scenario common-runner declaration dry run pass.
+- Original exports are downloading one at a time for offline conversion and
+  independent original-adapter CPU masks. The serial v833 gate follows SAM2
+  video acceptance: three new variants plus legacy L-quant regression, each
+  with point, box, mixed and negative prompts, native CPU/CUDA/Vulkan and Qt6
+  CPU, two processes per scenario. Builds use two jobs; compute threads stay
+  at most six, including two source sessions with three threads each.
+- The three candidate source files remain isolated and uncompiled. Source
+  changes land on users/dahailu/v3.9.5 only after older source-pinned gates
+  release them. Publication, catalog/GUI integration and numerical acceptance
+  remain required. Dependency declarations remain 161/204, with 43 unmatched;
+  declaration matching does not establish complete workflow acceptance.
+- Evidence under the retained model-port inspection root:
+  grounding-v832-vulkan-completion/run_gate.py and
+  samhq-v833-source/{preparation.json,existing-encoder-mapping.json,
+  existing-decoder-mapping.json,reference-binding.json,manifest-format.json,
+  serial-queue.json}. Both root TODO files remain necessary.
