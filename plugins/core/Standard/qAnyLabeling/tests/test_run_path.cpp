@@ -1141,11 +1141,12 @@ int runSamNegative(QMainWindow* window,
         QFile file(sidecar);
         if (!file.open(QIODevice::WriteOnly)) return 1;
         const QByteArray bytes =
-                QJsonDocument(QJsonObject{{"version", "4.1.3"},
-                                          {"imagePath", QFileInfo(image).fileName()},
-                                          {"imageData", QJsonValue::Null},
-                                          {"flags", QJsonObject{}},
-                                          {"shapes", QJsonArray{manual}}})
+                QJsonDocument(
+                        QJsonObject{{"version", "4.1.3"},
+                                    {"imagePath", QFileInfo(image).fileName()},
+                                    {"imageData", QJsonValue::Null},
+                                    {"flags", QJsonObject{}},
+                                    {"shapes", QJsonArray{manual}}})
                         .toJson();
         if (file.write(bytes) != bytes.size()) return 1;
         file.close();
