@@ -76,6 +76,24 @@ a same-cause follow-up stays a `###` sub-entry under its parent.
 - **Fix**: unset the inherited QPA at the `facet_scene_perf` CTest entry.
   Qt selects Cocoa on macOS, Windows QPA on Windows, and xcb under Linux Xvfb.
 
+### macOS CLI must retain the native GL platform
+
+- **Symptom**: the installed DMG passes all 50 Python binding contracts, but
+  the subsequent PCV headless test fails with
+  `This plugin does not support createPlatformOpenGLContext!`.
+- **Essence**: making macOS `-SILENT` prefer the offscreen QPA globally also
+  redirects GL commands away from Cocoa. A `QOffscreenSurface` still requires
+  a GL-capable platform; it does not require the offscreen QPA.
+- **Fix**: prefer Cocoa before offscreen/minimal when the caller has not set
+  `QT_QPA_PLATFORM`. The Python binding contracts explicitly request the
+  bundled offscreen QPA. Keep PCV enabled and retain its exit-code and
+  output-file assertions.
+- **Verification**: the original failure is recorded in macOS Agent
+  Integration job `145852702587`. Linux Qt 5.15.2 and 6.10.2 probes confirm
+  that a native QPA creates the PCV-style GL context and offscreen surface;
+  the existing Linux PCV headless test passes three times. Native Cocoa
+  startup and installed-DMG acceptance remain the exact-head macOS CI gate.
+
 ## 5. QFileDialog::selectFile() is async on Qt6 (feature 28)
 
 - **Symptom**: test times out "Select a specific flags file", or exports to the wrong

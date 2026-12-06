@@ -1642,14 +1642,13 @@ def _build_env_for_binary(binary_path: str) -> dict[str, str]:
     env = os.environ.copy()
 
     # Set or remove QT_QPA_PLATFORM based on platform:
-    # - macOS: Don't set it - .app bundles only have cocoa plugin, Qt auto-selects it
+    # - macOS: Let -SILENT prefer Cocoa for its native OpenGL context.
     # - Windows: Use minimal (windeployqt doesn't ship qoffscreen).
     #   minimal has no OpenGL context, so GL-rendering plugins (qPCV) are
     #   skipped there before they run.
     # - Linux: Use offscreen (always available)
     if IS_MACOS:
-        # macOS .app bundles only include cocoa Qt platform plugin.
-        # Remove QT_QPA_PLATFORM if set externally so Qt auto-selects cocoa.
+        # Headless rendering still needs Cocoa's OpenGL context support.
         env.pop("QT_QPA_PLATFORM", None)
     elif IS_WINDOWS:
         env["QT_QPA_PLATFORM"] = "minimal"
