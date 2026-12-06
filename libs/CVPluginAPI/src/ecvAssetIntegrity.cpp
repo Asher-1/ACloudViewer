@@ -6,6 +6,9 @@
 // ----------------------------------------------------------------------------
 
 #include "ecvAssetIntegrity.h"
+#ifdef CVPLUGIN_HAS_AICORE_ASSETS
+#include "aicore/assets_capi.h"
+#endif
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -142,6 +145,20 @@ bool ecvAssetIntegrity::isVerified(const QString& path,
                                    bool requireGgufMagic,
                                    OnMiss onMiss,
                                    qint64 noLedgerExactSize) {
+#ifdef CVPLUGIN_HAS_AICORE_ASSETS
+    if (anchor.algo == QCryptographicHash::Sha256 &&
+        anchor.digestHex.size() == 64) {
+        const QByteArray utf8 = path.toUtf8();
+        if (onMiss == OnMiss::CheapChecksOnly)
+            return aicore_asset_has_verified_record(
+                           utf8.constData(), anchor.digestHex.constData(),
+                           qMax<qint64>(0, minBytes), requireGgufMagic) != 0;
+        return aicore_asset_is_verified(
+                       utf8.constData(), anchor.digestHex.constData(), 0,
+                       qMax<qint64>(0, minBytes), requireGgufMagic) != 0;
+    }
+#endif
+    // Unpinned legacy assets retain their existing exact-size contract.
     if (!passesCheapChecks(path, minBytes, requireGgufMagic)) {
         // Artifact missing or junk: any recorded evidence describes bytes
         // that are no longer there — drop it so orphan sidecars left by
@@ -209,7 +226,7 @@ bool ecvAssetIntegrity::isVerified(const QString& path,
     }
 
     // CheapChecksOnly: never hash (multi-GB models on dialog-open paths).
-    return noLedgerExactSize > 0 ? fi.size() == noLedgerExactSize : true;
+    return false;
 }
 
 bool ecvAssetIntegrity::isModelVerified(const QString& path,

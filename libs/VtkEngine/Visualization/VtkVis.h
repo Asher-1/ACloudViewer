@@ -886,6 +886,20 @@ public:
      *  @return VTK actor or nullptr
      */
     vtkActor* getActorById(const std::string& viewId);
+
+    struct RepresentationActor {
+        vtkActor* actor;
+        // nullptr means the whole mapper input, otherwise exactly this
+        // registered leaf (never its siblings in the shared group actor).
+        vtkDataObject* block;
+    };
+    /// Borrowed sources from the native actor/block owners, not renderer
+    /// auxiliaries. Visibility and renderer membership are checked by callers.
+    std::vector<RepresentationActor> representationActors(
+            const std::string& viewId);
+    /// Live registered entity sources and native groups can render without
+    /// property-edited representations. Never enumerate auxiliary props.
+    std::vector<RepresentationActor> sourceRepresentationActors();
     /** @param viewId Prop view ID
      *  @return VTK prop or nullptr
      */
@@ -899,6 +913,23 @@ public:
      *  @return View ID string or empty if not found
      */
     std::string getIdByActor(vtkProp* actor);
+    // Exact selection ownership; never infer identity from geometry sizes.
+    std::string selectionSourceId(vtkActor* actor, unsigned int blockIndex);
+    bool selectionRepresentation(const std::string& sourceId,
+                                 vtkActor*& actor,
+                                 vtkPolyData*& polyData,
+                                 unsigned int& blockIndex);
+    /// One selectable block of the producer domain that owns a source.
+    struct SelectionDomainBlock {
+        std::string sourceId;
+        vtkActor* actor;
+        vtkPolyData* polyData;
+        unsigned int blockIndex;
+    };
+    /// Every visible/pickable block of that producer, including blocks the
+    /// current selection never hit (the U of an InsideOut condition).
+    std::vector<SelectionDomainBlock> selectionDomain(
+            const std::string& sourceId);
     /** Resolve cloud id when HW pick prop differs from registered actor
      * pointer. */
     std::string getIdByPolyData(vtkPolyData* polyData);
@@ -1082,6 +1113,25 @@ public:
     std::string pickLeafViewId(double x,
                                double y,
                                vtkActor* hintActor = nullptr);
+    /** ParaView-aligned GPU point pick: one hardware pass renders POINT ids
+     *  into the ID buffer and returns the point actually rendered at (or,
+     *  via cvHardwareSelector's PointPickingRadius halo, nearest to) the
+     *  display pixel. Depth tested, so occluded and hidden points can never
+     *  be returned. Only cloud actors resolve here; other entities return
+     *  false and let the caller fall back to the CPU sweep.
+     *  @param x,y display pixel (physical, bottom-left origin)
+     *  @param radiusPix halo radius in pixels (0 disables the halo search)
+     *  @param viewId   [out] cloud view id on success
+     *  @param pointId  [out] source cloud point index on success (remapped
+     *                  through vtkOriginalPointIds when visibility/SF
+     *                  filtering skipped points)
+     *  @return true when a rendered cloud point was resolved
+     */
+    bool pickPointAt(double x,
+                     double y,
+                     int radiusPix,
+                     std::string& viewId,
+                     vtkIdType& pointId);
     /** CAMERA-PICK PRIORITY probe (entity picking only): resolves the
      *  camera whose near-plane face actor lies under the display pixel.
      *  The faces are translucent (skipped by the hardware selection pass)
@@ -1120,7 +1170,7 @@ public:
      *  container whose viewID names the group actor); group-level properties
      *  (e.g. light intensity) resolve on the group actor without eviction. */
     bool hasCompositeGroup(const std::string& viewID) const {
-        return m_compositeRegistry.hasGroup(viewID);
+        return m_compositeRegistry.hasCompositeGroupWithPrefix(viewID);
     }
     /** Container-scoped group-family lookup: camera frustum groups are
      *  split per line width ("viewId#lwN"), so folder-level operations
@@ -1137,6 +1187,8 @@ public:
      *  to the whole group, matching ParaView's representation-level
      *  attributes); every other entity resolves through its own actor. */
     vtkActor* actorForRenderingProperties(const std::string& viewID);
+    void endMeshSync() { m_containerLeafCountCache.clear(); }
+
     /** Un-aggregates a composite leaf into a dedicated actor and returns it.
      *  The composite group carries ONE material/representation for all
      *  blocks, so per-entity property edits (representation, shading,
@@ -1146,8 +1198,8 @@ public:
      *  semantics). The one-time rebuild is user-edit cost only.
      */
     vtkActor* evictCompositeLeaf(const std::string& viewID, int viewport);
-    /** VTK version guard for the composite pipeline: vtkCompositePolyData
-     *  Mapper2 + the composite selection attributes require VTK >= 9. On
+    /** VTK version guard for the composite pipeline: a composite polydata
+     *  mapper + the composite selection attributes require VTK >= 9. On
      *  older VTK the aggregation gate falls back to the pre-aggregation
      *  all-dedicated rendering (identical visuals, O(leaves) frame cost),
      *  keeping behavior consistent across versions.
@@ -1310,6 +1362,9 @@ public:
      * @return true if visible, false otherwise
      */
     bool IsCameraOrientationWidgetShown() const;
+
+    /// Access the orientation gizmo (nullptr until first toggled on).
+    vtkCameraOrientationWidget* getCameraOrientationWidget() const;
 
     /// Hit-test the Camera Orientation Widget in widget pixel coordinates.
     bool IsMouseOverCameraOrientationWidget(int qtX, int qtY) const;
@@ -1564,8 +1619,7 @@ protected:
     /// groups (one actor per group, leaves as blocks); per-view state.
     VtkRendering::CompositeBlockRegistry m_compositeRegistry;
 
-    /// Container leaf-count cache for the aggregation eligibility test
-    /// (avoids recomputing an O(leaves) walk on every drawMesh call).
+    /// Mesh threshold results shared only by a single 3D traversal.
     std::unordered_map<const ccHObject*, size_t> m_containerLeafCountCache;
     /// Same cache for camera-sensor containers (kept separate: a container
     /// may hold both meshes and sensors, and the two gates must not read
@@ -1646,6 +1700,15 @@ protected:
     };
     std::unordered_map<std::string, CompositeLeafKey> m_leafGeometryKey;
 
+    /// Shared-template polydata cache: fixed-ID colorless template meshes
+    /// (e.g. the unit normal arrow symbols shared by every facet/plane)
+    /// have identical geometry for all instances, so the expensive
+    /// MeshToPolyData conversion runs ONCE per template instead of once
+    /// per entity. Keyed by template mesh pointer; entries are evicted
+    /// when the template's actors are removed (removeEntities).
+    std::unordered_map<const ccGenericMesh*, vtkSmartPointer<vtkPolyData>>
+            m_templatePolyDataCache;
+
     std::vector<int> m_selected_slice;
 
     std::map<std::string, ccHObject*> m_sourceObjectMap;
@@ -1664,6 +1727,19 @@ protected:
 
     // Camera Orientation Widget (ParaView-style)
     vtkSmartPointer<vtkCameraOrientationWidget> m_cameraOrientationWidget;
+    // Zoom snapshot for orientation-widget clicks: VTK's EndSelectAction
+    // calls ParentRenderer->ResetCamera() after orienting the camera, which
+    // refits the scene and destroys the user's zoom. The snapshot is taken
+    // on StartInteractionEvent and restored on EndInteractionEvent so gizmo
+    // clicks preserve zoom like the view presets (see
+    // onOrientWidgetInteraction).
+    double m_orientWidgetZoomFocal[3] = {0.0, 0.0, 0.0};
+    double m_orientWidgetZoomDistance = 1.0;
+    double m_orientWidgetZoomParallelScale = 1.0;
+    bool m_orientWidgetZoomValid = false;
+    void onOrientWidgetInteraction(vtkObject* caller,
+                                   unsigned long eventId,
+                                   void* callData);
 
     // Camera undo / redo stack
     static constexpr int CAMERA_STACK_DEPTH = 20;

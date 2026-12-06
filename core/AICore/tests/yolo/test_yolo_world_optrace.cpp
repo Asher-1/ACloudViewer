@@ -476,7 +476,7 @@ int main() {
     std::vector<float> canvas;
     yolo::letterbox_image(
             yolo::Image{rgb888.width(), rgb888.height(), rgb.data()},
-            meta.imgsz, info, canvas);
+            meta.imgsz, meta.imgsz, info, canvas);
 
     // Shared class embedding (encoded once on CPU; identical bytes for both
     // sessions).

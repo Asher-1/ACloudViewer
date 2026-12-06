@@ -67,6 +67,8 @@ The test suite is organized as follows:
 - `t/` - Tensor-based API tests
 - `visualization/` - Visualization tests
 - `data/` - Data loading tests
+- `aicore/` - Installed AICore interfaces, catalog-driven model cases, cache and
+  numerical acceptance; see [aicore/README.md](aicore/README.md).
 
 ## Notes
 

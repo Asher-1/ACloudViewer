@@ -21,6 +21,8 @@ struct rfdetr_image {
     bool bgr = false;
 };
 
+enum class RfDetrResizeMode { Legacy, BilinearNoAntialias, PilBilinear };
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -29,15 +31,16 @@ const uint8_t* rfdetr_image_rgb_data(const rfdetr_image* img);
 
 /* Preprocess an image for model input:
  *   1. Resize to (target_w, target_h) — the path is selected by
- *      `bilinear_no_antialias` (from the GGUF's rfdetr.preprocess.resize_mode
+ *      `resize_mode` (from the GGUF's rfdetr.preprocess.resize_mode
  *      metadata):
- *        - true:  RF-DETR 1.9 antialias-free bilinear, matching torchvision
- *                 F.resize(..., antialias=False): plain bilinear with
- *                 half-pixel source centers, no prefilter, coordinates in
- *                 double precision, and no round-trip through uint8.
- *        - false: legacy Qt SmoothTransformation resize, preserved so GGUFs
+ *        - BilinearNoAntialias: RF-DETR 1.9 antialias-free bilinear, matching
+ * torchvision F.resize(..., antialias=False): plain bilinear with half-pixel
+ * source centers, no prefilter, coordinates in double precision, and no
+ * round-trip through uint8.
+ *        - Legacy: legacy Qt SmoothTransformation resize, preserved so GGUFs
  *                 converted before the resize_mode key existed keep their
  *                 exact outputs.
+ *        - PilBilinear: upstream X-AnyLabeling Pillow uint8 bilinear.
  *   2. Convert uint8 RGB -> float32 in [0, 1]
  *   3. Apply ImageNet normalization: (pixel - mean) / std (per channel)
  *   4. Output in (W, H, 3, 1) ggml layout, NCHW row-major equivalent
@@ -46,10 +49,14 @@ const uint8_t* rfdetr_image_rgb_data(const rfdetr_image* img);
  *
  * Returns RFDETR_OK and fills *out_data + *out_w + *out_h on success. */
 rfdetr_status rfdetr_preprocess(const rfdetr_image* img,
-                                int target_w, int target_h,
-                                const float mean[3], const float std_[3],
-                                bool bilinear_no_antialias,
-                                float** out_data, int* out_w, int* out_h);
+                                int target_w,
+                                int target_h,
+                                const float mean[3],
+                                const float std_[3],
+                                RfDetrResizeMode resize_mode,
+                                float** out_data,
+                                int* out_w,
+                                int* out_h);
 
 /* Write a single-channel uint8 (grayscale) buffer as a PNG. Returns
  * RFDETR_OK on success. `data` is row-major, size = width * height bytes. */

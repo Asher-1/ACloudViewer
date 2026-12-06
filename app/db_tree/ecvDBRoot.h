@@ -12,6 +12,7 @@
 #include <QImage>
 #include <QPair>
 #include <QPoint>
+#include <QTimer>
 #include <QTreeView>
 #include <QVector>
 
@@ -93,6 +94,9 @@ public:
     void hidePropertiesView();
     //! Updates properties view
     void updatePropertiesView();
+    //! Schedules one deferred updatePropertiesView() for the next event-loop
+    //! iteration; repeated requests before then collapse into that one rebuild
+    void schedulePropertiesRefresh();
 
     //! Get properties tree delegate
     ccPropertiesTreeDelegate* getPropertiesDelegate() {
@@ -307,6 +311,9 @@ protected:
     QStandardItemModel* m_propertiesModel;
     //! Selected entity's properties delegate
     ccPropertiesTreeDelegate* m_ccPropDelegate;
+    //! Runs updatePropertiesView() once per event-loop iteration (see
+    //! schedulePropertiesRefresh)
+    QTimer m_propertiesRefreshTimer;
 
     //! Context menu action: expand tree branch
     QAction* m_expandBranch;

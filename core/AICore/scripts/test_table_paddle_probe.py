@@ -17,11 +17,12 @@ except ModuleNotFoundError:  # test host without the opencv dep
     sys.exit(77)
 from run_table_paddle_probe import compare_outputs, decoded_outputs, run
 from digest_utils import sha256_file
+from validate_all import DEFAULT_MANIFEST, load_manifest
 
 
 class TableOriginalGraphTests(unittest.TestCase):
     def test_common_manifest_owns_original_source_and_all_quantizations(self):
-        manifest = json.loads(Path(__file__).with_name('validation_manifest.json').read_text())
+        manifest = load_manifest(DEFAULT_MANIFEST)
         source = next(asset for asset in manifest['input_assets']
                       if asset['id'] == 'table-paddle-original')
         self.assertTrue(source['archive'])

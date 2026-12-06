@@ -52,12 +52,13 @@ AICORE_CAPI int aicore_sam3d_abi_version(void);
 //
 // device: "auto" (default), "cpu", "cuda", "vulkan" — same resolution rules
 // as the other AICore tasks (downgrade reasons surface in backend_note).
-// dtype:  AICORE_SAM3D_DTYPE_F16 | Q8_0 | Q4_K selects the published
+// dtype:  AICORE_SAM3D_DTYPE_F32 | F16 | Q8_0 | Q4_K selects the published
 //         `<stage>-<dtype>.gguf` family inside models_dir.
 typedef enum aicore_sam3d_dtype {
     AICORE_SAM3D_DTYPE_F16 = 0,
     AICORE_SAM3D_DTYPE_Q8_0 = 1,
     AICORE_SAM3D_DTYPE_Q4_K = 2,
+    AICORE_SAM3D_DTYPE_F32 = 3,
 } aicore_sam3d_dtype;
 
 AICORE_CAPI aicore_sam3d_options* aicore_sam3d_options_new(void);

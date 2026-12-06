@@ -13,12 +13,20 @@ if(WIN32)
     # -------------------------------------------------------------------------
     # No compilation or GMP required on Windows
     # Uses MPIR instead of GMP (Windows-compatible alternative)
+    set(CORK_WINDOWS_PATCH_SCRIPT
+        "${CMAKE_CURRENT_LIST_DIR}/apply_windows_msvc_patch.cmake")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${CORK_WINDOWS_PATCH_SCRIPT}")
+
     ExternalProject_Add(ext_cork
         PREFIX cork
         URL https://github.com/Asher-1/cloudViewer_downloads/releases/download/1.9.0/cork.7z
-        URL_HASH MD5=8014B0317BE35DE273A78780A688F49A
+        URL_HASH SHA256=289e14c31e6a1d1a51e463b13287d5c64371f29574919b50985bbe6aa3c625c2
         DOWNLOAD_DIR "${CLOUDVIEWER_THIRD_PARTY_DOWNLOAD_DIR}/cork"
         UPDATE_COMMAND ""
+        PATCH_COMMAND "${CMAKE_COMMAND}"
+            "-DSOURCE_DIR=<SOURCE_DIR>"
+            -P "${CORK_WINDOWS_PATCH_SCRIPT}"
         CONFIGURE_COMMAND ""
         BUILD_COMMAND ""
         INSTALL_COMMAND ""
@@ -30,6 +38,17 @@ if(WIN32)
             <SOURCE_DIR>/mpir/lib/x64/Release/mpir.lib
             <SOURCE_DIR>/mpir/lib/x64/Debug/mpir.lib
     )
+
+    # The pre-built archive is reused across configure/build cycles. Verify its
+    # patched source state before the plugin consumes the headers each time.
+    ExternalProject_Add_Step(ext_cork verify_patch
+        COMMAND "${CMAKE_COMMAND}"
+            "-DSOURCE_DIR=<SOURCE_DIR>"
+            -DVERIFY_ONLY=ON
+            -P "${CORK_WINDOWS_PATCH_SCRIPT}"
+        DEPENDEES patch ALWAYS 1 INDEPENDENT TRUE)
+    ExternalProject_Add_StepDependencies(ext_cork patch
+        "${CORK_WINDOWS_PATCH_SCRIPT}")
     
     ExternalProject_Get_Property(ext_cork SOURCE_DIR)
     set(CORK_DIR ${SOURCE_DIR})

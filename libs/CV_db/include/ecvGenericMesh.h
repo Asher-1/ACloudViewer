@@ -214,7 +214,9 @@ public:
     //! Returns whether polygon stippling is enabled or not
     virtual bool stipplingEnabled() const { return m_stippling; }
 
-    //! Enables polygon stippling
+    //! Enables a screen-pixel 50% checkerboard mask on filled polygons.
+    /** Coverage is independent of opacity; discarded pixels write no depth.
+        Wireframe/point representations are unaffected. */
     void enableStippling(bool state) { m_stippling = state; }
 
     //! Samples points on a mesh

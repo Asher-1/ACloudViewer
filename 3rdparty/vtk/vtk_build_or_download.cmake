@@ -1,5 +1,11 @@
 include(ExternalProject)
 
+# This recipe produces/consumes the Linux and Windows archives. macOS uses
+# the conda installation through find_package(VTK).
+if(APPLE)
+    message(FATAL_ERROR "macOS uses conda VTK; configure with USE_SYSTEM_VTK=ON.")
+endif()
+
 if(WIN32)
     set(VTK_LIB_SUFFIX $<$<CONFIG:Debug>:d>)
 else()
@@ -96,11 +102,32 @@ set(VTK_LIBRARIES
     vtkRenderingContextOpenGL2-${VTK_VERSION}${VTK_LIB_SUFFIX}
 )
 
+if(NOT VTK_GROUP_ENABLE_Qt STREQUAL "YES")
+    # Wheels link only non-Qt modules. Linux uses a Qt-free archive;
+    # Windows reuses the App archive, which also contains Qt modules.
+    list(REMOVE_ITEM VTK_LIBRARIES
+        vtkViewsQt-${VTK_VERSION}${VTK_LIB_SUFFIX}
+        vtkGUISupportQt-${VTK_VERSION}${VTK_LIB_SUFFIX}
+        vtkRenderingQt-${VTK_VERSION}${VTK_LIB_SUFFIX})
+endif()
+
 
 if(BUILD_VTK_FROM_SOURCE)
 
+    # Byproduct extension must match the actually-built library kind: the
+    # hardcoded shared suffix broke Ninja builds when BUILD_SHARED_LIBS=OFF
+    # (the static packaging jobs and explicit source builds) because the
+    # declared .so files never materialized.
+    if(WIN32 AND BUILD_SHARED_LIBS)
+        set(VTK_LIB_FILE_SUFFIX ${CMAKE_IMPORT_LIBRARY_SUFFIX})
+    elseif(BUILD_SHARED_LIBS)
+        set(VTK_LIB_FILE_SUFFIX ${CMAKE_SHARED_LIBRARY_SUFFIX})
+    else()
+        set(VTK_LIB_FILE_SUFFIX ${CMAKE_STATIC_LIBRARY_SUFFIX})
+    endif()
+
     foreach(item IN LISTS VTK_LIBRARIES)
-        list(APPEND VTK_BUILD_BYPRODUCTS <INSTALL_DIR>/${CloudViewer_INSTALL_LIB_DIR}/${CMAKE_SHARED_LIBRARY_PREFIX}${item}${CMAKE_SHARED_LIBRARY_SUFFIX})
+        list(APPEND VTK_BUILD_BYPRODUCTS <INSTALL_DIR>/${CloudViewer_INSTALL_LIB_DIR}/${CMAKE_SHARED_LIBRARY_PREFIX}${item}${VTK_LIB_FILE_SUFFIX})
     endforeach()
 
     if (BUILD_WITH_CONDA)
@@ -113,6 +140,24 @@ if(BUILD_VTK_FROM_SOURCE)
         set(CONDA_LIB_DIR "")
     endif()
 
+    # Use VTK's native group setting for Qt modules in source archives.
+    if(VTK_GROUP_ENABLE_Qt STREQUAL "YES")
+        set(VTK_QT_ARGS
+            -DVTK_QT_VERSION:STRING=${QT_VERSION_MAJOR}
+            "-D${QT_PREFIX}_DIR:PATH=${${QT_PREFIX}_DIR}"
+            "-D${QT_PREFIX}_ROOT:PATH=${QT_ROOT_PATH}"
+            -DVTK_GROUP_ENABLE_Qt=YES
+            -DVTK_MODULE_ENABLE_VTK_ViewsQt=YES
+            -DVTK_MODULE_ENABLE_VTK_RenderingQt=YES
+            -DVTK_MODULE_ENABLE_VTK_GUISupportQt=YES)
+    else()
+        set(VTK_QT_ARGS
+            -DVTK_GROUP_ENABLE_Qt=NO
+            -DVTK_MODULE_ENABLE_VTK_ViewsQt=NO
+            -DVTK_MODULE_ENABLE_VTK_RenderingQt=NO
+            -DVTK_MODULE_ENABLE_VTK_GUISupportQt=NO)
+    endif()
+
     ExternalProject_Add(ext_vtk
         PREFIX vtk
         URL https://www.vtk.org/files/release/${VTK_VERSION}/VTK-${VTK_VERSION}.1.tar.gz
@@ -123,20 +168,24 @@ if(BUILD_VTK_FROM_SOURCE)
         CMAKE_ARGS
             ${ExternalProject_CMAKE_ARGS_hidden}
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5
-            -DBUILD_SHARED_LIBS=ON
+            # Forward the top-level switch instead of the hardcoded ON that
+            # 902800ba69 introduced for the ubuntu-app shared package era: the
+            # packaging jobs (Linux wheel static variants) pass
+            # BUILD_SHARED_LIBS=OFF at the top level, and a hardcoded ON made
+            # ext_vtk build shared libraries into "*_static" archives (the
+            # linux packaging job's vtkProbeOpenGLVersion link failure is one
+            # symptom). The shared-package job passes ON, so the app archive
+            # is unaffected.
+            -DBUILD_SHARED_LIBS=${BUILD_SHARED_LIBS}
             -DCMAKE_PREFIX_PATH=${CONDA_LIB_DIR}
             -DCMAKE_INSTALL_PREFIX=<INSTALL_DIR>
             -DVTK_BUILD_TESTING=OFF
             -DVTK_BUILD_EXAMPLES=OFF
             -DVTK_SMP_ENABLE_STDTHREAD=OFF # fix error LNK2019
-            -DVTK_QT_VERSION:STRING=5
-            -DVTK_GROUP_ENABLE_Qt=YES
+            ${VTK_QT_ARGS}
             -DVTK_MODULE_ENABLE_VTK_IOPLY=YES
             -DVTK_GROUP_ENABLE_StandAlone=YES
-            -DVTK_MODULE_ENABLE_VTK_ViewsQt=YES
             -DVTK_MODULE_ENABLE_VTK_ViewsCore=YES
-            -DVTK_MODULE_ENABLE_VTK_RenderingQt=YES
-            -DVTK_MODULE_ENABLE_VTK_GUISupportQt=YES
             -DVTK_MODULE_ENABLE_VTK_GUISupportQtQuick=NO
             -DVTK_MODULE_ENABLE_VTK_GUISupportQtSQL=NO
         BUILD_BYPRODUCTS
@@ -145,43 +194,45 @@ if(BUILD_VTK_FROM_SOURCE)
     ExternalProject_Get_Property(ext_vtk INSTALL_DIR)
     set(VTK_LIB_DIR ${INSTALL_DIR}/${CloudViewer_INSTALL_LIB_DIR})
     set(VTK_INCLUDE_DIRS "${INSTALL_DIR}/include/vtk-${VTK_VERSION}/")
-    set(VTK_DIR "${SOURCE_DIR}/lib/cmake/vtk-${VTK_VERSION}")
+    set(VTK_DIR "${INSTALL_DIR}/lib/cmake/vtk-${VTK_VERSION}")
     set(VTK_CMAKE_FLAGS -DVTK_DIR=${VTK_DIR})
 
 else() #### download prebuilt vtk
 
     foreach(item IN LISTS VTK_LIBRARIES)
-        list(APPEND VTK_BUILD_BYPRODUCTS <SOURCE_DIR>/lib/${item}${CMAKE_STATIC_LIBRARY_SUFFIX})
+        list(APPEND VTK_BUILD_BYPRODUCTS <SOURCE_DIR>/lib/${CMAKE_STATIC_LIBRARY_PREFIX}${item}${CMAKE_STATIC_LIBRARY_SUFFIX})
     endforeach()
 
     if(LINUX_AARCH64)
-        message(FATAL "No precompiled vtk for platform. Enable BUILD_VTK_FROM_SOURCE")
-    elseif(APPLE_AARCH64)
-        message(FATAL "No precompiled vtk for platform. Enable BUILD_VTK_FROM_SOURCE")
-    elseif(APPLE)
-        set(VTK_URL
-            https://github.com/Asher-1/cloudViewer_downloads/releases/download/vtk/vtk_${VTK_VERSION}_macos_12.6.tar.gz
-        )
-        set(VTK_SHA256 3f549a082be9a361bf056db5840148501cae543bcf1f9ae3fb123cfd28a8e73c)
+        message(FATAL_ERROR "No precompiled vtk for platform. Enable BUILD_VTK_FROM_SOURCE")
     elseif(UNIX)
         set(VTK_URL
             https://github.com/Asher-1/cloudViewer_downloads/releases/download/vtk/vtk_${VTK_VERSION}_linux_x86_64_static.tar.gz
         )
         set(VTK_SHA256 589e7a7d1a2f6978b7a7e6e11703288cdfee38fa74043d4998cad6cd3d761a8a)
     elseif(WIN32)
+        # Windows has a single prebuilt VTK archive: the Qt6-linked dllrt
+        # shared package (MD runtime), consumed by BOTH the app and the wheel
+        # (Build-PipPackage leaves STATIC_WINDOWS_RUNTIME at its OFF default;
+        # the wheel links only the non-Qt libraries via USE_VTK_BACKEND=OFF).
+        # There is no staticrt/MT package — app-prebuild-deps.yml's Windows
+        # job is the sole producer, so an MT request has no prebuilt to fetch.
         if (STATIC_WINDOWS_RUNTIME)
-            set(VTK_URL
-                https://github.com/Asher-1/cloudViewer_downloads/releases/download/vtk/vtk_${VTK_VERSION}_win_staticrt_static.tar.gz
-            )
-            set(VTK_SHA256 86d9ec45505daa8b7ad8c2533274692ddf84573cee247c79e227c42e64afa8f2)
-        else()
-            set(VTK_URL
-                https://github.com/Asher-1/cloudViewer_downloads/releases/download/vtk/vtk_${VTK_VERSION}_win_shared.tar.gz
-            )
-            set(VTK_SHA256 79d5f360b580335e95ec866e08f77b41ba3a93b6d13d27251256c1bfe3e63cf1)
+            message(FATAL_ERROR "No prebuilt MT (static-runtime) VTK for Windows; "
+                "use the default MD runtime or build VTK from source.")
         endif()
+        set(VTK_URL
+            https://github.com/Asher-1/cloudViewer_downloads/releases/download/vtk/vtk_${VTK_VERSION}_win_shared.tar.gz
+        )
+        # vtk_9.3_win_shared.tar.gz rebuilt against the app conda env
+        # (.ci/conda_windows_cloudViewer.yml, qt6-main): the exported
+        # VTK::GUISupportQt targets reference Qt6::OpenGL so ext_pcl
+        # configure succeeds in qt6-only conda envs.
+        set(VTK_SHA256
+            453020f9202e92f240c3e86e79613ad0c1e733029500eea0d8fc465f13479760
+        )
     else()
-        message(FATAL "Unsupported platform")
+        message(FATAL_ERROR "Unsupported platform")
     endif()
 
     ExternalProject_Add(ext_vtk

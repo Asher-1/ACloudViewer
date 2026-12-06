@@ -26,6 +26,7 @@
 // CV_DB_LIB
 #include <ecvBBox.h>
 #include <ecvCameraSensor.h>
+#include <ecvFacet.h>
 #include <ecvGenericMesh.h>
 #include <ecvHObject.h>
 #include <ecvHObjectCaster.h>
@@ -82,10 +83,14 @@ struct DrawProbeScope {
     double& ms;
     int& n;
     QElapsedTimer t;
-    DrawProbeScope(double& msRef, int& nRef) : ms(msRef), n(nRef) { t.start(); }
+    DrawProbeScope(double& msRef, int& nRef) : ms(msRef), n(nRef) {
+        if (CVLog::diagnosticsEnabled()) t.start();
+    }
     ~DrawProbeScope() {
-        ms += double(t.nsecsElapsed()) / 1e6;
-        ++n;
+        if (t.isValid()) {
+            ms += double(t.nsecsElapsed()) / 1e6;
+            ++n;
+        }
     }
 };
 
@@ -710,8 +715,16 @@ void VtkDisplayTools::drawMesh(CC_DRAW_CONTEXT& context, ccGenericMesh* mesh) {
                 }
             }
         }
-        vis->transformEntities(context);
     }
+
+    // Pose apply runs EVERY pass, not only on redraw: shared-template
+    // instances (normal arrows) draw the SAME template mesh once per
+    // entity, and ccHObject::draw consumes the template's redraw flag on
+    // the first instance — gating the pose on isRedraw() left every later
+    // facet's arrow at identity. transformEntities is a no-op without
+    // transformInfo and change-detects the actor write, so the unconditional
+    // call is cheap for ordinary meshes.
+    vis->transformEntities(context);
 
     // Per-frame property sync is for entities with a DEDICATED actor only.
     // Composite leaves share the group actor's material: writing a leaf's
@@ -790,7 +803,12 @@ void VtkDisplayTools::drawPolygon(const CC_DRAW_CONTEXT& context,
         vis->drawPolyline(context, polyline, polyline->isClosed());
     }
 
-    if (vis->contains(viewID)) {
+    const auto* parent = polyline->getParent();
+    const auto* facet =
+            parent ? ccHObjectCaster::ToFacet(parent->getParent()) : nullptr;
+    const bool facetContour = facet && facet->getContour() == polyline;
+    if (vis->contains(viewID) ||
+        (facetContour && vis->isCompositeLeaf(viewID))) {
         // Same color contract as drawLines and the legacy GL path
         // (ccPolyline::drawMeOnly): the temp color wins, else the entity
         // color when displayed, else the context default. DB polylines
@@ -806,7 +824,8 @@ void VtkDisplayTools::drawPolygon(const CC_DRAW_CONTEXT& context,
         vis->setShapeUniqueColor(polygonColor.r, polygonColor.g, polygonColor.b,
                                  viewID, viewport);
         vis->setLineWidth(context.currentLineWidth, viewID, viewport);
-        vis->setLightMode(viewID, viewport);
+        if (vis->contains(viewID)) vis->setLightMode(viewID, viewport);
+        vis->setShapeOpacity(context.opacity, viewID, viewport);
     }
 }
 
@@ -1156,12 +1175,22 @@ void VtkDisplayTools::draw(const CC_DRAW_CONTEXT& context,
     // addActorToRenderer (rebuilds), hideShowEntities (visibility),
     // applyGLTransform / clearGLTransform / transformEntities (transforms).
     if (vis) {
-        std::string viewID = CVTools::FromQString(context.viewID);
-        if (context.hasGLTransAccum) {
-            vis->applyGLTransform(context.glTransAccum, viewID,
-                                  context.defaultViewPort);
-        } else {
-            vis->clearGLTransform(viewID, context.defaultViewPort);
+        // transformInfo-driven draws (planar-entity normal arrows, clip-box
+        // handles, label markers) already had their final pose composed and
+        // applied by transformEntities inside drawMesh/drawPolygon/drawSensor.
+        // This GL-trans pass must NOT touch them: clearGLTransform would reset
+        // the arrow to the world origin (the "normal arrow pose is completely
+        // wrong" symptom) and applyGLTransform would drop its local pose.
+        // Ordinary entities carry no transformInfo, so they keep the original
+        // accumulate/clear behaviour.
+        if (!context.transformInfo.isApplyTransform()) {
+            std::string viewID = CVTools::FromQString(context.viewID);
+            if (context.hasGLTransAccum) {
+                vis->applyGLTransform(context.glTransAccum, viewID,
+                                      context.defaultViewPort);
+            } else {
+                vis->clearGLTransform(viewID, context.defaultViewPort);
+            }
         }
     }
 }

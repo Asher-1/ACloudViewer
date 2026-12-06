@@ -14,6 +14,7 @@
 #include <QStringList>
 #include <QTimer>
 #include <QUrl>
+#include <memory>
 
 #include "CVPluginAPI.h"
 #include "ecvAssetIntegrity.h"
@@ -22,6 +23,9 @@ class QNetworkAccessManager;
 class QNetworkReply;
 class QFile;
 class QCryptographicHash;
+class QLockFile;
+class QThread;
+struct aicore_asset_cancel_token;
 
 /** Shared HTTPS model downloader for GGUF / large asset plugins. */
 class CVPLUGIN_LIB_API ecvModelDownloader : public QObject {
@@ -75,7 +79,8 @@ public:
     /** Includes backoff: the accepted request owns the downloader until
      *  completion or cancellation, including between transport attempts. */
     bool isBusy() const {
-        return m_busy || (m_retryTimer && m_retryTimer->isActive());
+        return m_nativeWorker || m_destinationLock || m_busy ||
+               (m_retryTimer && m_retryTimer->isActive());
     }
 
 public slots:
@@ -106,14 +111,22 @@ public:
     static QUrl hfDownloadUrl(const QString& repoId, const QString& filename);
 
 private:
+    bool startNativeRequest(const Request& request);
+    std::unique_ptr<QThread> m_nativeWorker;
+    aicore_asset_cancel_token* m_nativeCancel = nullptr;
+    quint64 m_nativeGeneration = 0;
     void cleanupActiveReply();
     void startAttempt();
     void scheduleRetry(const QString& reason);
     void finishAttempt(bool ok);
+    void finishRequest(bool ok);
 
     QNetworkAccessManager* m_net = nullptr;
     QNetworkReply* m_reply = nullptr;
     QFile* m_outFile = nullptr;
+    // Held across transport attempts/backoff; only this request may mutate
+    // .part.
+    std::shared_ptr<QLockFile> m_destinationLock;
     QString m_tmpPath;
     QString m_destPath;
     qint64 m_minValidBytes = 0;

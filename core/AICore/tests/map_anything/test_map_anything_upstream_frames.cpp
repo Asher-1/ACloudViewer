@@ -16,11 +16,16 @@
 //
 // Usage: test_map_anything_upstream_frames <model.gguf> <image1> <image2>
 //        <backend> <out_dir> [views=3] [iters=1] [warmups=0] [threads=0]
-//        [stage_dump_dir]
+//        [stage_dump_dir] [tracking_query_frame=-1] [island_off=0]
 // threads must equal the reference CLI --threads; stage_dump_dir only takes
 // effect in MAP_ANYTHING_ENABLE_DUMP builds (diagnosis of a failing row).
+// tracking_query_frame >= 0 enables the pi4 dense motion tracking head
+// (the reference runs with --tracking --query-frame <n>) and exports
+// tracks / visibility / track_conf / dynamic_mask / tracks_3d.
 // dust3r is a pair model: views is clamped to 2 there. View 3+ cycles the
 // inputs, mirrored, so every view is distinct content.
+// island_off is the debug F16 island A/B mask (DUMP builds only; see
+// aicore_map_anything_options_set_island_off) for drift attribution.
 // Missing inputs -> exit 77; backend fallback / any failure -> exit 1.
 
 #include <algorithm>
@@ -51,6 +56,33 @@ Rgb decode(const char* path) {
         aicore_map_anything_free_buffer(data);
     }
     return img;
+}
+
+// Directory mode (image1 is a folder): every sorted image file is one view
+// (real sampled video frames for the tracking head); image2 and views are
+// ignored. Pair mode: two decoded images cycled/mirrored by the caller.
+std::vector<Rgb> load_inputs(const char* a, const char* b, bool* folder) {
+    std::vector<Rgb> inputs;
+    const auto input_path = std::filesystem::u8path(a);
+    *folder = std::filesystem::is_directory(input_path);
+    if (!*folder) {
+        inputs.push_back(decode(a));
+        inputs.push_back(decode(b));
+        return inputs;
+    }
+    std::vector<std::filesystem::path> members;
+    for (const auto& entry : std::filesystem::directory_iterator(input_path)) {
+        if (!entry.is_regular_file()) continue;
+        auto ext = entry.path().extension().string();
+        std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+        if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" ||
+            ext == ".webp")
+            members.push_back(entry.path());
+    }
+    std::sort(members.begin(), members.end());
+    for (const auto& path : members)
+        inputs.push_back(decode(path.u8string().c_str()));
+    return inputs;
 }
 
 // Half-pixel-centred bilinear resample of one RGB8 image into a CHW f32
@@ -99,6 +131,9 @@ bool device_matches(const std::string& want, const std::string& got) {
     std::transform(w.begin(), w.end(), w.begin(), ::tolower);
     std::transform(g.begin(), g.end(), g.begin(), ::tolower);
     if (w == "auto" || w.empty()) return true;
+    // ggml names Metal devices "MTL0", not "Metal0"; accept both spellings
+    // of the family so a real Metal run is not misreported as a fallback.
+    if (w == "metal") return g.rfind("mtl", 0) == 0 || g.rfind("metal", 0) == 0;
     return g.rfind(w, 0) == 0;
 }
 
@@ -141,21 +176,34 @@ int main(int argc, char** argv) {
     const int warmups = argc > 8 ? std::atoi(argv[8]) : 0;
     const int threads = argc > 9 ? std::atoi(argv[9]) : 0;
     const char* stage_dump_dir = argc > 10 ? argv[10] : "";
-    if (views < 2 || iters < 1 || warmups < 0 || threads < 0) {
-        std::fprintf(stderr, "invalid views/iters/warmups/threads\n");
+    const int tracking_query = argc > 11 ? std::atoi(argv[11]) : -1;
+    const int island_off = argc > 12 ? std::atoi(argv[12]) : 0;
+    if (views < 2 || iters < 1 || warmups < 0 || threads < 0 ||
+        tracking_query < -1 || island_off < 0) {
+        std::fprintf(stderr, "invalid views/iters/warmups/threads/tracking\n");
         return 1;
     }
-    const Rgb inputs[2] = {decode(argv[2]), decode(argv[3])};
-    if (inputs[0].data.empty() || inputs[1].data.empty()) {
+    bool folder = false;
+    const std::vector<Rgb> inputs = load_inputs(argv[2], argv[3], &folder);
+    bool decoded = inputs.size() >= 2;
+    for (const auto& image : inputs) decoded = decoded && !image.data.empty();
+    if (!decoded) {
         std::fprintf(stderr, "failed to decode %s / %s\n", argv[2], argv[3]);
         return 1;
     }
+    if (folder) views = (int)inputs.size();
 
     aicore_map_anything_options* opts = aicore_map_anything_options_new();
     aicore_map_anything_options_set_device(opts, device);
     aicore_map_anything_options_set_threads(opts, threads);
     if (stage_dump_dir[0] != '\0') {
         aicore_map_anything_options_set_dump_dir(opts, stage_dump_dir);
+    }
+    if (tracking_query >= 0) {
+        aicore_map_anything_options_set_tracking(opts, 1, tracking_query);
+    }
+    if (island_off > 0) {
+        aicore_map_anything_options_set_island_off(opts, island_off);
     }
     aicore_map_anything_ctx* ctx = aicore_map_anything_load_opts(gguf, opts);
     aicore_map_anything_options_free(opts);
@@ -198,8 +246,8 @@ int main(int argc, char** argv) {
     const size_t plane = (size_t)H * W;
     std::vector<float> frames((size_t)views * 3 * plane);
     for (int v = 0; v < views; ++v) {
-        resample_chw(inputs[v % 2], /*mirror=*/v >= 2, H, W,
-                     frames.data() + (size_t)v * 3 * plane);
+        resample_chw(inputs[folder ? v : v % 2], /*mirror=*/!folder && v >= 2,
+                     H, W, frames.data() + (size_t)v * 3 * plane);
     }
     std::error_code ec;
     std::filesystem::create_directories(out_dir / "candidate", ec);
@@ -222,6 +270,11 @@ int main(int argc, char** argv) {
             return 1;
         }
         const uint64_t hash = result_hash(ctx, (size_t)views * plane);
+        if (tracking_query >= 0 &&
+            aicore_map_anything_result_tracks(ctx) == nullptr) {
+            std::fprintf(stderr, "tracking requested but no tracks exported\n");
+            failures++;
+        }
         if (iter == 0) first_hash = hash;
         if (iter > 0 && hash != first_hash) {
             std::fprintf(stderr, "unstable output hash at iter %d\n", iter);
@@ -258,6 +311,14 @@ int main(int argc, char** argv) {
             {"mask.bin", aicore_map_anything_result_mask(ctx), n},
             {"scale.bin", aicore_map_anything_result_scale(ctx), 1},
             {"text_embedding.bin", text, (size_t)std::max(0, text_dim)},
+            // pi4 tracking head: pixel coords {S,H,W,2}, probabilities
+            // {S,H,W}, lifted metric points {S,H,W,3} (NaN padded).
+            {"tracks.bin", aicore_map_anything_result_tracks(ctx), n * 2},
+            {"visibility.bin", aicore_map_anything_result_visibility(ctx), n},
+            {"track_conf.bin", aicore_map_anything_result_track_conf(ctx), n},
+            {"dynamic_mask.bin", aicore_map_anything_result_dynamic_mask(ctx),
+             n},
+            {"tracks_3d.bin", aicore_map_anything_result_tracks_3d(ctx), n * 3},
     };
     for (const auto& e : exports) {
         if (e.data == nullptr || e.count == 0) continue;
@@ -272,8 +333,10 @@ int main(int argc, char** argv) {
     } else {
         std::fprintf(meta,
                      "{\"architecture\":\"%s\",\"device\":\"%s\",\"S\":%d,"
-                     "\"H\":%d,\"W\":%d,\"pose_stride\":%d}\n",
-                     arch.c_str(), resolved.c_str(), views, H, W, stride);
+                     "\"H\":%d,\"W\":%d,\"pose_stride\":%d,"
+                     "\"tracking_query_frame\":%d}\n",
+                     arch.c_str(), resolved.c_str(), views, H, W, stride,
+                     tracking_query);
         std::fclose(meta);
     }
 

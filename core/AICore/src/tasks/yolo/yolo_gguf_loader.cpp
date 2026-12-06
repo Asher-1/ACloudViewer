@@ -7,6 +7,7 @@
 
 #include "tasks/yolo/yolo_gguf_loader.hpp"
 
+#include <algorithm>
 #include <cstring>
 
 #include "common/gguf_file_io.hpp"
@@ -51,6 +52,13 @@ static void parse_meta(const gguf_context* g, ModelMeta& meta) {
     meta.ne = (int)key_or(g, "yolo.ne", 0);
     meta.nl = (int)key_or(g, "yolo.nl", 3);
     meta.imgsz = (int)key_or(g, "yolo.imgsz", 640);
+    meta.input_width = (int)key_or(g, "yolo.input_width", meta.imgsz);
+    meta.input_height = (int)key_or(g, "yolo.input_height", meta.imgsz);
+    meta.pose_annotation_style = str_or(g, "yolo.pose_annotation_style", "");
+    if (int64_t id = gguf_find_key(g, "yolo.keypoint_names"); id >= 0) {
+        for (size_t i = 0; i < gguf_get_arr_n(g, id); ++i)
+            meta.keypoint_names.emplace_back(gguf_get_arr_str(g, id, i));
+    }
 
     if (int64_t id = gguf_find_key(g, "yolo.kpt_shape");
         id >= 0 && gguf_get_arr_n(g, id) >= 2) {
@@ -199,13 +207,52 @@ std::unique_ptr<ModelDef> load_gguf(const std::string& path) {
             model->detect_op_index = (int)i;
             model->meta.reg_max =
                     (int)key_or(g, (prefix + ".reg_max").c_str(), 16);
-            model->meta.end2end =
-                    key_or(g, (prefix + ".end2end").c_str(), 0) != 0;
+            // Upstream resolve_end2end (X-AnyLabeling __base__/yolo.py):
+            // operator metadata wins, otherwise end2end defaults on for the
+            // yolo26 / yolov10 families (general.name is the release stem).
+            // Published assets always carry the key, so this default only
+            // affects a legacy export that omits it.
+            const bool end2end_family =
+                    model->meta.name.rfind("yolo26", 0) == 0 ||
+                    model->meta.name.rfind("yolov10", 0) == 0;
+            model->meta.end2end = key_or(g, (prefix + ".end2end").c_str(),
+                                         end2end_family ? 1 : 0) != 0;
             model->meta.max_det =
                     (int)key_or(g, (prefix + ".max_det").c_str(), 300);
+            model->meta.anchors_per_cell = (int)op.ip("anchors_per_cell", 1);
+            if (model->meta.anchors_per_cell != 1) {
+                model->meta.anchor_wh = op.aparams["anchor_wh"];
+                const bool csl = op.type == "obb" && model->meta.ne == 180;
+                if ((op.type != "detect" && op.type != "segment" && !csl) ||
+                    model->meta.task != op.type || model->meta.reg_max != 1 ||
+                    (csl && (model->meta.anchors_per_cell != 3 ||
+                             model->meta.nl != 3 || model->meta.end2end)) ||
+                    model->meta.anchors_per_cell < 2 ||
+                    model->meta.anchors_per_cell > 16 ||
+                    model->meta.anchor_wh.size() !=
+                            2 * model->meta.nl * model->meta.anchors_per_cell ||
+                    std::any_of(model->meta.anchor_wh.begin(),
+                                model->meta.anchor_wh.end(),
+                                [](int64_t v) { return v <= 0; })) {
+                    YOLO_LOG_ERROR("invalid anchor-based detection metadata");
+                    gguf_free(g);
+                    ggml_free(weight_ctx);
+                    return nullptr;
+                }
+            }
+            model->meta.kpt_scale =
+                    (int)key_or(g, (prefix + ".kpt_scale").c_str(), 1);
+            model->meta.angle_logits =
+                    key_or(g, (prefix + ".angle_logits").c_str(), 0) != 0;
         }
-        if (op.type == "max_sigmoid_attn" || op.type == "image_pooling_attn" ||
-            op.type == "world_detect" || op.type == "world_segment") {
+        if (op.type == "classify") {
+            model->meta.classify_crop_first =
+                    key_or(g, (prefix + ".crop_first").c_str(), 0) != 0;
+        }
+        if ((op.type == "max_sigmoid_attn" &&
+             gguf_find_tensor(g, (prefix + ".guide").c_str()) < 0) ||
+            op.type == "image_pooling_attn" || op.type == "world_detect" ||
+            op.type == "world_segment") {
             model->has_text_input = true;
         }
     }
@@ -242,8 +289,25 @@ std::unique_ptr<ModelDef> load_gguf(const std::string& path) {
     }
     if (model->meta.task == "pose" &&
         (model->meta.nk <= 0 ||
-         (model->meta.kpt_ndim != 2 && model->meta.kpt_ndim != 3))) {
+         (model->meta.kpt_ndim != 2 && model->meta.kpt_ndim != 3) ||
+         (model->meta.kpt_scale != 1 && model->meta.kpt_scale != 2))) {
         YOLO_LOG_ERROR("pose model without valid yolo.nk/kpt_shape");
+        gguf_free(g);
+        ggml_free(weight_ctx);
+        return nullptr;
+    }
+    const auto& meta = model->meta;
+    if (meta.input_width <= 0 || meta.input_height <= 0 ||
+        (!meta.keypoint_names.empty() &&
+         (meta.task != "pose" ||
+          meta.nk / meta.kpt_ndim != (int)meta.keypoint_names.size() ||
+          std::any_of(meta.keypoint_names.begin(), meta.keypoint_names.end(),
+                      [](const std::string& name) { return name.empty(); }))) ||
+        (!meta.pose_annotation_style.empty() &&
+         (meta.pose_annotation_style != "face_landmarks" ||
+          meta.task != "pose" || meta.nk != 10 || meta.kpt_ndim != 2 ||
+          meta.keypoint_names.size() != 5))) {
+        YOLO_LOG_ERROR("invalid input canvas or pose annotation metadata");
         gguf_free(g);
         ggml_free(weight_ctx);
         return nullptr;

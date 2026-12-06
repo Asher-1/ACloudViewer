@@ -10,19 +10,54 @@
 // model-free introspection/error paths. Inference itself is exercised by
 // test_yolo_capi_performance (needs AICORE_TEST_YOLO_* assets).
 
+#include <gtest/gtest.h>
+
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 #include <limits>
+#include <string>
 
+#include "aicore/assets_capi.h"
 #include "aicore/yolo_capi.h"
-#include "tests/common/test_macros.hpp"
 
-static int failures = 0;
+TEST(YoloCApiContract, SharedCatalogPreservesTaskIntegrityMetadata) {
+    int yolo_count = 0;
+    int reid_count = 0;
+    int face_count = 0;
+    for (int i = 0; i < aicore_asset_catalog_count(); ++i) {
+        const auto* asset = aicore_asset_catalog_at(i);
+        ASSERT_NE(asset, nullptr);
+        const bool reid = std::strcmp(asset->task, "reid") == 0;
+        if (!reid && std::strcmp(asset->task, "yolo") != 0) continue;
+        const char* filename = std::strrchr(asset->relative_path, '/');
+        ASSERT_NE(filename, nullptr);
+        const auto* model = aicore_yolo_model_by_filename(filename + 1);
+        ASSERT_NE(model, nullptr);
+        EXPECT_EQ(asset->size_bytes, model->size_bytes);
+        if (model->sha256) EXPECT_STREQ(asset->sha256, model->sha256);
+        EXPECT_STREQ(asset->download_url, model->download_url);
+        if (reid) {
+            ++reid_count;
+            EXPECT_STREQ(model->task, "classify");
+        } else {
+            ++yolo_count;
+        }
+        if (std::strstr(filename, "-face-source-f32.gguf")) {
+            ++face_count;
+            EXPECT_GT(asset->size_bytes, 0u);
+            ASSERT_NE(model->sha256, nullptr);
+            EXPECT_EQ(std::strlen(model->sha256), 64u);
+        }
+    }
+    EXPECT_EQ(yolo_count, aicore_yolo_model_count(AICORE_YOLO_ROLE_ANY));
+    EXPECT_EQ(reid_count, aicore_yolo_model_count(AICORE_YOLO_ROLE_CLASSIFY));
+    EXPECT_EQ(face_count, 3);
+}
 
-int main() {
-    AICORE_CHECK(aicore_yolo_abi_version() >= 5);
+TEST(YoloCApiContract, AbiAndNullReleaseQueries) {
+    EXPECT_GE(aicore_yolo_abi_version(), 5);
 
     // Null-safe teardown / lifecycle.
     aicore_yolo_free(nullptr);
@@ -35,66 +70,84 @@ int main() {
     aicore_yolo_semantic_result_free(nullptr);
     aicore_yolo_classify_result_free(nullptr);
 
-    AICORE_CHECK(aicore_yolo_load_opts(nullptr, nullptr) == nullptr);
-    AICORE_CHECK(aicore_yolo_is_ready(nullptr) == 0);
-    AICORE_CHECK(aicore_yolo_last_error(nullptr) == nullptr);
+    EXPECT_EQ(aicore_yolo_load_opts(nullptr, nullptr), nullptr);
+    EXPECT_EQ(aicore_yolo_is_ready(nullptr), 0);
+    EXPECT_EQ(aicore_yolo_set_class_filter(nullptr, nullptr, 0), -1);
+    EXPECT_EQ(aicore_yolo_last_error(nullptr), nullptr);
+    aicore_yolo_obb_polygon polygon{{1, 2, 3, 4, 5, 6, 7, 8}};
+    EXPECT_EQ(aicore_yolo_obb_polygon_at(nullptr, 0, &polygon), -1);
+    for (double coordinate : polygon.xy) EXPECT_DOUBLE_EQ(coordinate, 0);
+    EXPECT_EQ(aicore_yolo_obb_polygon_at(nullptr, -1, nullptr), -1);
+}
 
-    // Options lifecycle: every setter must be a no-op on NULL (no crash),
-    // and the getters must report the values we set.
+TEST(YoloCApiContract, AttentionAccumulationValidatesModes) {
     aicore_yolo_options* opts = aicore_yolo_options_new();
-    AICORE_CHECK(opts != nullptr);
-    AICORE_CHECK(aicore_yolo_options_get_attention_accumulation(opts) ==
-                 AICORE_YOLO_ATTENTION_UPSTREAM);
+    EXPECT_NE(opts, nullptr);
+    EXPECT_EQ(aicore_yolo_options_get_attention_accumulation(opts),
+              AICORE_YOLO_ATTENTION_UPSTREAM);
     for (int mode : {AICORE_YOLO_ATTENTION_F32, AICORE_YOLO_ATTENTION_UPSTREAM,
                      AICORE_YOLO_ATTENTION_F32}) {
-        AICORE_CHECK(aicore_yolo_options_set_attention_accumulation(opts,
-                                                                    mode) == 0);
-        AICORE_CHECK(aicore_yolo_options_get_attention_accumulation(opts) ==
-                     mode);
+        EXPECT_EQ(aicore_yolo_options_set_attention_accumulation(opts, mode),
+                  0);
+        EXPECT_EQ(aicore_yolo_options_get_attention_accumulation(opts), mode);
     }
     for (int invalid : {-1, 2, std::numeric_limits<int>::max()}) {
-        AICORE_CHECK(aicore_yolo_options_set_attention_accumulation(
-                             opts, invalid) == -1);
-        AICORE_CHECK(aicore_yolo_options_get_attention_accumulation(opts) ==
-                     AICORE_YOLO_ATTENTION_F32);
+        EXPECT_EQ(aicore_yolo_options_set_attention_accumulation(opts, invalid),
+                  -1);
+        EXPECT_EQ(aicore_yolo_options_get_attention_accumulation(opts),
+                  AICORE_YOLO_ATTENTION_F32);
     }
-    AICORE_CHECK(aicore_yolo_options_set_attention_accumulation(
-                         nullptr, AICORE_YOLO_ATTENTION_F32) == -1);
-    AICORE_CHECK(aicore_yolo_options_get_attention_accumulation(nullptr) == -1);
-    AICORE_CHECK(aicore_yolo_context_attention_accumulation(nullptr) == -1);
+    EXPECT_EQ(aicore_yolo_options_set_attention_accumulation(
+                      nullptr, AICORE_YOLO_ATTENTION_F32),
+              -1);
+    EXPECT_EQ(aicore_yolo_options_get_attention_accumulation(nullptr), -1);
+    EXPECT_EQ(aicore_yolo_context_attention_accumulation(nullptr), -1);
+    aicore_yolo_options_free(opts);
+}
+
+TEST(YoloCApiContract, ProbabilityThresholdsAcceptEndpointsAndRejectNonFinite) {
+    aicore_yolo_options* opts = aicore_yolo_options_new();
+    EXPECT_NE(opts, nullptr);
     aicore_yolo_options_set_device(opts, "cpu");
     aicore_yolo_options_set_threads(opts, 4);
     aicore_yolo_options_set_conf_thres(opts, 0.5f);
     aicore_yolo_options_set_iou_thres(opts, 0.6f);
     aicore_yolo_options_set_top_k(opts, 42);
     aicore_yolo_options_set_input_size(opts, 640, 480);
+    aicore_yolo_options_set_letterbox_auto(opts, 0);
+    aicore_yolo_options_set_letterbox_auto(opts, 1);
     aicore_yolo_options_set_log_level(opts, 1);
     aicore_yolo_options_set_keep_all_ops(opts, 1);
     aicore_yolo_options_set_profile_ops(opts, 1);
     aicore_yolo_options_set_profile_gaps(opts, 1);
 
-    AICORE_CHECK(aicore_yolo_options_get_conf_thres(opts) == 0.5f);
-    AICORE_CHECK(aicore_yolo_options_get_iou_thres(opts) == 0.6f);
+    EXPECT_EQ(aicore_yolo_options_get_conf_thres(opts), 0.5f);
+    EXPECT_EQ(aicore_yolo_options_get_iou_thres(opts), 0.6f);
 
     // Both ends of the UI/source [0,1] range are valid probabilities.
     // Invalid values, including NaN, must preserve the last accepted value.
     for (float endpoint : {0.0f, 1.0f}) {
         aicore_yolo_options_set_conf_thres(opts, endpoint);
         aicore_yolo_options_set_iou_thres(opts, endpoint);
-        AICORE_CHECK(aicore_yolo_options_get_conf_thres(opts) == endpoint);
-        AICORE_CHECK(aicore_yolo_options_get_iou_thres(opts) == endpoint);
+        EXPECT_EQ(aicore_yolo_options_get_conf_thres(opts), endpoint);
+        EXPECT_EQ(aicore_yolo_options_get_iou_thres(opts), endpoint);
     }
     for (float invalid :
          {-0.01f, 1.01f, std::numeric_limits<float>::quiet_NaN(),
           std::numeric_limits<float>::infinity()}) {
         aicore_yolo_options_set_conf_thres(opts, invalid);
         aicore_yolo_options_set_iou_thres(opts, invalid);
-        AICORE_CHECK(aicore_yolo_options_get_conf_thres(opts) == 1.0f);
-        AICORE_CHECK(aicore_yolo_options_get_iou_thres(opts) == 1.0f);
+        EXPECT_EQ(aicore_yolo_options_get_conf_thres(opts), 1.0f);
+        EXPECT_EQ(aicore_yolo_options_get_iou_thres(opts), 1.0f);
     }
     aicore_yolo_options_set_conf_thres(opts, 0.5f);
     aicore_yolo_options_set_iou_thres(opts, 0.6f);
+    aicore_yolo_options_free(opts);
+}
 
+TEST(YoloCApiContract, NullSettersOpenVocabularyAndDefaultThresholds) {
+    aicore_yolo_options* opts = aicore_yolo_options_new();
+    EXPECT_NE(opts, nullptr);
     // Null guards on every setter (must be safe no-ops).
     aicore_yolo_options_set_device(nullptr, "cpu");
     aicore_yolo_options_set_threads(nullptr, 4);
@@ -102,6 +155,7 @@ int main() {
     aicore_yolo_options_set_iou_thres(nullptr, 0.6f);
     aicore_yolo_options_set_top_k(nullptr, 42);
     aicore_yolo_options_set_input_size(nullptr, 640, 480);
+    aicore_yolo_options_set_letterbox_auto(nullptr, 0);
     aicore_yolo_options_set_log_level(nullptr, 1);
     aicore_yolo_options_set_keep_all_ops(nullptr, 1);
     aicore_yolo_options_set_profile_ops(nullptr, 1);
@@ -116,35 +170,40 @@ int main() {
     aicore_yolo_options_set_text_model(nullptr, "x.gguf");
     aicore_yolo_options_set_text_model(opts, nullptr);  // clears
     // NULL options expose the documented defaults (not zero).
-    AICORE_CHECK(aicore_yolo_options_get_conf_thres(nullptr) == 0.25f);
-    AICORE_CHECK(aicore_yolo_options_get_iou_thres(nullptr) == 0.7f);
+    EXPECT_EQ(aicore_yolo_options_get_conf_thres(nullptr), 0.25f);
+    EXPECT_EQ(aicore_yolo_options_get_iou_thres(nullptr), 0.7f);
+    aicore_yolo_options_free(opts);
+}
 
+TEST(YoloCApiContract, FailedLoadIntrospectionInferenceAndRecovery) {
+    aicore_yolo_options* opts = aicore_yolo_options_new();
+    EXPECT_NE(opts, nullptr);
+    aicore_yolo_options_set_device(opts, "cpu");
     // Loading a nonexistent file must fail cleanly and report an error.
     aicore_yolo_ctx* ctx =
             aicore_yolo_load_opts("/nonexistent/yolo.gguf", opts);
-    AICORE_CHECK(ctx != nullptr);  // ctx is allocated; model inside is null
-    AICORE_CHECK(aicore_yolo_is_ready(ctx) == 0);
-    AICORE_CHECK(aicore_yolo_last_error(ctx) != nullptr);
-    AICORE_CHECK(std::strcmp(aicore_yolo_context_task(ctx), "") == 0);
-    AICORE_CHECK(aicore_yolo_context_model_name(ctx) != nullptr);
-    AICORE_CHECK(aicore_yolo_context_image_size(ctx) == 0);
-    AICORE_CHECK(aicore_yolo_context_num_classes(ctx) == 0);
-    AICORE_CHECK(aicore_yolo_context_end2end(ctx) == 0);
-    AICORE_CHECK(aicore_yolo_context_device(ctx) != nullptr);
+    EXPECT_NE(ctx, nullptr);  // ctx is allocated; model inside is null
+    EXPECT_EQ(aicore_yolo_is_ready(ctx), 0);
+    EXPECT_NE(aicore_yolo_last_error(ctx), nullptr);
+    EXPECT_EQ(std::strcmp(aicore_yolo_context_task(ctx), ""), 0);
+    EXPECT_NE(aicore_yolo_context_model_name(ctx), nullptr);
+    EXPECT_EQ(aicore_yolo_context_image_size(ctx), 0);
+    EXPECT_EQ(aicore_yolo_context_num_classes(ctx), 0);
+    EXPECT_EQ(aicore_yolo_context_end2end(ctx), 0);
+    EXPECT_NE(aicore_yolo_context_device(ctx), nullptr);
     // No model loaded -> no engine -> threads must read as 0.
-    AICORE_CHECK(aicore_yolo_context_threads(ctx) == 0);
-    AICORE_CHECK(aicore_yolo_context_attention_accumulation(ctx) == -1);
+    EXPECT_EQ(aicore_yolo_context_threads(ctx), 0);
+    EXPECT_EQ(aicore_yolo_context_attention_accumulation(ctx), -1);
 
     aicore_yolo_timings timings{};
-    AICORE_CHECK(aicore_yolo_last_timings(ctx, &timings) == -1);
-    AICORE_CHECK(aicore_yolo_last_timings(ctx, nullptr) == -1);
+    EXPECT_EQ(aicore_yolo_last_timings(ctx, &timings), -1);
+    EXPECT_EQ(aicore_yolo_last_timings(ctx, nullptr), -1);
     aicore_pipeline_timings pipeline_timings{};
-    AICORE_CHECK(aicore_yolo_last_pipeline_timings(ctx, &pipeline_timings) ==
-                 -1);
-    AICORE_CHECK(aicore_yolo_last_pipeline_timings(ctx, nullptr) == -1);
+    EXPECT_EQ(aicore_yolo_last_pipeline_timings(ctx, &pipeline_timings), -1);
+    EXPECT_EQ(aicore_yolo_last_pipeline_timings(ctx, nullptr), -1);
     aicore_yolo_depth_stats depth_stats{};
-    AICORE_CHECK(aicore_yolo_last_depth_stats(ctx, &depth_stats) == -1);
-    AICORE_CHECK(aicore_yolo_last_depth_stats(ctx, nullptr) == -1);
+    EXPECT_EQ(aicore_yolo_last_depth_stats(ctx, &depth_stats), -1);
+    EXPECT_EQ(aicore_yolo_last_depth_stats(ctx, nullptr), -1);
 
     // Inference entry points must reject a ctx with no loaded model.
     static const uint8_t kRgb[3 * 3 * 3] = {
@@ -152,69 +211,72 @@ int main() {
             255, 255, 0, 255, 128, 128, 128, 64, 64,  64,  32,  32, 32};
     const aicore_image_view image{kRgb, 3, 3, 9, AICORE_IMAGE_RGB8};
     char* json = aicore_yolo_detect_rgb_json(ctx, kRgb, 3, 3);
-    AICORE_CHECK(json == nullptr);
+    EXPECT_EQ(json, nullptr);
     char* json_path = aicore_yolo_detect_path_json(ctx, "/nonexistent/x.png");
-    AICORE_CHECK(json_path == nullptr);
+    EXPECT_EQ(json_path, nullptr);
 
     int32_t dw = 0, dh = 0;
     float* depth = aicore_yolo_depth_rgb(ctx, kRgb, 3, 3, &dw, &dh);
-    AICORE_CHECK(depth == nullptr);
+    EXPECT_EQ(depth, nullptr);
     float* depth_path =
             aicore_yolo_depth_path(ctx, "/nonexistent/x.png", &dw, &dh);
-    AICORE_CHECK(depth_path == nullptr);
-    AICORE_CHECK(aicore_yolo_last_depth_json(ctx) == nullptr);
-    AICORE_CHECK(aicore_yolo_depth_image(ctx, &image, &dw, &dh) == nullptr);
-    AICORE_CHECK(aicore_yolo_depth_image(ctx, nullptr, &dw, &dh) == nullptr);
+    EXPECT_EQ(depth_path, nullptr);
+    EXPECT_EQ(aicore_yolo_last_depth_json(ctx), nullptr);
+    EXPECT_EQ(aicore_yolo_depth_image(ctx, &image, &dw, &dh), nullptr);
+    EXPECT_EQ(aicore_yolo_depth_image(ctx, nullptr, &dw, &dh), nullptr);
 
     aicore_yolo_segment_result* seg = aicore_yolo_seg_rgb(ctx, kRgb, 3, 3);
-    AICORE_CHECK(seg == nullptr);
-    AICORE_CHECK(aicore_yolo_seg_image(ctx, &image) == nullptr);
-    AICORE_CHECK(aicore_yolo_seg_det_count(nullptr) == 0);
-    AICORE_CHECK(aicore_yolo_seg_det_at(nullptr, 0).score == 0.0f);
-    AICORE_CHECK(aicore_yolo_seg_det_class_name(nullptr, 0) == nullptr);
-    AICORE_CHECK(aicore_yolo_seg_mask_at(nullptr, 0).data == nullptr);
+    EXPECT_EQ(seg, nullptr);
+    EXPECT_EQ(aicore_yolo_seg_image(ctx, &image), nullptr);
+    EXPECT_EQ(aicore_yolo_seg_det_count(nullptr), 0);
+    EXPECT_EQ(aicore_yolo_seg_det_at(nullptr, 0).score, 0.0f);
+    EXPECT_EQ(aicore_yolo_seg_det_class_name(nullptr, 0), nullptr);
+    EXPECT_EQ(aicore_yolo_seg_mask_at(nullptr, 0).data, nullptr);
 
     // Detect typed accessors: NULL ctx and model-less ctx are null-safe
     // (no engine -> no detections -> no names).
-    AICORE_CHECK(aicore_yolo_detection_count(nullptr) == -1);
-    AICORE_CHECK(aicore_yolo_detection_count(ctx) == 0);
-    AICORE_CHECK(aicore_yolo_detection_at(nullptr, 0).score == 0.0f);
-    AICORE_CHECK(aicore_yolo_detection_class_name(nullptr, 0) == nullptr);
-    AICORE_CHECK(aicore_yolo_detection_class_name(ctx, 0) == nullptr);
+    EXPECT_EQ(aicore_yolo_detection_count(nullptr), -1);
+    EXPECT_EQ(aicore_yolo_detection_count(ctx), 0);
+    EXPECT_EQ(aicore_yolo_detection_at(nullptr, 0).score, 0.0f);
+    EXPECT_EQ(aicore_yolo_detection_class_name(nullptr, 0), nullptr);
+    EXPECT_EQ(aicore_yolo_detection_class_name(ctx, 0), nullptr);
 
     // New-task inference entry points must reject a ctx with no loaded
     // model, and their accessors must be null-safe.
-    AICORE_CHECK(aicore_yolo_pose_rgb(ctx, kRgb, 3, 3) == nullptr);
-    AICORE_CHECK(aicore_yolo_obb_rgb(ctx, kRgb, 3, 3) == nullptr);
-    AICORE_CHECK(aicore_yolo_semantic_rgb(ctx, kRgb, 3, 3) == nullptr);
-    AICORE_CHECK(aicore_yolo_classify_rgb(ctx, kRgb, 3, 3) == nullptr);
-    AICORE_CHECK(aicore_yolo_pose_image(ctx, &image) == nullptr);
-    AICORE_CHECK(aicore_yolo_obb_image(ctx, &image) == nullptr);
-    AICORE_CHECK(aicore_yolo_semantic_image(ctx, &image) == nullptr);
-    AICORE_CHECK(aicore_yolo_classify_image(ctx, &image) == nullptr);
-    AICORE_CHECK(aicore_yolo_pose_det_count(nullptr) == 0);
-    AICORE_CHECK(aicore_yolo_pose_det_at(nullptr, 0).score == 0.0f);
-    AICORE_CHECK(aicore_yolo_pose_kpt_count(nullptr) == 0);
-    AICORE_CHECK(aicore_yolo_pose_kpt_at(nullptr, 0, 0).x == 0.0f);
-    AICORE_CHECK(aicore_yolo_pose_det_class_name(nullptr, 0) == nullptr);
-    AICORE_CHECK(aicore_yolo_obb_count(nullptr) == 0);
-    AICORE_CHECK(aicore_yolo_obb_at(nullptr, 0).score == 0.0f);
-    AICORE_CHECK(aicore_yolo_obb_class_name(nullptr, 0) == nullptr);
-    AICORE_CHECK(aicore_yolo_semantic_class_map(nullptr).data == nullptr);
-    AICORE_CHECK(aicore_yolo_semantic_num_classes(nullptr) == 0);
-    AICORE_CHECK(aicore_yolo_semantic_class_name(nullptr, 0) == nullptr);
-    AICORE_CHECK(aicore_yolo_classify_count(nullptr) == 0);
-    AICORE_CHECK(aicore_yolo_classify_prob_at(nullptr, 0) == 0.0f);
-    AICORE_CHECK(aicore_yolo_classify_class_name(nullptr, 0) == nullptr);
-    AICORE_CHECK(aicore_yolo_context_has_text_input(nullptr) == 0);
-    AICORE_CHECK(aicore_yolo_context_has_text_input(ctx) == 0);
+    EXPECT_EQ(aicore_yolo_pose_rgb(ctx, kRgb, 3, 3), nullptr);
+    EXPECT_EQ(aicore_yolo_obb_rgb(ctx, kRgb, 3, 3), nullptr);
+    EXPECT_EQ(aicore_yolo_semantic_rgb(ctx, kRgb, 3, 3), nullptr);
+    EXPECT_EQ(aicore_yolo_classify_rgb(ctx, kRgb, 3, 3), nullptr);
+    EXPECT_EQ(aicore_yolo_pose_image(ctx, &image), nullptr);
+    EXPECT_EQ(aicore_yolo_obb_image(ctx, &image), nullptr);
+    EXPECT_EQ(aicore_yolo_semantic_image(ctx, &image), nullptr);
+    EXPECT_EQ(aicore_yolo_classify_image(ctx, &image), nullptr);
+    EXPECT_EQ(aicore_yolo_pose_det_count(nullptr), 0);
+    EXPECT_EQ(aicore_yolo_pose_det_at(nullptr, 0).score, 0.0f);
+    EXPECT_EQ(aicore_yolo_pose_kpt_count(nullptr), 0);
+    EXPECT_EQ(aicore_yolo_pose_kpt_name(nullptr, -1), nullptr);
+    EXPECT_EQ(aicore_yolo_pose_kpt_name(nullptr, 0), nullptr);
+    EXPECT_EQ(aicore_yolo_pose_annotation_style(nullptr), nullptr);
+    EXPECT_EQ(aicore_yolo_pose_kpt_at(nullptr, 0, 0).x, 0.0f);
+    EXPECT_EQ(aicore_yolo_pose_det_class_name(nullptr, 0), nullptr);
+    EXPECT_EQ(aicore_yolo_obb_count(nullptr), 0);
+    EXPECT_EQ(aicore_yolo_obb_at(nullptr, 0).score, 0.0f);
+    EXPECT_EQ(aicore_yolo_obb_class_name(nullptr, 0), nullptr);
+    EXPECT_EQ(aicore_yolo_semantic_class_map(nullptr).data, nullptr);
+    EXPECT_EQ(aicore_yolo_semantic_num_classes(nullptr), 0);
+    EXPECT_EQ(aicore_yolo_semantic_class_name(nullptr, 0), nullptr);
+    EXPECT_EQ(aicore_yolo_classify_count(nullptr), 0);
+    EXPECT_EQ(aicore_yolo_classify_prob_at(nullptr, 0), 0.0f);
+    EXPECT_EQ(aicore_yolo_classify_class_name(nullptr, 0), nullptr);
+    EXPECT_EQ(aicore_yolo_context_has_text_input(nullptr), 0);
+    EXPECT_EQ(aicore_yolo_context_has_text_input(ctx), 0);
 
     // Host-weight memory management: no engine loaded -> both must fail
     // cleanly (release/ensure need a live session).
-    AICORE_CHECK(aicore_yolo_release_host_weights(nullptr) == -1);
-    AICORE_CHECK(aicore_yolo_ensure_host_weights(nullptr) == -1);
-    AICORE_CHECK(aicore_yolo_release_host_weights(ctx) == -1);
-    AICORE_CHECK(aicore_yolo_ensure_host_weights(ctx) == -1);
+    EXPECT_EQ(aicore_yolo_release_host_weights(nullptr), -1);
+    EXPECT_EQ(aicore_yolo_ensure_host_weights(nullptr), -1);
+    EXPECT_EQ(aicore_yolo_release_host_weights(ctx), -1);
+    EXPECT_EQ(aicore_yolo_ensure_host_weights(ctx), -1);
 
     // set_detect_thresholds no-ops on NULL and accepts normal values.
     aicore_yolo_set_detect_thresholds(nullptr, 0.5f, 0.6f, 100);  // no-op
@@ -225,46 +287,52 @@ int main() {
     // zeroed rows for any index. Recovery rows only appear after a real
     // inference (model tier covers the numeric path).
     aicore_yolo_set_track_recovery(nullptr, 1);  // no-op
-    AICORE_CHECK(aicore_yolo_recovery_count(nullptr) == -1);
+    EXPECT_EQ(aicore_yolo_recovery_count(nullptr), -1);
     aicore_yolo_set_track_recovery(ctx, 1);
-    AICORE_CHECK(aicore_yolo_recovery_count(ctx) == 0);
+    EXPECT_EQ(aicore_yolo_recovery_count(ctx), 0);
     const aicore_yolo_detection rec = aicore_yolo_recovery_at(ctx, 0);
-    AICORE_CHECK(rec.score == 0.0f && rec.class_id == 0);
+    EXPECT_TRUE(rec.score == 0.0f && rec.class_id == 0);
     aicore_yolo_set_track_recovery(ctx, 0);
-    AICORE_CHECK(aicore_yolo_recovery_count(ctx) == 0);
+    EXPECT_EQ(aicore_yolo_recovery_count(ctx), 0);
 
     aicore_yolo_free(ctx);
     aicore_yolo_options_free(opts);
+}
 
+TEST(YoloCApiContract, NullIntrospection) {
     // Introspection on null ctx must not crash and return empty values.
-    AICORE_CHECK(aicore_yolo_context_task(nullptr) == nullptr ||
-                 std::strcmp(aicore_yolo_context_task(nullptr), "") == 0);
-    AICORE_CHECK(aicore_yolo_context_device(nullptr) != nullptr);
-    AICORE_CHECK(aicore_yolo_context_threads(nullptr) == 0);
+    EXPECT_TRUE(aicore_yolo_context_task(nullptr) == nullptr ||
+                std::strcmp(aicore_yolo_context_task(nullptr), "") == 0);
+    EXPECT_NE(aicore_yolo_context_device(nullptr), nullptr);
+    EXPECT_EQ(aicore_yolo_context_threads(nullptr), 0);
+}
 
+TEST(YoloCApiContract, MissingImageLoaderClearsOutputs) {
     // Image loader: nonexistent path must fail and zero the outputs.
     uint8_t* rgb = nullptr;
     int32_t iw = 0, ih = 0;
-    AICORE_CHECK(aicore_yolo_load_path_rgb("/nonexistent/x.png", &rgb, &iw,
-                                           &ih) == -1);
-    AICORE_CHECK(rgb == nullptr && iw == 0 && ih == 0);
-    AICORE_CHECK(aicore_yolo_load_path_rgb(nullptr, &rgb, &iw, &ih) == -1);
+    EXPECT_EQ(aicore_yolo_load_path_rgb("/nonexistent/x.png", &rgb, &iw, &ih),
+              -1);
+    EXPECT_TRUE(rgb == nullptr && iw == 0 && ih == 0);
+    EXPECT_EQ(aicore_yolo_load_path_rgb(nullptr, &rgb, &iw, &ih), -1);
+}
 
+TEST(YoloCApiContract, CatalogRolePartitionAndTextConditioning) {
     // Model catalog contract: task-tagged entries over the full published
     // release (230 = 3 quant x 77 variants minus the bridge's unpublished
     // f32; the 77 include the 5 native reid encoders published 2026-09-19;
-    // counts must be stable).
+    // counts must be stable), plus one hundred and thirty-one pinned source
+    // conversion recipes.
     const int n_total = aicore_yolo_model_count(AICORE_YOLO_ROLE_ANY);
-    AICORE_CHECK(n_total > 0);
-    AICORE_CHECK(aicore_yolo_model_at(-1, AICORE_YOLO_ROLE_ANY) == nullptr);
-    AICORE_CHECK(aicore_yolo_model_at(n_total, AICORE_YOLO_ROLE_ANY) ==
-                 nullptr);
+    EXPECT_EQ(n_total, 361);
+    EXPECT_EQ(aicore_yolo_model_at(-1, AICORE_YOLO_ROLE_ANY), nullptr);
+    EXPECT_EQ(aicore_yolo_model_at(n_total, AICORE_YOLO_ROLE_ANY), nullptr);
     for (int i = 0; i < n_total; ++i) {
         const aicore_yolo_model_entry* e =
                 aicore_yolo_model_at(i, AICORE_YOLO_ROLE_ANY);
-        AICORE_CHECK(e != nullptr && e->filename != nullptr &&
-                     e->download_url != nullptr && e->display_name != nullptr &&
-                     e->license_note != nullptr && e->task != nullptr);
+        EXPECT_TRUE(e != nullptr && e->filename != nullptr &&
+                    e->download_url != nullptr && e->display_name != nullptr &&
+                    e->license_note != nullptr && e->task != nullptr);
     }
     // Per-role counts: 77 variants x 3 quants, partitioned by role.
     struct RoleCount {
@@ -272,53 +340,242 @@ int main() {
         int expected;
     };
     const RoleCount kRoleCounts[] = {
-            {AICORE_YOLO_ROLE_DETECTION, 30},  // 10 detect x 3
-            {AICORE_YOLO_ROLE_DEPTH, 15},      // 5 depth x 3
-            {AICORE_YOLO_ROLE_SEGMENT, 30},    // 10 closed-set seg x 3
-            {AICORE_YOLO_ROLE_POSE, 15},       // 5 pose x 3
-            {AICORE_YOLO_ROLE_OBB, 30},        // 10 obb (640 + 1024) x 3
-            {AICORE_YOLO_ROLE_CLASSIFY, 30},   // 5 cls + 5 native reid x 3
-            {AICORE_YOLO_ROLE_SEMANTIC, 30},   // 10 sem (640 + 1024) x 3
-            {AICORE_YOLO_ROLE_WORLD, 12},      // 4 world x 3
-            {AICORE_YOLO_ROLE_YOLOE, 30},      // 10 yoloe (incl. -pf) x 3
+            {AICORE_YOLO_ROLE_DETECTION,
+             120},  // 10 published + 23 x 3 + 5 x 2 + 11 F32 local
+            {AICORE_YOLO_ROLE_DEPTH, 15},    // 5 depth x 3
+            {AICORE_YOLO_ROLE_SEGMENT, 33},  // 10 published + 1 local x 3
+            {AICORE_YOLO_ROLE_POSE,
+             27},  // 5 published + 3 local x 3 + 3 face F32
+            {AICORE_YOLO_ROLE_OBB, 36},  // 10 published + 2 local x 3
+            {AICORE_YOLO_ROLE_CLASSIFY,
+             38},  // 5 cls + 5 reid + 2 local x 3 + YOLOv5s x 2
+            {AICORE_YOLO_ROLE_SEMANTIC, 30},  // 10 sem (640 + 1024) x 3
+            {AICORE_YOLO_ROLE_WORLD, 24},     // 4 published + 4 source x 3
+            {AICORE_YOLO_ROLE_YOLOE, 30},     // 10 yoloe (incl. -pf) x 3
             {AICORE_YOLO_ROLE_TEXT, 8},  // 2 text towers x 3 + mclip f16+q8_0
     };
     int role_sum = 0;
     for (const RoleCount& rc : kRoleCounts) {
         const int n = aicore_yolo_model_count(rc.role);
-        AICORE_CHECK(n == rc.expected);
+        EXPECT_EQ(n, rc.expected);
         role_sum += n;
-        AICORE_CHECK(aicore_yolo_model_at(0, rc.role) != nullptr);
-        AICORE_CHECK(aicore_yolo_model_at(n, rc.role) == nullptr);
+        EXPECT_NE(aicore_yolo_model_at(0, rc.role), nullptr);
+        EXPECT_EQ(aicore_yolo_model_at(n, rc.role), nullptr);
     }
     // The roles partition the catalog.
-    AICORE_CHECK(role_sum == n_total);
+    EXPECT_EQ(role_sum, n_total);
+    for (const char* filename :
+         {"yolov6lite-l-face-source-f32.gguf",
+          "yolov6lite-m-face-source-f32.gguf",
+          "yolov6lite-s-face-source-f32.gguf",
+          "yolo11s-source-f32.gguf",
+          "yolo11s-source-f16.gguf",
+          "yolo11s-source-q8_0.gguf",
+          "yolo11s-seg-source-f32.gguf",
+          "yolo11s-seg-source-f16.gguf",
+          "yolo11s-seg-source-q8_0.gguf",
+          "yolo11s-pose-source-f32.gguf",
+          "yolo11s-pose-source-f16.gguf",
+          "yolo11s-pose-source-q8_0.gguf",
+          "yolo11s-obb-source-f32.gguf",
+          "yolo11s-obb-source-f16.gguf",
+          "yolo11s-obb-source-q8_0.gguf",
+          "yolov5s-cls-source-f32.gguf",
+          "yolov5s-cls-source-f16.gguf",
+          "yolo11s-cls-source-f32.gguf",
+          "yolo11s-cls-source-f16.gguf",
+          "yolo11s-cls-source-attention-f16-q8_0.gguf",
+          "yolov8s-cls-source-f32.gguf",
+          "yolov8s-cls-source-f16.gguf",
+          "yolov8s-cls-source-q8_0.gguf",
+          "yolov8n-pose-source-f32.gguf",
+          "yolov8n-pose-source-f16.gguf",
+          "yolov8n-pose-source-q8_0.gguf",
+          "yolov8s-obb-source-f32.gguf",
+          "yolov8s-obb-source-f16.gguf",
+          "yolov8s-obb-source-q8_0.gguf",
+          "yolov8s-worldv2-source-f32.gguf",
+          "yolov8s-worldv2-source-f16.gguf",
+          "yolov8s-worldv2-source-q8_0.gguf",
+          "yolov8m-worldv2-source-f32.gguf",
+          "yolov8m-worldv2-source-f16.gguf",
+          "yolov8m-worldv2-source-q8_0.gguf",
+          "yolov8l-worldv2-source-f32.gguf",
+          "yolov8l-worldv2-source-f16.gguf",
+          "yolov8l-worldv2-source-q8_0.gguf",
+          "yolov8x-worldv2-source-f32.gguf",
+          "yolov8x-worldv2-source-f16.gguf",
+          "yolov8x-worldv2-source-q8_0.gguf",
+          "yolov8n-oiv7-source-f32.gguf",
+          "yolov8n-oiv7-source-f16.gguf",
+          "yolov8n-oiv7-source-q8_0.gguf",
+          "yolov8s-oiv7-source-f32.gguf",
+          "yolov8s-oiv7-source-f16.gguf",
+          "yolov8s-oiv7-source-q8_0.gguf",
+          "yolov8m-oiv7-source-f32.gguf",
+          "yolov8m-oiv7-source-f16.gguf",
+          "yolov8m-oiv7-source-q8_0.gguf",
+          "yolov8l-oiv7-source-f32.gguf",
+          "yolov8l-oiv7-source-f16.gguf",
+          "yolov8l-oiv7-source-q8_0.gguf",
+          "yolov8x-oiv7-source-f32.gguf",
+          "yolov8x-oiv7-source-f16.gguf",
+          "yolov8x-oiv7-source-q8_0.gguf",
+          "yolov8x6-oiv7-source-f32.gguf",
+          "yolov8x6-oiv7-source-f16.gguf",
+          "yolov8x6-oiv7-source-q8_0.gguf",
+          "yolov8x-pose-p6-source-f32.gguf",
+          "yolov8x-pose-p6-source-f16.gguf",
+          "yolov8x-pose-p6-source-q8_0.gguf",
+          "yolov10n-source-f32.gguf",
+          "yolov10n-source-f16.gguf",
+          "yolov10n-source-q8_0.gguf",
+          "yolov10s-source-f32.gguf",
+          "yolov10s-source-f16.gguf",
+          "yolov10s-source-q8_0.gguf",
+          "yolov10m-source-f32.gguf",
+          "yolov10m-source-f16.gguf",
+          "yolov10m-source-q8_0.gguf",
+          "yolov10b-source-f32.gguf",
+          "yolov10b-source-f16.gguf",
+          "yolov10b-source-q8_0.gguf",
+          "yolov10l-source-f32.gguf",
+          "yolov10l-source-f16.gguf",
+          "yolov10l-source-q8_0.gguf",
+          "yolov10x-source-f32.gguf",
+          "yolov10x-source-f16.gguf",
+          "yolov10x-source-q8_0.gguf",
+          "yolov9c-source-f32.gguf",
+          "yolov9c-source-f16.gguf",
+          "yolov9c-source-q8_0.gguf",
+          "yolov9e-source-f32.gguf",
+          "yolov9e-source-f16.gguf",
+          "yolov9e-source-q8_0.gguf",
+          "gelan-c-source-f32.gguf",
+          "gelan-c-source-f16.gguf",
+          "gelan-c-source-f16-feature-regression-q8_0.gguf",
+          "gelan-e-source-f32.gguf",
+          "gelan-e-source-f16.gguf",
+          "gelan-e-source-q8_0.gguf",
+          "yolo12n-source-f32.gguf",
+          "yolo12n-source-backbone-f32-f16.gguf",
+          "yolo12n-source-backbone-f32-last-mlp-q8_0.gguf",
+          "yolo12s-source-f32.gguf",
+          "yolo12s-source-f16.gguf",
+          "yolo12s-source-mlp-q8_0.gguf",
+          "yolo12m-source-f32.gguf",
+          "yolo12m-source-f16.gguf",
+          "yolo12m-source-q8_0.gguf",
+          "yolo12l-source-f32.gguf",
+          "yolo12l-source-f16.gguf",
+          "yolo12l-source-q8_0.gguf",
+          "yolo12x-source-f32.gguf",
+          "yolo12x-source-backbone-head-f32-f16.gguf",
+          "yolo12x-source-q8_0.gguf",
+          "yolov7-source-f32.gguf",
+          "yolov7-source-f16.gguf",
+          "yolov7-source-small-path-f16-q8_0.gguf",
+          "yolov5n-source-f32.gguf",
+          "yolov5n-source-f16.gguf",
+          "yolov5s-source-f32.gguf",
+          "yolov5s-source-backbone-f32-f16.gguf",
+          "yolov5m-source-f32.gguf",
+          "yolov5m-source-f16.gguf",
+          "yolov5l-source-f32.gguf",
+          "yolov5l-source-f16.gguf",
+          "yolov5x-source-f32.gguf",
+          "yolov5x-source-f16.gguf",
+          "yolov6s-source-f32.gguf",
+          "yolov6s6-source-f32.gguf",
+          "yolov6s_mbla-source-f32.gguf",
+          "yolov6m_mbla-source-f32.gguf",
+          "yolov6l_mbla-source-f32.gguf",
+          "yolov6x_mbla-source-f32.gguf",
+          "gold_yolo_n-source-f32.gguf",
+          "gold_yolo_s-source-f32.gguf",
+          "gold_yolo_m-source-f32.gguf",
+          "gold_yolo_l-source-f32.gguf",
+          "doclayout_yolo-source-f32.gguf"}) {
+        const auto* entry = aicore_yolo_model_by_filename(filename);
+        ASSERT_NE(entry, nullptr);
+        const bool supplement =
+                std::strncmp(filename, "yolov5s-cls-", 12) == 0 ||
+                std::strncmp(filename, "yolov7-", 7) == 0 ||
+                std::strcmp(
+                        filename,
+                        "gelan-c-source-f16-feature-regression-q8_0.gguf") == 0;
+        const bool face =
+                std::strstr(filename, "-face-source-f32.gguf") != nullptr;
+        const std::string expectedUrl =
+                face ? std::string(
+                               "https://huggingface.co/Asher-1/YOLOv6Face-GGUF/"
+                               "resolve/"
+                               "cf23001e6d98efd3c715dbb11631086a07f10b5e/") +
+                                filename
+                     : std::string(
+                               "https://huggingface.co/Asher-1/"
+                               "AnyLabeling-GGUF/"
+                               "resolve/") +
+                                (supplement ? "832d14445627a223324666ff8431b974"
+                                              "28ff2e8f"
+                                            : "7d5471e6ce4781d4c21a116ec999e184"
+                                              "f9b2e6fa") +
+                                "/yolo_models/" + filename;
+        EXPECT_EQ(std::string(entry->download_url), expectedUrl);
+        const bool pose = face || std::strstr(filename, "-pose-") != nullptr;
+        const bool classify = std::strstr(filename, "-cls-") != nullptr;
+        EXPECT_STREQ(entry->task, classify                         ? "classify"
+                                  : pose                           ? "pose"
+                                  : std::strstr(filename, "-obb-") ? "obb"
+                                  : std::strstr(filename, "-seg-") ? "segment"
+                                                                   : "detect");
+        EXPECT_EQ(entry->end2end,
+                  (std::strncmp(filename, "yolov10", 7) == 0 ||
+                   std::strncmp(filename, "doclayout_yolo", 14) == 0)
+                          ? 1
+                          : 0);
+        const bool world = std::strstr(filename, "-worldv2-") != nullptr;
+        const bool sourceWorldMedium =
+                std::strstr(filename, "yolov8m-worldv2-") == filename;
+        EXPECT_EQ(entry->text_input, world ? 1 : 0);
+        EXPECT_FLOAT_EQ(entry->confidence_threshold, world && !sourceWorldMedium
+                                                             ? 0.1f
+                                                     : pose ? 0.5f
+                                                            : 0.25f);
+        EXPECT_FLOAT_EQ(entry->iou_threshold, world && !sourceWorldMedium ? 0.3f
+                                              : entry->end2end            ? 0.7f
+                                              : classify ? -1.0f
+                                              : pose     ? 0.6f
+                                              : std::strstr(filename, "-obb-")
+                                                      ? 0.7f
+                                                      : 0.45f);
+    }
     // World entries are text-conditioned detectors; YOLOE entries are
     // text-conditioned segmenters; text towers are their own task.
     const aicore_yolo_model_entry* world =
             aicore_yolo_model_by_filename("yolov8s-world-f16.gguf");
-    AICORE_CHECK(world != nullptr && world->text_input == 1 &&
-                 std::strcmp(world->task, "detect") == 0);
+    EXPECT_TRUE(world != nullptr && world->text_input == 1 &&
+                std::strcmp(world->task, "detect") == 0);
     const aicore_yolo_model_entry* yoloe =
             aicore_yolo_model_by_filename("yoloe-26n-seg-f16.gguf");
-    AICORE_CHECK(yoloe != nullptr && yoloe->text_input == 1 &&
-                 std::strcmp(yoloe->task, "segment") == 0);
+    EXPECT_TRUE(yoloe != nullptr && yoloe->text_input == 1 &&
+                std::strcmp(yoloe->task, "segment") == 0);
     const aicore_yolo_model_entry* clip =
             aicore_yolo_model_by_filename("clip-ViT-B-32-f16.gguf");
-    AICORE_CHECK(clip != nullptr && std::strcmp(clip->task, "text") == 0);
+    EXPECT_TRUE(clip != nullptr && std::strcmp(clip->task, "text") == 0);
     const aicore_yolo_model_entry* mclip =
             aicore_yolo_model_by_filename("mobileclip2_b-q8_0.gguf");
-    AICORE_CHECK(mclip != nullptr && std::strcmp(mclip->task, "text") == 0);
+    EXPECT_TRUE(mclip != nullptr && std::strcmp(mclip->task, "text") == 0);
     const aicore_yolo_model_entry* bridge =
             aicore_yolo_model_by_filename("mclip-labse-vitb32-f16.gguf");
-    AICORE_CHECK(bridge != nullptr && bridge->text_input == 1 &&
-                 std::strcmp(bridge->task, "text") == 0);
+    EXPECT_TRUE(bridge != nullptr && bridge->text_input == 1 &&
+                std::strcmp(bridge->task, "text") == 0);
     // The multilingual bridge is published in F16 + Q8_0 (no F32), with
     // Q8_0 listed first (default quant).
-    AICORE_CHECK(aicore_yolo_model_by_filename("mclip-labse-vitb32-f32.gguf") ==
-                 nullptr);
-    AICORE_CHECK(aicore_yolo_model_by_filename(
-                         "mclip-labse-vitb32-q8_0.gguf") != nullptr);
+    EXPECT_EQ(aicore_yolo_model_by_filename("mclip-labse-vitb32-f32.gguf"),
+              nullptr);
+    EXPECT_NE(aicore_yolo_model_by_filename("mclip-labse-vitb32-q8_0.gguf"),
+              nullptr);
     {
         // The first mclip entry is the Q8_0 default.
         bool saw_q8_first = false;
@@ -326,81 +583,89 @@ int main() {
              ++i) {
             const aicore_yolo_model_entry* e =
                     aicore_yolo_model_at(i, AICORE_YOLO_ROLE_TEXT);
-            AICORE_CHECK(e != nullptr);
+            EXPECT_NE(e, nullptr);
             if (std::strncmp(e->filename, "mclip-labse", 11) == 0) {
-                AICORE_CHECK(std::strcmp(e->filename,
-                                         "mclip-labse-vitb32-q8_0.gguf") == 0);
+                EXPECT_EQ(std::strcmp(e->filename,
+                                      "mclip-labse-vitb32-q8_0.gguf"),
+                          0);
                 saw_q8_first = true;
                 break;
             }
         }
-        AICORE_CHECK(saw_q8_first);
+        EXPECT_TRUE(saw_q8_first);
     }
 
     const aicore_yolo_model_entry* first =
             aicore_yolo_model_at(0, AICORE_YOLO_ROLE_ANY);
-    AICORE_CHECK(aicore_yolo_model_by_filename(first->filename) == first);
-    AICORE_CHECK(aicore_yolo_model_by_filename("nope.gguf") == nullptr);
-    AICORE_CHECK(aicore_yolo_model_download_base() != nullptr &&
-                 std::strstr(aicore_yolo_model_download_base(),
-                             "yolo_gguf_models") != nullptr);
+    EXPECT_EQ(aicore_yolo_model_by_filename(first->filename), first);
+    EXPECT_EQ(aicore_yolo_model_by_filename("nope.gguf"), nullptr);
+    EXPECT_TRUE(aicore_yolo_model_download_base() != nullptr &&
+                std::strstr(aicore_yolo_model_download_base(),
+                            "yolo_gguf_models") != nullptr);
+}
 
+TEST(YoloCApiContract,
+     ModelVerificationDistinguishesUnknownNameAndMissingFile) {
     // verify_model contract (no model assets needed): NULL safety, unknown
     // basename and open failure layers.
     aicore_yolo_verify_report vr{};
-    AICORE_CHECK(aicore_yolo_verify_model(nullptr, &vr) == -1);
-    AICORE_CHECK(aicore_yolo_verify_model("", &vr) == -1);
-    AICORE_CHECK(aicore_yolo_verify_model(nullptr, nullptr) == -1);
-    AICORE_CHECK(aicore_yolo_verify_model("/nonexistent/model.gguf", &vr) ==
-                 -1);
-    AICORE_CHECK(vr.filename_ok == 0);  // basename not in the catalog
+    EXPECT_EQ(aicore_yolo_verify_model(nullptr, &vr), -1);
+    EXPECT_EQ(aicore_yolo_verify_model("", &vr), -1);
+    EXPECT_EQ(aicore_yolo_verify_model(nullptr, nullptr), -1);
+    EXPECT_EQ(aicore_yolo_verify_model("/nonexistent/model.gguf", &vr), -1);
+    EXPECT_EQ(vr.filename_ok, 0);  // basename not in the catalog
 
     // Catalog-named file that does not exist: basename matches, open fails
     // before the size layer runs.
     aicore_yolo_verify_report vr2{};
-    AICORE_CHECK(aicore_yolo_verify_model("/nonexistent-dir/yolov8n-f16.gguf",
-                                          &vr2) == -1);
-    AICORE_CHECK(vr2.filename_ok == 1);
-    AICORE_CHECK(vr2.size_ok == 0);
-    AICORE_CHECK(vr2.hash_ok == 0);
-    AICORE_CHECK(vr2.magic_ok == 0);
-    AICORE_CHECK(vr2.task_ok == 0);
+    EXPECT_EQ(
+            aicore_yolo_verify_model("/nonexistent-dir/yolov8n-f16.gguf", &vr2),
+            -1);
+    EXPECT_EQ(vr2.filename_ok, 1);
+    EXPECT_EQ(vr2.size_ok, 0);
+    EXPECT_EQ(vr2.hash_ok, 0);
+    EXPECT_EQ(vr2.magic_ok, 0);
+    EXPECT_EQ(vr2.task_ok, 0);
+}
 
+TEST(YoloCApiContract, OwnedCacheAndEmptyContextInfoRelease) {
     // Cache dir / info json.
     char* dir = aicore_yolo_model_cache_dir();
-    AICORE_CHECK(dir != nullptr && std::strlen(dir) > 0);
+    EXPECT_TRUE(dir != nullptr && std::strlen(dir) > 0);
     aicore_yolo_free_buffer(dir);
 
     // info_json on a ctx with no model must not crash (returns NULL because
     // there is no model metadata to serialize).
     aicore_yolo_ctx* empty =
             aicore_yolo_load_opts("/nonexistent/y.gguf", nullptr);
-    AICORE_CHECK(empty != nullptr);
+    EXPECT_NE(empty, nullptr);
     char* info = aicore_yolo_info_json(empty);
     aicore_yolo_free_buffer(info);  // NULL is a valid no-op input
     aicore_yolo_free(empty);
+}
 
+TEST(YoloCApiContract, VisualPromptsClearAndDropDegenerateBoxes) {
     // ---- YOLOE visual prompts (SAVPE) contract ----
     // Null guards first: every new entry point must tolerate NULL.
     aicore_yolo_options_set_visual_prompts(nullptr, nullptr, 0);
-    AICORE_CHECK(aicore_yolo_options_get_visual_prompt_count(nullptr) == 0);
+    EXPECT_EQ(aicore_yolo_options_get_visual_prompt_count(nullptr), 0);
     // A dedicated options struct: the shared one above was already freed.
     aicore_yolo_options* vopts = aicore_yolo_options_new();
-    AICORE_CHECK(vopts != nullptr);
-    AICORE_CHECK(aicore_yolo_gguf_has_savpe(nullptr) == 0);
-    AICORE_CHECK(aicore_yolo_gguf_has_savpe("") == 0);
-    AICORE_CHECK(aicore_yolo_gguf_has_savpe("/nonexistent/y.gguf") == 0);
-    AICORE_CHECK(aicore_yolo_context_has_visual_prompts(nullptr) == 0);
+    EXPECT_NE(vopts, nullptr);
+    EXPECT_EQ(aicore_yolo_gguf_has_savpe(nullptr), 0);
+    EXPECT_EQ(aicore_yolo_gguf_has_savpe(""), 0);
+    EXPECT_EQ(aicore_yolo_gguf_has_savpe("/nonexistent/y.gguf"), 0);
+    EXPECT_EQ(aicore_yolo_context_has_visual_prompts(nullptr), 0);
     // Clearing (NULL array / count <= 0) must reset the count to 0.
     const float kBoxes[] = {10.f,  20.f,  110.f, 220.f,
                             300.f, 400.f, 500.f, 600.f};
     aicore_yolo_options_set_visual_prompts(vopts, kBoxes, 2);
-    AICORE_CHECK(aicore_yolo_options_get_visual_prompt_count(vopts) == 2);
+    EXPECT_EQ(aicore_yolo_options_get_visual_prompt_count(vopts), 2);
     aicore_yolo_options_set_visual_prompts(vopts, nullptr, 2);
-    AICORE_CHECK(aicore_yolo_options_get_visual_prompt_count(vopts) == 0);
+    EXPECT_EQ(aicore_yolo_options_get_visual_prompt_count(vopts), 0);
     aicore_yolo_options_set_visual_prompts(vopts, kBoxes, 2);
     aicore_yolo_options_set_visual_prompts(vopts, kBoxes, -1);
-    AICORE_CHECK(aicore_yolo_options_get_visual_prompt_count(vopts) == 0);
+    EXPECT_EQ(aicore_yolo_options_get_visual_prompt_count(vopts), 0);
     // Degenerate boxes (inverted / zero area / non-finite) are dropped; the
     // count only reflects usable prompts.
     const float kMixed[] = {10.f, 20.f, 110.f, 220.f,  // valid
@@ -408,19 +673,16 @@ int main() {
                             5.f,  5.f,  5.f,   5.f,    // zero area: dropped
                             0.f,  0.f,  30.f,  40.f};  // valid
     aicore_yolo_options_set_visual_prompts(vopts, kMixed, 4);
-    AICORE_CHECK(aicore_yolo_options_get_visual_prompt_count(vopts) == 2);
+    EXPECT_EQ(aicore_yolo_options_get_visual_prompt_count(vopts), 2);
     aicore_yolo_options_set_visual_prompts(vopts, nullptr, 0);
-    AICORE_CHECK(aicore_yolo_options_get_visual_prompt_count(vopts) == 0);
+    EXPECT_EQ(aicore_yolo_options_get_visual_prompt_count(vopts), 0);
 
     aicore_yolo_options_free(vopts);
+}
 
+TEST(YoloCApiContract, CpuWarmupAndIdempotentShutdown) {
     // Warmup on cpu must succeed without any model loaded.
-    AICORE_CHECK(aicore_yolo_warmup_backend("cpu") == 0);
+    EXPECT_EQ(aicore_yolo_warmup_backend("cpu"), 0);
     aicore_yolo_shutdown();
     aicore_yolo_shutdown();  // idempotent
-
-    if (failures == 0) {
-        std::printf("[yolo] contract test passed\n");
-    }
-    return failures;
 }

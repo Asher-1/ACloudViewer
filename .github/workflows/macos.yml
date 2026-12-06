@@ -15,6 +15,10 @@ on:
 
   release:
     types: [released]
+    # Product releases only: publishing a dependency release (e.g.
+    # linux/windows-prebuild-deps) must not trigger a tag build that would
+    # upload stray artifacts into it (observed on linux-prebuild-deps).
+    # Release events do not support tags filters; root jobs enforce v* below.
 
   pull_request:
     types: [opened, reopened, synchronize]  # Rebuild on new pushes to PR
@@ -34,18 +38,25 @@ jobs:
       contents: write  # upload
       actions: write   # release
     runs-on: ${{ matrix.os }}
-    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    if: >-
+      !contains(github.event.head_commit.message, '[skip ci]') &&
+      (github.event_name != 'release' || startsWith(github.ref, 'refs/tags/v'))
     strategy:
       fail-fast: false
       matrix:
         os: [macos-15]
-        python_version: ['3.12']
+        # One Python for the app on every branch: macOS ships Qt6 for every
+        # supported Python, so older interpreters add no dependency coverage.
+        # The wheels still build the full 3.10-3.13 range on main/tags.
+        python_version: ['3.13']
     env:
       BUILD_SHARED_LIBS: OFF
       BUILD_TENSORFLOW_OPS: OFF
       BUILD_PYTORCH_OPS: OFF
       LOW_MEM_USAGE: ON
       CONDA_DEP_FILE_CLOUDVIEWER: ".ci/conda_macos_cloudViewer.yml"
+      # macOS ships Qt6 only (conda-forge ships no py313 build of the Qt5 stack).
+      USE_QT6: ON
       CCACHE_DIR: ${{ github.workspace }}/.ccache
     steps:
       - name: Setup DEVELOPER_BUILD
@@ -60,6 +71,8 @@ jobs:
           echo "INSTALL_DIR=${HOME}/cloudViewer_install" >> $GITHUB_ENV
       - name: Checkout source code
         uses: actions/checkout@v4
+      - name: Test macOS Qt platform plugin bundling
+        run: python3 scripts/platforms/mac/bundle/test_deploy_qt_app.py
       - name: Restore compiler cache (stash)
         # AppleClang 15 -> 17 invalidated the old seed. The full 1.5 GB pool also
         # churned: run 40901140533 added 12,732 calls, 526 hits and 526 cleanups.
@@ -84,7 +97,7 @@ jobs:
 
       - name: Set up Python version
         run: |
-          sed -i "" "s/3.10/${{ matrix.python_version }}/g" ${{ env.CONDA_DEP_FILE_CLOUDVIEWER }}
+          sed -i "" "s/python=3\.[0-9]*/python=${{ matrix.python_version }}/" ${{ env.CONDA_DEP_FILE_CLOUDVIEWER }}
 
       # DGM: without caching, using conda on Windows takes a long time...
       - name: Set up Python environment
@@ -96,11 +109,6 @@ jobs:
       - name: Set up fixed CMake
         uses: ./.github/actions/setup-cmake
 
-      - name: Verify macOS test dependency loading
-        run: |
-          cmake -S core/tests/runtime-environment -B /tmp/test-runtime-environment
-          cmake --build /tmp/test-runtime-environment --parallel 2
-          ctest --test-dir /tmp/test-runtime-environment --output-on-failure
       
       - name: Install dependencies
         run: |
@@ -171,10 +179,14 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
 
+      - name: Unified C++ tests
+        run: cmake -DBUILD_DIR=build -DCONFIG=Release -P tests/Run.cmake
+
       - name: Upload build log
         # Persist the full build log (GitHub truncates very long step logs in
         # the UI). if: always() + continue-on-error: upload even when the build
-        # failed, so it can be inspected.
+        # failed, so it can be inspected. Run after the C++ tests so their
+        # LastTest.log and any native crash reports are included too.
         if: always()
         continue-on-error: true
         uses: actions/upload-artifact@v4
@@ -185,11 +197,6 @@ jobs:
             build/Testing/Temporary/LastTest.log
             ~/Library/Logs/DiagnosticReports/test_*.ips
           if-no-files-found: ignore
-
-      - name: qPythonRuntime native binding contracts
-        run: |
-          source util/ci_utils.sh
-          run_qpythonruntime_tests build native
 
       - name: Upload ACloudViewer app to GitHub artifacts
         uses: actions/upload-artifact@v4
@@ -258,13 +265,19 @@ jobs:
           bash scripts/platforms/mac/test_installer.sh \
             --installer-dir /tmp/acv-installer --install-dir "$HOME/ACloudViewer"
 
+      - name: Import embedded Python terminal modules
+        run: |
+          "${ACV_BINARY%/*}/../Resources/python/bin/python" -I -B -c 'import curses, readline'
+
       - name: Install agent harness
         run: |
           pip install -e "_cli-anything/acloudviewer/agent-harness[dev]"
 
       - name: qPythonRuntime installed binding contracts
         run: |
-          python -m pytest plugins/core/Standard/qPythonRuntime/tests/test_binding_contracts.py -q --acloudviewer_exe="$ACV_BINARY"
+          # A startup hang affects every binding case. Report its process
+          # stacks on the first failure instead of repeating the same timeout.
+          python -m pytest plugins/core/Standard/qPythonRuntime/tests/test_binding_contracts.py -qx --acloudviewer_exe="$ACV_BINARY"
 
       - name: Level 3 — Headless processing tests
         env:
@@ -287,13 +300,15 @@ jobs:
       contents: write  # upload
       actions: write   # release
     runs-on: ${{ matrix.os }}
-    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    if: >-
+      !contains(github.event.head_commit.message, '[skip ci]') &&
+      (github.event_name != 'release' || startsWith(github.ref, 'refs/tags/v'))
     strategy:
       fail-fast: false
       # https://github.community/t/how-to-conditionally-include-exclude-items-in-matrix-eg-based-on-branch/16853/6
       matrix:
         os: [macos-15]
-        python_version: ['3.10', '3.11', '3.12']
+        python_version: ['3.10', '3.11', '3.12', '3.13']
         is_main:
           - ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
         exclude:
@@ -301,9 +316,14 @@ jobs:
             python_version: '3.10'
           - is_main: false
             python_version: '3.11'
+          - is_main: false
+            python_version: '3.12'
 
     env:
-      CONDA_DEP_FILE: ".ci/conda_macos.yml"
+      CONDA_DEP_FILE: .ci/conda_macos.yml
+      # Read by util/ci_utils.sh build_mac_wheel -> -DUSE_QT6. macOS ships Qt6
+      # only (conda-forge ships no py313 build of the Qt5 stack's VTK 9.2.6).
+      USE_QT6: ON
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       # Keep PyTorch builds and tests enabled on the macOS 15 Apple Silicon runner.
       BUILD_PYTORCH_OPS: ON
@@ -350,7 +370,7 @@ jobs:
 
       - name: Set up Python version
         run: |
-          sed -i "" "s/3.10/${{ matrix.python_version }}/g" ${{ env.CONDA_DEP_FILE }}
+          sed -i "" "s/python=3\.[0-9]*/python=${{ matrix.python_version }}/" ${{ env.CONDA_DEP_FILE }}
 
       - name: Set up Python environment
         uses: conda-incubator/setup-miniconda@v3
@@ -481,7 +501,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15]
-        python_version: ['3.10', '3.11', '3.12']
+        python_version: ['3.10', '3.11', '3.12', '3.13']
         is_main:
           - ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
         exclude:
@@ -489,6 +509,8 @@ jobs:
             python_version: '3.10'
           - is_main: false
             python_version: '3.11'
+          - is_main: false
+            python_version: '3.12'
 
     env:
       # Keep PyTorch builds and tests enabled on the macOS 15 Apple Silicon runner.

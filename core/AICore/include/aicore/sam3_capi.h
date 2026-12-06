@@ -43,7 +43,9 @@ typedef struct aicore_sam3_tracker_ctx aicore_sam3_tracker_ctx;
 enum aicore_sam3_model_type {
     AICORE_SAM3_MODEL_SAM3 = 0,        /**< full SAM3 (ViT + text detector) */
     AICORE_SAM3_MODEL_SAM3_VISUAL = 1, /**< SAM3 visual-only (no text) */
+    AICORE_SAM3_MODEL_SAM_HQ = 3,      /**< SAM-HQ ViT-B/L/H */
     AICORE_SAM3_MODEL_SAM2 = 2,        /**< SAM2 / SAM2.1 Hiera */
+    AICORE_SAM3_MODEL_SAM = 4,         /**< original SAM ViT */
 };
 
 /** Creates a default options struct (device "auto", threads 0 = backend
@@ -63,6 +65,20 @@ AICORE_CAPI void aicore_sam3_options_set_threads(aicore_sam3_options* opts,
  *  SAM3, 1024 for SAM2.1). */
 AICORE_CAPI void aicore_sam3_options_set_encode_img_size(
         aicore_sam3_options* opts, int img_size);
+/** SAM2 execution contract. Native preserves the existing resize and backend
+ *  attention choices. X-AnyLabeling reuses the same model and graph with
+ *  float Pillow bilinear resizing and F32 matrix operands/accumulation.
+ *  CAMERA matches the original X-AnyLabeling camera predictor: OpenCV byte
+ *  resizing, exact GELU, F32 convolution/attention and BF16 memory rounding. */
+typedef enum {
+    AICORE_SAM2_PROFILE_NATIVE = 0,
+    AICORE_SAM2_PROFILE_XANYLABELING = 1,
+    AICORE_SAM2_PROFILE_CAMERA = 2
+} aicore_sam2_profile;
+/** Select a SAM2 profile at context creation (default NATIVE).
+ *  Returns 0 on success, -1 for NULL options or an unknown profile. */
+AICORE_CAPI int aicore_sam3_options_set_sam2_profile(aicore_sam3_options* opts,
+                                                     int profile);
 /** Text-detection score threshold (default 0.5). */
 AICORE_CAPI void aicore_sam3_options_set_score_threshold(
         aicore_sam3_options* opts, float score_threshold);
@@ -85,8 +101,8 @@ AICORE_CAPI void aicore_sam3_options_set_recondition_every(
 AICORE_CAPI void aicore_sam3_options_set_fill_hole_area(
         aicore_sam3_options* opts, int area);
 
-/** Load a SAM3 GGUF (sam3 / sam3-visual / sam2 / sam2.1 family; the model
- *  type is detected from GGUF metadata). Returns NULL on failure; inspect
+/** Load a SAM3 GGUF (sam3 / sam3-visual / sam2 / sam2.1 / sam-hq family; the
+ * model type is detected from GGUF metadata). Returns NULL on failure; inspect
  *  aicore_sam3_last_error() for the reason. */
 AICORE_CAPI aicore_sam3_ctx* aicore_sam3_load_opts(
         const char* gguf_path, const aicore_sam3_options* opts);
@@ -110,13 +126,15 @@ AICORE_CAPI void aicore_sam3_free_buffer(void* p);
 /** Model introspection. */
 /** Model family of the loaded model (see aicore_sam3_model_type). */
 AICORE_CAPI int aicore_sam3_context_model_type(const aicore_sam3_ctx* ctx);
-/** 1 when the model has no text/detector path (sam3-visual / sam2 family). */
+/** 1 when the model has no text/detector path (sam3-visual / sam2 / sam-hq). */
 AICORE_CAPI int aicore_sam3_context_visual_only(const aicore_sam3_ctx* ctx);
 /** Backend-RESOLVED name ("CUDA", "Vulkan", "Metal", "CPU"); owned by ctx. */
 AICORE_CAPI const char* aicore_sam3_context_backend_name(
         const aicore_sam3_ctx* ctx);
 /** Effective CPU thread count after the auto (<=0) resolution. */
 AICORE_CAPI int aicore_sam3_context_threads(const aicore_sam3_ctx* ctx);
+/** SAM2 execution profile selected at context creation; -1 for NULL. */
+AICORE_CAPI int aicore_sam3_context_sam2_profile(const aicore_sam3_ctx* ctx);
 
 /** Encode an image through the ViT backbone (+ FPN neck when \p pvs_only is
  *  0). Call once per image before aicore_sam3_segment_pcs / _pvs.
@@ -176,7 +194,7 @@ typedef struct aicore_sam3_pvs_prompt {
     int n_neg_points;
     aicore_sam3_box box;
     int use_box;   /**< 1 = box prompt active */
-    int multimask; /**< 1 = return the best of 3 masks */
+    int multimask; /**< 1 = return all 3 candidates with their IoU scores */
 } aicore_sam3_pvs_prompt;
 
 /** Typed segmentation result (detections + masks). */
@@ -202,6 +220,16 @@ AICORE_CAPI aicore_sam3_seg_result* aicore_sam3_segment_pvs_rgb(
         int32_t width,
         int32_t height,
         size_t row_stride_bytes);
+
+/** Borrowed stride-aware RGB image views. The view is never modified. */
+AICORE_CAPI aicore_sam3_seg_result* aicore_sam3_segment_pcs_image_view(
+        aicore_sam3_ctx* ctx,
+        const aicore_sam3_pcs_prompt* prompt,
+        const aicore_image_view* image);
+AICORE_CAPI aicore_sam3_seg_result* aicore_sam3_segment_pvs_image_view(
+        aicore_sam3_ctx* ctx,
+        const aicore_sam3_pvs_prompt* prompt,
+        const aicore_image_view* image);
 
 /** Number of detections in the segment result. */
 AICORE_CAPI int aicore_sam3_seg_det_count(const aicore_sam3_seg_result* res);
@@ -317,15 +345,15 @@ AICORE_CAPI int aicore_sam3_tracker_last_pipeline_timings(
         const aicore_sam3_tracker_ctx* tracker,
         aicore_pipeline_timings* out_timings);
 
-/** ---- Published model catalog (HF mirror Asher-1/sam3-gguf) ---- */
+/** ---- Model catalog (published assets and local conversion presets) ---- */
 
 typedef struct aicore_sam3_model_entry {
     const char* filename;     /**< e.g. "sam3-f16.gguf" */
-    const char* download_url; /**< full download URL */
+    const char* download_url; /**< full URL, or NULL for local conversion */
     const char* display_name; /**< human-readable */
     const char* quant_note;   /**< quantization description */
-    const char* model_family; /**< "sam3" | "sam3-visual" | "sam2.1" | "sam2" */
-    int64_t size_bytes;       /**< published asset size */
+    const char* model_family; /**< sam3, sam3-visual, sam2.1, sam2 or sam-hq */
+    int64_t size_bytes;       /**< exact asset size */
     int visual_only;          /**< 1 = no text prompt support */
 } aicore_sam3_model_entry;
 

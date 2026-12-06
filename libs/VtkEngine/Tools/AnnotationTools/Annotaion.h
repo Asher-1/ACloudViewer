@@ -14,7 +14,10 @@
 
 #include <vtkSmartPointer.h>
 
+#include "qVTK.h"
+
 class vtkPoints;
+class vtkBalloonWidget;
 
 #include <vector>
 
@@ -55,13 +58,13 @@ struct BoxLabel {
 
     std::string toString() {
         char buffer[200];
-        sprintf(buffer, "%s %f %f %f %f %f %f %f", type.c_str(), data[0],
-                data[1], data[2], data[3], data[4], data[5], data[6]);
+        snprintf(buffer, sizeof(buffer), "%s %f %f %f %f %f %f %f",
+                 type.c_str(), data[0], data[1], data[2], data[3], data[4],
+                 data[5], data[6]);
         return std::string(buffer);
     }
 };
 
-class vtkBalloonWidget;
 class vtkBoxWidgetCallback0;
 class vtkBoxWidgetCallback1;
 class vtkAnnotationBoxSource;
@@ -76,7 +79,7 @@ class vtkPolyDataMapper;
  * @class Annotation
  * @brief Single 3D bounding box annotation with interactive editing.
  */
-class Annotation {
+class QVTK_ENGINE_LIB_API Annotation {
     friend class Annotaions;
 
 public:
@@ -104,6 +107,10 @@ public:
     Annotation(vtkPoints* points, std::vector<int>& slice, std::string type_);
 
     ~Annotation();
+
+    // Anchor-point storage belongs to this annotation.
+    Annotation(const Annotation&) = delete;
+    Annotation& operator=(const Annotation&) = delete;
 
     /**
      * @brief getBoxLabel get boxLabel from annotaion tranformation
@@ -240,10 +247,15 @@ protected:
  * @brief Manages a collection of annotations with load/save and balloon
  * display.
  */
-class Annotaions {
+class QVTK_ENGINE_LIB_API Annotaions {
 public:
     /// @param interactor VTK interactor for balloon and box widgets.
     explicit Annotaions(vtkRenderWindowInteractor* interactor = nullptr);
+    ~Annotaions();
+
+    // The collection owns its annotations and label buffer.
+    Annotaions(const Annotaions&) = delete;
+    Annotaions& operator=(const Annotaions&) = delete;
 
     /// @param num Number of annotations to preserve (0 = all).
     void preserve(size_t num = 0);

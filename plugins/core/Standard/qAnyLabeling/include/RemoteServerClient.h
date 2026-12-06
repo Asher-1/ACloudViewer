@@ -10,6 +10,7 @@
 // aicore-boundary: remote-inference-transport
 // QNetwork carries user-configured inference requests; it does not download
 // or own local model assets.
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
@@ -34,7 +35,7 @@ public:
     struct Settings {
         QString serverUrl;
         QString apiKey;
-        int timeoutSec = 30;
+        int timeoutSec = 180;
     };
 
     explicit RemoteServerClient(QObject* parent = nullptr);
@@ -43,18 +44,45 @@ public:
     Settings settings() const;
 
     /** GET {server}/v1/models -> modelsFetched(data, error). "data" carries
-     *  model_id -> {classes, filter_classes, tasks...} exactly as served. */
+     *  model_id -> {classes, filter_classes, available_tasks...} exactly as
+     *  served. */
     void fetchModels();
 
-    /** POST {server}/v1/predict -> predictFinished(shapes, error). The
-     *  image travels as a base64 data URI: the original file bytes when
-     *  imagePath exists (lossless, upstream parity), otherwise the QImage
-     *  re-encoded as PNG. extraParams carries the upstream params object
-     *  (conf_threshold, iou_threshold, text_prompt, marks, current_task...). */
+    /** Upstream set_model_id / set_task: the selected model and task ride
+     *  every predict as params.filter_classes / params.current_task, and the
+     *  task decides which preview artifact belongs to the current image. */
+    void setModelId(const QString& modelId, const QJsonObject& modelInfo);
+    void setTask(const QString& taskId);
+    QString taskId() const { return m_taskId; }
+
+    /** Upstream get_batch_processing_mode: a task-level mode wins when the
+     *  selected task declares one, otherwise the model-level mode applies. */
+    QString batchProcessingMode() const;
+
+    /** POST {server}/v1/predict -> predictResult(data, error) and
+     *  predictFinished(data.shapes, error). The image travels as a base64
+     *  data URI: the original file bytes when imagePath exists (lossless,
+     *  upstream parity), otherwise the QImage re-encoded as PNG. extraParams
+     *  carries the upstream params object (conf_threshold, iou_threshold,
+     *  text_prompt, marks, current_task, filter_classes...). A text prompt is
+     *  sent verbatim for the wevisone_vl model and stripped of trailing
+     *  periods otherwise (upstream predict_shapes). */
     void predict(const QImage& image,
                  const QString& imagePath,
                  const QString& modelId,
                  const QVariantMap& extraParams);
+
+    /** Upstream _save_artifacts: validate alpha/mask/cutout PNGs, write them
+     *  as NNN_kind.png into a fresh <stem>_outputs_XXXX folder next to the
+     *  image (remote_outputs_XXXX in the temp dir without one) and compose
+     *  preview.png from the cutouts (maximum alpha per pixel). An empty
+     *  string means an invalid artifact or a failed write. */
+    static QString saveArtifacts(const QJsonArray& artifacts,
+                                 const QString& imagePath);
+
+    /** Upstream get_preview_path: the preview exported for (model, task,
+     *  image), empty when the last prediction for that key had no artifacts. */
+    QString previewPath(const QString& imagePath) const;
 
     /** One-shot tracker reset (upstream set_auto_labeling_reset_tracker):
      *  the next predict() injects params.reset_tracker=true and clears the
@@ -105,6 +133,9 @@ public:
 
 signals:
     void modelsFetched(const QJsonObject& data, const QString& error);
+    // data is the upstream response "data" object (shapes, description,
+    // replace, relations, artifacts); emitted before predictFinished.
+    void predictResult(const QJsonObject& data, const QString& error);
     void predictFinished(const QJsonArray& shapes, const QString& error);
     void videoInitFinished(const QString& sessionId, const QString& error);
     void videoPromptFinished(const QJsonArray& masks, const QString& error);
@@ -122,6 +153,11 @@ private:
     Settings m_settings;
     QString m_videoSessionId;
     QString m_videoModelId;
+    QString m_modelId;
+    QJsonValue m_filterClasses;
+    QString m_taskId;
+    QJsonObject m_modelInfo;
+    QHash<QString, QString> m_previewPaths;
     bool m_resetTracker = false;
     QByteArray m_streamBuffer;
 };

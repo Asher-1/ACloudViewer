@@ -126,6 +126,16 @@ bool writeZipArchive(const QString& path,
                      const QVector<ZipPayload>& payloads,
                      const std::function<bool()>& keepWriting,
                      QString* error) {
+    // Upstream os.replace swaps a symbolic link itself for the new archive.
+    // QSaveFile resolves the link and writes through it into the linked
+    // file, so a link that is not a source file is refused as well; a link to
+    // a source file was already rejected above as that source.
+    if (QFileInfo(path).isSymLink()) {
+        if (error)
+            *error =
+                    QStringLiteral("Export destination must be a regular file");
+        return false;
+    }
     QSaveFile zip(path);
     zip.setDirectWriteFallback(false);
     if (!zip.open(QIODevice::WriteOnly)) {
@@ -444,9 +454,6 @@ bool exportPointCloudDataset(const PointCloudDatasetExportOptions& options,
     QDir parent = QFileInfo(options.outputPath).absoluteDir();
     if (!parent.exists())
         return fail(QStringLiteral("Export parent folder does not exist"));
-    if (QFileInfo(options.outputPath).isSymLink())
-        return fail(
-                QStringLiteral("Export destination must be a regular file"));
 
     QVector<Entry> entries;
     QSet<QString> used;
@@ -466,14 +473,12 @@ bool exportPointCloudDataset(const PointCloudDatasetExportOptions& options,
     }
     for (int index = 0; index < options.frames.size(); ++index) {
         const PointCloudFrame& frame = options.frames.at(index);
-        const QFileInfo destination(options.outputPath);
         for (const QString& path :
              {frame.path, frame.labelPath, frame.cuboidPath}) {
             if (path.isEmpty()) continue;
-            const QFileInfo source(path);
-            if (destination.absoluteFilePath() == source.absoluteFilePath() ||
-                (!destination.canonicalFilePath().isEmpty() &&
-                 destination.canonicalFilePath() == source.canonicalFilePath()))
+            // Upstream resolve() equality and samefile(): the same path, a
+            // link to the source, or a hard link of it.
+            if (pointCloudSameFile(options.outputPath, path))
                 return fail(QStringLiteral(
                         "The export must not overwrite a source file"));
         }

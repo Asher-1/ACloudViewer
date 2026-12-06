@@ -53,6 +53,22 @@ struct RuntimeOptions {
     // legacy-quant weight path matters. Off by default — map_anything's own
     // behavior is unchanged; the querysplat task enables it per options.
     bool f32_accuracy = false;
+    // Debug-only F16 island A/B control (effective only in
+    // MAP_ANYTHING_ENABLE_DUMP builds): bit0 disables dec16, bit1 ph16,
+    // bit2 enc16 — the candidate-side mirror of the reference's
+    // MAPGGML_NO_DEC16 / MAPGGML_NO_PH16 / --f16-act same-binary switches,
+    // used by the upstream parity drift attribution. 0 = production gates.
+    int island_off = 0;
+    // Pi4 tracking: build the motion decoder (8 frame/global steps over the
+    // geometry-decoder initial/readout tokens) and export its patch tokens
+    // through VGGTOutputs::motion_tokens. Off by default - the official
+    // model only runs motion when query_frame is given, and the geometry
+    // path must stay bit-identical for the existing gates.
+    bool tracking = false;
+    // Pi4 tracking query frame: the frame whose pixels are tracked across
+    // all frames (official query_frame; the head's reference frame). The
+    // head runs in rotated order (s+q)%S and outputs are restored.
+    int query_frame = 0;
 };
 
 struct VGGTOutputs {
@@ -84,6 +100,23 @@ struct VGGTOutputs {
     // L2-normalized language-aligned embedding {2048} read out of the
     // final cached layer (empty when the GGUF carries no text head)
     std::vector<float> text_embedding;
+    // Pi4 tracking (RuntimeOptions::tracking): motion-decoder patch tokens
+    // {C, P, S} f32 in ggml ne0-fast layout (flat addr = c + C*(p + P*s)),
+    // i.e. the readout output minus the 5 register tokens. Empty otherwise.
+    std::vector<float> motion_tokens;
+    // Pi4 tracking head outputs (empty unless tracking): tracks_2d pixel
+    // coordinates {S, H, W, 2} (x, y) in the FULL-resolution grid, relative
+    // to the query frame; visibility / tracking confidence {S, H, W} are
+    // sigmoid PROBABILITIES (the official prediction convention).
+    std::vector<float> tracks;           // {S, H, W, 2}
+    std::vector<float> visibility;       // {S, H, W} probabilities
+    std::vector<float> track_conf;       // {S, H, W} probabilities
+    // Pi4 motion mask + lifted tracks (empty unless tracking):
+    // dynamic_mask {S, H, W} sigmoid probabilities; tracks_3d {S, H, W, 3}
+    // metric world points sampled at the track coordinates, NaN outside
+    // the frame (the official lift_tracks convention).
+    std::vector<float> dynamic_mask;     // {S, H, W} probabilities
+    std::vector<float> tracks_3d;        // {S, H, W, 3} metric, NaN-padded
     // Token-consumer support (RuntimeOptions::expose_tokens): the
     // aggregator's cached-layer outputs {2*embed_dim, Nagg, S} f32, appended
     // per layer in cached_layer_idx order (each block contiguous, ne[0]
@@ -136,7 +169,9 @@ class VGGTRuntime {
 
     // Public nested types: Impl is the vggt-omega builder (registered as
     // "vggt_omega"); VGGTImpl is the original-VGGT builder ("vggt");
-    // Pi3Impl is the Pi3 builder ("pi3"). All implement IGraphBuilder
+    // Pi3Impl is the Pi3 builder ("pi3"), Pi3XImpl Pi3-X ("pi3x"),
+    // MapAnythingImpl MapAnything ("mapanything"), Dust3rImpl DUSt3R
+    // ("dust3r"), Pi4Impl Pi4 ("pi4"). All implement IGraphBuilder
     // (see graph_builder.hpp).
     struct Impl;
     struct VGGTImpl;
@@ -144,6 +179,7 @@ class VGGTRuntime {
     struct Pi3XImpl;
     struct MapAnythingImpl;
     struct Dust3rImpl;
+    struct Pi4Impl;
 
    private:
     std::unique_ptr<Impl> impl_;

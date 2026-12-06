@@ -49,6 +49,14 @@ ExternalProject_Add(ext_pcl
         BUILD_ALWAYS 0
         INSTALL_DIR ${CLOUDVIEWER_EXTERNAL_INSTALL_DIR}
         UPDATE_COMMAND ""
+        # Boost >= 1.87 removed the asio APIs PCL 1.14.1's io grabbers (hdl /
+        # robot_eye / tim) use; rewrite them to the Boost-1.66+ equivalents
+        # (idempotent directory-wide script). CI only persists compiler
+        # caches, never the build tree, so the patch always runs there; an
+        # existing local build/pcl tree needs deleting to re-extract.
+        PATCH_COMMAND ${CMAKE_COMMAND}
+            -DSOURCE_DIR=<SOURCE_DIR>
+            -P ${CMAKE_CURRENT_LIST_DIR}/patch_boost_asio.cmake
         CMAKE_ARGS
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5
             ${ExternalProject_CMAKE_ARGS_hidden}

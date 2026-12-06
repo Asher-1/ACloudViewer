@@ -22,6 +22,35 @@ Two contracts exist against the upstream map-anything-ggml cpp_ggml reference
   measured 2-view 518x518 ceilings with headroom.  JPEG inputs are NOT covered:
   stb's built-in JPEG decoder and libjpeg disagree by up to +-3 LSB on a few
   percent of the pixels, which the model amplifies beyond these bounds.
+* ``frames-pi4`` -- same f32 input tensor as ``frames`` for the Pi4 checkpoint.
+  Pi4 feeds the camera/depth heads through a multi-level iterative depth
+  refiner that is numerically chaotic: the reference itself disagrees across
+  its own backends by more than AICore disagrees with it on the same backend
+  (sacre_coeur 3-view q8_0, depth mean |d|: reference cpu-vs-cuda 0.53,
+  AICore-vs-reference 0.13/0.26/0.45 on cpu/vulkan/cuda), so no exact or
+  pointwise bound exists.  The profile bounds the systematic error (mean
+  |d|) and the inlier mass (fraction of samples inside a tolerance) with
+  ceilings measured on that fixture with headroom, each tighter than the
+  reference's own cross-backend spread.
+* ``frames-ggml-drift`` -- the same f32 input tensor for the (model, backend)
+  pairs measured non-bit-exact against the pinned reference, so no exact
+  contract exists there.  Mechanisms behind the measured rows: on CPU every
+  K-quant checkpoint (the decoder/head q5_K/q6_K weights keep the native
+  vec_dot, whose Q8_K activation quantization differs between the pinned
+  AICore ggml and the reference ggml v0.24.0) plus pi3x / vggt-1b even in
+  f16/q8_0 (F32 vectorized reduction order); pi3x on CUDA (the reference
+  ggml-cuda is compiled -use_fast_math, so its approximate expf feeds
+  pi3x's exp(z) point map); ULP-level residues (<= 1.5e-5 points, 1.9e-6
+  pose) on the mapanything family (every quantization, CUDA/Vulkan), pi3-f16
+  (CUDA/Vulkan) and pi3x f16/q6_K (Vulkan).  Bit-exactness is a per-row
+  fact -- dust3r/omega/vggt-1b are bit-exact everywhere, pi3-q5_K/q8_0 on
+  CUDA/Vulkan -- so the rows are listed in
+  run_map_anything_upstream_parity.GGML_DRIFT_ROWS (the routing owner);
+  every other row is bit-exact under ``frames`` and must not be routed
+  here.
+  The profile bounds the systematic error (mean |d|), the small tensors
+  (pose / scale / text_embedding max |d|) and the inlier mass with ceilings
+  measured on that fixture with headroom.
 """
 
 import argparse
@@ -57,7 +86,94 @@ PROFILES = {
         # Stages diverge from the first conv on the image path; report only.
         "stage_atol": float("inf"),
     },
+    "frames-pi4": {
+        # Measured AICore-vs-reference (sacre_coeur 3 views, pi4 f16/q8_0):
+        # depth mean |d| 0.12-0.45 (reference mean depth 52), 98.2-99.95 % of
+        # the pixels within 5 %, conf mean |d| <= 1.2e-3 with >= 98.99 % of
+        # the pixels within 0.01, pose mean |d| <= 0.025 (translations up to
+        # 48), scale |d| <= 0.08 (35).  The reference's own cross-backend
+        # spread on the same tensor: depth mean |d| 0.45-0.53 / 97.3-97.5 %
+        # within 5 %, conf >= 98.98 % within 0.01, scale |d| up to 0.15.
+        "raw_atol": {"pose.bin": 0.6, "scale.bin": 0.2, "*": float("inf")},
+        "raw_mean_abs_max": {"depth.bin": 0.6, "conf.bin": 2.0e-3,
+                             "points.bin": 0.6, "local_points.bin": 0.5,
+                             "pose.bin": 0.05},
+        "raw_within": {"depth.bin": {"atol": 0.05, "rtol": 0.05,
+                                      "min_fraction": 0.97},
+                       "conf.bin": {"atol": 0.01, "rtol": 0.0,
+                                    "min_fraction": 0.985}},
+        "c2w_matrix_atol": 0.1,
+        "pose_center_atol": 0.1,
+        "pose_angle_deg_max": 0.1,
+        "stage_atol": float("inf"),
+    },
+    "frames-ggml-drift": {
+        # Measured AICore-vs-reference (sacre_coeur 3 views, dust3r 2, every
+        # GGML_DRIFT_ROWS row on its backend): pose max |d| <= 6.1e-2
+        # (mapanything-q5_K cpu; translations up to 48), scale |d| <= 7e-3
+        # (35), text_embedding max |d| <= 3.4e-3; depth mean |d| <= 2.8e-2
+        # (median depth 0.6-31) with >= 99.97 % of the pixels within
+        # 5 % + 5 %; conf mean |d| <= 4.4e-2 with >= 98.94 % within
+        # 5 % + 5 %; depth_conf mean |d| <= 2.2e-2 (all within); points
+        # mean |d| <= 2.0e-2; local_points mean |d| <= 6.8e-3.  Ceilings keep
+        # >= 1.5x headroom on the worst row (CPU K-quant) and >= 100x on the
+        # ULP-level rows.  Sparse depth/points outliers (max |d| up to 6.7
+        # on chaotic pixels) are bounded through mean and inlier mass only.
+        "raw_atol": {"pose.bin": 0.1, "scale.bin": 0.02,
+                     "text_embedding.bin": 0.01, "*": float("inf")},
+        "raw_mean_abs_max": {"depth.bin": 0.05, "conf.bin": 0.07,
+                             "depth_conf.bin": 0.06, "points.bin": 0.04,
+                             "local_points.bin": 0.03},
+        "raw_within": {"depth.bin": {"atol": 0.05, "rtol": 0.05,
+                                      "min_fraction": 0.995},
+                       "conf.bin": {"atol": 0.05, "rtol": 0.05,
+                                    "min_fraction": 0.98},
+                       "depth_conf.bin": {"atol": 0.05, "rtol": 0.05,
+                                          "min_fraction": 0.95}},
+        "c2w_matrix_atol": 0.1,
+        "pose_center_atol": 0.1,
+        "pose_angle_deg_max": 0.1,
+        "stage_atol": float("inf"),
+    },
 }
+
+
+# Defined after the table: it extends the frames-pi4 bounds in place.
+PROFILES["frames-pi4-tracking"] = {
+    # frames-pi4 plus the dense motion tracking head (--tracking).  The
+    # tracker consumes the chaotic refiner tokens, so its outputs inherit
+    # that regime plus their own.  Measured AICore-vs-reference (kart
+    # video, 8 frames stride 2, centre-cropped square 288 -> 512x512, q8_0,
+    # CUDA): the query frame is the exact identity grid on both sides,
+    # static pixels differ by 0.004 px and the error grows with the
+    # tracked displacement (up to 1e4 px outside the frame on
+    # low-visibility pixels); tracks mean |d| 1.15 px with 98.1 % within
+    # 5 px + 2 %; visibility / track_conf / dynamic_mask mean |d| <=
+    # 3.2e-3 with >= 99.8 % within 0.1; tracks_3d mean |d| 0.054 (median
+    # |ref| 1.8), 96.5 % within 5 % + 5 %, 0.37 % of the samples lifted on
+    # one side only (visibility right at the lifting threshold).  Ceilings
+    # keep >= 1.5x headroom on every row.  The reference tracker builds
+    # a square refinement grid and aborts on non-square frames, so this
+    # row needs a square feed.
+    **PROFILES["frames-pi4"],
+    "raw_mean_abs_max": {**PROFILES["frames-pi4"]["raw_mean_abs_max"],
+                         "tracks.bin": 2.0, "visibility.bin": 0.01,
+                         "track_conf.bin": 0.01, "dynamic_mask.bin": 0.01,
+                         "tracks_3d.bin": 0.12},
+    "raw_within": {**PROFILES["frames-pi4"]["raw_within"],
+                   "tracks.bin": {"atol": 5.0, "rtol": 0.02,
+                                  "min_fraction": 0.96},
+                   "visibility.bin": {"atol": 0.1, "rtol": 0.0,
+                                      "min_fraction": 0.99},
+                   "track_conf.bin": {"atol": 0.1, "rtol": 0.0,
+                                      "min_fraction": 0.99},
+                   "dynamic_mask.bin": {"atol": 0.1, "rtol": 0.0,
+                                        "min_fraction": 0.99},
+                   "tracks_3d.bin": {"atol": 0.05, "rtol": 0.05,
+                                     "min_fraction": 0.94}},
+    "raw_nan_mismatch_max": {"tracks_3d.bin": 0.01},
+}
+
 
 
 def parse_args():
@@ -117,6 +233,9 @@ def resolve_thresholds(args) -> None:
         args.pose_angle_deg_max = profile.get("pose_angle_deg_max", 1.0e-3)
     if args.stage_atol is None:
         args.stage_atol = profile.get("stage_atol", 1.0e-5)
+    args.raw_mean_abs_max = profile.get("raw_mean_abs_max", {})
+    args.raw_within = profile.get("raw_within", {})
+    args.raw_nan_mismatch_max = profile.get("raw_nan_mismatch_max", {})
 
 
 def raw_atol_for(args, name: str) -> float:
@@ -140,15 +259,41 @@ def read_f32(path: Path, count: int) -> np.ndarray:
     return values
 
 
-def tensor_stats(candidate: np.ndarray, reference: np.ndarray) -> dict:
-    delta = np.abs(candidate.astype(np.float64) - reference.astype(np.float64))
-    return {
-        "count": int(delta.size),
+def tensor_stats(candidate: np.ndarray, reference: np.ndarray,
+                 within: dict | None = None) -> dict:
+    candidate = candidate.astype(np.float64)
+    reference = reference.astype(np.float64)
+    # NaN-padded outputs (pi4 tracks_3d outside the frame): identical NaN
+    # positions are equal; a NaN on one side only is a mismatch.
+    cand_nan, ref_nan = np.isnan(candidate), np.isnan(reference)
+    # A NaN on one side only is a sample the two programs disagree about; it
+    # counts as a mismatch (outside every tolerance) and is excluded from the
+    # finite-sample statistics, so one such sample cannot poison mean_abs.
+    one_sided = cand_nan ^ ref_nan
+    both = cand_nan & ref_nan
+    keep = ~(cand_nan | ref_nan)
+    nan_mismatch = int(np.count_nonzero(one_sided))
+    candidate, reference = candidate[keep], reference[keep]
+    delta = np.abs(candidate - reference)
+    stats = {
+        "count": int(np.count_nonzero(keep)),
+        "nan_mismatch": nan_mismatch,
+        "nan_mismatch_fraction": float(nan_mismatch / max(1, int(one_sided.size))),
         "max_abs": float(delta.max(initial=0.0)),
-        "mean_abs": float(delta.mean() if delta.size else 0.0),
-        "median_abs": float(np.median(delta) if delta.size else 0.0),
-        "p95_abs": float(np.quantile(delta, 0.95) if delta.size else 0.0),
+        "mean_abs": float(delta.mean()) if delta.size else 0.0,
+        "median_abs": float(np.median(delta)) if delta.size else 0.0,
+        "p95_abs": float(np.quantile(delta, 0.95)) if delta.size else 0.0,
     }
+    if within is not None:
+        # share of samples inside |d| <= atol + rtol * |reference| over the
+        # samples finite on both sides; a one-sided NaN is outside.
+        limit = within["atol"] + within["rtol"] * np.abs(reference)
+        inside = int(np.count_nonzero(delta <= limit))
+        # Denominator: every sample that is not NaN on both sides.
+        compared = delta.size + nan_mismatch
+        stats["within_fraction"] = (float(inside / compared)
+                                     if compared else 1.0)
+    return stats
 
 
 def pose_to_c2w(pose: np.ndarray) -> np.ndarray:
@@ -326,7 +471,10 @@ def main() -> int:
                              "c2w_matrix_atol": args.c2w_matrix_atol,
                              "pose_center_atol": args.pose_center_atol,
                              "pose_angle_deg_max": args.pose_angle_deg_max,
-                             "stage_atol": args.stage_atol}}
+                             "stage_atol": args.stage_atol,
+                             "raw_mean_abs_max": args.raw_mean_abs_max,
+                             "raw_within": args.raw_within,
+                             "raw_nan_mismatch_max": args.raw_nan_mismatch_max}}
     try:
         candidate_bins = {path.name: path for path in args.candidate_raw.glob("*.bin")}
         reference_bins = {}
@@ -351,12 +499,28 @@ def main() -> int:
                         f"{name} element count {candidate.size} != {reference.size}")
                 continue
             raw_values[name] = (candidate, reference)
-            stats = tensor_stats(candidate, reference)
+            within = args.raw_within.get(name)
+            stats = tensor_stats(candidate, reference, within)
             report["raw"][name] = stats
             atol = raw_atol_for(args, name)
             if stats["max_abs"] > atol:
                 report["failures"].append(
                         f"{name} max_abs {stats['max_abs']:.9g} > {atol:.9g}")
+            mean_max = args.raw_mean_abs_max.get(name)
+            if mean_max is not None and stats["mean_abs"] > mean_max:
+                report["failures"].append(
+                        f"{name} mean_abs {stats['mean_abs']:.9g} > {mean_max:.9g}")
+            if within is not None and \
+                    stats["within_fraction"] < within["min_fraction"]:
+                report["failures"].append(
+                        f"{name} within_tolerance {stats['within_fraction']:.6f} < "
+                        f"{within['min_fraction']:.6f}")
+        nan_max = args.raw_nan_mismatch_max.get(name)
+        if nan_max is not None and \
+                stats.get("nan_mismatch_fraction", 0.0) > nan_max:
+            report["failures"].append(
+                    f"{name} one-sided NaN fraction "
+                    f"{stats['nan_mismatch_fraction']:.6g} > {nan_max:.6g}")
         if "camera_to_world.bin" in candidate_bins and "pose.bin" in raw_values:
             candidate_c2w = np.fromfile(candidate_bins["camera_to_world.bin"], dtype="<f4")
             reference_pose = raw_values["pose.bin"][1]

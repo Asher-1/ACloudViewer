@@ -1,13 +1,13 @@
 #pragma once
 
-
-#include "tasks/rfdetr/rfdetr.h"
-
-
 #include <cstdint>
 #include <string>
 #include <unordered_map>
 #include <vector>
+
+#include "tasks/rfdetr/image_io.hpp"
+#include "tasks/rfdetr/postprocess.hpp"
+#include "tasks/rfdetr/rfdetr.h"
 
 struct ggml_context;
 struct ggml_tensor;
@@ -24,45 +24,50 @@ namespace rfdetr {
  *
  * Schema: format version "2" — see docs/conversion.md. */
 struct Config {
-    std::string variant;          // "base" (only supported variant for now)
-    uint32_t image_size  = 0;
-    uint32_t patch_size  = 0;
+    std::string variant;  // "base" (only supported variant for now)
+    uint32_t image_size = 0;
+    uint32_t patch_size = 0;
     uint32_t num_queries = 0;
-    uint32_t group_detr  = 0;     // training-time groups; only group 0 used at inference
+    uint32_t group_detr =
+            0;  // training-time groups; only group 0 used at inference
     uint32_t num_classes = 0;
     std::vector<std::string> class_names;
     float preprocess_mean[3] = {0, 0, 0};
-    float preprocess_std[3]  = {1, 1, 1};
+    float preprocess_std[3] = {1, 1, 1};
     /* Optional in format v2 for backward compatibility. Newly converted
-     * RF-DETR >=1.9 models set this true; GGUFs without the
+     * RF-DETR >=1.9 models use BilinearNoAntialias; GGUFs without the
      * rfdetr.preprocess.resize_mode key keep the legacy resize (Qt-based
      * SmoothTransformation here) so their established outputs do not change. */
-    bool preprocess_bilinear_no_antialias = false;
+    RfDetrResizeMode preprocess_resize_mode = RfDetrResizeMode::Legacy;
+    RfDetrPostprocessMode postprocess_mode = RfDetrPostprocessMode::Legacy;
+    bool refpoints_wh_is_scale = false;
 
     struct {
-        uint32_t dim                  = 0;
-        uint32_t depth                = 0;
-        uint32_t heads                = 0;
-        uint32_t ffn_dim              = 0;
-        uint32_t num_windows          = 0;
+        uint32_t dim = 0;
+        uint32_t depth = 0;
+        uint32_t heads = 0;
+        uint32_t ffn_dim = 0;
+        uint32_t num_windows = 0;
         std::vector<uint32_t> global_attn_indices;
         std::vector<uint32_t> out_feature_indices;
         uint32_t pos_embed_train_size = 0;
     } backbone;
 
     struct {
-        uint32_t in_dim         = 0;
-        uint32_t out_dim        = 0;
+        uint32_t in_dim = 0;
+        uint32_t out_dim = 0;
         uint32_t bottleneck_dim = 0;
-        uint32_t n_bottlenecks  = 0;
+        uint32_t n_bottlenecks = 0;
+        bool fused_norm = false;
+        std::vector<uint32_t> scales{4};
     } projector;
 
     struct {
-        uint32_t layers              = 0;
-        uint32_t model_dim           = 0;
-        uint32_t ffn_dim             = 0;
-        uint32_t self_attn_heads     = 0;
-        uint32_t cross_attn_heads    = 0;
+        uint32_t layers = 0;
+        uint32_t model_dim = 0;
+        uint32_t ffn_dim = 0;
+        uint32_t self_attn_heads = 0;
+        uint32_t cross_attn_heads = 0;
         uint32_t cross_attn_n_levels = 0;
         uint32_t cross_attn_n_points = 0;
     } decoder;
@@ -76,8 +81,15 @@ struct Config {
      * (11 shared plus 6 per decoder layer) under `segmentation_head.*` and
      * the forward pass emits per-query masks at
      * (H / mask_downsample_ratio, W / mask_downsample_ratio). */
-    bool has_segmentation_head    = false;
+    bool has_segmentation_head = false;
     uint32_t mask_downsample_ratio = 4;
+
+    // The fixed segmentation export needs fused source reductions. Keep
+    // detection graph arithmetic independent of its postprocessing protocol.
+    bool uses_fused_source_math() const {
+        return has_segmentation_head &&
+               postprocess_mode == RfDetrPostprocessMode::XAnyLabeling;
+    }
 };
 
 /* Loaded model. Plan 2 populates `config` and `tensors` (ggml_tensor
@@ -85,8 +97,9 @@ struct Config {
  * buffer yet). Plan 3 will add a backend buffer + actual data load. */
 struct Model {
     Config config;
-    ::gguf_context* gguf  = nullptr;
-    ::ggml_context* meta  = nullptr;  // ggml_context produced by gguf_init_from_file
+    ::gguf_context* gguf = nullptr;
+    ::ggml_context* meta =
+            nullptr;  // ggml_context produced by gguf_init_from_file
     std::unordered_map<std::string, ::ggml_tensor*> tensors;
 
     /* Stashed during model_load so model_realize_weights can re-open the file

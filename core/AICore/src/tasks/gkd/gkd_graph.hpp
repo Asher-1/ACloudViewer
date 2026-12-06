@@ -139,9 +139,12 @@ private:
         ggml_tensor* input = nullptr;
         ggml_tensor* output = nullptr;
         ggml_context* ctx = nullptr;
-        ggml_gallocr_t galloc =
-                nullptr; // one gallocr per graph (shared gallocrs break on
-        ~VisionCache();  // graph changes)
+        // One gallocr per graph (shared gallocrs break on graph changes).
+        // reset() releases galloc then ctx and is idempotent; ~GkdSession
+        // calls it before returning the backend leases.
+        ggml_gallocr_t galloc = nullptr;
+        void reset();
+        ~VisionCache();
     } vcache_;
     struct TextCache {
         int n_texts = -1;
@@ -150,6 +153,7 @@ private:
         ggml_tensor* output = nullptr;
         ggml_context* ctx = nullptr;
         ggml_gallocr_t galloc = nullptr;
+        void reset();
         ~TextCache();
     } tcache_;
     struct DetectCache {
@@ -162,6 +166,7 @@ private:
         ggml_tensor* output = nullptr;  // {N, heat_hw} fused
         ggml_gallocr_t galloc = nullptr;
         ggml_context* ctx = nullptr;
+        void reset();
         ~DetectCache();
     } dcache_;
 

@@ -19,7 +19,10 @@ endif()
 ExternalProject_Add(
     ext_curl
     PREFIX curl
-    URL https://github.com/curl/curl/releases/download/curl-8_14_1/curl-8.14.1.tar.xz
+    # The GitHub asset CDN returned HTTP 618 in the Linux wheel job.
+    # Both upstream URLs provide the same checksum-pinned release archive.
+    URL https://curl.se/download/curl-8.14.1.tar.xz
+        https://github.com/curl/curl/releases/download/curl-8_14_1/curl-8.14.1.tar.xz
     URL_HASH SHA256=f4619a1e2474c4bbfedc88a7c2191209c8334b48fa1f4e53fd584cc12e9120dd
     DOWNLOAD_DIR "${CLOUDVIEWER_THIRD_PARTY_DOWNLOAD_DIR}/curl"
     CMAKE_ARGS
@@ -53,6 +56,11 @@ ExternalProject_Add(
         # libcurl silently gains ZSTD_* references that no Windows consumer
         # links, failing the pybind wheel with LNK2001.
         -DCURL_ZSTD=OFF
+        # USE_NGHTTP2 defaults to ON with auto-detection: whenever
+        # libnghttp2-dev is visible (e.g. Ubuntu 26.04), the static libcurl
+        # gains nghttp2_* references that consumers do not link, failing
+        # every executable with undefined references. HTTP/2 is not needed.
+        -DUSE_NGHTTP2=OFF
         -DZLIB_ROOT=${CMAKE_BINARY_DIR}/zlib
         ${curl_cmake_extra_args}
         ${ExternalProject_CMAKE_ARGS_hidden}

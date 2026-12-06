@@ -136,6 +136,7 @@ real download/integrity/extraction failures, and discard results after closure.
 | Certify a first download using a warm cache or local demo | Reject. Cold evidence requires a previously absent root, one real shared ZIP download and verified extracted-member autofill; warm reuse is a separate test |
 | Hide the horizontal scrollbar to disguise clipped fields | Reject. Measure minimum widths, make fields shrink or reflow, and verify zero horizontal overflow with every field accessible |
 | Add plugin-private archive download or extraction | Reject. Call the existing repository's ensureDatasetReady and consume its datasetReady signal |
+| Fill shared sample data into a page whose input mode ignores it (image list filled while a Video/Images page stays on Video) | Reject. Shared sample/scene controls follow the active variant page, and a fill switches the page's input mode to the one consuming the filled data; test page-switch sync and fill -> Run on the real dialog |
 | Hardcode a device combo (`auto/cpu/cuda/vulkan` strings), decide the backend with `#ifdef __APPLE__`, hand-write a task device whitelist, or pass a combo's display text as the runtime device | Reject. Device availability is runtime fact owned by AICore common (`aicore/backend_capi.h`); task-restricted support is owned by the task ABI (`aicore_model_device_info_query`). AICore-linked UI populates through `ecvAICoreDeviceUiHelper.h` — `populateDeviceCombo()` (or the model-aware overload that leaves task-rejected devices visible but disabled with the ABI's rejection reason) / `currentDeviceId()` / `restoreDeviceCombo()` |
 
 If the sample cache is absent, call shared preparation: absence is not a failed
@@ -264,6 +265,40 @@ Do not claim coverage when any row is absent. A catalog model is incomplete
 until it is exposed by `test_catalog_dump_urls --json` and consumed by an
 expanded manifest scenario.
 
+## Unified C++ Test Integration
+
+The repository-root `tests` module is the single owner of C++ test registration,
+build closures, profiles, and execution policy. New modules add their CMake
+subdirectory, link their unit-test targets to GoogleTest, and register commands
+with `cloudviewer_add_test(NAME ... COMMAND ... [BUILD_TARGETS ...] [LABELS ...])`.
+AICore's existing registration helpers forward to that owner. CI calls
+`cmake -DBUILD_DIR=build_app -DCONFIG=Release -DJOBS=4 -P tests/Run.cmake`;
+adding a module must not require editing CI or maintaining another module list.
+Use capability labels for assets, graphics, GPU, network, benchmarks, and slow
+cases. Legacy `check-cpp*` and AICore group targets are forwarding interfaces,
+not additional execution-policy owners.
+
+Unit assertions must be actual GoogleTest cases. Linking `gtest` around a
+handwritten `main()` or testing only its final exit status does not complete a
+migration. C compiler/ABI fixtures and externally consumed process probes may
+retain their protocols and declare `CLOUDVIEWER_TEST_KIND integration`; audit
+their real script/manifest consumers before changing arguments, stdout, or exit
+codes. Missing prerequisites may return 77, but explicitly supplied corrupt
+assets must fail. A skip is not successful model inference or numeric coverage.
+
+Test-system consolidation changes registration and execution only. Preserve
+existing test implementations, assertions, names, fixture inputs, dynamic
+downloads and enabled source lists. In particular, CVViewer consolidation must
+not replace remote datasets with synthetic/offline fixtures, add asset skip
+gates, adjust tolerances, enable dormant sources or change production algorithms.
+Such repairs require a separate explicit request. Keep the original suite
+behind one registration; existing failures remain visible.
+
+Audit duplicate process registrations using the full command, environment,
+working directory, device and inputs; different quantizations/devices/oracles
+are separate coverage. Distinguish a selected CI pass from complete asset and
+backend acceptance. The registration contract lives in `tests/README.md`.
+
 ## Validation Ladder
 
 Run the narrowest relevant checks first, then the real matrix:
@@ -271,7 +306,7 @@ Run the narrowest relevant checks first, then the real matrix:
 ```bash
 cmake --build build_app --target AICore -j4
 cmake --build build_app --target aicore-contract-tests -j4
-ctest --test-dir build_app -L capi --output-on-failure -j1
+ctest --test-dir build_app -L capi --output-on-failure -j1   # hermetic members run; model-asset members skip (77) unless CLOUDVIEWER_TEST_RUN_HEAVY=1
 python3 core/AICore/tests/check_capi_coverage.py
 python3 core/AICore/tests/check_plugin_aicore_boundaries.py --root . --strict
 python3 -m pytest agent-integration/tests/test_integration.py -v \
@@ -424,3 +459,6 @@ clock or from different model/input/quantization rows.
 - [ ] Plugin UI grouping is self-declared via info.json `"group"`; after any
       stub-interface virtual addition the full tree (every plugin) was
       rebuilt — no stale-vtable plugin .so remains next to the new binary.
+- [ ] GUI workflow evidence comes from a process started after the plugin
+      rebuild: a running GUI keeps its startup-loaded plugin image (maps
+      `(deleted)`); on-disk rebuild timestamps alone never certify a live fix.

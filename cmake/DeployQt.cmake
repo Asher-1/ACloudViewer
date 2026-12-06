@@ -27,6 +27,32 @@ elseif( WIN32 )
 	if( NOT EXISTS "${win_deploy_qt}" )
 		message( FATAL_ERROR "windeployqt not found in ${qt_bin_dir}" )
 	endif()
+	set( _win_deploy_qt_options
+		--no-opengl-sw
+		--no-quick-import
+		--no-system-d3d-compiler
+		--verbose=1 )
+	if( USE_QT6 )
+		if( Qt6Core_VERSION VERSION_LESS "6.9" )
+			list( APPEND _win_deploy_qt_options --qmake "${qmake_location}" )
+		else()
+			# Qt 6.9 switched windeployqt from --qmake to --qtpaths.
+			find_program( win_deploy_qtpaths
+				NAMES qtpaths6 qtpaths
+				HINTS
+					"${qt_bin_dir}"
+					"$ENV{CONDA_PREFIX}/Library/bin"
+				NO_DEFAULT_PATH )
+			if( NOT win_deploy_qtpaths )
+				message( FATAL_ERROR
+					"Qt 6.9+ deployment requires qtpaths in ${qt_bin_dir} or "
+					"$ENV{CONDA_PREFIX}/Library/bin" )
+			endif()
+			list( APPEND _win_deploy_qt_options --qtpaths "${win_deploy_qtpaths}" )
+		endif()
+	else()
+		list( APPEND _win_deploy_qt_options --no-angle --qmake "${qmake_location}" )
+	endif()
 endif()
 
 function( DeployQt )
@@ -52,6 +78,21 @@ function( DeployQt )
 	
 	message( STATUS "Installing ${DEPLOY_QT_TARGET} to ${deploy_path}" )
 	
+	# The deploy step consumes the plugin binaries (macOS copies them into
+	# the bundle before macdeployqt; Windows scans them below), so they must
+	# be built before this target's POST_BUILD runs. Filter by TARGET: this
+	# function also runs for CloudViewer before plugins/ is processed, where
+	# the cached plugin list may still name targets from a previous configure.
+	set( _deploy_qt_plugins "" )
+	foreach( _plugin_target ${CV_PLUGIN_TARGET_LIST} )
+		if( TARGET ${_plugin_target} )
+			list( APPEND _deploy_qt_plugins ${_plugin_target} )
+		endif()
+	endforeach()
+	if( _deploy_qt_plugins )
+		add_dependencies( ${DEPLOY_QT_TARGET} ${_deploy_qt_plugins} )
+	endif()
+
 	get_target_property( name ${DEPLOY_QT_TARGET} NAME )
 		
 	if ( APPLE )
@@ -70,6 +111,29 @@ function( DeployQt )
 		endif ()
 		set( temp_app_path "${temp_dir}/$<CONFIG>/${app_name}" )
 		
+		# Plain-dylib Qt (conda) is deployed by deploy_qt_app.py, which does the same
+		# job as macdeployqt with one install_name_tool call per binary. macdeployqt
+		# spawns one process per rpath / dependency per binary (~2500 spawns, ~5 min
+		# for this bundle on macOS) and has no batching option. Framework-style Qt
+		# (official installer, Homebrew) is only handled by macdeployqt.
+		execute_process(
+			COMMAND ${qmake_location} -query QT_INSTALL_PLUGINS
+			OUTPUT_VARIABLE qt_plugins_dir OUTPUT_STRIP_TRAILING_WHITESPACE )
+		execute_process(
+			COMMAND ${qmake_location} -query QT_INSTALL_LIBS
+			OUTPUT_VARIABLE qt_libs_dir OUTPUT_STRIP_TRAILING_WHITESPACE )
+		if( EXISTS "${qt_libs_dir}/QtCore.framework" )
+			set( deploy_qt_command COMMAND "${mac_deploy_qt}" ${temp_app_path} -verbose=1 )
+		else()
+			find_package( Python3 COMPONENTS Interpreter REQUIRED )
+			# build bin holds the ggml / llama dylibs referenced through @loader_path-only
+			# rpaths (libAICore), which are only found through an extra search path.
+			set( deploy_qt_command COMMAND "${Python3_EXECUTABLE}"
+				"${PROJECT_ROOT_PATH}/scripts/platforms/mac/bundle/deploy_qt_app.py" ${temp_app_path}
+				--qt-plugins-dir "${qt_plugins_dir}"
+				--lib-path "${qt_libs_dir}" --lib-path "${CMAKE_BINARY_DIR}/bin" )
+		endif()
+
 		# Single source of truth for the backend-module suffix is
 		# AICoreRuntimeLayout.cmake (GGML_MODULE_SUFFIX: ".so" on all
 		# non-Windows platforms, cache value from ggml configure takes
@@ -89,7 +153,7 @@ function( DeployQt )
 				COMMAND ${CMAKE_COMMAND} -E remove_directory "${temp_dir}"
 				COMMAND ${CMAKE_COMMAND} -E make_directory "${temp_dir}"
 				COMMAND ${CMAKE_COMMAND} -E copy_directory ${app_path} ${temp_app_path}
-				COMMAND "${mac_deploy_qt}" ${temp_app_path} -verbose=1
+				${deploy_qt_command}
 				# ggml backend modules are dlopen'd at runtime and
 				# invisible to macdeployqt's otool scan. libAICore
 				# resolves its module dir via dladdr (the directory
@@ -122,14 +186,18 @@ function( DeployQt )
 				OUTPUT_VARIABLE _PY_BUNDLE_PREFIX
 				OUTPUT_STRIP_TRAILING_WHITESPACE
 			)
-			install(CODE "execute_process(COMMAND python ${PACK_SCRIPTS_PATH} ${name} ${INSTALL_DEPLOY_PATH} --embed_python --python_prefix \"${_PY_BUNDLE_PREFIX}\")")
+			install(CODE "execute_process(COMMAND python ${PACK_SCRIPTS_PATH} ${name} ${INSTALL_DEPLOY_PATH} --embed_python --python_prefix \"${_PY_BUNDLE_PREFIX}\" COMMAND_ERROR_IS_FATAL ANY)")
 			install(CODE "execute_process(COMMAND python ${APP_SIGN_SCRIPT_PATH} ${name} ${INSTALL_DEPLOY_PATH} --embed_python)")
 		else()
-			install(CODE "execute_process(COMMAND python ${PACK_SCRIPTS_PATH} ${name} ${INSTALL_DEPLOY_PATH})")
+			install(CODE "execute_process(COMMAND python ${PACK_SCRIPTS_PATH} ${name} ${INSTALL_DEPLOY_PATH} COMMAND_ERROR_IS_FATAL ANY)")
 			install(CODE "execute_process(COMMAND python ${APP_SIGN_SCRIPT_PATH} ${name} ${INSTALL_DEPLOY_PATH})")
 		endif()
 	elseif( WIN32 )
 		set( app_name "${name}.exe" )
+		set( _deploy_qt_plugin_files "" )
+		foreach( _plugin_target ${_deploy_qt_plugins} )
+			list( APPEND _deploy_qt_plugin_files "$<TARGET_FILE:${_plugin_target}>" )
+		endforeach()
 		if( CMAKE_CONFIGURATION_TYPES )
 			set( app_path "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/${app_name}" )
 			set( temp_dir "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/deployqt" )
@@ -146,14 +214,10 @@ function( DeployQt )
 			COMMAND ${CMAKE_COMMAND} -E remove_directory "${temp_dir}"
 			COMMAND ${CMAKE_COMMAND} -E make_directory "${temp_dir}"
 			COMMAND ${CMAKE_COMMAND} -E copy ${app_path} ${temp_app_path}
-			COMMAND "${win_deploy_qt}"
-				${temp_app_path}
-				--no-angle
-				--no-opengl-sw
-				--no-quick-import
-				--no-system-d3d-compiler
-				--concurrent
-				--verbose=1
+			# Include DLLs so windeployqt finds Qt modules linked only by
+			# plugins, such as WebSockets for qJSONRPC.
+			COMMAND "${win_deploy_qt}" ${_win_deploy_qt_options}
+				--dir "${temp_dir}" "${temp_app_path}" ${_deploy_qt_plugin_files}
 			VERBATIM
 		)
 	
@@ -183,6 +247,3 @@ function( DeployQt )
 		endif()
 	endif()
 endfunction()
-
-unset( qmake_location )
-unset( qt_bin_dir )

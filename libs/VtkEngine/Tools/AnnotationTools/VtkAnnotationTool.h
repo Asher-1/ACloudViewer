@@ -45,8 +45,8 @@ class Annotaions;
 class QVTK_ENGINE_LIB_API VtkAnnotationTool : public ecvGenericAnnotationTool {
     Q_OBJECT
 public:
-    explicit VtkAnnotationTool(
-            AnnotationMode mode = AnnotationMode::BOUNDINGBOX);
+    /// A visualizer is required: the annotation manager, the label buffer and
+    /// the picked-annotation state are all bound to a view.
     explicit VtkAnnotationTool(
             ecvGenericVisualizer3D* viewer,
             AnnotationMode mode = AnnotationMode::BOUNDINGBOX);
@@ -103,7 +103,6 @@ protected:  // implemented from ecvGenericAnnotationTool interface
     virtual void initialize(ecvGenericVisualizer3D* viewer) override;
 
 protected slots:
-    void pointPickingProcess(int index);
     void areaPickingEventProcess(const std::vector<int>& new_selected_slice);
     void pickedEventProcess(vtkActor* actor);
     void keyboardEventProcess(const std::string& symKey);
@@ -122,7 +121,10 @@ private:
     void labelCloudByAnnotations();
     void labelCloudByAnnotation(const Annotation* anno);
     void resetCloudByAnnotation(const Annotation* anno);
-    void updateCloudLabel(const std::string& type);
+
+    /// Drop the picked-annotation reference; every path that deletes or
+    /// replaces annotations must call it so the pointer never dangles.
+    void unpickCurrent();
 
     /**
      * @brief show loaded cloud and annotations
@@ -138,11 +140,11 @@ private:
     void fastLabelCloud(const std::vector<int>& inSlices, int label = 0);
 
 private:
-    bool m_intersectMode;
-    bool m_unionMode;
-    bool m_trimMode;
+    bool m_intersectMode = false;
+    bool m_unionMode = false;
+    bool m_trimMode = false;
 
-    Visualization::VtkVis* m_viewer;
+    Visualization::VtkVis* m_viewer = nullptr;
 
     std::string m_pointcloudFileName;
     std::string m_annotationFileName;
@@ -158,7 +160,7 @@ private:
     /**
      * @brief state of each point to identity color or selectable
      */
-    int* m_cloudLabel;
+    int* m_cloudLabel = nullptr;
     AnnotationColorHandler m_colorHandler;
     std::vector<int> m_last_selected_slice;
 
@@ -166,7 +168,5 @@ private:
     std::shared_ptr<Annotaions> m_annoManager;
 
     // for pick
-    Annotation* m_currPickedAnnotation;
-
-    std::vector<Annotation*> m_lastSelectedAnnotations;
+    Annotation* m_currPickedAnnotation = nullptr;
 };

@@ -1,0 +1,46 @@
+// ----------------------------------------------------------------------------
+// -                        CloudViewer: www.cloudViewer.org                  -
+// ----------------------------------------------------------------------------
+// Copyright (c) 2018-2024 www.cloudViewer.org
+// SPDX-License-Identifier: MIT
+// ----------------------------------------------------------------------------
+
+#include "pybind/aicore/instantmesh/instant_mesh.h"
+
+#include "cloudViewer/aicore/instantmesh/InstantMesh.h"
+#include "pybind/aicore/common/utils.h"
+
+namespace cloudViewer {
+namespace py = pybind11;
+using namespace py::literals;
+using namespace aicore_binding;
+
+void pybind_aicore_instantmesh_InstantMesh(pybind11::module& ai) {
+    auto instantmesh =
+            py::class_<aicore::InstantMeshSession>(ai, "InstantMeshSession");
+
+    instantmesh.def(py::init<const std::map<std::string, std::string>&,
+                             const std::string&, int, const std::string&>(),
+                    "paths"_a, "device"_a = "auto", "threads"_a = 0,
+                    "rmbg_path"_a = "",
+                    py::call_guard<py::gil_scoped_release>());
+
+    bindSessionLifetime(instantmesh);
+
+    instantmesh.def(
+            "generate",
+            [](aicore::InstantMeshSession& session, py::array image, int steps,
+               uint64_t seed, float guidance, int grid_resolution,
+               int texture_resolution, bool bake_texture) {
+                BorrowedImage input(std::move(image));
+                py::gil_scoped_release release;
+                return session.Generate(input.view(), steps, seed, guidance,
+                                        grid_resolution, texture_resolution,
+                                        bake_texture);
+            },
+            "image"_a, "steps"_a = 0, "seed"_a = 42, "guidance"_a = 0,
+            "grid_resolution"_a = 0, "texture_resolution"_a = 0,
+            "bake_texture"_a = false);
+}
+
+}  // namespace cloudViewer

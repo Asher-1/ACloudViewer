@@ -93,6 +93,17 @@ AICORE_CAPI aicore_facedetect_ctx* aicore_facedetect_load_opts(
 AICORE_CAPI void aicore_facedetect_free(aicore_facedetect_ctx* ctx);
 /** Returns 1 only when the context owns a successfully loaded model. */
 AICORE_CAPI int aicore_facedetect_is_ready(const aicore_facedetect_ctx* ctx);
+
+/** Borrowed actual backend name; NULL for an invalid/unready context. */
+AICORE_CAPI const char* aicore_facedetect_context_device(
+        const aicore_facedetect_ctx* ctx);
+
+/** Set confidence filtering before NMS and NMS IoU on this context.
+ *  Both values must be finite and within [0,1]. Returns 0 on success,
+ *  -1 on invalid input. Existing contexts retain GGUF defaults until set.
+ *  Call on the context's owning thread, outside an inference call. */
+AICORE_CAPI int aicore_facedetect_set_detection_thresholds(
+        aicore_facedetect_ctx* ctx, float confidence, float iou);
 /** Returns the last error message of the context (empty when none). */
 AICORE_CAPI const char* aicore_facedetect_last_error(
         const aicore_facedetect_ctx* ctx);

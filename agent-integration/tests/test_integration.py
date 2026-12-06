@@ -88,6 +88,7 @@ AICORE_BATCH_COMMANDS = (
     ("querysplat", "QUERY_SPLAT",
      "qQuerySplat/include/QuerySplatBatchCommand.h"),
     ("vlx-seek", "VLXSEEK_RUN", "qVLXSeek/include/VLXSeekBatchCommand.h"),
+    ("wevisone", "WEVISONE_RUN", "qWeVisOne/include/WeVisOneBatchCommand.h"),
     ("sam3d", "SAM3D_GENERATE", "qSAM3D/include/Sam3dGenerateCommand.h"),
     ("openpcdet", "OPENPCDET_DETECT", "qOpenPCDet/include/OpenPCDetBatchCommand.h"),
     ("ram", "RAM_TAG", "qRAM/include/RamTagCommand.h"),
@@ -1641,14 +1642,13 @@ def _build_env_for_binary(binary_path: str) -> dict[str, str]:
     env = os.environ.copy()
 
     # Set or remove QT_QPA_PLATFORM based on platform:
-    # - macOS: Don't set it - .app bundles only have cocoa plugin, Qt auto-selects it
+    # - macOS: Let -SILENT prefer Cocoa for its native OpenGL context.
     # - Windows: Use minimal (windeployqt doesn't ship qoffscreen).
     #   minimal has no OpenGL context, so GL-rendering plugins (qPCV) are
     #   skipped there before they run.
     # - Linux: Use offscreen (always available)
     if IS_MACOS:
-        # macOS .app bundles only include cocoa Qt platform plugin.
-        # Remove QT_QPA_PLATFORM if set externally so Qt auto-selects cocoa.
+        # Headless rendering still needs Cocoa's OpenGL context support.
         env.pop("QT_QPA_PLATFORM", None)
     elif IS_WINDOWS:
         env["QT_QPA_PLATFORM"] = "minimal"
@@ -1704,9 +1704,10 @@ class TestLevel3_HeadlessProcessing:
     These tests do NOT require the CLI harness — they invoke the binary
     directly via subprocess so they work with both installed binaries and
     build-directory binaries.
-    
-    Note: On macOS, -SILENT mode uses the cocoa platform plugin (the only
-    plugin included in .app bundles) which works in headless mode.
+
+    Note: On macOS, -SILENT prefers the bundled Cocoa platform plugin when
+    QT_QPA_PLATFORM is unset, because only Cocoa provides an OpenGL context;
+    offscreen/minimal stay as fallbacks for sessions without a window server.
     """
 
     @pytest.fixture

@@ -37,7 +37,10 @@ void PostNativeExposeEvent(GLFWwindow* glfw_window) {
 }
 
 void ShowNativeAlert(const char* message) {
-    MessageBox(NULL, "Alert", message, MB_OK | MB_ICONEXCLAMATION);
+    // Explicit narrow-char entry: ShowNativeAlert's contract is const char*,
+    // and under the UNICODE setting inherited from Qt6::Platform the
+    // MessageBox macro maps to MessageBoxW (C2664 on the narrow literals).
+    MessageBoxA(NULL, "Alert", message, MB_OK | MB_ICONEXCLAMATION);
 }
 
 }  // namespace gui

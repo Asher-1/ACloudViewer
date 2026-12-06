@@ -11,6 +11,7 @@
 #include <QMap>
 #include <QPointer>
 #include <QScopedPointer>
+#include <QTimer>
 #include <QVector>
 #include <QWidget>
 #include <functional>
@@ -18,7 +19,7 @@
 class ecvViewLayoutProxy;
 class vtkGLView;
 class ecvGenericGLDisplay;
-class QSplitter;
+class ecvHierarchicalGridWidget;
 class QFrame;
 class QToolButton;
 
@@ -26,8 +27,10 @@ class QToolButton;
 ///
 /// Directly inspired by ParaView's pqMultiViewWidget:
 ///   - Subscribes to ecvViewLayoutProxy::layoutChanged()
-///   - Rebuilds the QSplitter tree to match the KD-tree on every change
-///   - Creates view frames for each leaf cell
+///   - Re-lays the view frames out along the KD-tree on every change
+///     (pqHierarchicalGridLayout: frames are only positioned, never
+///     reparented, so a QOpenGLWidget keeps its GL context)
+///   - Creates view frames for each new view
 ///   - Handles click-to-activate via application-wide event filter
 ///   - Provides split/maximize/close/swap operations that go through the proxy
 ///
@@ -153,12 +156,15 @@ private:
     /// Common logic for horizontal/vertical split (auto-creates second view).
     void splitImpl(QWidget* frame, int dir);
 
-    /// Recursively build the splitter tree for a KD-tree cell.
-    QWidget* buildCell(int location);
+    /// The frame shown in a leaf cell: reused from m_viewFrames /
+    /// m_nonGLFrames / m_emptyCellFrames, created when new to this widget.
+    QWidget* frameForCell(int location);
 
     /// Create the placeholder widget shown for empty (no-view) cells.
     /// Provides a "Create View" button that fills the cell with a new view.
-    QWidget* createEmptyCellWidget(int location);
+    /// The frame reads its cell from the CELL_INDEX property at click time so
+    /// pooled frames can be placed on any empty leaf.
+    QWidget* createEmptyCellWidget();
 
     /// Find the frame for a given view.
     QWidget* findFrameForView(ecvGenericGLDisplay* view) const;
@@ -170,14 +176,25 @@ private:
 
     QScopedPointer<QWidget> m_popoutWindow;
     QScopedPointer<QWidget> m_popoutPlaceholder;
-    QWidget* m_contentContainer = nullptr;
+    ecvHierarchicalGridWidget* m_contentContainer = nullptr;
+
+    /// Splitter drags are grouped into one undo set, closed 500 ms after the
+    /// last drag.
+    QTimer m_splitUndoTimer;
+    bool m_splitUndoActive = false;
 
     ViewFactory m_viewFactory;
     FrameFactory m_frameFactory;
     FrameWiredCallback m_frameWiredCallback;
 
     QMap<int, QWidget*> m_cellFrames;
+    /// Persistent view → frame bindings; frames outlive layout rebuilds.
     QMap<ecvGenericGLDisplay*, QWidget*> m_viewFrames;
 
-    QHash<int, QWidget*> m_preservedNonGLFrames;
+    /// Frames without a layout view, keyed by the cell their caller last
+    /// mapped them to (split/collapse remap before reload()).
+    QHash<int, QWidget*> m_nonGLFrames;
+    /// Empty-cell frames are interchangeable: pooled like ParaView's
+    /// pqMultiViewWidget EmptyFrames and placed on any empty leaf.
+    QList<QPointer<QWidget>> m_emptyCellFrames;
 };

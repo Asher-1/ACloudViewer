@@ -7,9 +7,9 @@
 //
 // MapAnything C API: universal feed-forward metric 3D reconstruction over the
 // in-tree ggml port in core/AICore/src/tasks/map_anything/ (upstream
-// map-anything-ggml cpp_ggml). ONE context type serves six model
+// map-anything-ggml cpp_ggml). ONE context type serves seven model
 // architectures routed by the GGUF general.architecture key:
-//   vggt_omega (3 published variants) / vggt / pi3 / pi3x / mapanything /
+//   vggt_omega (3 published variants) / vggt / pi3 / pi3x / pi4 / mapanything /
 //   dust3r.
 //
 // One multi-view inference yields per-view dense geometry (depth, confidence)
@@ -17,7 +17,7 @@
 //   vggt_omega / vggt : pose_stride = 9, pose = pose_enc [n*9]
 //                       (absT 3 + quaternion 4 scalar-last xyzw + FoV 2 =
 //                       vertical/horizontal radians, FoV = relu(x) + 0.01)
-//   pi3 / pi3x / mapanything : pose_stride = 16, pose = camera-to-world
+//   pi3 / pi3x / pi4 / mapanything : pose_stride = 16, pose = camera-to-world
 //                       4x4 row-major [n*16]
 //   dust3r : pose_stride = 0, pose = NULL (no pose head)
 //
@@ -67,9 +67,11 @@ AICORE_CAPI void aicore_map_anything_options_set_threads(
  * image_size); non-zero values are clamped to a patch multiple. */
 AICORE_CAPI void aicore_map_anything_options_set_image_size(
         aicore_map_anything_options* opts, int image_size);
-/** Official preprocessing mode: "balanced" (center-crop extreme aspect
+/** Preprocessing mode: "balanced" (center-crop extreme aspect
  *  ratios into [0.5, 2.0], patch-multiple target shape), "max_size"
- *  (longest side = image size) or "square" (original VGGT
+ *  (longest side = image size), "max_size_nocrop" (the max_size shape
+ *  without the aspect crop: the official Pi4 Space load_images keeps the
+ *  full frame) or "square" (original VGGT
  *  load_and_preprocess_images_square: black center-pad to a square, no
  *  aspect crop; result_view_valid_size reports the centered content
  *  rect). NULL/empty keeps the current value; any other value makes
@@ -85,6 +87,21 @@ AICORE_CAPI void aicore_map_anything_options_set_log_level(
  *  The string is copied; empty (default) disables dumping. */
 AICORE_CAPI void aicore_map_anything_options_set_dump_dir(
         aicore_map_anything_options* opts, const char* dir);
+/** pi4 only: enable the dense motion tracking head (motion decoder +
+ *  tracker + motion mask) and select the query frame (sampled-frame index
+ *  whose pixels are tracked across all views). Other architectures ignore
+ *  the switch. Disabled (enable=0, query 0) by default. */
+AICORE_CAPI void aicore_map_anything_options_set_tracking(
+        aicore_map_anything_options* opts, int enable, int query_frame);
+/** Debug: F16 activation-island A/B mask for upstream parity drift
+ *  attribution (effective only in MAP_ANYTHING_ENABLE_DUMP builds; a
+ *  no-op elsewhere). bit0 disables the geometry-decoder island (dec16),
+ *  bit1 the point-head island (ph16), bit2 the encoder island (enc16) —
+ *  the candidate mirror of the reference's MAPGGML_NO_DEC16 /
+ *  MAPGGML_NO_PH16 / --f16-act same-binary switches. 0 (default) keeps
+ *  the production gates. */
+AICORE_CAPI void aicore_map_anything_options_set_island_off(
+        aicore_map_anything_options* opts, int mask);
 
 /** Load a MapAnything-family GGUF (map_anything_models catalog). Returns a
  *  context whose is_ready() may still be 0 (device admission failure);
@@ -157,7 +174,8 @@ aicore_map_anything_result_height(const aicore_map_anything_ctx* ctx);
 AICORE_CAPI int32_t
 aicore_map_anything_result_width(const aicore_map_anything_ctx* ctx);
 /** Normalized general.architecture of the loaded GGUF ("vggt_omega",
- *  "vggt", "pi3", "pi3x", "mapanything", "dust3r"; "" when not ready). */
+ *  "vggt", "pi3", "pi3x", "pi4", "mapanything", "dust3r"; "" when not
+ *  ready). */
 AICORE_CAPI const char* aicore_map_anything_result_architecture(
         const aicore_map_anything_ctx* ctx);
 
@@ -173,20 +191,20 @@ AICORE_CAPI int aicore_map_anything_result_view_valid_size(
         int32_t* h);
 
 /** Dense depth [n*H*W] view-major. vggt family: the dedicated depth head
- *  (exp of logits). pi3 family: camera-frame z of the local points. dust3r:
- *  camera-frame z of the pointmaps. mapanything: metric distance ALONG the
- *  ray (not z). NULL until the first successful run. */
+ *  (exp of logits). pi3 family and pi4: camera-frame z of the local points.
+ *  dust3r: camera-frame z of the pointmaps. mapanything: metric distance
+ *  ALONG the ray (not z). NULL until the first successful run. */
 AICORE_CAPI const float* aicore_map_anything_result_depth(
         const aicore_map_anything_ctx* ctx);
 /** Confidence [n*H*W]. vggt family: depth_conf = 1+exp(logits) (>= 1).
- *  pi3 family: RAW logits (apply sigmoid for probabilities). dust3r:
- *  1+exp. NULL when the model has none. */
+ *  pi3 family: RAW logits (apply sigmoid for probabilities). pi4: sigmoid
+ *  probability (0..1). dust3r: 1+exp. NULL when the model has none. */
 AICORE_CAPI const float* aicore_map_anything_result_conf(
         const aicore_map_anything_ctx* ctx);
 /** Per-view local pointmaps [n*H*W*3] (camera frame, xyz); dust3r views
  *  live in view1's frame. mapanything: UNIT camera-frame ray directions
  *  instead (upstream reuses the buffer; result_points = c2w applied to
- *  ray * result_depth). pi3/pi3x/mapanything/dust3r only. */
+ *  ray * result_depth). pi3/pi3x/pi4/mapanything/dust3r only. */
 AICORE_CAPI const float* aicore_map_anything_result_local_points(
         const aicore_map_anything_ctx* ctx);
 /** World/common-frame pointmaps [n*H*W*3]. mapanything: the common-frame
@@ -197,7 +215,8 @@ AICORE_CAPI const float* aicore_map_anything_result_points(
 /** mapanything only: non-ambiguous mask [n*H*W] (sigmoid probability). */
 AICORE_CAPI const float* aicore_map_anything_result_mask(
         const aicore_map_anything_ctx* ctx);
-/** mapanything only: metric scale (exp of the scale-token head, [1]). */
+/** mapanything and pi4: metric scale (exp of the scale head, [1]); pi4
+ *  already folds it into result_points and the pose translation. */
 AICORE_CAPI const float* aicore_map_anything_result_scale(
         const aicore_map_anything_ctx* ctx);
 /** Camera outputs of the most recent run; pose_stride is 9 (vggt family),
@@ -211,6 +230,22 @@ aicore_map_anything_result_pose_stride(const aicore_map_anything_ctx* ctx);
  *  embedding; *out_dim receives the dimension (2048), 0 otherwise. */
 AICORE_CAPI const float* aicore_map_anything_result_text_embedding(
         const aicore_map_anything_ctx* ctx, int32_t* out_dim);
+/** pi4 tracking only (options tracking enabled, >= 2 views); NULL otherwise.
+ *  tracks [n*H*W*2]: (x, y) pixel coordinates in the full-resolution grid
+ *  relative to the query frame; visibility / track_conf [n*H*W]: sigmoid
+ *  probabilities; dynamic_mask [n*H*W]: sigmoid probabilities; tracks_3d
+ *  [n*H*W*3]: metric world points sampled at the track coordinates, NaN
+ *  outside the frame. */
+AICORE_CAPI const float* aicore_map_anything_result_tracks(
+        const aicore_map_anything_ctx* ctx);
+AICORE_CAPI const float* aicore_map_anything_result_visibility(
+        const aicore_map_anything_ctx* ctx);
+AICORE_CAPI const float* aicore_map_anything_result_track_conf(
+        const aicore_map_anything_ctx* ctx);
+AICORE_CAPI const float* aicore_map_anything_result_dynamic_mask(
+        const aicore_map_anything_ctx* ctx);
+AICORE_CAPI const float* aicore_map_anything_result_tracks_3d(
+        const aicore_map_anything_ctx* ctx);
 
 /** Per-stage wall-clock timings of the most recent run as the common
  *  pipeline contract (preprocess = decode/resize/normalize + graph-input
@@ -222,11 +257,11 @@ AICORE_CAPI int aicore_map_anything_last_pipeline_timings(
         aicore_pipeline_timings* out_timings);
 
 /** Model introspection. */
-/** GGUF patch size (14 for the vggt/pi3 families, 16 for dust3r). */
+/** GGUF patch size (14 for the vggt/pi3 families, 16 for pi4/dust3r). */
 AICORE_CAPI int32_t
 aicore_map_anything_context_patch_size(aicore_map_anything_ctx* ctx);
-/** Checkpoint's nominal preprocessing resolution (512 for vggt-omega and
- *  dust3r, 518 for the others; 0 when not ready). */
+/** Checkpoint's nominal preprocessing resolution (512 for vggt-omega, pi4
+ *  and dust3r, 518 for the others; 0 when not ready). */
 AICORE_CAPI int32_t
 aicore_map_anything_context_default_image_size(aicore_map_anything_ctx* ctx);
 /** Backend-RESOLVED device name (surfaces silent CPU fallbacks). Owned by

@@ -163,7 +163,7 @@ extern "C" rfdetr_status rfdetr_detect(rfdetr_context* ctx,
     int px_w = 0, px_h = 0;
     rfdetr_status pp_st = rfdetr_preprocess(
             img, img_size, img_size, cfg.preprocess_mean, cfg.preprocess_std,
-            cfg.preprocess_bilinear_no_antialias, &px_data, &px_w, &px_h);
+            cfg.preprocess_resize_mode, &px_data, &px_w, &px_h);
     if (pp_st != RFDETR_OK) {
         rfdetr_logf(RFDETR_LOG_ERROR, "rfdetr_detect: preprocess failed");
         return pp_st;
@@ -191,14 +191,15 @@ extern "C" rfdetr_status rfdetr_detect(rfdetr_context* ctx,
                 (size_t)fout.num_classes, params->threshold, params->top_k,
                 params->class_filter, params->class_filter_len,
                 rfdetr_image_width(img), rfdetr_image_height(img),
-                out_detections, out_n);
+                out_detections, out_n, cfg.postprocess_mode);
     } else {
         rfdetr_select_detections(
                 fout.class_logits.data(), fout.bbox_cxcywh.data(),
                 (size_t)fout.num_queries, (size_t)fout.num_classes,
                 params->threshold, params->top_k, params->class_filter,
                 params->class_filter_len, rfdetr_image_width(img),
-                rfdetr_image_height(img), out_detections, out_n);
+                rfdetr_image_height(img), out_detections, out_n,
+                cfg.postprocess_mode);
     }
 
     /* 4. Attach class names from the loaded config (best-effort) */

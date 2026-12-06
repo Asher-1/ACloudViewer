@@ -5,16 +5,15 @@
         <file>resources/ram/ram_tag_list_chinese.txt</file>
         <file>resources/theme/dark.qss</file>
         <file>resources/theme/panels.json</file>
+        <file>resources/training/worker.py</file>
         <file>images/panel-left.svg</file>
         <file>images/panel-right.svg</file>
+        <file>images/panel-down.svg</file>
+        <file>images/panel-up.svg</file>
         <file>images/arrow-left.svg</file>
         <file>images/arrow-right.svg</file>
-        <file>images/auto-run.png</file>
-        <file>images/backward.svg</file>
         <file>images/badge-percent.svg</file>
         <file>images/brain.png</file>
-        <file>images/brush.png</file>
-        <file>images/cancel.png</file>
         <file>images/caret-down.svg</file>
         <file>images/caret-left.svg</file>
         <file>images/caret-right.svg</file>
@@ -24,51 +23,46 @@
         <file>images/check.svg</file>
         <file>images/checkmark.svg</file>
         <file>images/checkmark-white.svg</file>
+        <file>images/circle-minus.svg</file>
+        <file>images/circle-plus.svg</file>
+        <file>images/click.svg</file>
+        <file>images/command.svg</file>
+        <file>images/sliders-horizontal.svg</file>
+        <file>images/frame.svg</file>
+        <file>images/shapes.svg</file>
         <file>images/circle-selection.png</file>
         <file>images/circle.png</file>
-        <file>images/click.svg</file>
         <file>images/color.png</file>
-        <file>images/color.svg</file>
         <file>images/component.svg</file>
         <file>images/compare.png</file>
         <file>images/contrast.svg</file>
         <file>images/copy-green.svg</file>
         <file>images/copy.png</file>
         <file>images/copy.svg</file>
-        <file>images/crop.png</file>
+        <file>images/copyright.svg</file>
         <file>images/cuboid.png</file>
         <file>images/custom.png</file>
         <file>images/delete.png</file>
-        <file>images/document.svg</file>
         <file>images/download.svg</file>
-        <file>images/edit.png</file>
+        <file>images/document.svg</file>
         <file>images/edit.svg</file>
         <file>images/eraser.svg</file>
-        <file>images/error.svg</file>
         <file>images/export.svg</file>
         <file>images/eye-off.svg</file>
         <file>images/eye.svg</file>
-        <file>images/file.png</file>
         <file>images/fit-width.png</file>
         <file>images/fit-window.png</file>
-        <file>images/fit.svg</file>
         <file>images/folder-chatbot.svg</file>
         <file>images/folder.svg</file>
-        <file>images/forward.svg</file>
         <file>images/group-shapes.png</file>
-        <file>images/help-circle.svg</file>
-        <file>images/help.png</file>
         <file>images/hidden.png</file>
         <file>images/husky.png</file>
-        <file>images/icon.icns</file>
-        <file>images/icon.ico</file>
         <file>images/icon.png</file>
         <file>images/image.svg</file>
         <file>images/import-export.svg</file>
         <file>images/json.svg</file>
         <file>images/labels.png</file>
         <file>images/layers.svg</file>
-        <file>images/left.svg</file>
         <file>images/line-strip.png</file>
         <file>images/line.png</file>
         <file>images/link.svg</file>
@@ -76,15 +70,10 @@
         <file>images/lock.svg</file>
         <file>images/label.png</file>
         <file>images/loop.png</file>
-        <file>images/magic_wand.png</file>
-        <file>images/minus.svg</file>
-        <file>images/navigator.png</file>
         <file>images/network.svg</file>
-        <file>images/new.svg</file>
         <file>images/next.png</file>
         <file>images/open.png</file>
         <file>images/open.svg</file>
-        <file>images/overview.png</file>
         <file>images/paddlepaddle.png</file>
         <file>images/paste.png</file>
         <file>images/pause.svg</file>
@@ -92,18 +81,14 @@
         <file>images/play.svg</file>
         <file>images/point.png</file>
         <file>images/polygon.png</file>
-        <file>images/prev.png</file>
         <file>images/psyduck.png</file>
         <file>images/quadrilateral.png</file>
         <file>images/ragdoll.png</file>
-        <file>images/rectangle.png</file>
         <file>images/redo.svg</file>
         <file>images/refresh.svg</file>
-        <file>images/right.svg</file>
         <file>images/rotation.png</file>
         <file>images/ruler.svg</file>
         <file>images/run.svg</file>
-        <file>images/save-as.png</file>
         <file>images/save.png</file>
         <file>images/scan-text.svg</file>
         <file>images/scissors.svg</file>
@@ -114,9 +99,10 @@
         <file>images/show-hidden.png</file>
         <file>images/sidebar.svg</file>
         <file>images/star-black.svg</file>
+        <file>images/stop.svg</file>
         <file>images/star.svg</file>
         <file>images/starred.svg</file>
-        <file>images/stop.svg</file>
+        <file>images/vision.svg</file>
         <file>images/swatch-book.svg</file>
         <file>images/tag.svg</file>
         <file>images/tags.svg</file>
@@ -125,17 +111,85 @@
         <file>images/undo.svg</file>
         <file>images/ungroup-shapes.png</file>
         <file>images/union.png</file>
-        <file>images/us.png</file>
-        <file>images/video.png</file>
-        <file>images/video.svg</file>
-        <file>images/view.svg</file>
-        <file>images/vision.svg</file>
         <file>images/wand.svg</file>
-        <file>images/warning.svg</file>
-        <file>images/zoom-in.png</file>
-        <file>images/zoom-in.svg</file>
-        <file>images/zoom-out.png</file>
-        <file>images/zoom-out.svg</file>
         <file>images/zoom.png</file>
+        <file>images/alibaba.png</file>
+        <file>images/anthropic.png</file>
+        <file>images/deepseek.png</file>
+        <file>images/google.png</file>
+        <file>images/ollama.png</file>
+        <file>images/openai.png</file>
+        <file>images/openrouter.png</file>
+        <!-- Upstream toolbar glyphs (X-AnyLabeling-GGML images/toolbar). -->
+        <file>images/auto-run.svg</file>
+        <file>images/book-open.svg</file>
+        <file>images/brain.svg</file>
+        <file>images/brush.svg</file>
+        <file>images/chart-column.svg</file>
+        <file>images/chart-scatter.svg</file>
+        <file>images/circle.svg</file>
+        <file>images/circle-selection.svg</file>
+        <file>images/clapperboard.svg</file>
+        <file>images/clipboard-paste.svg</file>
+        <file>images/columns-2.svg</file>
+        <file>images/combine.svg</file>
+        <file>images/compass.svg</file>
+        <file>images/copy-plus.svg</file>
+        <file>images/cpu-ai.svg</file>
+        <file>images/crop.svg</file>
+        <file>images/cuboid.svg</file>
+        <file>images/file-cog.svg</file>
+        <file>images/file-video-camera.svg</file>
+        <file>images/fit-width.svg</file>
+        <file>images/fit-window.svg</file>
+        <file>images/folder-tree.svg</file>
+        <file>images/group.svg</file>
+        <file>images/heart-handshake.svg</file>
+        <file>images/image-down.svg</file>
+        <file>images/image-off.svg</file>
+        <file>images/info.svg</file>
+        <file>images/line.svg</file>
+        <file>images/line-strip.svg</file>
+        <file>images/loop.svg</file>
+        <file>images/map-pin.svg</file>
+        <file>images/message-circle.svg</file>
+        <file>images/message-circle-question-mark.svg</file>
+        <file>images/minus.svg</file>
+        <file>images/palette.svg</file>
+        <file>images/point.svg</file>
+        <file>images/polygon.svg</file>
+        <file>images/quadrilateral.svg</file>
+        <file>images/rotation.svg</file>
+        <file>images/rotate-ccw-clock.svg</file>
+        <file>images/save.svg</file>
+        <file>images/scan-search.svg</file>
+        <file>images/skip-next.svg</file>
+        <file>images/skip-prev.svg</file>
+        <file>images/ungroup.svg</file>
+        <file>images/waypoints.svg</file>
+        <!-- Upstream resources.qrc SVG aliases and toolbar glyphs that
+             replace the former PNG fallbacks (icon parity with
+             X-AnyLabeling-GGML). -->
+        <file>images/brush_polygon.svg</file>
+        <file>images/cancel.svg</file>
+        <file>images/delete.svg</file>
+        <file>images/file.svg</file>
+        <file>images/magic_wand.svg</file>
+        <file>images/next.svg</file>
+        <file>images/prev.svg</file>
+        <file>images/rectangle.svg</file>
+        <file>images/save-as.svg</file>
+        <file>images/video.svg</file>
+        <file>images/zoom-in.svg</file>
+        <file>images/zoom-out.svg</file>
+        <!-- Video classifier glyphs (video_classifier/icons.py). -->
+        <file>images/chevron-left.svg</file>
+        <file>images/chevron-right.svg</file>
+        <file>images/chevrons-left.svg</file>
+        <file>images/chevrons-right.svg</file>
+        <file>images/help-circle.svg</file>
+        <file>images/plus.svg</file>
+        <file>images/upload.svg</file>
+        <file>images/undo-arc.svg</file>
     </qresource>
 </RCC>

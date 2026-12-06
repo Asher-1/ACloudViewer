@@ -173,6 +173,17 @@ AICORE_CAPI int aicore_loma_descriptor_run_image_view(
         int32_t keypoint_image_width,
         int32_t keypoint_image_height,
         aicore_loma_described_features* out_features);
+/* Source-image convenience entry. Uses the shared Pillow-compatible bicubic
+ * resampler for the descriptor's 784x784 input. Keypoints remain in the
+ * detector/source coordinate frame. Accepts the public image-view formats. */
+AICORE_CAPI int aicore_loma_descriptor_describe_source_image_view(
+        aicore_loma_descriptor_ctx* ctx,
+        const aicore_image_view* image,
+        const aicore_loma_keypoint* keypoints,
+        int32_t count,
+        int32_t keypoint_image_width,
+        int32_t keypoint_image_height,
+        aicore_loma_described_features* out_features);
 AICORE_CAPI int aicore_loma_descriptor_last_pipeline_timings(
         const aicore_loma_descriptor_ctx* ctx, aicore_pipeline_timings* out);
 AICORE_CAPI void aicore_loma_described_features_free(

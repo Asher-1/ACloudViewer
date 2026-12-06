@@ -103,6 +103,16 @@ The embedded model panel (`Ctrl+A`) consumes the public AICore catalogs; the
 runtime catalog remains the single source of truth for selectable files
 ([MODEL_MATRIX.md](MODEL_MATRIX.md)).
 
+Only GGUF models with an AICore catalog entry are selectable for local
+inference. The upstream ONNX and TensorRT inventory is tracked as a migration
+backlog, not loaded as a second inference engine. The catalog-derived model
+picker groups tasks, families and exact GGUF files, with search and persistent
+favorites; its Qt5/Qt6 acceptance is tracked alongside the still-open
+per-model download-state controls in
+[MODEL_MATRIX.md](MODEL_MATRIX.md).
+The browser also exposes the existing GroundingDINO API and Remote Server
+service entries; local inference remains restricted to catalog-owned GGUFs.
+
 | Task | Models in the panel |
 | :--- | :--- |
 | Object detection | YOLO family (detect), RF-DETR |
@@ -122,6 +132,51 @@ runtime catalog remains the single source of truth for selectable files
 | OCR | PP-OCRv4 (ch / en), PP-OCRv3 (ja), PP-OCRv5, PP-OCRv6 Tiny/Small/Medium |
 | Relation recognition | RelateAnything (relsgg families) |
 | Vision-language | AI Describe (local `llm` catalog, SmolVLM by default); Chatbot / VQA over OpenAI-compatible endpoints |
+| WeVisOne-VL | Local `wevisone-vlm-2b` / `wevisone-vlm-4b` families: detection, referring localization, pointing, counting, OCR, text grounding / segmentation / matting, visual prompting, freeform VQA |
+| GroundingDINO (API) | Cloud `grounding_dino_api`: GroundingDino 1.5 / 1.6 Pro and Edge through the DeepDataSpace task API (detection POST, status polling); rectangles only, no local weights |
+| Florence-2-large-ft | Native local DaViT/BART inference for the 14 upstream tasks, including captions, detection, OCR and region prompts; requires converted GGUF weights |
+| GroundingDINO (local) | Native SwinT / SwinB source-quantized detection with BERT text prompts; confidence 0.3 and text-token threshold 0.25 by default |
+| Open Vision | Native CountGD text / visual-exemplar detection followed by SAM2.1, or direct point segmentation; appends shapes and defaults to rectangle output |
+| GroundingSAM2 | Native SwinT detection followed by SAM2.1; text, point and box prompts, polygon default, mask fineness and optional box cropping with 20% padding |
+| GroundingSAM | Original floating-point fused GroundingDINO followed by SAM-HQ ViT-L; text, point and box prompts, polygon default and cropped rotation output |
+
+Florence-2 and local GroundingDINO / CountGD currently expose reproducible
+local-conversion presets, without published GGUF download URLs. Their shared
+cache folders are `extract/florence2_models` and `extract/grounding_models`.
+OpenVision resolves SAM2.1 from the existing `extract/sam3_models` catalog.
+CPU bring-up evidence and the remaining multi-image/backend release gates
+are tracked in [TODOS2.md](../../../../TODOS2.md).
+
+The WeVisOne-VL families and their mmproj / mask-decoder partners are
+published catalog rows (`aicore/wevisone_capi.h`, `aicore/asset_digests.h`)
+cached by the shared downloader under `extract/wevisone_models`; selecting a
+family downloads its partners next to it, nothing is republished.
+
+Panel controls that follow the upstream model `Meta.widgets` membership:
+
+| Control | Shown for | Behaviour |
+| :--- | :--- | :--- |
+| **Replace (On) / Replace (Off)** | YOLO family, RF-DETR, SAM 3, FaceDetect, YOLOE, YOLO-World, WeVisOne-VL, remote server | Replace (On) clears the unlocked canvas shapes before loading results (upstream `replace=self.replace`, the default); Replace (Off) appends. Attribute and OCR always replace; RMBG, GKD, RAM and RelateAnything never do. |
+| **Mask fineness** slider (1–100, default 10) | SAM 3, RF-DETR-Seg, WeVisOne-VL matting, remote server | Douglas-Peucker tolerance factor `0.0001 + (v - 1) * (0.01 - 0.0001) / 99` of the contour perimeter; lower is finer. The remote server receives it as `epsilon_factor`. |
+| **GroundingDINO model** combo, **Set API token...** | GroundingDINO (API) | Upstream `gd_select_combobox` (1.6 Pro default, 1.6 / 1.5 Edge, 1.5 Pro; remembered) and `button_set_api_token` (password prompt, stored in the application settings). The shared text field takes English words separated by `.` (trailing dots removed, anything else rejected before any request); the shared confidence / IoU boxes ride the request as `bbox_threshold` / `iou_threshold`. Frames are uploaded to `api.deepdataspace.com` as PNG data URIs and the task status is polled once per second, at most 30 times. |
+| **Florence-2 task** | Florence-2-large-ft | Select an upstream task; text and region tasks require their corresponding prompt before model preparation. |
+| **Keywords (optional)** and output geometry | Open Vision | Comma-separated keywords filter CountGD tokens. Rectangle is the upstream default; polygon output preserves external contour order. Rotation output remains pending. |
+
+Implementation update (2026-12-02): Open Vision, GroundingSAM and GroundingSAM2
+support rotation output through the shared minimum-area-rectangle geometry
+owner. Independent OpenCV geometry, native CLI output and three real Run
+repetitions on each Qt major pass; this supersedes the pending rotation note
+above. GroundingSAM resolves the separate local SAM-HQ conversion from
+`extract/sam3_models`. Full backend acceptance and public model downloads remain
+tracked in [TODOS2.md](../../../../TODOS2.md).
+
+Acceptance update (2026-12-02): Florence's complete developer-profile matrix
+passes all 56 consumers on each of CPU, CUDA and Vulkan, with independent
+source truth and stable repeats. Grounding's combined CPU matrix passes all
+23 detector, prompting and composed-pipeline consumers. Grounding GPU matrices
+and complete dual-Qt runtime aggregates are still in progress. Task-owned
+publication URL consumers are implemented; the seven converted GGUF files
+still require publication and real shared-cache download acceptance.
 
 ## Data interchange
 
@@ -143,12 +198,32 @@ cmake --build build_app -j 4
 # 3. Open Plugins -> X-AnyLabeling Annotation, then File -> Use Test Data
 ```
 
-**Use Test Data** (File menu, four entries) fills each annotation mode from
-the official X-AnyLabeling demo collection: the shared test-data repository
-downloads and verifies `anylabeling_test_data.zip` (about 8.7 MB, provenance
-pinned per file), copies it to `cloudViewer_data/anylabeling_demo` so edits
-never touch the cache, and every entry is offline afterwards. Delete that
-folder to restore the pristine demo.
+**Use Test Data** now selects the official input for the visible AI model's
+task; with the AI panel hidden it uses the current canvas tool (Edit defaults
+to horizontal boxes; brush editing selects instance segmentation). The File
+menu also offers **Choose an official task sample** and the original all-image,
+point-cloud, video-tracking and compare-view entries, plus point-cloud semantic
+segmentation and unlabeled video classification. Model weights are neither
+selected nor downloaded by this action.
+
+The shared repository downloads and verifies the additive
+[`anylabeling-test-data-v2` release](https://github.com/Asher-1/cloudViewer_downloads/releases/tag/anylabeling-test-data-v2)
+(`anylabeling_test_data_v2.zip`, 13,429,923 bytes) once. Its `tasks.json` maps
+sample inputs, not model families or weight URLs. All 26 image inputs, formats,
+PaddleOCR, KITTI, LLVIP and video samples are reusable offline; verified ZIP-only
+and partially removed extracted caches are repaired through the same readiness
+owner. Old release assets and the v1 cache are retained.
+
+Edits go to `cloudViewer_data/anylabeling_demo`, never the extracted cache.
+New members are merged without replacing existing files or sidecars; removing
+that session directory explicitly restores the pristine examples. Upstream
+annotations, the four hand-placed sidecars and DOTA conversion are identified
+per file in `MANIFEST.txt`. Official face/depth/matting/attribute/counting inputs
+remain unlabeled; depth/matting reference outputs are kept separately. Counting
+is an input example, not a newly implemented inference model. The video
+classifier accepts the upstream video without fabricated classification labels.
+Remote-server model tasks without a known sample report that limitation and can
+use the explicit chooser instead.
 
 ## Documentation
 
@@ -187,3 +262,12 @@ All reused upstream files in `images/` and the adapted sources remain under
 the upstream GPL-3.0-only license (see [UPSTREAM-LICENSE](UPSTREAM-LICENSE));
 the complete attribution list is in [ENGINEERING.md](ENGINEERING.md). Other
 C++ code is independently written against Qt and AICore.
+
+Compatibility update (2026-12-02): GroundingSAM2 and Open Vision reuse AICore's
+existing SAM2 context and the published `Asher-1/sam3-gguf` files. Their explicit
+X-AnyLabeling execution profile selects the upstream float-image resampling and
+source-sensitive matrix precision. Existing SAM2 callers retain the native
+profile by default. SAM-HQ has separate model parameters and still-image
+capabilities within the same SAM task; it is excluded from video tracking.
+Research, exact model identities and current acceptance evidence are recorded
+in [TODOS2.md](../../../../TODOS2.md).

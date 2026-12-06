@@ -18,8 +18,9 @@
 #include <cmath>
 #include <limits>
 
+#include "PointCloudDocument.h"
+
 namespace {
-constexpr double kMinimum = 0.01;
 bool fail(QString* error, const QString& message) {
     if (error) *error = message;
     return false;
@@ -174,7 +175,7 @@ bool PointCloudCuboid::valid(QString* error) const {
                         error,
                         QStringLiteral("Cuboid requires finite coordinates."));
     for (double n : size)
-        if (n < kMinimum)
+        if (n < kCuboidMinimumSize)
             return fail(
                     error,
                     QStringLiteral("Cuboid dimensions must be at least 0.01."));
@@ -212,7 +213,8 @@ PointCloudCuboid PointCloudCuboid::resized(const std::array<int, 3>& signs,
     CuboidVector shift{};
     for (int i = 0; i < 3; ++i)
         if (signs[i]) {
-            result.size[i] = std::max(kMinimum, size[i] + signs[i] * delta[i]);
+            result.size[i] =
+                    std::max(kCuboidMinimumSize, size[i] + signs[i] * delta[i]);
             shift[i] = signs[i] * (result.size[i] - size[i]) / 2;
         }
     shift = cuboidTransform(cuboidRotationMatrix(rotation), shift);
@@ -267,7 +269,7 @@ bool PointCloudCuboid::fitted(const QVector<QVector4D>& points,
     CuboidVector shift{};
     for (int i = 0; i < 3; ++i) {
         shift[i] = (low[i] + high[i]) / 2;
-        result->size[i] = std::max(kMinimum, high[i] - low[i]);
+        result->size[i] = std::max(kCuboidMinimumSize, high[i] - low[i]);
     }
     shift = cuboidTransform(m, shift);
     for (int i = 0; i < 3; ++i) result->center[i] += shift[i];
@@ -360,11 +362,9 @@ bool savePointCloudCuboids(const QString& path,
                            const QString& source,
                            const QVector<PointCloudCuboid>& boxes,
                            QString* error) {
-    const QFileInfo target(path), input(source);
+    // Upstream save_cuboids: resolve() or samefile() against the source.
     if (!path.endsWith(QStringLiteral(".cuboids.json")) ||
-        target.absoluteFilePath() == input.absoluteFilePath() ||
-        (!target.canonicalFilePath().isEmpty() &&
-         target.canonicalFilePath() == input.canonicalFilePath()))
+        pointCloudSameFile(path, source))
         return fail(error, QStringLiteral("Invalid cuboid output path."));
     QJsonArray entries;
     QSet<int> ids;
@@ -377,8 +377,12 @@ bool savePointCloudCuboids(const QString& path,
     }
     const QJsonObject j{{"version", 1},
                         {"type", "pointcloud-cuboids"},
-                        {"point_cloud", input.fileName()},
+                        {"point_cloud", QFileInfo(source).fileName()},
                         {"cuboids", entries}};
+    // Upstream _atomic_write creates the destination directory first.
+    if (!QDir().mkpath(QFileInfo(path).absolutePath()))
+        return fail(error,
+                    QStringLiteral("Cannot create the cuboid directory."));
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly))
         return fail(error, file.errorString());

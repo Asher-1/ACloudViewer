@@ -23,14 +23,12 @@
 #include <QObject>
 #include <QPointer>
 #include <QList>
-class QShortcut;
 #else
 #include <QtWidgets/QActionGroup>
 #include <QtCore/QList>
 #include <QtCore/QMap>
 #include <QtCore/QObject>
 #include <QtCore/QPointer>
-class QShortcut;
 #endif
 // clang-format on
 
@@ -48,6 +46,7 @@ class cvSelectionHighlighter;
 class cvSelectionHistory;
 class cvSelectionBookmarks;
 class ecvGenericVisualizer3D;
+class ecvGenericGLDisplay;
 
 /**
  * @class cvSelectionToolController
@@ -77,11 +76,7 @@ public:
      */
     void initialize(QWidget* parent);
 
-    /**
-     * @brief Set the visualizer for all selection operations
-     * @param viewer 3D visualizer instance
-     */
-    void setVisualizer(ecvGenericVisualizer3D* viewer);
+    void shutdown();
 
     /**
      * @brief Setup all selection actions from a UI struct
@@ -319,14 +314,15 @@ public slots:
      */
     void onModifierChanged(QAction* action);
 
-    void installModifierShortcuts();
-
     // Note: onTooltipSettingsChanged has been removed as tooltip settings
     // are now managed through cvSelectionLabelPropertiesDialog
 
 private:
     explicit cvSelectionToolController(QObject* parent = nullptr);
     ~cvSelectionToolController() override;
+
+    void bindActiveView(ecvGenericGLDisplay* view);
+    void setVisualizer(ecvGenericVisualizer3D* viewer);
 
     Q_DISABLE_COPY(cvSelectionToolController)
 
@@ -347,7 +343,6 @@ private:
     QPointer<QAction> m_addAction;
     QPointer<QAction> m_subtractAction;
     QPointer<QAction> m_toggleAction;
-    QList<QShortcut*> m_modifierShortcuts;
 
     // Manipulation actions
     QPointer<QAction> m_growAction;

@@ -154,6 +154,20 @@ void SimpleFpnGraph::build_graph(int grid_h, int grid_w) {
     const int C = impl->cfg.out_channels;
     const int H2 = grid_h / 2, W2 = grid_w / 2;
 
+    // Rebuild path (a reused context seeing a new grid): release the previous
+    // graph's compute buffer and tensor context before recreating them, else
+    // the stale Metal buffer leaks into the residency sets (exit-time assert)
+    // and memory grows per distinct image. Mirror RadioGraph::build_graphs.
+    if (impl->allocr) {
+        ggml_gallocr_free(impl->allocr);
+        impl->allocr = nullptr;
+    }
+    if (impl->gctx) ggml_free(impl->gctx);
+    if (impl->ibuf) {
+        ggml_backend_buffer_free(impl->ibuf);
+        impl->ibuf = nullptr;
+    }
+    if (impl->ictx) ggml_free(impl->ictx);
     struct ggml_init_params ip = {size_t(256) << 20, nullptr, true};
     impl->gctx = ggml_init(ip);
     ggml_context* ctx = impl->gctx;

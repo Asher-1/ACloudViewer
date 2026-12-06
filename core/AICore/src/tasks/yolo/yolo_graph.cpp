@@ -7,6 +7,7 @@
 
 #include "tasks/yolo/yolo_graph.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -118,6 +119,8 @@ struct GraphBuilder {
         auto act = op.sparams.find("act");
         if (act != op.sparams.end() && act->second == "silu") {
             out = ggml_silu(gctx, out);
+        } else if (act != op.sparams.end() && act->second == "relu") {
+            out = ggml_relu(gctx, out);
         }
         return out;
     }
@@ -249,6 +252,8 @@ struct GraphBuilder {
         if (f32_detour) x = ggml_cast(gctx, x, GGML_TYPE_F32);
         ggml_tensor* out =
                 ggml_conv_transpose_2d_p0(gctx, wT, x, (int)op.ip("s"));
+        if (wT->type == GGML_TYPE_F32)
+            ggml_conv_transpose_2d_p0_set_prec(out, GGML_PREC_F32);
         if (f32_detour) out = ggml_cast(gctx, out, GGML_TYPE_F16);
         return add_bias_act(op, prefix, out);
     }
@@ -361,6 +366,98 @@ struct GraphBuilder {
         return out;
     }
 
+    ggml_tensor* hypergraph(const OpDef& op,
+                            const std::string& prefix,
+                            ggml_tensor* input) {
+        const int64_t width = input->ne[0], height = input->ne[1];
+        const int64_t channels = input->ne[2], tokens = width * height;
+        GGML_ASSERT(input->ne[3] == 1);
+        ggml_tensor* x = input;
+        if (x->type != GGML_TYPE_F32) x = ggml_cast(gctx, x, GGML_TYPE_F32);
+        x = ggml_cont(gctx,
+                      ggml_transpose(gctx, ggml_reshape_2d(gctx, x, tokens,
+                                                           channels)));
+        const float exponent = (float)op.fparams.at("distance_power");
+        const float threshold = (float)op.fparams.at("threshold");
+        ggml_tensor* incidence = nullptr;
+        // The original pairwise difference costs O(N^2 C). Keep its exact
+        // arithmetic, but build 32 query rows at a time: a 1600x1600x256
+        // F32 temporary is 2.44 GiB; each block is only 50 MiB. The graph
+        // allocator reuses block storage after retaining its incidence rows.
+        for (int64_t begin = 0; begin < tokens; begin += 32) {
+            const int64_t count = std::min<int64_t>(32, tokens - begin);
+            ggml_tensor* queries =
+                    ggml_cont(gctx, ggml_view_2d(gctx, x, channels, count,
+                                                 x->nb[1], begin * x->nb[1]));
+            queries = ggml_repeat_4d(
+                    gctx, ggml_reshape_3d(gctx, queries, channels, 1, count),
+                    channels, tokens, count, 1);
+            ggml_tensor* delta =
+                    ggml_sub(gctx, queries,
+                             ggml_reshape_3d(gctx, x, channels, tokens, 1));
+            ggml_tensor* square_sum = ggml_reshape_2d(
+                    gctx, ggml_sum_rows(gctx, ggml_sqr(gctx, delta)), tokens,
+                    count);
+            // The export uses 0.4999997615814209, not sqrt. Preserve pow
+            // and strict Less, including the threshold's rounding boundary.
+            ggml_tensor* distance = ggml_pow(
+                    gctx, square_sum, ggml_fill(gctx, square_sum, exponent));
+            ggml_tensor* rows = ggml_step(
+                    gctx, ggml_scale_bias(gctx, distance, -1.f, threshold));
+            incidence =
+                    incidence ? ggml_concat(gctx, incidence, rows, 1) : rows;
+        }
+        ggml_tensor* fc_w = w(prefix, "fc_w");
+        if (fc_w->type != GGML_TYPE_F32)
+            fc_w = ggml_cast(gctx, fc_w, GGML_TYPE_F32);
+        GGML_ASSERT(fc_w->ne[0] == channels && fc_w->ne[1] == channels);
+        ggml_tensor* linear = ggml_mul_mat(gctx, fc_w, x);
+        ggml_mul_mat_set_prec(linear, GGML_PREC_F32);
+        if (use_direct_conv && !cuda_backend)
+            ggml_mul_mat_set_hint(linear, GGML_HINT_STRICT_F32);
+        ggml_tensor* features =
+                ggml_add(gctx, linear,
+                         ggml_reshape_2d(gctx, w(prefix, "fc_b"), channels, 1));
+        auto aggregate = [&](ggml_tensor* path, ggml_tensor* values) {
+            ggml_tensor* sum = ggml_mul_mat(
+                    gctx, ggml_cont(gctx, ggml_transpose(gctx, values)), path);
+            // These are original F32 messages; Vulkan accumulator precision
+            // alone still permits operand narrowing on cooperative matrices.
+            ggml_mul_mat_set_prec(sum, GGML_PREC_F32);
+            if (use_direct_conv && !cuda_backend)
+                ggml_mul_mat_set_hint(sum, GGML_HINT_STRICT_F32);
+            ggml_tensor* degree = ggml_sum_rows(gctx, path);
+            ggml_tensor* inverse =
+                    ggml_div(gctx, ggml_fill(gctx, degree, 1.f),
+                             ggml_clamp(gctx, degree, 1.f, 3.4e38f));
+            // ONNX replaces infinite reciprocal degrees with zero. Compute
+            // the same finite reciprocal before multiplying the messages.
+            inverse = ggml_mul(gctx, inverse, ggml_step(gctx, degree));
+            return ggml_mul(gctx, sum, inverse);
+        };
+        features = aggregate(ggml_cont(gctx, ggml_transpose(gctx, incidence)),
+                             features);
+        features = aggregate(incidence, features);
+        ggml_tensor* out = ggml_reshape_4d(
+                gctx,
+                ggml_cont(gctx,
+                          ggml_transpose(gctx, ggml_add(gctx, features, x))),
+                width, height, channels, 1);
+        auto channel = [&](const char* suffix) {
+            ggml_tensor* value = w(prefix, suffix);
+            GGML_ASSERT(value && ggml_nelements(value) == channels);
+            return ggml_reshape_4d(gctx, value, 1, 1, channels, 1);
+        };
+        const float epsilon = (float)op.fparams.at("epsilon");
+        out = ggml_sub(gctx, out, channel("bn_mean"));
+        out = ggml_div(gctx, out,
+                       ggml_sqrt(gctx, ggml_scale_bias(gctx, channel("bn_var"),
+                                                       1.f, epsilon)));
+        out = ggml_add(gctx, ggml_mul(gctx, out, channel("bn_w")),
+                       channel("bn_b"));
+        return ggml_silu(gctx, out);
+    }
+
     ggml_tensor* psa_attention(const OpDef& op,
                                const std::string& prefix,
                                ggml_tensor* x) {
@@ -370,17 +467,27 @@ struct GraphBuilder {
                                     : 1.0f;
         const int64_t W = x->ne[0], H = x->ne[1], N = x->ne[3];
         const int64_t HW = W * H, k2d = 2 * kd + hd, C = nh * hd;
+        const int64_t area = op.ip("area", 1);
+        GGML_ASSERT(area > 0 && HW % area == 0);
+        const int64_t tokens = HW / area, batches = N * area;
 
         ggml_tensor* qkv = attention_conv(prefix, "qkv", x);  // [W,H,nh*k2d,N]
-        // torch: qkv.view(B, nh, k2d, N) — token dim innermost, channel outer.
-        qkv = ggml_reshape_4d(gctx, qkv, HW, k2d, nh, N);  // [tokens,k2d,nh,N]
+        if (area > 1) {
+            qkv = ggml_reshape_4d(gctx, qkv, tokens, area, nh * k2d, N);
+            qkv = ggml_cont(gctx, ggml_permute(gctx, qkv, 0, 2, 1, 3));
+        }
+        // Area attention batches contiguous token regions; PSA retains one
+        // region.
+        qkv = ggml_reshape_4d(gctx, qkv, tokens, k2d, nh,
+                              batches);  // [tokens,k2d,nh,N]
         auto view = [&](int64_t start, int64_t len) {
-            return ggml_cont(
-                    gctx,
-                    ggml_view_4d(gctx, qkv, HW, len, nh, N, qkv->nb[1],
-                                 qkv->nb[2], qkv->nb[3], start * qkv->nb[1]));
+            return ggml_cont(gctx,
+                             ggml_view_4d(gctx, qkv, tokens, len, nh, batches,
+                                          qkv->nb[1], qkv->nb[2], qkv->nb[3],
+                                          start * qkv->nb[1]));
         };
-        ggml_tensor* q = ggml_scale(gctx, view(0, kd), scale);  // [HW,kd,nh,N]
+        ggml_tensor* q = view(0, kd);
+        if (!op.ip("area", 0)) q = ggml_scale(gctx, q, scale);  // [HW,kd,nh,N]
         ggml_tensor* k = view(kd, kd);
         ggml_tensor* v = view(2 * kd, hd);  // [HW,hd,nh,N]
 
@@ -393,23 +500,43 @@ struct GraphBuilder {
         ggml_tensor* qT = ggml_cont(gctx, ggml_permute(gctx, q, 1, 0, 2, 3));
         ggml_tensor* kT = ggml_cont(gctx, ggml_permute(gctx, k, 1, 0, 2, 3));
         ggml_tensor* scores = ggml_mul_mat(gctx, kT, qT);
+        const bool f32_model = w(prefix, "qkv_w")->type == GGML_TYPE_F32;
+        if (f32_model) {
+            ggml_mul_mat_set_prec(scores, GGML_PREC_F32);
+            if (use_direct_conv && !cuda_backend)
+                ggml_mul_mat_set_hint(scores, GGML_HINT_STRICT_F32);
+        }
+
         if (attention_accumulation == AICORE_YOLO_ATTENTION_F32) {
             // Request accumulation precision only; input/output storage types
             // retain the graph contract.
             GGML_ASSERT(ggml_prec_set_acc(scores, GGML_PREC_F32));
         }
+        if (op.ip("area", 0)) scores = ggml_scale(gctx, scores, scale);
         ggml_tensor* attn = ggml_soft_max(gctx, scores);
         ggml_tensor* out = ggml_mul_mat(gctx, v, attn);  // [hd,q_tok,nh,N]
+        if (f32_model) {
+            ggml_mul_mat_set_prec(out, GGML_PREC_F32);
+            if (use_direct_conv && !cuda_backend)
+                ggml_mul_mat_set_hint(out, GGML_HINT_STRICT_F32);
+        }
+
         if (attention_accumulation == AICORE_YOLO_ATTENTION_F32)
             GGML_ASSERT(ggml_prec_set_acc(out, GGML_PREC_F32));
-        out = ggml_reshape_4d(
-                gctx, ggml_cont(gctx, ggml_permute(gctx, out, 1, 0, 2, 3)), W,
-                H, C, N);
+        auto restore_areas = [&](ggml_tensor* value) {
+            value = ggml_reshape_4d(gctx, value, tokens, C, area, N);
+            if (area > 1)
+                value = ggml_cont(gctx, ggml_permute(gctx, value, 0, 2, 1, 3));
+            return ggml_reshape_4d(gctx, value, W, H, C, N);
+        };
+        out = restore_areas(
+                ggml_cont(gctx, ggml_permute(gctx, out, 1, 0, 2, 3)));
 
-        // pe: depthwise 3x3 on v, residual, proj 1x1
-        ggml_tensor* v_img =
-                ggml_reshape_4d(gctx, ggml_cont(gctx, v), W, H, C, N);
-        ggml_tensor* pe = attention_conv(prefix, "pe", v_img, 3);
+        if (!w(prefix, "pe_w") && !w(prefix, "proj_w")) return out;
+
+        // Positional depthwise convolution, residual, and projection.
+        ggml_tensor* v_img = restore_areas(ggml_cont(gctx, v));
+        ggml_tensor* pe = attention_conv(prefix, "pe", v_img, op.ip("pe_k", 3));
         ggml_tensor* sum = ggml_add(gctx, out, pe);
         return attention_conv(prefix, "proj", sum);
     }
@@ -524,21 +651,28 @@ struct GraphBuilder {
                                   ggml_tensor* text) {
         const int64_t nh = op.ip("nh"), hc = op.ip("hc");
         const int64_t W = embed->ne[0], H = embed->ne[1];
-        const int64_t HW = W * H, c2 = proj->ne[2], nc = text->ne[1];
-
-        ggml_tensor* gl_w = w(prefix, "gl_w");
-        if (!gl_w) {
-            YOLO_LOG_ERROR("max_sigmoid_attn '%s' has no gl_w", prefix.c_str());
-            return nullptr;
+        const int64_t HW = W * H, c2 = proj->ne[2];
+        // Original fixed-vocabulary exports already contain the projected
+        // guide. Its payload is the source of truth; no external text leaf
+        // or reconstructed projection is needed for that graph.
+        ggml_tensor* guide = w(prefix, "guide");
+        if (!guide) {
+            ggml_tensor* gl_w = w(prefix, "gl_w");
+            if (!gl_w || !text) {
+                YOLO_LOG_ERROR("max_sigmoid_attn '%s' lacks text projection",
+                               prefix.c_str());
+                return nullptr;
+            }
+            guide = ggml_mul_mat(gctx, gl_w, text);  // [ec, nc]
+            // F16 deployment graphs retain their native GEMM contract.
+            if (text->type == GGML_TYPE_F16)
+                guide = ggml_cast(gctx, guide, GGML_TYPE_F16);
+            if (ggml_tensor* b = w(prefix, "gl_b"))
+                guide = ggml_add(gctx, guide,
+                                 ggml_reshape_2d(gctx, b, b->ne[0], 1));
         }
-        ggml_tensor* guide = ggml_mul_mat(gctx, gl_w, text);  // [ec, nc]
-        // mul_mat returns F32. Keep F32 reference graphs in F32, while F16
-        // deployment graphs use the native F16 CUDA GEMM contract.
-        if (text->type == GGML_TYPE_F16)
-            guide = ggml_cast(gctx, guide, GGML_TYPE_F16);
-        if (ggml_tensor* b = w(prefix, "gl_b"))
-            guide = ggml_add(gctx, guide,
-                             ggml_reshape_2d(gctx, b, b->ne[0], 1));
+        const int64_t nc = guide->ne[1];
+        GGML_ASSERT(guide->ne[0] == nh * hc && nc > 0 && c2 == nh * hc);
 
         // embed -> [ec, HW] with the channel axis on ne0 (mul_mat weight
         // side). permute(1,2,0,3): [W, H, ec] -> [ec, W, H]. The 2D is a
@@ -577,6 +711,11 @@ struct GraphBuilder {
             if (e_m->type != guide->type)
                 e_m = ggml_cast(gctx, e_m, guide->type);
             ggml_tensor* aw = ggml_mul_mat(gctx, g_m, e_m);  // [nc, HW]
+            if (guide->type == GGML_TYPE_F32) {
+                ggml_mul_mat_set_prec(aw, GGML_PREC_F32);
+                if (use_direct_conv && !cuda_backend)
+                    ggml_mul_mat_set_hint(aw, GGML_HINT_STRICT_F32);
+            }
             // Tree-max over the nc rows (torch aw.max(dim=-1)). Transpose
             // once to [HW, nc] so each class row is a CONTIGUOUS 1 x HW
             // view (a column view of aw would be strided — see the note
@@ -600,10 +739,17 @@ struct GraphBuilder {
                                        m * hc * ggml_element_size(p2)));
             // torch: aw / sqrt(hc) + bias[m] -> sigmoid (scale_bias fold).
             // ggml scale_bias is F32-only on CPU: cast up and back for F16.
-            ggml_tensor* aw1 = ggml_scale_bias(
-                    gctx, ggml_cast(gctx, rows[0], GGML_TYPE_F32),
-                    1.0f / std::sqrt((float)hc),
-                    bias_data ? bias_data[m] : 0.0f);
+            ggml_tensor* aw1 = ggml_cast(gctx, rows[0], GGML_TYPE_F32);
+            if (op.fparams.count("guide_divisor")) {
+                const float divisor = (float)op.fparams.at("guide_divisor");
+                GGML_ASSERT(divisor > 0);
+                aw1 = ggml_div(gctx, aw1, ggml_fill(gctx, aw1, divisor));
+                aw1 = ggml_scale_bias(gctx, aw1, 1.f,
+                                      bias_data ? bias_data[m] : 0.f);
+            } else {
+                aw1 = ggml_scale_bias(gctx, aw1, 1.0f / std::sqrt((float)hc),
+                                      bias_data ? bias_data[m] : 0.0f);
+            }
             aw1 = ggml_sigmoid(gctx, aw1);
             if (p_m->type != GGML_TYPE_F32)
                 aw1 = ggml_cast(gctx, aw1, p_m->type);
@@ -1029,7 +1175,8 @@ bool build_run_plan(Session* s, int input_w, int input_h) {
     const ModelMeta& meta = s->model.meta;
     // Per-anchor output channels: detect=4*rm+nc, segment=+nm, pose=+nk,
     // obb=+ne.
-    const int no = 4 * meta.reg_max + meta.nc + meta.nm + meta.nk + meta.ne;
+    const int no = (meta.anchors_per_cell > 1 ? 5 : 4 * meta.reg_max) +
+                   meta.nc + meta.nm + meta.nk + meta.ne;
     // Visual-prompt mode (YOLOE savpe): the head's cls_pe comes from the
     // savpe encoder instead of the text leaf. world_nc == prompt count Q.
     const bool visual = s->visual_mode() && s->model.has_savpe &&
@@ -1041,9 +1188,14 @@ bool build_run_plan(Session* s, int input_w, int input_h) {
     // upstream yolov8-world family, so 256 bounds the shipped models). The
     // savpe branch adds ~60 base nodes plus ~15 per prompt and ~3 per
     // channel group (bounded by the 4096 slab + per-prompt allowance).
+    const bool class_attention = std::any_of(
+            s->model.ops.begin(), s->model.ops.end(),
+            [](const OpDef& op) { return op.type == "max_sigmoid_attn"; });
     const size_t node_budget =
             s->model.ops.size() * 12 + 512 +
-            (s->model.has_text_input ? (size_t)s->world_nc * 256 : 0) +
+            (s->model.has_text_input || class_attention
+                     ? (size_t)s->world_nc * 256
+                     : 0) +
             (visual ? 4096 + (size_t)s->opts.visual_count * 256 : 0);
 
     // Graph context: intermediate tensor structs (data lives in galloc/sched).
@@ -1121,11 +1273,15 @@ bool build_run_plan(Session* s, int input_w, int input_h) {
     // backend build the user may run a CUDA-enabled binary on CPU (or vice
     // versa) and the data flow must follow the actual device.
     ggml_tensor* graph_input = input;
-    if (s->backend.is_cuda && meta.dtype != "f32") {
+    const auto first_weight = s->model.tensors.find("op.0.w");
+    const bool f32_input = first_weight != s->model.tensors.end() &&
+                           first_weight->second.type == GGML_TYPE_F32;
+    if (!f32_input && s->backend.is_cuda && meta.dtype != "f32") {
         // Non-F32 models retain the existing F16 igemm path.
         graph_input = ggml_cast(gctx, input, GGML_TYPE_F16);
         if (graph_text) graph_text = ggml_cast(gctx, graph_text, GGML_TYPE_F16);
-    } else if (s->backend.is_vulkan && (meta.dtype == "f16" || s->q8_direct)) {
+    } else if (!f32_input && s->backend.is_vulkan &&
+               (meta.dtype == "f16" || s->q8_direct)) {
         graph_input = ggml_cast(gctx, input, GGML_TYPE_F16);
         if (graph_text) graph_text = ggml_cast(gctx, graph_text, GGML_TYPE_F16);
     }
@@ -1168,6 +1324,8 @@ bool build_run_plan(Session* s, int input_w, int input_h) {
                 feats.push_back(values[op.inputs[j]]);
             if (has_masks) output_proto = values[op.inputs.back()];
             out = gb.world_detect(op, prefix, feats, in_text(), meta.nc);
+        } else if (op.type == "hypergraph") {
+            out = gb.hypergraph(op, prefix, in0(op));
         } else if (op.type == "conv" || op.type == "dwconv") {
             out = gb.conv2d(op, prefix, in0(op));
         } else if (op.type == "maxpool") {
@@ -1178,7 +1336,15 @@ bool build_run_plan(Session* s, int input_w, int input_h) {
         } else if (op.type == "concat") {
             out = values[op.inputs[0]];
             for (size_t j = 1; j < op.inputs.size(); j++) {
-                out = ggml_concat(gctx, out, values[op.inputs[j]], 2);
+                ggml_tensor* next = values[op.inputs[j]];
+                if (out->type != next->type) {
+                    // Preserve the more precise feature branch in mixed models.
+                    if (out->type != GGML_TYPE_F32)
+                        out = ggml_cast(gctx, out, GGML_TYPE_F32);
+                    if (next->type != GGML_TYPE_F32)
+                        next = ggml_cast(gctx, next, GGML_TYPE_F32);
+                }
+                out = ggml_concat(gctx, out, next, 2);
             }
         } else if (op.type == "upsample") {
             out = ggml_upscale(gctx, in0(op), (int)op.ip("sf"),
@@ -1203,8 +1369,47 @@ bool build_run_plan(Session* s, int input_w, int input_h) {
             }
         } else if (op.type == "conv_transpose") {
             out = gb.conv_transpose(op, prefix, in0(op));
+        } else if (op.type == "channel_scale") {
+            ggml_tensor* x = in0(op);
+            ggml_tensor* scale = gb.w(prefix, "scale");
+            GGML_ASSERT(scale && scale->ne[0] == x->ne[2]);
+            if (scale->type != x->type) scale = ggml_cast(gctx, scale, x->type);
+            out = ggml_mul(gctx, x,
+                           ggml_reshape_4d(gctx, scale, 1, 1, x->ne[2], 1));
         } else if (op.type == "add") {
-            out = ggml_add(gctx, values[op.inputs[0]], values[op.inputs[1]]);
+            out = gb.add_bias_act(
+                    op, prefix,
+                    ggml_add(gctx, values[op.inputs[0]], values[op.inputs[1]]));
+        } else if (op.type == "mul") {
+            out = ggml_mul(gctx, values[op.inputs[0]], values[op.inputs[1]]);
+        } else if (op.type == "sigmoid") {
+            out = ggml_sigmoid(gctx, in0(op));
+        } else if (op.type == "hard_sigmoid") {
+            out = ggml_clamp(
+                    gctx,
+                    ggml_scale_bias(gctx, in0(op), op.fparams.at("alpha"),
+                                    op.fparams.at("beta")),
+                    0.f, 1.f);
+        } else if (op.type == "channel_shuffle") {
+            ggml_tensor* x = in0(op);
+            const int64_t groups = op.ip("groups");
+            if (groups <= 0 || x->ne[2] % groups != 0) {
+                YOLO_LOG_ERROR("invalid channel-shuffle groups: %lld",
+                               (long long)groups);
+                ggml_free(gctx);
+                return false;
+            }
+            if (!ggml_is_contiguous(x)) x = ggml_cont(gctx, x);
+            out = ggml_reshape_4d(gctx, x, x->ne[0] * x->ne[1],
+                                  x->ne[2] / groups, groups, x->ne[3]);
+            out = ggml_cont(gctx, ggml_permute(gctx, out, 0, 2, 1, 3));
+            out = ggml_reshape_4d(gctx, out, x->ne[0], x->ne[1], x->ne[2],
+                                  x->ne[3]);
+        } else if (op.type == "relu6") {
+            out = ggml_clamp(gctx, in0(op), 0.f, 6.f);
+        } else if (op.type == "scale_bias") {
+            out = ggml_scale_bias(gctx, in0(op), op.fparams.at("gain"),
+                                  op.fparams.at("bias"));
         } else if (op.type == "slice") {
             // The channel slice is a contiguous sub-block view: the nb[0..2]
             // chain matches a dense tensor and ne[3]==1 skips the nb[3]
@@ -1232,7 +1437,17 @@ bool build_run_plan(Session* s, int input_w, int input_h) {
                 ggml_tensor* t = values[op.inputs[j]];
                 if (j < 3) head_in[j] = t;  // feature export (P3/P4/P5)
                 const int64_t HW = t->ne[0] * t->ne[1];
-                ggml_tensor* r = ggml_reshape_2d(gctx, t, HW, no);
+                ggml_tensor* r = nullptr;
+                if (meta.anchors_per_cell > 1) {
+                    // Source layout: [anchor, channel, height, width]. Keep
+                    // anchor before the spatial grid in the final row order.
+                    r = ggml_reshape_3d(gctx, t, HW, no, meta.anchors_per_cell);
+                    r = ggml_cont(gctx, ggml_permute(gctx, r, 0, 2, 1, 3));
+                    r = ggml_reshape_2d(gctx, r, HW * meta.anchors_per_cell,
+                                        no);
+                } else {
+                    r = ggml_reshape_2d(gctx, t, HW, no);
+                }
                 out = out ? ggml_concat(gctx, out, r, 0) : r;
             }
             if (op.type == "segment") output_proto = values[op.inputs.back()];
@@ -1242,12 +1457,12 @@ bool build_run_plan(Session* s, int input_w, int input_h) {
             // layout for argmax.
             out = in0(op);
         } else if (op.type == "avgpool") {
-            // Classify: AdaptiveAvgPool2d(1) — a global average pool whose
-            // kernel equals the input extent (imgsz/32), so k0/k1 are
-            // runtime values.
+            // ADown uses a spatial window; classifier graphs omit the
+            // kernel and retain their full-extent adaptive average pool.
             ggml_tensor* x = in0(op);
-            out = ggml_pool_2d(gctx, x, GGML_OP_POOL_AVG, x->ne[0], x->ne[1], 1,
-                               1, 0, 0);
+            out = ggml_pool_2d(gctx, x, GGML_OP_POOL_AVG, op.ip("k", x->ne[0]),
+                               op.ip("k", x->ne[1]), op.ip("s", 1),
+                               op.ip("s", 1), op.ip("p", 0), op.ip("p", 0));
         } else if (op.type == "linear") {
             // y = x @ W^T + b with W stored [in, out]. A pooled [1,1,C,1]
             // vector (classify) and a [W,H,C,1] feature map (prompt-free
@@ -1495,12 +1710,13 @@ bool build_run_plan(Session* s, int input_w, int input_h) {
         for (int l = 0; l < meta.nl; l++) {
             const int stride = (int)meta.strides[l];
             const int fw = input_w / stride, fh = input_h / stride;
-            for (int y = 0; y < fh; y++)
-                for (int x = 0; x < fw; x++) {
-                    s->anchors.push_back(x + 0.5f);
-                    s->anchors.push_back(y + 0.5f);
-                    s->anchor_strides.push_back((float)stride);
-                }
+            for (int anchor = 0; anchor < meta.anchors_per_cell; ++anchor)
+                for (int y = 0; y < fh; y++)
+                    for (int x = 0; x < fw; x++) {
+                        s->anchors.push_back(x + 0.5f);
+                        s->anchors.push_back(y + 0.5f);
+                        s->anchor_strides.push_back((float)stride);
+                    }
         }
         s->anchor_total = (int)s->anchor_strides.size();
         for (int i = 0; i < meta.reg_max; i++) s->dfl_proj.push_back((float)i);
@@ -1638,8 +1854,12 @@ Session* create_session(const std::string& gguf_path,
     }
 
     // Determine canvas size: explicit opts override GGUF metadata.
-    s->input_w = opts.input_w > 0 ? opts.input_w : s->model.meta.imgsz;
-    s->input_h = opts.input_h > 0 ? opts.input_h : s->model.meta.imgsz;
+    s->opts.input_w =
+            opts.input_w > 0 ? opts.input_w : s->model.meta.input_width;
+    s->opts.input_h =
+            opts.input_h > 0 ? opts.input_h : s->model.meta.input_height;
+    s->input_w = s->opts.input_w;
+    s->input_h = s->opts.input_h;
 
     const ModelMeta& meta = s->model.meta;
 

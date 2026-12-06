@@ -175,9 +175,7 @@ fi
 
 # ─── Set platform-specific env ──────────────────────────────────────────────
 if [[ "$OS_TYPE" == "macos" ]]; then
-    # macOS .app bundles only include cocoa Qt platform plugin.
-    # Don't set QT_QPA_PLATFORM - let Qt auto-select cocoa.
-    # (Remove if set externally to avoid "minimal not found" errors)
+    # Let -SILENT prefer Cocoa: headless GL plugins need a native context.
     unset QT_QPA_PLATFORM
 elif [[ "$OS_TYPE" == "windows" ]]; then
     export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-minimal}"

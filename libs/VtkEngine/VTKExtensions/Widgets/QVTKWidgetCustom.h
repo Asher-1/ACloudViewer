@@ -32,8 +32,8 @@ VTK_MODULE_INIT(vtkInteractionStyle);
 
 // VTK
 // #include <QVTKWidget.h>
-#include <QVTKOpenGLNativeWidget.h>
 #include <VTKExtensions/Views/vtkPVLODActor.h>
+#include <VTKExtensions/Widgets/QVTKOpenGLWidgetBase.h>
 #include <vtkDataSet.h>
 #include <vtkPlanes.h>
 #include <vtkPolyData.h>
@@ -54,6 +54,7 @@ VTK_MODULE_INIT(vtkInteractionStyle);
  * conversion.
  */
 
+class QAction;
 class QMainWindow;
 class ccPolyline;
 class vtkGLView;
@@ -84,7 +85,7 @@ class VtkWidgetPrivate;
  * @brief Custom VTK widget with multi-viewport, scale bar, and CloudViewer
  * integration.
  */
-class QVTK_ENGINE_LIB_API QVTKWidgetCustom : public QVTKOpenGLNativeWidget {
+class QVTK_ENGINE_LIB_API QVTKWidgetCustom : public QVTKOpenGLWidgetBase {
     Q_OBJECT
 
 public:
@@ -104,13 +105,7 @@ public:
                  bool useVBO = false);
 
     void setCustomInteractorStyle(
-            VTKExtensions::vtkCustomInteractorStyle* style) {
-        m_customStyle = style;
-    }
-
-    /// Reload VTK shortcut mappings from QSettings.
-    /// Call after the user edits VTK shortcuts in the dialog.
-    static void reloadVtkShortcutMap();
+            VTKExtensions::vtkCustomInteractorStyle* style);
 
     void setMultiViewports(bool multi = true);
     bool multiViewports() const;
@@ -289,8 +284,6 @@ public:
     bool& curAllowRectangularEntityPicking() {
         return curCtx().allowRectangularEntityPicking;
     }
-    int& curLastPointIndex() { return curCtx().lastPointIndex; }
-    QString& curLastPickedId() { return curCtx().lastPickedId; }
     bool& curTouchInProgress() { return curCtx().touchInProgress; }
     qreal& curTouchBaseDist() { return curCtx().touchBaseDist; }
     bool& curClickableItemsVisible() { return curCtx().clickableItemsVisible; }
@@ -392,6 +385,7 @@ private:
     VtkWidgetPrivate* d_ptr;
 
     VTKExtensions::vtkCustomInteractorStyle* m_customStyle = nullptr;
+    QList<QAction*> m_vtkShortcutActions;
 
     // Timer for delayed 2D label update after wheel zoom
     QTimer* m_wheelZoomUpdateTimer = nullptr;
@@ -403,7 +397,8 @@ private:
 
     bool m_hasPendingMousePos = false;
     bool m_skipFirstTimerMove = false;
-    QPoint m_pendingMousePos;
+    QPointF m_pendingMousePos;
+    Qt::KeyboardModifiers m_pendingMouseModifiers = Qt::NoModifier;
     int m_renderFrameCount = 0;
     int m_timerTickCount = 0;
     qint64 m_renderTimeAccumNs = 0;

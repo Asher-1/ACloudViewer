@@ -15,8 +15,10 @@
 
 #include "MapAnythingGeometry.h"
 #include "MapAnythingModelCatalog.h"
+#include "MapAnythingPi4Sampling.h"
 #include "MapAnythingReconstruction.h"
 #include "MapAnythingSceneMeta.h"
+#include "QtCompat.h"
 #include "ecvAICoreRuntimeHelpers.h"
 
 #ifdef AICore_ENABLED
@@ -136,8 +138,12 @@ void MapAnythingWorker::appendViewRasters(aicore_map_anything_ctx* ctx,
     const size_t plane = (size_t)height * width;
     const QString arch =
             QString::fromUtf8(aicore_map_anything_result_architecture(ctx));
+    // Confidence scale per family: pi3 publishes logits (-> sigmoid), pi4
+    // publishes sigmoid probabilities already (passthrough), the rest 1+exp
+    // (-> (c-1)/c, the 0.67 demo default <=> raw 3.0).
     const bool rawLogitArch =
             arch == QStringLiteral("pi3") || arch == QStringLiteral("pi3x");
+    const bool probArch = arch == QStringLiteral("pi4");
 
     int32_t vw = width, vh = height;
     aicore_map_anything_result_view_valid_size(ctx, i, &vw, &vh);
@@ -162,6 +168,7 @@ void MapAnythingWorker::appendViewRasters(aicore_map_anything_ctx* ctx,
                 const float c = confArr[(size_t)i * plane +
                                         (size_t)(oy + y) * width + (ox + x)];
                 cropC.push_back(rawLogitArch ? MapAnythingGeometry::sigmoid(c)
+                                : probArch   ? c
                                 : c > 1.0f   ? (c - 1.0f) / c
                                              : 0.0f);
             }
@@ -186,14 +193,85 @@ void MapAnythingWorker::appendViewRasters(aicore_map_anything_ctx* ctx,
         }
         view.maskImage = m;
     }
-    view.sourcePath = m_settings.imagePaths.at(g);
+    view.sourcePath = m_result.frameLabels.value(g);
     m_result.views.append(view);
 }
 
 bool MapAnythingWorker::runInference() {
-    const int viewCount = m_settings.imagePaths.size();
+    // pi4 page inputs: a video replaces the image list (sampled exactly like
+    // the official Space: every stride-th source frame, capped at
+    // maxFrames); without one the same sampling applies to the list.
+    QStringList inputPaths = m_settings.imagePaths;
+    QVector<QImage> videoFrames;
+    QVector<int> sourceIndices;
+    double sourceFps = 0.0;
+    QString sourceLabel;
+    if (!m_settings.videoPath.isEmpty()) {
+        emit logMessage(
+                tr("[MapAnything] Sampling every %1 frame(s) of %2 "
+                   "(limit %3)...")
+                        .arg(m_settings.stride)
+                        .arg(QFileInfo(m_settings.videoPath).fileName())
+                        .arg(m_settings.maxFrames > 0
+                                     ? QString::number(m_settings.maxFrames)
+                                     : tr("none")));
+        QString videoError;
+        if (!MapAnythingPi4Sampling::sampleVideo(
+                    m_settings.videoPath, m_settings.stride,
+                    m_settings.maxFrames, kPi4ImageSize, &videoFrames,
+                    &sourceIndices, &sourceFps, &videoError)) {
+            emit logMessage(tr("[Error] Video %1: %2")
+                                    .arg(m_settings.videoPath, videoError));
+            return false;
+        }
+        // Frame labels stand in for the image path of every sampled view.
+        inputPaths.clear();
+        for (int index : sourceIndices) {
+            inputPaths
+                    << QStringLiteral("%1#%2")
+                               .arg(QFileInfo(m_settings.videoPath).fileName())
+                               .arg(index, 6, 10, QLatin1Char('0'));
+        }
+        sourceLabel = QFileInfo(m_settings.videoPath).fileName();
+    } else if (m_settings.stride > 1 || m_settings.maxFrames > 0) {
+        QStringList sampled;
+        for (int i = 0; i < inputPaths.size();
+             i += std::max(1, m_settings.stride)) {
+            if (m_settings.maxFrames > 0 &&
+                sampled.size() >= m_settings.maxFrames)
+                break;
+            sampled.append(inputPaths.at(i));
+        }
+        inputPaths = sampled;
+    }
+    m_result.frameLabels = inputPaths;
+    // Scene studio / export metadata (official Space load_images contract).
+    if (m_settings.keepFramePoints) {
+        m_result.sourceLabel = videoFrames.isEmpty()
+                                       ? QStringLiteral("uploaded images")
+                                       : sourceLabel;
+        m_result.sourceFps = sourceFps;
+        m_result.sourceFrameIndices.resize(inputPaths.size());
+        for (int i = 0; i < inputPaths.size(); ++i) {
+            m_result.sourceFrameIndices[i] = sourceIndices.value(i, 0);
+        }
+    }
+    const int viewCount = inputPaths.size();
     if (viewCount <= 0) {
         emit logMessage(tr("[Error] No input images."));
+        return false;
+    }
+    if (m_settings.tracking && viewCount < 2) {
+        emit logMessage(
+                tr("[Error] Tracking needs at least two sampled frames. "
+                   "Disable tracking for a single image."));
+        return false;
+    }
+    if (m_settings.tracking && m_settings.queryFrame >= viewCount) {
+        emit logMessage(tr("[Error] Only %1 frames were sampled. Query frame "
+                           "must be from 0 to %2, after sampling.")
+                                .arg(viewCount)
+                                .arg(viewCount - 1));
         return false;
     }
     // Official DUSt3R semantics are pair-wise: the model consumes exactly
@@ -208,7 +286,7 @@ bool MapAnythingWorker::runInference() {
                     tr("[Error] DUSt3R is a pair-wise model: exactly 2 "
                        "input views are required (got %1). Select 2 images "
                        "or switch to an N-view architecture (VGGT-Omega / "
-                       "MapAnything / Pi3).")
+                       "MapAnything / Pi3 / Pi4).")
                             .arg(viewCount));
             return false;
         }
@@ -222,17 +300,17 @@ bool MapAnythingWorker::runInference() {
         referencePath = m_settings.refImagesPath;
         QString refError;
         if (!MapAnythingSceneMeta::loadColmapReferences(
-                    referencePath, m_settings.imagePaths, m_settings.refIsGps,
-                    &reference, &refError)) {
+                    referencePath, inputPaths, m_settings.refIsGps, &reference,
+                    &refError)) {
             emit logMessage(tr("[Error] Reference cameras: %1").arg(refError));
             return false;
         }
     } else if (!m_settings.gtMetaPath.isEmpty()) {
         referencePath = m_settings.gtMetaPath;
         QString metaError;
-        if (!MapAnythingSceneMeta::loadCenters(
-                    referencePath, m_settings.imagePaths, &reference.centers,
-                    &metaError)) {
+        if (!MapAnythingSceneMeta::loadCenters(referencePath, inputPaths,
+                                               &reference.centers,
+                                               &metaError)) {
             emit logMessage(tr("[Error] Reference cameras: %1").arg(metaError));
             return false;
         }
@@ -248,9 +326,20 @@ bool MapAnythingWorker::runInference() {
     aicore_map_anything_options_set_device(
             opts, m_settings.device.toUtf8().constData());
     aicore_map_anything_options_set_threads(opts, m_settings.threads);
-    aicore_map_anything_options_set_image_size(opts, m_settings.imageSize);
+    // pi4 page: the frames are already at the official loader target, so
+    // AICore must not resample them a second time (the catalog's
+    // "balanced" default turned a 512x288 video frame into 688x384, i.e.
+    // 43x24 patches instead of the Space's 32x18, and tripled the memory
+    // of the joint forward). See kPi4ImageSize.
+    const bool pi4Flow = m_settings.keepFramePoints;
+    aicore_map_anything_options_set_image_size(
+            opts, pi4Flow ? kPi4ImageSize : m_settings.imageSize);
+    const QString resizeMode = pi4Flow ? QString::fromLatin1(kPi4ResizeMode)
+                                       : m_settings.resizeMode;
     aicore_map_anything_options_set_resize_mode(
-            opts, m_settings.resizeMode.toUtf8().constData());
+            opts, resizeMode.toUtf8().constData());
+    aicore_map_anything_options_set_tracking(opts, m_settings.tracking ? 1 : 0,
+                                             m_settings.queryFrame);
 
     emit progressUpdate(++step, totalSteps);
     m_pendingCtx = aicore_map_anything_load_opts(
@@ -285,7 +374,9 @@ bool MapAnythingWorker::runInference() {
     sources.reserve(viewCount);
     std::vector<aicore_image_view> views;
     views.reserve(viewCount);
-    {
+    if (!videoFrames.isEmpty()) {
+        sources = videoFrames;
+    } else {
         emit logMessage(tr("[MapAnything] Decoding %1 views (parallel)...")
                                 .arg(viewCount));
         std::vector<QImage> decoded((size_t)viewCount);
@@ -294,7 +385,7 @@ bool MapAnythingWorker::runInference() {
         // Read-only access only: the list is implicitly shared with the
         // dialog's Settings copy, so a non-const operator[] from the pool
         // threads would race on detach() and corrupt the heap.
-        const QStringList& paths = m_settings.imagePaths;
+        const QStringList& paths = inputPaths;
         QtConcurrent::blockingMap(decodeIdx, [&](int i) {
             decoded[(size_t)i] =
                     QImage(paths.at(i)).convertToFormat(QImage::Format_RGB888);
@@ -307,7 +398,17 @@ bool MapAnythingWorker::runInference() {
             }
             sources.append(decoded[(size_t)i]);
         }
+        // pi4 page: the official loader resizes every image to the first
+        // frame's 512 target before the model sees it.
+        if (m_settings.keepFramePoints &&
+            !MapAnythingPi4Sampling::resizeFrames(&sources, kPi4ImageSize)) {
+            emit logMessage(
+                    tr("[Error] Failed to resize the input images to "
+                       "the Pi4 target size."));
+            return false;
+        }
     }
+    if (m_settings.keepFramePoints) m_result.frameImages = sources;
     for (int i = 0; i < viewCount; ++i) {
         // Shared AICore QImage->borrowed-view mapping (stride-aware, format
         // checked) - no per-worker reimplementation.
@@ -315,7 +416,7 @@ bool MapAnythingWorker::runInference() {
                 ecvAICoreRuntime::makeImageView(sources[i]);
         if (view.data == nullptr) {
             emit logMessage(tr("[Error] Unsupported image format: %1")
-                                    .arg(m_settings.imagePaths.at(i)));
+                                    .arg(inputPaths.at(i)));
             return false;
         }
         views.push_back(view);
@@ -328,12 +429,18 @@ bool MapAnythingWorker::runInference() {
     // toggle, stream sliding windows (overlap 2) aligned by a dense
     // per-pixel Sim3 on the shared frames.
     MapAnythingReconstruction::Options ro;
-    ro.maxFramesPerPass = m_settings.responsiveStreaming
+    // Tracking is one joint forward over every sampled frame (the driver
+    // enforces it); the log below must agree with the pass it announces.
+    ro.maxFramesPerPass = m_settings.tracking ? viewCount
+                          : m_settings.responsiveStreaming
                                   ? 16
                                   : std::max(2, m_settings.maxFramesPerPass);
     ro.overlap = 2;
     ro.buildCloud = m_settings.addPointCloud || m_settings.addPerViewClouds;
     ro.depthEdgeRtol = m_settings.depthEdgeRtol;
+    ro.tracking = m_settings.tracking;
+    ro.queryFrame = m_settings.queryFrame;
+    ro.keepFramePoints = m_settings.keepFramePoints;
     const int K = std::min(viewCount, ro.maxFramesPerPass);
     const size_t passes =
             MapAnythingGeometry::plan_chunk_starts(viewCount, K, ro.overlap)
@@ -472,9 +579,13 @@ bool MapAnythingWorker::runInference() {
                 (int)(rec.textEmbedding.size() * sizeof(float)));
         m_result.textEmbeddingDim = (int)rec.textEmbedding.size();
     }
-    // Cameras need intrinsics; only the vggt-family pose_enc carries them.
-    for (float f : rec.focalPx) {
-        if (std::isfinite(f) && f > 0.0f) m_result.hasCameras = true;
+    // Cameras: every posed architecture (vggt pose_enc and the pi3/pi4
+    // 16-float c2w). The focal in pixels is published by pose_enc only; the
+    // pi3 family and pi4 leave it 0 (no DB frustum, the scene bundle needs
+    // camera_to_world only, like the official viewer).
+    m_result.hasCameras = rec.c2w.size() == (size_t)viewCount * 16;
+    for (float v : rec.c2w) {
+        if (!std::isfinite(v)) m_result.hasCameras = false;
     }
     if (m_result.hasCameras) {
         m_result.camWidth = rec.width;
@@ -482,6 +593,34 @@ bool MapAnythingWorker::runInference() {
         for (float v : rec.c2w) m_result.camPoses16.append(v);
         for (float f : rec.focalPx) {
             m_result.camFocalPx.append(std::isfinite(f) ? f : 0.0f);
+        }
+    }
+    // pi4 tracking outputs + the scene studio's per-frame dense arrays.
+    m_result.denseWidth = rec.width;
+    m_result.denseHeight = rec.height;
+    m_result.tracking = rec.tracking;
+    m_result.queryFrame = rec.queryFrame;
+    if (rec.tracking) {
+        m_result.tracks = qtCompatQVectorFromStdVector(rec.tracks);
+        m_result.trackVisibility = qtCompatQVectorFromStdVector(rec.visibility);
+        m_result.trackConfidence = qtCompatQVectorFromStdVector(rec.trackConf);
+        m_result.dynamicMask = qtCompatQVectorFromStdVector(rec.dynamicMask);
+        m_result.tracks3d = qtCompatQVectorFromStdVector(rec.tracks3d);
+        emit logMessage(tr("[MapAnything] Tracked the %1x%2 pixels of frame %3 "
+                           "across %4 frames (dense motion + dynamic mask).")
+                                .arg(rec.width)
+                                .arg(rec.height)
+                                .arg(rec.queryFrame)
+                                .arg(viewCount));
+    }
+    if (!rec.framePoints.empty()) {
+        m_result.framePoints.resize(viewCount);
+        m_result.frameConf.resize(viewCount);
+        for (int g = 0; g < viewCount; ++g) {
+            m_result.framePoints[g] =
+                    qtCompatQVectorFromStdVector(rec.framePoints[g]);
+            m_result.frameConf[g] =
+                    qtCompatQVectorFromStdVector(rec.frameConf[g]);
         }
     }
 
@@ -557,7 +696,8 @@ bool MapAnythingWorker::runInference() {
             QString(QStringLiteral("{\"architecture\":\"%1\",\"views\":%2,"
                                    "\"height\":%3,\"width\":%4,"
                                    "\"e2e_ms\":%5,\"points\":%6,"
-                                   "\"chunks\":[%7],\"frames_per_pass\":%8}"))
+                                   "\"chunks\":[%7],\"frames_per_pass\":%8,"
+                                   "\"tracking\":%9,\"query_frame\":%10}"))
                     .arg(m_result.architecture)
                     .arg(m_result.viewCount)
                     .arg(rec.height)
@@ -566,6 +706,9 @@ bool MapAnythingWorker::runInference() {
                     .arg(m_result.pointCount)
                     .arg(chunksJson)
                     .arg(rec.framesPerPass)
+                    .arg(m_result.tracking ? QStringLiteral("true")
+                                           : QStringLiteral("false"))
+                    .arg(m_result.queryFrame)
                     .toUtf8();
     return true;
 }

@@ -1,10 +1,13 @@
 include(ExternalProject)
 
 set(lib_name QRANSAC_SD_PRIM_SHAPES_LIB)
+# Release redirects contain short-lived JWTs; request a fresh redirect on a
+# cold download. The pinned hash still identifies the same archive/cache entry.
+string(TIMESTAMP RANSACSD_DOWNLOAD_STAMP "%Y%m%d%H%M%S" UTC)
 ExternalProject_Add(
     ext_ransacSD
     PREFIX ransacSD
-    URL https://github.com/Asher-1/cloudViewer_downloads/releases/download/1.6.0/RANSAC_SD_orig_fixed.zip
+    URL https://github.com/Asher-1/cloudViewer_downloads/releases/download/1.6.0/RANSAC_SD_orig_fixed.zip?download=${RANSACSD_DOWNLOAD_STAMP}
     URL_HASH MD5=673B9CAFC0404684BFF1A0CE060FAD1D
     DOWNLOAD_DIR "${CLOUDVIEWER_THIRD_PARTY_DOWNLOAD_DIR}/ransacSD"
     UPDATE_COMMAND ""

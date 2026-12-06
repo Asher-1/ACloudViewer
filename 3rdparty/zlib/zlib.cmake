@@ -10,8 +10,10 @@ find_package(Git QUIET REQUIRED)
 
 ExternalProject_Add(ext_zlib
     PREFIX zlib
-    URL https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.xz
-    URL_HASH SHA256=38ef96b8dfe510d42707d9c781877914792541133e1870841463bfa73f883e32
+    # Both upstream endpoints publish the same gzip release archive.
+    URL https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz
+        https://zlib.net/fossils/zlib-1.3.1.tar.gz
+    URL_HASH SHA256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
     DOWNLOAD_DIR "${CLOUDVIEWER_THIRD_PARTY_DOWNLOAD_DIR}/zlib"
     UPDATE_COMMAND ""
     PATCH_COMMAND ${GIT_EXECUTABLE} init

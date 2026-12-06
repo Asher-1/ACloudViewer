@@ -119,12 +119,21 @@ bool load_gguf(const char *path,
         return false;
     }
     free_model(out);
+    out.cfg = Config{};
 
     const std::string profile = normalize_math_profile(math_profile);
 
     WeightMap weights;
     if (!weights.load_gguf(path, err)) return false;
-    if (!weights.get_f32("sq0_conv_in_weight")) {
+    const bool bria = weights.get_tensor("conv_in_weight") != nullptr;
+    if (bria) {
+        out.cfg.backbone = "bria_rmbg_1_4";
+        for (int i = 0; i < 3; ++i) {
+            out.cfg.mean[i] = 0.5f;
+            out.cfg.std[i] = 1.f;
+        }
+    }
+    if (!bria && !weights.get_f32("sq0_conv_in_weight")) {
         const std::filesystem::path decoder =
                 std::filesystem::u8path(path).parent_path() /
                 "decoder_alpha_f16.gguf";
@@ -180,8 +189,8 @@ bool load_gguf(const char *path,
     apply_profile_to_graph(profile, graph_options);
 
     std::unique_ptr<RmbgDeviceGraph> graph(new RmbgDeviceGraph);
-    if (!graph->init(out.backend, weights, out.cfg.input_size, graph_options,
-                     err)) {
+    if (!graph->init(out.lease, weights, out.cfg.input_size, graph_options,
+                     n_threads, err)) {
         graph.reset();
         out.lease.reset();
         out.backend = nullptr;

@@ -1,0 +1,143 @@
+# ----------------------------------------------------------------------------
+# -                        CloudViewer: www.cloudViewer.org                  -
+# ----------------------------------------------------------------------------
+# Copyright (c) 2018-2024 www.cloudViewer.org
+# SPDX-License-Identifier: MIT
+# ----------------------------------------------------------------------------
+"""Validate result coordinates, archive contracts and native viewer adapters."""
+
+import json
+import numpy as np
+import pytest
+from .test_examples import EXAMPLES, load_example
+
+
+@pytest.fixture
+def visual(monkeypatch):
+    monkeypatch.syspath_prepend(str(EXAMPLES))
+    return load_example("visualize_results")
+
+
+def test_overlay_uses_original_pixels_without_mutating_results(visual):
+    from image_visualization import overlay_image
+    image = np.zeros((80, 100, 3), dtype=np.uint8)
+    mask = np.zeros((80, 100), dtype=np.uint8)
+    mask[20:50, 10:60] = 255
+    result = dict(detections=[dict(x1=10, y1=20, x2=60, y2=50)],
+                  masks=[dict(alpha=mask)],
+                  keypoints=[[40, 35, 1, 0]])
+    panel = overlay_image(result, image)
+    assert tuple(panel[20, 10]) == (0, 255, 0)
+    assert panel[30, 30].any()
+    assert tuple(panel[35, 40]) == (255, 255, 0)
+    assert not image.any() and mask[30, 30] == 255
+
+
+def test_rotated_box_and_ocr_polygon_have_pixel_coordinates(visual):
+    from image_visualization import overlay_image
+    panel = overlay_image(
+        dict(boxes=[dict(cx=30, cy=30, w=20, h=10, angle=0)],
+             regions=[dict(quad=[[50, 50], [70, 50], [70, 60], [50, 60]])]),
+        np.zeros((80, 100, 3), dtype=np.uint8))
+    assert tuple(panel[25, 20]) == (0, 255, 0)
+    assert tuple(panel[50, 50]) == (0, 255, 0)
+
+
+def test_matching_scales_export_canvas_and_keeps_input_keypoints(visual):
+    from image_visualization import image_panels
+    keypoints = np.array([[5, 5, 1, 0]], dtype=np.float32)
+    panels = dict(
+        image_panels(
+            dict(keypoints0=keypoints,
+                 keypoints1=keypoints,
+                 image_sizes=[[10, 10], [10, 10]],
+                 indices=[[0, 0]]), [np.zeros(
+                     (20, 20, 3), dtype=np.uint8)] * 2))
+    assert tuple(panels["matches"][10, 10]) == (0, 255, 0)
+    assert tuple(panels["matches"][10, 30]) == (0, 255, 0)
+    assert keypoints[0, 0] == 5
+
+
+def test_multiview_maps_empty_outputs_and_nonfinite_pixels(visual):
+    from image_visualization import color_image, image_panels
+    assert not color_image(np.full((3, 4), np.nan)).any()
+    panels = dict(
+        image_panels(
+            dict(depth=np.ones((2, 4, 5)),
+                 renders=[np.zeros((4, 5, 3))],
+                 alpha=np.empty((0, 0)))))
+    assert {"depth-0", "depth-1", "render-0", "summary"} <= panels.keys()
+
+
+def test_empty_matches_face_landmarks_and_calibration_maps(visual):
+    from image_visualization import image_panels, overlay_image
+    image = np.zeros((40, 40, 3), dtype=np.uint8)
+    panels = dict(
+        image_panels(dict(keypoints0=[], keypoints1=[], indices=[]),
+                     [image, image]))
+    assert panels["matches"].shape == (40, 80, 3)
+    panel = overlay_image(dict(faces=[dict(landmarks=[10, 20] * 5)]), image)
+    assert tuple(panel[20, 10]) == (255, 255, 0)
+    panels = dict(
+        image_panels(dict(rays=np.ones((16, 3)), tangent=np.zeros((16, 2)))))
+    assert panels["rays"].shape == (4, 4, 3)
+    assert panels["tangent-0"].shape == (4, 4, 3)
+
+
+def test_native_mesh_point_sampling_and_cameras(visual):
+    points = np.arange(300, dtype=np.float32).reshape(100, 3)
+    points[0] = np.nan
+    geometries = visual.result_geometries(dict(points=points,
+                                               cam2world=np.eye(4)[None]),
+                                          max_points=7)
+    cloud = geometries[0]
+    assert 0 < len(np.asarray(cloud.get_points())) <= 7
+    assert np.isfinite(np.asarray(cloud.get_points())).all()
+    assert len(geometries) == 2
+    mesh, = visual.result_geometries(
+        dict(vertices=np.eye(3), triangles=[[0, 1, 2]]))
+    assert len(np.asarray(mesh.triangles())) == 1
+
+
+def test_native_lidar_boxes_are_wireframes(visual):
+    wire, = visual.result_geometries(dict(boxes=[[1, 2, 3, 4, 6, 8, 0, 0.9]]))
+    assert wire.has_lines()
+    assert np.allclose(wire.get_center(), [1, 2, 3])
+
+
+def test_saved_results_reject_array_metadata_mismatch(visual, tmp_path):
+    metadata = tmp_path / "result.json"
+    archive = tmp_path / "arrays.npz"
+    metadata.write_text(
+        json.dumps(
+            dict(depth=dict(npz_key="depth", shape=[2, 3], dtype="float32"))))
+    np.savez(archive, depth=np.zeros((3, 2), dtype=np.float32))
+    with pytest.raises(ValueError, match="metadata does not match"):
+        visual.show_results(
+            [dict(status="ok", outputs=[str(metadata),
+                                        str(archive)])])
+
+
+def test_saved_results_display_once_without_inference(visual, tmp_path,
+                                                      monkeypatch):
+    metadata = tmp_path / "result.json"
+    metadata.write_text(json.dumps(dict(text="existing answer")))
+    calls = []
+    monkeypatch.setattr(visual, "show_result", lambda *args: calls.append(args))
+    visual.show_results([
+        dict(status="error", outputs=[]),
+        dict(status="ok", recipe="selected", outputs=[str(metadata)])
+    ])
+    assert len(calls) == 1 and calls[0][0] == dict(text="existing answer")
+
+
+def test_viewer_dispatch_uses_wheel_image_and_geometry_windows(
+        visual, monkeypatch):
+    import cloudViewer as cv
+    calls = []
+    monkeypatch.setattr(cv.visualization, "draw_geometries",
+                        lambda objects, **kw: calls.append((objects, kw)))
+    visual.show_result(dict(points=np.eye(3), text="answer"), title="selected")
+    assert calls[0][1]["window_name"] == "selected"
+    assert calls[-1][1]["window_name"] == "selected: summary"
+    assert isinstance(calls[-1][0][0], cv.geometry.Image)

@@ -7,17 +7,17 @@
 
 #include "tasks/ocr/ocr_rec_crop.hpp"
 
+#include <PointProjectionTools.h>
+
 #include <algorithm>
-#include <cfloat>
 #include <climits>
 #include <cmath>
 #include <cstring>
 #include <vector>
 
 // Line-for-line ports of the OpenCV 4.10 paths cv2 takes for this crop:
-// convexHull (Sklansky, int points), rotatingCalipers + minAreaRect,
-// RotatedRect::points, getPerspectiveTransform (8x8 LUImpl), invert (3x3
-// closed form), WarpPerspectiveInvoker (32x32 blocks, parallel_for_ stripes)
+// getPerspectiveTransform (8x8 LUImpl), invert (3x3 closed form),
+// WarpPerspectiveInvoker (32x32 blocks, parallel_for_ stripes)
 // and remapBicubic with the fixed-point INTER_CUBIC table. Mixed float /
 // double expressions keep upstream's operand types; the TU is compiled
 // with -ffp-contract=off (core/AICore/CMakeLists.txt) because upstream's
@@ -27,293 +27,9 @@ namespace aicore {
 namespace ocr {
 namespace {
 
-struct Pt2i {
-    int x, y;
-};
 struct Pt2f {
     float x, y;
 };
-
-inline int cvSign(long long v) { return (v > 0) - (v < 0); }
-
-// convhull.cpp Sklansky_<int, int64>; `array` holds indices into `pts`.
-int sklansky(const Pt2i* pts,
-             const int* array,
-             int start,
-             int end,
-             int* stack,
-             int nsign,
-             int sign2) {
-    const int incr = end > start ? 1 : -1;
-    int pprev = start, pcur = pprev + incr, pnext = pcur + incr;
-    int stacksize = 3;
-    if (start == end || (pts[array[start]].x == pts[array[end]].x &&
-                         pts[array[start]].y == pts[array[end]].y)) {
-        stack[0] = start;
-        return 1;
-    }
-    stack[0] = pprev;
-    stack[1] = pcur;
-    stack[2] = pnext;
-    end += incr;
-    while (pnext != end) {
-        const int cury = pts[array[pcur]].y;
-        const int nexty = pts[array[pnext]].y;
-        const int by = nexty - cury;
-        if (cvSign(by) != nsign) {
-            const int ax = pts[array[pcur]].x - pts[array[pprev]].x;
-            const int bx = pts[array[pnext]].x - pts[array[pcur]].x;
-            const int ay = cury - pts[array[pprev]].y;
-            const long long convexity = (long long)ay * bx - (long long)ax * by;
-            if (cvSign(convexity) == sign2 && (ax != 0 || ay != 0)) {
-                pprev = pcur;
-                pcur = pnext;
-                pnext += incr;
-                stack[stacksize] = pnext;
-                stacksize++;
-            } else if (pprev == start) {
-                pcur = pnext;
-                stack[1] = pcur;
-                pnext += incr;
-                stack[2] = pnext;
-            } else {
-                stack[stacksize - 2] = pnext;
-                pcur = pprev;
-                pprev = stack[stacksize - 4];
-                stacksize--;
-            }
-        } else {
-            pnext += incr;
-            stack[stacksize - 1] = pnext;
-        }
-    }
-    return --stacksize;
-}
-
-// convexHull(points, hull, clockwise=false, returnPoints=true): indices of
-// the hull points in output order.
-std::vector<int> convexHullIndices(const Pt2i* data0, int total) {
-    std::vector<int> pointer(total), stackBuf(total + 2), hullbuf(total);
-    int* stack = stackBuf.data();
-    int nout = 0, miny_ind = 0, maxy_ind = 0;
-    for (int i = 0; i < total; i++) pointer[i] = i;
-    // CHullCmpPoints: x, then y, then the element address (= index).
-    std::sort(pointer.begin(), pointer.end(), [&](int a, int b) {
-        if (data0[a].x != data0[b].x) return data0[a].x < data0[b].x;
-        if (data0[a].y != data0[b].y) return data0[a].y < data0[b].y;
-        return a < b;
-    });
-    for (int i = 1; i < total; i++) {
-        const int y = data0[pointer[i]].y;
-        if (data0[pointer[miny_ind]].y > y) miny_ind = i;
-        if (data0[pointer[maxy_ind]].y < y) maxy_ind = i;
-    }
-    const int* ptr = pointer.data();
-    if (data0[ptr[0]].x == data0[ptr[total - 1]].x &&
-        data0[ptr[0]].y == data0[ptr[total - 1]].y) {
-        hullbuf[nout++] = 0;
-    } else {
-        int* tl_stack = stack;
-        int tl_count = sklansky(data0, ptr, 0, maxy_ind, tl_stack, -1, 1);
-        int* tr_stack = stack + tl_count;
-        int tr_count =
-                sklansky(data0, ptr, total - 1, maxy_ind, tr_stack, -1, -1);
-        // clockwise == false
-        std::swap(tl_stack, tr_stack);
-        std::swap(tl_count, tr_count);
-        for (int i = 0; i < tl_count - 1; i++)
-            hullbuf[nout++] = ptr[tl_stack[i]];
-        for (int i = tr_count - 1; i > 0; i--)
-            hullbuf[nout++] = ptr[tr_stack[i]];
-        const int stop_idx = tr_count > 2   ? tr_stack[1]
-                             : tl_count > 2 ? tl_stack[tl_count - 2]
-                                            : -1;
-        int* bl_stack = stack;
-        int bl_count = sklansky(data0, ptr, 0, miny_ind, bl_stack, 1, -1);
-        int* br_stack = stack + bl_count;
-        int br_count =
-                sklansky(data0, ptr, total - 1, miny_ind, br_stack, 1, 1);
-        if (stop_idx >= 0) {
-            const int check_idx = bl_count > 2 ? bl_stack[1]
-                                  : bl_count + br_count > 2
-                                          ? br_stack[2 - bl_count]
-                                          : -1;
-            if (check_idx == stop_idx ||
-                (check_idx >= 0 &&
-                 data0[ptr[check_idx]].x == data0[ptr[stop_idx]].x &&
-                 data0[ptr[check_idx]].y == data0[ptr[stop_idx]].y)) {
-                bl_count = std::min(bl_count, 2);
-                br_count = std::min(br_count, 2);
-            }
-        }
-        for (int i = 0; i < bl_count - 1; i++)
-            hullbuf[nout++] = ptr[bl_stack[i]];
-        for (int i = br_count - 1; i > 0; i--)
-            hullbuf[nout++] = ptr[br_stack[i]];
-        // Cyclic shift towards an ascending/descending index sequence.
-        if (nout >= 3) {
-            int min_idx = 0, max_idx = 0, lt = 0;
-            for (int i = 1; i < nout; i++) {
-                const int idx = hullbuf[i];
-                lt += hullbuf[i - 1] < idx;
-                if (lt > 1 && lt <= i - 2) break;
-                if (idx < hullbuf[min_idx]) min_idx = i;
-                if (idx > hullbuf[max_idx]) max_idx = i;
-            }
-            const int mmdist = std::abs(max_idx - min_idx);
-            if ((mmdist == 1 || mmdist == nout - 1) &&
-                (lt <= 1 || lt >= nout - 2)) {
-                const int ascending = (max_idx + 1) % nout == min_idx;
-                const int i0 = ascending ? min_idx : max_idx;
-                int j = i0, i = 0;
-                if (i0 > 0) {
-                    for (i = 0; i < nout; i++) {
-                        const int curr_idx = stack[i] = hullbuf[j];
-                        const int next_j = j + 1 < nout ? j + 1 : 0;
-                        const int next_idx = hullbuf[next_j];
-                        if (i < nout - 1 &&
-                            (ascending != (curr_idx < next_idx)))
-                            break;
-                        j = next_j;
-                    }
-                    if (i == nout)
-                        std::memcpy(hullbuf.data(), stack,
-                                    nout * sizeof(hullbuf[0]));
-                }
-            }
-        }
-    }
-    hullbuf.resize(nout);
-    return hullbuf;
-}
-
-void rotate90CCW(const Pt2f& in, Pt2f& out) { out = {-in.y, in.x}; }
-void rotate90CW(const Pt2f& in, Pt2f& out) { out = {in.y, -in.x}; }
-void rotate180(const Pt2f& in, Pt2f& out) { out = {-in.x, -in.y}; }
-bool firstVecIsRight(const Pt2f& vec1, const Pt2f& vec2) {
-    Pt2f tmp;
-    rotate90CW(vec1, tmp);
-    return tmp.x * vec2.x + tmp.y * vec2.y < 0;
-}
-
-// rotcalipers.cpp rotatingCalipers(CALIPERS_MINAREARECT): corner + two
-// edge vectors.
-void rotatingCalipers(const Pt2f* points, int n, Pt2f out[3]) {
-    float minarea = FLT_MAX;
-    std::vector<float> inv_vect_length(n);
-    std::vector<Pt2f> vect(n);
-    int left = 0, bottom = 0, right = 0, top = 0;
-    int seq[4] = {-1, -1, -1, -1};
-    Pt2f rot_vect[4];
-    float orientation = 0;
-    float base_a;
-    float base_b = 0;
-    float left_x, right_x, top_y, bottom_y;
-    Pt2f pt0 = points[0];
-    left_x = right_x = pt0.x;
-    top_y = bottom_y = pt0.y;
-    for (int i = 0; i < n; i++) {
-        if (pt0.x < left_x) left_x = pt0.x, left = i;
-        if (pt0.x > right_x) right_x = pt0.x, right = i;
-        if (pt0.y > top_y) top_y = pt0.y, top = i;
-        if (pt0.y < bottom_y) bottom_y = pt0.y, bottom = i;
-        const Pt2f pt = points[i + 1 < n ? i + 1 : 0];
-        // float - float, then widened (upstream's double dx = pt.x - pt0.x)
-        const double dx = pt.x - pt0.x;
-        const double dy = pt.y - pt0.y;
-        vect[i].x = (float)dx;
-        vect[i].y = (float)dy;
-        inv_vect_length[i] = (float)(1. / std::sqrt(dx * dx + dy * dy));
-        pt0 = pt;
-    }
-    {
-        double ax = vect[n - 1].x;
-        double ay = vect[n - 1].y;
-        for (int i = 0; i < n; i++) {
-            const double bx = vect[i].x;
-            const double by = vect[i].y;
-            const double convexity = ax * by - ay * bx;
-            if (convexity != 0) {
-                orientation = (convexity > 0) ? 1.f : (-1.f);
-                break;
-            }
-            ax = bx;
-            ay = by;
-        }
-    }
-    base_a = orientation;
-    seq[0] = bottom;
-    seq[1] = right;
-    seq[2] = top;
-    seq[3] = left;
-    int bestLeft = 0, bestBottom = 0;
-    float bestA = 0, bestWidth = 0, bestB = 0, bestHeight = 0;
-    for (int k = 0; k < n; k++) {
-        int main_element = 0;
-        rot_vect[0] = vect[seq[0]];
-        rotate90CW(vect[seq[1]], rot_vect[1]);
-        rotate180(vect[seq[2]], rot_vect[2]);
-        rotate90CCW(vect[seq[3]], rot_vect[3]);
-        for (int i = 1; i < 4; i++)
-            if (firstVecIsRight(rot_vect[i], rot_vect[main_element]))
-                main_element = i;
-        {
-            const int pindex = seq[main_element];
-            const float lead_x = vect[pindex].x * inv_vect_length[pindex];
-            const float lead_y = vect[pindex].y * inv_vect_length[pindex];
-            switch (main_element) {
-                case 0:
-                    base_a = lead_x;
-                    base_b = lead_y;
-                    break;
-                case 1:
-                    base_a = lead_y;
-                    base_b = -lead_x;
-                    break;
-                case 2:
-                    base_a = -lead_x;
-                    base_b = -lead_y;
-                    break;
-                default:
-                    base_a = -lead_y;
-                    base_b = lead_x;
-                    break;
-            }
-        }
-        seq[main_element] += 1;
-        seq[main_element] = (seq[main_element] == n) ? 0 : seq[main_element];
-        float dx = points[seq[1]].x - points[seq[3]].x;
-        float dy = points[seq[1]].y - points[seq[3]].y;
-        const float width = dx * base_a + dy * base_b;
-        dx = points[seq[2]].x - points[seq[0]].x;
-        dy = points[seq[2]].y - points[seq[0]].y;
-        const float height = -dx * base_b + dy * base_a;
-        const float area = width * height;
-        if (area <= minarea) {
-            minarea = area;
-            bestLeft = seq[3];
-            bestA = base_a;
-            bestWidth = width;
-            bestB = base_b;
-            bestHeight = height;
-            bestBottom = seq[0];
-        }
-    }
-    const float A1 = bestA;
-    const float B1 = bestB;
-    const float A2 = -bestB;
-    const float B2 = bestA;
-    const float C1 = A1 * points[bestLeft].x + points[bestLeft].y * B1;
-    const float C2 = A2 * points[bestBottom].x + points[bestBottom].y * B2;
-    const float idet = 1.f / (A1 * B2 - A2 * B1);
-    const float px = (C1 * B2 - C2 * B1) * idet;
-    const float py = (A1 * C2 - A2 * C1) * idet;
-    out[0] = {px, py};
-    out[1] = {A1 * bestWidth, B1 * bestWidth};
-    out[2] = {A2 * bestHeight, B2 * bestHeight};
-}
-
-constexpr double kPi = 3.1415926535897932384626433832795;  // CV_PI
 
 // OpenCV 4.10 imgwarp.cpp INTER_CUBIC fixed-point table (initInterTab2D).
 constexpr int kInterBits = 5;
@@ -469,59 +185,10 @@ void minAreaRectBox(const int (*pts)[2],
                     int count,
                     float box[4][2],
                     float* minSide) {
-    if (count <= 0) {  // cv::convexHull of no points: an empty RotatedRect
-        std::memset(box, 0, sizeof(float) * 8);
-        if (minSide) *minSide = 0;
-        return;
-    }
-    std::vector<Pt2i> data(count);
-    for (int i = 0; i < count; ++i) data[i] = {pts[i][0], pts[i][1]};
-    const std::vector<int> hullIdx = convexHullIndices(data.data(), count);
-    std::vector<Pt2f> hull(hullIdx.size());
-    for (size_t i = 0; i < hullIdx.size(); ++i)
-        hull[i] = {(float)data[hullIdx[i]].x, (float)data[hullIdx[i]].y};
-    const int n = static_cast<int>(hull.size());
-    // minAreaRect
-    Pt2f center{0, 0};
-    float sizeW = 0, sizeH = 0, angle = 0;
-    if (n > 2) {
-        Pt2f out[3];
-        rotatingCalipers(hull.data(), n, out);
-        center.x = out[0].x + (out[1].x + out[2].x) * 0.5f;
-        center.y = out[0].y + (out[1].y + out[2].y) * 0.5f;
-        sizeW = (float)std::sqrt((double)out[1].x * out[1].x +
-                                 (double)out[1].y * out[1].y);
-        sizeH = (float)std::sqrt((double)out[2].x * out[2].x +
-                                 (double)out[2].y * out[2].y);
-        angle = (float)std::atan2((double)out[1].y, (double)out[1].x);
-    } else if (n == 2) {
-        center.x = (hull[0].x + hull[1].x) * 0.5f;
-        center.y = (hull[0].y + hull[1].y) * 0.5f;
-        const double dx = hull[1].x - hull[0].x;
-        const double dy = hull[1].y - hull[0].y;
-        sizeW = (float)std::sqrt(dx * dx + dy * dy);
-        sizeH = 0;
-        angle = (float)std::atan2(dy, dx);
-    } else if (n == 1) {
-        center = hull[0];
-    }
-    // float * int stays float, then the double division (upstream
-    // box.angle*180/CV_PI).
-    angle = (float)((angle * 180) / kPi);
-    if (minSide) *minSide = std::min(sizeW, sizeH);
-    // RotatedRect::points
-    const double rad = angle * kPi / 180.;
-    const float b = (float)std::cos(rad) * 0.5f;
-    const float a = (float)std::sin(rad) * 0.5f;
+    cloudViewer::PointProjectionTools::minimumAreaRectangle(pts, count, box,
+                                                            minSide);
     Pt2f p[4];
-    p[0].x = center.x - a * sizeH - b * sizeW;
-    p[0].y = center.y + b * sizeH - a * sizeW;
-    p[1].x = center.x + a * sizeH - b * sizeW;
-    p[1].y = center.y - b * sizeH - a * sizeW;
-    p[2].x = 2 * center.x - p[0].x;
-    p[2].y = 2 * center.y - p[0].y;
-    p[3].x = 2 * center.x - p[1].x;
-    p[3].y = 2 * center.y - p[1].y;
+    for (int i = 0; i < 4; ++i) p[i] = {box[i][0], box[i][1]};
     // sorted(points, key=x) (stable), then the upstream index pick.
     std::stable_sort(p, p + 4,
                      [](const Pt2f& l, const Pt2f& r) { return l.x < r.x; });

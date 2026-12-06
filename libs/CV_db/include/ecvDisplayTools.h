@@ -150,7 +150,6 @@ public:
                                    INTERACTION_FLAGS flags);
     static INTERACTION_FLAGS GetInteractionMode(const ecvViewContext& ctx);
     static void SetPickingMode(ecvViewContext& ctx, PICKING_MODE mode);
-    static PICKING_MODE GetPickingMode(const ecvViewContext& ctx);
 
     // ================================================================
     // Phase N1: Per-view context parameterized overloads
@@ -191,9 +190,7 @@ public:
     static void SetAspectRatio(ecvViewContext& ctx, float ar);
     static void UpdateModelViewMatrix(ecvViewContext& ctx);
     static void SetBaseViewMat(ecvViewContext& ctx, ccGLMatrixd& mat);
-    static ccGLMatrixd& GetModelViewMatrix(ecvViewContext& ctx);
     static ccGLMatrixd& GetProjectionMatrix(ecvViewContext& ctx);
-    static CCVector3d GetRealCameraCenter(const ecvViewContext& ctx);
     static void SetCameraPos(ecvViewContext& ctx, const CCVector3d& P);
     static float ComputePerspectiveZoom(const ecvViewContext& ctx);
     static void LockRotationAxis(ecvViewContext& ctx,
@@ -204,8 +201,6 @@ public:
     // N2 remaining: ctx-parameterized overloads
     static ccGLMatrixd ComputeModelViewMatrix(const ecvViewContext& ctx);
     static void MoveCamera(ecvViewContext& ctx, float dx, float dy, float dz);
-    static ccHObject* GetPickedEntity(const ecvViewContext& ctx,
-                                      const ecvPickingParameters& params);
     static void SetBubbleViewFov(ecvViewContext& ctx, float fov_deg);
     static void SetFov(ecvViewContext& ctx, float fov_deg);
     static void UpdateProjectionMatrix(ecvViewContext& ctx);
@@ -359,11 +354,6 @@ public:
 
 public:  // Main 3D layer drawing methods
     /**
-     * @brief Set focus to the screen widget
-     */
-    static void SetFocusToScreen();
-
-    /**
      * @brief Mark display for refresh
      */
     static void ToBeRefreshed();
@@ -407,17 +397,6 @@ public:  // Main 3D layer drawing methods
                      const ccHObject* obj) override { /* do nothing */ }
 
     /**
-     * @brief Update mesh textures
-     * @param context Drawing context
-     * @param mesh Mesh with textures to update
-     */
-    inline static void UpdateMeshTextures(const CC_DRAW_CONTEXT& context,
-                                          const ccGenericMesh* mesh) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->updateMeshTextures(context, mesh);
-    }
-
-    /**
      * @brief Virtual interface for updating mesh textures
      * @param context Drawing context
      * @param mesh Mesh to update
@@ -437,12 +416,6 @@ public:  // Main 3D layer drawing methods
             dt->drawBBox(context, bbox);
     }
 
-    inline static void DrawBBoxBatch(const CC_DRAW_CONTEXT& context,
-                                     const std::vector<ccBBox>& boxes) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->drawBBoxBatch(context, boxes);
-    }
-
     /**
      * @brief Virtual interface for drawing bounding box
      * @param context Drawing context
@@ -450,17 +423,6 @@ public:  // Main 3D layer drawing methods
      */
     inline void drawBBox(const CC_DRAW_CONTEXT& context,
                          const ccBBox* bbox) override { /* do nothing */ }
-
-    /**
-     * @brief Draw oriented bounding box
-     * @param context Drawing context
-     * @param obb Oriented bounding box to draw
-     */
-    inline static void DrawOrientedBBox(const CC_DRAW_CONTEXT& context,
-                                        const ecvOrientedBBox* obb) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->drawOrientedBBox(context, obb);
-    }
 
     /**
      * @brief Virtual interface for drawing oriented bounding box
@@ -482,14 +444,6 @@ public:  // Main 3D layer drawing methods
      * @param viewId View identifier
      */
     static void RemoveBB(const QString& viewId);
-
-    /**
-     * @brief Change entity properties
-     * @param propertyParam Property parameters to apply
-     * @param autoUpdate Auto-update display (default: true)
-     */
-    static void ChangeEntityProperties(PROPERTY_PARAM& propertyParam,
-                                       bool autoUpdate = true);
 
     /**
      * @brief Virtual interface for changing entity properties
@@ -536,19 +490,6 @@ public:  // Main 3D layer drawing methods
     static void Remove3DLabel(const QString& view_id);
 
     /**
-     * @brief Draw coordinate system axes
-     * @param scale Scale factor for axes size (default: 1.0)
-     * @param id Unique identifier (default: "reference")
-     * @param viewport Viewport index (default: 0)
-     */
-    inline static void DrawCoordinates(double scale = 1.0,
-                                       const std::string& id = "reference",
-                                       int viewport = 0) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->drawCoordinates(scale, id, viewport);
-    }
-
-    /**
      * @brief Virtual interface for drawing coordinate axes
      * @param scale Scale factor
      * @param id Identifier
@@ -588,31 +529,11 @@ public:  // Main 3D layer drawing methods
                                        int viewport) { /* do nothing */ }
 
     /**
-     * @brief Toggle orientation marker visibility
-     * @param state Show marker (default: true)
-     */
-    inline static void ToggleOrientationMarker(bool state = true) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->toggleOrientationMarker(state);
-        UpdateScreen();
-    }
-
-    /**
      * @brief Virtual interface for toggling orientation marker
      * @param state Visibility state
      */
     inline void toggleOrientationMarker(
             bool state = true) override { /* do nothing */ }
-
-    /**
-     * @brief Check if orientation marker is shown
-     * @return true if marker is visible
-     */
-    inline static bool OrientationMarkerShown() {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            return dt->orientationMarkerShown();
-        return false;
-    }
 
     /**
      * @brief Virtual interface for checking marker visibility
@@ -679,30 +600,9 @@ public:  // Main 3D layer drawing methods
         props = AxesGridProperties();
     }
 
-    /// Enable/disable view axes grid (aligned with camera/view)
-    inline static void SetViewAxesGridVisible(bool visible, int viewport = 0) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->setViewAxesGridVisible(visible, viewport);
-        UpdateScreen();
-    }
     inline virtual void setViewAxesGridVisible(
             bool visible, int viewport = 0) { /* do nothing */ }
 
-    /// Configure view axes grid properties
-    inline static void SetViewAxesGridProperties(bool visible,
-                                                 const CCVector3& color,
-                                                 double lineWidth,
-                                                 double spacing,
-                                                 int subdivisions,
-                                                 bool showLabels,
-                                                 double opacity,
-                                                 int viewport = 0) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->setViewAxesGridProperties(visible, color, lineWidth, spacing,
-                                          subdivisions, showLabels, opacity,
-                                          viewport);
-        UpdateScreen();
-    }
     inline virtual void setViewAxesGridProperties(
             bool visible,
             const CCVector3& color,
@@ -713,31 +613,6 @@ public:  // Main 3D layer drawing methods
             double opacity,
             int viewport = 0) { /* do nothing */ }
 
-    /// Get view axes grid properties
-    inline virtual void getViewAxesGridProperties(bool& visible,
-                                                  CCVector3& color,
-                                                  double& lineWidth,
-                                                  double& spacing,
-                                                  int& subdivisions,
-                                                  bool& showLabels,
-                                                  double& opacity,
-                                                  int viewport = 0) const {
-        // Default values
-        visible = false;
-        color = CCVector3(179, 179, 179);
-        lineWidth = 1.0;
-        spacing = 1.0;
-        subdivisions = 10;
-        showLabels = true;
-        opacity = 0.3;
-    }
-
-    /// Enable/disable center axes visualization
-    inline static void SetCenterAxesVisible(bool visible, int viewport = 0) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->setCenterAxesVisible(visible, viewport);
-        UpdateScreen();
-    }
     inline virtual void setCenterAxesVisible(
             bool visible, int viewport = 0) { /* do nothing */ }
 
@@ -759,48 +634,16 @@ public:  // Main 3D layer drawing methods
     }
     inline virtual bool isCameraOrientationWidgetShown() const { return false; }
 
-    /// Set global default light intensity (ParaView-style)
-    /// Modifies the renderer's headlight intensity for the entire scene.
-    /// @param intensity Light intensity (0.0-1.0, default 1.0)
-    inline static void SetLightIntensity(double intensity) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->setLightIntensity(intensity);
-        UpdateScreen();
-    }
     inline void setLightIntensity(double intensity) override { /* do nothing */
     }
 
-    /// Get current global default light intensity
-    /// @return Current light intensity (0.0-1.0)
-    inline static double GetLightIntensity() {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            return dt->getLightIntensity();
-        return 1.0;
-    }
     inline double getLightIntensity() const override { return 1.0; }
 
-    /// Set light intensity for a specific object (per-object)
-    /// @param viewID The view ID of the target object
-    /// @param intensity Light intensity (0.0-1.0)
-    inline static void SetObjectLightIntensity(const QString& viewID,
-                                               double intensity) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->setObjectLightIntensity(viewID, intensity);
-        UpdateScreen();
-    }
     inline void setObjectLightIntensity(
             const QString& /*viewID*/,
             double /*intensity*/,
             bool /*triggerRender*/ = true) override {}
 
-    /// Get light intensity for a specific object
-    /// @param viewID The view ID of the target object
-    /// @return Object's light intensity (falls back to global default)
-    inline static double GetObjectLightIntensity(const QString& viewID) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            return dt->getObjectLightIntensity(viewID);
-        return 1.0;
-    }
     inline double getObjectLightIntensity(
             const QString& /*viewID*/) const override {
         return 1.0;
@@ -834,16 +677,6 @@ public:  // Main interface accessors
     }
 
     /**
-     * @brief Get 2D visualizer instance
-     * @return Pointer to 2D visualizer
-     */
-    inline static ecvGenericVisualizer2D* GetVisualizer2D() {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            return dt->getVisualizer2D();
-        return nullptr;
-    }
-
-    /**
      * @brief Virtual interface for getting 2D visualizer
      * @return 2D visualizer pointer
      */
@@ -872,17 +705,6 @@ public:  // Main interface accessors
      * @param widget Screen widget to set as current
      */
     static void SetCurrentScreen(QWidget* widget);
-
-    /**
-     * @brief Get main screen widget
-     * @return Main screen widget pointer
-     */
-    inline static QWidget* GetMainScreen() {
-        if (auto* dt = ecvViewManager::instance().displayTools()) {
-            return dt->m_mainScreen;
-        }
-        return nullptr;
-    }
 
     /**
      * @brief Set main screen widget
@@ -1013,16 +835,6 @@ public:  // Main interface accessors
                              bool forceRedraw = true);
 
     /**
-     * @brief Selectively redraw multiple objects (resets all flags first)
-     * @param objects Objects to redraw
-     * @param only2D Redraw only 2D elements (default: false)
-     * @param forceRedraw Force complete redraw (default: true)
-     */
-    static void RedrawObjects(std::initializer_list<ccHObject*> objects,
-                              bool only2D = false,
-                              bool forceRedraw = true);
-
-    /**
      * @brief Get bounding box of all visible objects
      * @param box Output bounding box
      */
@@ -1041,33 +853,10 @@ public:  // Main interface accessors
     static void RotateBaseViewMat(const ccGLMatrixd& rotMat);
 
     /**
-     * @brief Get base view matrix
-     * @return Reference to base view matrix
-     */
-    inline static ccGLMatrixd& GetBaseViewMat() {
-        auto* av = ecvViewManager::instance().getEffectiveView();
-        auto* dt = ecvViewManager::instance().displayTools();
-        if (av && av != dt) {
-            return const_cast<ecvViewportParameters&>(
-                           av->getViewportParameters())
-                    .viewMat;
-        }
-        return ecvViewManager::instance()
-                .resolveViewContext()
-                .viewportParams.viewMat;
-    }
-
-    /**
      * @brief Set base view matrix
      * @param mat View matrix to set
      */
     static void SetBaseViewMat(ccGLMatrixd& mat);
-
-    /**
-     * @brief Set view IDs to be removed
-     * @param removeinfos List of removal information
-     */
-    static void SetRemoveViewIDs(std::vector<removeInfo>& removeinfos);
 
     /**
      * @brief Set remove-all flag
@@ -1078,29 +867,11 @@ public:  // Main interface accessors
     }
 
     /**
-     * @brief Transform camera view matrix
-     * @param viewMat View transformation matrix
-     */
-    inline static void TransformCameraView(const ccGLMatrixd& viewMat) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->transformCameraView(viewMat);
-    }
-
-    /**
      * @brief Virtual interface for view transformation
      * @param viewMat View matrix
      */
     inline virtual void transformCameraView(
             const ccGLMatrixd& viewMat) { /* do nothing */ }
-
-    /**
-     * @brief Transform camera projection matrix
-     * @param projMat Projection transformation matrix
-     */
-    inline static void TransformCameraProjection(const ccGLMatrixd& projMat) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->transformCameraProjection(projMat);
-    }
 
     /**
      * @brief Virtual interface for projection transformation
@@ -1192,60 +963,6 @@ public:  // Main interface accessors
         return finalSize;
     }
 
-    // New: Cross-platform DPI scaling handling function
-    static inline double GetPlatformAwareDPIScale() {
-        QWidget* win = GetMainWindow();
-        if (!win) {
-            return 1.0;
-        }
-
-        int dpiScale = win->devicePixelRatio();
-        QScreen* screen = QApplication::primaryScreen();
-        if (!screen) {
-            return static_cast<double>(dpiScale);
-        }
-
-        // Get screen information
-        QSize screenSize = screen->size();
-        int screenWidth = screenSize.width();
-        int screenHeight = screenSize.height();
-        int screenDPI = screen->physicalDotsPerInch();
-
-        // Platform-specific DPI scaling adjustment
-        double adjustedScale = static_cast<double>(dpiScale);
-
-#ifdef Q_OS_MAC
-        // macOS: Retina displays need special handling
-        if (dpiScale > 1) {
-            // For UI elements, use smaller scaling to avoid over-scaling
-            adjustedScale = 1.0 + (dpiScale - 1.0) * 0.5;
-        }
-#elif defined(Q_OS_WIN)
-        // Windows: Adjust according to DPI settings
-        if (screenDPI > 120) {
-            // High DPI display, appropriately reduce scaling
-            adjustedScale = std::min(adjustedScale, 1.5);
-        } else if (screenDPI < 96) {
-            // Low DPI display, appropriately increase scaling
-            adjustedScale = std::max(adjustedScale, 1.0);
-        }
-#elif defined(Q_OS_LINUX)
-        // Linux: Adjust according to resolution
-        if (screenWidth >= 2560 && screenHeight >= 1440) {
-            // Ultra-high resolution, reduce scaling
-            adjustedScale = std::min(adjustedScale, 1.3);
-        } else if (screenWidth < 1366) {
-            // Low resolution, increase scaling
-            adjustedScale = std::max(adjustedScale, 1.0);
-        }
-#endif
-
-        // Ensure scaling is within reasonable range
-        adjustedScale = std::max(0.5, std::min(2.0, adjustedScale));
-
-        return adjustedScale;
-    }
-
     inline static QRect GetScreenRect() {
         QWidget* w = GetCurrentScreen();
         if (!w) return QRect();
@@ -1266,24 +983,9 @@ public:  // Main interface accessors
         return w ? w->size() : QSize();
     }
 
-    inline static void SetRenderWindowSize(int xw, int yw) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->setRenderWindowSize(xw, yw);
-    }
     inline virtual void setRenderWindowSize(int xw, int yw) { /* do nothing */ }
 
-    inline static void FullScreen(bool state) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->fullScreen(state);
-    }
     inline virtual void fullScreen(bool state) { /* do nothing */ }
-
-    /**
-     * @brief Zoom camera by factor
-     * @param zoomFactor Zoom multiplier
-     * @param viewport Viewport index (default: 0)
-     */
-    static void ZoomCamera(double zoomFactor, int viewport = 0);
 
     /**
      * @brief Virtual interface for camera zoom
@@ -1293,34 +995,12 @@ public:  // Main interface accessors
     inline virtual void zoomCamera(double zoomFactor, int viewport = 0) {}
 
     /**
-     * @brief Get camera focal distance
-     * @param viewport Viewport index (default: 0)
-     * @return Focal distance
-     */
-    inline static double GetCameraFocalDistance(int viewport = 0) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            return dt->getCameraFocalDistance(viewport);
-        return 100.0;
-    }
-
-    /**
      * @brief Virtual interface for getting focal distance
      * @param viewport Viewport index
      * @return Focal distance
      */
     inline virtual double getCameraFocalDistance(int viewport = 0) {
         return 100.0; /* do nothing */
-    }
-
-    /**
-     * @brief Set camera focal distance
-     * @param focal_distance Focal distance to set
-     * @param viewport Viewport index (default: 0)
-     */
-    inline static void SetCameraFocalDistance(double focal_distance,
-                                              int viewport = 0) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->setCameraFocalDistance(focal_distance, viewport);
     }
 
     /**
@@ -1468,13 +1148,6 @@ public:  // Main interface accessors
         viewPos[3] = Height();
     }
 
-    /** \brief Save the current rendered image to disk, as a PNG screenshot.
-     * \param[in] file the name of the PNG file
-     */
-    inline static void SaveScreenshot(const std::string& file) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->saveScreenshot(file);
-    }
     inline virtual void saveScreenshot(
             const std::string& file) { /* do nothing */ }
 
@@ -1502,11 +1175,6 @@ public:  // Main interface accessors
     }
     inline virtual void showOrientationMarker() { /* do nothing */ }
 
-    inline static void SetOrthoProjection(int viewport = 0) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->setOrthoProjection(viewport);
-        UpdateScreen();
-    }
     inline virtual void setOrthoProjection(int viewport = 0) { /* do nothing */
     }
     inline static void SetPerspectiveProjection(int viewport = 0) {
@@ -1517,24 +1185,8 @@ public:  // Main interface accessors
     inline virtual void setPerspectiveProjection(
             int viewport = 0) { /* do nothing */ }
 
-    /** \brief Use Vertex Buffer Objects renderers.
-     * This is an optimization for the obsolete OpenGL backend. Modern OpenGL2
-     * backend (VTK \A1\DD 6.3) uses vertex buffer objects by default,
-     * transparently for the user. \param[in] use_vbos set to true to use VBOs
-     */
-    inline static void SetUseVbos(bool useVbos) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->setUseVbos(useVbos);
-    }
     inline virtual void setUseVbos(bool useVbos) { /* do nothing */ }
 
-    /** \brief Set the ID of a cloud or shape to be used for LUT display
-     * \param[in] id The id of the cloud/shape look up table to be displayed
-     * The look up table is displayed by pressing 'u' in the PCLVisualizer */
-    inline static void SetLookUpTableID(const std::string& viewID) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->setLookUpTableID(viewID);
-    }
     inline virtual void setLookUpTableID(
             const std::string& viewID) { /* do nothing */ }
 
@@ -1553,11 +1205,6 @@ public:  // Main interface accessors
     inline virtual void getViewMatrix(double* viewArray,
                                       int viewport = 0) { /* do nothing */ }
 
-    inline static void SetViewMatrix(const ccGLMatrixd& viewMat,
-                                     int viewport = 0) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->setViewMatrix(viewMat, viewport);
-    }
     inline virtual void setViewMatrix(const ccGLMatrixd& viewMat,
                                       int viewport = 0) { /* do nothing */ }
 
@@ -1582,16 +1229,10 @@ public:  // Main interface accessors
             const CC_DRAW_CONTEXT& CONTEXT) override { /* do nothing */ }
 
     [[deprecated("Phase B: use per-view vtkGLView::redraw()")]]
-    static void DrawBackground(CC_DRAW_CONTEXT& CONTEXT);
     static void Update2DLabel(bool immediateUpdate = false);
     QString pick2DLabel(int x, int y) override { return QString(); }
     static void Redraw2DLabel();
 
-    static QString Pick3DItem(int x = -1, int y = -1) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            return dt->pick3DItem(x, y);
-        return QString();
-    }
     QString pick3DItem(int x = -1, int y = -1) override { return QString(); }
     static QString PickObject(double x = -1, double y = -1) {
         if (auto* dt = ecvViewManager::instance().displayTools())
@@ -1608,38 +1249,16 @@ public:  // Main interface accessors
     inline void setBackgroundColor(
             const CC_DRAW_CONTEXT& CONTEXT) override { /* do nothing */ }
 
-    /** \brief Create a new viewport from [xmin,ymin] -> [xmax,ymax].
-     * \param[in] xmin the minimum X coordinate for the viewport (0.0 <= 1.0)
-     * \param[in] ymin the minimum Y coordinate for the viewport (0.0 <= 1.0)
-     * \param[in] xmax the maximum X coordinate for the viewport (0.0 <= 1.0)
-     * \param[in] ymax the maximum Y coordinate for the viewport (0.0 <= 1.0)
-     * \param[in] viewport the id of the new viewport
-     *
-     * \note If no renderer for the current window exists, one will be created,
-     * and the viewport will be set to 0 ('all'). In case one or multiple
-     * renderers do exist, the viewport ID will be set to the total number of
-     * renderers - 1.
-     */
-    inline static void CreateViewPort(
-            double xmin, double ymin, double xmax, double ymax, int& viewport) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->createViewPort(xmin, ymin, xmax, ymax, viewport);
-    }
     inline virtual void createViewPort(double xmin,
                                        double ymin,
                                        double xmax,
                                        double ymax,
                                        int& viewport) { /* do nothing */ }
 
-    inline static void ResetCameraViewpoint(const std::string& viewID) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->resetCameraViewpoint(viewID);
-    }
     inline virtual void resetCameraViewpoint(
             const std::string& viewID) { /* do nothing */ }
 
     static void SetPointSize(float size, bool silent = false, int viewport = 0);
-    static void SetPointSizeRecursive(int size);
 
     //! Sets line width
     /** \param width lines width (between MIN_LINE_WIDTH_F and MAX_LINE_WIDTH_F)
@@ -1647,7 +1266,6 @@ public:  // Main interface accessors
     static void SetLineWidth(float width,
                              bool silent = false,
                              int viewport = 0);
-    static void SetLineWithRecursive(PointCoordinateType with);
 
     /// Direct setters for viewport default point size / line width,
     /// without recursive entity updates or user messages.
@@ -1655,10 +1273,6 @@ public:  // Main interface accessors
     static void SetViewportDefaultPointSize(float size);
     static void SetViewportDefaultLineWidth(float width);
 
-    inline static void Toggle2Dviewer(bool state) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->toggle2Dviewer(state);
-    }
     inline void toggle2Dviewer(bool state) override { /* do nothing */ }
 
 public:  // visualization matrix transformation
@@ -1699,7 +1313,6 @@ public:  // visualization matrix transformation
     /** Warning: has no effect in viewer-centered perspective mode
      **/
     static void ResizeGL(int w, int h);
-    static void UpdateScreenSize();
     inline static void Update() {
         if (QWidget* w = GetCurrentScreen()) w->update();
         UpdateCamera();
@@ -1750,14 +1363,6 @@ public:  // visualization matrix transformation
     inline virtual void getCenterOfRotation(double center[3]) { /* do nothing */
     }
 
-    /**
-     * Resets the center of rotation to the focal point.
-     */
-    inline static void ResetCenterOfRotation(int viewport = 0) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->resetCenterOfRotation(viewport);
-        UpdateScreen();
-    }
     inline void resetCenterOfRotation(
             int viewport = 0) override { /* do nothing */ }
 
@@ -1792,13 +1397,6 @@ public:  // visualization matrix transformation
         return 1.0; /* do nothing */
     }
 
-    inline static void ChangeOpacity(double opacity,
-                                     const std::string& viewID,
-                                     int viewport = 0) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->changeOpacity(opacity, viewID, viewport);
-        UpdateScreen();
-    }
     inline virtual void changeOpacity(double opacity,
                                       const std::string& viewID,
                                       int viewport = 0) {
@@ -1825,15 +1423,14 @@ public:  // visualization matrix transformation
     //! Sets the OpenGL viewport
     static void SetGLViewport(const QRect& rect);
 
-    // Graphical features controls
-    static void drawCross();
-    static void drawTrihedron();
-
-    //! Renders screen to a file
+    //! Renders screen to a file. When \p view is null the effective view is
+    //! used; callers that own a specific view must pass it so the snapshot
+    //! cannot leak into another view's pipeline.
     static bool RenderToFile(QString filename,
                              float zoomFactor = 1.0f,
                              bool dontScaleFeatures = false,
-                             bool renderOverlayItems = false);
+                             bool renderOverlayItems = false,
+                             ecvGenericGLDisplay* view = nullptr);
 
     inline static QImage RenderToImage(int zoomFactor = 1,
                                        bool renderOverlayItems = false,
@@ -1851,19 +1448,8 @@ public:  // visualization matrix transformation
         return QImage(); /* do nothing */
     }
 
-    inline static void SetScaleBarVisible(bool visible) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->setScaleBarVisible(visible);
-    }
     inline virtual void setScaleBarVisible(bool visible) { /* do nothing */ }
 
-    static void DisplayTexture2DPosition(QImage image,
-                                         const QString& id,
-                                         int x,
-                                         int y,
-                                         int w,
-                                         int h,
-                                         unsigned char alpha = 255);
     //! Draws the 'hot zone' (+/- icons for point size), 'leave bubble-view'
     //! button, etc.  Legacy wrapper using shared state (ecvViewManager).
     static void DrawClickableItems(int xStart, int& yStart);
@@ -1894,11 +1480,6 @@ public:  // visualization matrix transformation
             const ecvColor::Rgbub& color = ecvColor::defaultLabelBkgColor,
             const QString& id = "");
 
-    //! Toggles (exclusive) full-screen mode
-    inline static void ToggleExclusiveFullScreen(bool state) {
-        if (auto* dt = ecvViewManager::instance().displayTools())
-            dt->toggleExclusiveFullScreen(state);
-    }
     inline void toggleExclusiveFullScreen(
             bool state) override { /* do nothing */ }
 
@@ -1925,10 +1506,6 @@ public:  // visualization matrix transformation
         }
         SetExclusiveFullScreenFlag(state);
     }
-    // Legacy typo-compat alias
-    inline static void SetExclusiveFullScreenFlage(bool state) {
-        SetExclusiveFullScreenFlag(state);
-    }
 
     //! Sets pixel size (i.e. zoom base)
     /** Emits the 'pixelSizeChanged' signal.
@@ -1952,9 +1529,13 @@ public:  // visualization matrix transformation
     //! Returns the current interaction flags
     static INTERACTION_FLAGS GetInteractionMode();
 
-    static void SetView(CC_VIEW_ORIENTATION orientation, ccBBox* bbox);
+    //! Change orientation without refitting; use
+    //! UpdateConstellationCenterAndZoom explicitly when a bounding-box fit is
+    //! required.
     static void SetView(CC_VIEW_ORIENTATION orientation,
                         bool forceRedraw = false);
+    // Reject legacy bounding-box calls rather than silently converting to bool.
+    static void SetView(CC_VIEW_ORIENTATION, const ccBBox*) = delete;
 
     //! Returns a 4x4 'OpenGL' matrix corresponding to a default 'view'
     //! orientation
@@ -2109,24 +1690,7 @@ public:  // visualization matrix transformation
                                          int viewport = 0) { /*do nothing here*/
     }
 
-    static ccGLMatrixd& GetModelViewMatrix();
-    static ccGLMatrixd& GetProjectionMatrix();
-
-    static void UpdateModelViewMatrix();
     static void UpdateProjectionMatrix();
-
-    //! Computes the model view matrix
-    static ccGLMatrixd ComputeModelViewMatrix();
-    //! Computes the projection matrix
-    /** \param[in]  withGLfeatures whether to take additional elements (pivot
-    symbol, custom light, etc.) into account or not \param[out] metrics
-    [optional] output other metrics (Znear and Zfar, etc.) \param[out] eyeOffset
-    [optional] eye offset (for stereo display)
-    **/
-    static ccGLMatrixd ComputeProjectionMatrix(
-            bool withGLfeatures,
-            ProjectionMetrics* metrics = nullptr,
-            double* eyeOffset = nullptr);
 
     inline static void Deprecate3DLayer() {
         if (auto* dt = ecvViewManager::instance().displayTools()) {
@@ -2141,8 +1705,6 @@ public:  // visualization matrix transformation
         ecvViewManager::instance().resolveViewContext().validModelviewMatrix =
                 false;
     }
-
-    static CCVector3d GetRealCameraCenter();
 
     //! Returns the actual pixel size on screen (taking zoom or perspective
     //! parameters into account)
@@ -2174,20 +1736,6 @@ public:  // visualization matrix transformation
     //! Set bubble-view f.o.v. (in degrees)
     static void SetBubbleViewFov(float fov_deg);
 
-    //! Sets whether to display the coordinates of the point below the cursor
-    //! position
-    inline static void ShowCursorCoordinates(bool state) {
-        ecvViewManager::instance().resolveViewContext().showCursorCoordinates =
-                state;
-    }
-    //! Whether the coordinates of the point below the cursor position are
-    //! displayed or not
-    inline static bool CursorCoordinatesShown() {
-        return ecvViewManager::instance()
-                .resolveViewContext()
-                .showCursorCoordinates;
-    }
-
     //! Lock the rotation axis
     static void LockRotationAxis(bool state, const CCVector3d& axis);
 
@@ -2202,12 +1750,6 @@ public:  // visualization matrix transformation
     static bool GetClick3DPos(int x, int y, CCVector3d& P3D);
 
     static void DrawPivot();
-
-    // debug traces on screen
-    //! Shows debug info on screen
-    inline static void EnableDebugTrace(bool state) {
-        ecvViewManager::instance().resolveViewContext().showDebugTraces = state;
-    }
 
     //! Toggles debug info on screen
     inline static void ToggleDebugTrace() {
@@ -2244,8 +1786,6 @@ public:  // visualization matrix transformation
     static void StartPicking(PickingParameters& params);
     static void StartPicking(ecvViewContext& ctx, PickingParameters& params);
 
-    static ccHObject* GetPickedEntity(const PickingParameters& params);
-
     //! Performs the picking with OpenGL
     static void StartOpenGLPicking(const PickingParameters& params);
 
@@ -2277,16 +1817,6 @@ public:  // visualization matrix transformation
     //! Returns current font size for labels
     static int GetLabelFontPointSize();
 
-    static void SetClickableItemsVisible(bool state) {
-        ecvViewManager::instance().resolveViewContext().clickableItemsVisible =
-                state;
-    }
-    static bool GetClickableItemsVisible() {
-        return ecvViewManager::instance()
-                .resolveViewContext()
-                .clickableItemsVisible;
-    }
-
     // takes rendering zoom into account!
     static QFont GetLabelDisplayFont();
     // takes rendering zoom into account!
@@ -2311,14 +1841,6 @@ public:  // visualization matrix transformation
     //! Sets whether overlay entities (scale, tetrahedron, etc.) should be
     //! displayed or not
     static void DisplayOverlayEntities(bool state);
-
-    //! Returns whether overlay entities (scale, tetrahedron, etc.) are
-    //! displayed or not
-    inline static bool OverlayEntitiesAreDisplayed() {
-        return ecvViewManager::instance()
-                .resolveViewContext()
-                .displayOverlayEntities;
-    }
 
 protected:
     ecvDisplayTools() = default;
@@ -2399,7 +1921,6 @@ public:
 
 public:  // event representation
     static bool USE_2D;
-    static bool USE_VTK_PICK;
 
     //! Hot zone (may point to a per-widget HotZone or a fallback created here)
     HotZone* m_hotZone;
@@ -2464,6 +1985,11 @@ public slots:
         m_pickingTargetView = view;
     }
 
+    //! The view owning the next deferred pick; null once it is unregistered.
+    ecvGenericGLDisplay* pickingTargetView() const {
+        return m_pickingTargetView;
+    }
+
     // called when receiving mouse wheel is rotated
     void onWheelEvent(float wheelDelta_deg);
 
@@ -2486,7 +2012,8 @@ public:
     void update2DLabels(bool immediateUpdate = false) override;
     bool renderToFile(const QString& filename,
                       float zoomFactor = 1.0f,
-                      bool dontScale = false) override;
+                      bool dontScale = false,
+                      bool renderOverlayItems = false) override;
     void removeBB(const QString& viewId) override;
     void removeBB(const ccGLDrawContext& context) override;
     void setExclusiveFullScreenFlag(bool state) override;

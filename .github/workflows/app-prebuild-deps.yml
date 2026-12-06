@@ -1,0 +1,265 @@
+name: Prebuild App deps (VTK/PCL)
+permissions:
+  contents: write
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: app-prebuild-deps-${{ github.ref }}
+  cancel-in-progress: true
+
+# Builds the per-Ubuntu App dependency layers and Windows shared VTK:
+#
+# - Linux (focal/jammy/noble/resolute): the heavy source-compiled layer
+#   (eigen / metslib / laszip / xerces-c / VTK / PCL) is built ONCE per Ubuntu
+#   release and published on the ACloudViewer `linux-prebuild-deps` release;
+#   ubuntu.yml / ubuntu-cuda.yml download + extract it via
+#   docker/build_vtk_pcl_deps.sh consume instead of recompiling.
+# - Windows: builds the Qt6-linked shared VTK archive for both App and
+#   wheel and publishes it to ACloudViewer `windows-prebuild-deps`. The
+#   download recipe currently pins the cloudViewer_downloads/vtk asset.
+#   Build against the App conda environment so VTK::GUISupportQt
+#   references Qt6::OpenGL.
+# - macOS: no packaging job — the macOS app consumes conda-forge
+#   pcl=1.15.1 (headless) + vtk=9.4.* (Qt6) straight from
+#   .ci/conda_macos_cloudViewer.yml (see its inline comment).
+#
+# Linux wheels consume the static archive from wheel-vtk-package.yml.
+# macOS wheels use conda VTK.
+#
+# The Linux tarball is built by reusing the SAME Dockerfile.ci with
+# PREBUILD_DEPS_ONLY=ON, so the generated artifact is byte-identical to what
+# a source build produces (guaranteed environment/ABI consistency). One
+# tarball per Ubuntu version is consumed by BOTH the CPU and CUDA builds of
+# that version (VTK/PCL are pure-CPU libs; their ABI depends only on the
+# Ubuntu release, not on CUDA).
+#
+# Publishing: uploaded to the ACloudViewer release (works with GITHUB_TOKEN, no PAT
+# needed). To host them under Asher-1/cloudViewer_downloads instead, download the
+# artifact and push it there manually (GITHUB_TOKEN cannot write to another repo).
+
+env:
+  CMAKE_VERSION: cmake-3.31.8-linux-x86_64
+  RELEASE_TAG: linux-prebuild-deps
+
+jobs:
+  Linux:
+    name: Linux ${{ matrix.codename }} (ubuntu ${{ matrix.ubuntu_version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        # qt_major / vtk_version / pcl_version / qt_base_dir must stay in sync
+        # with docker_build.sh set_qt_vars() and the Dockerfile.ci deps RUN:
+        # focal/jammy = Qt5 (VTK 9.3.1 / PCL 1.14.1, versioned qt5 prefix);
+        # noble (apt Qt 6.4.2) / resolute (apt Qt 6.10.2) = Qt6 (VTK 9.4.2 /
+        # PCL 1.15.1, system prefix /usr). Each Qt minor needs its own VTK/PCL
+        # (Qt6 guarantees forward ABI only), hence one tarball per codename.
+        include:
+          - codename: focal
+            ubuntu_version: "20.04"
+            qt_major: "5"
+            vtk_version: "9.3.1"
+            pcl_version: "1.14.1"
+            qt_base_dir: /usr/lib/x86_64-linux-gnu/qt5
+          - codename: jammy
+            ubuntu_version: "22.04"
+            qt_major: "5"
+            vtk_version: "9.3.1"
+            pcl_version: "1.14.1"
+            qt_base_dir: /usr/lib/x86_64-linux-gnu/qt5
+          - codename: noble
+            ubuntu_version: "24.04"
+            qt_major: "6"
+            vtk_version: "9.4.2"
+            pcl_version: "1.15.1"
+            qt_base_dir: /usr
+          - codename: resolute
+            ubuntu_version: "26.04"
+            qt_major: "6"
+            vtk_version: "9.4.2"
+            pcl_version: "1.15.1"
+            qt_base_dir: /usr
+    env:
+      BASE_IMAGE: ubuntu:${{ matrix.ubuntu_version }}
+      DOCKER_TAG: cloudviewer-prebuild-deps:${{ matrix.codename }}
+      QT_MAJOR: ${{ matrix.qt_major }}
+      QT_BASE_DIR: ${{ matrix.qt_base_dir }}
+      TARBALL: vtk-pcl-deps-${{ matrix.codename }}-vtk${{ matrix.vtk_version }}-pcl${{ matrix.pcl_version }}.tar.gz
+    steps:
+      # Plain rm instead of easimon/maximize-build-space: that action's
+      # root-reserve-mb did not materialize on the 145GB ubuntu-24.04 image
+      # (20261012.334) - root was left at ~100MB and checkout/ENOSPC races
+      # followed (run 39434156547 cuda-focal died in the runner itself).
+      # Removing the preinstalled toolchains below frees ~45GB on /, enough
+      # for the docker build and the checkout, with the default
+      # /var/lib/docker directory on the root fs. Inline rm (not
+      # util/ci_utils.sh): this step runs before checkout.
+      - name: Maximize build space
+        run: |
+          echo "=== Disk space before cleanup ==="
+          df -h /
+          sudo rm -rf /usr/share/dotnet           # ~17GB
+          sudo rm -rf /usr/local/lib/android      # ~11GB
+          sudo rm -rf /opt/ghc                    # ~2.7GB
+          sudo rm -rf /opt/hostedtoolcache/CodeQL # ~5.4GB
+          sudo docker image prune --all --force   # ~4.5GB
+          echo "=== Disk space after cleanup ==="
+          df -h /
+      # No docker restart needed here anymore: without the LVM remount of
+      # /var/lib/docker the daemon keeps its original data root throughout.
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Check whether the tarball already exists
+        id: check
+        run: |
+          # Idempotent: skip the (expensive) rebuild if the asset is already
+          # published for this Ubuntu version + dep versions.
+          if gh release view "$RELEASE_TAG" \
+              --repo Asher-1/ACloudViewer \
+              --json assets --jq ".assets[].name" 2>/dev/null | grep -qx "$TARBALL"; then
+            echo "Tarball '$TARBALL' already published; skipping rebuild."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Docker build (prebuild deps)
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          set -o pipefail
+          docker build \
+            --build-arg BASE_IMAGE="${BASE_IMAGE}" \
+            --build-arg QT_MAJOR="${QT_MAJOR}" \
+            --build-arg QT_BASE_DIR="${QT_BASE_DIR}" \
+            --build-arg DEVELOPER_BUILD=ON \
+            --build-arg CMAKE_VERSION="${CMAKE_VERSION}" \
+            --build-arg PYTHON_VERSION=3.13 \
+            --build-arg BUILD_SHARED_LIBS=OFF \
+            --build-arg BUILD_CUDA_MODULE=OFF \
+            --build-arg BUILD_TENSORFLOW_OPS=OFF \
+            --build-arg BUILD_PYTORCH_OPS=OFF \
+            --build-arg PACKAGE=OFF \
+            --build-arg BUILD_JOBS=2 \
+            --build-arg PREBUILD_DEPS_ONLY=ON \
+            --build-arg CI=true \
+            -t "${DOCKER_TAG}" \
+            -f docker/Dockerfile.ci .
+      - name: Extract packaged tarball
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          docker run --rm -v "${PWD}:/host" "${DOCKER_TAG}" \
+            bash -c "cp /out/${TARBALL} /host/ && ls -lh /host/${TARBALL}"
+      - name: Upload tarball artifact
+        if: steps.check.outputs.skip != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.TARBALL }}
+          path: ${{ env.TARBALL }}
+      - name: Publish to ACloudViewer release
+        if: steps.check.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Create the dedicated release tag on first run, then add/replace the asset.
+          gh release create "$RELEASE_TAG" --repo Asher-1/ACloudViewer \
+            --title "Linux prebuilt deps (VTK/PCL)" --notes "Prebuilt dependency layer per Ubuntu release." \
+            --latest=false 2>/dev/null || true
+          gh release upload "$RELEASE_TAG" "$TARBALL" --repo Asher-1/ACloudViewer --clobber
+          echo "Published ${TARBALL} to $RELEASE_TAG"
+          echo "To also host it under Asher-1/cloudViewer_downloads, download this artifact and push it there manually:"
+          echo "  gh release upload <tag> --repo Asher-1/cloudViewer_downloads ${TARBALL}"
+
+  Windows:
+    permissions:
+      contents: write
+    runs-on: windows-2022
+    env:
+      SRC_DIR: "D:\\a\\ACloudViewer\\ACloudViewer"
+      BUILD_DIR: "C:\\ACloudViewer\\build"
+      NPROC: 2
+      RELEASE_TAG: windows-prebuild-deps
+      # Package against the same conda env the Windows CI consumers use
+      # (.ci/conda_windows_cloudViewer.yml, qt6-main), so the exported
+      # VTK::GUISupportQt targets reference Qt6::OpenGL and ext_pcl configure
+      # succeeds when find_package(VTK) loads VTK-targets.cmake in a
+      # qt6-only environment.
+      CONDA_DEP_FILE_WIN: ".ci/conda_windows_cloudViewer.yml"
+    steps:
+      - name: Disk space used
+        run: Get-PSDrive
+      - name: Checkout source code
+        uses: actions/checkout@v4
+      # The Windows packaging env file pins python=3.13 directly; no
+      # python-version substitution is needed, and the archive contains no
+      # Python bindings anyway.
+      - name: Set up Python environment
+        uses: conda-incubator/setup-miniconda@v3
+        with:
+          architecture: 'x64'
+          activate-environment: qt_env
+          auto-activate-base: false
+          environment-file: ${{ env.CONDA_DEP_FILE_WIN }}
+      - name: Set up fixed CMake
+        uses: ./.github/actions/setup-cmake
+      - name: Config
+        # Move build directory to C: https://github.com/actions/virtual-environments/issues/1341
+        # App and wheel cells share the dllrt archive: BUILD_SHARED_LIBS=ON
+        # with STATIC_WINDOWS_RUNTIME=OFF.
+        # VTK_GROUP_ENABLE_Qt=YES enables the archive's Qt-bound modules.
+        # Keep comments OUT of the backtick continuation: a comment line inside it joins the cmake
+        # command and cmake's '#' comment handling swallows the rest.
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -Path ${{ env.BUILD_DIR }} -ItemType Directory
+          cd ${{ env.BUILD_DIR }}
+          cmake -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_INSTALL_PREFIX="C:\Program Files\ACloudViewer" `
+            -DSTATIC_WINDOWS_RUNTIME=OFF `
+            -DBUILD_SHARED_LIBS=ON `
+            -DBUILD_WITH_CONDA=ON `
+            -DUSE_QT6=ON `
+            -DVTK_GROUP_ENABLE_Qt=YES `
+            "${{ env.SRC_DIR }}\3rdparty\vtk"
+          if ($LASTEXITCODE -ne 0) { throw "VTK configure failed: $LASTEXITCODE" }
+          ls
+      - name: Build
+        working-directory: ${{ env.BUILD_DIR }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cmake --build . --parallel ${{ env.NPROC }} --config Release
+          if ($LASTEXITCODE -ne 0) { throw "VTK Release build failed: $LASTEXITCODE" }
+          cmake --build . --parallel ${{ env.NPROC }} --config Debug
+          if ($LASTEXITCODE -ne 0) { throw "VTK Debug build failed: $LASTEXITCODE" }
+          cmake -E sha256sum (get-item vtk*.tar.gz).Name > checksum_win_shared.txt
+          if ($LASTEXITCODE -ne 0) { throw "VTK checksum failed: $LASTEXITCODE" }
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vtk_windows_shared
+          path: |
+            ${{ env.BUILD_DIR }}/vtk*.tar.gz
+            ${{ env.BUILD_DIR }}/checksum_win_shared.txt
+          if-no-files-found: error
+      - name: Publish to ACloudViewer release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tarball = (Get-Item ${{ env.BUILD_DIR }}\vtk*.tar.gz).Name
+          # Idempotent like the Linux job: tolerate "already exists" from
+          # create, then add/replace the asset. pwsh 7.4 on windows-2022
+          # turns any non-zero native exit into a terminating error under
+          # EAP=Stop, so relax EAP around create; a real create failure
+          # (e.g. permissions) still surfaces at the upload below.
+          $ErrorActionPreference = 'Continue'
+          gh release create "$env:RELEASE_TAG" --repo Asher-1/ACloudViewer `
+            --title "Windows prebuilt deps (VTK Qt6 shared)" `
+            --notes "Qt6-linked shared VTK archive for windows.yml app cells." `
+            --latest=false 2>$null
+          $ErrorActionPreference = 'Stop'
+          gh release upload "$env:RELEASE_TAG" (Join-Path ${{ env.BUILD_DIR }} $tarball) `
+            --repo Asher-1/ACloudViewer --clobber
+          if ($LASTEXITCODE -ne 0) { throw "VTK release upload failed: $LASTEXITCODE" }
+          Write-Host "Published $tarball to $env:RELEASE_TAG"

@@ -328,7 +328,7 @@ ImportError: No module named 'cloudViewer'
 **Solutions:**
 
 1. Verify installation: ``pip list | grep cloudviewer``
-2. Check Python version: ``python --version`` (must be 3.10-3.12)
+2. Check Python version: ``python --version`` (must be 3.10-3.13)
 3. Reinstall: ``pip install --force-reinstall cloudviewer-x.x.x.whl``
 
 Segmentation fault or crash

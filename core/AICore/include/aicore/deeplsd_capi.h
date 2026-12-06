@@ -115,6 +115,18 @@ AICORE_CAPI int aicore_deeplsd_extract_segments(
         float** out_angle,
         int32_t* out_width,
         int32_t* out_height);
+/** Stride-aware segment extraction accepting every aicore_image_view format.
+ * Color inputs use the same Qt Grayscale8 conversion as the plugin. Output
+ * ownership matches extract_segments; output slots are cleared on failure. */
+AICORE_CAPI int aicore_deeplsd_extract_segments_image_view(
+        aicore_deeplsd_ctx* ctx,
+        const aicore_image_view* image,
+        aicore_deeplsd_segment** out_segments,
+        int32_t* out_segment_count,
+        float** out_distance,
+        float** out_angle,
+        int32_t* out_width,
+        int32_t* out_height);
 AICORE_CAPI int aicore_deeplsd_last_pipeline_timings(
         const aicore_deeplsd_ctx* ctx, aicore_pipeline_timings* out);
 

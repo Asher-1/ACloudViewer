@@ -25,14 +25,23 @@ if (PLUGIN_IO_QLAS)
     target_link_libraries(${PROJECT_NAME} LASzip::LASzip)
 
     target_compile_definitions(${PROJECT_NAME} PRIVATE -DQT_FORCE_ASSERTS)
-    if (WIN32)
-        # fix error C2872: "byte": undeinfinde sysmbols on windows
-        target_compile_definitions(${PROJECT_NAME} PRIVATE _HAS_STD_BYTE=0)
-    endif()
 
     add_subdirectory(include)
     add_subdirectory(src)
     add_subdirectory(ui)
+
+    if(BUILD_UNIT_TESTS)
+        add_executable(test_las_vlr tests/test_las_vlr.cpp)
+        target_include_directories(test_las_vlr PRIVATE include)
+        if(NOT MSVC)
+            target_compile_options(test_las_vlr PRIVATE -fPIC)
+        endif()
+        target_link_libraries(test_las_vlr PRIVATE CV_DB_LIB LASzip::LASzip gtest_main)
+        cloudviewer_add_test(NAME test_las_vlr COMMAND test_las_vlr
+            LABELS "unit;io;las;serialization")
+        cloudviewer_set_test_runtime_environment(test_las_vlr)
+        set_tests_properties(test_las_vlr PROPERTIES TIMEOUT 30)
+    endif()
 
     if (WIN32)
         cloudViewer_install_files("${LASZIP_DLL}" "${ACloudViewer_DEST_FOLDER}" 1)

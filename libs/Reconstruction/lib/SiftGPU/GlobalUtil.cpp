@@ -419,7 +419,11 @@ void GlobalUtil::SelectDisplay()
 #ifdef WIN32
 	if(_WindowDisplay == NULL) return;
 
-	HDC hdc = CreateDC(_WindowDisplay, _WindowDisplay, NULL, NULL);
+	// Explicit narrow-char entry: this target inherits UNICODE/_UNICODE
+	// from Qt6::Platform's interface definitions, so the bare CreateDC
+	// macro expands to CreateDCW and _WindowDisplay (const char*) fails
+	// to convert (C2664). CreateDCA matches the narrow-char display name.
+	HDC hdc = CreateDCA(_WindowDisplay, _WindowDisplay, NULL, NULL);
 	_WindowDisplay = NULL;
 	if(hdc == NULL)
 	{

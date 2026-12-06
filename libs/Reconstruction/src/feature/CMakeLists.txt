@@ -59,8 +59,9 @@ COLMAP_ADD_TEST(sift_test sift_test.cc)
 COLMAP_ADD_TEST(types_test types_test.cc)
 
 if(TESTS_ENABLED)
-    # These suites create real inference sessions from catalog weights.
-    # Keep asset downloads out of the offline unit-test selection.
-    set_property(TEST feature/aliked_test feature/loma_test
-        feature/lightglue_test APPEND PROPERTY LABELS model)
+    # This suite downloads its GB-scale catalog weights on first use. Keep
+    # those downloads out of the default unit-test selection; the ALIKED and
+    # LightGlue inference cases need an already provisioned shared cache and
+    # skip when it is empty.
+    set_property(TEST feature/loma_test APPEND PROPERTY LABELS model)
 endif()

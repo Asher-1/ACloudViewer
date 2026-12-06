@@ -8,7 +8,10 @@ dependencies:
   - ninja
   - eigen=3.4.*
   - boost=1.84.*
-  - qt=5.15.*
+  # No Qt: the only consumer is wheel-vtk-package.yml, whose static archives
+  # build VTK with VTK_GROUP_ENABLE_Qt=NO (the archive project default).
+  # qt=5.15.* also has no osx-arm64 conda-forge build, which broke the solver
+  # on the macOS arm64 packaging cell.
   - zlib
   - ffmpeg=6.1.*
   - laszip

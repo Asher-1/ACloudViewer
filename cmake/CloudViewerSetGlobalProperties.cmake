@@ -88,7 +88,7 @@ function(cloudViewer_set_global_properties target)
 
     # fix issues: fatal error: msgpack.hpp
     if (TARGET 3rdparty_msgpack)
-        target_include_directories(${target} PUBLIC ${MSGPACK_INCLUDE_DIRS})
+        target_include_directories(${target} PUBLIC $<BUILD_INTERFACE:${MSGPACK_INCLUDE_DIRS}>)
     endif()
 
     # Required for static linking zeromq

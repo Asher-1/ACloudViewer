@@ -303,6 +303,23 @@ void VideoPlaybackWidget::setupUi() {
     auto* videoCtrlLayout = new QHBoxLayout(sliderRow);
     videoCtrlLayout->setContentsMargins(0, 0, 0, 0);
 
+    // Shared transport: every video-file host gets Play/Pause here instead
+    // of building a plugin-local button on top of the widget.
+    m_playPauseBtn = new QPushButton(tr("Play"), m_videoControlsRow);
+    m_playPauseBtn->setObjectName(QStringLiteral("videoBasePlayPause"));
+    m_playPauseBtn->setFixedWidth(70);
+    m_playPauseBtn->setEnabled(false);  // enabled once a video is loaded
+    videoCtrlLayout->addWidget(m_playPauseBtn);
+    connect(m_playPauseBtn, &QPushButton::clicked, this, [this]() {
+        if (m_inputSource != InputSource::VideoFile) return;
+        if (m_streamActive) {
+            stopStream();  // pause; the reader stays open for resume
+            if (m_statusLabel) m_statusLabel->setText(tr("Paused"));
+        } else if (m_videoPaused && m_frameReaderReady) {
+            resumePlayback();
+        }
+    });
+
     m_videoSeekSlider = new QSlider(Qt::Horizontal, m_videoControlsRow);
     m_videoSeekSlider->setRange(0, 0);
     m_videoSeekSlider->setEnabled(false);
@@ -401,7 +418,27 @@ void VideoPlaybackWidget::setupFrameReader() {
                     // the decoded buffer exclusively after delivery, so the
                     // member can share it without a full-frame deep copy.
                     m_latestFrame = rgbFrame;
-                    m_frameReaderSeekTo.store(frameIndex);
+                    qtCompatStoreRelaxed(m_frameReaderSeekTo, frameIndex);
+                }
+                if (m_pauseAfterFirstFrame) {
+                    // First-frame preview: paint frame 0, then hold paused
+                    // (the reader stays open; the Play button resumes).
+                    m_pauseAfterFirstFrame = false;
+                    processFrame();
+                    stopStream();
+                    if (m_statusLabel) {
+                        m_statusLabel->setText(
+                                tr("Paused at the first frame \u2014 press "
+                                   "Play"));
+                    }
+                    return;
+                }
+                if (m_pausedSeekPending) {
+                    // Scrub-while-paused: paint the seeked frame without
+                    // restarting the decode clock.
+                    m_pausedSeekPending = false;
+                    processFrame();
+                    return;
                 }
                 if (m_streamActive &&
                     m_frameAdvanceMode == FrameAdvanceMode::ConsumerDriven &&
@@ -426,6 +463,11 @@ void VideoPlaybackWidget::setupFrameReader() {
             onVideoLooped();
             if (m_frameAdvanceMode == FrameAdvanceMode::ConsumerDriven) {
                 queueNextRead();
+            } else if (m_videoPaused && !m_streamActive) {
+                // Paused preview looped back to 0: paint the wrapped frame.
+                m_pausedSeekPending = true;
+                QMetaObject::invokeMethod(m_frameReader, "readFrame",
+                                          Qt::QueuedConnection);
             }
         } else if (m_inputSource == InputSource::Camera &&
                    m_frameAdvanceMode == FrameAdvanceMode::ConsumerDriven &&
@@ -575,6 +617,7 @@ bool VideoPlaybackWidget::startCamera(int deviceIndex) {
     m_frameReaderReady = true;
     m_streamActive = true;
     m_statusLabel->setText(tr("Camera active"));
+    updatePlayPauseButton();
     beginFrameProcessing();
     emit streamStarted();
     return true;
@@ -589,8 +632,9 @@ bool VideoPlaybackWidget::startVideoFile(const QString& path) {
     const QString requestedPath = normalizedVideoPath(path);
     if (requestedPath.isEmpty()) return false;
 
-    // Resume from paused state if same video
-    if (m_videoPaused && m_frameReaderReady &&
+    // Resume from paused state if same video (a paused-start request must
+    // land on frame 0 paused, so it never takes the resume shortcut).
+    if (!m_pauseAfterFirstFrame && m_videoPaused && m_frameReaderReady &&
         m_openVideoPath == requestedPath &&
         m_inputSource == InputSource::VideoFile) {
         resumePlayback();
@@ -640,6 +684,8 @@ bool VideoPlaybackWidget::startVideoFile(const QString& path) {
         emit streamError(err);
         m_frameReaderReady = false;
         m_videoPaused = false;
+        m_pauseAfterFirstFrame = false;
+        updatePlayPauseButton();
         return false;
     }
     m_openVideoPath = requestedPath;
@@ -667,7 +713,18 @@ bool VideoPlaybackWidget::startVideoFile(const QString& path) {
     updateVideoTimeLabel(0);
     emit videoControlsVisibilityChanged(true);
 
+    if (m_pauseAfterFirstFrame) {
+        // Hold the backend paused while the decode clock delivers frame 0
+        // (mpv starts A/V playback on FILE_LOADED otherwise); the first
+        // frameReady paints and pauses the stream.
+        QMetaObject::invokeMethod(m_frameReader, "setPaused",
+                                  Qt::QueuedConnection, Q_ARG(bool, true));
+    }
     beginFrameProcessing();
+    if (m_pauseAfterFirstFrame && m_statusLabel) {
+        m_statusLabel->setText(tr("Loading the first frame..."));
+    }
+    updatePlayPauseButton();
     emit streamStarted();
     return true;
 #else
@@ -676,10 +733,22 @@ bool VideoPlaybackWidget::startVideoFile(const QString& path) {
 #endif
 }
 
+bool VideoPlaybackWidget::startVideoFilePaused(const QString& path) {
+    if (m_frameAdvanceMode == FrameAdvanceMode::ConsumerDriven) {
+        return startVideoFile(path);
+    }
+    m_pauseAfterFirstFrame = true;
+    const bool ok = startVideoFile(path);
+    if (!ok) m_pauseAfterFirstFrame = false;
+    return ok;
+}
+
 void VideoPlaybackWidget::restartVideoFile() {
 #ifdef HAS_OPENCV_FACE_CAPTURE
     const QString requestedPath = normalizedVideoPath(m_videoFilePath);
     if (requestedPath.isEmpty()) return;
+    m_pauseAfterFirstFrame = false;
+    m_pausedSeekPending = false;
     if (!m_frameReaderReady || m_openVideoPath != requestedPath) {
         startVideoFile(requestedPath);
         return;
@@ -781,6 +850,7 @@ void VideoPlaybackWidget::stopStream() {
         onStreamStopping();
         emit streamStopped();
     }
+    updatePlayPauseButton();
 }
 
 void VideoPlaybackWidget::resumePlayback() {
@@ -793,6 +863,7 @@ void VideoPlaybackWidget::resumePlayback() {
                               Q_ARG(bool, false));
     onStreamResumed();
     beginFrameProcessing();
+    updatePlayPauseButton();
     emit streamStarted();
 #endif
 }
@@ -812,6 +883,12 @@ void VideoPlaybackWidget::seekToFrame(int frameIndex) {
     if (m_streamActive &&
         m_frameAdvanceMode == FrameAdvanceMode::ConsumerDriven) {
         queueNextRead();
+    } else if (m_videoPaused && !m_streamActive) {
+        // Paused preview: decode exactly the seeked frame and paint it;
+        // the decode clock stays off.
+        m_pausedSeekPending = true;
+        QMetaObject::invokeMethod(m_frameReader, "readFrame",
+                                  Qt::QueuedConnection);
     }
 #else
     Q_UNUSED(frameIndex);
@@ -890,6 +967,29 @@ void VideoPlaybackWidget::selectVideoFileSource() {
     if (idx >= 0) m_sourceCombo->setCurrentIndex(idx);
 }
 
+void VideoPlaybackWidget::setSourceSelectorsVisible(bool visible) {
+    m_sourceSelectorsVisible = visible;
+    if (m_sourceCombo && m_sourceCombo->parentWidget()) {
+        m_sourceCombo->parentWidget()->setVisible(visible);
+    }
+    if (m_cameraRow) {
+        m_cameraRow->setVisible(visible &&
+                                m_inputSource == InputSource::Camera);
+    }
+    if (m_videoRow) {
+        m_videoRow->setVisible(visible &&
+                               m_inputSource == InputSource::VideoFile);
+    }
+}
+
+void VideoPlaybackWidget::updatePlayPauseButton() {
+    if (!m_playPauseBtn) return;
+    const bool loaded = videoFileLoaded();
+    m_playPauseBtn->setEnabled(loaded);
+    m_playPauseBtn->setText(m_streamActive && loaded ? tr("Pause")
+                                                     : tr("Play"));
+}
+
 void VideoPlaybackWidget::setInputSource(InputSource source) {
     if (m_sourceCombo) {
         const int idx = m_sourceCombo->findData(static_cast<int>(source));
@@ -958,7 +1058,12 @@ void VideoPlaybackWidget::processFrame() {
     // previous pixmap and wait for the next tick.  Consumer-driven mode has
     // no clock, so its early-return paths must re-queue a background read
     // or the pipeline would stall permanently.
-    if (!m_streamActive || !m_frameReaderReady) {
+    // Paused video files paint one-shot frames (first-frame preview and
+    // scrub-while-paused) without the decode clock; the inference hooks
+    // stay silent because no playback is running.
+    const bool pausedPaint = m_videoPaused && !m_streamActive &&
+                             m_inputSource == InputSource::VideoFile;
+    if ((!m_streamActive && !pausedPaint) || !m_frameReaderReady) {
         return;
     }
 
@@ -974,7 +1079,7 @@ void VideoPlaybackWidget::processFrame() {
         // (std::swap uses move semantics; Mat::swap is unavailable in some
         // distro OpenCV builds, e.g. Debian 4.2.)
         std::swap(frame, m_latestFrame);
-        curFrameNum = m_frameReaderSeekTo.load();
+        curFrameNum = qtCompatLoadRelaxed(m_frameReaderSeekTo);
     }
     m_currentFrameNum = curFrameNum;
     // Last decoded frame SIZE, kept separately from m_latestFrame: in
@@ -998,14 +1103,18 @@ void VideoPlaybackWidget::processFrame() {
     }
 
     // Consumer-driven callers own frame completion from this point onward.
-    if (m_frameAdvanceMode == FrameAdvanceMode::ConsumerDriven) {
+    if (m_frameAdvanceMode == FrameAdvanceMode::ConsumerDriven &&
+        !pausedPaint) {
         m_waitingForConsumer = true;
     }
 
     // Subclass inference / detection hook (raw BGR frame, GUI thread).
-    onFrameDecoded(frame, curFrameNum);
+    if (!pausedPaint) {
+        onFrameDecoded(frame, curFrameNum);
+    }
 
-    if (m_frameAdvanceMode == FrameAdvanceMode::ConsumerDriven) {
+    if (m_frameAdvanceMode == FrameAdvanceMode::ConsumerDriven &&
+        !pausedPaint) {
         return;
     }
 
@@ -1073,10 +1182,12 @@ void VideoPlaybackWidget::onSourceChangedInternal(int index) {
     m_inputSource = nextSource;
 
     if (m_videoRow) {
-        m_videoRow->setVisible(m_inputSource == InputSource::VideoFile);
+        m_videoRow->setVisible(m_sourceSelectorsVisible &&
+                               m_inputSource == InputSource::VideoFile);
     }
     if (m_cameraRow) {
-        m_cameraRow->setVisible(m_inputSource == InputSource::Camera);
+        m_cameraRow->setVisible(m_sourceSelectorsVisible &&
+                                m_inputSource == InputSource::Camera);
     }
     // Hide playback controls in camera mode — they are meaningless for
     // live capture.
@@ -1087,6 +1198,7 @@ void VideoPlaybackWidget::onSourceChangedInternal(int index) {
         if (m_playbackSpeedCombo) m_playbackSpeedCombo->setEnabled(false);
         emit videoControlsVisibilityChanged(controlsVisible);
     }
+    updatePlayPauseButton();
     if (m_streamActive) {
         stopStream();
     }

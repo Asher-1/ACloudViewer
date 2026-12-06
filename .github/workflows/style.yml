@@ -47,10 +47,11 @@ jobs:
           python util/check_style.py
       - name: Commit and push changes
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          BRANCH_NAME: ${{ github.event.pull_request.head.ref }}
         run: |
           git config --global user.name 'github-actions[bot]'
           git config --global user.email 'github-actions[bot]@users.noreply.github.com'
-          BRANCH_NAME="${{ github.event.pull_request.head.ref }}"
           git add -u
           if ! git diff --staged --quiet; then
             git commit -m "Apply automatic code formatting"

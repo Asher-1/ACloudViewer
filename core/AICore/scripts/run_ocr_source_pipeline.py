@@ -20,7 +20,6 @@ from types import SimpleNamespace
 
 import cv2
 import numpy as np
-import onnxruntime as ort
 import yaml
 
 from runtime_environment import load_shared_library, resolve_aicore_library, venv_python
@@ -225,7 +224,17 @@ def evaluate_labeled_pages(args, system, library, ctx, preset, identity):
     return int(not passed)
 
 
+def onnxruntime_version():
+    # Only the ONNX source session needs onnxruntime; the Paddle page
+    # pipeline imports this module for its shared helpers and must not.
+    import onnxruntime
+
+    return onnxruntime.__version__
+
+
 def source_session(path, threads, gpu):
+    import onnxruntime as ort
+
     options = ort.SessionOptions()
     options.intra_op_num_threads = threads
     options.inter_op_num_threads = 1
@@ -437,7 +446,7 @@ def main():
                 "models": {p.name: sha256(p) for p in models},
                 "library_sha256": sha256(library_path),
                 "probe_sha256": sha256(Path(__file__)),
-                "onnxruntime": ort.__version__,
+                "onnxruntime": onnxruntime_version(),
                 "source_provider": sessions[0].get_providers()[0],
                 "source_provider_options": [v.get_provider_options() for v in sessions]})
         finally:
@@ -509,7 +518,7 @@ def main():
               "preset_id": preset.id.decode(), "preset_defaults_match": True,
               "source_defaults": source_defaults,
               "input_sha256": sha256(image_path), "source_models": {p.name: sha256(p) for p in source_paths},
-              "models": {p.name: sha256(p) for p in models}, "onnxruntime": ort.__version__,
+              "models": {p.name: sha256(p) for p in models}, "onnxruntime": onnxruntime_version(),
               "scope": "selected polygons from one real page vs pinned source" if args.selected_regions else "one real page vs pinned source; not dataset accuracy or release performance"}
     if args.selected_regions:
         report["custom_regions"] = [points.tolist() for points in buffers]

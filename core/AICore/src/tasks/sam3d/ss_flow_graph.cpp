@@ -68,6 +68,12 @@ static ggml_tensor* modulate(ggml_context* ctx,
 
 std::vector<ggml_tensor*> SsFlowGraph::build() {
     ggml_context* ctx = g->ctx();
+    // Non-short-circuit tap capture: records the named intermediate as an
+    // extra output without removing any production node (see tap_names).
+    auto tap = [&](const std::string& name, ggml_tensor* t) {
+        for (const auto& n : tap_names)
+            if (n == name) taps.emplace_back(name, t);
+    };
     const int64_t C = m->i32(prefix + ".model_channels", 1024);
     const int64_t n_blocks = m->i32(prefix + ".num_blocks", 24);
     const int64_t n_heads = m->i32(prefix + ".num_heads", 16);
@@ -180,6 +186,7 @@ std::vector<ggml_tensor*> SsFlowGraph::build() {
     if (debug_stage == "t_freq" && t_freq_dbg) return {t_freq_dbg};
     ggml_tensor* mod = ggml_add(ctx, t_emb_out,
                                 embedder(d, prefix + ".d_embedder"));  // (C,1)
+    tap("t_emb", mod);
     if (debug_stage == "t_emb") return {mod};
 
     // ---------------- project input ----------------
@@ -203,6 +210,8 @@ std::vector<ggml_tensor*> SsFlowGraph::build() {
     ggml_tensor* hp = ggml_concat(ctx, h6, htr, 1);
     hp = ggml_concat(ctx, hp, hsc, 1);
     hp = ggml_concat(ctx, hp, hts, 1);  // (C, 4)
+    tap("proj_in_s", hs);
+    tap("proj_in_p", hp);
     if (debug_stage == "proj_in") return {hs, hp};
 
     // ---------------- transformer blocks ----------------
@@ -214,6 +223,7 @@ std::vector<ggml_tensor*> SsFlowGraph::build() {
                 linear(b + ".adaLN_modulation.1.weight",
                        as_f32(ctx, m->get(b + ".adaLN_modulation.1.bias")),
                        ggml_silu(ctx, mod));  // (6C, 1)
+        if (i == 0) tap("b0_adaln", six);
         if (i == 0 && debug_stage == "b0_adaln") return {six};
         // The six modulation slices stay on the F16 autocast chain; each
         // consumer widens to F32 where it meets the residual main chain.
@@ -234,6 +244,10 @@ std::vector<ggml_tensor*> SsFlowGraph::build() {
         h_s = modulate(ctx, h_s, scale_msa, shift_msa);
         ggml_tensor* h_p = gb_layer_norm(ctx, hp, nullptr, nullptr, 1e-6f);
         h_p = modulate(ctx, h_p, scale_msa, shift_msa);
+        if (i == 0) {
+            tap("b0_attn_in_s", h_s);
+            tap("b0_attn_in_p", h_p);
+        }
         if (i == 0 && debug_stage == "b0_attn_in_s") return {h_s};
         if (i == 0 && debug_stage == "b0_attn_in_p") return {h_p};
 
@@ -312,6 +326,10 @@ std::vector<ggml_tensor*> SsFlowGraph::build() {
         ggml_tensor *qs, *ks, *vs, *qp, *kp, *vp;
         qkv_heads(h_s, "shape", &qs, &ks, &vs);
         qkv_heads(h_p, pose_name, &qp, &kp, &vp);
+        if (i == 0) {
+            tap("b0_q_shape", qs);
+            tap("b0_q_6drotation_normalized", qp);
+        }
         if (i == 0 && debug_stage.rfind("b0_qkv_", 0) == 0)
             return {debug_stage.substr(7) == "shape" ? qs : qp};
         if (i == 0 && debug_stage.rfind("b0_qpre_", 0) == 0)
@@ -344,10 +362,18 @@ std::vector<ggml_tensor*> SsFlowGraph::build() {
                        as_f32(ctx, m->get(b + ".self_attn.to_out." + pose_name +
                                           ".bias")),
                        out_p);
+        if (i == 0) {
+            tap("b0_attn_out_s", out_s);
+            tap("b0_attn_out_p", out_p);
+        }
         if (i == 0 && debug_stage == "b0_attn_out_s") return {out_s};
         if (i == 0 && debug_stage == "b0_attn_out_p") return {out_p};
         hs = ggml_add(ctx, hs, ggml_mul(ctx, out_s, as_f32(ctx, gate_msa)));
         hp = ggml_add(ctx, hp, ggml_mul(ctx, out_p, as_f32(ctx, gate_msa)));
+        if (i == 0) {
+            tap("b0_res_s", hs);
+            tap("b0_res_p", hp);
+        }
         if (i == 0 && debug_stage == "b0_res_s") return {hs};
         if (i == 0 && debug_stage == "b0_res_p") return {hp};
 
@@ -425,6 +451,12 @@ std::vector<ggml_tensor*> SsFlowGraph::build() {
         };
         hs = cross(hs, "shape");
         hp = cross(hp, pose_name);
+        if (i == 0) {
+            tap("b0_cross_in_s", d_n2[0]);
+            tap("b0_cross_in_p", d_n2[1]);
+            tap("b0_cross_out_s", d_xo[0]);
+            tap("b0_cross_out_p", d_xo[1]);
+        }
         if (i == 0 && debug_stage.rfind("b0_xkv_weight_", 0) == 0)
             return {d_xkv_weight[xidx(debug_stage.substr(14))]};
         if (i == 0 && debug_stage.rfind("b0_xkv_bias_", 0) == 0)
@@ -464,9 +496,18 @@ std::vector<ggml_tensor*> SsFlowGraph::build() {
         };
         hs = mlp_branch(hs, "shape");
         hp = mlp_branch(hp, pose_name);
+        if (i == 0) {
+            tap("b0_mlp_out_s", d_mlp[0]);
+            tap("b0_mlp_out_p", d_mlp[1]);
+        }
+        tap("ssblock" + std::to_string(i) + "_s", hs);
+        tap("ssblock" + std::to_string(i) + "_p", hp);
         if (i == 0 && debug_stage == "b0_mlp_out_s") return {d_mlp[0]};
         if (i == 0 && debug_stage == "b0_mlp_out_p") return {d_mlp[1]};
-        if (debug_stage == "block" + std::to_string(i)) return {hs, hp};
+        // "ssblockN", not "blockN": the SS stage name is also forwarded to
+        // the condition-chain DINO graphs, whose own "blockN" slot returns
+        // the pre-register-drop xfull and would corrupt the cond token count.
+        if (debug_stage == "ssblock" + std::to_string(i)) return {hs, hp};
     }
 
     // ---------------- project output ----------------

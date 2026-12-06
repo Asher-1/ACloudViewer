@@ -42,19 +42,16 @@ struct Image {
     bool bgr = false;
 
     const uint8_t* data() const {
-        return borrowed_data != nullptr
-                       ? borrowed_data
-                       : (rgb.empty() ? nullptr : rgb.data());
+        return borrowed_data != nullptr ? borrowed_data
+                                        : (rgb.empty() ? nullptr : rgb.data());
     }
     size_t stride() const {
-        return row_stride_bytes != 0
-                       ? row_stride_bytes
-                       : static_cast<size_t>(width) * 3;
+        return row_stride_bytes != 0 ? row_stride_bytes
+                                     : static_cast<size_t>(width) * 3;
     }
     uint8_t channel(int x, int y, int c) const {
-        const uint8_t* pixel =
-                data() + static_cast<size_t>(y) * stride() +
-                static_cast<size_t>(x) * channels;
+        const uint8_t* pixel = data() + static_cast<size_t>(y) * stride() +
+                               static_cast<size_t>(x) * channels;
         if (channels == 1) return pixel[0];
         return pixel[bgr ? 2 - c : c];
     }
@@ -90,7 +87,8 @@ bool image_from_view(const aicore_image_view& view, Image& out);
 
 // Encode top-first pixels to an in-memory PNG, preserving RGBA/BGRA alpha.
 // Honors the caller's row stride. Invalid input leaves `out` unchanged.
-// Qt image plugins and encoded storage remain inside the private implementation.
+// Qt image plugins and encoded storage remain inside the private
+// implementation.
 bool encode_png(const aicore_image_view& view, std::vector<uint8_t>& out);
 
 // OpenCV-aligned (cv2.resize INTER_LINEAR, 11-bit fixed point) bilinear
@@ -99,6 +97,41 @@ bool encode_png(const aicore_image_view& view, std::vector<uint8_t>& out);
 // handling and the uchar vertical rounding); see the .cpp for the rules.
 void cv_resize_linear_u8(
         const Image& src, uint8_t* dst, int dw, int dh, int cn);
+
+// Cubic RGB uint8 resampling: a=-0.75, float intermediate, replicated
+// borders, and one final saturating round. Shared by depth and detection.
+// Preserve the existing depth arithmetic by default. The detector source's
+// cubic input uses explicit fused sums: rounding can change query selection.
+enum class CubicArithmetic { Separate, Fused };
+void cv_resize_cubic_u8(const Image& src,
+                        uint8_t* dst,
+                        int dw,
+                        int dh,
+                        CubicArithmetic arithmetic = CubicArithmetic::Separate);
+
+enum class ResampleFilter { Bilinear, Bicubic };
+enum class ResampleImpl { kPil, kTorch, kPil13 };
+
+// Separable antialiased uint8 resample with a uint8 intermediate. Unchanged
+// axes are skipped. PIL uses 22-bit coefficients; Torch uses adaptive int16.
+// kPil preserves the pre-13 horizontal-first contract; kPil13 follows Pillow
+// 13's dimension-dependent axis order, including its uint8 intermediate.
+Image resize_u8_antialias(const Image& src,
+                          int width,
+                          int height,
+                          ResampleFilter filter,
+                          ResampleImpl implementation);
+
+// Pillow 13 mode-F resize of planar floats, with double coefficients,
+// a float intermediate and its dimension-dependent pass order.
+std::vector<float> resize_f32_pil(
+        const float* chw,
+        int width,
+        int height,
+        int channels,
+        int out_width,
+        int out_height,
+        ResampleFilter filter = ResampleFilter::Bilinear);
 
 }  // namespace img
 }  // namespace aicore

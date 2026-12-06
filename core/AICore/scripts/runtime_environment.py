@@ -57,7 +57,7 @@ def build_configurations(build: Path) -> list[str]:
 
 def runtime_directories(build: Path) -> list[Path]:
     """Candidate directories for flat and CMake multi-config build outputs."""
-    bin_dir = build.resolve() / "bin"
+    bin_dir = build.absolute() / "bin"
     directories: list[Path] = []
     for config in build_configurations(build):
         for path in (bin_dir / config,
@@ -155,7 +155,7 @@ def load_shared_library(path: Path, *, global_symbols: bool = False,
                                os.environ.get("PATH", "").split(os.pathsep) if entry)
             seen = set()
             for directory in directories:
-                directory = Path(directory).resolve()
+                directory = Path(directory).absolute()
                 if directory.is_dir() and directory not in seen:
                     handles.append(os.add_dll_directory(str(directory)))
                     seen.add(directory)
@@ -375,3 +375,71 @@ def embedded_qt_library_dir(build: Path) -> Path | None:
         if any((resolved / name).is_file() for name in core_names):
             return resolved
     return None
+
+
+class NativeAssets:
+    """Thin ctypes client of the AICore-owned asset transaction protocol."""
+
+    class Request(ctypes.Structure):
+        _fields_ = [("struct_size", ctypes.c_uint32),
+                    ("abi_version", ctypes.c_uint32),
+                    ("urls", ctypes.POINTER(ctypes.c_char_p)),
+                    ("url_count", ctypes.c_uint32),
+                    ("destination_path", ctypes.c_char_p),
+                    ("sha256", ctypes.c_char_p),
+                    ("expected_size_bytes", ctypes.c_uint64),
+                    ("minimum_size_bytes", ctypes.c_uint64),
+                    ("maximum_attempts", ctypes.c_uint32),
+                    ("timeout_seconds", ctypes.c_uint32),
+                    ("require_gguf_magic", ctypes.c_uint32),
+                    ("reserved", ctypes.c_uint32),
+                    ("log", ctypes.c_void_p),
+                    ("log_user_data", ctypes.c_void_p)]
+
+    class Member(ctypes.Structure):
+        _fields_ = [("relative_path", ctypes.c_char_p),
+                    ("sha256", ctypes.c_char_p),
+                    ("size_bytes", ctypes.c_uint64)]
+
+    def __init__(self, build: Path):
+        self.library = load_shared_library(resolve_aicore_library(build))
+        self.library.aicore_asset_is_verified.argtypes = [
+            ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_int]
+        self.library.aicore_asset_is_verified.restype = ctypes.c_int
+        self.library.aicore_asset_prepare_file.argtypes = [
+            ctypes.POINTER(self.Request), ctypes.c_void_p, ctypes.c_void_p,
+            ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+        self.library.aicore_asset_prepare_file.restype = ctypes.c_int
+        self.library.aicore_asset_extract_archive_members.argtypes = [
+            ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
+            ctypes.POINTER(self.Member), ctypes.c_size_t, ctypes.c_void_p,
+            ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+        self.library.aicore_asset_extract_archive_members.restype = ctypes.c_int
+
+    def verified(self, path: Path, sha256: str, size: int) -> bool:
+        return bool(self.library.aicore_asset_is_verified(
+            str(path).encode("utf-8"), sha256.encode("ascii"), size, 0, 0))
+
+    def prepare(self, url: str, destination: Path, sha256: str, size: int,
+                timeout: int, retries: int) -> None:
+        urls = (ctypes.c_char_p * 1)(url.encode("utf-8"))
+        request = self.Request(ctypes.sizeof(self.Request), 1, urls, 1,
+                               str(destination).encode("utf-8"), sha256.encode("ascii"),
+                               size, 0, retries, timeout, 0, 0)
+        error = ctypes.create_string_buffer(1024)
+        status = self.library.aicore_asset_prepare_file(
+            ctypes.byref(request), None, None, None, error, len(error))
+        if status:
+            raise RuntimeError(f"download failed ({status}): {error.value.decode('utf-8', 'replace')}")
+
+    def extract(self, archive: Path, sha256: str, root: Path, members) -> None:
+        entries = (self.Member * len(members))(*[
+            self.Member(str(path).encode("utf-8"), digest.encode("ascii"), size)
+            for path, digest, size in members])
+        error = ctypes.create_string_buffer(1024)
+        status = self.library.aicore_asset_extract_archive_members(
+            str(archive).encode("utf-8"), sha256.encode("ascii"),
+            str(root).encode("utf-8"), entries, len(entries),
+            None, None, None, error, len(error))
+        if status:
+            raise RuntimeError(f"archive preparation failed ({status}): {error.value.decode('utf-8', 'replace')}")

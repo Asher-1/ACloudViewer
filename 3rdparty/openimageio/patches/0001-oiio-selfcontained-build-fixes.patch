@@ -295,10 +295,16 @@ diff --git a/src/cmake/build_minizip-ng.cmake b/src/cmake/build_minizip-ng.cmake
 index eddc034..db9f388 100644
 --- a/src/cmake/build_minizip-ng.cmake
 +++ b/src/cmake/build_minizip-ng.cmake
-@@ -36,6 +36,16 @@ build_dependency_with_cmake(minizip-ng
+@@ -36,6 +36,22 @@ build_dependency_with_cmake(minizip-ng
          -D MZ_LIBBSD=OFF
          -D MZ_BUILD_TESTS=OFF
          -D MZ_COMPAT=OFF
++        # ACloudViewer: a host zlib-ng (newer conda envs ship one) would be
++        # scavenged by minizip's private FindZLIBNG module, whose exported
++        # find_dependency(ZLIBNG) the OIIO refind cannot resolve (no such
++        # config on the consumer path). Force the pinned classic ZLIB passed
++        # below, exactly as the Linux/Windows builds already resolve it.
++        -D CMAKE_DISABLE_FIND_PACKAGE_ZLIBNG=ON
 +        # ACloudViewer: mz_zip_rw.c exports mz_zip_writer_add_file, the exact
 +        # symbol name assimp's vendored contrib/zip (embedded miniz) exports
 +        # too. The pybind module and the app link libassimp.a together with

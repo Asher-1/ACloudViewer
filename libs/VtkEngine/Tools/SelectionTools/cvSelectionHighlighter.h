@@ -41,6 +41,7 @@ class vtkSelectionNode;
 class vtkRenderer;
 class vtkActor2D;
 class vtkLabeledDataMapper;
+class QTimer;
 
 namespace Visualization {
 class VtkVis;
@@ -159,20 +160,49 @@ public:
         SelectionOverlaySurface = 2,
     };
 
-    static void applySelectionOverlay(Visualization::VtkVis* vis,
-                                      vtkPolyData* poly,
-                                      SelectionOverlayKind kind,
-                                      const char* overlayId = nullptr,
-                                      bool interactiveColor = false);
+    /** Appearance of one overlay mode; defaults are ParaView SelectionColor. */
+    struct SelectionOverlayStyle {
+        double color[3];
+        double opacity;
+        float pointSize;
+        float lineWidth;
+        SelectionOverlayStyle()
+            : color{1.0, 0.0, 1.0},
+              opacity(1.0),
+              pointSize(5.0f),
+              lineWidth(2.0f) {}
+    };
+
+    /** Single appearance entry: the shared highlighter's per-mode state. */
+    static SelectionOverlayStyle overlayStyleForMode(HighlightMode mode);
+
+    static void applySelectionOverlay(
+            Visualization::VtkVis* vis,
+            vtkPolyData* poly,
+            SelectionOverlayKind kind,
+            const char* overlayId = nullptr,
+            const SelectionOverlayStyle& style = SelectionOverlayStyle());
     static void clearSelectionOverlay(Visualization::VtkVis* vis,
                                       const char* overlayId = nullptr);
     static void clearAllSelectionOverlays(Visualization::VtkVis* vis);
+    // Resolve source-qualified selection against this view before extracting
+    // actor-local geometry. Empty/unrepresented sources clear only this mode.
+    static vtkSmartPointer<vtkPolyData> renderSelectionForView(
+            Visualization::VtkVis* vis,
+            const cvSelectionData& selection,
+            HighlightMode mode = SELECTED);
+    static vtkSmartPointer<vtkPolyData> buildSelectionOverlay(
+            const cvSelectionData& resolvedSelection);
     /** Standalone VTK renderer (e.g. OrthoSlice) without VtkVis. */
     static vtkSmartPointer<vtkActor> createSelectionOverlayActor(
-            vtkPolyData* poly, SelectionOverlayKind kind);
+            vtkPolyData* poly,
+            SelectionOverlayKind kind,
+            const SelectionOverlayStyle& style = SelectionOverlayStyle());
     /** ParaView selection display on an existing actor property. */
-    static void styleSelectionOverlayProperty(vtkProperty* prop,
-                                              SelectionOverlayKind kind);
+    static void styleSelectionOverlayProperty(
+            vtkProperty* prop,
+            SelectionOverlayKind kind,
+            const SelectionOverlayStyle& style = SelectionOverlayStyle());
 
     /**
      * @brief Highlight selected elements (automatically gets polyData from
@@ -487,6 +517,12 @@ private:
 
     void scheduleAllViewsUpdate() const;
 
+    /** Immediate counterpart of scheduleAllViewsUpdate (timer/headless). */
+    void flushViewsUpdate() const;
+
+    /** Restyle live overlay props in every view; never rebuilds geometry. */
+    void refreshOverlayStyle(HighlightMode mode) const;
+
     /**
      * @brief Update label actor for point or cell labels
      * @param isPointLabels True for point labels, false for cell labels
@@ -532,6 +568,8 @@ private:
 
     bool m_enabled;
     bool m_shuttingDown = false;
+    /// Coalesces per-commit refresh requests into a single deferred redraw.
+    QTimer* m_viewUpdateTimer = nullptr;
     /// Registered mesh actor for transform sync (HW pick prop may differ).
     vtkActor* m_highlightSourceActor = nullptr;
     QString m_hoverActorId;

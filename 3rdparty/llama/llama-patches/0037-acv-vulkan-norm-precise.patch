@@ -1,0 +1,32 @@
+diff --git a/src/ggml-vulkan/vulkan-shaders/norm.comp b/src/ggml-vulkan/vulkan-shaders/norm.comp
+index 792012d..8fa41b8 100644
+--- a/src/ggml-vulkan/vulkan-shaders/norm.comp
++++ b/src/ggml-vulkan/vulkan-shaders/norm.comp
+@@ -8,7 +8,13 @@
+ 
+ layout(local_size_x = BLOCK_SIZE, local_size_y = 1, local_size_z = 1) in;
+ 
+-shared vec2 sum[BLOCK_SIZE];
++// `precise` pins IEEE semantics (no driver FMA contraction). The NV driver
++// contracts s2 += v*v and var = s2/N - mean*mean context-sensitively, which
++// shifts LayerNorm outputs by 1 ulp (catastrophically on large-mean rows via
++// var cancellation) and breaks the map_anything Vulkan bit-exact gate against
++// the pinned map-anything-ggml ggml v0.24.0 reference, whose norm shader is
++// compiled without contraction.
++shared precise vec2 sum[BLOCK_SIZE];
+ 
+ void main() {
+     const uint row = gl_WorkGroupID.z * 262144 + gl_WorkGroupID.y * 512 + gl_WorkGroupID.x;
+@@ -34,9 +40,9 @@ void main() {
+         barrier();
+     }
+ 
+-    const float mean = sum[0].x / p.ne00;
+-    const float var = sum[0].y / p.ne00 - mean * mean;
+-    const float inv_std = inversesqrt(var + p.param1);
++    precise float mean = sum[0].x / p.ne00;
++    precise float var = sum[0].y / p.ne00 - mean * mean;
++    precise float inv_std = inversesqrt(var + p.param1);
+ 
+     [[unroll]] for (uint i0 = tid; i0 < p.ne00; i0 += BLOCK_SIZE) {
+         data_d[d_base + i0*p.nb10] = D_TYPE((float(data_a[a_base + i0*p.nb00]) - mean) * inv_std);

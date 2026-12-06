@@ -31,6 +31,7 @@ struct VGGTMeta {
     // (weights travel in the GGUF as f32/f16 extras alongside the flag)
     bool enable_text_alignment = false;
     int head_depth = 5;          // pi3 family TransformerDecoder blocks
+    int motion_steps = 8;        // pi4 MotionDecoder iterations (mdec.* gates)
     // DUSt3R pair-wise branch: the decoder dims differ from the encoder's
     // (ViT-L/16 encoder 1024/16, BaseDecoder 768/12). Default 0 so a GGUF
     // without the dust3r.dec_* keys hard-fails in Dust3rImpl::build_graph

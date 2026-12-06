@@ -11,7 +11,6 @@
 #include "ecvCommandLineParser.h"
 #include "ecvPersistentSettings.h"
 #include "ecvSettingManager.h"
-#include "ecvUIManager.h"
 
 // CV_CORE_LIB
 #include <CPUInfo.h>
@@ -270,6 +269,11 @@ void InitEnvironment() {
 
     ecvSettingManager::Init(Settings::CONFIG_PATH);  // init setting manager for
                                                      // persistent settings
+    if (!ecvApp->isCommandLine() && !ecvApp->restoreAppearance()) {
+        CVLog::Warning(
+                "Could not restore the saved appearance; keeping the "
+                "platform default without a Custom overlay.");
+    }
     {  // restore some global parameters
         double maxAbsCoord =
                 ecvSettingManager::getValue(
@@ -568,32 +572,17 @@ int main(int argc, char* argv[]) {
 
     bool commandLine = (numRealArgs > 1) && (argv[1][0] == '-');
 
-    // macOS: for -SILENT (headless) mode, try offscreen platform if no
-    // QT_QPA_PLATFORM is set.  The "minimal" plugin is not shipped in the
-    // macOS bundle (only "cocoa" is), so we fall back gracefully:
-    //   offscreen > minimal > (leave unset → Qt picks cocoa, which works
-    //   on macOS runners because WindowServer is always available).
-    if (commandLine && numRealArgs > 1) {
-        QString firstArg = QString(argv[1]).toUpper();
-        if (firstArg == "-SILENT" &&
-            qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) {
-            QStringList candidates = {"offscreen", "minimal"};
-            QString pluginDir = QCoreApplication::applicationDirPath() +
-                                "/../PlugIns/platforms";
-            if (!QDir(pluginDir).exists())
-                pluginDir =
-                        QCoreApplication::applicationDirPath() + "/platforms";
-            bool found = false;
-            for (const auto& name : candidates) {
-                QString pattern = QString("libq%1*").arg(name);
-                if (QDir(pluginDir).entryList({pattern}).size() > 0) {
-                    qputenv("QT_QPA_PLATFORM", name.toUtf8());
-                    found = true;
-                    break;
-                }
-            }
-            (void)found;
-        }
+    // Let Qt resolve the platform when it constructs QApplication and reads
+    // the bundle's qt.conf. applicationDirPath() requires an app instance.
+    // Cocoa leads the list because it is the only bundled macOS platform that
+    // implements createPlatformOpenGLContext(); offscreen and minimal have no
+    // GL context, so preferring them makes -SILENT runs fail every GL plugin
+    // (qPCV) with "This plugin does not support createPlatformOpenGLContext!".
+    // They stay in the list for sessions without a window server, and an
+    // explicit QT_QPA_PLATFORM still overrides the whole list.
+    if (commandLine && QByteArray(argv[1]).toUpper() == "-SILENT" &&
+        qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) {
+        qputenv("QT_QPA_PLATFORM", "cocoa;offscreen;minimal");
     }
 #else
     bool commandLine = (argc > 1) && (argv[1][0] == '-');
@@ -689,9 +678,6 @@ int main(int argc, char* argv[]) {
     InitEnvironment();
 
     int result = 0;
-    // UI settings
-    QUIWidget* qui = nullptr;
-
     // command line mode
     if (commandLine) {
         // command line processing (no GUI)
@@ -713,55 +699,9 @@ int main(int argc, char* argv[]) {
         // Print system hardware information
         PrintSystemHardwareInfo();
 
-        if (Settings::UI_WRAPPER) {
-            // use UIManager instead
-            QUIWidget::setCode();
-            qui = new QUIWidget();
-            // set main weindow
-            mainWindow->setUiManager(qui);
-            qui->setMainWidget(mainWindow);
-
-            qui->setTitle(Settings::APP_TITLE);
-
-            // set align center - center the window title text
-            qui->setAlignment(Qt::AlignCenter);
-
-            // set dragable
-            qui->setSizeGripEnabled(true);
-
-            // set icon visibility
-            qui->setVisible(QUIWidget::Lab_Ico, true);
-            qui->setVisible(QUIWidget::BtnMenu, true);
-
-            // persistent Theme settings
-            QString qssfile =
-                    ecvSettingManager::getValue(ecvPS::ThemeSettings(),
-                                                ecvPS::CurrentTheme(),
-                                                Settings::DEFAULT_STYLE)
-                            .toString();
-            qui->setStyle(qssfile);
-
-            // qui.setIconMain(QChar(0xf099), 11);
-
-            qui->setPixmap(QUIWidget::Lab_Ico, Settings::APP_LOGO);
-            qui->setWindowIcon(QIcon(Settings::APP_LOGO));
-
-            qui->createTrayMenu();
-
-            qui->show();
-        } else {
-            // use default ui
-            mainWindow->setWindowIcon(QIcon(Settings::APP_LOGO));
-            mainWindow->setWindowTitle(Settings::APP_TITLE);
-            // persistent Theme settings
-            QString qssfile =
-                    ecvSettingManager::getValue(ecvPS::ThemeSettings(),
-                                                ecvPS::CurrentTheme(),
-                                                Settings::DEFAULT_STYLE)
-                            .toString();
-            MainWindow::ChangeStyle(qssfile);
-            mainWindow->show();
-        }
+        mainWindow->setWindowIcon(QIcon(Settings::APP_LOGO));
+        mainWindow->setWindowTitle(Settings::APP_TITLE);
+        mainWindow->show();
 
         // close start logo according timer
         QApplication::processEvents();
@@ -912,12 +852,6 @@ int main(int argc, char* argv[]) {
 
     // release setting manager
     ecvSettingManager::ReleaseInstance();
-
-    // release ui manager in this case
-    if (qui != nullptr) {
-        delete qui;
-        qui = nullptr;
-    }
 
 #ifdef CV_TRACK_ALIVE_SHARED_OBJECTS
     // for debug purposes

@@ -34,6 +34,10 @@ inline std::string rfdetr_model_cache_dir() {
     return extract_model_dir("rfdetr_models");
 }
 
+inline std::string dfine_model_cache_dir() {
+    return extract_model_dir("dfine_models");
+}
+
 inline std::string rmbg_model_cache_dir() {
     return extract_model_dir("rmbg_models");
 }
@@ -60,6 +64,10 @@ inline std::string instantmesh_model_cache_dir() {
 
 inline std::string vlx_seek_model_cache_dir() {
     return extract_model_dir("vlx_seek_models");
+}
+
+inline std::string wevisone_model_cache_dir() {
+    return extract_model_dir("wevisone_models");
 }
 
 inline std::string sam3_model_cache_dir() {

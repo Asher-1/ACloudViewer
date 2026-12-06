@@ -1,0 +1,609 @@
+# ----------------------------------------------------------------------------
+# -                        CloudViewer: www.cloudViewer.org                  -
+# ----------------------------------------------------------------------------
+# Copyright (c) 2018-2024 www.cloudViewer.org
+# SPDX-License-Identifier: MIT
+# ----------------------------------------------------------------------------
+"""Thin example orchestration over the native AICore recipe and asset owners.
+
+Importing this module performs no preparation. This module contains no model
+inventory, URLs, digests, transport, cache policy, or inference implementation.
+"""
+
+from contextlib import ExitStack
+from fnmatch import fnmatchcase
+from pathlib import Path
+import json
+import tempfile
+import time
+
+
+class ExampleRunError(RuntimeError):
+    """A failed batch item; ``results`` includes every item completed so far."""
+
+    def __init__(self, message, results):
+        super().__init__(message)
+        self.results = results
+
+
+def _model_ids(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _model_ids(item)
+
+
+def _selection(ai, tasks, models):
+    catalog = ai.model_catalog()
+    known_tasks = sorted({item["task"] for item in catalog})
+    selected_tasks = (known_tasks if tasks == "all" else
+                      [tasks] if isinstance(tasks, str) else list(tasks))
+    if not selected_tasks or set(selected_tasks) - set(known_tasks):
+        raise ValueError("Select registered AICore tasks: " +
+                         ", ".join(known_tasks))
+    selected_tasks = set(selected_tasks)
+    recipes = [
+        item for item in ai.example_catalog() if item["task"] in selected_tasks
+    ]
+    missing = []
+    if models == "default":
+        recipes = [item for item in recipes if item["default"]]
+    elif models != "all":
+        patterns = [models] if isinstance(models, str) else list(models)
+        if not patterns or any(not isinstance(p, str) for p in patterns):
+            raise ValueError("models must select native model or recipe IDs")
+
+        def matches(recipe, pattern):
+            return any(
+                fnmatchcase(name, pattern)
+                for name in [recipe["id"], *_model_ids(recipe["models"])]
+                for name in (name, Path(name).name))
+
+        unmatched = [
+            p for p in patterns if not any(matches(r, p) for r in recipes)
+        ]
+        if unmatched:
+            raise ValueError("No registered example consumes: " +
+                             ", ".join(unmatched))
+        recipes = [r for r in recipes if any(matches(r, p) for p in patterns)]
+    if models == "all":
+        for task in sorted(selected_tasks):
+            consumed = {
+                asset for r in recipes if r["task"] == task
+                for asset in _model_ids(r["models"])
+            }
+            missing.extend(
+                (task, item["id"])
+                for item in catalog
+                if item["task"] == task and item["id"] not in consumed)
+    covered_tasks = {r["task"] for r in recipes}
+    missing.extend(
+        (task, "") for task in sorted(selected_tasks - covered_tasks))
+    return recipes, sorted(set(missing))
+
+
+def _read_image(path):
+    import numpy as np
+    from cloudViewer import io
+
+    image = np.asarray(io.read_image(str(path)))
+    if image.dtype != np.uint8 or image.size == 0:
+        raise ValueError("Example image must decode as nonempty uint8: " +
+                         str(path))
+    if image.ndim == 2:
+        image = np.repeat(image[:, :, None], 3, axis=2)
+    if image.ndim != 3 or image.shape[2] not in (3, 4):
+        raise ValueError("Example image must decode as RGB or RGBA")
+    return np.ascontiguousarray(image[:, :, :3])
+
+
+def _prepare_recipe(ai, recipe, data_root, model_cache, sample_cache):
+
+    def resolve(value):
+        if isinstance(value, dict):
+            return {key: resolve(item) for key, item in value.items()}
+        if value not in model_cache:
+            try:
+                model_cache[value] = ai.prepare_model(value, data_root)
+            except Exception as error:
+                model_cache[value] = error
+        if isinstance(model_cache[value], Exception):
+            raise model_cache[value]
+        return model_cache[value]
+
+    models = resolve(recipe["models"])
+    inputs = []
+    for item in recipe["inputs"]:
+        identity = item["asset"]
+        if identity not in sample_cache:
+            try:
+                sample_cache[identity] = ai.prepare_sample(identity, data_root)
+            except Exception as error:
+                sample_cache[identity] = error
+        if isinstance(sample_cache[identity], Exception):
+            raise sample_cache[identity]
+        paths = sample_cache[identity]
+        relative = Path(item["path"])
+        candidates = [
+            p for p in paths
+            if tuple(Path(p).parts[-len(relative.parts):]) == relative.parts
+        ]
+        if len(candidates) != 1:
+            raise RuntimeError(
+                "Recipe input is not a unique verified member: " + item["path"])
+        inputs.append(candidates[0])
+    return models, inputs
+
+
+def _execute(ai, recipe, model_paths, input_paths, device, timings):
+    import numpy as np
+
+    started = time.perf_counter()
+    with ExitStack() as stack:
+
+        def session(name, **paths):
+            return stack.enter_context(
+                getattr(ai, name)(device=device, **paths))
+
+        paths = dict(model_paths)
+        kind = recipe["session"]
+        extra = {}
+        if kind == "LightGlueSession" and "detector" in paths:
+            extra["detector"] = session("AlikedSession",
+                                        model_path=paths.pop("detector"))
+        elif kind == "LomaMatcherSession":
+            extra["detector"] = session("LomaDetectorSession",
+                                        model_path=paths.pop("detector"))
+            extra["descriptor"] = session("LomaDescriptorSession",
+                                          model_path=paths.pop("descriptor"))
+        elif kind == "TableSession":
+            extra["ocr"] = session("OcrSession",
+                                   detector_path=paths.pop("detector"),
+                                   recognizer_path=paths.pop("recognizer"))
+        elif kind == "FaceSession" and "landmark_model" in paths:
+            extra["landmark_model"] = session(
+                "FaceSession", model_path=paths.pop("landmark_model"))
+        elif kind == "Sam3DSession":
+            directories = {
+                str(Path(p).parent) for p in paths.pop("bundle").values()
+            }
+            if len(directories) != 1:
+                raise RuntimeError(
+                    "SAM3D bundle must share its native model directory")
+            paths["models_dir"] = directories.pop()
+        options = dict(recipe.get("options", {}))
+        active = session(kind, **paths, **options)
+        timings["load_ms"] = (time.perf_counter() - started) * 1000
+        started = time.perf_counter()
+        call = dict(recipe.get("call", {}))
+        method = getattr(active, recipe["method"])
+        if kind == "AnyCalibSession":
+            with np.load(input_paths[0], allow_pickle=False) as reference:
+                result = method(
+                    np.ascontiguousarray(reference["image"][0],
+                                         dtype=np.float32), **call)
+        elif kind == "OpenPCDetSession":
+            dimension = int(call.pop("point_dimension", 4))
+            points = np.fromfile(input_paths[0], dtype="<f4")
+            if dimension <= 0 or points.size % dimension:
+                raise ValueError(
+                    "Point input does not match its declared dimension")
+            if recipe["method"] == "detect_scene":
+                scene_path = Path(input_paths[1])
+                metadata = json.loads(scene_path.read_text(encoding="utf-8"))
+                cameras, height, width, channels = (int(
+                    metadata[key]) for key in ("num_cameras", "image_height",
+                                               "image_width", "image_channels"))
+                if min(cameras, height, width, channels) <= 0:
+                    raise ValueError("Scene image dimensions must be positive")
+
+                def read_scene(name, shape):
+                    return np.fromfile(scene_path.parent / name,
+                                       dtype="<f4").reshape(shape)
+
+                call.update(
+                    images=read_scene("images.bin",
+                                      (cameras, height, width, channels)),
+                    lidar_to_image=read_scene("lidar_to_image.bin",
+                                              (cameras, 4, 4)),
+                    camera_to_lidar=read_scene("camera_to_lidar.bin",
+                                               (cameras, 4, 4)),
+                    camera_intrinsics=read_scene("camera_intrinsics.bin",
+                                                 (cameras, 4, 4)),
+                    image_augmentation=read_scene("image_aug.bin",
+                                                  (cameras, 4, 4)),
+                    lidar_augmentation=read_scene("lidar_aug.bin", (4, 4)))
+            result = method(points.reshape(-1, dimension), **call)
+        else:
+            images = ([] if recipe.get("feature_extractor") == "sift" else
+                      [_read_image(path) for path in input_paths])
+            if "relative_box" in call:
+                x0, y0, x1, y1 = call.pop("relative_box")
+                h, w = images[0].shape[:2]
+                call["boxes"] = [[x0 * w, y0 * h, x1 * w, y1 * h]]
+            if "relative_boxes" in call:
+                h, w = images[0].shape[:2]
+                call["boxes"] = [[
+                    x0 * w, y0 * h, x1 * w, y1 * h
+                ] for x0, y0, x1, y1 in call.pop("relative_boxes")]
+            if kind in ("LightGlueSession", "LomaMatcherSession"):
+                if recipe.get("feature_extractor") == "sift":
+                    from cloudViewer import reconstruction
+                    feature = reconstruction.feature
+                    options = reconstruction.FeatureExtractionOptions(
+                        reconstruction.FeatureExtractorType.SIFT)
+                    options.use_gpu = False
+                    options.max_image_size = 1024
+                    options.sift.max_num_features = 2048
+                    extractor = reconstruction.FeatureExtractor.create(options)
+                    features = []
+                    for path in input_paths:
+                        bitmap = reconstruction.sensor.Bitmap()
+                        if not bitmap.read(str(path), as_rgb=False):
+                            raise ValueError(
+                                "SIFT input could not be decoded: " + str(path))
+                        bitmap.thumbnail(1024, 1024)
+                        keypoints, descriptors = extractor.extract(bitmap)
+                        keypoints = np.asarray(
+                            feature.keypoints_to_matrix(keypoints),
+                            dtype=np.float32)
+                        keypoints[:, :
+                                  2] -= 0.5  # COLMAP pixel centers -> LightGlue.
+                        descriptors = np.asarray(descriptors.to_float().data,
+                                                 dtype=np.float32)
+                        norms = np.linalg.norm(descriptors,
+                                               axis=1,
+                                               keepdims=True)
+                        descriptors = np.divide(descriptors,
+                                                norms,
+                                                out=np.zeros_like(descriptors),
+                                                where=norms > 0)
+                        features.append(
+                            ai.FeatureResult(keypoints, descriptors,
+                                             bitmap.width, bitmap.height))
+                else:
+                    features = [
+                        extra["detector"].extract(image)
+                        if kind == "LightGlueSession" else
+                        extra["detector"].detect(image) for image in images
+                    ]
+                if kind == "LomaMatcherSession":
+                    features = [
+                        extra["descriptor"].describe(image, feature)
+                        for image, feature in zip(images, features)
+                    ]
+                matched = method(*features, **call)
+                # Coordinates make the saved matching result independently
+                # viewable; descriptors and sessions are not retained.
+                result = dict(indices=matched.indices,
+                              scores=matched.scores,
+                              timings=matched.timings,
+                              keypoints0=features[0].keypoints,
+                              keypoints1=features[1].keypoints,
+                              image_sizes=[[f.width, f.height] for f in features
+                                          ])
+            elif kind == "LlmSession":
+                result = method(images=images, **call)
+            elif kind in ("GaussianSession", "MapAnythingSession",
+                          "QuerySplatSession", "LingbotSession",
+                          "WeVisOneSession"):
+                tto_steps = int(call.pop(
+                    "tto_steps", 0)) if kind == "QuerySplatSession" else 0
+                result = method(images, **call)
+                if kind == "QuerySplatSession":
+                    tto = active.run_tto(tto_steps) if tto_steps else None
+                    result = {
+                        "prediction":
+                            result,
+                        "tto":
+                            tto,
+                        "renders": [
+                            active.render(i) for i in range(result.views)
+                        ]
+                    }
+            elif kind == "TableSession":
+                result = method(images[0], ocr=extra["ocr"], **call)
+            elif kind == "FaceSession" and "landmark_model" in extra:
+                result = method(images[0],
+                                landmark_model=extra["landmark_model"],
+                                **call)
+            else:
+                result = method(images[0], **call)
+        timings["inference_ms"] = (time.perf_counter() - started) * 1000
+        return result
+
+
+def _save_result(result, directory):
+    import numpy as np
+
+    arrays = {}
+
+    def encode(value):
+        if isinstance(value, np.ndarray):
+            key = "array_" + str(len(arrays))
+            arrays[key] = value
+            return {
+                "npz_key": key,
+                "shape": list(value.shape),
+                "dtype": str(value.dtype)
+            }
+        if isinstance(value, np.generic):
+            return value.item()
+        if value is None or isinstance(value, (str, int, float, bool)):
+            return value
+        if isinstance(value, dict):
+            return {str(key): encode(item) for key, item in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [encode(item) for item in value]
+        properties = {}
+        for name in dir(value):
+            if name.startswith("_"):
+                continue
+            # Native array properties return owned copies; read each once.
+            item = getattr(value, name)
+            if not callable(item):
+                properties[name] = item
+        if not properties:
+            raise TypeError("Cannot export AICore result: " +
+                            type(value).__name__)
+        return encode(properties)
+
+    payload = encode(result)
+    directory.mkdir(parents=True, exist_ok=False)
+    metadata = directory / "result.json"
+    metadata.write_text(json.dumps(payload, indent=2, allow_nan=False) + "\n",
+                        encoding="utf-8")
+    outputs = [str(metadata)]
+    if arrays:
+        archive = directory / "arrays.npz"
+        np.savez_compressed(archive, **arrays)
+        outputs.append(str(archive))
+    return outputs
+
+
+def _install(ai):
+
+    def batch(tasks,
+              models,
+              device,
+              data_root,
+              output_dir,
+              on_error,
+              run_inference,
+              custom=None):
+        if on_error not in ("raise", "continue"):
+            raise ValueError("on_error must be 'raise' or 'continue'")
+        recipes, missing = _selection(ai, tasks, models)
+        if custom is not None:
+            recipes = [r for r in recipes if r["id"] == custom["id"]]
+            if len(recipes) != 1:
+                raise ValueError("Select one exact native recipe ID")
+            # This API requests one recipe, not coverage of the other tasks.
+            missing = []
+            paths = custom["input_paths"]
+            if paths is not None and (not paths or any(not Path(p).is_file()
+                                                       for p in paths)):
+                raise ValueError(
+                    "input_paths must contain existing local files")
+        if run_inference and not ai.is_device_available(device):
+            raise ValueError("AICore device is unavailable: " + str(device))
+        root = Path(output_dir) if output_dir is not None else Path(
+            tempfile.mkdtemp(prefix="cloudViewer-aicore-"))
+        root.mkdir(parents=True, exist_ok=True)
+        # A fresh run directory preserves previous outputs when reusing a root.
+        run_root = Path(tempfile.mkdtemp(prefix="run-", dir=root)).resolve()
+        results, model_cache, sample_cache = [], {}, {}
+
+        def record(row):
+            results.append(row)
+            report = run_root / "report.json"
+            report.write_text(json.dumps(results, indent=2, allow_nan=False) +
+                              "\n",
+                              encoding="utf-8")
+            if row["status"] == "error" and on_error == "raise":
+                raise ExampleRunError(row["error"], list(results))
+
+        for task, model in missing:
+            record({
+                "task": task,
+                "model": model,
+                "recipe": None,
+                "status": "error",
+                "outputs": [],
+                "timings": {},
+                "error": "No registered inference recipe covers this selection"
+            })
+        for index, recipe in enumerate(recipes):
+            if custom is not None:
+                recipe = dict(recipe)
+                for name in ("options", "call"):
+                    recipe[name] = {**recipe.get(name, {}), **custom[name]}
+                if custom["input_paths"] is not None:
+                    recipe["inputs"] = []
+            started = time.perf_counter()
+            row = {
+                "task": recipe["task"],
+                "model": recipe["primary_model"],
+                "recipe": recipe["id"],
+                "status": "error",
+                "outputs": [],
+                "timings": {}
+            }
+            try:
+                paths, inputs = _prepare_recipe(
+                    ai, recipe, "" if data_root is None else str(data_root),
+                    model_cache, sample_cache)
+                if custom is not None and custom["input_paths"] is not None:
+                    inputs = [
+                        str(Path(p).resolve()) for p in custom["input_paths"]
+                    ]
+                row["timings"]["prepare_ms"] = (time.perf_counter() -
+                                                started) * 1000
+                row["model_paths"] = paths
+                row["input_paths"] = inputs
+                if run_inference:
+                    result = _execute(ai, recipe, paths, inputs, device,
+                                      row["timings"])
+                    row["outputs"] = _save_result(result, run_root / str(index))
+                row["status"] = "ok"
+            except Exception as error:
+                row["error"] = str(error)
+            row["timings"]["total_ms"] = (time.perf_counter() - started) * 1000
+            record(row)
+        return results
+
+    def prepare_examples(tasks="all",
+                         models="default",
+                         data_root=None,
+                         output_dir=None,
+                         on_error="raise"):
+        """Cache the selected recipes' models and test inputs without inference.
+
+        Selection, dependency deduplication and errors match run_examples().
+        Each successful row contains verified model_paths and input_paths;
+        no session, image decoder or backend is initialized by this function.
+        The batch writes report.json under a fresh run directory in output_dir.
+
+        Args:
+            tasks (str or sequence[str]): Native task name, names, or "all".
+            models (str or sequence[str]): "default", "all", or glob patterns
+                matching recipe IDs, model IDs or model filenames. Shared
+                dependencies are prepared once; tasks and models are not
+                expanded into a Cartesian product.
+            data_root (str or pathlib.Path, optional): Native verified cache
+                root. None uses the package's existing data-root policy.
+            output_dir (str or pathlib.Path, optional): Parent for a fresh
+                run directory; None creates a temporary parent directory.
+            on_error (str): "raise" stops at the first failed item;
+                "continue" retains failed items and prepares the rest.
+
+        Returns:
+            list[dict]: One receipt per recipe, with task, model, recipe,
+            status ("ok" or "error"), model_paths, input_paths, outputs and
+            timings in milliseconds. Failed items include an error string
+            and may omit fields whose stage did not complete.
+
+        Raises:
+            ValueError: Invalid task/model selection or error policy.
+            ExampleRunError: Preparation failed with on_error="raise";
+                its results attribute retains receipts completed so far.
+        """
+        return batch(tasks, models, None, data_root, output_dir, on_error,
+                     False)
+
+    def run_examples(tasks="all",
+                     models="default",
+                     device="auto",
+                     data_root=None,
+                     output_dir=None,
+                     on_error="raise"):
+        """Prepare and run native recipes, returning one status per batch item.
+
+        ``models`` selects ``default``, ``all``, or model/recipe ID patterns.
+        Dependencies are prepared once per call. ``all`` reports uncovered
+        native catalog entries as errors. ``on_error='continue'`` records errors
+        and proceeds; the default raises ExampleRunError with partial results.
+        Outputs are JSON metadata and lossless NumPy arrays. Successful examples
+        demonstrate execution; release accuracy is assessed by validate_all.py.
+        Use prepare_examples() to cache the same selection before an offline run.
+
+        Args:
+            tasks (str or sequence[str]): Native task name, names, or "all".
+            models (str or sequence[str]): "default", "all", or model/recipe
+                glob patterns. "all" means the registered recipe matrix,
+                including composed models, rather than arbitrary model pairs.
+            device (str): "auto" chooses an available native backend. An
+                unavailable explicitly selected backend is an error.
+            data_root (str or pathlib.Path, optional): Verified native cache.
+            output_dir (str or pathlib.Path, optional): Parent for a fresh
+                run directory; defaults to a temporary parent directory.
+            on_error (str): "raise" stops and raises ExampleRunError;
+                "continue" returns both successful and failed receipts.
+
+        Returns:
+            list[dict]: Per-recipe receipts as in prepare_examples(), with
+            absolute JSON/NPZ output paths and prepare_ms, load_ms,
+            inference_ms and total_ms timings for completed stages. Recipes
+            execute sequentially; sessions close after each recipe.
+
+        Raises:
+            ValueError: Invalid selection, device or error policy.
+            ExampleRunError: An item failed with on_error="raise". Inspect
+                exception.results and the saved report for partial progress.
+
+        Example:
+            >>> rows = cloudViewer.aicore.run_examples(
+            ...     tasks="rmbg", models="default", device="cpu",
+            ...     output_dir="results")
+        """
+        return batch(tasks, models, device, data_root, output_dir, on_error,
+                     True)
+
+    def run_recipe(recipe_id,
+                   input_paths=None,
+                   device="auto",
+                   data_root=None,
+                   output_dir=None,
+                   session_options=None,
+                   call_options=None):
+        """Run one exact native recipe on registered samples or local inputs.
+
+        Local input_paths replace the complete ordered sample group. The native
+        service still prepares model dependencies; no sample is downloaded for
+        local inputs. session_options and call_options override the recipe's
+        public constructor/method keywords, without changing catalog defaults.
+        Outputs and timing follow run_examples(). This is functional execution,
+        not a substitute for the fixed numerical acceptance matrix.
+
+        Args:
+            recipe_id (str): One exact ID from example_catalog().
+            input_paths (str, pathlib.Path or sequence, optional): Existing
+                local files replacing the complete ordered fixture group.
+                None selects registered, verified test inputs. File formats
+                follow the recipe method (images, point binaries, scene
+                metadata or an NPZ fixture); inputs are not interchangeable.
+            device (str): Explicit native backend or "auto".
+            data_root (str or pathlib.Path, optional): Verified native cache.
+            output_dir (str or pathlib.Path, optional): Parent for a fresh
+                run directory; defaults to a temporary parent directory.
+            session_options (dict, optional): Public constructor overrides,
+                for example {"threads": 4}. Model paths and device are
+                resolved separately; inspect the session's help for keywords.
+            call_options (dict, optional): Public method keyword overrides,
+                for example confidence thresholds or segmentation prompts.
+
+        Returns:
+            dict: The single recipe's receipt; outputs reference lossless
+            arrays saved separately from JSON. Load NPZ with allow_pickle=False.
+
+        Raises:
+            ValueError: Invalid selection or missing local files.
+            ExampleRunError: Asset preparation, construction, inference or
+                export failed. results retains the failed item's receipt.
+        """
+        if isinstance(input_paths, (str, Path)):
+            input_paths = [input_paths]
+        elif input_paths is not None:
+            input_paths = list(input_paths)
+        custom = dict(id=recipe_id,
+                      input_paths=input_paths,
+                      options=dict(session_options or {}),
+                      call=dict(call_options or {}))
+        return batch("all", recipe_id, device, data_root, output_dir, "raise",
+                     True, custom)[0]
+
+    ai.prepare_examples = prepare_examples
+    ai.run_examples = run_examples
+    ai.run_recipe = run_recipe
+    ai.ExampleRunError = ExampleRunError
+
+    def tasks():
+        """Return sorted native task names without downloading or loading models.
+
+        Returns:
+            list[str]: Tasks owned by the installed AICore model catalog.
+        """
+        return sorted({item["task"] for item in ai.model_catalog()})
+
+    ai.tasks = tasks

@@ -6,6 +6,7 @@
 // ----------------------------------------------------------------------------
 
 #include <QCoreApplication>
+#include <QFile>
 #include <QImageReader>
 #include <QJsonDocument>
 #include <QSet>
@@ -19,11 +20,11 @@
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     qRegisterMetaType<AnnotationInference>("AnnotationInference");
-    if (argc < 3 || argc > 7) {
+    if (argc < 3 || argc > 8) {
         std::fprintf(stderr,
                      "usage: test_qanylabeling_inference MODEL IMAGE [DEVICE] "
                      "[TASK] [PROMPT_OR_TEXT_MODEL] "
-                     "[LANDMARK_OR_OBJECT_TAGGER_MODEL]\n");
+                     "[LANDMARK_OR_OBJECT_TAGGER_MODEL] [OUTPUT_JSON]\n");
         return 2;
     }
     const QString device =
@@ -33,7 +34,10 @@ int main(int argc, char** argv) {
     const QString promptMode = argc >= 6 ? QString::fromLocal8Bit(argv[5])
                                          : QStringLiteral("point");
     const QString landmarkModel =
-            argc == 7 ? QString::fromLocal8Bit(argv[6]) : QString();
+            argc >= 7 ? QString::fromLocal8Bit(argv[6]) : QString();
+    const QString outputPath =
+            argc == 8 ? QString::fromLocal8Bit(argv[7]) : QString();
+    QJsonArray outputs;
     const QByteArray deviceBytes = device.toUtf8();
     if (aicore_warmup_backend(deviceBytes.constData()) != 0) {
         std::fprintf(stderr, "%s backend unavailable: %s\n",
@@ -77,8 +81,16 @@ int main(int argc, char** argv) {
             prompt.rois.append(QPolygonF(points).boundingRect());
         prompt.roiSourceIndices = {17, 3, 42};
     }
-    if (task == QStringLiteral("world") && !landmarkModel.isEmpty())
+    if ((task == QStringLiteral("world") || task == QStringLiteral("detect")) &&
+        !landmarkModel.isEmpty()) {
         prompt.objectTaggingModelPath = landmarkModel;
+        if (task == QStringLiteral("detect")) {
+            prompt.filterClasses = QStringList{QStringLiteral("person"),
+                                               QStringLiteral("car")};
+            prompt.iouThreshold = 0.45;
+        } else
+            prompt.iouThreshold = 0.3;
+    }
     QJsonArray firstTaggedObjects;
     QJsonObject firstAttributes;
     const bool nmsCheck = task == QStringLiteral("detect") &&
@@ -86,6 +98,16 @@ int main(int argc, char** argv) {
     int firstNmsCount = -1;
     if (nmsCheck) prompt.iouThreshold = 0.0;
     prompt.label = QStringLiteral("object");
+    if (task == QStringLiteral("groundingdino") ||
+        task == QStringLiteral("openvision")) {
+        prompt.text = promptMode;
+        if (task == QStringLiteral("openvision") &&
+            promptMode == QStringLiteral("point")) {
+            prompt.text.clear();
+            prompt.positive.append(
+                    QPointF(image.width() * .5, image.height() * .5));
+        }
+    }
     if (task == QStringLiteral("sam3-pvs")) {
         if (promptMode == QStringLiteral("boxes")) {
             prompt.rois = {QRectF(image.width() * 0.05, image.height() * 0.05,
@@ -95,10 +117,12 @@ int main(int argc, char** argv) {
             prompt.roiSourceIndices = {3, 7};
             prompt.roiLabels = {QStringLiteral("left"),
                                 QStringLiteral("right")};
-        } else if (promptMode != QStringLiteral("box"))
+        } else if (promptMode != QStringLiteral("box") &&
+                   promptMode != QStringLiteral("negative"))
             prompt.positive.append(
                     QPointF(image.width() / 2.0, image.height() / 2.0));
-        if (promptMode == QStringLiteral("mixed"))
+        if (promptMode == QStringLiteral("mixed") ||
+            promptMode == QStringLiteral("negative"))
             prompt.negative.append(QPointF(5, 5));
         if (promptMode == QStringLiteral("box") ||
             promptMode == QStringLiteral("mixed")) {
@@ -157,17 +181,28 @@ int main(int argc, char** argv) {
         prompt.sliceOverlap = 0.2;
         prompt.sliceMergeThreshold = 0.45;
     }
+    const double confidence =
+            task == QStringLiteral("yoloe") ? 0.02
+            : task == QStringLiteral("world") &&
+                            !prompt.objectTaggingModelPath.isEmpty()
+                    ? 0.1
+            : task == QStringLiteral("gkd") ? 0.0
+            : task == QStringLiteral("groundingdino") ||
+                            task == QStringLiteral("openvision")
+                    ? 0.3
+                    : 0.25;
     QObject::connect(
             worker, &AnnotationWorker::finished, &app,
             [&](const AnnotationInference& result) {
-                const bool validDepth =
-                        task == QStringLiteral("depth") &&
-                        !result.depthPreview.isNull() &&
-                        result.depthPreview.size() == image.size();
+                const bool validImage =
+                        (task == QStringLiteral("depth") ||
+                         task == QStringLiteral("rmbg")) &&
+                        !result.imagePreview.isNull() &&
+                        result.imagePreview.size() == image.size();
                 if (!result.error.isEmpty() ||
                     (result.shapes.isEmpty() && !result.hasFlags &&
-                     !result.hasTags && result.relations.isEmpty() &&
-                     !validDepth) ||
+                     !result.hasTags && !result.hasDescription &&
+                     result.relations.isEmpty() && !validImage) ||
                     result.imagePath != path || result.modelPath != model ||
                     result.task != task ||
                     result.generation != quint64(forwards + 1) ||
@@ -527,9 +562,8 @@ int main(int argc, char** argv) {
                             shape.points.size() != 4 ||
                             !shape.extra.contains(
                                     QStringLiteral("description")) ||
-                            shape.extra.value(QStringLiteral("description"))
-                                    .toString()
-                                    .isEmpty() ||
+                            !shape.extra.value(QStringLiteral("description"))
+                                     .isString() ||
                             result.hasTags) {
                             std::fprintf(stderr,
                                          "Object descriptions were not mapped "
@@ -660,6 +694,25 @@ int main(int argc, char** argv) {
                         return;
                     }
                 }
+                if (!outputPath.isEmpty()) {
+                    QJsonArray shapes;
+                    for (const auto& shape : result.shapes)
+                        shapes.append(shape.toJson());
+                    outputs.append(QJsonObject{
+                            {"shapes", shapes},
+                            {"replace_shapes", result.replaceShapes},
+                            {"device", result.device}});
+                    QFile file(outputPath);
+                    const auto json = QJsonDocument(outputs).toJson();
+                    if (!file.open(QIODevice::WriteOnly) ||
+                        file.write(json) != json.size()) {
+                        std::fprintf(stderr,
+                                     "Cannot write typed inference results\n");
+                        exitCode = 1;
+                        app.quit();
+                        return;
+                    }
+                }
                 ++forwards;
                 std::fprintf(stdout,
                              "forward=%d task=%s annotations=%d flags=%d "
@@ -680,13 +733,9 @@ int main(int argc, char** argv) {
                                      task == QStringLiteral("yoloe")))
                                     secondPrompt.text =
                                             QStringLiteral("person, bus");
-                                worker->infer(
-                                        model, landmarkModel, device, task,
-                                        path, image, 2,
-                                        task == QStringLiteral("yoloe") ? 0.02
-                                        : task == QStringLiteral("gkd") ? 0.0
-                                                                        : 0.25,
-                                        1, secondPrompt);
+                                worker->infer(model, landmarkModel, device,
+                                              task, path, image, 2, confidence,
+                                              1, secondPrompt);
                             },
                             Qt::QueuedConnection);
             });
@@ -696,9 +745,6 @@ int main(int argc, char** argv) {
         app.quit();
     });
     thread.start();
-    const double confidence = task == QStringLiteral("yoloe") ? 0.02
-                              : task == QStringLiteral("gkd") ? 0.0
-                                                              : 0.25;
     QMetaObject::invokeMethod(
             worker,
             [=]() {

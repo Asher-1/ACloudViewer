@@ -11,7 +11,7 @@
 // through this catalog - never through local file listings.
 //
 // Row order is the qMapAnything UI contract: the model-variant grouping
-// (column 6) lists vggt-omega first (the accuracy pick of the published
+// (`variant`) lists vggt-omega first (the accuracy pick of the published
 // family) and dust3r last (the throughput pick); the first variant is the
 // dialog's first tab. The catalog default row is the vggt-omega-512 Q8_0
 // checkpoint (its quant note carries the visible "(recommended)" marker).
@@ -25,10 +25,11 @@
 
 namespace {
 
-// Hugging Face resolve-main base (ecvModelDownloader follows the 302 to the
-// CDN automatically; public repo, no token needed).
+// Pin the complete catalog before upstream retired its F32 and K-tier files
+// from main. All 36 LFS digests and sizes match this immutable revision.
 static constexpr const char* kDownloadBase =
-        "https://huggingface.co/Asher-1/map_anything_vggt/resolve/main/";
+        "https://huggingface.co/Asher-1/map_anything_vggt/resolve/"
+        "a54f959a7eea99d0030a7ad0787781e3674c16e8/";
 
 struct ModelRow {
     const char* filename;
@@ -59,15 +60,6 @@ static constexpr ModelRow kModels[] = {
          "VGGT-Omega lineage: verify the upstream VGGT license before "
          "commercial use",
          "vggt-omega-1b-512", 1047802656, "balanced", "normalized", 0.67f},
-        {"vggt-omega-1b-512-q5_K.gguf", "VGGT-Omega 1B 512", "Q5_K - compact",
-         "VGGT-Omega lineage: verify the upstream VGGT license before "
-         "commercial use",
-         "vggt-omega-1b-512", 900460096, "balanced", "normalized", 0.67f},
-        {"vggt-omega-1b-512-f32.gguf", "VGGT-Omega 1B 512",
-         "F32 - full precision reference",
-         "VGGT-Omega lineage: verify the upstream VGGT license before "
-         "commercial use",
-         "vggt-omega-1b-512", 4575356192, "balanced", "normalized", 0.67f},
         {"vggt-omega-1b-416-reproduce-f16.gguf",
          "VGGT-Omega 1B 416 (reproduce)", "F16 - near-lossless reference",
          "VGGT-Omega lineage: verify the upstream VGGT license before "
@@ -88,18 +80,6 @@ static constexpr ModelRow kModels[] = {
          "commercial use",
          "vggt-omega-1b-416-reproduce", 1047802656, "balanced", "normalized",
          0.67f},
-        {"vggt-omega-1b-416-reproduce-q5_K.gguf",
-         "VGGT-Omega 1B 416 (reproduce)", "Q5_K - compact",
-         "VGGT-Omega lineage: verify the upstream VGGT license before "
-         "commercial use",
-         "vggt-omega-1b-416-reproduce", 900460096, "balanced", "normalized",
-         0.67f},
-        {"vggt-omega-1b-416-reproduce-f32.gguf",
-         "VGGT-Omega 1B 416 (reproduce)", "F32 - full precision reference",
-         "VGGT-Omega lineage: verify the upstream VGGT license before "
-         "commercial use",
-         "vggt-omega-1b-416-reproduce", 4575356288, "balanced", "normalized",
-         0.67f},
         {"vggt-omega-1b-256-text-f16.gguf", "VGGT-Omega 1B 256 (text)",
          "F16 - near-lossless reference",
          "VGGT-Omega lineage: verify the upstream VGGT license before "
@@ -115,16 +95,16 @@ static constexpr ModelRow kModels[] = {
          "VGGT-Omega lineage: verify the upstream VGGT license before "
          "commercial use",
          "vggt-omega-1b-256-text", 1216953856, "balanced", "normalized", 0.67f},
-        {"vggt-omega-1b-256-text-q5_K.gguf", "VGGT-Omega 1B 256 (text)",
-         "Q5_K - compact",
-         "VGGT-Omega lineage: verify the upstream VGGT license before "
-         "commercial use",
-         "vggt-omega-1b-256-text", 1042315552, "balanced", "normalized", 0.67f},
-        {"vggt-omega-1b-256-text-f32.gguf", "VGGT-Omega 1B 256 (text)",
-         "F32 - full precision reference",
-         "VGGT-Omega lineage: verify the upstream VGGT license before "
-         "commercial use",
-         "vggt-omega-1b-256-text", 5397999712, "balanced", "normalized", 0.67f},
+        // Pi4 confidences are sigmoid probabilities; the official preview
+        // keeps confidence >= 0.05 (pi4/visualization.py
+        // POINT_CONFIDENCE_THRESHOLD).
+        {"pi4-f16.gguf", "Pi4", "F16 - near-lossless reference",
+         "CC-BY-NC 4.0 (upstream Pi4 code and weights); non-commercial", "pi4",
+         1242289792, "balanced", "normalized", 0.05f},
+        {"pi4-q8_0.gguf", "Pi4",
+         "Q8_0 - near-lossless, smallest fast default (recommended)",
+         "CC-BY-NC 4.0 (upstream Pi4 code and weights); non-commercial", "pi4",
+         889116800, "balanced", "normalized", 0.05f},
         {"mapanything-f16.gguf", "MapAnything", "F16 - near-lossless reference",
          "Apache-2.0 (upstream MapAnything)", "mapanything", 2950534656,
          "balanced", "percentile", 3.0f},
@@ -132,16 +112,9 @@ static constexpr ModelRow kModels[] = {
          "Q8_0 - near-lossless, smallest fast default (recommended)",
          "Apache-2.0 (upstream MapAnything)", "mapanything", 1324961824,
          "balanced", "percentile", 3.0f},
-        {"mapanything-q6_K.gguf", "MapAnything",
-         "Q6_K - high-precision compact, better than Q5_K",
-         "Apache-2.0 (upstream MapAnything)", "mapanything", 1050620768,
-         "balanced", "percentile", 3.0f},
         {"mapanything-q5_K.gguf", "MapAnything", "Q5_K - compact",
          "Apache-2.0 (upstream MapAnything)", "mapanything", 900175648,
          "balanced", "percentile", 3.0f},
-        {"mapanything-f32.gguf", "MapAnything",
-         "F32 - full precision reference", "Apache-2.0 (upstream MapAnything)",
-         "mapanything", 4652453536, "balanced", "percentile", 3.0f},
         {"pi3x-f16.gguf", "Pi3X", "F16 - near-lossless reference",
          "Apache-2.0 (upstream Pi3)", "pi3x", 2035329344, "balanced",
          "normalized", 0.5f},
@@ -153,9 +126,6 @@ static constexpr ModelRow kModels[] = {
          "Q6_K - high-precision compact, better than Q5_K",
          "Apache-2.0 (upstream Pi3)", "pi3x", 894197024, "balanced",
          "normalized", 0.5f},
-        {"pi3x-f32.gguf", "Pi3X", "F32 - full precision reference",
-         "Apache-2.0 (upstream Pi3)", "pi3x", 3969964352, "balanced",
-         "normalized", 0.5f},
         {"pi3-f16.gguf", "Pi3", "F16 - near-lossless reference",
          "Apache-2.0 (upstream Pi3)", "pi3", 1923798432, "balanced",
          "normalized", 0.5f},
@@ -165,9 +135,6 @@ static constexpr ModelRow kModels[] = {
          "normalized", 0.5f},
         {"pi3-q5_K.gguf", "Pi3", "Q5_K - compact", "Apache-2.0 (upstream Pi3)",
          "pi3", 669655584, "balanced", "normalized", 0.5f},
-        {"pi3-f32.gguf", "Pi3", "F32 - full precision reference",
-         "Apache-2.0 (upstream Pi3)", "pi3", 3834873248, "balanced",
-         "normalized", 0.5f},
         {"vggt-1b-f16.gguf", "VGGT-1B", "F16 - near-lossless reference",
          "VGGT lineage: verify the upstream VGGT license before commercial use",
          "vggt-1b", 2543647232, "square", "normalized", 0.5f},
@@ -175,12 +142,6 @@ static constexpr ModelRow kModels[] = {
          "Q8_0 - near-lossless, smallest fast default (recommended)",
          "VGGT lineage: verify the upstream VGGT license before commercial use",
          "vggt-1b", 1503619136, "square", "normalized", 0.5f},
-        {"vggt-1b-q5_K.gguf", "VGGT-1B", "Q5_K - compact",
-         "VGGT lineage: verify the upstream VGGT license before commercial use",
-         "vggt-1b", 1087593152, "square", "normalized", 0.5f},
-        {"vggt-1b-f32.gguf", "VGGT-1B", "F32 - full precision reference",
-         "VGGT lineage: verify the upstream VGGT license before commercial use",
-         "vggt-1b", 4762489344, "square", "normalized", 0.5f},
         {"dust3r-f16.gguf", "DUSt3R", "F16 - near-lossless reference",
          "CC-BY-NC (upstream DUSt3R); non-commercial", "dust3r", 1227788928,
          "balanced", "normalized", 0.5f},
@@ -191,9 +152,6 @@ static constexpr ModelRow kModels[] = {
         {"dust3r-q6_K.gguf", "DUSt3R",
          "Q6_K - high-precision compact, better than Q5_K",
          "CC-BY-NC (upstream DUSt3R); non-commercial", "dust3r", 604344960,
-         "balanced", "normalized", 0.5f},
-        {"dust3r-f32.gguf", "DUSt3R", "F32 - full precision reference",
-         "CC-BY-NC (upstream DUSt3R); non-commercial", "dust3r", 2284753536,
          "balanced", "normalized", 0.5f},
 };
 

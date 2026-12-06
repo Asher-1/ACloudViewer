@@ -15,6 +15,7 @@
 #include <QPointF>
 #include <QRectF>
 #include <QSet>
+#include <QVariantAnimation>
 #include <QVector>
 #include <QWidget>
 #include <algorithm>
@@ -49,12 +50,20 @@ QColor annotationShapeColor(const QString& label, const QJsonObject& extra);
 QColor annotationLabelColor(int labelId);
 
 struct AnnotationPrompt {
+    // Catalog template identity remains independent of a custom file's name.
+    QString catalogModelFilename;
+    // Model class names selected before the detector post-processing/NMS.
+    QStringList filterClasses;
     QVector<QPointF> positive;
     QVector<QPointF> negative;
     QRectF box;
     bool useBox = false;
     QString label;
     QString text;
+    QString groundingKeywords;
+    double groundingTextThreshold = 0.25;
+    QString groundingOutput = QStringLiteral("rectangle");
+    bool groundingCrop = false;
     QString textModelPath;
     double iouThreshold = 0.7;
     // YOLO-World -> RAM: tag each detected crop into its object description.
@@ -76,6 +85,12 @@ struct AnnotationPrompt {
     QVector<QString> roiLabels;
     // YOLOE SAVPE visual prompts in original-image pixel coordinates.
     QVector<QRectF> visualPrompts;
+    // Upstream "mask fineness": a mask contour is simplified with a
+    // Douglas-Peucker tolerance of this factor times its perimeter.
+    double maskEpsilon = 0.001;
+    // Upstream toggle_preserve_existing_annotations checked (Replace (Off)):
+    // the models declaring the toggle append instead of overwriting.
+    bool preserveShapes = false;
     // GKD 1-shot support prompt. The image is borrowed by the worker only
     // for the duration of the AICore call; points use its pixel coordinates.
     QImage visualSupportImage;
@@ -115,6 +130,7 @@ class AnnotationCanvas final : public QWidget {
 public:
     explicit AnnotationCanvas(QWidget* parent = nullptr);
     void setImage(const QImage& image);
+    const QImage& image() const { return m_image; }
     void setCompareImage(const QImage& image);
     void clearCompareImage();
     void setCompareSplit(double split);
@@ -134,6 +150,14 @@ public:
     /** Base font size (world units) of the attribute overlay boxes. */
     void setAttributeFontSize(int size);
     int attributeFontSize() const { return m_attributeFontSize; }
+    /** Group label geometry and text color; the label keeps a constant
+     *  screen size. Source _group_label_rect and _group_label_text_color. */
+    static QRectF groupLabelRect(int groupId,
+                                 int count,
+                                 const QRectF& groupRect,
+                                 int fontSize,
+                                 double scale);
+    static QColor groupLabelTextColor(const QColor& background);
     void setMagicWandOptions(int threshold,
                              double dragSensitivity,
                              double luminanceWeight);
@@ -155,6 +179,22 @@ public:
     void setBrushPointDistance(double distance);
     void setBrushHistoryLimits(int maxSteps, int maxMemoryMb);
     void setRotationIncrements(double largeDegrees, double smallDegrees);
+    // Upstream ecd44cb7 Shape.reset_rotation_within_bounds: a rotation box
+    // with a corner outside [0, width-1] x [0, height-1] becomes the
+    // axis-aligned box of its clipped extents. Returns true when it changed.
+    static bool resetRotationWithinBounds(AnnotationShape& shape,
+                                          int imageWidth,
+                                          int imageHeight);
+    /** Source creation finalise clipping: rectangles/rotations clamp their
+     *  extents, quadrilaterals clamp their vertices and open/closed polylines
+     *  are Sutherland-Hodgman clipped. Returns false when the clipped shape
+     *  degenerates and must be discarded. */
+    static bool clipShapeToPixmap(AnnotationShape& shape,
+                                  int imageWidth,
+                                  int imageHeight);
+    void setResetOutOfBoundsRotation(bool enabled) {
+        m_resetOutOfBoundsRotation = enabled;
+    }
     void setCuboidDefaults(const QPointF& depthVector, double minDepth);
     /** Shape color styling, matching the source shape.* settings group. */
     enum class ShapeColorMode { Auto, Manual };
@@ -185,6 +225,17 @@ public:
     void setRelations(const QJsonArray& relations);
     void clearRelations();
     void setHighlightedRelation(int row);
+    // Geometry of a drawable overlay relation: image-space end points, the
+    // quadratic control point and the subject colour. Fails when either end
+    // shape is missing or hidden.
+    bool relationGeometry(int row,
+                          QPointF* start,
+                          QPointF* end,
+                          QPointF* control,
+                          QColor* color) const;
+    // Widget-space predicate chip of a relation (empty when labels are off).
+    QRectF relationLabelRect(int row) const;
+    int relationLabelAt(const QPointF& widgetPoint) const;
     // Render the current source image and annotation overlays at source
     // resolution for export. Selection handles and interactive prompts are
     // intentionally excluded.
@@ -199,6 +250,13 @@ public:
                                     const QVector<AnnotationShape>& shapes,
                                     const VisualizationOptions& options) const;
     void setShapeDescription(int index, const QString& description);
+    // Upstream shape.other_data["shape_id"]: the stable identity persisted
+    // relations refer to. Assigned lazily when a shape joins a relation.
+    void setShapeId(int index, const QString& id);
+    /** Writes one shape field in place, keeping selection and relations (the
+     *  classifier attribute form edits without setShapes' full reset). An
+     *  undefined value removes the field. */
+    void setShapeExtra(int index, const QString& key, const QJsonValue& value);
     void setShapeRecognition(int index,
                              const QString& description,
                              double score,
@@ -207,6 +265,14 @@ public:
     void setTool(const QString& type);
     QString tool() const { return m_tool; }
     bool creating() const { return m_creating; }
+    /** Source drawing(): a shape creation tool is active. The SAM prompt
+     *  and magic wand tools are not drawing modes. */
+    bool drawing() const {
+        return m_tool != QStringLiteral("edit") &&
+               m_tool != QStringLiteral("sam_point") &&
+               m_tool != QStringLiteral("sam_box") &&
+               m_tool != QStringLiteral("magic_wand");
+    }
     int selectedIndex() const { return m_selected; }
     const QSet<int>& selectedIndices() const { return m_selectedIndices; }
     void selectShape(int index);
@@ -221,15 +287,38 @@ public:
     void removeLastPromptPoint(bool negative);
     void deleteSelected();
     void discardLastShape();
+    /** Zoom mode of the source label_widget: fit window, fit width, or a
+     *  manual scale set by the user. */
+    enum class ZoomMode { FitWindow, FitWidth, Manual };
     void fitImage();
     void fitWidth();
     void zoomOriginal();
-    void zoomBy(double factor);
+    /** Source add_zoom: the increment is applied in percent with ceil for
+     *  zooming in and floor for zooming out. */
+    void zoomBy(double increment);
+    /** Absolute image scale (source canvas.scale), 0.10 .. 10.0. */
     double zoomFactor() const { return m_zoom; }
-    void setZoomFactor(double factor);
+    ZoomMode zoomMode() const { return m_zoomMode; }
+    /** Source set_zoom(value): stops the animation and applies the scale
+     *  around the viewport center. */
+    void setZoomFactor(double scale);
+    /** Source set_zoom(value, pos): the image point keeps its viewport
+     *  position while the scale changes. */
+    void setZoomFactor(double scale, const QPointF& imageAnchor);
+    /** Source zoom_request: 1.1 ** (delta / 120) anchored at the cursor,
+     *  animated over 90 ms. Rapid events accumulate on the end value. */
+    void zoomRequest(int delta, const QPointF& viewportPos);
+    /** Source pan_canvas: free pan in direct mode, bounded by the image
+     *  extent in traditional mode. */
+    void panBy(const QPointF& delta);
     /** Zoom so imageRect fills 1/widthDivisor of the viewport width, then
      *  center it; matches the source label-review zoom formula. */
     void zoomToRect(const QRectF& imageRect, double widthDivisor);
+    /** Source selected_shapes_copy: the Ctrl+right-drag shadow. */
+    bool shapesCopyActive() const { return !m_shapesCopy.isEmpty(); }
+    /** Source end_move: append the copies or move the originals. */
+    void commitShapesCopy(bool copy);
+    void cancelShapesCopy();
     void setFillDrawing(bool enabled);
     bool fillDrawing() const { return m_fillDrawing; }
     void setShowShapes(bool visible);
@@ -260,6 +349,12 @@ public:
     void navigateTo(const QPointF& imageRatio);
     bool brushEditing() const { return m_brushEditing; }
     bool setBrushEditing(bool enabled, bool cancel = false);
+    /** Upstream create_brush_polygon (Ctrl+N): polygon drawing where a
+     *  freehand stroke appends a vertex every brush_point_distance screen
+     *  pixels and closes when it returns to its start. Stays on until the
+     *  tool returns to edit or the image changes. */
+    bool brushPolygonMode() const { return m_brushPolygonMode; }
+    void setBrushPolygonMode(bool enabled);
     void brushUndo();
     void brushRedo();
     void setBrushRadius(int radius);
@@ -277,6 +372,7 @@ public:
     QSize minimumSizeHint() const override { return QSize(440, 320); }
 
 signals:
+    void toolChanged();
     void editStarted();
     void shapesChanged();
     void shapeSelected(int index);
@@ -285,8 +381,15 @@ signals:
     void vertexHovered(bool hovered);
     void shapeFinished(int index);
     void shapeDoubleClicked(int index);
+    /** A double click on the selected relation's predicate chip asks the
+     *  owner to edit it; row is the index in the canvas overlay. */
+    void relationEditRequested(int row);
+    /** Delete pressed while a relation chip is selected; row is the index
+     *  in the canvas overlay. */
+    void relationDeleteRequested(int row);
     void creationCanceled();
     void brushEditingChanged(bool enabled);
+    void brushPolygonModeChanged(bool enabled);
     void brushHistoryChanged(bool canUndo, bool canRedo);
     void brushRadiusChanged(int radius);
     void brushOperationChanged(int operation);
@@ -322,12 +425,40 @@ protected:
     void mouseReleaseEvent(QMouseEvent* event) override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
+    bool event(QEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void keyReleaseEvent(QKeyEvent* event) override;
 
 private:
     QPointF toImage(const QPointF& point) const;
     QPointF clamp(const QPointF& point) const;
+    bool outOfPixmap(const QPointF& point) const;
+    QPointF intersectionPoint(const QPointF& from, const QPointF& to) const;
+    /** Center the image in the widget and apply the pan; the scale is the
+     *  absolute zoom factor. */
+    void updateTransform();
+    /** anchored: keep anchorImage at anchorViewport (wheel); otherwise the
+     *  fit modes start from a zero pan and manual zoom keeps the center. */
+    void applyZoom(double value,
+                   const QPointF& anchorImage,
+                   const QPointF& anchorViewport,
+                   bool anchored);
+    /** Traditional navigation keeps the image covering the viewport: the
+     *  pan is bounded per axis and centered when the image is smaller. */
+    void constrainPan();
+    void restorePanCursor();
+    /** Source _prepare_right_click: select the shape under the cursor
+     *  before the context menu opens (Ctrl toggles it into the selection). */
+    void prepareRightClick(const QPointF& point, bool multipleSelectionMode);
+    /** Source bounded_move_shapes / bounded_move_vertex / calculate_offsets. */
+    void calculateMoveOffsets(const QVector<AnnotationShape*>& shapes,
+                              const QPointF& point);
+    bool boundedMoveShapes(const QVector<AnnotationShape*>& shapes,
+                           const QPointF& point);
+    void boundedMoveVertex(AnnotationShape& shape,
+                           int vertex,
+                           const QPointF& point);
     /** Shift-constrained square endpoint for rectangle/rotation creation,
      *  bounded to the image like the source _constrain_rectangle_pos. */
     QPointF constrainRectanglePos(const QPointF& point,
@@ -344,13 +475,25 @@ private:
      *  press/release resync. */
     void updateCreatingShape(const QPointF& rawPoint,
                              Qt::KeyboardModifiers modifiers);
-    void updateTransform();
     void finishShape();
     void cancelShape();
+    // Canvas.reset_rotation_within_bounds: gated by the setting, no-op
+    // without an image.
+    void resetRotationWithinBounds(AnnotationShape& shape) const;
     int hitShape(const QPointF& point,
                  int* vertex,
                  annotationCuboid::Face* face = nullptr) const;
     int hitGroup(const QPointF& point) const;
+    /** Group box, member marks, leader and label: one owner for the live
+     *  canvas (scale = m_scale) and the exported image (scale = 1). Source
+     *  _paint_groups. */
+    void paintGroups(QPainter& painter,
+                     const QVector<AnnotationShape>& shapes,
+                     double scale) const;
+    /** KIE key -> value links between grouped shapes (source paint). */
+    void paintLinking(QPainter& painter,
+                      const QVector<AnnotationShape>& shapes,
+                      double scale) const;
     QPointF rotationHandle(const AnnotationShape& shape) const;
     void moveVertex(AnnotationShape& shape, int vertex, const QPointF& point);
     void startMagicWand(const QPointF& imagePoint, const QPointF& screenPoint);
@@ -361,12 +504,32 @@ private:
     int effectiveBrushOperation(Qt::KeyboardModifiers modifiers) const;
     void finishBrushStroke();
     void rotateSelectedBy(double degrees);
+    /** Keyboard nudge of the selected shapes, bounded to the image like the
+     *  source bounded_move_shapes. Shift accelerates an active group. */
+    void moveSelectedBy(const QPointF& direction,
+                        Qt::KeyboardModifiers modifiers);
+    /** Close a keyboard edit burst: a held arrow/rotation key yields one undo
+     *  step and one shapesChanged, like the source _finish_keyboard_edit. */
+    void finishKeyboardEdit();
+    /** Sticky rotation handle (source c0fa744d): rotate the grabbed shape so
+     *  its handle follows the cursor. */
+    void rotateSelectedTowards(const QPointF& point,
+                               Qt::KeyboardModifiers modifiers);
+    void finishRotationDrag();
+    /** Ctrl rubber-band selection (source 07753945): an undragged press
+     *  toggles the shape under the cursor, a drag adds the enclosed shapes. */
+    void cancelBoxSelection();
+    void finishBoxSelection();
+    /** Alt-drag vertex eraser for the selected polygon/linestrip. */
+    bool canEraseSelectedVertices() const;
+    void eraseSelectedVertexAt(const QPointF& point);
 
     QImage m_image;
     QImage m_compareImage;
     QVector<AnnotationShape> m_shapes;
     QJsonArray m_relations;
     int m_highlightedRelation = -1;
+    int m_selectedRelation = -1;
     QString m_tool = QStringLiteral("edit");
     QString m_label;
     int m_selected = -1;
@@ -380,14 +543,30 @@ private:
     QVector<QImage> m_dragOriginalMasks;
     QPointF m_dragStartPoint;
     bool m_rotating = false;
+    bool m_rotationReleasePending = false;
+    bool m_boxSelecting = false;
+    QPointF m_boxSelectStart;
+    QRectF m_boxSelectRect;
+    bool m_vertexErasing = false;
+    bool m_vertexEraseChanged = false;
+    bool m_keyboardEditing = false;
+    bool m_keyboardChanged = false;
+    // Panning gesture state shared by the middle button, Space+left, the
+    // Alt+left drawing pan and the right-button drag.
     bool m_panning = false;
+    Qt::MouseButton m_panButton = Qt::NoButton;
     bool m_spaceHeld = false;
-    // Right-button panning while drawing: arm on press, pan after the drag
-    // threshold, and treat a release without movement as the create-mode
-    // right click.
+    // Right-button panning: arm on press, pan after the drag threshold, and
+    // treat a release without movement as the right click.
     QPointF m_rightPanStart;
     bool m_rightPanArmed = false;
     bool m_rightPanning = false;
+    // A right drag pans instead of opening the platform context menu.
+    bool m_suppressContextMenu = false;
+    // Ctrl+right-drag shadow copies (source selected_shapes_copy).
+    QVector<AnnotationShape> m_shapesCopy;
+    QPointF m_prevPoint;
+    QVector<QPointF> m_moveOffsets;
     bool m_creating = false;
     AnnotationPrompt m_prompt;
     bool m_promptBoxDragging = false;
@@ -424,7 +603,7 @@ private:
     double m_crosshairOpacity = 0.5;
     bool m_doubleClickClose = true;
     bool m_doubleClickEditLabel = true;
-    bool m_wheelRectangleEditing = true;
+    bool m_wheelRectangleEditing = false;
     double m_wheelAdjustStep = 2.0;
     double m_wheelScaleStep = 0.05;
     double m_brushPointDistance = 25.0;
@@ -432,9 +611,11 @@ private:
     int m_brushMaxUndoMemoryMb = 128;
     double m_rotationLargeIncrement = 1.0;
     double m_rotationSmallIncrement = 0.1;
+    bool m_resetOutOfBoundsRotation = false;
     QPointF m_cuboidDepthVector = QPointF(24.0, -24.0);
     double m_cuboidMinDepth = 5.0;
     bool m_brushEditing = false;
+    bool m_brushPolygonMode = false;
     bool m_brushStrokeActive = false;
     int m_brushTarget = -1;
     int m_brushRadius = 12;
@@ -456,6 +637,10 @@ private:
     double m_rotationStart = 0.0;
     QVector<QPointF> m_rotationPoints;
     double m_zoom = 1.0;
+    ZoomMode m_zoomMode = ZoomMode::FitWindow;
+    QVariantAnimation m_zoomAnimation;
+    QPointF m_zoomAnchorImage;
+    QPointF m_zoomAnchorViewport;
     bool m_fillDrawing = true;
     double m_compareSplit = 0.5;
     double m_scale = 1.0;
@@ -475,7 +660,7 @@ private:
     QColor m_gridColor = Qt::white;
     int m_gridOpacity = 100;
     bool m_gridLabels = false;
-    int m_attributeFontSize = 10;
+    int m_attributeFontSize = 8;
     QString m_wheelNavigationMode = QStringLiteral("direct");
     int m_maskOpacity = 80;
     DisplayMode m_displayMode = DisplayMode::Label;

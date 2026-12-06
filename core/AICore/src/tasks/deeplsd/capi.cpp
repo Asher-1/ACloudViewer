@@ -5,8 +5,11 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 
+#include <QImage>
+#include <climits>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <memory>
 #include <string>
 
@@ -17,6 +20,7 @@
 #include "common/capi_utils.hpp"
 #include "common/ggml_backend_utils.hpp"
 #include "common/gguf_weight_quantize.hpp"
+#include "common/image_utils.hpp"
 #include "common/model_cache.hpp"
 #include "tasks/deeplsd/deeplsd.hpp"
 
@@ -255,6 +259,87 @@ AICORE_CAPI int aicore_deeplsd_extract_segments(
     *out_segment_count = count;
     aicore::capi::record_pipeline_e2e(ctx->pipeline_timings, started);
     return 0;
+}
+
+AICORE_CAPI int aicore_deeplsd_extract_segments_image_view(
+        aicore_deeplsd_ctx* ctx,
+        const aicore_image_view* image,
+        aicore_deeplsd_segment** out_segments,
+        int32_t* out_segment_count,
+        float** out_distance,
+        float** out_angle,
+        int32_t* out_width,
+        int32_t* out_height) {
+    const auto started = aicore::capi::PipelineClock::now();
+    if (out_segments) *out_segments = nullptr;
+    if (out_segment_count) *out_segment_count = 0;
+    if (out_distance) *out_distance = nullptr;
+    if (out_angle) *out_angle = nullptr;
+    if (out_width) *out_width = 0;
+    if (out_height) *out_height = 0;
+    if (!ctx) return -1;
+    const auto clear_outputs = [&] {
+        if (out_segments) {
+            std::free(*out_segments);
+            *out_segments = nullptr;
+        }
+        if (out_segment_count) *out_segment_count = 0;
+        if (out_distance) {
+            std::free(*out_distance);
+            *out_distance = nullptr;
+        }
+        if (out_angle) {
+            std::free(*out_angle);
+            *out_angle = nullptr;
+        }
+        if (out_width) *out_width = 0;
+        if (out_height) *out_height = 0;
+    };
+    try {
+        aicore::img::Image view;
+        if (!image || !aicore::img::image_from_view(*image, view) ||
+            image->row_stride_bytes > INT_MAX || !out_distance || !out_angle ||
+            !out_width || !out_height) {
+            ctx->last_error = "invalid DeepLSD image view or output slots";
+            return -1;
+        }
+        QImage gray;
+        std::vector<uint8_t> rgb;
+        const uint8_t* pixels = image->data;
+        int stride = static_cast<int>(image->row_stride_bytes);
+        if (image->format != AICORE_IMAGE_GRAY8) {
+            if (image->width > INT_MAX / 3 ||
+                !aicore::capi::image_view_to_packed_rgb(*image, rgb)) {
+                ctx->last_error = "invalid DeepLSD color image";
+                return -1;
+            }
+            gray = QImage(rgb.data(), image->width, image->height,
+                          image->width * 3, QImage::Format_RGB888)
+                           // Qt6's RGB888 grayscale kernel rounds differently
+                           // from the RGB32 path used by decoded plugin images.
+                           .convertToFormat(QImage::Format_RGB32)
+                           .convertToFormat(QImage::Format_Grayscale8);
+            if (gray.isNull()) {
+                ctx->last_error = "DeepLSD grayscale conversion failed";
+                return -1;
+            }
+            pixels = gray.constBits();
+            stride = gray.bytesPerLine();
+        }
+        const int status = aicore_deeplsd_extract_segments(
+                ctx, pixels, image->width, image->height, stride, out_segments,
+                out_segment_count, out_distance, out_angle, out_width,
+                out_height);
+        if (status == 0)
+            aicore::capi::record_pipeline_e2e(ctx->pipeline_timings, started);
+        else
+            clear_outputs();
+        return status;
+    } catch (const std::exception& error) {
+        clear_outputs();
+        ctx->last_error = error.what();
+        return -1;
+    }
 }
 
 AICORE_CAPI int aicore_deeplsd_last_pipeline_timings(

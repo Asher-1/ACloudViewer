@@ -100,6 +100,7 @@ struct aicore_sam3_options {
     std::string device = "auto";
     int n_threads = 0;
     int encode_img_size = 0;
+    aicore_sam2_profile sam2_profile = AICORE_SAM2_PROFILE_NATIVE;
     float score_threshold = 0.5f;
     float nms_threshold = 0.1f;
     float assoc_iou_threshold = 0.1f;
@@ -135,6 +136,16 @@ AICORE_CAPI void aicore_sam3_options_set_encode_img_size(
         aicore_sam3_options* opts, int img_size) {
     if (!opts) return;
     opts->encode_img_size = img_size;
+}
+
+AICORE_CAPI int aicore_sam3_options_set_sam2_profile(aicore_sam3_options* opts,
+                                                     int profile) {
+    if (!opts || (profile != AICORE_SAM2_PROFILE_NATIVE &&
+                  profile != AICORE_SAM2_PROFILE_XANYLABELING &&
+                  profile != AICORE_SAM2_PROFILE_CAMERA))
+        return -1;
+    opts->sam2_profile = static_cast<aicore_sam2_profile>(profile);
+    return 0;
 }
 
 AICORE_CAPI void aicore_sam3_options_set_score_threshold(
@@ -236,6 +247,8 @@ AICORE_CAPI aicore_sam3_ctx* aicore_sam3_load_opts(
     }
     params.device = resolve_device(opts ? opts->device : std::string("auto"));
     params.encode_img_size = opts ? opts->encode_img_size : 0;
+    params.sam2_profile =
+            opts ? opts->sam2_profile : AICORE_SAM2_PROFILE_NATIVE;
 
     auto t0 = Clock::now();
     ctx->model = sam3_load_model(params);
@@ -247,6 +260,13 @@ AICORE_CAPI aicore_sam3_ctx* aicore_sam3_load_opts(
         return nullptr;
     }
 
+    const auto model_type = sam3_get_model_type(*ctx->model);
+    if ((model_type == SAM3_MODEL_SAM_HQ || model_type == SAM3_MODEL_SAM) &&
+        params.encode_img_size != 0 && params.encode_img_size != 1024) {
+        g_last_load_error =
+                "SAM and SAM-HQ require their native 1024-pixel encoder";
+        return nullptr;
+    }
     ctx->state = sam3_create_state(*ctx->model, params);
     if (!ctx->state) {
         g_last_load_error = "sam3_create_state failed";
@@ -341,6 +361,10 @@ AICORE_CAPI const char* aicore_sam3_context_backend_name(
 
 AICORE_CAPI int aicore_sam3_context_threads(const aicore_sam3_ctx* ctx) {
     return ctx ? ctx->params.n_threads : 0;
+}
+
+AICORE_CAPI int aicore_sam3_context_sam2_profile(const aicore_sam3_ctx* ctx) {
+    return ctx ? int(ctx->params.sam2_profile) : -1;
 }
 
 // ---------------------------------------------------------------------------
@@ -445,6 +469,8 @@ static bool ensure_encoded(aicore_sam3_ctx* ctx,
                            int32_t height,
                            size_t row_stride_bytes,
                            bool pvs_only) {
+    // A cached encode contributes no encoding time to this invocation.
+    ctx->timings = {};
     if (ctx->encoded && ctx->encoded_w == width && ctx->encoded_h == height &&
         ctx->encoded_pvs_only == pvs_only &&
         encoded_rgb_matches(ctx, rgb, width, height, row_stride_bytes)) {
@@ -592,6 +618,30 @@ AICORE_CAPI aicore_sam3_seg_result* aicore_sam3_segment_pvs_rgb(
             "pvs");
 }
 
+AICORE_CAPI aicore_sam3_seg_result* aicore_sam3_segment_pcs_image_view(
+        aicore_sam3_ctx* ctx,
+        const aicore_sam3_pcs_prompt* prompt,
+        const aicore_image_view* image) {
+    if (!image || image->format != AICORE_IMAGE_RGB8) {
+        if (ctx) ctx->last_error = "sam3 image_view must be AICORE_IMAGE_RGB8";
+        return nullptr;
+    }
+    return aicore_sam3_segment_pcs_rgb(ctx, prompt, image->data, image->width,
+                                       image->height, image->row_stride_bytes);
+}
+
+AICORE_CAPI aicore_sam3_seg_result* aicore_sam3_segment_pvs_image_view(
+        aicore_sam3_ctx* ctx,
+        const aicore_sam3_pvs_prompt* prompt,
+        const aicore_image_view* image) {
+    if (!image || image->format != AICORE_IMAGE_RGB8) {
+        if (ctx) ctx->last_error = "sam3 image_view must be AICORE_IMAGE_RGB8";
+        return nullptr;
+    }
+    return aicore_sam3_segment_pvs_rgb(ctx, prompt, image->data, image->width,
+                                       image->height, image->row_stride_bytes);
+}
+
 AICORE_CAPI int aicore_sam3_seg_det_count(const aicore_sam3_seg_result* res) {
     return res ? static_cast<int>(res->result.detections.size()) : 0;
 }
@@ -662,6 +712,11 @@ struct aicore_sam3_tracker_ctx {
 AICORE_CAPI aicore_sam3_tracker_ctx* aicore_sam3_tracker_create(
         aicore_sam3_ctx* ctx) {
     if (!ctx || !ctx->model) {
+        return nullptr;
+    }
+    if (ctx->model_type == AICORE_SAM3_MODEL_SAM_HQ ||
+        ctx->model_type == AICORE_SAM3_MODEL_SAM) {
+        ctx->last_error = "SAM and SAM-HQ do not contain a video tracker";
         return nullptr;
     }
     std::unique_ptr<aicore_sam3_tracker_ctx> t(
@@ -859,7 +914,7 @@ AICORE_CAPI aicore_sam3_seg_result* aicore_sam3_tracker_segment_pvs(
         tracker->last_error = "null PVS prompt";
         return nullptr;
     }
-    if (p.pos_points.empty() && !p.use_box) {
+    if (p.pos_points.empty() && p.neg_points.empty() && !p.use_box) {
         tracker->last_error =
                 "no prompts provided (need at least one point or box)";
         return nullptr;
@@ -1035,11 +1090,12 @@ struct ModelEntry {
     const char* family;
     int64_t size_bytes;
     const char* quant_note;
+    bool published = true;
 };
 
-// Published assets of the Hugging Face mirror Asher-1/sam3-gguf (39 models;
-// sam3-f32 is published on the mirror but intentionally absent from the
-// catalog — too large for the default download path).
+// Published assets of the Hugging Face mirror Asher-1/sam3-gguf.
+// sam3-f32 is published but intentionally absent from the catalog because
+// it is too large for the default download path. SAM-HQ has its own mirror.
 constexpr const char* kSamDownloadBase =
         "https://huggingface.co/Asher-1/sam3-gguf/resolve/main/";
 
@@ -1116,6 +1172,8 @@ constexpr ModelEntry kModels[] = {
          "Q4_1 \xe2\x80\x94 4-bit quant with bias"},
         {"sam2_hiera_base_plus_q4_0.gguf", "sam2", 48010688LL,
          "Q4_0 \xe2\x80\x94 smallest base-plus quant"},
+        {"sam2_hiera_small_f32.gguf", "sam2", 184212864LL,
+         "F32 \xe2\x80\x94 original SAM2 Small checkpoint"},
         {"sam2_hiera_tiny_f16.gguf", "sam2", 79256672LL,
          "F16 \xe2\x80\x94 half precision (recommended)"},
         {"sam2_hiera_tiny_f32.gguf", "sam2", 155818336LL,
@@ -1126,6 +1184,8 @@ constexpr ModelEntry kModels[] = {
          "Q4_1 \xe2\x80\x94 4-bit quant with bias"},
         {"sam2_hiera_tiny_q4_0.gguf", "sam2", 23577408LL,
          "Q4_0 \xe2\x80\x94 smallest SAM2 quant (22 MB)"},
+        {"sam-hq-vit-l-source-q8-f32.gguf", "sam-hq", 1254754656LL,
+         "Source QInt8 / F32 (recommended)", false},
 };
 
 constexpr int kModelCount =
@@ -1135,6 +1195,7 @@ const char* familyDisplayName(const char* family) {
     if (std::strcmp(family, "sam3") == 0) return "SAM 3 (text + tracking)";
     if (std::strcmp(family, "sam3-visual") == 0) return "SAM 3 visual-only";
     if (std::strcmp(family, "sam2.1") == 0) return "SAM 2.1 Hiera";
+    if (std::strcmp(family, "sam-hq") == 0) return "SAM-HQ ViT-L";
     return "SAM 2 Hiera";
 }
 
@@ -1147,11 +1208,23 @@ struct ModelCatalogStore {
         entries.reserve(kModelCount);
         for (int i = 0; i < kModelCount; ++i) {
             const ModelEntry& model = kModels[i];
-            urls.emplace_back(std::string(kSamDownloadBase) + model.filename);
+            const char* download = nullptr;
+            if (model.published) {
+                urls.emplace_back(std::string(kSamDownloadBase) +
+                                  model.filename);
+                download = urls.back().c_str();
+            } else if (std::strcmp(model.filename,
+                                   "sam-hq-vit-l-source-q8-f32.gguf") == 0) {
+                download =
+                        "https://huggingface.co/Asher-1/AnyLabeling-GGUF/"
+                        "resolve/"
+                        "7d5471e6ce4781d4c21a116ec999e184f9b2e6fa/"
+                        "sam3_models/sam-hq-vit-l-source-q8-f32.gguf";
+            }
 
             aicore_sam3_model_entry entry{};
             entry.filename = model.filename;
-            entry.download_url = urls.back().c_str();
+            entry.download_url = download;
             entry.display_name = familyDisplayName(model.family);
             entry.quant_note = model.quant_note;
             entry.model_family = model.family;
@@ -1269,7 +1342,7 @@ AICORE_CAPI int aicore_sam3_profile_encoder(aicore_sam3_ctx* ctx,
 
     const int n_threads = ctx->params.n_threads > 0 ? ctx->params.n_threads : 4;
     int written = 0;
-    auto emit = [&](int kind, int index, int stage, double ms) {
+    auto emitEntry = [&](int kind, int index, int stage, double ms) {
         if (out && written < max_entries) {
             out[written].kind = kind;
             out[written].index = index;
@@ -1345,8 +1418,8 @@ AICORE_CAPI int aicore_sam3_profile_encoder(aicore_sam3_ctx* ctx,
                                            (sam3_vit_prefix_stage)s, img.data(),
                                            img_ne, out_data, out_ne, n_threads);
         }
-        emit(AICORE_SAM3_PROFILE_PREFIX, s, s,
-             elapsed_ms(t0, Clock::now()) / n_iter);
+        emitEntry(AICORE_SAM3_PROFILE_PREFIX, s, s,
+                  elapsed_ms(t0, Clock::now()) / n_iter);
 
         // Chain the output as the next stage's input where shapes allow.
         std::copy(std::begin(out_ne), std::end(out_ne), std::begin(img_ne));
@@ -1393,8 +1466,8 @@ AICORE_CAPI int aicore_sam3_profile_encoder(aicore_sam3_ctx* ctx,
                                               (sam3_vit_block_stage)s, x.data(),
                                               ne, out_data, out_ne, n_threads);
             }
-            emit(AICORE_SAM3_PROFILE_BLOCK, b, s,
-                 elapsed_ms(t0, Clock::now()) / n_iter);
+            emitEntry(AICORE_SAM3_PROFILE_BLOCK, b, s,
+                      elapsed_ms(t0, Clock::now()) / n_iter);
 
             std::copy(std::begin(out_ne), std::end(out_ne), std::begin(ne));
             x.swap(out_data);

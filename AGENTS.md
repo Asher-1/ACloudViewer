@@ -9,14 +9,59 @@ Reference layout: Use this file when you need a **full-repo map** (build, module
 | AICore ABI, pipeline, plugin worker, performance, or ggml operator | `.agents/skills/acloudviewer-aicore-plugin/SKILL.md` |
 | ggml version upgrade and controlled A/B | `.agents/skills/ggml-upgrade/SKILL.md`, `docs/guides/ggml_upgrade_pipeline.md` |
 | General plugin structure and UI | `.agents/rules/acloudviewer-plugin-dev.mdc` |
+| Third-party dependency integration, Qt framework ports and dynamic Git patches | `.agents/rules/acloudviewer-plugin-dev.mdc` § Third-Party Dependencies; inspect `3rdparty/libpng/libpng.cmake` and the relevant existing patch recipe first |
 | ggml ExternalProject details | `.agents/rules/acloudviewer-ggml-aicore.mdc` |
 | Agent/RPC/CLI integration | `.agents/rules/acloudviewer-agent-dev.mdc`, `agent-integration/README.md` |
+| Qt 5.12+/Qt6 dual-compat, GL/VTK porting, Qt6 CI / Ubuntu 26.04 | `.agents/skills/acloudviewer-qt-compat/SKILL.md`, `core/include/QtCompat.h` |
 | CLI harness deploy/operate (install, MCP client registration, headless batch, AICore batch) | `.agents/skills/acloudviewer-cli-agent/SKILL.md` |
 | GitHub Actions runner failures | `.agents/skills/github-ci-runner-debugging/SKILL.md`, `.agents/rules/acloudviewer-ci-debugging.mdc` |
 
 For AICore work, the skill is the engineering contract. Current public headers,
 CMake, `3rdparty/llama/llama-patches/manifest.yaml`, and current test output override
 stale prose or historical benchmark reports.
+
+## Core Principles
+
+Action hierarchy for every change: **Delete > Replace > Add**. The simplest
+complete solution wins; this repo's layered architecture (Module Layers below)
+means most behavior already has an owner.
+
+1. **Solve at the owner.** Put behavior in the code path that owns or observes
+   it; extend the existing owner instead of creating a parallel abstraction.
+   Concretely: one monolithic `libAICore` (never a per-task shared lib), one
+   task model catalog (never a second plugin-side table — qTrellis reads
+   `aicore_trellis_model_entry`), ggml changes as ordered patches in
+   `3rdparty/llama/llama-patches/manifest.yaml` (never in-place edits of
+   extracted `build*/ggml/` trees). For fixes, relocate the trigger and delete
+   the wrong path rather than guarding a symptom with a staleness check,
+   init flag, skip-first-call branch, or `try/catch` around broken logic.
+2. **Search and reuse first.** Search the whole repo before adding a feature,
+   component, helper, or utility. Reuse `CVCoreLib` algorithms,
+   `ecvDisplayTools`, `ecvPluginDbNaming`, the shared AICore runtime / timing
+   structs, and existing plugin scaffolding (`AddPlugin()`). Three similar
+   lines beat a helper nobody else calls.
+3. **Delete/modify existing code before creating new code.** A new file must
+   first prove it cannot fit cleanly in an existing owner. Bugfixes are
+   net-negative by default unless deletion/relocation is demonstrably
+   impossible.
+4. **Keep scope minimal.** Implement only the simplest complete solution; no
+   speculative flags, compatibility shims, policy scaffolding, or unrelated
+   cleanup. Match the surrounding file's style (Naming table below). Tests are
+   out of scope by default — rely on `ctest` and the AICore validation gate;
+   add minimal test code only for an uncovered, high-risk regression path.
+5. **Ship zero-regression, production-ready changes.** Understand what you
+   remove instead of keeping broken code as insurance. Run the relevant gate
+   before handing back: `ctest`, `validate_all.py` on **every affected
+   backend**, and controlled A/B (`--baseline-build`) for any performance
+   claim. Accuracy needs task-specific numeric gates; backend parity does not
+   replace upstream-framework truth. Any VTK or Qt code change additionally
+   requires the **VTK / Qt Compatibility Gate** below.
+
+**Review gate:** for every addition, decide whether deleting or changing
+existing code would have fixed the problem instead — if it would, that is a
+blocking finding. AI/automation CLI must go through the
+`cli-anything-acloudviewer` toolchain (never guess binary args). Doc edits stay
+incremental (add rows/sections; do not rewrite existing paragraphs).
 
 ## Project Overview
 
@@ -125,6 +170,129 @@ Plugin entry: each plugin implements `QObject` + `ccStdPluginInterface`, ships `
 See `.agents/skills/acloudviewer-aicore-plugin/SKILL.md` for the full data-flow,
 lifecycle, plugin-worker, testing, and review checklist.
 
+## VTK / Qt Compatibility Gate (mandatory for every VTK / Qt change)
+
+Every change touching Qt code (widgets, signals, events, dialogs), the VTK
+rendering pipeline, GL symbol linkage, or platform-conditional paths must pass
+this gate before hand-back. Full contract:
+`.agents/skills/acloudviewer-qt-compat/SKILL.md`; root-cause ledger:
+`.agents/skills/acloudviewer-qt-compat/references/root-causes.md`; single
+source of truth for Qt shims: `core/include/QtCompat.h`.
+
+**Support matrix — no cell may regress:**
+
+| Platform / CI | Qt | VTK / PCL | Hard rules |
+|---|---|---|---|
+| Linux focal/jammy (20.04/22.04) | Qt 5.12.8 / 5.15.3 (dev 5.14.2) | VTK 9.3.1 + PCL 1.14.1 | system Qt5 only; `-DUSE_QT6=OFF` |
+| Linux noble (24.04) | Qt 6.4.2 (apt) | VTK 9.4.2 + PCL 1.15.1 | `-DUSE_QT6=ON` |
+| Linux resolute (26.04) | Qt 6.10.2 (apt) | VTK 9.4.2 + PCL 1.15.1 | CUDA 13.x images force gcc-14 |
+| macOS (conda) | Qt 6 (`qt6-main`) | conda VTK | no Vulkan; `PLUGIN_STANDARD_QSIBR=OFF`; QVTK reports device pixels |
+| Windows (conda) | Qt 6 (`qt6-main`) | Prebuilt VTK 9.3.1 shared DLLs; App builds PCL 1.14.1 | Vulkan/CUDA allowed |
+
+A Qt6 build pairs with VTK 9.4.2 (`-DVTK_QT_VERSION=6`), a Qt5 build with
+VTK 9.3.1; each Qt minor needs its own VTK/PCL prefix (forward-ABI only).
+VTK ≥ 9.1 officially supports Qt6 — a Qt6-only failure is GL linkage or Qt
+behavior, never "VTK incompatible with Qt6"; do not downgrade versions to mask it.
+
+**Pre-change checks (design):**
+
+1. Qt version differences resolve in `core/include/QtCompat.h`
+   (QtCore/QtWidgets level), never scattered `#if QT_VERSION` at call sites.
+   A shim needing a module not every consumer links (e.g. Qt Svg) stays in the
+   private holder (qlementine's `QtCompat.hpp`), never in the repo-wide header.
+2. VTK version differences gate on
+   `VTK_VERSION_NUMBER >= VTK_VERSION_CHECK(...)` at the owning file (see
+   `libs/VtkEngine/`). Load-bearing deltas: 9.4 loads GL via glad and drops
+   `VTK::opengl`; ≥ 9.3 aborts `DeviceRender` if `UseImageBasedLightingOn()`
+   is set without an environment texture.
+3. GL-symbol and rpath problems are fixed in CMake only (GLEW hidden
+   visibility, `--exclude-libs,libbluegl.a` for filament, `--disable-new-dtags`
+   rpath) — never worked around in source or by bundling another GL loader.
+4. Platform and version conditions combine: macOS && VTK ≥ 9.4 needs the glad
+   `dlsym` preload in `QVTKOpenGLWidgetBase`; macOS Qt6 needs TouchPad touch
+   filtering; event delivery to VTK scales by `devicePixelRatioF()` and
+   forwards modifiers on every platform.
+5. New Qt API usage must exist across 5.12 → all 6.x minors; if behavior
+   differs, extend `QtCompat.h` with the next feature number (feature list at
+   the top of the header).
+
+**Verification (hand-back):**
+
+1. Build the affected targets and run the focused `ctest -R <subset>` on
+   **both** Qt majors — `build_app` (Qt5) and `build_app_qt6` (Qt6; add the
+   per-minor trees `build_app_qt64` / `build_app_qt610` when a Qt-minor-specific
+   behavior was touched). Build with `-j24` max; repeat flaky GUI/GL tests 3×.
+2. Offscreen GL tests need a real GL context: `xvfb-run -a` +
+   `QT_QPA_PLATFORM=xcb` (the offscreen platform has no `QOpenGLWidget` GL).
+   Graphics and model selections skip under a bare ctest; export
+   `CLOUDVIEWER_TEST_RUN_HEAVY=1` to run them.
+3. A failing test is an unlocated bug: never skip, weaken assertions, or mark
+   "legacy". Both Qt majors must pass after the fix.
+4. Append a symptom → essence → fix triple to `references/root-causes.md` **only**
+   when the root cause is a cross-Qt-major behavior difference, GL symbol linkage,
+   rpath propagation, a platform-conditional path, or a `QtCompat.h` shim. Any other
+   root cause (generic C++/MSVC/Windows-SDK, model-catalog or inference logic,
+   test-harness/CI plumbing, version-independent VTK rendering ownership) belongs to
+   its owning subsystem, not to this ledger.
+5. CI stays single-sourced: Linux Qt major derives from the Ubuntu release via
+   `docker/docker_build.sh` (`set_qt_vars`); macOS/Windows are Qt6-only (conda).
+   Never reintroduce parallel Qt6 scripts, env files, or target names.
+
+## Common Commands (quick reference)
+
+Verified against the repo's actual scripts; full recipes follow in Build
+Instructions / Testing. Run from the repo root unless noted. Current CMake
+targets and test output override historical command names.
+
+```bash
+# format / lint — pinned in python/requirements_style.txt (clang-format 18, yapf 0.43)
+pip install -r python/requirements_style.txt
+python util/check_style.py            # check C++ (.clang-format: Google, 4-space, 80-col) + Python (.style.yapf)
+python util/check_style.py --apply    # auto-fix in place
+
+# C++ unit tests (BUILD_UNIT_TESTS defaults OFF)
+cmake -S . -B build_app -DBUILD_UNIT_TESTS=ON ...    # full flags: see Build Instructions
+cmake --build build_app -j "${BUILD_JOBS:-4}"
+ctest --test-dir build_app --output-on-failure
+# Bare ctest runs the hermetic unit selection; capability probes (model, gpu,
+# graphics, network) exit with skip code 77 unless CLOUDVIEWER_TEST_RUN_HEAVY=1
+# is set. tests/Run.cmake sets it for every profile entry; a focused manual
+# probe run opts in with CLOUDVIEWER_TEST_RUN_HEAVY=1 ctest -R <test>
+# (see tests/README.md).
+
+# AICore real-asset gate (LIGHT tier default; --full = complete matrix / release evidence)
+cmake --build build_app --target aicore-validate-all -j1   # one-click: build probes + fetch catalog + run
+python3 core/AICore/scripts/validate_all.py --build build_app --backend cuda \
+  --output build_app/Testing/aicore_validation.json        # + --full / --baseline-build <before> / --models <glob>
+# focused AICore targets: aicore-fast-tests, aicore-contract-tests, aicore-model-tests
+
+# CI helper — a FUNCTION LIBRARY, not a CLI (source it, then call functions)
+source util/ci_utils.sh               # build_gui_app / run_cpp_unit_tests / run_all_tests / build_docs / ...
+bash util/tests/test_ci_utils.sh      # contract test for the helper itself
+
+# platform build scripts
+util/install_deps_ubuntu.sh assume-yes          # Linux apt deps (ACLOUDVIEWER_SKIP_VULKAN_SETUP=1 to skip Vulkan)
+./scripts/build_macos.sh                         # macOS app + wheels (conda activate first)
+python ./scripts/build_win.py                    # Windows app + wheel (conda activate first)
+docker/build-release.sh                          # Linux CUDA wheel (22.04); build-release-conda.sh adds BUILD_WITH_CONDA=ON
+
+# agent CLI / MCP — headless unless noted; never guess binary args (see agent-integration/)
+cli-anything-acloudviewer info                   # environment
+cli-anything-acloudviewer convert in.ply out.pcd
+cli-anything-acloudviewer process subsample in.ply -o out.ply
+cli-anything-acloudviewer reconstruct auto ./imgs -w ./ws --quality high
+cli-anything-acloudviewer --json scene list      # GUI scene tree (needs GUI)
+cli-anything-acloudviewer-mcp --mode headless    # MCP stdio server
+
+# ggml upgrade / reconstruction alignment verification
+python scripts/ggml_upgrade_verify.py            # contract: .agents/skills/ggml-upgrade
+python scripts/check_colmap_alignment.py
+```
+
+> Stale-name guard: `test_capi` and `test_bag_reader` from older prose do not
+> exist on this branch — use the AICore targets above; qManualCalib tests live
+> on the `qcalib` branch only.
+
 ## Build Instructions
 
 **Canonical references** (full flag lists, wheel builds, troubleshooting):
@@ -143,12 +311,12 @@ CMake option reference: **[BUILD.md](BUILD.md)**.
 |----------|------------------|-----------------|
 | **Linux** | **Option A — pyenv + apt** (CI, clean env) | `-DBUILD_WITH_CONDA=OFF`, explicit `-DPython3_EXECUTABLE` / `-DPython3_LIBRARY`, `-DCMAKE_PREFIX_PATH=<Qt>` |
 | **Linux** | **Option B — Conda** (reproducible Qt/VTK/CGAL) | `-DBUILD_WITH_CONDA=ON`, `-DCONDA_PREFIX=$CONDA_PREFIX`, `-DCMAKE_PREFIX_PATH=$CONDA_PREFIX` |
-| **macOS** | **Conda only** (see guide) | Same as Linux Option B; env from `.ci/conda_macos_cloudViewer.yml` |
-| **Windows** | **Conda only** (see guide) | Same as Linux Option B; run `scripts/setup_conda_env.ps1`; env from `.ci/conda_windows_cloudViewer.yml` |
+| **macOS** | **Conda only** (see guide) | Same as Linux Option B + `-DUSE_QT6=ON`; env from `.ci/conda_macos_cloudViewer.yml` (Qt6, Python 3.10–3.13) |
+| **Windows** | **Conda only** (see guide) | Same as Linux Option B + `-DUSE_QT6=ON`; run `scripts/setup_conda_env.ps1`; env from `.ci/conda_windows_cloudViewer.yml` (Qt6, Python 3.10–3.13) |
 
-Linux Option A also runs `utils/install_deps_ubuntu.sh assume-yes` and sets up **pyenv** Python 3.10–3.13 before configure. Conda paths on all platforms: create env → `conda activate cloudViewer` → export `PKG_CONFIG_PATH` / `LD_LIBRARY_PATH` (Linux) or `PATH` (macOS) as in the platform guide.
+Linux Option A also runs `util/install_deps_ubuntu.sh assume-yes` and sets up **pyenv** Python 3.10–3.13 before configure. Conda paths on all platforms: create env → `conda activate cloudViewer` → export `PKG_CONFIG_PATH` / `LD_LIBRARY_PATH` (Linux) or `PATH` (macOS) as in the platform guide.
 
-> **Qt note:** Qt 6 only on Ubuntu 24.04+; on 20.04/22.04 use `-DUSE_QT6=OFF`. **macOS:** `PLUGIN_STANDARD_QSIBR=OFF` in CI (OpenGL/Metal limits).
+> **Qt note:** Qt 6 only on Ubuntu 24.04+; on 20.04/22.04 use `-DUSE_QT6=OFF`. **macOS / Windows:** the conda env files ship Qt6 only (`qt6-main`), so both the app (Python 3.13 only on every branch; one package name on every platform) and the wheels (3.10–3.13 on main/tags, same range as Linux; 3.13 only on non-main) build with `USE_QT6=ON`; no `boost` pin (the conda-forge `boost` meta package has no cp313 build, `libboost-devel` comes via flann/cgal/pcl/vtk). **macOS:** `PLUGIN_STANDARD_QSIBR=OFF` in CI (OpenGL/Metal limits).
 
 ### Parallel jobs and memory
 
@@ -175,8 +343,8 @@ If linking fails with “Killed” or “c++: fatal error: Killed”, reduce `BU
 ### Linux — Option A (pyenv + system packages)
 
 ```bash
-utils/install_deps_ubuntu.sh assume-yes
-# pyenv: install Python 3.12, then resolve paths (see linux guide § A2–A3)
+util/install_deps_ubuntu.sh assume-yes
+# pyenv: install Python 3.13, then resolve paths (see linux guide § A2–A3)
 
 mkdir -p build_app && cd build_app
 cmake \
@@ -213,6 +381,7 @@ cmake \
     -DPLUGIN_STANDARD_QOPENPCDET=ON \
     -DPLUGIN_STANDARD_QINSTANTMESH=ON \
     -DPLUGIN_STANDARD_QVLXSEEK=ON \
+    -DPLUGIN_STANDARD_QWEVISONE=ON \
     -DPLUGIN_STANDARD_QQUERYSPLAT=ON \
     -DPLUGIN_STANDARD_QJSONRPC=ON \
     ..
@@ -258,6 +427,7 @@ cmake \
     -DPLUGIN_STANDARD_QOPENPCDET=ON \
     -DPLUGIN_STANDARD_QINSTANTMESH=ON \
     -DPLUGIN_STANDARD_QVLXSEEK=ON \
+    -DPLUGIN_STANDARD_QWEVISONE=ON \
     -DPLUGIN_STANDARD_QQUERYSPLAT=ON \
     -DPLUGIN_STANDARD_QJSONRPC=ON \
     ..
@@ -311,12 +481,13 @@ python .\scripts\build_win.py
 ## Testing
 
 ```bash
-# C++ unit tests (when BUILD_UNIT_TESTS=ON)
+# C++ unit tests (when BUILD_UNIT_TESTS=ON); hermetic selection only —
+# capability probes skip (77) unless CLOUDVIEWER_TEST_RUN_HEAVY=1 is set
 cd build_app && ctest --output-on-failure
 
 # qDA3 / AICore tests (need GGUF assets; missing → exit 77 skip)
 cmake -DAICore_ENABLED=ON -DAICore_BUILD_TESTS=ON ..
-cmake --build build_app --target test_capi -j "${BUILD_JOBS:-4}"
+cmake --build build_app --target aicore-contract-tests -j "${BUILD_JOBS:-4}"   # real target; legacy name test_capi no longer exists
 
 # Real-asset validation; default LIGHT tier (sam3/trellis run only their
 # declared lightweight subsets). Missing rows fail unless explicitly allowed.
@@ -482,8 +653,8 @@ New AICore / reconstruction code may use `snake_case` for functions and `PascalC
 
 ### Formatting
 
-- C++: clang-format (project history references clang-format-10); match surrounding style in each module
-- Python: yapf (see CHANGELOG); agent harness follows Click + pytest patterns
+- C++: clang-format — root `.clang-format` (Google base, 4-space indent, 80-col, C++17); pinned **clang-format 18** in `python/requirements_style.txt` (the historical clang-format-10 reference is stale). Check/fix via `python util/check_style.py [--apply]` (used by `style.yml`); match surrounding style in each module
+- Python: yapf — `.style.yapf` (google), pinned **yapf 0.43** in `python/requirements_style.txt`; same `util/check_style.py` entry. Agent harness follows Click + pytest patterns. No root pre-commit config
 
 ## External Dependencies (summary)
 
@@ -530,4 +701,19 @@ Full table: [plugins/README.md](plugins/README.md) and [BUILD.md](BUILD.md).
 - Workflows: `.github/workflows/ubuntu.yml`, `macos.yml`, `windows.yml`, `documentation.yml`, `agent-integration.yml`, `codeql.yml`
 - Local CI helpers: `util/ci_utils.sh` (Linux), `util/ci_utils.ps1` (Windows)
 - Version: `libs/cloudViewer/version.txt`; changelog: `CHANGELOG.md`
+
+## Agent Token Economy
+
+Rules for agent sessions (dsh web / CLI) to keep per-request context small:
+
+- Build/test output enters context truncated: `cmake --build … 2>&1 | tail -n 40`,
+  `ctest --output-on-failure 2>&1 | tail -n 60`; full logs go to a file
+  (`> /tmp/build.log`) and only the tail is read on failure.
+- Batch independent shell commands into one call; poll background jobs once
+  after expected completion, never in tight loops.
+- Start a new session for a new task; do not resume sessions idle for hours
+  (prompt-cache expiry re-bills the entire context as fresh input).
+- Keep the tool surface minimal: unused bundles (browser / widget-board /
+  task-board) are disabled in the dsh web profile patch; do not re-enable them.
+- Prefer low reasoning effort for routine edits; reserve high/xhigh for hard problems.
 

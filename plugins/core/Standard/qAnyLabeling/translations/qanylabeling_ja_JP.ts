@@ -53,6 +53,160 @@
     <context>
         <name>AnnotationWindow</name>
         <message>
+            <source>Custom file</source>
+            <translation>カスタムファイル</translation>
+        </message>
+        <message>
+            <source>Missing file</source>
+            <translation>ファイルが見つかりません</translation>
+        </message>
+        <message>
+            <source>Invalid file</source>
+            <translation>無効なファイル</translation>
+        </message>
+        <message>
+            <source>User-owned GGUF: %1
+Template: %2
+The task checks model compatibility when loading.</source>
+            <translation>ユーザーの GGUF: %1
+テンプレート: %2
+読み込み時にモデルの互換性を確認します。</translation>
+        </message>
+        <message>
+            <source>Import GGUF...</source>
+            <translation>GGUF をインポート...</translation>
+        </message>
+        <message>
+            <source>Select a catalog model as the task template, then choose a compatible GGUF.</source>
+            <translation>カタログのモデルをタスクのテンプレートに選び、互換性のある GGUF を選択してください。</translation>
+        </message>
+        <message>
+            <source>Remove reference</source>
+            <translation>参照を削除</translation>
+        </message>
+        <message>
+            <source>Delete cached file...</source>
+            <translation>キャッシュファイルを削除...</translation>
+        </message>
+        <message>
+            <source>Import compatible GGUF</source>
+            <translation>互換性のある GGUF をインポート</translation>
+        </message>
+        <message>
+            <source>GGUF models (*.gguf)</source>
+            <translation>GGUF モデル (*.gguf)</translation>
+        </message>
+        <message>
+            <source>Cannot import model</source>
+            <translation>モデルをインポートできません</translation>
+        </message>
+        <message>
+            <source>Select a readable GGUF model of at least 64 KiB.</source>
+            <translation>読み取り可能な 64 KiB 以上の GGUF モデルを選択してください。</translation>
+        </message>
+        <message>
+            <source>Delete cached model</source>
+            <translation>キャッシュ済みモデルを削除</translation>
+        </message>
+        <message>
+            <source>Delete this cached file? Other tasks may use it and will need to download it again.
+
+%1</source>
+            <translation>このキャッシュファイルを削除しますか？他のタスクでも使用されている場合は、再ダウンロードが必要になります。
+
+%1</translation>
+        </message>
+        <message>
+            <source>Cannot delete model</source>
+            <translation>モデルを削除できません</translation>
+        </message>
+        <message>
+            <source>The cached file is in use or cannot be removed:
+%1</source>
+            <translation>キャッシュファイルが使用中、または削除できません:
+%1</translation>
+        </message>
+        <message>
+            <source>Custom: %1 [%2 / %3]</source>
+            <translation>カスタム: %1 [%2 / %3]</translation>
+        </message>
+        <message>
+            <source>Custom GGUF is missing or invalid: %1</source>
+            <translation>カスタム GGUF が見つからないか無効です: %1</translation>
+        </message>
+        <message>
+            <source>Browse models...</source>
+            <translation>モデルを参照…</translation>
+        </message>
+        <message>
+            <source>Search supported AICore tasks and GGUF model files</source>
+            <translation>AICore がサポートするタスクと GGUF モデルファイルを検索</translation>
+        </message>
+        <message>
+            <source>Select an AICore model or service</source>
+            <translation>AICore モデルまたはサービスを選択</translation>
+        </message>
+        <message>
+            <source>Search task, model family, or GGUF filename</source>
+            <translation>タスク、モデルファミリー、または GGUF ファイル名を検索</translation>
+        </message>
+        <message>
+            <source>Favorites only</source>
+            <translation>お気に入りのみ</translation>
+        </message>
+        <message>
+            <source>AICore task, model, or service</source>
+            <translation>AICore タスク、モデル、またはサービス</translation>
+        </message>
+        <message>
+            <source>Local cache</source>
+            <translation>ローカルキャッシュ</translation>
+        </message>
+        <message>
+            <source>Service</source>
+            <translation>サービス</translation>
+        </message>
+        <message>
+            <source>Unavailable</source>
+            <translation>利用不可</translation>
+        </message>
+        <message>
+            <source>Convert locally</source>
+            <translation>ローカルで変換</translation>
+        </message>
+        <message>
+            <source>Not cached</source>
+            <translation>未キャッシュ</translation>
+        </message>
+        <message>
+            <source>Cached</source>
+            <translation>キャッシュ済み</translation>
+        </message>
+        <message>
+            <source>Invalid cache</source>
+            <translation>無効なキャッシュ</translation>
+        </message>
+        <message>
+            <source>Favorite</source>
+            <translation>お気に入り</translation>
+        </message>
+        <message>
+            <source>The picker lists AICore task models and supported services. Local GGUF files are downloaded and verified through their task catalog when you run inference.</source>
+            <translation>AICore のタスクモデルと対応サービスを一覧表示します。ローカル GGUF ファイルは推論の実行時に、対応するタスクカタログからダウンロードされ検証されます。</translation>
+        </message>
+        <message>
+            <source>Select model</source>
+            <translation>モデルを選択</translation>
+        </message>
+        <message>
+            <source>Task: %1</source>
+            <translation>タスク: %1</translation>
+        </message>
+        <message>
+            <source>File is present in the AICore cache and passes the local cache checks. This view does not hash model files; the shared catalog download path checks the pinned digest when fetching.</source>
+            <translation>ファイルは AICore キャッシュにあり、ローカルキャッシュ検査に合格しています。この画面ではモデルファイルのハッシュ計算を行いません。共有カタログからダウンロードする際に固定ダイジェストを検証します。</translation>
+        </message>
+        <message>
             <source>Place the converted OCR model in %1</source>
             <translation>変換済み OCR モデルを %1 に配置してください</translation>
         </message>
@@ -1164,8 +1318,20 @@
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="2728" />
-            <source>Wheel edits rectangles</source>
-            <translation>ホイールで矩形を編集</translation>
+            <source>Enable Wheel Rectangle Editing</source>
+            <translation>ホイールによる矩形編集を有効にする</translation>
+        </message>
+        <message>
+            <source>Use Alt+Wheel to adjust rectangle geometry while editing. Disabled by default.</source>
+            <translation>編集中にAlt+ホイールで矩形の形状を調整します。既定では無効です。</translation>
+        </message>
+        <message>
+            <source>Copy here</source>
+            <translation>ここにコピー</translation>
+        </message>
+        <message>
+            <source>Move here</source>
+            <translation>ここに移動</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="2738" />
@@ -1228,6 +1394,14 @@
             <source>Rotation small increment</source>
             <translation>回転の小ステップ</translation>
         </message>
+            <message>
+                <source>Reset Out-of-Bounds Rotation Boxes</source>
+                <translation>画像外の回転ボックスを画像内にリセット</translation>
+            </message>
+            <message>
+                <source>Reset rotation boxes outside the image to axis-aligned rotation boxes within the image.</source>
+                <translation>画像の境界を超えた回転ボックスを、画像内に収まる角度 0° の回転ボックスにリセットします。</translation>
+            </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="2810" />
             <source>Cuboid minimum depth</source>
@@ -1843,8 +2017,8 @@
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4000" />
-            <source>TODO: Ultralytics training UI and contract</source>
-            <translation>TODO：Ultralytics 学習 UI と契約</translation>
+            <source>Open the Ultralytics training platform</source>
+            <translation>Ultralytics 学習プラットフォームを開く</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4001" />
@@ -2002,8 +2176,8 @@ AICore GGML タスクで動作。</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4291" />
-            <source>Point cloud annotation</source>
-            <translation>点群アノテーション</translation>
+            <source>Point Cloud</source>
+            <translation>点群</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4294" />
@@ -2092,14 +2266,14 @@ AICore GGML タスクで動作。</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4449" />
-            <source>Classifier</source>
-            <translation>分類器</translation>
+            <source>Image Classifier</source>
+            <translation>画像分類器</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4455" />
             <location filename="../src/AnnotationWindow.cpp" line="4464" />
-            <source>PaddleOCR</source>
-            <translation>PaddleOCR</translation>
+            <source>Document Parser</source>
+            <translation>文書解析器</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4465" />
@@ -2181,8 +2355,12 @@ AICore GGML タスクで動作。</translation>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4717" />
             <location filename="../src/AnnotationWindow.cpp" line="4735" />
-            <source>Create brush polygon</source>
+            <source>Create Brush Polygons</source>
             <translation>ブラシポリゴンを作成</translation>
+        </message>
+        <message>
+            <source>Toggle brush mode for drawing polygons</source>
+            <translation>ポリゴン描画のブラシモードを切り替え</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="4759" />
@@ -2789,13 +2967,28 @@ AICore GGML タスクで動作。</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="6817" />
-            <source>Save with images</source>
-            <translation>画像も一緒に保存</translation>
+            <source>Save with images?</source>
+            <translation>画像も保存しますか？</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="6818" />
-            <source>Skip empty labels</source>
-            <translation>空ラベルをスキップ</translation>
+            <source>Skip empty labels?</source>
+            <translation>空のラベルをスキップしますか？</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="6819" />
+            <source>Skip unchecked?</source>
+            <translation>未確認をスキップ？</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="6820" />
+            <source>Skip passed?</source>
+            <translation>合格をスキップ？</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="6821" />
+            <source>Skip failed?</source>
+            <translation>不合格をスキップ？</translation>
         </message>
         <message>
             <location filename="../src/AnnotationWindow.cpp" line="6819" />
@@ -4108,6 +4301,207 @@ AICore GGML タスクで動作。</translation>
             <source>X: %1, Y: %2 | R: %3 px | C: %4 px</source>
             <translation>X: %1, Y: %2 | 半径: %3 px | 円周: %4 px</translation>
         </message>
+        <message>
+            <source>MultiTask</source>
+            <translation>マルチタスク</translation>
+        </message>
+        <message>
+            <source>Attributes...</source>
+            <translation>属性...</translation>
+        </message>
+        <message>
+            <source>Previous object (Shift+A)</source>
+            <translation>前のオブジェクト (Shift+A)</translation>
+        </message>
+        <message>
+            <source>Next object (Shift+D)</source>
+            <translation>次のオブジェクト (Shift+D)</translation>
+        </message>
+        <message>
+            <source>%1 (%2)</source>
+            <comment>object label (group id)</comment>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>Please load an object attributes configuration file first.</source>
+            <translation>先にオブジェクト属性設定ファイルを読み込んでください。</translation>
+        </message>
+        <message>
+            <source>Object (%1/%2)</source>
+            <translation>オブジェクト (%1/%2)</translation>
+        </message>
+        <message>
+            <source>Select an object with configured attributes first.</source>
+            <translation>先に属性が設定されたオブジェクトを選択してください。</translation>
+        </message>
+        <message>
+            <source>All objects</source>
+            <translation>すべてのオブジェクト</translation>
+        </message>
+        <message>
+            <source>Use AI to process objects in all images</source>
+            <translation>AIですべての画像のオブジェクトを処理</translation>
+        </message>
+        <message>
+            <source>Use AI to automatically classify all images in batch</source>
+            <translation>AIで全画像を一括自動分類</translation>
+        </message>
+        <message>
+            <source>No images loaded!</source>
+            <translation>画像が読み込まれていません！</translation>
+        </message>
+        <message>
+            <source>Confirm</source>
+            <translation>確認</translation>
+        </message>
+        <message>
+            <source>Don&#x27;t show again</source>
+            <translation>次回から表示しない</translation>
+        </message>
+        <message>
+            <source>Completed: %1
+Skipped: %2
+Failed: %3</source>
+            <translation>完了: %1
+スキップ: %2
+失敗: %3</translation>
+        </message>
+        <message>
+            <source>Processing cancelled.</source>
+            <translation>処理はキャンセルされました。</translation>
+        </message>
+        <message>
+            <source>Processing objects...</source>
+            <translation>オブジェクトを処理中...</translation>
+        </message>
+        <message>
+            <source>Processed %1 / %2 objects</source>
+            <translation>%1 / %2 オブジェクトを処理済み</translation>
+        </message>
+        <message>
+            <source>Processed %1 / %2 images</source>
+            <translation>%1 / %2 枚の画像を処理済み</translation>
+        </message>
+        <message>
+            <source>No valid attributes</source>
+            <translation>有効な属性がありません</translation>
+        </message>
+        <message>
+            <source>The selected object is no longer available.</source>
+            <translation>選択したオブジェクトは利用できなくなりました。</translation>
+        </message>
+        <message>
+            <source>Object changed during processing</source>
+            <translation>処理中にオブジェクトが変更されました</translation>
+        </message>
+        <message>
+            <source>Cannot crop the selected object.</source>
+            <translation>選択したオブジェクトを切り抜けません。</translation>
+        </message>
+        <message>
+            <source>Skipped attributes:</source>
+            <translation>スキップした属性:</translation>
+        </message>
+        <message>
+            <source>AI results will overwrite existing classification values for images in the selected range.</source>
+            <translation>AIの結果が選択範囲の画像の既存の分類値を上書きします。</translation>
+        </message>
+        <message>
+            <source>AI results will overwrite existing attribute values for all objects in the selected range.</source>
+            <translation>AIの結果が選択範囲内のすべてのオブジェクトの既存の属性値を上書きします。</translation>
+        </message>
+        <message>
+            <source>AI results will overwrite existing values for the selected object&#x27;s attributes.</source>
+            <translation>AIの結果が選択したオブジェクトの属性の既存値を上書きします。</translation>
+        </message>
+        <message>
+            <source>Previous object</source>
+            <translation>前のオブジェクト</translation>
+        </message>
+        <message>
+            <source>Next object</source>
+            <translation>次のオブジェクト</translation>
+        </message>
+        <message>
+            <source>Mask Background</source>
+            <translation>背景をマスク</translation>
+        </message>
+        <message>
+            <source>Search options...</source>
+            <translation>選択肢を検索...</translation>
+        </message>
+        <message>
+            <source>Annotation changed during processing</source>
+            <translation>処理中にアノテーションが変更されました</translation>
+        </message>
+        <message>
+                <location filename="../src/AnnotationWindow.cpp" line="2069"/>
+                <source>GroundingDINO API model</source>
+                <translation>GroundingDINO API モデル</translation>
+            </message>
+        <message>
+                <location filename="../src/AnnotationWindow.cpp" line="2101"/>
+                <source>GroundingDINO API token</source>
+                <translation>GroundingDINO API トークン</translation>
+            </message>
+        <message>
+                <location filename="../src/AnnotationWindow.cpp" line="2101"/>
+                <source>API token:</source>
+                <translation>API トークン:</translation>
+            </message>
+        <message>
+                <location filename="../src/AnnotationWindow.cpp" line="8174"/>
+                <source>Set API token...</source>
+                <translation>API トークンを設定...</translation>
+            </message>
+        <message>
+            <source>API token (set)</source>
+            <translation>API トークン（設定済み）</translation>
+        </message>
+            <message>
+            <source>Florence-2 task</source>
+            <translation>Florence-2 タスク</translation>
+        </message>
+        <message>
+            <source>Keywords (optional)</source>
+            <translation>キーワード（任意）</translation>
+        </message>
+        <message>
+            <source>Comma-separated keywords from the input text</source>
+            <translation>入力テキスト内のキーワードをカンマで区切ります</translation>
+        </message>
+        <message>
+            <source>Text token threshold</source>
+            <translation>テキストトークンのしきい値</translation>
+        </message>
+        <message>
+            <source>Enter objects separated by '.'</source>
+            <translation>対象を「.」で区切って入力してください</translation>
+        </message>
+        <message>
+            <source>Draw or select a region box before running this task</source>
+            <translation>このタスクの実行前に領域の枠を描画または選択してください</translation>
+        </message>
+        <message>
+            <source>SAM2.1 model catalog is unavailable</source>
+            <translation>SAM2.1 モデルカタログを利用できません</translation>
+        </message>
+        <message>
+            <source>SAM2.1 model cache is unavailable</source>
+            <translation>SAM2.1 モデルキャッシュを利用できません</translation>
+        </message>
+        <message>
+            <source>Place the converted Florence-2 model in %1</source>
+            <translation>変換済みの Florence-2 モデルを %1 に配置してください</translation>
+        </message>
+        <message>
+            <source>Cropping</source>
+            <translation>切り抜き</translation>
+        </message>
+        <message>
+            <source>Segment the prompt box with 20% padding and restore image coordinates</source>
+            <translation>プロンプト枠に 20% の余白を追加して分割し、元画像の座標に戻します</translation>
+        </message>
     </context>
     <context>
         <name>AnnotationWorker</name>
@@ -4429,6 +4823,161 @@ AICore GGML タスクで動作。</translation>
             <source>Unable to load the RelateAnything detector</source>
             <translation>RelateAnything 検出器を読み込めません</translation>
         </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2064" />
+            <source>WeVisOne-VL task</source>
+            <translation>WeVisOne-VL タスク</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2068" />
+            <source>Object Detection</source>
+            <translation>物体検出</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2070" />
+            <source>Referring Localization</source>
+            <translation>指示表現の局在化</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2071" />
+            <source>Pointing</source>
+            <translation>ポイント指示</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2072" />
+            <source>Counting with Boxes</source>
+            <translation>矩形でカウント</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2074" />
+            <source>Counting with Points</source>
+            <translation>点でカウント</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2082" />
+            <source>OCR</source>
+            <translation>文字認識（OCR）</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2075" />
+            <source>Text Grounding</source>
+            <translation>テキストの局在化</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2077" />
+            <source>Text Segmentation</source>
+            <translation>テキストのセグメンテーション</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2078" />
+            <source>Text Matting</source>
+            <translation>テキストのマッティング</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2080" />
+            <source>Visual Prompting</source>
+            <translation>ビジュアルプロンプト</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2081" />
+            <source>Freeform</source>
+            <translation>自由記述</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2083" />
+            <source>Text to find</source>
+            <translation>検索するテキスト</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2084" />
+            <source>Category or expression</source>
+            <translation>カテゴリまたは表現</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="12950" />
+            <source>Enter a category or expression</source>
+            <translation>カテゴリまたは表現を入力してください</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="12956" />
+            <source>Select a reference box for Visual Prompting</source>
+            <translation>ビジュアルプロンプト用に参照矩形を 1 つ選択してください</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="13241" />
+            <source>WeVisOne-VL partner model unavailable</source>
+            <translation>WeVisOne-VL のペアモデルを利用できません</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="13585" />
+            <source>Select at least one visible rectangle for a visual prompt</source>
+            <translation>ビジュアルプロンプト用に表示中の矩形を 1 つ以上選択してください</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="2137" />
+            <source>Adjust mask fineness: lower=finer, higher=coarser [Default: 0.001]</source>
+            <translation>マスクの精細度を調整：低いほど細かく、高いほど粗くなります [既定値: 0.001]</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="8116" />
+            <source>Replace (Off)</source>
+            <translation>置換 (オフ)</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="8117" />
+            <source>Replace (On)</source>
+            <translation>置換 (オン)</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="8119" />
+            <source>Existing shapes will be preserved during updates. Click to switch to overwriting.</source>
+            <translation>更新時に既存のシェイプを保持します。クリックすると上書きに切り替わります。</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWindow.cpp" line="8121" />
+            <source>Existing shapes will be overwritten by new shapes during updates. Click to switch to preserving.</source>
+            <translation>更新時に既存のシェイプが新しいシェイプで上書きされます。クリックすると保持に切り替わります。</translation>
+        </message>
+            <message>
+            <source>The selected grounding model has a different family</source>
+            <translation>選択した検出モデルの系列が異なります</translation>
+        </message>
+        <message>
+            <source>Unsupported OpenVision output mode</source>
+            <translation>未対応の OpenVision 出力モードです</translation>
+        </message>
+        <message>
+            <source>Cannot allocate SAM options</source>
+            <translation>SAM オプションを確保できません</translation>
+        </message>
+        <message>
+            <source>OpenVision requires SAM2 on the selected backend</source>
+            <translation>OpenVision には選択したバックエンド上の SAM2 が必要です</translation>
+        </message>
+        <message>
+            <source>Enter text, a visual box, or a point prompt</source>
+            <translation>テキスト、視覚プロンプトの枠、または点を指定してください</translation>
+        </message>
+        <message>
+            <source>%1 annotations</source>
+            <translation>%1 件のアノテーション</translation>
+        </message>
+        <message>
+            <source>Unknown Florence-2 task</source>
+            <translation>不明な Florence-2 タスクです</translation>
+        </message>
+        <message>
+            <source>Draw a region box before running this task</source>
+            <translation>このタスクの実行前に領域の枠を描画してください</translation>
+        </message>
+        <message>
+            <source>%1: %2 regions</source>
+            <translation>%1: %2 個の領域</translation>
+        </message>
+        <message>
+            <source>Unsupported grounding output mode</source>
+            <translation>未対応のグラウンディング出力モード</translation>
+        </message>
     </context>
     <context>
         <name>LomaBridgeDialog</name>
@@ -4594,12 +5143,847 @@ AICore GGML タスクで動作。</translation>
             <source>Select a published matching model for each role</source>
             <translation>各役割に公開済みのマッチングモデルを選択してください</translation>
         </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="353" />
+            <source>Unknown WeVisOne-VL model</source>
+            <translation>不明な WeVisOne-VL モデルです</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="359" />
+            <source>Unable to create WeVisOne-VL options</source>
+            <translation>WeVisOne-VL のオプションを作成できません</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="384" />
+            <source>Unable to load WeVisOne-VL model</source>
+            <translation>WeVisOne-VL モデルを読み込めません</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="1771" />
+            <source>WeVisOne-VL inference failed</source>
+            <translation>WeVisOne-VL の推論に失敗しました</translation>
+        </message>
+        <message>
+            <location filename="../src/AnnotationWorker.cpp" line="1774" />
+            <source>object</source>
+            <translation>オブジェクト</translation>
+        </message>
+    </context>
+    <context>
+        <name>PointCloudCameraConfigurationDialog</name>
+        <message>
+            <source>Remove camera</source>
+            <translation>カメラを削除</translation>
+        </message>
+        <message>
+            <source>Browse…</source>
+            <translation>参照…</translation>
+        </message>
+        <message>
+            <source>JSON files (*.json)</source>
+            <translation>JSON ファイル (*.json)</translation>
+        </message>
+        <message>
+            <source>Camera image</source>
+            <translation>カメラ画像</translation>
+        </message>
+        <message>
+            <source>Add camera</source>
+            <translation>カメラを追加</translation>
+        </message>
+        <message>
+            <source>Cancel</source>
+            <translation>キャンセル</translation>
+        </message>
+        <message>
+            <source>OK</source>
+            <translation>OK</translation>
+        </message>
+        <message>
+            <source>Camera %1</source>
+            <translation>カメラ %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>PointCloudCameraPanel</name>
+        <message>
+            <source>Wheel: zoom · Arrows: switch camera</source>
+            <translation>ホイール：ズーム · 矢印：カメラ切り替え</translation>
+        </message>
+        <message>
+            <source>Drag to resize camera image</source>
+            <translation>ドラッグしてカメラ画像の表示サイズを変更</translation>
+        </message>
+        <message>
+            <source>Projected points</source>
+            <translation>投影点</translation>
+        </message>
+        <message>
+            <source>Load calibration to overlay points.</source>
+            <translation>点群を重ねて表示するには、キャリブレーションを読み込んでください。</translation>
+        </message>
+        <message>
+            <source>Projected 3D boxes</source>
+            <translation>3Dボックスの投影</translation>
+        </message>
+        <message>
+            <source>Projection settings</source>
+            <translation>投影設定</translation>
+        </message>
+        <message>
+            <source>Point cloud colors</source>
+            <translation>点群の色</translation>
+        </message>
+        <message>
+            <source>Depth</source>
+            <translation>奥行き</translation>
+        </message>
+        <message>
+            <source>Color</source>
+            <translation>色</translation>
+        </message>
+        <message>
+            <source>Point size</source>
+            <translation>点のサイズ</translation>
+        </message>
+        <message>
+            <source>Reset point size (1 px)</source>
+            <translation>点のサイズをリセット (1 px)</translation>
+        </message>
+        <message>
+            <source>Opacity</source>
+            <translation>不透明度</translation>
+        </message>
+        <message>
+            <source>Reset opacity (65%)</source>
+            <translation>不透明度をリセット (65%)</translation>
+        </message>
+        <message>
+            <source>Near → Far</source>
+            <translation>近 → 遠</translation>
+        </message>
+        <message>
+            <source>Fit image</source>
+            <translation>画像を表示範囲に収める</translation>
+        </message>
+        <message>
+            <source>Image size %1 x %2 does not match calibration %3 x %4. Projection disabled.</source>
+            <translation>画像サイズ %1 x %2 がキャリブレーションのサイズ %3 x %4 と一致しないため、投影を無効にしました。</translation>
+        </message>
+        <message>
+            <source>Near %1 → Far %2</source>
+            <translation>近 %1 → 遠 %2</translation>
+        </message>
+        <message>
+            <source>Camera depth in point-cloud units. Colors use the 2nd–98th percentile of this frame; values outside the range are clipped.</source>
+            <translation>点群と同じ単位でのカメラからの奥行きです。色の範囲にはこのフレームの2～98パーセンタイルを使用し、範囲外の値は上下限に合わせます。</translation>
+        </message>
+        <message>
+            <source>No matching camera image for this frame.</source>
+            <translation>このフレームに対応するカメラ画像がありません。</translation>
+        </message>
+        <message>
+            <source>Open a point cloud to view its camera image.</source>
+            <translation>対応するカメラ画像を表示するには、点群を開いてください。</translation>
+        </message>
+    </context>
+    <context>
+        <name>PointCloudControls</name>
+        <message>
+            <source>Keyboard shortcuts</source>
+            <translation>キーボードショートカット</translation>
+        </message>
+        <message>
+            <source>Search shortcuts</source>
+            <translation>ショートカットを検索</translation>
+        </message>
+        <message>
+            <source>No matching shortcuts</source>
+            <translation>一致するショートカットはありません</translation>
+        </message>
+    </context>
+    <context>
+        <name>PointCloudCuboidView</name>
+        <message>
+            <source>Restore view</source>
+            <translation>ビューを元に戻す</translation>
+        </message>
+        <message>
+            <source>Expand view</source>
+            <translation>ビューを拡大</translation>
+        </message>
+    </context>
+    <context>
+        <name>PointCloudListWidget</name>
+        <message>
+            <source>Unlock</source>
+            <translation>ロック解除</translation>
+        </message>
+        <message>
+            <source>Lock</source>
+            <translation>ロック</translation>
+        </message>
+        <message>
+            <source>Hide</source>
+            <translation>非表示</translation>
+        </message>
+        <message>
+            <source>Show</source>
+            <translation>表示</translation>
+        </message>
+        <message>
+            <source>Unlock before deleting</source>
+            <translation>削除する前にロックを解除してください</translation>
+        </message>
+        <message>
+            <source>This item cannot be deleted</source>
+            <translation>この項目は削除できません</translation>
+        </message>
+    </context>
+    <context>
+        <name>PointCloudPointSizePopup</name>
+        <message>
+            <source>Scroll to adjust point size</source>
+            <translation>スクロールして点のサイズを調整</translation>
+        </message>
+        <message>
+            <source>Point size (%1 px)</source>
+            <translation>点のサイズ（%1 px）</translation>
+        </message>
+    </context>
+    <context>
+        <name>PointCloudPointSizeSlider</name>
+        <message>
+            <source>Point size (px)</source>
+            <translation>点のサイズ（px）</translation>
+        </message>
+    </context>
+    <context>
+        <name>PointCloudTaskDialog</name>
+        <message>
+            <source>Create task</source>
+            <translation>タスクを作成</translation>
+        </message>
+        <message>
+            <source>Task and classes</source>
+            <translation>タスクとクラス</translation>
+        </message>
+        <message>
+            <source>Point clouds</source>
+            <translation>点群</translation>
+        </message>
+        <message>
+            <source>Camera images</source>
+            <translation>カメラ画像</translation>
+        </message>
+        <message>
+            <source>This step is optional. You can create the task now.</source>
+            <translation>この手順は省略できます。今すぐタスクを作成できます。</translation>
+        </message>
+        <message>
+            <source>Save labels</source>
+            <translation>ラベルを保存</translation>
+        </message>
+        <message>
+            <source>Back</source>
+            <translation>戻る</translation>
+        </message>
+        <message>
+            <source>Next</source>
+            <translation>次へ</translation>
+        </message>
+        <message>
+            <source>Task:</source>
+            <translation>タスク:</translation>
+        </message>
+        <message>
+            <source>Det</source>
+            <translation>検出</translation>
+        </message>
+        <message>
+            <source>Seg</source>
+            <translation>セグメンテーション</translation>
+        </message>
+        <message>
+            <source>Classes:</source>
+            <translation>クラス:</translation>
+        </message>
+        <message>
+            <source>New class</source>
+            <translation>クラスを追加</translation>
+        </message>
+        <message>
+            <source>Load classes</source>
+            <translation>クラスを読み込む</translation>
+        </message>
+        <message>
+            <source>Class 1</source>
+            <translation>クラス 1</translation>
+        </message>
+        <message>
+            <source>Point cloud directory</source>
+            <translation>点群ディレクトリ</translation>
+        </message>
+        <message>
+            <source>Optional — defaults to the point cloud directory</source>
+            <translation>省略可。既定では点群ディレクトリです</translation>
+        </message>
+        <message>
+            <source>Save directory</source>
+            <translation>保存先ディレクトリ</translation>
+        </message>
+        <message>
+            <source>Browse…</source>
+            <translation>参照…</translation>
+        </message>
+        <message>
+            <source>Class definitions (*.json)</source>
+            <translation>クラス定義 (*.json)</translation>
+        </message>
+        <message>
+            <source>This file does not contain classes for the selected task.</source>
+            <translation>このファイルには、選択したタスクのクラスが含まれていません。</translation>
+        </message>
+        <message>
+            <source>Replace all %1 classes in this setup with this file?</source>
+            <translation>現在の設定にある %1 個のクラスをすべてこのファイルで置き換えますか？</translation>
+        </message>
+        <message>
+            <source>Each class needs a name and a unique ID.</source>
+            <translation>各クラスには名前と一意の ID が必要합니다.</translation>
+        </message>
+        <message>
+            <source>Detection class names must be unique</source>
+            <translation>検出クラス名は一意である必要があります</translation>
+        </message>
+        <message>
+            <source>Add at least one class.</source>
+            <translation>クラスを 1 つ以上追加してください。</translation>
+        </message>
+        <message>
+            <source>Choose a point cloud directory.</source>
+            <translation>点群ディレクトリを選択してください。</translation>
+        </message>
+        <message>
+            <source>Choose a writable save directory.</source>
+            <translation>書き込み可能な保存先ディレクトリを選択してください。</translation>
+        </message>
+        <message>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="88"/>
+                <source>Class ID</source>
+                <translation>クラス ID</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="90"/>
+                <source>Class name</source>
+                <translation>クラス名</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="93"/>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="124"/>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="132"/>
+                <source>Choose color</source>
+                <translation>色を選択</translation>
+            </message>
+        <message>
+                <location filename="../src/PointCloudTaskDialog.cpp" line="100"/>
+                <source>Delete class</source>
+                <translation>クラスを削除</translation>
+            </message>
     </context>
     <context>
         <name>PointCloudWindow</name>
         <message>
+            <source>Reviewed</source>
+            <translation>確認済み</translation>
+        </message>
+        <message>
+            <source>Not reviewed</source>
+            <translation>未確認</translation>
+        </message>
+        <message>
+            <source> [locked]</source>
+            <translation>（ロック中）</translation>
+        </message>
+        <message>
+            <source>3D</source>
+            <translation>3D</translation>
+        </message>
+        <message>
+            <source>The OpenGL viewport is not ready for selection.</source>
+            <translation>OpenGL ビューポートは選択の準備ができていません。</translation>
+        </message>
+        <message>
+            <source>Point Cloud</source>
+            <translation>点群</translation>
+        </message>
+        <message>
+            <source>Point cloud files</source>
+            <translation>点群ファイル</translation>
+        </message>
+        <message>
+            <source>Create task</source>
+            <translation>タスクを作成</translation>
+        </message>
+        <message>
+            <source>Save as</source>
+            <translation>名前を付けて保存</translation>
+        </message>
+        <message>
+            <source>Save point labels and associated 3D cuboids to another location.</source>
+            <translation>点ラベルと関連する 3D 直方体を別の場所に保存します。</translation>
+        </message>
+        <message>
+            <source>Upload</source>
+            <translation>アップロード</translation>
+        </message>
+        <message>
+            <source>Import 3D objects into the current sequence.</source>
+            <translation>3D オブジェクトを現在のシーケンスにインポートします。</translation>
+        </message>
+        <message>
+            <source>Export</source>
+            <translation>エクスポート</translation>
+        </message>
+        <message>
+            <source>Export 3D objects from all frames.</source>
+            <translation>すべてのフレームの 3D オブジェクトをエクスポートします。</translation>
+        </message>
+        <message>
+            <source>Keyboard shortcuts</source>
+            <translation>キーボードショートカット</translation>
+        </message>
+        <message>
+            <source>Help</source>
+            <translation>ヘルプ</translation>
+        </message>
+        <message>
+            <source>Toggle Frames panel</source>
+            <translation>フレームパネルの切り替え</translation>
+        </message>
+        <message>
+            <source>Frames</source>
+            <translation>フレーム</translation>
+        </message>
+        <message>
+            <source>Mark as not reviewed</source>
+            <translation>未確認としてマーク</translation>
+        </message>
+        <message>
+            <source>Mark as reviewed</source>
+            <translation>確認済みとしてマーク</translation>
+        </message>
+        <message>
+            <source>Open this frame before marking it as reviewed.</source>
+            <translation>確認済みとしてマークする前に、このフレームを開いてください。</translation>
+        </message>
+        <message>
+            <source>Show camera controls</source>
+            <translation>カメラ操作を表示</translation>
+        </message>
+        <message>
+            <source>Show camera images</source>
+            <translation>カメラ画像を表示</translation>
+        </message>
+        <message>
+            <source>Hide camera images</source>
+            <translation>カメラ画像を非表示</translation>
+        </message>
+        <message>
+            <source>Hide three views</source>
+            <translation>三面図を非表示</translation>
+        </message>
+        <message>
+            <source>Toggle task panel</source>
+            <translation>タスクパネルの切り替え</translation>
+        </message>
+        <message>
+            <source>Move camera up</source>
+            <translation>カメラを上へ移動</translation>
+        </message>
+        <message>
+            <source>Zoom camera in</source>
+            <translation>カメラをズームイン</translation>
+        </message>
+        <message>
+            <source>Move camera down</source>
+            <translation>カメラを下へ移動</translation>
+        </message>
+        <message>
+            <source>Move camera left</source>
+            <translation>カメラを左へ移動</translation>
+        </message>
+        <message>
+            <source>Zoom camera out</source>
+            <translation>カメラをズームアウト</translation>
+        </message>
+        <message>
+            <source>Move camera right</source>
+            <translation>カメラを右へ移動</translation>
+        </message>
+        <message>
+            <source>Tilt camera up</source>
+            <translation>カメラを上へ傾ける</translation>
+        </message>
+        <message>
+            <source>Rotate camera left</source>
+            <translation>カメラを左へ回転</translation>
+        </message>
+        <message>
+            <source>Tilt camera down</source>
+            <translation>カメラを下へ傾ける</translation>
+        </message>
+        <message>
+            <source>Rotate camera right</source>
+            <translation>カメラを右へ回転</translation>
+        </message>
+        <message>
+            <source>Point cloud view</source>
+            <translation>点群ビュー</translation>
+        </message>
+        <message>
+            <source>Browse: left drag to rotate; right drag to pan</source>
+            <translation>閲覧：左ドラッグで回転、右ドラッグでパン</translation>
+        </message>
+        <message>
+            <source>Brush (Ctrl+wheel adjusts size)</source>
+            <translation>ブラシ（Ctrl+ホイールでサイズ調整）</translation>
+        </message>
+        <message>
+            <source>Polygon (Ctrl+left drag pans; wheel zooms)</source>
+            <translation>ポリゴン（Ctrl+左ドラッグでパン、ホイールでズーム）</translation>
+        </message>
+        <message>
+            <source>Finish polygon selection</source>
+            <translation>ポリゴン選択を完了</translation>
+        </message>
+        <message>
+            <source>Cancel unfinished selection</source>
+            <translation>未完了の選択をキャンセル</translation>
+        </message>
+        <message>
+            <source>Undo</source>
+            <translation>元に戻す</translation>
+        </message>
+        <message>
+            <source>Redo</source>
+            <translation>やり直す</translation>
+        </message>
+        <message>
+            <source>Fit all points</source>
+            <translation>すべての点にフィット</translation>
+        </message>
+        <message>
+            <source>Top view</source>
+            <translation>Top ビュー</translation>
+        </message>
+        <message>
+            <source>Front view</source>
+            <translation>Front ビュー</translation>
+        </message>
+        <message>
+            <source>Side view</source>
+            <translation>Side ビュー</translation>
+        </message>
+        <message>
+            <source>Reset view</source>
+            <translation>ビューをリセット</translation>
+        </message>
+        <message>
+            <source>Assign semantic</source>
+            <translation>セマンティックラベルを割り当て</translation>
+        </message>
+        <message>
+            <source>Create instance</source>
+            <translation>インスタンスを作成</translation>
+        </message>
+        <message>
+            <source>Add to current instance</source>
+            <translation>現在のインスタンスに追加</translation>
+        </message>
+        <message>
+            <source>Remove from current instance</source>
+            <translation>現在のインスタンスから削除</translation>
+        </message>
+        <message>
+            <source>Split current instance</source>
+            <translation>現在のインスタンスを分割</translation>
+        </message>
+        <message>
+            <source>Through selection: select all depths; off selects the surface</source>
+            <translation>貫通選択：すべての深さを選択します。オフの場合は表面のみを選択します</translation>
+        </message>
+        <message>
+            <source>Color</source>
+            <translation>色</translation>
+        </message>
+        <message>
+            <source>Semantic</source>
+            <translation>セマンティック</translation>
+        </message>
+        <message>
+            <source>Intensity</source>
+            <translation>反射強度</translation>
+        </message>
+        <message>
+            <source>Original</source>
+            <translation>元の色</translation>
+        </message>
+        <message>
+            <source>Instance</source>
+            <translation>インスタンス</translation>
+        </message>
+        <message>
+            <source>Rendering mode</source>
+            <translation>レンダリングモード</translation>
+        </message>
+        <message>
+            <source>Point size (px)</source>
+            <translation>点のサイズ（px）</translation>
+        </message>
+        <message>
+            <source>Toggle all classes</source>
+            <translation>すべてのクラスを切り替え</translation>
+        </message>
+        <message>
+            <source>Classes</source>
+            <translation>クラス</translation>
+        </message>
+        <message>
+            <source>Classes: ID / name / full-frame points</source>
+            <translation>クラス：ID / 名前 / フレーム全体の点数</translation>
+        </message>
+        <message>
+            <source>Locate instance</source>
+            <translation>インスタンスを探す</translation>
+        </message>
+        <message>
+            <source>Merge into current instance</source>
+            <translation>現在のインスタンスに統合</translation>
+        </message>
+        <message>
+            <source>Toggle all instances</source>
+            <translation>すべてのインスタンスを切り替え</translation>
+        </message>
+        <message>
+            <source>Instances</source>
+            <translation>インスタンス</translation>
+        </message>
+        <message>
+            <source>Delete instance</source>
+            <translation>インスタンスを削除</translation>
+        </message>
+        <message>
+            <source>Instances: class / ID / full-frame points</source>
+            <translation>インスタンス：クラス / ID / フレーム全体の点数</translation>
+        </message>
+        <message>
+            <source>Segmentation</source>
+            <translation>セグメンテーション</translation>
+        </message>
+        <message>
+            <source>Lock all classes</source>
+            <translation>すべてのクラスをロック</translation>
+        </message>
+        <message>
+            <source>Labels</source>
+            <translation>ラベル</translation>
+        </message>
+        <message>
+            <source>Lock all objects</source>
+            <translation>すべてのオブジェクトをロック</translation>
+        </message>
+        <message>
+            <source>Toggle all objects</source>
+            <translation>すべてのオブジェクトを切り替え</translation>
+        </message>
+        <message>
+            <source>Objects</source>
+            <translation>オブジェクト</translation>
+        </message>
+        <message>
+            <source>Delete object</source>
+            <translation>オブジェクトを削除</translation>
+        </message>
+        <message>
+            <source>Detection</source>
+            <translation>検出</translation>
+        </message>
+        <message>
+            <source>3D Detection</source>
+            <translation>3D 検出</translation>
+        </message>
+        <message>
+            <source>Draw cuboid</source>
+            <translation>直方体を描画</translation>
+        </message>
+        <message>
+            <source>Focus cuboid</source>
+            <translation>直方体にフォーカス</translation>
+        </message>
+        <message>
+            <source>Delete cuboid</source>
+            <translation>直方体を削除</translation>
+        </message>
+        <message>
+            <source>Duplicate cuboid</source>
+            <translation>直方体を複製</translation>
+        </message>
+        <message>
+            <source>Copy / Paste cuboid</source>
+            <translation>直方体をコピー / ペースト</translation>
+        </message>
+        <message>
+            <source>Pan 3D view</source>
+            <translation>3D ビューをパン</translation>
+        </message>
+        <message>
+            <source>Right drag</source>
+            <translation>右ドラッグ</translation>
+        </message>
+        <message>
+            <source>Rotate 3D view</source>
+            <translation>3D ビューを回転</translation>
+        </message>
+        <message>
+            <source>Left drag</source>
+            <translation>左ドラッグ</translation>
+        </message>
+        <message>
+            <source>Edit cuboid in side views</source>
+            <translation>三面図で直方体を編集</translation>
+        </message>
+        <message>
+            <source>Left or right drag on the box or handles</source>
+            <translation>ボックスまたはハンドルを左/右ドラッグ</translation>
+        </message>
+        <message>
+            <source>Move cuboid</source>
+            <translation>直方体を移動</translation>
+        </message>
+        <message>
+            <source>Arrow keys</source>
+            <translation>矢印キー</translation>
+        </message>
+        <message>
+            <source>3D camera</source>
+            <translation>3D カメラ</translation>
+        </message>
+        <message>
+            <source>Tools</source>
+            <translation>ツール</translation>
+        </message>
+        <message>
+            <source>Editing</source>
+            <translation>編集</translation>
+        </message>
+        <message>
+            <source>Navigation</source>
+            <translation>ナビゲーション</translation>
+        </message>
+        <message>
+            <source>Previous frame</source>
+            <translation>前のフレーム</translation>
+        </message>
+        <message>
+            <source>Next frame</source>
+            <translation>次のフレーム</translation>
+        </message>
+        <message>
+            <source>Mouse controls</source>
+            <translation>マウス操作</translation>
+        </message>
+        <message>
+            <source>Pan (Browse)</source>
+            <translation>パン（閲覧）</translation>
+        </message>
+        <message>
+            <source>Middle drag</source>
+            <translation>中ドラッグ</translation>
+        </message>
+        <message>
+            <source>Rotate</source>
+            <translation>回転</translation>
+        </message>
+        <message>
+            <source>Zoom</source>
+            <translation>ズーム</translation>
+        </message>
+        <message>
+            <source>Wheel</source>
+            <translation>ホイール</translation>
+        </message>
+        <message>
+            <source>Adjust brush size</source>
+            <translation>ブラシサイズを調정</translation>
+        </message>
+        <message>
+            <source>Ctrl+Wheel</source>
+            <translation>Ctrl+ホイール</translation>
+        </message>
+        <message>
+            <source>Pan (Polygon)</source>
+            <translation>パン（ポリゴン）</translation>
+        </message>
+        <message>
+            <source>Ctrl+Left drag</source>
+            <translation>Ctrl+左ドラッグ</translation>
+        </message>
+        <message>
+            <source>Double-click</source>
+            <translation>ダブルクリック</translation>
+        </message>
+        <message>
+            <source>Hide camera controls</source>
+            <translation>カメラ操作を非表示</translation>
+        </message>
+        <message>
+            <source>Show three views</source>
+            <translation>三面図を表示</translation>
+        </message>
+        <message>
+            <source>Move the preview in 3D and double-click to create; or draw a rectangle in Top, Front or Side. Esc cancels.</source>
+            <translation>3D ビューでプレビューを動かしてダブルクリックで作成します。または、Top、Front、Side ビューで矩形を描きます。Esc でキャンセルします。</translation>
+        </message>
+        <message>
+            <source>Unlock the class before unlocking its instances.</source>
+            <translation>インスタンスのロックを解除する前に、クラスのロックを解除してください。</translation>
+        </message>
+        <message>
+            <source>Unlock the class or instance before deleting it.</source>
+            <translation>削除する前に、クラスまたはインスタンスのロックを解除してください。</translation>
+        </message>
+        <message>
+            <source>Delete instance %1 of class %2 from all %3 points, including %4 hidden points? Semantic labels are retained.</source>
+            <translation>クラス %2 のインスタンス %1 を、非表示の %4 点を含む全 %3 点から削除しますか？セマンティックラベルは保持されます。</translation>
+        </message>
+        <message>
+            <source>Adjust display filters to reveal the entire current instance?</source>
+            <translation>現在のインスタンス全体が表示されるように表示フィルターを調整しますか？</translation>
+        </message>
+        <message>
+            <source>Select at least two instances. The current row is the retained target.</source>
+            <translation>インスタンスを 2 つ以上選択してください。現在の行が保持される対象です。</translation>
+        </message>
+        <message>
+            <source>Instances from different semantic classes cannot be merged.</source>
+            <translation>異なるセマンティッククラスのインスタンスは統合できません。</translation>
+        </message>
+        <message>
+            <source>Merge %1 points, including %2 hidden points, into instance %3? The target ID is retained.</source>
+            <translation>%2 点の非表示点を含む %1 点をインスタンス %3 に統合しますか？対象の ID は保持されます。</translation>
+        </message>
+        <message>
+            <source>Create a new task to change the task type.</source>
+            <translation>タスクの種類を変更するには、新しいタスクを作成してください。</translation>
+        </message>
+        <message>
             <source>Loading and validating point cloud…</source>
             <translation>点群を読み込み検証しています…</translation>
+        </message>
+        <message>
+            <source>Cancel</source>
+            <translation>キャンセル</translation>
         </message>
         <message>
             <source>Point-cloud loading failed</source>
@@ -4614,552 +5998,308 @@ AICore GGML タスクで動作。</translation>
             <translation>読み込み中に点群ワークスペースが変更されました</translation>
         </message>
         <message>
-            <source>Wait for point-cloud loading to finish</source>
-            <translation>点群の読み込みが完了するまでお待ちください</translation>
+            <source>Save complete frame labels</source>
+            <translation>フレーム全体のラベルを保存</translation>
         </message>
         <message>
-            <source>The OpenGL viewport is not ready for selection.</source>
-            <translation>OpenGL ビューポートは選択の準備ができていません。</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="414" />
-            <source>Point cloud annotation</source>
-            <translation>点群アノテーション</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="416" />
-            <source>Point cloud files</source>
-            <translation>点群ファイル</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="417" />
-            <source>Open file</source>
-            <translation>ファイルを開く</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="419" />
-            <source>Open point cloud</source>
-            <translation>点群を開く</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="420" />
-            <source>Point clouds (*.bin *.ply)</source>
-            <translation>点群 (*.bin *.ply)</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="423" />
-            <source>Open dir</source>
-            <translation>フォルダーを開く</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="424" />
-            <source>Output dir</source>
-            <translation>出力フォルダー</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="426" />
-            <source>Label output directory</source>
-            <translation>ラベル出力ディレクトリ</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="429" />
-            <source>Load classes</source>
-            <translation>クラスを読み込む</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="431" />
-            <source>Save classes</source>
-            <translation>クラスを保存</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="433" />
-            <location filename="../src/PointCloudWindow.cpp" line="974" />
-            <source>New class</source>
-            <translation>新規クラス</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="434" />
-            <location filename="../src/PointCloudWindow.cpp" line="974" />
-            <source>Edit class</source>
-            <translation>クラスを編集</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="435" />
-            <source>Remove class</source>
-            <translation>クラスを削除</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="438" />
-            <source>Save</source>
-            <translation>保存</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="440" />
-            <source>Save as</source>
-            <translation>名前を付けて保存</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="441" />
-            <source>Undo</source>
-            <translation>元に戻す</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="445" />
-            <source>Redo</source>
-            <translation>やり直す</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="464" />
-            <source>Semantic class</source>
-            <translation>セマンティッククラス</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="469" />
-            <source>Operation</source>
-            <translation>操作</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="471" />
-            <source>Assign semantic</source>
-            <translation>セマンティックラベルを割り当て</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="473" />
-            <source>Create instance</source>
-            <translation>インスタンスを作成</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="475" />
-            <source>Add to instance</source>
-            <translation>インスタンスに追加</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="477" />
-            <source>Remove from instance</source>
-            <translation>インスタンスから削除</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="479" />
-            <source>Split instance</source>
-            <translation>インスタンスを分割</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="482" />
-            <source>Instance ID</source>
-            <translation>インスタンス ID</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="486" />
-            <source>Class visibility</source>
-            <translation>クラスの表示</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="490" />
-            <source>Instance visibility</source>
-            <translation>インスタンスの表示</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="533" />
-            <source>Finish polygon</source>
-            <translation>ポリゴンを確定</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="535" />
-            <source>Cancel polygon</source>
-            <translation>ポリゴンを取り消し</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="537" />
-            <source>Fit</source>
-            <translation>フィット</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="542" />
-            <source>Through selection</source>
-            <translation>貫通選択</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="547" />
-            <source>Semantic</source>
-            <translation>セマンティック</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="547" />
-            <source>Intensity</source>
-            <translation>反射強度</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="547" />
-            <source>RGB</source>
-            <translation>RGB</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="547" />
-            <source>Instance</source>
-            <translation>インスタンス</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="556" />
-            <source>Point size (px)</source>
-            <translation>点のサイズ（px）</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="563" />
-            <source>Brush size (px)</source>
-            <translation>ブラシサイズ（px）</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="606" />
-            <source>Open point cloud directory</source>
-            <translation>点群フォルダーを開く</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="616" />
-            <source>No BIN or PLY files found</source>
-            <translation>BIN または PLY ファイルが見つかりません</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="662" />
-            <source>Save point labels</source>
-            <translation>点ラベルを保存</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="663" />
             <source>Point labels (*.label)</source>
             <translation>点ラベル (*.label)</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="679" />
+            <source>Save labels for %1 as %2? Keep this association when reopening.</source>
+            <translation>%1 のラベルを %2 として保存しますか？再度開いたときもこの関連付けを保持します。</translation>
+        </message>
+        <message>
+            <source>Labels: %1. Class definitions: %2.</source>
+            <translation>ラベル：%1。クラス定義：%2。</translation>
+        </message>
+        <message>
+            <source>Unlabeled only</source>
+            <translation>未ラベルのみ</translation>
+        </message>
+        <message>
+            <source>Unsaved point cloud work</source>
+            <translation>未保存の点群の作業</translation>
+        </message>
+        <message>
             <source>Labels or class definitions have unsaved changes. Save before leaving?</source>
             <translation>ラベルまたはクラス定義に未保存の変更があります。終了前に保存しますか？</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="702" />
-            <source>Semantic ID must be from 0 to 65535</source>
-            <translation>セマンティック ID は 0〜65535 である必要があります</translation>
+            <source>No editable points selected.</source>
+            <translation>編集可能な点が選択されていません。</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="717" />
-            <source>%1 points  |  %2</source>
-            <translation>%1 点  |  %2</translation>
+            <source>Modified %1 points.</source>
+            <translation>%1 点を変更しました。</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="720" />
-            <source>Unsaved</source>
-            <translation>未保存</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="722" />
-            <source>Point cloud annotation - %1%2</source>
-            <translation>点群アノテーション - %1%2</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="747" />
-            <location filename="../src/PointCloudWindow.cpp" line="987" />
-            <location filename="../src/PointCloudWindow.cpp" line="998" />
             <source>Class %1</source>
             <translation>クラス %1</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="749" />
-            <source>%1 (%2) - %3 points</source>
-            <translation>%1（%2）- %3 点</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="776" />
-            <source>Instance %1</source>
-            <translation>インスタンス %1</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="818" />
-            <source>%1  (%2)</source>
+            <source>%1 (%2)</source>
             <translation>%1（%2）</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="826" />
-            <source>Load class definitions</source>
-            <translation>クラス定義を読み込む</translation>
+            <source>%1 (%2) · %3</source>
+            <translation>%1（%2）· %3</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="827" />
-            <location filename="../src/PointCloudWindow.cpp" line="940" />
-            <source>Class definitions (*.json)</source>
-            <translation>クラス定義 (*.json)</translation>
+            <source>%1 · #%2 · %3</source>
+            <translation>%1 · #%2 · %3</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="832" />
-            <source>Replace unsaved class definitions? Point labels retain their original IDs.</source>
-            <translation>未保存のクラス定義を置き換えますか？点ラベルは元の ID を保持します。</translation>
+            <source>Classes (%1)</source>
+            <translation>クラス（%1）</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="852" />
+            <source>Instances (%1)</source>
+            <translation>インスタンス（%1）</translation>
+        </message>
+        <message>
+            <source>Unlock all classes</source>
+            <translation>すべてのクラスのロックを解除</translation>
+        </message>
+        <message>
+            <source>Unlock all objects</source>
+            <translation>すべてのオブジェクトのロックを解除</translation>
+        </message>
+        <message>
+            <source>Labels (%1)</source>
+            <translation>ラベル（%1）</translation>
+        </message>
+        <message>
+            <source>Objects (%1)</source>
+            <translation>オブジェクト（%1）</translation>
+        </message>
+        <message>
+            <source>Modified</source>
+            <translation>変更あり</translation>
+        </message>
+        <message>
+            <source>Saved</source>
+            <translation>保存済み</translation>
+        </message>
+        <message>
+            <source>No result file</source>
+            <translation>結果ファイルがありません</translation>
+        </message>
+        <message>
+            <source>%1 points · %2 visible · %3 unlabeled · %4</source>
+            <translation>%1 点 · %2 点表示 · %3 点未ラベル · %4</translation>
+        </message>
+        <message>
+            <source> · %1 cuboids</source>
+            <translation> · 直方体 %1 個</translation>
+        </message>
+        <message>
+            <source>No points match the display filters. Check the class and instance eye icons.</source>
+            <translation>表示フィルターに一致する点がありません。クラスとインスタンスの目のアイコンを確認してください。</translation>
+        </message>
+        <message>
+            <source>Wait for point-cloud loading to finish</source>
+            <translation>点群の読み込みが完了するまでお待ちください</translation>
+        </message>
+        <message>
             <source>Invalid class configuration JSON</source>
             <translation>クラス設定 JSON が無効です</translation>
         </message>
         <message>
-            <location filename="../src/PointCloudWindow.cpp" line="859" />
             <source>Class configuration requires version 1</source>
             <translation>クラス設定はバージョン 1 が必要です</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="876" />
-            <source>Invalid or duplicate class entry</source>
-            <translation>クラス項目が無効または重複しています</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="884" />
-            <source>Class configuration needs ID 0</source>
-            <translation>クラス設定には ID 0 が必要です</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="911" />
-            <source>Class definitions must use a separate JSON file.</source>
-            <translation>クラス定義には別のJSONファイルを使用してください。</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="938" />
-            <source>Save class definitions</source>
-            <translation>クラス定義を保存</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="945" />
-            <source>Class configuration must use .json</source>
-            <translation>クラス設定は .json を使用する必要があります</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="969" />
-            <source>Select a class to edit</source>
-            <translation>編集するクラスを選択</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1001" />
-            <location filename="../src/PointCloudWindow.cpp" line="1004" />
-            <source>Choose color</source>
-            <translation>色を選択</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1012" />
-            <source>Semantic ID</source>
-            <translation>セマンティックID</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1013" />
-            <source>Name</source>
-            <translation>名前</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1014" />
-            <source>Color</source>
-            <translation>色</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1031" />
-            <source>Class name cannot be empty</source>
-            <translation>クラス名は空にできません</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1036" />
-            <source>Color must use #RRGGBB</source>
-            <translation>色は #RRGGBB 形式である必要があります</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1041" />
-            <source>Semantic ID already exists</source>
-            <translation>セマンティック ID が既に存在します</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1064" />
-            <source>Select a removable class</source>
-            <translation>削除可能なクラスを選択</translation>
-        </message>
-        <message>
-            <location filename="../src/PointCloudWindow.cpp" line="1074" />
-            <source>Remove class %1 and clear %2 points in the current frame?</source>
-            <translation>クラス %1 を削除し、現在のフレームの %2 点をクリアしますか？</translation>
-        </message>
-        <message>
-            <source> (locked)</source>
-            <translation>（ロック中）</translation>
-        </message>
-        <message>
-            <source>3D object detection</source>
-            <translation>3D物体検出</translation>
-        </message>
-        <message>
-            <source>3D objects</source>
-            <translation>3Dオブジェクト</translation>
-        </message>
-        <message>
-            <source>Add camera</source>
-            <translation>カメラを追加</translation>
-        </message>
-        <message>
-            <source>Applying point-cloud annotations</source>
-            <translation>点群アノテーションを適用中</translation>
-        </message>
-        <message>
-            <source>Browse</source>
-            <translation>参照</translation>
-        </message>
-        <message>
-            <source>Calibration (*.json)</source>
-            <translation>キャリブレーション (*.json)</translation>
-        </message>
-        <message>
-            <source>Calibration JSON (optional)</source>
-            <translation>キャリブレーションJSON（任意）</translation>
-        </message>
-        <message>
-            <source>Camera calibration</source>
-            <translation>カメラキャリブレーション</translation>
-        </message>
-        <message>
-            <source>Camera image directory</source>
-            <translation>カメラ画像フォルダー</translation>
-        </message>
-        <message>
-            <source>Camera overlay</source>
-            <translation>カメラオーバーレイ</translation>
-        </message>
-        <message>
-            <source>Cancel</source>
-            <translation>キャンセル</translation>
-        </message>
-        <message>
-            <source>Center</source>
-            <translation>中心</translation>
-        </message>
-        <message>
-            <source>Class configuration</source>
-            <translation>クラス設定</translation>
         </message>
         <message>
             <source>Class configuration requires detection or segmentation classes</source>
             <translation>クラス設定には検出またはセグメンテーションのクラスが必要です</translation>
         </message>
         <message>
-            <source>Configure camera</source>
-            <translation>カメラを設定</translation>
+            <source>Class definitions must use a separate JSON file.</source>
+            <translation>クラス定義には別のJSONファイルを使用してください。</translation>
         </message>
         <message>
-            <source>Configure camera images</source>
-            <translation>カメラ画像を設定</translation>
+            <source>Top</source>
+            <translation>上面</translation>
         </message>
         <message>
-            <source>Copy</source>
-            <translation>コピー</translation>
-        </message>
-        <message>
-            <source>Dataset</source>
-            <translation>データセット</translation>
-        </message>
-        <message>
-            <source>Delete</source>
-            <translation>削除</translation>
-        </message>
-        <message>
-            <source>Delete this class and its %1 objects in the current frame? Point segmentation and other frames are preserved.</source>
-            <translation>このクラスと現在のフレーム内の%1個のオブジェクトを削除しますか？点のセグメンテーションと他のフレームは保持されます。</translation>
-        </message>
-        <message>
-            <source>Detection class names must be unique</source>
-            <translation>検出クラス名は重複できません</translation>
-        </message>
-        <message>
-            <source>Draw a rectangle in Top, Side or Front. Esc cancels.</source>
-            <translation>上面・側面・正面ビューに長方形を描画します。Escでキャンセルします。</translation>
-        </message>
-        <message>
-            <source>Draw cuboid</source>
-            <translation>直方体を描画</translation>
-        </message>
-        <message>
-            <source>Duplicate</source>
-            <translation>複製</translation>
-        </message>
-        <message>
-            <source>Edit object</source>
-            <translation>オブジェクトを編集</translation>
-        </message>
-        <message>
-            <source>Export 3D cuboids</source>
-            <translation>3D直方体をエクスポート</translation>
-        </message>
-        <message>
-            <source>Export 3D cuboids from all frames. Point segmentation is not included.</source>
-            <translation>全フレームの3D直方体をエクスポートします。点のセグメンテーションは含みません。</translation>
-        </message>
-        <message>
-            <source>Export point-cloud dataset</source>
-            <translation>点群データセットをエクスポート</translation>
-        </message>
-        <message>
-            <source>Exporting point-cloud dataset</source>
-            <translation>点群データセットをエクスポート中</translation>
-        </message>
-        <message>
-            <source>Fit to points</source>
-            <translation>点群にフィット</translation>
-        </message>
-        <message>
-            <source>Focus</source>
-            <translation>フォーカス</translation>
-        </message>
-        <message>
-            <source>Format</source>
-            <translation>形式</translation>
+            <source>Side</source>
+            <translation>側面</translation>
         </message>
         <message>
             <source>Front</source>
             <translation>正面</translation>
         </message>
         <message>
-            <source>Image directory</source>
-            <translation>画像フォルダー</translation>
+            <source>Select a nonzero class before drawing a cuboid.</source>
+            <translation>直方体を描画する前に0以外のクラスを選択してください。</translation>
         </message>
         <message>
-            <source>Import %1 cuboids into %2 matched frames, replacing %3 objects and adding %4 classes?</source>
-            <translation>%1個の直方体を一致する%2フレームにインポートし、%3個のオブジェクトを置換して%4個のクラスを追加しますか？</translation>
+            <source>Draw cuboid (N)</source>
+            <translation>直方体を描画 (N)</translation>
         </message>
         <message>
-            <source>Import 3D cuboids</source>
-            <translation>3D直方体をインポート</translation>
+            <source>Crop depth to selected cuboid</source>
+            <translation>選択した直方体の奥行きで切り抜く</translation>
         </message>
         <message>
-            <source>Import plan does not match this point-cloud sequence</source>
-            <translation>インポート計画がこの点群シーケンスと一致しません</translation>
+            <source>Edit object</source>
+            <translation>オブジェクトを編集</translation>
         </message>
         <message>
-            <source>Import point-cloud dataset</source>
-            <translation>点群データセットをインポート</translation>
+            <source>Focus</source>
+            <translation>フォーカス</translation>
         </message>
         <message>
-            <source>Include point-cloud files</source>
-            <translation>点群ファイルを含める</translation>
+            <source>Fit to points</source>
+            <translation>点群にフィット</translation>
         </message>
         <message>
-            <source>Lock / Unlock</source>
-            <translation>ロック / 解除</translation>
+            <source>Duplicate</source>
+            <translation>複製</translation>
         </message>
         <message>
-            <source>Locked</source>
-            <translation>ロック中</translation>
+            <source>Delete</source>
+            <translation>削除</translation>
+        </message>
+        <message>
+            <source>Copy</source>
+            <translation>コピー</translation>
+        </message>
+        <message>
+            <source>Paste</source>
+            <translation>貼り付け</translation>
         </message>
         <message>
             <source>Object class</source>
             <translation>オブジェクトクラス</translation>
         </message>
         <message>
+            <source>Center</source>
+            <translation>中心</translation>
+        </message>
+        <message>
+            <source>Size</source>
+            <translation>サイズ</translation>
+        </message>
+        <message>
+            <source>Rotation (deg)</source>
+            <translation>回転（度）</translation>
+        </message>
+        <message>
             <source>Occluded</source>
             <translation>遮蔽あり</translation>
+        </message>
+        <message>
+            <source>Locked</source>
+            <translation>ロック中</translation>
+        </message>
+        <message>
+            <source>Replace the existing cuboid file at %1?</source>
+            <translation>%1の既存の直方体ファイルを置換しますか？</translation>
+        </message>
+        <message>
+            <source>Saved %1 labels to %2.</source>
+            <translation>%1 件のラベルを %2 に保存しました。</translation>
+        </message>
+        <message>
+            <source>Saved %1 cuboids to %2.</source>
+            <translation>%1 個の直方体を %2 に保存しました。</translation>
         </message>
         <message>
             <source>Open a point-cloud sequence first</source>
             <translation>先に点群シーケンスを開いてください</translation>
         </message>
         <message>
-            <source>Paste</source>
-            <translation>貼り付け</translation>
+            <source>Point-cloud dataset operation cancelled.</source>
+            <translation>点群データセットの操作をキャンセルしました。</translation>
+        </message>
+        <message>
+            <source>Select a class configuration for the import</source>
+            <translation>インポート用のクラス設定を選択してください</translation>
+        </message>
+        <message>
+            <source>The point-cloud workspace changed during import preview</source>
+            <translation>インポートのプレビュー中に点群ワークスペースが変更されました</translation>
+        </message>
+        <message>
+            <source>The point-cloud workspace changed after import preview</source>
+            <translation>インポートのプレビュー後に点群ワークスペースが変更されました</translation>
+        </message>
+        <message>
+            <source>Import plan does not match this point-cloud sequence</source>
+            <translation>インポート計画がこの点群シーケンスと一致しません</translation>
+        </message>
+        <message>
+            <source>The point-cloud workspace changed during import</source>
+            <translation>インポート中に点群ワークスペースが変更されました</translation>
+        </message>
+        <message>
+            <source>Import 3D cuboids</source>
+            <translation>3D直方体をインポート</translation>
+        </message>
+        <message>
+            <source>Export 3D cuboids</source>
+            <translation>3D直方体をエクスポート</translation>
+        </message>
+        <message>
+            <source>Format</source>
+            <translation>形式</translation>
+        </message>
+        <message>
+            <source>Browse</source>
+            <translation>参照</translation>
+        </message>
+        <message>
+            <source>ZIP archive</source>
+            <translation>ZIPアーカイブ</translation>
+        </message>
+        <message>
+            <source>Import point-cloud dataset</source>
+            <translation>点群データセットをインポート</translation>
+        </message>
+        <message>
+            <source>ZIP archive (*.zip)</source>
+            <translation>ZIPアーカイブ (*.zip)</translation>
+        </message>
+        <message>
+            <source>Export point-cloud dataset</source>
+            <translation>点群データセットをエクスポート</translation>
+        </message>
+        <message>
+            <source>Include point-cloud files</source>
+            <translation>点群ファイルを含める</translation>
+        </message>
+        <message>
+            <source>Class configuration</source>
+            <translation>クラス設定</translation>
+        </message>
+        <message>
+            <source>Replace cuboids in matched frames. Point segmentation and unmatched frames are preserved.</source>
+            <translation>一致するフレームの直方体を置換します。点のセグメンテーションと未一致のフレームは保持されます。</translation>
+        </message>
+        <message>
+            <source>Export 3D cuboids from all frames. Point segmentation is not included.</source>
+            <translation>全フレームの3D直方体をエクスポートします。点のセグメンテーションは含みません。</translation>
+        </message>
+        <message>
+            <source>Replace the existing archive at %1?</source>
+            <translation>%1の既存アーカイブを置換しますか？</translation>
+        </message>
+        <message>
+            <source>Reading point-cloud annotations</source>
+            <translation>点群アノテーションを読み込み中</translation>
+        </message>
+        <message>
+            <source>Exporting point-cloud dataset</source>
+            <translation>点群データセットをエクスポート中</translation>
+        </message>
+        <message>
+            <source>Import %1 cuboids into %2 matched frames, replacing %3 objects and adding %4 classes?</source>
+            <translation>%1個の直方体を一致する%2フレームにインポートし、%3個のオブジェクトを置換して%4個のクラスを追加しますか？</translation>
+        </message>
+        <message>
+            <source>Applying point-cloud annotations</source>
+            <translation>点群アノテーションを適用中</translation>
         </message>
         <message>
             <source>Point-cloud annotations imported</source>
@@ -5170,141 +6310,106 @@ AICore GGML タスクで動作。</translation>
             <translation>点群データセットをエクスポートしました</translation>
         </message>
         <message>
-            <source>Point-cloud dataset operation cancelled.</source>
-            <translation>点群データセットの操作をキャンセルしました。</translation>
-        </message>
+                <location filename="../include/PointCloudView.h" line="44"/>
+                <source>A polygon needs at least three vertices.</source>
+                <translation>多角形には少なくとも 3 つの頂点が必要です。</translation>
+            </message>
         <message>
-            <source>Reading point-cloud annotations</source>
-            <translation>点群アノテーションを読み込み中</translation>
-        </message>
+                <location filename="../include/PointCloudView.h" line="47"/>
+                <source>Polygon vertices must be finite.</source>
+                <translation>多角形の頂点座標は有限値である必要があります。</translation>
+            </message>
         <message>
-            <source>Remove camera</source>
-            <translation>カメラを削除</translation>
-        </message>
+                <location filename="../include/PointCloudView.h" line="51"/>
+                <source>Polygon vertices must be distinct.</source>
+                <translation>多角形の頂点は重複できません。</translation>
+            </message>
         <message>
-            <source>Replace cuboids in matched frames. Point segmentation and unmatched frames are preserved.</source>
-            <translation>一致するフレームの直方体を置換します。点のセグメンテーションと未一致のフレームは保持されます。</translation>
-        </message>
+                <location filename="../include/PointCloudView.h" line="60"/>
+                <source>The polygon must have a nonzero area.</source>
+                <translation>多角形の面積はゼロ以外である必要があります。</translation>
+            </message>
         <message>
-            <source>Replace the existing archive at %1?</source>
-            <translation>%1の既存アーカイブを置換しますか？</translation>
-        </message>
+                <location filename="../include/PointCloudView.h" line="83"/>
+                <source>Self-intersecting polygons are not supported.</source>
+                <translation>自己交差する多角形には対応していません。</translation>
+            </message>
         <message>
-            <source>Replace the existing cuboid file at %1?</source>
-            <translation>%1の既存の直方体ファイルを置換しますか？</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="1645"/>
+                <source>Unlock the selected instances before merging.</source>
+                <translation>選択したインスタンスのロックを解除してから結合してください。</translation>
+            </message>
         <message>
-            <source>Rotation (deg)</source>
-            <translation>回転（度）</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="2142"/>
+                <source>Could not save class definitions to %1: %2</source>
+                <translation>クラス定義を %1 に保存できませんでした: %2</translation>
+            </message>
         <message>
-            <source>Segmentation</source>
-            <translation>セグメンテーション</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="2197"/>
+                <source>Change output directory</source>
+                <translation>出力先ディレクトリを変更</translation>
+            </message>
         <message>
-            <source>Select a class configuration for the import</source>
-            <translation>インポート用のクラス設定を選択してください</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="2339"/>
+                <source>Select an instance first.</source>
+                <translation>先にインスタンスを選択してください。</translation>
+            </message>
         <message>
-            <source>Select a nonzero class before drawing a cuboid.</source>
-            <translation>直方体を描画する前に0以外のクラスを選択してください。</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="2369"/>
+                <source>Transfer %1 points from their existing instances? Other semantic classes are excluded.</source>
+                <translation>既存のインスタンスから %1 点を移動しますか？他のセマンティッククラスは除外されます。</translation>
+            </message>
         <message>
-            <source>Show projected points and cuboids</source>
-            <translation>投影点と直方体を表示</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="2405"/>
+                <source>Excluded %1 points belonging to other semantic classes.</source>
+                <translation>他のセマンティッククラスに属する %1 点を除外しました。</translation>
+            </message>
         <message>
-            <source>Side</source>
-            <translation>側面</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="2469"/>
+                <location filename="../src/PointCloudWindow.cpp" line="2524"/>
+                <source>Unknown</source>
+                <translation>不明</translation>
+            </message>
         <message>
-            <source>Size</source>
-            <translation>サイズ</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="2834"/>
+                <source>ID 0 is reserved for unlabeled points and cannot be removed.</source>
+                <translation>ID 0 は未ラベルの点用に予約されているため削除できません。</translation>
+            </message>
         <message>
-            <source>The point-cloud workspace changed after import preview</source>
-            <translation>インポートのプレビュー後に点群ワークスペースが変更されました</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="2844"/>
+                <source>Delete this class and clear semantic and instance labels from %1 points in the current frame? Other frames are unchanged. Point label changes can be undone.</source>
+                <translation>このクラスを削除し、現在のフレームの %1 点からセマンティックラベルとインスタンスラベルを消去しますか？他のフレームは変更されません。点ラベルの変更は元に戻せます。</translation>
+            </message>
         <message>
-            <source>The point-cloud workspace changed during import</source>
-            <translation>インポート中に点群ワークスペースが変更されました</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="2983"/>
+                <source>Could not create the class configuration directory</source>
+                <translation>クラス設定ディレクトリを作成できませんでした</translation>
+            </message>
         <message>
-            <source>The point-cloud workspace changed during import preview</source>
-            <translation>インポートのプレビュー中に点群ワークスペースが変更されました</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="3164"/>
+                <source>Create box from current instance</source>
+                <translation>現在のインスタンスからボックスを作成</translation>
+            </message>
         <message>
-            <source>Top</source>
-            <translation>上面</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="3447"/>
+                <source>Replace the existing label file at %1?</source>
+                <translation>%1 の既存のラベルファイルを置き換えますか？</translation>
+            </message>
         <message>
-            <source>Unlock the objects before removing this class</source>
-            <translation>このクラスを削除する前にオブジェクトのロックを解除してください</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="3463"/>
+                <source>Could not save labels to %1: %2</source>
+                <translation>ラベルを %1 に保存できませんでした: %2</translation>
+            </message>
         <message>
-            <source>ZIP archive</source>
-            <translation>ZIPアーカイブ</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="3475"/>
+                <source>Could not save cuboids to %1: %2</source>
+                <translation>直方体を %1 に保存できませんでした: %2</translation>
+            </message>
         <message>
-            <source>ZIP archive (*.zip)</source>
-            <translation>ZIPアーカイブ (*.zip)</translation>
-        </message>
-        <message>
-            <source>Perspective</source>
-            <translation>透視投影</translation>
-        </message>
-        <message>
-            <source>%1 (%2) - %3 objects</source>
-            <translation>%1 (%2) - %3 個のオブジェクト</translation>
-        </message>
-        <message>
-            <source>Camera preview</source>
-            <translation>カメラプレビュー</translation>
-        </message>
-        <message>
-            <source>Previous camera</source>
-            <translation>前のカメラ</translation>
-        </message>
-        <message>
-            <source>Next camera</source>
-            <translation>次のカメラ</translation>
-        </message>
-        <message>
-            <source>Double-click a point in the main view, or draw in Top, Side or Front. Esc cancels.</source>
-            <translation>メインビューの点をダブルクリックするか、上面・側面・正面ビューで描画します。Esc でキャンセルします。</translation>
-        </message>
-        <message>
-            <source>Show camera images</source>
-            <translation>カメラ画像を表示</translation>
-        </message>
-        <message>
-            <source>Hide camera images</source>
-            <translation>カメラ画像を非表示</translation>
-        </message>
-        <message>
-            <source>Crop depth to selected cuboid</source>
-            <translation>選択した直方体の奥行きで切り抜く</translation>
-        </message>
-        <message>
-            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PointCloudWindow.cpp" line="1219" />
-            <source>Create cuboid from selection</source>
-            <translation>選択から立方体を作成</translation>
-        </message>
-        <message>
-            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PointCloudWindow.cpp" line="1983" />
-            <source>Cuboid %1 created from %2 points</source>
-            <translation>立方体 %1 を %2 点から作成しました</translation>
-        </message>
-        <message>
-            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PointCloudWindow.cpp" line="1949" />
-            <source>Cuboids need a class ID of 1 or higher</source>
-            <translation>立方体には 1 以上のクラス ID が必要です</translation>
-        </message>
-        <message>
-            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PointCloudWindow.cpp" line="1944" />
-            <source>Select points to create a cuboid</source>
-            <translation>立方体を作成するには点を選択してください</translation>
-        </message>
+                <location filename="../src/PointCloudWindow.cpp" line="3778"/>
+                <source>Choose a ZIP file in an existing directory.</source>
+                <translation>既存のディレクトリ内の ZIP ファイルを選択してください。</translation>
+            </message>
     </context>
     <context>
         <name>QObject</name>
@@ -5985,105 +7090,6 @@ AICore GGML タスクで動作。</translation>
         </message>
     </context>
     <context>
-        <name>PointCloudCameraPanel</name>
-        <message>
-            <source>Fit image</source>
-            <translation>画像を表示領域に合わせる</translation>
-        </message>
-        <message>
-            <source>Camera</source>
-            <translation>カメラ</translation>
-        </message>
-        <message>
-            <source>Color</source>
-            <translation>色</translation>
-        </message>
-        <message>
-            <source>Configure a camera image directory</source>
-            <translation>カメラ画像フォルダーを設定してください</translation>
-        </message>
-        <message>
-            <source>Depth</source>
-            <translation>深度</translation>
-        </message>
-        <message>
-            <source>Image size %1 x %2 does not match calibration %3 x %4. Projection disabled.</source>
-            <translation>画像サイズ%1 x %2がキャリブレーションの%3 x %4と一致しません。投影は無効です。</translation>
-        </message>
-        <message>
-            <source>Next camera</source>
-            <translation>次のカメラ</translation>
-        </message>
-        <message>
-            <source>No matching camera image</source>
-            <translation>一致するカメラ画像がありません</translation>
-        </message>
-        <message>
-            <source>Opacity</source>
-            <translation>不透明度</translation>
-        </message>
-        <message>
-            <source>Point cloud colors</source>
-            <translation>点群の色</translation>
-        </message>
-        <message>
-            <source>Point size</source>
-            <translation>点のサイズ</translation>
-        </message>
-        <message>
-            <source>Previous camera</source>
-            <translation>前のカメラ</translation>
-        </message>
-        <message>
-            <source>Projected 3D boxes</source>
-            <translation>投影3Dボックス</translation>
-        </message>
-        <message>
-            <source>Projected points</source>
-            <translation>投影点</translation>
-        </message>
-        <message>
-            <source>Projection settings</source>
-            <translation>投影設定</translation>
-        </message>
-        <message>
-            <source>Wheel: zoom · Arrows: switch camera</source>
-            <translation>ホイール：ズーム · 矢印：カメラ切替</translation>
-        </message>
-        <message>
-            <source>Drag to resize camera image</source>
-            <translation>ドラッグしてカメラ画像のサイズを変更</translation>
-        </message>
-        <message>
-            <source>Reset point size (1 px)</source>
-            <translation>点サイズをリセット（1 px）</translation>
-        </message>
-        <message>
-            <source>Reset opacity (65%)</source>
-            <translation>不透明度をリセット（65%）</translation>
-        </message>
-        <message>
-            <source>Near → Far</source>
-            <translation>近 → 遠</translation>
-        </message>
-        <message>
-            <source>Near %1 → Far %2</source>
-            <translation>近 %1 → 遠 %2</translation>
-        </message>
-        <message>
-            <source>Camera depth in point-cloud units. Colors use the 2nd–98th percentile of this frame; values outside the range are clipped.</source>
-            <translation>点群単位のカメラ深度。色には現在のフレームの第2～98パーセンタイルを使用し、範囲外の値はクリップします。</translation>
-        </message>
-        <message>
-            <source>Open a point cloud to view its camera image.</source>
-            <translation>点群を開いてカメラ画像を表示します。</translation>
-        </message>
-        <message>
-            <source>No matching camera image for this frame.</source>
-            <translation>このフレームに一致するカメラ画像がありません。</translation>
-        </message>
-    </context>
-    <context>
         <name>AnnotationChat</name>
         <message>
             <source>%1 models</source>
@@ -6333,30 +7339,6 @@ AICore GGML タスクで動作。</translation>
             <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/ChatServiceClient.cpp" line="139" />
             <source>Running local model %1</source>
             <translation>ローカルモデル %1 を実行中</translation>
-        </message>
-    </context>
-    <context>
-        <name>PointCloudCuboidView</name>
-        <message>
-            <source>Expand view</source>
-            <translation>ビューを拡大</translation>
-        </message>
-        <message>
-            <source>Restore view</source>
-            <translation>ビューを元に戻す</translation>
-        </message>
-    </context>
-    <context>
-        <name>PointCloudView</name>
-        <message>
-            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PointCloudWindow.cpp" line="480" />
-            <source> [locked]</source>
-            <translation> [ロック済み]</translation>
-        </message>
-        <message>
-            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PointCloudWindow.cpp" line="484" />
-            <source>3D</source>
-            <translation>3D</translation>
         </message>
     </context>
     <context>
@@ -6803,6 +7785,21 @@ AICore GGML タスクで動作。</translation>
             <source>Submitting document…</source>
             <translation>ドキュメントを送信中…</translation>
         </message>
+        <message>
+            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PpocrServiceClient.cpp" line="990" />
+            <source>Document inference failed</source>
+            <translation>ドキュメント推論に失敗しました</translation>
+        </message>
+        <message>
+            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PpocrServiceClient.cpp" line="999" />
+            <source>Parsed page count does not match input document</source>
+            <translation>解析されたページ数が入力ドキュメントと一致しません</translation>
+        </message>
+        <message>
+            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/PpocrServiceClient.cpp" line="1031" />
+            <source>Parsing %1 pages jointly…</source>
+            <translation>%1 ページを一括解析中…</translation>
+        </message>
     </context>
     <context>
         <name>PpocrTableEditor</name>
@@ -7210,5 +8207,83 @@ AICore GGML タスクで動作。</translation>
             <source>Timeout</source>
             <translation>タイムアウト</translation>
         </message>
+        <message>
+            <location filename="../home/asher/develop/code/github/CloudViewer/ACloudViewer/plugins/core/Standard/qAnyLabeling/src/RemoteServerDialog.cpp" line="59" />
+            <source>Task</source>
+            <translation>タスク</translation>
+        </message>
     </context>
+    <context>
+        <name>PointCloudClassDialog</name>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="680"/>
+                <source>Class definition</source>
+                <translation>クラス定義</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="711"/>
+                <source>Class name</source>
+                <translation>クラス名</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="723"/>
+                <location filename="../src/PointCloudControls.cpp" line="724"/>
+                <location filename="../src/PointCloudControls.cpp" line="804"/>
+                <source>Choose color</source>
+                <translation>色を選択</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="734"/>
+                <source>Class ID</source>
+                <translation>クラス ID</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="734"/>
+                <source>Semantic ID</source>
+                <translation>セマンティック ID</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="735"/>
+                <source>Name</source>
+                <translation>名前</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="736"/>
+                <source>Color</source>
+                <translation>色</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="755"/>
+                <source>Save</source>
+                <translation>保存</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="757"/>
+                <source>Cancel</source>
+                <translation>キャンセル</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="824"/>
+                <source>Enter a class name.</source>
+                <translation>クラス名を入力してください。</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="830"/>
+                <source>Enter a color in #RRGGBB format.</source>
+                <translation>#RRGGBB 形式で色を入力してください。</translation>
+            </message>
+            <message>
+                <location filename="../src/PointCloudControls.cpp" line="835"/>
+                <source>This semantic ID already has a definition.</source>
+                <translation>このセマンティック ID は既に定義されています。</translation>
+            </message>
+        </context>
+    <context>
+        <name>PointCloudView</name>
+            <message>
+                <location filename="../include/PointCloudView.h" line="252"/>
+                <source>Point-cloud rendering failed</source>
+                <translation>点群の描画に失敗しました</translation>
+            </message>
+        </context>
 </TS>

@@ -12,6 +12,7 @@ import json
 import math
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -102,8 +103,6 @@ def run(args):
     gpu = args.backend != "cpu"
     controlled = gpu and args.measurement_profile == "release"
     python = args.source_gpu_python if gpu else args.source_python
-    if not python:
-        raise ValueError("requested backend requires its original source interpreter")
     device = "cuda" if gpu else "cpu"
     source_report = args.report.with_suffix(".source-cuda.json" if gpu else ".source-cpu.json")
     _, source_audit = execute(source_command(args, files, python, source_report, device),
@@ -210,8 +209,13 @@ def main():
     if args.measurement_profile == "release":
         if args.warmups < 2 or args.runs < 10:
             parser.error("release measurement requires >=2 warmups and >=10 forwards")
-        if args.backend != "cpu" and not args.source_gpu_python:
-            parser.error("release GPU measurement requires the original Paddle GPU interpreter")
+    # An unconfigured {reference:ocr_paddle} expands to Path('.'); exit 77 so
+    # the runner reports an absent reference environment as skipped.
+    python = args.source_gpu_python if args.backend != "cpu" else args.source_python
+    if python is None or not python.is_file():
+        print("run_ocr_paddle_probe: independent Paddle reference "
+              "environment not configured, skipping", file=sys.stderr)
+        return 77
     args.report.parent.mkdir(parents=True, exist_ok=True)
     try:
         report = run(args)

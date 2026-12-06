@@ -38,17 +38,6 @@
 #include <windows.h>
 #endif
 
-/** Task-facing Vulkan f32-accuracy instance profile (querysplat): disables
- *  the fp16/coopmat/coopmat2/integer-dot/dot2 fast paths for the process
- *  before the backends exist. ggml-vulkan snapshots these instance knobs at
- *  creation, and the CUDA/CPU parity path is exact at graph level, so this
- *  is the only way to keep the Vulkan run f32-exact. Tasks call this named
- *  interface instead of the raw env-bridge surface (task-module isolation
- *  rule: the env mechanism stays inside the common layer); the definition
- *  lives in common/ggml_env_bridge.cpp. */
-namespace aicore {
-void apply_vulkan_f32_accuracy_profile();
-}  // namespace aicore
 
 namespace ggml_common {
 
@@ -96,7 +85,7 @@ inline void parse_device(const std::string& req, std::string& name, int& index) 
 // Discover dynamically-loadable backends. For a GGML_BACKEND_DL build this
 // loads every libggml-cpu-<isa>.so/dylib from the library directory.
 // On macOS app bundles the executable is inside Contents/MacOS/ while backend
-// dylibs live alongside libAICore.dylib, so we resolve our own dylib's
+// dylibs live alongside the ggml runtime, so we resolve that library's
 // directory and pass it to ggml_backend_load_all_from_path().
 // Registers that the backends are loaded so later ggml env overrides (see
 // aicore::apply_ggml_env_overrides) can warn about the snapshot semantics.
@@ -105,10 +94,14 @@ inline void load_backends_once() {
 #if defined(AICORE_BACKEND_DL)
         const char* search_dir = nullptr;
         static std::string dir;
-        // Resolve directory containing this shared library (libAICore).
+        // Anchor to the ggml runtime, not this inline helper: standalone
+        // probes embed the helper in bin/aicore_tests, while modules remain
+        // beside libggml in bin. Shared-library and SDK consumers use the
+        // same runtime-owned module location.
 #if defined(__APPLE__) || defined(__linux__)
         Dl_info info;
-        if (dladdr((void*)&load_backends_once, &info) && info.dli_fname) {
+        if (dladdr((void*)&ggml_backend_load_all_from_path, &info) &&
+            info.dli_fname) {
             dir = info.dli_fname;
             auto pos = dir.find_last_of('/');
             if (pos != std::string::npos) {
@@ -121,7 +114,8 @@ inline void load_backends_once() {
         if (GetModuleHandleExW(
                     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
                             GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                    reinterpret_cast<LPCWSTR>(&load_backends_once), &module)) {
+                    reinterpret_cast<LPCWSTR>(&ggml_backend_load_all_from_path),
+                    &module)) {
             std::wstring module_path(32768, L'\0');
             const DWORD size = GetModuleFileNameW(
                     module, module_path.data(),
@@ -309,6 +303,22 @@ inline std::string registry_backend_id(const char* reg_name) {
     return name;
 }
 
+// Strict F32 belongs to a graph node. Vulkan's regular F32 accumulation
+// still permits operand conversion to F16; the hint also requires F32 inputs.
+inline ggml_tensor* mul_mat(ggml_context* ctx, ggml_tensor* a,
+                            ggml_tensor* b, bool strict_f32) {
+    if (strict_f32) {
+        if (a->type != GGML_TYPE_F32) a = ggml_cast(ctx, a, GGML_TYPE_F32);
+        if (b->type != GGML_TYPE_F32) b = ggml_cast(ctx, b, GGML_TYPE_F32);
+    }
+    ggml_tensor* out = ggml_mul_mat(ctx, a, b);
+    if (strict_f32) {
+        ggml_prec_set_acc(out, GGML_PREC_F32);
+        ggml_mul_mat_set_hint(out, GGML_HINT_STRICT_F32);
+    }
+    return out;
+}
+
 // Metal's patched attention kernel and CPU accept unbounded sequences.
 // Other GPU kernels retain the existing 65535-token safety limit.
 inline int64_t flash_attention_sequence_limit(ggml_backend_t backend) {
@@ -458,35 +468,60 @@ inline ggml_backend_t find_auto_backend(std::string& resolved_name) {
     return nullptr;
 }
 
-// Resolve a user/device UI string to a ggml backend registry id understood by
-// simple CreateBackend helpers (cpu | cuda | vulkan | metal | …).
+// Canonical identity comes from the selected registry device, never from a
+// second backend initialization. Aliases must share the same execution lock.
+inline std::string canonical_device_id(ggml_backend_dev_t selected) {
+    if (!selected) return {};
+    const std::string family = registry_backend_id(ggml_backend_reg_name(
+            ggml_backend_dev_backend_reg(selected)));
+    if (ggml_backend_dev_type(selected) == GGML_BACKEND_DEVICE_TYPE_CPU)
+        return "cpu";
+    int index = 0;
+    for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
+        ggml_backend_dev_t device = ggml_backend_dev_get(i);
+        const auto type = ggml_backend_dev_type(device);
+        if (type != GGML_BACKEND_DEVICE_TYPE_GPU &&
+            type != GGML_BACKEND_DEVICE_TYPE_IGPU) continue;
+        if (registry_backend_id(ggml_backend_reg_name(
+                    ggml_backend_dev_backend_reg(device))) != family) continue;
+        if (device == selected)
+            return index ? family + ":" + std::to_string(index) : family;
+        ++index;
+    }
+    return family;
+}
+
+// Resolve names with registry queries only. Preserve an unavailable explicit
+// request so the caller reports an error instead of silently using the CPU.
 inline std::string resolve_device_request(const std::string& device_req) {
     load_backends_once();
     std::string name;
     int want_idx = 0;
     parse_device(device_req, name, want_idx);
-    const auto with_index = [want_idx](const std::string& family) {
-        return want_idx > 0 ? family + ":" + std::to_string(want_idx)
-                            : family;
-    };
-    if (name.empty() || name == "auto") {
-        for (const char* const* p = auto_backend_ids(); *p; ++p) {
-            std::string resolved;
-            if (find_gpu_backend(*p, want_idx, resolved)) return with_index(*p);
-        }
-        return "cpu";
-    }
-    if (name == "gpu") {
-        for (const char* const* p = auto_backend_ids(); *p; ++p) {
-            std::string resolved;
-            if (find_gpu_backend(*p, 0, resolved)) return *p;
-        }
-        return "cpu";
-    }
     if (name == "cpu") return "cpu";
-    std::string resolved;
-    if (find_gpu_backend(name, want_idx, resolved)) return with_index(name);
-    return "cpu";
+    const bool automatic = name.empty() || name == "auto";
+    const auto find = [want_idx](const std::string& family) {
+        int index = 0;
+        for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
+            ggml_backend_dev_t device = ggml_backend_dev_get(i);
+            const auto type = ggml_backend_dev_type(device);
+            if (type != GGML_BACKEND_DEVICE_TYPE_GPU &&
+                type != GGML_BACKEND_DEVICE_TYPE_IGPU) continue;
+            if (family != "gpu" && registry_backend_id(ggml_backend_reg_name(
+                        ggml_backend_dev_backend_reg(device))) != family) continue;
+            if (index++ == want_idx) return canonical_device_id(device);
+        }
+        return std::string();
+    };
+    if (automatic) {
+        for (const char* const* p = auto_backend_ids(); *p; ++p) {
+            const std::string found = find(*p);
+            if (!found.empty()) return found;
+        }
+        return "cpu";
+    }
+    const std::string found = find(name);
+    return found.empty() ? device_req : found;
 }
 
 // Free/total device memory of the backend family a device request resolves

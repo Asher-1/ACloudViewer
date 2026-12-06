@@ -1,0 +1,373 @@
+diff --git a/src/ggml-metal/ggml-metal-device.cpp b/src/ggml-metal/ggml-metal-device.cpp
+index e6ec6b695..67b287e73 100644
+--- a/src/ggml-metal/ggml-metal-device.cpp
++++ b/src/ggml-metal/ggml-metal-device.cpp
+@@ -97,6 +97,47 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_cpy(ggml_metal_l
+     return res;
+ }
+ 
++ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_im2col_3d(ggml_metal_library_t lib, const ggml_tensor * op) {
++    assert(op->op == GGML_OP_IM2COL_3D);
++
++    GGML_ASSERT(ggml_is_contiguous(op->src[1]));
++    GGML_ASSERT(op->src[1]->type == GGML_TYPE_F32);
++    GGML_ASSERT(op->type         == GGML_TYPE_F16 || op->type == GGML_TYPE_F32);
++
++    char base[256];
++    char name[256];
++    snprintf(base, 256, "kernel_im2col_3d_%s", ggml_type_name(op->type));
++    snprintf(name, 256, "%s", base);
++
++    ggml_metal_pipeline_with_params res = ggml_metal_library_get_pipeline(lib, name);
++    if (!res.pipeline) {
++        res = ggml_metal_library_compile_pipeline(lib, base, name, nullptr);
++    }
++
++    return res;
++}
++
++ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_sam3d_scatter_mean(ggml_metal_library_t lib, const ggml_tensor * op) {
++    assert(op->op == GGML_OP_SAM3D_SPARSE_SCATTER_MEAN);
++
++    GGML_ASSERT(op->src[0]->type == GGML_TYPE_F16);
++    GGML_ASSERT(op->src[1]->type == GGML_TYPE_I32);
++    GGML_ASSERT(op->src[2]->type == GGML_TYPE_F32);
++    GGML_ASSERT(op->type         == GGML_TYPE_F16);
++
++    char base[256];
++    char name[256];
++    snprintf(base, 256, "kernel_sam3d_scatter_mean");
++    snprintf(name, 256, "%s", base);
++
++    ggml_metal_pipeline_with_params res = ggml_metal_library_get_pipeline(lib, name);
++    if (!res.pipeline) {
++        res = ggml_metal_library_compile_pipeline(lib, base, name, nullptr);
++    }
++
++    return res;
++}
++
+ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_pool_1d(ggml_metal_library_t lib, const ggml_tensor * op, ggml_op_pool op_pool) {
+     GGML_ASSERT(ggml_is_contiguous(op->src[0]));
+     GGML_ASSERT(op->src[0]->type == GGML_TYPE_F32 && op->src[0]->type == op->type);
+diff --git a/src/ggml-metal/ggml-metal-device.h b/src/ggml-metal/ggml-metal-device.h
+index c0c89b9e9..a3e2ccafe 100644
+--- a/src/ggml-metal/ggml-metal-device.h
++++ b/src/ggml-metal/ggml-metal-device.h
+@@ -164,6 +164,8 @@ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_norm
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_norm_scale        (ggml_metal_library_t lib, const struct ggml_tensor * op);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_rope              (ggml_metal_library_t lib, const struct ggml_tensor * op);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_im2col            (ggml_metal_library_t lib, const struct ggml_tensor * op);
++struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_im2col_3d         (ggml_metal_library_t lib, const struct ggml_tensor * op);
++struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_sam3d_scatter_mean (ggml_metal_library_t lib, const struct ggml_tensor * op);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_conv_transpose_1d (ggml_metal_library_t lib, const struct ggml_tensor * op);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_conv_transpose_2d (ggml_metal_library_t lib, const struct ggml_tensor * op);
+ struct ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_col2im_1d         (ggml_metal_library_t lib, const struct ggml_tensor * op);
+diff --git a/src/ggml-metal/ggml-metal-device.m b/src/ggml-metal/ggml-metal-device.m
+index f38463cc5..4eb21b143 100644
+--- a/src/ggml-metal/ggml-metal-device.m
++++ b/src/ggml-metal/ggml-metal-device.m
+@@ -1697,6 +1697,13 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
+             return true;
+         case GGML_OP_IM2COL:
+             return ggml_is_contiguous(op->src[1]) && op->src[1]->type == GGML_TYPE_F32 && (op->type == GGML_TYPE_F16 || op->type == GGML_TYPE_F32);
++        case GGML_OP_IM2COL_3D:
++            return ggml_is_contiguous(op->src[1]) && op->src[1]->type == GGML_TYPE_F32 && (op->type == GGML_TYPE_F16 || op->type == GGML_TYPE_F32);
++        case GGML_OP_SAM3D_SPARSE_SCATTER_MEAN:
++            return ggml_is_contiguous(op->src[0]) && ggml_is_contiguous(op->src[1]) &&
++                   ggml_is_contiguous(op->src[2]) && ggml_is_contiguous(op) &&
++                   op->src[0]->type == GGML_TYPE_F16 && op->src[1]->type == GGML_TYPE_I32 &&
++                   op->src[2]->type == GGML_TYPE_F32 && op->type == GGML_TYPE_F16;
+         case GGML_OP_CONV_2D:
+             return ggml_is_contiguous(op->src[0]) &&
+                    op->src[1]->type == GGML_TYPE_F32 &&
+diff --git a/src/ggml-metal/ggml-metal-impl.h b/src/ggml-metal/ggml-metal-impl.h
+index f7f2c1e2f..1d691183d 100644
+--- a/src/ggml-metal/ggml-metal-impl.h
++++ b/src/ggml-metal/ggml-metal-impl.h
+@@ -789,6 +789,41 @@ typedef struct {
+     int32_t  OW; // output width,  for the flat-grid fast im2col kernel
+ } ggml_metal_kargs_im2col;
+ 
++typedef struct {
++    int32_t  IW;
++    int32_t  IH;
++    int32_t  ID;
++    int32_t  OW;
++    int32_t  OH;
++    int32_t  OD;
++    int32_t  KW;
++    int32_t  KH;
++    int32_t  KD;
++    int32_t  IC;
++    int32_t  CHW;   // IC * KD * KH * KW, pre-computed on CPU
++    int32_t  KDHW;  // KD * KH * KW, pre-computed on CPU
++    int32_t  KHW;   // KH * KW, pre-computed on CPU
++    int32_t  s0;
++    int32_t  s1;
++    int32_t  s2;
++    int32_t  p0;
++    int32_t  p1;
++    int32_t  p2;
++    int32_t  d0;
++    int32_t  d1;
++    int32_t  d2;
++    uint64_t nb10;  // src1 strides (bytes) of the [IW, IH, ID, N*IC] planes
++    uint64_t nb11;
++    uint64_t nb12;
++    uint64_t nb13;
++} ggml_metal_kargs_im2col_3d;
++
++typedef struct {
++    int32_t C;           // channels per row
++    int32_t fine_rows;   // rows of the F16 feature tensor
++    int32_t coarse_rows; // rows of the F16 mean output
++} ggml_metal_kargs_sam3d_scatter_mean;
++
+ typedef struct {
+     int32_t  IW;
+     int32_t  IH;
+diff --git a/src/ggml-metal/ggml-metal-ops.cpp b/src/ggml-metal/ggml-metal-ops.cpp
+index 4d2cc9da8..4844d3acf 100644
+--- a/src/ggml-metal/ggml-metal-ops.cpp
++++ b/src/ggml-metal/ggml-metal-ops.cpp
+@@ -429,6 +429,14 @@ static int ggml_metal_op_encode_impl(ggml_metal_op_t ctx, int idx) {
+             {
+                 n_fuse = ggml_metal_op_im2col(ctx, idx);
+             } break;
++        case GGML_OP_IM2COL_3D:
++            {
++                n_fuse = ggml_metal_op_im2col_3d(ctx, idx);
++            } break;
++        case GGML_OP_SAM3D_SPARSE_SCATTER_MEAN:
++            {
++                n_fuse = ggml_metal_op_sam3d_sparse_scatter_mean(ctx, idx);
++            } break;
+         case GGML_OP_CONV_2D:
+             {
+                 n_fuse = ggml_metal_op_conv_2d(ctx, idx);
+@@ -4868,6 +4876,117 @@ int ggml_metal_op_im2col(ggml_metal_op_t ctx, int idx) {
+     return 1;
+ }
+ 
++int ggml_metal_op_im2col_3d(ggml_metal_op_t ctx, int idx) {
++    ggml_tensor * op = ctx->node(idx);
++
++    ggml_metal_library_t lib = ctx->lib;
++    ggml_metal_encoder_t enc = ctx->enc;
++
++    GGML_TENSOR_LOCALS(int32_t,  ne0, op->src[0], ne);
++    GGML_TENSOR_LOCALS(int32_t,  ne1, op->src[1], ne);
++    GGML_TENSOR_LOCALS(uint64_t, nb1, op->src[1], nb);
++    GGML_TENSOR_LOCALS(int32_t,  ne,  op,         ne);
++
++    const int32_t * params = (const int32_t *) op->op_params;
++    const int32_t s0 = params[0];
++    const int32_t s1 = params[1];
++    const int32_t s2 = params[2];
++    const int32_t p0 = params[3];
++    const int32_t p1 = params[4];
++    const int32_t p2 = params[5];
++    const int32_t d0 = params[6];
++    const int32_t d1 = params[7];
++    const int32_t d2 = params[8];
++    const int32_t IC = params[9];
++
++    // src[0] only carries the kernel shape (KW, KH, KD); its data is never
++    // read. src[1] is the [IW, IH, ID, N*IC] activation.
++    const int32_t KW = ne00;
++    const int32_t KH = ne01;
++    const int32_t KD = ne02;
++
++    const int32_t N   = ne13 / IC;
++    const int32_t OD  = ne3 / N;
++    const int32_t CHW = IC * KD * KH * KW;
++
++    ggml_metal_kargs_im2col_3d args = {
++        /*.IW   =*/ ne10,
++        /*.IH   =*/ ne11,
++        /*.ID   =*/ ne12,
++        /*.OW   =*/ ne1,
++        /*.OH   =*/ ne2,
++        /*.OD   =*/ OD,
++        /*.KW   =*/ KW,
++        /*.KH   =*/ KH,
++        /*.KD   =*/ KD,
++        /*.IC   =*/ IC,
++        /*.CHW  =*/ CHW,
++        /*.KDHW =*/ KD * KH * KW,
++        /*.KHW  =*/ KH * KW,
++        /*.s0   =*/ s0,
++        /*.s1   =*/ s1,
++        /*.s2   =*/ s2,
++        /*.p0   =*/ p0,
++        /*.p1   =*/ p1,
++        /*.p2   =*/ p2,
++        /*.d0   =*/ d0,
++        /*.d1   =*/ d1,
++        /*.d2   =*/ d2,
++        /*.nb10 =*/ nb10,
++        /*.nb11 =*/ nb11,
++        /*.nb12 =*/ nb12,
++        /*.nb13 =*/ nb13,
++    };
++
++    auto pipeline = ggml_metal_library_get_pipeline_im2col_3d(lib, op);
++
++    // One threadgroup per output voxel (OW, OH, OD*N); threads stride over
++    // the CHW patch elements.
++    const int nth = std::min(256, CHW);
++
++    ggml_metal_encoder_set_pipeline(enc, pipeline);
++    ggml_metal_encoder_set_bytes   (enc, &args, sizeof(args), 0);
++    ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(op->src[1]), 1);
++    ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(op),         2);
++
++    ggml_metal_encoder_dispatch_threadgroups(enc, ne1, ne2, ne3, nth, 1, 1);
++
++    return 1;
++}
++
++int ggml_metal_op_sam3d_sparse_scatter_mean(ggml_metal_op_t ctx, int idx) {
++    ggml_tensor * op = ctx->node(idx);
++
++    ggml_metal_library_t lib = ctx->lib;
++    ggml_metal_encoder_t enc = ctx->enc;
++
++    GGML_TENSOR_LOCALS(int32_t, ne0, op->src[0], ne);
++    GGML_TENSOR_LOCALS(int32_t, ne,  op,         ne);
++
++    ggml_metal_kargs_sam3d_scatter_mean args = {
++        /*.C           =*/ ne00,
++        /*.fine_rows   =*/ ne01,
++        /*.coarse_rows =*/ ne1,
++    };
++
++    auto pipeline = ggml_metal_library_get_pipeline_sam3d_scatter_mean(lib, op);
++
++    // One threadgroup per coarse row; threads stride over the channels so
++    // each channel accumulates fine rows in ascending order (CPU parity).
++    const int nth = std::min(256, (args.C + 31)/32*32);
++
++    ggml_metal_encoder_set_pipeline(enc, pipeline);
++    ggml_metal_encoder_set_bytes   (enc, &args, sizeof(args), 0);
++    ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(op->src[0]), 1);
++    ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(op->src[1]), 2);
++    ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(op->src[2]), 3);
++    ggml_metal_encoder_set_buffer  (enc, ggml_metal_get_buffer_id(op),         4);
++
++    ggml_metal_encoder_dispatch_threadgroups(enc, ne1, 1, 1, nth, 1, 1);
++
++    return 1;
++}
++
+ int ggml_metal_op_conv_2d(ggml_metal_op_t ctx, int idx) {
+     ggml_tensor * op = ctx->node(idx);
+ 
+diff --git a/src/ggml-metal/ggml-metal-ops.h b/src/ggml-metal/ggml-metal-ops.h
+index 14d33ee21..cd3998a55 100644
+--- a/src/ggml-metal/ggml-metal-ops.h
++++ b/src/ggml-metal/ggml-metal-ops.h
+@@ -83,6 +83,8 @@ int ggml_metal_op_group_norm        (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_norm              (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_rope              (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_im2col            (ggml_metal_op_t ctx, int idx);
++int ggml_metal_op_im2col_3d         (ggml_metal_op_t ctx, int idx);
++int ggml_metal_op_sam3d_sparse_scatter_mean (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_conv_2d           (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_conv_2d_dw        (ggml_metal_op_t ctx, int idx);
+ int ggml_metal_op_conv_3d           (ggml_metal_op_t ctx, int idx);
+diff --git a/src/ggml-metal/kernels/conv.metal b/src/ggml-metal/kernels/conv.metal
+index 2895e2f28..20739d117 100644
+--- a/src/ggml-metal/kernels/conv.metal
++++ b/src/ggml-metal/kernels/conv.metal
+@@ -899,3 +899,89 @@ kernel void kernel_im2col_fast(
+ template [[host_name("kernel_im2col_fast_f32")]] kernel im2col_t kernel_im2col_fast<float>;
+ template [[host_name("kernel_im2col_fast_f16")]] kernel im2col_t kernel_im2col_fast<half>;
+ 
++// IM2COL_3D: src1 [IW, IH, ID, N*IC] -> dst [IC*KD*KH*KW, OW, OH, OD*N].
++// One threadgroup per output voxel; threads stride over the CHW patch
++// elements. Mirrors ggml_compute_forward_im2col_3d (zero padding, dilated
++// taps, per-channel source planes).
++template <typename T>
++kernel void kernel_im2col_3d(
++        constant ggml_metal_kargs_im2col_3d & args,
++        device const char * src1,
++        device       char * dst,
++        uint3 tgpig[[threadgroup_position_in_grid]],
++        uint3 tpitg[[thread_position_in_threadgroup]],
++        uint3   ntg[[threads_per_threadgroup]]) {
++    const int64_t iow  = tgpig[0];
++    const int64_t ioh  = tgpig[1];
++    const int64_t iodn = tgpig[2];
++    const int64_t iod  = iodn % args.OD;
++    const int64_t in   = iodn / args.OD;
++
++    device T * dst_row = (device T *) (dst + ((iodn*args.OH + ioh)*args.OW + iow)*args.CHW*sizeof(T));
++
++    for (int64_t k = tpitg[0]; k < args.CHW; k += ntg[0]) {
++        const int64_t iic = k / args.KDHW;
++        const int64_t r   = k - iic*args.KDHW;
++        const int64_t ikd = r / args.KHW;
++        const int64_t r2  = r - ikd*args.KHW;
++        const int64_t ikh = r2 / args.KW;
++        const int64_t ikw = r2 - ikh*args.KW;
++
++        const int64_t iiw = iow*args.s0 + ikw*args.d0 - args.p0;
++        const int64_t iih = ioh*args.s1 + ikh*args.d1 - args.p1;
++        const int64_t iid = iod*args.s2 + ikd*args.d2 - args.p2;
++
++        T v = (T) 0.0f;
++        if (iiw >= 0 && iiw < args.IW && iih >= 0 && iih < args.IH && iid >= 0 && iid < args.ID) {
++            device const float * s = (device const float *) (src1 + (in*args.IC + iic)*args.nb13 + iid*args.nb12 + iih*args.nb11 + iiw*args.nb10);
++            v = (T) *s;
++        }
++        dst_row[k] = v;
++    }
++}
++
++typedef decltype(kernel_im2col_3d<float>) im2col_3d_t;
++
++template [[host_name("kernel_im2col_3d_f32")]] kernel im2col_3d_t kernel_im2col_3d<float>;
++template [[host_name("kernel_im2col_3d_f16")]] kernel im2col_3d_t kernel_im2col_3d<half>;
++
++// SAM3D_SPARSE_SCATTER_MEAN: [C, fine_rows] F16 features scattered into
++// [C, coarse_rows] F16 means by row_indices [fine_rows] I32 with per-coarse-row
++// counts [1, coarse_rows] F32. One threadgroup per coarse row; threads stride
++// over the channels. Every (coarse_row, channel) pair has exactly one writer
++// thread, which accumulates the fine rows in ascending order in F16 partial
++// sums and divides by the count at the end - bit-identical to the CPU
++// fallback without any threadgroup barrier.
++kernel void kernel_sam3d_scatter_mean(
++        constant ggml_metal_kargs_sam3d_scatter_mean & args,
++        device const char * features,
++        device const int32_t * row_indices,
++        device const float * counts,
++        device       char * dst,
++        uint  tgpig[[threadgroup_position_in_grid]],
++        uint  tpitg[[thread_position_in_threadgroup]],
++        uint    ntg[[threads_per_threadgroup]]) {
++    const int64_t coarse_row = tgpig;
++
++    device half * result = (device half *) (dst + coarse_row*args.C*sizeof(half));
++
++    for (int64_t channel = tpitg; channel < args.C; channel += ntg) {
++        result[channel] = (half) 0.0f;
++    }
++
++    for (int64_t fine_row = 0; fine_row < args.fine_rows; ++fine_row) {
++        if (row_indices[fine_row] != (int32_t) coarse_row) {
++            continue;
++        }
++        device const half * source = (device const half *) (features + fine_row*args.C*sizeof(half));
++        for (int64_t channel = tpitg; channel < args.C; channel += ntg) {
++            result[channel] = (half) ((float) result[channel] + (float) source[channel]);
++        }
++    }
++
++    const float count = counts[coarse_row];
++    for (int64_t channel = tpitg; channel < args.C; channel += ntg) {
++        result[channel] = (half) ((float) result[channel] / count);
++    }
++}
++

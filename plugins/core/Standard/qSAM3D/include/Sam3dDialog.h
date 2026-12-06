@@ -100,6 +100,10 @@ public:
         int dtypeIndex = 2;      //!< 0=f16 1=q8_0 2=q4_k
         int rmbgDtypeIndex = 0;  //!< 0=q8_0 1=f16
         int steps = 25;
+        //! Independent SLat sampler steps. The trajectory gate fixes 25; the
+        //! official deployment pipeline distills SLat to 12 (rescale_t=1,
+        //! CFG=1) for a ~1.7x e2e speedup at comparable geometry.
+        int slatSteps = 25;
         int seed = 42;
         bool useRmbg = true;
         // Output artifacts (pipeline gating): the colored point cloud is the
@@ -192,6 +196,7 @@ private:
     QComboBox* m_dtypeCombo = nullptr;
     QComboBox* m_rmbgDtypeCombo = nullptr;
     QSpinBox* m_stepsSpin = nullptr;
+    QSpinBox* m_slatStepsSpin = nullptr;
     QSpinBox* m_seedSpin = nullptr;
     QCheckBox* m_rmbgCheck = nullptr;
     QCheckBox* m_pointCloudCheck = nullptr;

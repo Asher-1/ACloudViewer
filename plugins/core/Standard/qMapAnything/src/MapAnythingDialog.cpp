@@ -22,6 +22,10 @@
 #include <QSplitter>
 #include <QVBoxLayout>
 
+#ifdef HAS_OPENCV_FACE_CAPTURE
+#include "VideoPlaybackWidget.h"
+#endif
+
 #include "aicore/inference_log.h"
 #include "ecvAICoreDeviceUiHelper.h"
 #include "ecvAICoreUiHelper.h"
@@ -39,7 +43,8 @@ using Dataset = ecvTestDataRepository::Dataset;
 // with overlapping chunks (slight quality downgrade, official chain mode).
 constexpr int kMaxViews = 64;
 
-// Scene combo index <-> Dataset kind (order matches kMapAnythingScenes).
+// Scene combo index <-> Dataset kind (order matches kMapAnythingScenes;
+// the last row is the official Pi4 Space example video bundle).
 const Dataset kSceneKinds[] = {
         Dataset::MapAnythingCourtyard,  Dataset::MapAnythingDeliveryArea,
         Dataset::MapAnythingElectro,    Dataset::MapAnythingFacade,
@@ -47,9 +52,48 @@ const Dataset kSceneKinds[] = {
         Dataset::MapAnythingOffice,     Dataset::MapAnythingPipes,
         Dataset::MapAnythingPlayground, Dataset::MapAnythingRelief,
         Dataset::MapAnythingRelief2,    Dataset::MapAnythingTerrace,
-        Dataset::MapAnythingTerrains};
+        Dataset::MapAnythingTerrains,   Dataset::Pi4Examples};
+
+constexpr int kPi4ViewCap = 300;  // official Space: 1..300 images
+
+// Video-file-only projection of the shared playback widget: the pi4 page
+// owns the path field, so the shared widget hides its source/camera/video
+// pickers and supplies the preview + Play/Pause + draggable seek slider +
+// speed. Fills land paused on the first frame (startVideoFilePaused).
+#ifdef HAS_OPENCV_FACE_CAPTURE
+class Pi4VideoPreview : public VideoPlaybackWidget {
+public:
+    explicit Pi4VideoPreview(QWidget* parent = nullptr)
+        : VideoPlaybackWidget(parent) {
+        selectVideoFileSource();
+        setSourceSelectorsVisible(false);
+    }
+};
+#endif
 
 }  // namespace
+
+// examples/catalog.json of the official Pi4 Space (yyfz233/Pi4
+// @ 37c4217343ca5bbf19cd49716437d0dbee23786e), catalog order.
+const QVector<MapAnythingPi4Example>& mapAnythingPi4Examples() {
+    static const QVector<MapAnythingPi4Example> kExamples{
+            {"bmx_pump_track.mp4", "BMX \u00b7 Pump Track",
+             "148 frames \u00b7 ~49 s", 10, 30},
+            {"figure_skating.mp4", "Figure Skating", "150 frames \u00b7 ~12 s",
+             1, 30},
+            {"kart.mp4", "Kart \u00b7 driving", "150 frames \u00b7 ~20 s", 2,
+             30},
+            {"cycling.mp4", "Cycling \u00b7 seaside", "150 frames \u00b7 ~10 s",
+             2, 30},
+            {"modern_home.mp4", "Modern Home", "145 frames \u00b7 ~24 s", 5,
+             30},
+            {"waterfall_surfing.mp4", "Waterfall Surfing",
+             "150 frames \u00b7 ~25 s", 5, 30},
+            {"rooftop_pursuit.mp4", "Rooftop Pursuit",
+             "150 frames \u00b7 ~25 s", 2, 210},
+    };
+    return kExamples;
+}
 
 MapAnythingDialog::MapAnythingDialog(QWidget* parent) : QDialog(parent) {
     setWindowTitle(
@@ -58,6 +102,7 @@ MapAnythingDialog::MapAnythingDialog(QWidget* parent) : QDialog(parent) {
     setupUi();
     populatePanels();
     loadSettings();
+    syncVideoPreview();
 }
 
 MapAnythingDialog::~MapAnythingDialog() { saveSettings(); }
@@ -144,9 +189,10 @@ void MapAnythingDialog::setupUi() {
             tr("Optional, for benchmark scenes only; ordinary image sets need "
                "no extra file. Every model reconstructs from the images alone "
                "in the frame its official release uses (VGGT family / "
-               "MapAnything / DUSt3R: first camera at the origin; Pi3 / Pi3X: "
-               "reference-free frame) and unit (MapAnything metric, Pi3X "
-               "approximately metric, the others normalised). When the inputs "
+               "MapAnything / DUSt3R: first camera at the origin; Pi3 / Pi3X / "
+               "Pi4: reference-free frame) and unit (MapAnything and Pi4 "
+               "metric, Pi3X approximately metric, the others normalised). "
+               "When the inputs "
                "come from a WAI benchmark scene (<scene>/images + "
                "<scene>/scene_meta.json, e.g. the ETH3D test scenes), fit a "
                "robust Sim3 from the predicted camera centers to the "
@@ -201,10 +247,21 @@ void MapAnythingDialog::setupUi() {
     m_previewLabel = new ecvClickableImageLabel(inputBox);
     m_previewLabel->setMinimumSize(180, 120);
     previewColumn->addWidget(m_previewLabel, 1);
+    // pi4 Video-mode preview: the shared playback widget supplies the
+    // draggable seek slider + playback; the image label/transport below
+    // serve the Images mode and every other model family.
+#ifdef HAS_OPENCV_FACE_CAPTURE
+    m_videoPreview = new Pi4VideoPreview(inputBox);
+    m_videoPreview->setObjectName(QStringLiteral("mapPi4VideoPreview"));
+    m_videoPreview->setVisible(false);
+    previewColumn->addWidget(m_videoPreview, 1);
+#endif
     // Preview transport (qLingbotMap replay semantics): Prev / Play /
     // Pause / Reset plus a frame counter. The reconstruction takes the
     // preview over while it runs (progress events step the frames).
-    auto* transportRow = new QHBoxLayout();
+    m_previewTransportBox = new QWidget(inputBox);
+    auto* transportRow = new QHBoxLayout(m_previewTransportBox);
+    transportRow->setContentsMargins(0, 0, 0, 0);
     m_previewPrevBtn = new QPushButton(QStringLiteral("<"), inputBox);
     m_previewPrevBtn->setToolTip(tr("Previous frame"));
     m_previewPrevBtn->setMaximumWidth(32);
@@ -218,7 +275,7 @@ void MapAnythingDialog::setupUi() {
     transportRow->addWidget(m_previewResetBtn);
     transportRow->addStretch(1);
     transportRow->addWidget(m_frameLabel);
-    previewColumn->addLayout(transportRow);
+    previewColumn->addWidget(m_previewTransportBox);
     m_playTimer = new QTimer(this);
     m_playTimer->setInterval(700);  // ~1.4 fps flip-through of the views
     inputLayout->addLayout(previewColumn, 1);
@@ -260,13 +317,15 @@ void MapAnythingDialog::setupUi() {
           "facade (ETH3D)", "kicker (ETH3D)", "meadow (ETH3D)",
           "office (ETH3D)", "pipes (ETH3D)", "playground (ETH3D)",
           "relief (ETH3D)", "relief_2 (ETH3D)", "terrace (ETH3D)",
-          "terrains (ETH3D)"}) {
+          "terrains (ETH3D)", "Pi4 example videos (official)"}) {
         m_testSceneCombo->addItem(QString::fromLatin1(label));
     }
     m_testDataBtn = ecvAICoreUi::makeSampleDataBtn(this);
     m_testDataBtn->setToolTip(
             tr("Download and load an official MapAnything ETH3D test scene "
-               "into the shared multi-view input list"));
+               "into the shared multi-view input list; the Pi4 row loads the "
+               "official example video selected on the Pi4 page with its "
+               "sampling preset into the preview (press Run to reconstruct)"));
     runRow->addWidget(m_runBtn);
     runRow->addWidget(m_cancelBtn);
     runRow->addWidget(m_testSceneCombo, 1);
@@ -278,6 +337,12 @@ void MapAnythingDialog::setupUi() {
             &MapAnythingDialog::onCancel);
     connect(m_testDataBtn, &QPushButton::clicked, this,
             &MapAnythingDialog::onUseTestData);
+    // The shared test-data row follows the active page: entering pi4
+    // selects the official example-video row so one click prepares the
+    // official clip (a stale ETH3D row used to fill images that the pi4
+    // Video mode then ignored).
+    connect(m_modelList, &QListWidget::currentRowChanged, this,
+            &MapAnythingDialog::onModelPageChanged);
 
     // Progress + status. Logging routes through the shared AICore log
     // (CVLog → main-window console + session log file); plugins must not
@@ -328,16 +393,23 @@ void MapAnythingDialog::populatePanels() {
         panel.customModelRow = customRow;
         form->addRow(tr("Custom GGUF:"), customRow);
 
-        panel.imageSizeSpin = new QSpinBox(panel.page);
-        panel.imageSizeSpin->setRange(0, 2048);
-        panel.imageSizeSpin->setSingleStep(14);
-        panel.imageSizeSpin->setSpecialValueText(tr("checkpoint default"));
-        form->addRow(tr("Image size:"), panel.imageSizeSpin);
-        panel.resizeModeCombo = new QComboBox(panel.page);
-        panel.resizeModeCombo->addItem(QStringLiteral("balanced"));
-        panel.resizeModeCombo->addItem(QStringLiteral("max_size"));
-        panel.resizeModeCombo->addItem(QStringLiteral("square"));
-        form->addRow(tr("Resize mode:"), panel.resizeModeCombo);
+        // The pi4 page follows the official Space input contract: every
+        // sampled frame goes to the model at the loader target (512 px,
+        // no crop) and the worker pins AICore to that pass-through, so the
+        // generic size / resize-mode rows do not apply there (the pointers
+        // stay null).
+        if (variant != QStringLiteral("pi4")) {
+            panel.imageSizeSpin = new QSpinBox(panel.page);
+            panel.imageSizeSpin->setRange(0, 2048);
+            panel.imageSizeSpin->setSingleStep(14);
+            panel.imageSizeSpin->setSpecialValueText(tr("checkpoint default"));
+            form->addRow(tr("Image size:"), panel.imageSizeSpin);
+            panel.resizeModeCombo = new QComboBox(panel.page);
+            panel.resizeModeCombo->addItem(QStringLiteral("balanced"));
+            panel.resizeModeCombo->addItem(QStringLiteral("max_size"));
+            panel.resizeModeCombo->addItem(QStringLiteral("square"));
+            form->addRow(tr("Resize mode:"), panel.resizeModeCombo);
+        }
 
         panel.addPointCloudCheck = new QCheckBox(
                 tr("Add merged world-frame point cloud to DB"), panel.page);
@@ -370,11 +442,150 @@ void MapAnythingDialog::populatePanels() {
         panel.minConfSpin->setValue(0.67);
         panel.minConfSpin->setToolTip(
                 tr("Normalized confidence floor in [0,1), family-unified: "
-                   "sigmoid(logit) for the pi3 family, (conf-1)/conf for the "
+                   "sigmoid(logit) for the pi3 family, the published "
+                   "probability for pi4, (conf-1)/conf for the "
                    "1+exp families (0.5 <=> raw conf >= 2.0; 0.67 <=> raw "
                    "conf >= 3.0, the upstream demo default). Raise it to "
                    "drop floating sheets from sky/occlusion regions."));
         form->addRow(tr("Min confidence:"), panel.minConfSpin);
+
+        // ---- pi4 page: the official Pi4 Space input contract ------------
+        if (variant == QStringLiteral("pi4")) {
+            // Two shipped tiers are an upstream accuracy decision, not a
+            // catalog gap: make the fact visible where the user looks.
+            panel.modelCombo->setToolTip(
+                    tr("Pi4 ships two checkpoints (F16 and Q8_0): upstream "
+                       "measured the Q6_K / Q5_K tiers and retired them - they "
+                       "failed the accuracy gates and are no smaller than "
+                       "Q8_0 (Pi4 keeps its non-Linear parameters F32 in every "
+                       "tier)."));
+            panel.inputTypeCombo = new QComboBox(panel.page);
+            panel.inputTypeCombo->setObjectName(
+                    QStringLiteral("mapPi4InputType%1").arg(panelTag));
+            panel.inputTypeCombo->addItem(tr("Video"));
+            panel.inputTypeCombo->addItem(tr("Images"));
+            form->addRow(tr("Input type:"), panel.inputTypeCombo);
+            panel.videoPath = new QLineEdit(panel.page);
+            panel.videoPath->setObjectName(
+                    QStringLiteral("mapPi4Video%1").arg(panelTag));
+            panel.videoPath->setPlaceholderText(
+                    tr("video file: every Nth source frame is sampled"));
+            panel.videoPath->setClearButtonEnabled(true);
+            auto* videoBrowse = new QPushButton(tr("..."), panel.page);
+            videoBrowse->setMaximumWidth(32);
+            panel.videoRow = new QWidget(panel.page);
+            auto* videoLayout = new QHBoxLayout(panel.videoRow);
+            videoLayout->setContentsMargins(0, 0, 0, 0);
+            videoLayout->addWidget(panel.videoPath, 1);
+            videoLayout->addWidget(videoBrowse);
+            form->addRow(tr("Video:"), panel.videoRow);
+            panel.trackingCheck = new QCheckBox(
+                    tr("Enable dense motion tracking"), panel.page);
+            panel.trackingCheck->setObjectName(
+                    QStringLiteral("mapPi4Tracking%1").arg(panelTag));
+            panel.trackingCheck->setChecked(true);
+            panel.trackingCheck->setToolTip(
+                    tr("Pi4 tracks every pixel of the query frame through "
+                       "all sampled frames (motion decoder + tracker + "
+                       "dynamic mask). Disable it for a single image."));
+            form->addRow(QString(), panel.trackingCheck);
+            panel.strideSpin = new QSpinBox(panel.page);
+            panel.strideSpin->setObjectName(
+                    QStringLiteral("mapPi4Stride%1").arg(panelTag));
+            panel.strideSpin->setRange(1, 60);
+            panel.strideSpin->setValue(1);
+            form->addRow(tr("Take every Nth source frame:"), panel.strideSpin);
+            panel.maxFramesSpin = new QSpinBox(panel.page);
+            panel.maxFramesSpin->setObjectName(
+                    QStringLiteral("mapPi4MaxFrames%1").arg(panelTag));
+            panel.maxFramesSpin->setRange(1, 150);
+            panel.maxFramesSpin->setValue(150);
+            form->addRow(tr("Maximum sampled frames:"), panel.maxFramesSpin);
+            panel.queryFrameSpin = new QSpinBox(panel.page);
+            panel.queryFrameSpin->setObjectName(
+                    QStringLiteral("mapPi4QueryFrame%1").arg(panelTag));
+            panel.queryFrameSpin->setRange(0, 149);
+            form->addRow(tr("Tracking query frame (after sampling):"),
+                         panel.queryFrameSpin);
+            auto* samplingHint = new QLabel(
+                    tr("All sampled frames run together in one forward "
+                       "(512 px, official loader). Lower the frame limit "
+                       "for less GPU memory use."),
+                    panel.page);
+            samplingHint->setObjectName(
+                    QStringLiteral("mapPi4SamplingHint%1").arg(panelTag));
+            samplingHint->setWordWrap(true);
+            // Span both form columns: a field-column-only hint wraps into a
+            // narrow strip and QFormLayout sizes the row from the unwrapped
+            // sizeHint, so the wrapped lines collide with the next row.
+            form->addRow(samplingHint);
+            samplingHint->installEventFilter(this);
+            panel.exampleCombo = new QComboBox(panel.page);
+            panel.exampleCombo->setObjectName(
+                    QStringLiteral("mapPi4Example%1").arg(panelTag));
+            for (const MapAnythingPi4Example& example :
+                 mapAnythingPi4Examples()) {
+                panel.exampleCombo->addItem(
+                        QStringLiteral("%1 (%2, stride %3)")
+                                .arg(QString::fromUtf8(example.title),
+                                     QString::fromUtf8(example.meta))
+                                .arg(example.stride),
+                        QString::fromLatin1(example.file));
+            }
+            auto* exampleRow = new QWidget(panel.page);
+            auto* exampleLayout = new QHBoxLayout(exampleRow);
+            exampleLayout->setContentsMargins(0, 0, 0, 0);
+            exampleLayout->addWidget(panel.exampleCombo, 1);
+            auto* exampleBtn = new QPushButton(tr("Load"), panel.page);
+            exampleBtn->setObjectName(
+                    QStringLiteral("mapPi4ExampleLoad%1").arg(panelTag));
+            exampleBtn->setToolTip(
+                    tr("Loads the official example video (downloaded once "
+                       "into the shared test-data cache) with its published "
+                       "sampling preset: Video input, tracking on, query "
+                       "frame 0, 150 frames. Click Run to reconstruct."));
+            exampleLayout->addWidget(exampleBtn);
+            form->addRow(tr("Official example:"), exampleRow);
+
+            // One-click Pi4 chrome switch: lives HERE (the control surface),
+            // never on the render window - a persistent button there would
+            // occlude the scene and the bubble-view hot zone.
+            panel.pi4ChromeToggle =
+                    new QPushButton(tr("Hide Pi4 UI"), panel.page);
+            panel.pi4ChromeToggle->setObjectName(
+                    QStringLiteral("pi4ChromeToggle"));
+            panel.pi4ChromeToggle->setCheckable(true);
+            panel.pi4ChromeToggle->setChecked(true);
+            // Always live: before the first run the click records the wanted
+            // chrome state, applied when the studio is created; after a run
+            // it drives the studio directly. A disabled button reads as a
+            // missing control.
+            panel.pi4ChromeToggle->setEnabled(true);
+            panel.pi4ChromeToggle->setToolTip(
+                    tr("Shows / hides the Pi4 Scene Studio dock and the "
+                       "render-window panels. Before the first run the "
+                       "choice is remembered and applied when the studio "
+                       "appears; playback keeps running while hidden."));
+            form->addRow(QString(), panel.pi4ChromeToggle);
+
+            connect(videoBrowse, &QPushButton::clicked, this,
+                    &MapAnythingDialog::onBrowseVideo);
+            connect(panel.videoPath, &QLineEdit::textChanged, this,
+                    &MapAnythingDialog::syncVideoPreview);
+            connect(panel.inputTypeCombo,
+                    qOverload<int>(&QComboBox::currentIndexChanged), this,
+                    &MapAnythingDialog::onPi4InputTypeChanged);
+            connect(panel.trackingCheck, &QCheckBox::toggled, this,
+                    &MapAnythingDialog::onPi4TrackingToggled);
+            connect(exampleBtn, &QPushButton::clicked, this,
+                    &MapAnythingDialog::onLoadPi4Example);
+            connect(panel.pi4ChromeToggle, &QPushButton::toggled, this,
+                    [this, toggle = panel.pi4ChromeToggle](bool on) {
+                        toggle->setText(on ? tr("Hide Pi4 UI")
+                                           : tr("Show Pi4 UI"));
+                        emit pi4ChromeVisibilityRequested(on);
+                    });
+        }
 
         const QString display = variant;
         new QListWidgetItem(display, m_modelList);
@@ -433,6 +644,140 @@ void MapAnythingDialog::applyModelRowVisibility(MapAnythingPanel& panel) {
     panel.customModelRow->setVisible(custom);
 }
 
+int MapAnythingDialog::viewCap() const {
+    auto* panel = currentPanel();
+    return panel != nullptr && panel->inputTypeCombo != nullptr ? kPi4ViewCap
+                                                                : kMaxViews;
+}
+
+MapAnythingPanel* MapAnythingDialog::pi4Panel() const {
+    for (int i = 0; i < m_panels.size(); ++i) {
+        if (m_panels[i].inputTypeCombo != nullptr) {
+            return const_cast<MapAnythingPanel*>(&m_panels[i]);
+        }
+    }
+    return nullptr;
+}
+
+void MapAnythingDialog::showPi4Page() {
+    for (int i = 0; i < m_panels.size(); ++i) {
+        if (m_panels[i].inputTypeCombo != nullptr) {
+            m_modelList->setCurrentRow(i);
+            return;
+        }
+    }
+}
+
+void MapAnythingDialog::onBrowseVideo() {
+    auto* panel = currentPanel();
+    if (panel == nullptr || panel->videoPath == nullptr) return;
+    const QString path = QFileDialog::getOpenFileName(
+            this, tr("Select a video"),
+            QFileInfo(panel->videoPath->text()).absolutePath(),
+            tr("Videos (*.mp4 *.mov *.avi *.mkv *.webm *.m4v);;All files (*)"));
+    if (!path.isEmpty()) panel->videoPath->setText(path);
+}
+
+void MapAnythingDialog::onPi4InputTypeChanged(int index) {
+    auto* panel = currentPanel();
+    if (panel == nullptr || panel->videoRow == nullptr) return;
+    // Video: the shared image list is ignored (the worker samples the
+    // video); Images: the shared list is the input (stride / frame limit
+    // still apply, like the official load_images directory branch).
+    panel->videoRow->setVisible(index == 0);
+    syncVideoPreview();
+}
+
+void MapAnythingDialog::onPi4TrackingToggled(bool checked) {
+    auto* panel = currentPanel();
+    if (panel == nullptr || panel->queryFrameSpin == nullptr) return;
+    panel->queryFrameSpin->setEnabled(checked);
+}
+
+void MapAnythingDialog::setPi4ChromeVisible(bool visible) {
+    MapAnythingPanel* panel = pi4Panel();
+    if (panel == nullptr || panel->pi4ChromeToggle == nullptr) return;
+    panel->pi4ChromeToggle->setEnabled(true);
+    panel->pi4ChromeToggle->blockSignals(true);
+    panel->pi4ChromeToggle->setChecked(visible);
+    panel->pi4ChromeToggle->blockSignals(false);
+    panel->pi4ChromeToggle->setText(visible ? tr("Hide Pi4 UI")
+                                            : tr("Show Pi4 UI"));
+}
+
+bool MapAnythingDialog::pi4ChromeWanted() const {
+    const MapAnythingPanel* panel = pi4Panel();
+    return panel == nullptr || panel->pi4ChromeToggle == nullptr ||
+           panel->pi4ChromeToggle->isChecked();
+}
+
+bool MapAnythingDialog::eventFilter(QObject* watched, QEvent* event) {
+    // QFormLayout derives row height from the unwrapped sizeHint, so a
+    // word-wrapped hint needs its minimum height pinned to the wrapped
+    // height whenever its width changes (narrow dialog -> more lines).
+    if (event->type() == QEvent::Resize) {
+        auto* label = qobject_cast<QLabel*>(watched);
+        if (label != nullptr && label->wordWrap() && label->width() > 0) {
+            const int h = label->heightForWidth(label->width());
+            if (h > 0 && label->minimumHeight() != h)
+                label->setMinimumHeight(h);
+        }
+    }
+    return QDialog::eventFilter(watched, event);
+}
+
+void MapAnythingDialog::onLoadPi4Example() {
+    auto* panel = currentPanel();
+    if (panel == nullptr || panel->exampleCombo == nullptr) return;
+    applyPi4Example(panel->exampleCombo->currentIndex());
+}
+
+bool MapAnythingDialog::applyPi4Example(int index) {
+    const auto& examples = mapAnythingPi4Examples();
+    if (index < 0 || index >= examples.size()) return false;
+    auto* panel = pi4Panel();
+    if (panel == nullptr) return false;
+    const MapAnythingPi4Example& example = examples[index];
+    // Official load_example: Video input, tracking on, query frame 0, the
+    // catalog stride and the 150-frame limit.
+    panel->inputTypeCombo->setCurrentIndex(0);
+    panel->trackingCheck->setChecked(true);
+    panel->queryFrameSpin->setValue(0);
+    panel->strideSpin->setValue(example.stride);
+    panel->maxFramesSpin->setValue(150);
+    panel->exampleCombo->setCurrentIndex(index);
+    const QString video = ecvTestDataRepository::instance().findDatasetFile(
+            Dataset::Pi4Examples, QString::fromLatin1(example.file));
+    if (video.isEmpty()) {
+        // Shared preparation chain (download -> extract); datasetReady
+        // settles it and the fill resumes there. A cache miss is not an
+        // error, and filling never runs the model (Run is explicit).
+        if (m_testDataBusy) {
+            appendLog(
+                    tr("[Warning] A test-data download is already in "
+                       "progress."));
+            return false;
+        }
+        m_testDataBusy = true;
+        m_pendingScene = Dataset::Pi4Examples;
+        m_pendingPi4Example = index;
+        m_testDataBtn->setEnabled(false);
+        appendLog(
+                tr("[MapAnything] Preparing the official Pi4 example "
+                   "videos (download/extract as needed)..."));
+        ecvTestDataRepository::instance().ensureDatasetReady(
+                Dataset::Pi4Examples);
+        return false;
+    }
+    panel->videoPath->setText(video);
+    appendLog(tr("[MapAnything] Loaded the official example '%1' (%2): "
+                 "stride %3, tracking on, query frame 0. Press Run to "
+                 "reconstruct.")
+                      .arg(QString::fromUtf8(example.title), video)
+                      .arg(example.stride));
+    return true;
+}
+
 MapAnythingPanel* MapAnythingDialog::currentPanel() const {
     const int row = m_modelList != nullptr ? m_modelList->currentRow() : -1;
     if (row < 0 || row >= m_panels.size()) return nullptr;
@@ -472,7 +817,8 @@ void MapAnythingDialog::onModelComboChanged(int index) {
     // mode and the confidence-filter semantics follow the upstream repo's
     // own reconstruction recipe.
     MapAnythingModelEntry entry;
-    if (MapAnythingHelpers::findModelByFilename(
+    if (panel->resizeModeCombo != nullptr &&
+        MapAnythingHelpers::findModelByFilename(
                 panel->modelCombo->currentData().toString(), &entry) &&
         !entry.defaultResizeMode.isEmpty()) {
         const int modeIdx =
@@ -499,6 +845,7 @@ void MapAnythingDialog::onModelComboChanged(int index) {
             panel->minConfSpin->setToolTip(
                     tr("Normalized confidence floor in [0,1), "
                        "family-unified: sigmoid(logit) for the pi3 family, "
+                       "the published probability for pi4, "
                        "(conf-1)/conf for the 1+exp families."));
         }
     }
@@ -544,8 +891,15 @@ QStringList MapAnythingDialog::resolveInputPaths() const {
 void MapAnythingDialog::onRun() {
     if (m_taskRunning) return;
     if (!ensureModelAvailable()) return;
+    auto* panel = currentPanel();
+    const bool pi4 = panel != nullptr && panel->inputTypeCombo != nullptr;
+    const bool pi4Video = pi4 && panel->inputTypeCombo->currentIndex() == 0;
+    if (pi4Video && panel->videoPath->text().trimmed().isEmpty()) {
+        appendLog(tr("[Error] Upload a video or select an example first."));
+        return;
+    }
     QStringList paths = resolveInputPaths();
-    if (paths.isEmpty()) {
+    if (paths.isEmpty() && !pi4Video) {
         // Chain completion: a selected test scene that is already on disk
         // (downloaded + extracted) fills the view list automatically
         // instead of demanding another manual click.
@@ -558,21 +912,20 @@ void MapAnythingDialog::onRun() {
             paths = resolveInputPaths();
         }
     }
-    if (paths.isEmpty()) {
+    if (!pi4Video && paths.isEmpty()) {
         appendLog(
                 tr("[Error] No input images — add files, import from the "
                    "DB, or click Use test data."));
         return;
     }
-    if (paths.size() > kMaxViews) {
+    if (paths.size() > viewCap()) {
         appendLog(tr("[Error] Too many views (%1 > %2) — the inter-frame "
                      "attention cost grows quadratically with the view "
                      "count.")
                           .arg(paths.size())
-                          .arg(kMaxViews));
+                          .arg(viewCap()));
         return;
     }
-    auto* panel = currentPanel();
     Settings s;
     s.modelPath = panel->modelCombo->currentData().toString().isEmpty()
                           ? panel->customModelPath->text()
@@ -586,8 +939,13 @@ void MapAnythingDialog::onRun() {
     s.imagePaths = paths;
     s.device = ecvAICoreUi::currentDeviceId(m_deviceCombo);
     s.threads = m_threads->value();
-    s.imageSize = panel->imageSizeSpin->value();
-    s.resizeMode = panel->resizeModeCombo->currentText();
+    s.imageSize = panel->imageSizeSpin != nullptr
+                          ? panel->imageSizeSpin->value()
+                          : MapAnythingWorker::kPi4ImageSize;
+    s.resizeMode =
+            panel->resizeModeCombo != nullptr
+                    ? panel->resizeModeCombo->currentText()
+                    : QString::fromLatin1(MapAnythingWorker::kPi4ResizeMode);
     s.addPointCloud = panel->addPointCloudCheck->isChecked();
     s.addDepthRasters = panel->addDepthCheck->isChecked();
     s.addPerViewClouds = panel->addPerViewCheck->isChecked();
@@ -600,6 +958,28 @@ void MapAnythingDialog::onRun() {
         appendLog(tr("[Error] Reference cameras file not found: %1")
                           .arg(s.refImagesPath));
         return;
+    }
+    if (pi4) {
+        s.pi4Input = true;
+        s.inputType = pi4Video ? 0 : 1;
+        s.videoPath = pi4Video ? panel->videoPath->text().trimmed() : QString();
+        s.stride = panel->strideSpin->value();
+        s.maxFrames = panel->maxFramesSpin->value();
+        s.tracking = panel->trackingCheck->isChecked();
+        s.queryFrame = panel->queryFrameSpin->value();
+        if (pi4Video && !QFileInfo::exists(s.videoPath)) {
+            appendLog(tr("[Error] Video not found: %1").arg(s.videoPath));
+            return;
+        }
+        // The query frame indexes the SAMPLED frames; the worker validates
+        // it against the sampled count once the video is read.
+        if (s.tracking && !pi4Video && s.queryFrame >= paths.size()) {
+            appendLog(tr("[Error] Only %1 frames were sampled. Query frame "
+                         "must be from 0 to %2, after sampling.")
+                              .arg(paths.size())
+                              .arg(paths.size() - 1));
+            return;
+        }
     }
     saveSettings();
     emit runRequested(s);
@@ -623,10 +1003,10 @@ void MapAnythingDialog::onAddImages() {
     const QStringList files = ecvAICoreUi::browseInputImages(
             this, current, tr("Select the multi-view image set"));
     for (const QString& file : files) {
-        if (m_imageList->count() >= kMaxViews) {
+        if (m_imageList->count() >= viewCap()) {
             appendLog(tr("[Warning] View cap (%1) reached; extra files "
                          "ignored.")
-                              .arg(kMaxViews));
+                              .arg(viewCap()));
             break;
         }
         m_imageList->addItem(file);
@@ -647,6 +1027,36 @@ void MapAnythingDialog::onClearImages() {
 }
 
 void MapAnythingDialog::onInputSelectionChanged() { updatePreview(); }
+
+void MapAnythingDialog::syncVideoPreview() {
+    auto* panel = currentPanel();
+    const bool videoMode = panel != nullptr &&
+                           panel->inputTypeCombo != nullptr &&
+                           panel->inputTypeCombo->currentIndex() == 0;
+    const QString path =
+            videoMode ? panel->videoPath->text().trimmed() : QString();
+    const bool show = videoMode && !path.isEmpty() && QFileInfo::exists(path);
+    if (m_videoPreview != nullptr) {
+#ifdef HAS_OPENCV_FACE_CAPTURE
+        if (show) {
+            if (!m_videoPreview->isVisible() ||
+                m_videoPreview->videoFilePath() != path) {
+                // Preview semantics: a fill (test data or a file pick)
+                // parks on the first frame; the shared Play button starts
+                // playback only on the user's explicit click.
+                m_videoPreview->startVideoFilePaused(path);
+            }
+        } else if (m_videoPreview->isActive()) {
+            m_videoPreview->stopStream();
+        }
+#endif
+        m_videoPreview->setVisible(show);
+    }
+    m_previewLabel->setVisible(!show);
+    if (m_previewTransportBox != nullptr) {
+        m_previewTransportBox->setVisible(!show);
+    }
+}
 
 void MapAnythingDialog::updatePreview() {
     QListWidgetItem* item = m_imageList->currentItem();
@@ -804,6 +1214,22 @@ void MapAnythingDialog::onModelDownloadFinished(bool ok,
     }
 }
 
+void MapAnythingDialog::onModelPageChanged(int row) {
+    const int pi4SceneRow =
+            (int)(sizeof(kSceneKinds) / sizeof(kSceneKinds[0])) - 1;
+    const bool pi4 = row >= 0 && row < m_panels.size() &&
+                     m_panels[row].inputTypeCombo != nullptr;
+    if (pi4) {
+        if (m_testSceneCombo->currentIndex() != pi4SceneRow) {
+            m_lastImageSceneIndex = m_testSceneCombo->currentIndex();
+            m_testSceneCombo->setCurrentIndex(pi4SceneRow);
+        }
+    } else if (m_testSceneCombo->currentIndex() == pi4SceneRow) {
+        m_testSceneCombo->setCurrentIndex(m_lastImageSceneIndex);
+    }
+    syncVideoPreview();
+}
+
 void MapAnythingDialog::onUseTestData() {
     if (m_testDataBusy) {
         appendLog(
@@ -817,6 +1243,17 @@ void MapAnythingDialog::onUseTestData() {
         return;
     }
     const Dataset kind = kSceneKinds[index];
+    if (kind == Dataset::Pi4Examples) {
+        // Official Pi4 Space example cards: the preset selected on the pi4
+        // page is filled into the fields + preview; inference stays an
+        // explicit Run.
+        showPi4Page();
+        auto* panel = pi4Panel();
+        applyPi4Example(panel != nullptr && panel->exampleCombo != nullptr
+                                ? panel->exampleCombo->currentIndex()
+                                : 0);
+        return;
+    }
     auto& repo = ecvTestDataRepository::instance();
     // Single-call chain: the shared repository owns the download→extract
     // state machine and settles through datasetReady (onTestDataReady then
@@ -843,11 +1280,11 @@ bool MapAnythingDialog::loadTestDataScene(Dataset kind) {
     m_imageList->clear();
     int added = 0;
     for (const QString& image : images) {
-        if (added >= kMaxViews) {
+        if (added >= viewCap()) {
             appendLog(tr("[Warning] Scene has %1 views; keeping the first "
                          "%2 (view cap).")
                               .arg(images.size())
-                              .arg(kMaxViews));
+                              .arg(viewCap()));
             break;
         }
         m_imageList->addItem(image);
@@ -857,6 +1294,13 @@ bool MapAnythingDialog::loadTestDataScene(Dataset kind) {
                       .arg(added)
                       .arg(ecvTestDataRepository::getDatasetInfo(kind)
                                    .displayName));
+    // The filled views ARE the input: on the pi4 page switch Input type to
+    // Images so Run consumes the shared list instead of demanding a video
+    // file (Video mode ignores the list entirely).
+    auto* panel = currentPanel();
+    if (panel != nullptr && panel->inputTypeCombo != nullptr) {
+        panel->inputTypeCombo->setCurrentIndex(1);
+    }
     updatePreview();
     return true;
 }
@@ -877,13 +1321,21 @@ void MapAnythingDialog::onTestDataReady(bool success,
                                         ecvTestDataRepository::Dataset kind) {
     if (!m_testDataBusy || kind != m_pendingScene) return;
     m_testDataBusy = false;
-    m_testDataBtn->setEnabled(true);
+    m_testDataBtn->setEnabled(!m_taskRunning);
     setProgress(0, 100);
     m_taskStatusLabel->clear();
     if (!success) {
         appendLog(
                 tr("[Error] Test-data preparation failed (see the console "
                    "log)."));
+        m_pendingPi4Example = -1;
+        return;
+    }
+    if (kind == Dataset::Pi4Examples) {
+        // Cold chain settled: the requested example video is now cached.
+        const int example = m_pendingPi4Example;
+        m_pendingPi4Example = -1;
+        if (example >= 0) applyPi4Example(example);
         return;
     }
     loadTestDataScene(kind);
@@ -924,8 +1376,11 @@ void MapAnythingDialog::setRunning(bool running) {
     m_runBtn->setEnabled(!running);
     m_cancelBtn->setEnabled(running);
     m_testDataBtn->setEnabled(!running && !m_testDataBusy);
-    // Run takes the preview over; the transport buttons follow the run
-    // state (manual playback resumes only after the task finishes).
+    // Run takes over the IMAGE-LIST preview only (the transport buttons
+    // follow the run state). The pi4 video preview is an independent input
+    // monitor with its own decode clock — the worker decodes its own frames,
+    // so the preview keeps playing/seeking through a run; pausing it here
+    // froze the first frame black with no resume path.
     m_reconstructionOwnsPreview = running;
     m_previewPlayBtn->setEnabled(!running);
     m_previewPauseBtn->setEnabled(true);
@@ -947,7 +1402,7 @@ void MapAnythingDialog::setRunning(bool running) {
 void MapAnythingDialog::applyDbTreeSelection(const QStringList& imageNames) {
     for (const QString& name : imageNames) {
         const QString entry = QStringLiteral("db://") + name;
-        if (m_imageList->count() >= kMaxViews) break;
+        if (m_imageList->count() >= viewCap()) break;
         if (!m_imageList->findItems(entry, Qt::MatchExactly).isEmpty()) {
             continue;
         }
@@ -987,6 +1442,20 @@ void MapAnythingDialog::loadSettings() {
             break;
         }
     }
+    // pi4 page habits (the video itself belongs to one input, like the
+    // reference-camera file, and is deliberately not restored).
+    if (auto* pi4 = pi4Panel()) {
+        pi4->inputTypeCombo->setCurrentIndex(
+                settings.value(QStringLiteral("pi4/inputType"), 0).toInt());
+        pi4->strideSpin->setValue(
+                settings.value(QStringLiteral("pi4/stride"), 1).toInt());
+        pi4->maxFramesSpin->setValue(
+                settings.value(QStringLiteral("pi4/maxFrames"), 150).toInt());
+        pi4->trackingCheck->setChecked(
+                settings.value(QStringLiteral("pi4/tracking"), true).toBool());
+        pi4->queryFrameSpin->setValue(
+                settings.value(QStringLiteral("pi4/queryFrame"), 0).toInt());
+    }
     settings.endGroup();
 }
 
@@ -1005,6 +1474,18 @@ void MapAnythingDialog::saveSettings() const {
     if (m_modelList->currentItem() != nullptr) {
         settings.setValue(QStringLiteral("variant"),
                           m_modelList->currentItem()->text());
+    }
+    if (auto* pi4 = pi4Panel()) {
+        settings.setValue(QStringLiteral("pi4/inputType"),
+                          pi4->inputTypeCombo->currentIndex());
+        settings.setValue(QStringLiteral("pi4/stride"),
+                          pi4->strideSpin->value());
+        settings.setValue(QStringLiteral("pi4/maxFrames"),
+                          pi4->maxFramesSpin->value());
+        settings.setValue(QStringLiteral("pi4/tracking"),
+                          pi4->trackingCheck->isChecked());
+        settings.setValue(QStringLiteral("pi4/queryFrame"),
+                          pi4->queryFrameSpin->value());
     }
     settings.endGroup();
 }

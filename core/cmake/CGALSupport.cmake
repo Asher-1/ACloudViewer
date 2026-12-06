@@ -59,7 +59,11 @@ if (CGAL_FOUND)
 		# We need to get rid of CGAL CXX flags
 		set(CGAL_DONT_OVERRIDE_CMAKE_FLAGS ON CACHE INTERNAL "override CGAL flags" FORCE)
 
-		include( ${CGAL_USE_FILE} )
+		# CGAL >= 6 is header-only and no longer ships UseCGAL.cmake:
+		# CGAL_USE_FILE is empty there and a bare include() is a CMake error.
+		if( CGAL_USE_FILE )
+			include( ${CGAL_USE_FILE} )
+		endif()
 		include_directories(${CGAL_INCLUDE_DIR})
 
 		# message(${GMP_LIBRARIES})

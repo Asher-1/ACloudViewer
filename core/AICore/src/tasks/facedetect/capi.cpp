@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -255,6 +256,25 @@ AICORE_CAPI void aicore_facedetect_free(aicore_facedetect_ctx* ctx) {
 
 AICORE_CAPI int aicore_facedetect_is_ready(const aicore_facedetect_ctx* ctx) {
     return ctx != nullptr && ctx->model != nullptr ? 1 : 0;
+}
+
+AICORE_CAPI const char* aicore_facedetect_context_device(
+        const aicore_facedetect_ctx* ctx) {
+    return aicore_facedetect_is_ready(ctx) ? ctx->backend.device_name()
+                                           : nullptr;
+}
+
+AICORE_CAPI int aicore_facedetect_set_detection_thresholds(
+        aicore_facedetect_ctx* ctx, float confidence, float iou) {
+    if (!aicore_facedetect_is_ready(ctx)) return -1;
+    if (!std::isfinite(confidence) || confidence < 0.f || confidence > 1.f ||
+        !std::isfinite(iou) || iou < 0.f || iou > 1.f) {
+        ctx->last_error =
+                "detection thresholds must be finite and within [0,1]";
+        return -1;
+    }
+    ctx->model->set_detection_thresholds(confidence, iou);
+    return 0;
 }
 
 AICORE_CAPI const char* aicore_facedetect_last_error(

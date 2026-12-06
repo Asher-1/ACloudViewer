@@ -1,0 +1,163 @@
+diff --git a/src/ggml-vulkan/ggml-vulkan-push-constants.h b/src/ggml-vulkan/ggml-vulkan-push-constants.h
+index d15850f..fe18d56 100644
+--- a/src/ggml-vulkan/ggml-vulkan-push-constants.h
++++ b/src/ggml-vulkan/ggml-vulkan-push-constants.h
+@@ -265,6 +265,11 @@ struct vk_op_unary_push_constants {
+ 
+ static_assert(sizeof(vk_op_unary_push_constants) <= 128, "sizeof(vk_op_unary_push_constants) must be <= 128");
+ 
++// ACV 0043: pi4 refiner level-0 conv neighbor index kernel
++struct vk_refiner_conv0_push_constants {
++    uint32_t H; uint32_t W; uint32_t N0;
++};
++
+ static vk_op_unary_push_constants vk_op_unary_push_constants_init(const ggml_tensor * src0, const ggml_tensor * dst, int64_t ne = 0) {
+     GGML_ASSERT(ne != 0 || (ggml_nelements(src0) == ggml_nelements(dst)));
+     ne = ne != 0 ? ne : ggml_nelements(dst);
+diff --git a/src/ggml-vulkan/ggml-vulkan-types.h b/src/ggml-vulkan/ggml-vulkan-types.h
+index af535e4..a4c6331 100644
+--- a/src/ggml-vulkan/ggml-vulkan-types.h
++++ b/src/ggml-vulkan/ggml-vulkan-types.h
+@@ -853,6 +853,8 @@ struct vk_device_struct {
+     vk_pipeline pipeline_roll_f32;
+     vk_pipeline pipeline_repeat_i32, pipeline_repeat_back_f32;
+     vk_pipeline pipeline_repeat_i16;
++    // ACV 0043: pi4 refiner level-0 conv neighbor indices on device
++    vk_pipeline pipeline_refiner_conv0;
+     vk_pipeline pipeline_cpy_32, pipeline_cpy_f32_f16, pipeline_cpy_16, pipeline_cpy_f16_f32, pipeline_cpy_f32_bf16, pipeline_cpy_bf16_f32, pipeline_cpy_bf16_f16, pipeline_cpy_f32_i32, pipeline_cpy_i32_f32;
+     vk_pipeline pipeline_contig_cpy_32, pipeline_contig_cpy_f32_f16, pipeline_contig_cpy_16, pipeline_contig_cpy_f16_f32, pipeline_contig_cpy_f32_bf16, pipeline_contig_cpy_bf16_f32, pipeline_contig_cpy_bf16_f16, pipeline_contig_cpy_f32_i32, pipeline_contig_cpy_i32_f32;
+     vk_pipeline pipeline_cpy_f32_quant[GGML_TYPE_COUNT];
+diff --git a/src/ggml-vulkan/ggml-vulkan.cpp b/src/ggml-vulkan/ggml-vulkan.cpp
+index 298003e..6887291 100644
+--- a/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -1,4 +1,5 @@
+ #include "ggml-vulkan-common.h"
++#include "ggml-vk-refiner.h"  // ACV 0043: pi4 refiner conv0 on device
+ 
+ static vk_device_architecture get_device_architecture(const vk::PhysicalDevice& device) {
+     vk::PhysicalDeviceProperties props = device.getProperties();
+@@ -3491,6 +3492,9 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+ 
+     ggml_vk_create_pipeline(device, device->pipeline_repeat_i16, "repeat_i16", repeat_i16_len, repeat_i16_data, "main", 2, sizeof(vk_op_unary_push_constants), {512, 1, 1}, {}, 1);
+ 
++    // ACV 0043: pi4 refiner level-0 conv neighbor indices on device
++    ggml_vk_create_pipeline(device, device->pipeline_refiner_conv0, "refiner_conv0", refiner_conv0_len, refiner_conv0_data, "main", 2, sizeof(vk_refiner_conv0_push_constants), {256, 1, 1}, {}, 1);
++
+ #define CREATE_UNARY(name)  \
+     ggml_vk_create_pipeline(device, device->pipeline_ ## name [0], #name "_f32", name ## _f32_len, name ## _f32_data, "main", 2, sizeof(vk_op_unary_push_constants), {512, 1, 1}, {}, 1);  \
+     ggml_vk_create_pipeline(device, device->pipeline_ ## name [1], #name "_f16", name ## _f16_len, name ## _f16_data, "main", 2, sizeof(vk_op_unary_push_constants), {512, 1, 1}, {}, 1);
+@@ -16205,6 +16209,45 @@ void ggml_backend_vk_get_device_memory(int device, size_t * free, size_t * total
+     }
+ }
+ 
++// ACV 0043 (upstream 0014, lev13 vk-4): pi4 refiner level-0 submanifold-conv
++// neighbor indices, built ON DEVICE from the per-pixel z-bin array. The
++// host twin (fill_refiner_indices conv0) costs N0*27 int writes + a 28 MB
++// upload per refiner iteration; level 0 is DENSE so the probe is a direct
++// array read (no hashmap) — a trivial elementwise kernel replaces both.
++// Synchronous submit on the compute queue (same fence protocol as
++// ggml_vk_buffer_write_2d); the caller uploads zbin first and runs graph
++// compute after this returns, so ordering is guaranteed.
++void ggml_vk_refiner_conv0(ggml_backend_t backend, const ggml_tensor * zbin, ggml_tensor * dst, int H, int W) {
++    GGML_ASSERT(backend != nullptr && zbin != nullptr && dst != nullptr);
++    GGML_ASSERT(zbin->type == GGML_TYPE_I32 && dst->type == GGML_TYPE_I32);
++    GGML_ASSERT(ggml_is_contiguous(zbin) && ggml_is_contiguous(dst));
++    const uint32_t N0 = (uint32_t)ggml_nelements(zbin);
++    GGML_ASSERT(ggml_nelements(dst) == (int64_t)N0 * 27);
++    GGML_ASSERT(zbin->buffer != nullptr && dst->buffer != nullptr);
++
++    ggml_backend_vk_context * ctx = (ggml_backend_vk_context *)backend->context;
++    vk_device device = ctx->device;
++    std::lock_guard<std::recursive_mutex> guard(device->mutex);
++
++    vk_context subctx = ggml_vk_create_temporary_context(device->compute_queue->cmd_pool);
++    ggml_vk_ctx_begin(device, subctx);
++
++    ggml_pipeline_request_descriptor_sets(ctx, device->pipeline_refiner_conv0, 1);
++    vk_subbuffer z_buf = ggml_vk_tensor_subbuffer(ctx, zbin);
++    vk_subbuffer d_buf = ggml_vk_tensor_subbuffer(ctx, dst);
++    const vk_refiner_conv0_push_constants pc{ (uint32_t)H, (uint32_t)W, N0 };
++    ggml_vk_dispatch_pipeline(ctx, subctx, device->pipeline_refiner_conv0,
++        { z_buf, d_buf }, pc, { N0 * 27u, 1, 1 });
++    // shader write -> subsequent graph-compute reads (separate submit)
++    ggml_vk_sync_buffers(ctx, subctx);
++
++    ggml_vk_ctx_end(subctx);
++    ggml_vk_submit(subctx, device->fence);
++    VK_CHECK(device->device.waitForFences({ device->fence }, true, UINT64_MAX), "refiner_conv0 waitForFences", device);
++    device->device.resetFences({ device->fence });
++    ggml_vk_queue_command_pools_cleanup(device);
++}
++
+ static vk::PhysicalDeviceType ggml_backend_vk_get_device_type(int device_idx) {
+     GGML_ASSERT(device_idx >= 0 && device_idx < (int) vk_instance.device_indices.size());
+ 
+diff --git a/src/ggml-vulkan/vulkan-shaders/refiner_conv0.comp b/src/ggml-vulkan/vulkan-shaders/refiner_conv0.comp
+new file mode 100644
+index 0000000..7df0c9c
+--- /dev/null
++++ b/src/ggml-vulkan/vulkan-shaders/refiner_conv0.comp
+@@ -0,0 +1,47 @@
++#version 450
++
++// mapggml patch 0014 / ACV 0043: pi4 refiner level-0 submanifold-conv neighbor
++// indices, built ON DEVICE from the per-pixel z-bin array (lev13 vk-4).
++//
++// LAYOUT (iron rule #4, both sides verbatim):
++//   zbin  ggml {N0}     I32  flat t = r*W + c (row-major pixel grid)
++//   dst   ggml {N0*27}  I32  flat [t*27 + k], k = (k0+1)*9 + (k1+1)*3 + (k2+1)
++//   host twin (fill_refiner_indices conv0 block): ref_conv[0][t*27+k] =
++//     in-bounds(r+k0, c+k1) && z+k2 >= 0 && zbin[(r+k0)*W + (c+k1)] == z+k2
++//       ? (r+k0)*W + (c+k1) : N0   (sentinel zero row)
++// Level 0 is DENSE (one slot per pixel), so the 27-way neighbor probe is a
++// direct array read — no hashmap. Integer math only: bit-identical to host.
++
++layout (push_constant) uniform parameter
++{
++    uint H; uint W; uint N0;
++} p;
++
++layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
++
++layout (binding = 0) readonly buffer Z { int zbin[]; };
++layout (binding = 1) writeonly buffer D { int dst[]; };
++
++void main() {
++    const uint gid = gl_GlobalInvocationID.x;
++    if (gid >= p.N0 * 27u) {
++        return;
++    }
++    const uint t = gid / 27u;
++    const uint k = gid % 27u;
++    const int r = int(t / p.W);
++    const int c = int(t % p.W);
++    const int z = zbin[t];
++    const int k0 = int(k / 9u) - 1;
++    const int k1 = int((k / 3u) % 3u) - 1;
++    const int k2 = int(k % 3u) - 1;
++    const int r2 = r + k0, c2 = c + k1, z2 = z + k2;
++    int hit = int(p.N0);
++    if (r2 >= 0 && r2 < int(p.H) && c2 >= 0 && c2 < int(p.W) && z2 >= 0) {
++        const uint p2 = uint(r2) * p.W + uint(c2);
++        if (zbin[p2] == z2) {
++            hit = int(p2);
++        }
++    }
++    dst[gid] = hit;
++}
+\ No newline at end of file
+diff --git a/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp b/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
+index c944d68..044345d 100644
+--- a/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
++++ b/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
+@@ -845,6 +845,9 @@ void process_shaders() {
+     }
+ 
+     string_to_spv("get_rows_i32", "get_rows.comp", {{"TEMP_TYPE", "uint"}, {"A_TYPE", "uint"}, {"B_TYPE", "int"}, {"D_TYPE", "uint"}});
++
++    // ACV 0043: pi4 refiner level-0 conv neighbor indices on device
++    string_to_spv("refiner_conv0", "refiner_conv0.comp", {});
+     string_to_spv("rmbg_gather_f32", "rmbg_gather.comp", {});
+     string_to_spv("rmbg_deform_im2col_f32", "rmbg_deform_im2col.comp", {});
+     string_to_spv("rmbg_deform_project_f32", "rmbg_deform_project.comp", {});

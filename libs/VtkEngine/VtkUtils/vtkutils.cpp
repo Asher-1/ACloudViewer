@@ -75,6 +75,14 @@ QImage vtkWidgetSnapshot(QVTKOpenGLNativeWidget* widget) {
     return vtkImageDataToQImage(nullptr);
 }
 
+void copyPropertyAppearance(vtkProperty* target, vtkProperty* source) {
+    if (!target || !source || target == source) return;
+    // Same balanced texture ownership as deepCopyProperty(); the copy always
+    // renders in another view (orthographic slice, comparative view, grid
+    // axes, exporter), so it always owns its texture objects.
+    deepCopyProperty(target, source, /*ownTextures=*/true);
+}
+
 void exportActorToFile(vtkActor* actor, const QString& outfile) {
     VtkUtils::ActorExporter* exporter =
             new VtkUtils::ActorExporter(actor, outfile);

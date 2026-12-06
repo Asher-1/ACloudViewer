@@ -214,8 +214,10 @@ void resize_rgb_catmullrom(const unsigned char* src,
 
 }  // namespace
 
-// Official load_and_preprocess_images(mode="balanced"|"max_size") core:
-// input buffers are already RGB8 row-major.
+// Official load_and_preprocess_images(mode="balanced"|"max_size") core
+// plus the official Pi4 Space load_images target ("max_size_nocrop": the
+// max_size shape without the aspect crop; the Space feeds its frames to the
+// model as loaded). Input buffers are already RGB8 row-major.
 static bool preprocess_official(std::vector<ImageBuf>& ims,
                                 int image_resolution,
                                 int patch_size,
@@ -231,9 +233,12 @@ static bool preprocess_official(std::vector<ImageBuf>& ims,
                 image_resolution, patch_size);
         return false;
     }
-    if (mode != "balanced" && mode != "max_size" && mode != "square") {
-        log_error("unknown resize mode: %s (balanced|max_size|square)",
-                  mode.c_str());
+    if (mode != "balanced" && mode != "max_size" && mode != "square" &&
+        mode != "max_size_nocrop") {
+        log_error(
+                "unknown resize mode: %s "
+                "(balanced|max_size|max_size_nocrop|square)",
+                mode.c_str());
         return false;
     }
     out.clear();
@@ -252,7 +257,9 @@ static bool preprocess_official(std::vector<ImageBuf>& ims,
     for (ImageBuf& im : ims) {
         // load_and_preprocess_images_square pads any aspect to the square
         // and never crops; the aspect crop belongs to the other loaders.
-        if (mode != "square") crop_to_supported_aspect(im);
+        // The Pi4 Space load_images keeps the full frame as well.
+        if (mode != "square" && mode != "max_size_nocrop")
+            crop_to_supported_aspect(im);
 
         const double ar = (double)im.h / (double)std::max(im.w, 1);
         // official _balanced_target_shape: w_patches = round(sqrt(T/ar)),
@@ -272,7 +279,9 @@ static bool preprocess_official(std::vector<ImageBuf>& ims,
         } else {
             // official _max_size_target_shape + _round_to_patch_multiple:
             // longest side = image_resolution, other side rounded to a
-            // patch multiple (max(patch, round(v/patch)*patch))
+            // patch multiple (max(patch, round(v/patch)*patch)). The Space
+            // load_images target (scale = max_size / longest, each side
+            // round(v*scale/16)*16) is the same shape.
             auto round_to_patch = [&](double v) {
                 return std::max(patch_size,
                                 round_half_even(v / patch_size) * patch_size);

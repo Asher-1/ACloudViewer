@@ -19,6 +19,7 @@
 #include <functional>
 
 class QNetworkReply;
+class QImage;
 class PpocrServiceClient final : public QObject {
     Q_OBJECT
 public:
@@ -33,6 +34,9 @@ public:
         QString serverUrl{QStringLiteral("http://127.0.0.1:8000")};
         QString apiKey;
         int timeoutMs = 180000;
+        // document_timeout (upstream default 3600 s): one joint request
+        // carries every page, so it gets its own deadline.
+        int documentTimeoutMs = 3600000;
     };
     explicit PpocrServiceClient(QObject* parent = nullptr);
     ~PpocrServiceClient() override;
@@ -68,6 +72,16 @@ private:
                     const QString& path);
     void probeNext();
     void predictRemote();
+    // Upstream _predict_remote_document (66ef84a0): a model whose
+    // capabilities.document_inference is true receives every page in one
+    // POST /v1/predict/document request for joint multi-page parsing.
+    void predictRemoteDocument();
+    // Shared per-page result tail: block image crops, markdown image keys,
+    // page sizes and the layout result list. Returns false after finish().
+    bool appendRemotePage(QJsonObject page,
+                          const QImage& image,
+                          int pageIndex,
+                          const QJsonObject& data);
     QNetworkAccessManager m_network;
     QPointer<QNetworkReply> m_reply;
     Failure m_failure;
@@ -82,6 +96,10 @@ private:
     QStringList m_remotePages;
     QJsonArray m_remoteResults, m_remoteSizes;
     QJsonObject m_remoteImages;
+    // Document-inference state (joint request): model capability flag and
+    // the document-level markdown returned beside the page results.
+    bool m_remoteDocumentModel = false;
+    QJsonObject m_remoteDocumentMarkdown;
     QString m_job, m_path;
     bool m_busy = false;
     quint64 m_generation = 0;

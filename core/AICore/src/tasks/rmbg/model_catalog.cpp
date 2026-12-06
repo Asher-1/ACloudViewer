@@ -59,6 +59,22 @@ static std::vector<ModelRow> buildModels() {
                         aicore::capi::dup_cstr(kQuantNotes[qi]),
                         aicore::capi::dup_cstr(kLicenseNote)});
     }
+    rows.push_back({"bria-rmbg-1.4-source-f32.gguf", nullptr,
+                    "RMBG-1.4 original-source F32", "F32 source conversion",
+                    "BRIA RMBG-1.4 license; see the original model card"});
+    rows.push_back({"bria-rmbg-2.0-source-f32.gguf",
+                    "https://huggingface.co/Asher-1/RMBG-2.0-GGUF/resolve/"
+                    "c07bef99b3df6209ad84a4af8e0e12953dac07ec/"
+                    "bria-rmbg-2.0-source-f32.gguf",
+                    "RMBG-2.0 original-source F32", "F32 source conversion",
+                    kLicenseNote});
+    rows.push_back({"bria-rmbg-2.0-source-dynamic-u8.gguf",
+                    "https://huggingface.co/Asher-1/RMBG-2.0-GGUF/resolve/"
+                    "c07bef99b3df6209ad84a4af8e0e12953dac07ec/"
+                    "bria-rmbg-2.0-source-dynamic-u8.gguf",
+                    "RMBG-2.0 original-source dynamic U8",
+                    "Original dynamic U8 activation quantization",
+                    kLicenseNote});
     return rows;
 }
 

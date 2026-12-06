@@ -12,17 +12,22 @@
 #include "ecvSpreadSheetView.h"
 
 #ifdef USE_VTK_BACKEND
+#include <Tools/SelectionTools/cvSelectionData.h>
 #include <Tools/SelectionTools/cvSelectionHighlighter.h>
 #include <Tools/SelectionTools/cvSelectionToolController.h>
+#include <Tools/SelectionTools/cvViewSelectionManager.h>
 #include <VTKExtensions/Views/vtkChartView.h>
 #include <VTKExtensions/Views/vtkComparativeViewWidget.h>
 #include <VTKExtensions/Views/vtkOrthoSliceViewWidget.h>
+#include <VTKExtensions/Views/vtkPVLODActor.h>
 #include <VTKExtensions/Views/vtkSliceViewWidget.h>
 #include <VTKExtensions/Widgets/QVTKWidgetCustom.h>
 #include <Visualization/VtkVis.h>
 #include <Visualization/vtkGLView.h>
 #include <vtkActor.h>
 #include <vtkActorCollection.h>
+#include <vtkDataObject.h>
+#include <vtkMapper.h>
 #include <vtkProp.h>
 #include <vtkPropCollection.h>
 #include <vtkRenderer.h>
@@ -42,16 +47,21 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLayout>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QPushButton>
+#include <QRubberBand>
 #include <QScrollArea>
 #include <QSet>
 #include <QSpinBox>
-#include <QSplitter>
 #include <QStyle>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <algorithm>
+#include <functional>
+#include <vector>
 
 namespace {
 constexpr int SPLITTER_GAP = 4;  // ParaView PARAVIEW_DEFAULT_LAYOUT_SPACING
@@ -89,18 +99,394 @@ QList<ccHObject*> collectDisplayableEntities() {
 
     return result;
 }
+#ifdef USE_VTK_BACKEND
+QList<ccHObject*> collectChartImages() {
+    QList<ccHObject*> result;
+    auto* mw = MainWindow::TheInstance();
+    auto* root = mw ? mw->dbRootObject() : nullptr;
+    if (!root) return result;
+    ccHObject::Container images;
+    root->filterChildren(images, true, CV_TYPES::IMAGE, false);
+    for (auto* image : images)
+        if (image && image->isEnabled()) result.append(image);
+    return result;
+}
+
+void publishSourceSelection(ccHObject* entity,
+                            const QVector<unsigned>& indices,
+                            bool cells) {
+    if (!entity) return;
+    QVector<qint64> ids;
+    ids.reserve(indices.size());
+    for (unsigned id : indices) ids.append(id);
+    cvSelectionData selection(
+            ids, cells ? cvSelectionData::CELLS : cvSelectionData::POINTS);
+    cvActorSelectionInfo info;
+    info.sourceId = entity->getViewId();
+    info.sourceIds = ids;
+    selection.addActorInfo(info);
+    auto* manager = cvViewSelectionManager::instance();
+    manager->setSourceObject(entity);
+    manager->setCurrentSelection(selection);
+}
+#endif
 }  // namespace
+
+// ============================================================================
+// ParaView pqHierarchicalGridLayout / pqHierarchicalGridWidget
+//
+// The layout proxy is a binary tree; frames are placed by walking that tree
+// and splitting the container rectangle. Frames stay direct children of the
+// grid widget and are only positioned and shown/hidden. Nothing here
+// reparents a frame: reparenting a QOpenGLWidget (or any of its ancestors)
+// destroys and recreates its GL context and framebuffer, which costs 70 ms to
+// 1 s per view. This is what keeps a reload cheap; a QSplitter tree cannot do
+// it because it owns its children.
+// ============================================================================
+
+/// One splitter handle after a layout pass
+/// (pqHierarchicalGridWidget::SplitterInfo).
+struct GridSplitter {
+    Qt::Orientation direction;
+    QRect bounds;  ///< rectangle of the split cell
+    int location;  ///< layout proxy cell index
+    int position;  ///< handle offset inside bounds along the direction
+};
+
+class GridLayout : public QLayout {
+public:
+    struct Item {
+        QWidget* frame = nullptr;  ///< leaf: the frame shown in this cell
+        Qt::Orientation direction = Qt::Horizontal;  ///< split cell
+        double fraction = -1.0;  ///< >= 0 marks a split cell
+    };
+
+    explicit GridLayout(QWidget* parent) : QLayout(parent) {
+        setContentsMargins(0, 0, 0, 0);
+        setSpacing(SPLITTER_GAP);
+    }
+    ~GridLayout() override {
+        while (auto* item = takeAt(0)) delete item;
+    }
+
+    /// Rebuild the binary tree from `items` (indexed by proxy location).
+    /// Items keep their QWidgetItem across calls; frames that are no longer
+    /// referenced are returned so the caller can dispose of them.
+    QList<QWidget*> rearrange(const QVector<Item>& items) {
+        // widget -> QWidgetItem; set to null once the new tree adopts it.
+        QHash<QWidget*, QLayoutItem*> frameItems;
+        for (auto* item : m_items) {
+            if (auto* w = item->widget()) frameItems.insert(w, item);
+        }
+        m_tree = std::vector<Node>(items.size());
+        for (int i = 0; i < items.size(); ++i) {
+            const auto& it = items[i];
+            if (it.fraction >= 0.0) {
+                m_tree[i].split = true;
+                m_tree[i].direction = it.direction;
+                m_tree[i].fraction = it.fraction;
+            } else if (it.frame) {
+                if (!frameItems.contains(it.frame)) {
+                    addWidget(it.frame);
+                    frameItems.insert(it.frame, m_items.last());
+                }
+                m_tree[i].item = frameItems.value(it.frame);
+                frameItems[it.frame] = nullptr;
+            }
+        }
+        QList<QWidget*> removed;
+        for (auto it = frameItems.constBegin(); it != frameItems.constEnd();
+             ++it) {
+            if (auto* stale = it.value()) {
+                removed.append(it.key());
+                m_items.removeOne(stale);
+                delete stale;
+            }
+        }
+        invalidate();
+        return removed;
+    }
+
+    void setMaximizedCell(int location) { m_maximizedCell = location; }
+
+    void setSplitFraction(int location, double fraction) {
+        if (location < 0 || location >= static_cast<int>(m_tree.size()) ||
+            !m_tree[location].split) {
+            return;
+        }
+        m_tree[location].fraction = std::clamp(fraction, 0.0, 1.0);
+        invalidate();
+    }
+
+    const QList<GridSplitter>& splitters() const { return m_splitters; }
+
+    // QLayout interface
+    void addItem(QLayoutItem* item) override { m_items.append(item); }
+    int count() const override { return m_items.size(); }
+    QLayoutItem* itemAt(int index) const override {
+        return (index >= 0 && index < m_items.size()) ? m_items.at(index)
+                                                      : nullptr;
+    }
+    QLayoutItem* takeAt(int index) override {
+        if (index < 0 || index >= m_items.size()) return nullptr;
+        auto* item = m_items.takeAt(index);
+        for (auto& node : m_tree) {
+            if (node.item == item) node.item = nullptr;
+        }
+        return item;
+    }
+    Qt::Orientations expandingDirections() const override {
+        return Qt::Horizontal | Qt::Vertical;
+    }
+    QSize minimumSize() const override { return QSize(200, 200); }
+    QSize sizeHint() const override { return QSize(); }
+    void setGeometry(const QRect& rect) override {
+        QLayout::setGeometry(rect);
+        m_splitters.clear();
+        if (!m_tree.empty()) arrange(rect, 0);
+    }
+
+private:
+    struct Node {
+        bool split = false;
+        Qt::Orientation direction = Qt::Horizontal;
+        double fraction = 0.5;
+        QLayoutItem* item = nullptr;  ///< leaf only; null once its frame died
+    };
+
+    static int firstChild(int location) { return 2 * location + 1; }
+    static int secondChild(int location) { return 2 * location + 2; }
+    static int parent(int location) {
+        return location > 0 ? (location - 1) / 2 : -1;
+    }
+    static bool containsCell(int root, int cell) {
+        for (int c = cell; c >= 0; c = parent(c)) {
+            if (c == root) return true;
+        }
+        return false;
+    }
+
+    void hideAll(int location) {
+        if (location < 0 || location >= static_cast<int>(m_tree.size())) {
+            return;
+        }
+        const auto& node = m_tree[location];
+        if (node.split) {
+            hideAll(firstChild(location));
+            hideAll(secondChild(location));
+        } else if (node.item) {
+            if (auto* w = node.item->widget()) w->hide();
+        }
+    }
+
+    void arrange(const QRect& rect, int location) {
+        if (location < 0 || location >= static_cast<int>(m_tree.size())) {
+            return;
+        }
+        auto& node = m_tree[location];
+        if (m_maximizedCell >= 0 && !containsCell(location, m_maximizedCell)) {
+            hideAll(location);
+            return;
+        }
+        const int gap = spacing();
+        if (node.split) {
+            GridSplitter s{node.direction, rect, location, 0};
+            if (node.direction == Qt::Horizontal) {
+                const int w0 = static_cast<int>(
+                        std::ceil((rect.width() - gap) * node.fraction));
+                arrange(QRect(rect.x(), rect.y(), w0, rect.height()),
+                        firstChild(location));
+                arrange(QRect(rect.x() + w0 + gap, rect.y(),
+                              rect.width() - w0 - gap, rect.height()),
+                        secondChild(location));
+                s.position = w0 + gap / 2;
+            } else {
+                const int h0 = static_cast<int>(
+                        std::ceil((rect.height() - gap) * node.fraction));
+                arrange(QRect(rect.x(), rect.y(), rect.width(), h0),
+                        firstChild(location));
+                arrange(QRect(rect.x(), rect.y() + h0 + gap, rect.width(),
+                              rect.height() - h0 - gap),
+                        secondChild(location));
+                s.position = h0 + gap / 2;
+            }
+            m_splitters.append(s);
+        } else if (node.item) {
+            if (auto* w = node.item->widget()) w->show();
+            node.item->setGeometry(rect);
+        }
+    }
+
+    QList<QLayoutItem*> m_items;
+    std::vector<Node> m_tree;
+    QList<GridSplitter> m_splitters;
+    int m_maximizedCell = -1;
+};
+
+/// Container laid out by GridLayout: paints the splitter handles and turns a
+/// handle drag into a split-fraction change on release (rubber band while
+/// dragging), like pqHierarchicalGridWidget.
+class ecvHierarchicalGridWidget : public QWidget {
+public:
+    explicit ecvHierarchicalGridWidget(QWidget* parent) : QWidget(parent) {
+        setMouseTracking(true);
+        m_layout = new GridLayout(this);
+        m_rubberBand = new QRubberBand(QRubberBand::Line, this);
+    }
+
+    GridLayout* gridLayout() const { return m_layout; }
+
+    /// Invoked when a handle drag ends.
+    std::function<void(int location, double fraction)> onSplitterMoved;
+
+    /// Drop the resize cursor once the pointer left the handles (mouse move
+    /// events over a child widget never reach mouseMoveEvent).
+    void restoreCursor() {
+        if (m_cursorOverridden) {
+            m_cursorOverridden = false;
+            unsetCursor();
+        }
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override {
+        const QColor handle = palette().color(QPalette::Mid);
+        QPainter p(this);
+        for (const auto& s : m_layout->splitters()) {
+            p.fillRect(handleRect(s), handle);
+        }
+    }
+
+    void mousePressEvent(QMouseEvent* evt) override {
+        if (evt->button() == Qt::LeftButton) {
+            const auto& splitters = m_layout->splitters();
+            m_dragIndex = -1;
+            for (int i = 0; i < splitters.size(); ++i) {
+                if (handleRect(splitters.at(i)).contains(evt->pos())) {
+                    m_dragIndex = i;
+                    return;
+                }
+            }
+        }
+        QWidget::mousePressEvent(evt);
+    }
+
+    void mouseMoveEvent(QMouseEvent* evt) override {
+        const auto& splitters = m_layout->splitters();
+        if (m_dragIndex >= 0 && m_dragIndex < splitters.size()) {
+            const auto& s = splitters.at(m_dragIndex);
+            const int pos =
+                    (s.direction == Qt::Horizontal)
+                            ? std::clamp(evt->pos().x(), s.bounds.left(),
+                                         s.bounds.right())
+                            : std::clamp(evt->pos().y(), s.bounds.top(),
+                                         s.bounds.bottom());
+            m_rubberBand->setGeometry(draggedRect(s, pos));
+            m_rubberBand->raise();
+            m_rubberBand->show();
+            return;
+        }
+        bool overHandle = false;
+        for (const auto& s : splitters) {
+            if (handleRect(s).contains(evt->pos())) {
+                overHandle = true;
+                m_cursorOverridden = true;
+                setCursor(s.direction == Qt::Horizontal ? Qt::SplitHCursor
+                                                        : Qt::SplitVCursor);
+                break;
+            }
+        }
+        if (!overHandle) restoreCursor();
+    }
+
+    void mouseReleaseEvent(QMouseEvent* evt) override {
+        const auto& splitters = m_layout->splitters();
+        if (evt->button() == Qt::LeftButton && m_dragIndex >= 0 &&
+            m_dragIndex < splitters.size()) {
+            const int index = m_dragIndex;
+            m_dragIndex = -1;
+            if (m_rubberBand->isVisible()) {
+                // A click without movement changes nothing.
+                const auto& s = splitters.at(index);
+                const QPoint center = m_rubberBand->geometry().center();
+                m_rubberBand->hide();
+                double fraction =
+                        (s.direction == Qt::Horizontal)
+                                ? static_cast<double>(center.x() -
+                                                      s.bounds.left()) /
+                                          s.bounds.width()
+                                : static_cast<double>(center.y() -
+                                                      s.bounds.top()) /
+                                          s.bounds.height();
+                m_layout->setSplitFraction(s.location, fraction);
+                if (onSplitterMoved) {
+                    onSplitterMoved(s.location, fraction);
+                }
+            }
+            return;
+        }
+        QWidget::mouseReleaseEvent(evt);
+    }
+
+private:
+    static QRect handleRect(const GridSplitter& s) {
+        const int gap = SPLITTER_GAP;
+        return (s.direction == Qt::Horizontal)
+                       ? QRect(s.bounds.x() + s.position - gap / 2,
+                               s.bounds.y(), gap, s.bounds.height())
+                       : QRect(s.bounds.x(),
+                               s.bounds.y() + s.position - gap / 2,
+                               s.bounds.width(), gap);
+    }
+
+    /// Handle rect moved so that it sits at `pos` along the split direction.
+    static QRect draggedRect(const GridSplitter& s, int pos) {
+        QRect r = handleRect(s);
+        const int gap = SPLITTER_GAP;
+        if (s.direction == Qt::Horizontal) {
+            r.moveLeft(std::clamp(pos - gap / 2, s.bounds.left(),
+                                  s.bounds.right() - gap + 1));
+        } else {
+            r.moveTop(std::clamp(pos - gap / 2, s.bounds.top(),
+                                 s.bounds.bottom() - gap + 1));
+        }
+        return r;
+    }
+
+    GridLayout* m_layout = nullptr;
+    QRubberBand* m_rubberBand = nullptr;
+    int m_dragIndex = -1;
+    bool m_cursorOverridden = false;
+};
 
 ecvMultiViewWidget::ecvMultiViewWidget(QWidget* parent) : QWidget(parent) {
     auto* rootLayout = new QVBoxLayout(this);
     rootLayout->setContentsMargins(0, 0, 0, 0);
     rootLayout->setSpacing(0);
 
-    m_contentContainer = new QWidget(this);
+    m_contentContainer = new ecvHierarchicalGridWidget(this);
     m_contentContainer->setObjectName("MVWContentContainer");
-    auto* containerLayout = new QVBoxLayout(m_contentContainer);
-    containerLayout->setContentsMargins(0, 0, 0, 0);
-    containerLayout->setSpacing(0);
+    m_splitUndoTimer.setSingleShot(true);
+    m_contentContainer->onSplitterMoved = [this](int location,
+                                                 double fraction) {
+        if (!m_layout) return;
+        // Group consecutive drags into one undo set, closed 500 ms after the
+        // last one. The proxy change is blocked so no reload is triggered: the
+        // grid already moved the handle.
+        if (!m_splitUndoActive) {
+            m_layout->beginUndoSet(QStringLiteral("Resize Split"));
+            m_splitUndoActive = true;
+        }
+        m_splitUndoTimer.start(500);
+        QSignalBlocker blocker(m_layout);
+        m_layout->setSplitFraction(location, fraction);
+    };
+    connect(&m_splitUndoTimer, &QTimer::timeout, this, [this]() {
+        if (m_layout && m_splitUndoActive) {
+            m_layout->endUndoSet();
+            m_splitUndoActive = false;
+        }
+    });
     rootLayout->addWidget(m_contentContainer);
 
     auto* placeholderWidget = new QWidget();
@@ -167,252 +553,157 @@ int ecvMultiViewWidget::activeFrameLocation() const {
 }
 
 // ============================================================================
-// Reload — rebuild the entire widget tree from the layout proxy
+// Reload — re-lay the frames out along the layout proxy tree
 // ============================================================================
 
 void ecvMultiViewWidget::reload() {
-    // Suppress painting while tearing down and rebuilding the widget tree.
-    // Without this, the brief interval after hide() + reparent(nullptr) and
-    // before the new layout is composited shows a gray/white background
-    // (the naked container).  ParaView avoids this by rearranging in-place;
-    // setUpdatesEnabled achieves the same visual atomicity here.
-    if (m_contentContainer) {
-        m_contentContainer->setUpdatesEnabled(false);
-    }
+    // Suppress painting while frames are re-positioned. ParaView rearranges
+    // in place; setUpdatesEnabled gives the same visual atomicity here.
+    m_contentContainer->setUpdatesEnabled(false);
 
-    // Detach view widgets from their frame wrappers BEFORE deleting frames.
-    // buildCell() reparents view->asWidget() into a frame; when that frame is
-    // destroyed the view widget would be destroyed too.  Reparenting to nullptr
-    // first keeps the view widget alive so it can be re-wrapped in the new
-    // tree.
-    for (auto it = m_viewFrames.constBegin(); it != m_viewFrames.constEnd();
-         ++it) {
-        if (auto* display = it.key()) {
-            QWidget* vw = display->asWidget();
-            if (vw) {
-                vw->setParent(nullptr);
-                vw->hide();
-            }
-        }
-    }
-
-    // Preserve non-GL cell frames (charts, spreadsheets, comparatives) so
-    // they survive layout rebuilds triggered by split-fraction changes etc.
-    // These views are not registered in the layout proxy (no assignView),
-    // so buildCell() would otherwise replace them with empty "Create View".
-    QHash<int, QWidget*> preservedNonGLFrames;
+    // Frames are owned by what they show, not by their cell index, and survive
+    // reloads the way ParaView's pqMultiViewWidget keeps its ViewFrames: a GL
+    // frame stays bound to its view (m_viewFrames), a non-GL frame keeps the
+    // location its caller mapped it to (split/collapse remap m_cellFrames
+    // before reloading), and empty-cell frames are pooled: a split moves the
+    // old leaf from K to 2K+1, so a frame cached under K would never be found
+    // again and every split would rebuild the whole "Create View" widget.
+    m_nonGLFrames.clear();
+    m_emptyCellFrames.clear();
     for (auto it = m_cellFrames.constBegin(); it != m_cellFrames.constEnd();
          ++it) {
-        int loc = it.key();
         QWidget* frame = it.value();
-        if (!frame) continue;
-        bool isGLFrame = m_viewFrames.key(frame, nullptr) != nullptr;
-        bool isEmptyCell = frame->property("IS_EMPTY_CELL").toBool();
-        if (!isGLFrame && !isEmptyCell && m_layout &&
-            !m_layout->isSplitCell(loc) && !m_layout->getView(loc)) {
-            frame->setParent(nullptr);
-            frame->hide();
-            preservedNonGLFrames[loc] = frame;
+        if (!frame || m_viewFrames.key(frame, nullptr)) continue;
+        if (frame->property("IS_EMPTY_CELL").toBool()) {
+            m_emptyCellFrames.append(frame);
+        } else {
+            m_nonGLFrames.insert(it.key(), frame);
         }
     }
-
+    QWidget* prevActive = m_activeFrame;
     m_cellFrames.clear();
-    m_viewFrames.clear();
     m_activeFrame = nullptr;
 
-    auto* containerLayout =
-            m_contentContainer ? m_contentContainer->layout() : nullptr;
-    if (!containerLayout) {
-        if (m_contentContainer) m_contentContainer->setUpdatesEnabled(true);
-        return;
-    }
-
-    QLayoutItem* child;
-    while ((child = containerLayout->takeAt(0)) != nullptr) {
-        if (child->widget()) {
-            bool preserved = false;
-            for (auto& pf : preservedNonGLFrames) {
-                if (pf == child->widget()) {
-                    preserved = true;
-                    break;
-                }
-            }
-            if (!preserved) {
-                child->widget()->setParent(nullptr);
-                child->widget()->deleteLater();
-            }
-        }
-        delete child;
-    }
-
     if (!m_layout) {
-        for (auto* w : preservedNonGLFrames) {
-            if (w) w->deleteLater();
-        }
-        if (m_contentContainer) m_contentContainer->setUpdatesEnabled(true);
+        m_contentContainer->setUpdatesEnabled(true);
         return;
     }
 
-    m_preservedNonGLFrames = std::move(preservedNonGLFrames);
-    QWidget* rootWidget = buildCell(0);
-    m_preservedNonGLFrames.clear();
-    if (rootWidget) {
-        containerLayout->addWidget(rootWidget);
-    }
-
-    auto* activeView = ecvViewManager::instance().getActiveView();
-    if (activeView && m_layout->containsView(activeView)) {
-        markActive(activeView);
-    } else if (isVisible()) {
-        makeFrameActive();
-    }
-
-    // Re-enable painting now that the new tree is assembled.
-    if (m_contentContainer) {
-        m_contentContainer->setUpdatesEnabled(true);
-    }
-
-    // After reparenting, every view needs a VTK render to refill its
-    // framebuffer.  rebindToolsToActiveView() only redraws the *active*
-    // view, leaving other visible panes blank/gray.  Schedule a
-    // deferred redraw for every view in this layout.
-    QTimer::singleShot(0, this, [this]() {
-        for (auto it = m_viewFrames.constBegin(); it != m_viewFrames.constEnd();
-             ++it) {
-            if (auto* display = it.key()) {
-                QWidget* vw = display->asWidget();
-                if (vw && vw->isVisible()) {
-#ifdef USE_VTK_BACKEND
-                    auto* glView = dynamic_cast<vtkGLView*>(display);
-                    if (glView) {
-                        glView->redraw(false, true);
-                    }
-#endif
-                }
-            }
+    // Mirror the proxy tree: split cells carry direction + fraction, leaves
+    // carry the frame shown in that cell.
+    QVector<GridLayout::Item> items;
+    std::function<void(int)> collect = [&](int location) {
+        if (items.size() <= location) items.resize(location + 1);
+        if (m_layout->isSplitCell(location)) {
+            items[location].fraction = m_layout->splitFraction(location);
+            items[location].direction =
+                    m_layout->splitDirection(location) ==
+                                    ecvViewLayoutProxy::HORIZONTAL
+                            ? Qt::Horizontal
+                            : Qt::Vertical;
+            collect(ecvViewLayoutProxy::firstChild(location));
+            collect(ecvViewLayoutProxy::secondChild(location));
+            return;
         }
-    });
+        items[location].frame = frameForCell(location);
+    };
+    collect(0);
+
+    auto* grid = m_contentContainer->gridLayout();
+    grid->setMaximizedCell(m_layout->maximizedCell());
+    const QList<QWidget*> stale = grid->rearrange(items);
+
+    // Frames of views that left the layout are among the stale ones; only the
+    // frame binding goes here, see below.
+    QSet<QWidget*> placed;
+    for (auto it = m_cellFrames.constBegin(); it != m_cellFrames.constEnd();
+         ++it) {
+        placed.insert(it.value());
+    }
+    for (auto it = m_viewFrames.begin(); it != m_viewFrames.end();) {
+        QWidget* frame = it.value();
+        if (frame && placed.contains(frame)) {
+            ++it;
+            continue;
+        }
+        // A view that left the layout is being closed: its stale frame below
+        // deletes the view widget (the destroyed() hook unregisters it) and
+        // the view's own destructor follows. Pulling the QOpenGLWidget out
+        // first would only recreate its GL context.
+        it = m_viewFrames.erase(it);
+    }
+    // Unplaced non-GL / empty-cell frames are discarded (their cell got a view
+    // or a new location); they are cheap plain widgets. Hidden right away so a
+    // frame awaiting deleteLater never flashes over its successor.
+    for (auto* frame : stale) {
+        frame->hide();
+        frame->deleteLater();
+    }
+    m_emptyCellFrames.clear();
+    m_nonGLFrames.clear();
+
+    // Keep the frame the user had active while it is still in the layout;
+    // otherwise fall back to the active view's frame.
+    if (prevActive && placed.contains(prevActive)) {
+        m_activeFrame = prevActive;
+        updateFrameHighlighting();
+    } else {
+        auto* activeView = ecvViewManager::instance().getActiveView();
+        if (activeView && m_layout->containsView(activeView)) {
+            markActive(activeView);
+        } else if (isVisible()) {
+            makeFrameActive();
+        }
+    }
+
+    // Re-enable painting now that every frame has its place. No forced VTK
+    // redraw is needed: no frame was reparented, so every GL framebuffer is
+    // still valid and Qt composites the resized widgets itself.
+    m_contentContainer->setUpdatesEnabled(true);
 }
 
-QWidget* ecvMultiViewWidget::buildCell(int location) {
-    if (!m_layout) return nullptr;
-
-    if (m_layout->isSplitCell(location)) {
-        auto dir = m_layout->splitDirection(location);
-        auto fraction = m_layout->splitFraction(location);
-
-        Qt::Orientation qtDir = dir == ecvViewLayoutProxy::HORIZONTAL
-                                        ? Qt::Horizontal
-                                        : Qt::Vertical;
-        auto* splitter = new QSplitter(qtDir, this);
-        splitter->setChildrenCollapsible(false);
-        splitter->setHandleWidth(SPLITTER_GAP);
-        splitter->setOpaqueResize(true);
-        splitter->setStyleSheet(QStringLiteral(
-                "QSplitter::handle { background: palette(window); }"
-                "QSplitter::handle:hover { background: palette(mid); }"
-                "QSplitter::handle:pressed { background: palette(highlight); "
-                "}"));
-        splitter->setProperty("CELL_INDEX", location);
-
-        QWidget* left = buildCell(ecvViewLayoutProxy::firstChild(location));
-        QWidget* right = buildCell(ecvViewLayoutProxy::secondChild(location));
-
-        if (left) splitter->addWidget(left);
-        if (right) splitter->addWidget(right);
-
-        int leftSize = static_cast<int>(1000 * fraction);
-        splitter->setSizes({leftSize, 1000 - leftSize});
-
-        QTimer::singleShot(0, splitter, [splitter, fraction]() {
-            if (!splitter->isVisible()) return;
-            int total = (splitter->orientation() == Qt::Horizontal)
-                                ? splitter->width()
-                                : splitter->height();
-            if (total > 0) {
-                int sz = static_cast<int>(total * fraction);
-                splitter->setSizes({sz, total - sz});
-            }
-        });
-
-        auto* undoTimer = new QTimer(splitter);
-        undoTimer->setSingleShot(true);
-        undoTimer->setInterval(500);
-        undoTimer->setProperty("_undoActive", false);
-        connect(undoTimer, &QTimer::timeout, this, [this, undoTimer]() {
-            if (m_layout && undoTimer->property("_undoActive").toBool()) {
-                m_layout->endUndoSet();
-                undoTimer->setProperty("_undoActive", false);
-            }
-        });
-
-        connect(splitter, &QSplitter::splitterMoved, this,
-                [this, location, splitter, undoTimer](int, int) {
-                    if (!m_layout) return;
-                    if (!undoTimer->property("_undoActive").toBool()) {
-                        m_layout->beginUndoSet(QStringLiteral("Resize Split"));
-                        undoTimer->setProperty("_undoActive", true);
-                    }
-                    undoTimer->start();
-
-                    QList<int> sizes = splitter->sizes();
-                    int total = sizes[0] + sizes[1];
-                    if (total > 0) {
-                        double frac = static_cast<double>(sizes[0]) / total;
-                        QSignalBlocker blocker(m_layout);
-                        m_layout->setSplitFraction(location, frac);
-                    }
-                });
-
-        if (m_layout->maximizedCell() >= 0) {
-            bool leftHasMax = false, rightHasMax = false;
-            int maxCell = m_layout->maximizedCell();
-            auto checkContains = [&](int root, auto& self) -> bool {
-                if (root == maxCell) return true;
-                if (!m_layout->isSplitCell(root)) return false;
-                return self(ecvViewLayoutProxy::firstChild(root), self) ||
-                       self(ecvViewLayoutProxy::secondChild(root), self);
-            };
-            leftHasMax = checkContains(ecvViewLayoutProxy::firstChild(location),
-                                       checkContains);
-            rightHasMax = checkContains(
-                    ecvViewLayoutProxy::secondChild(location), checkContains);
-
-            if (left && !leftHasMax && (leftHasMax || rightHasMax))
-                left->hide();
-            if (right && !rightHasMax && (leftHasMax || rightHasMax))
-                right->hide();
-        }
-
-        return splitter;
-    }
-
+QWidget* ecvMultiViewWidget::frameForCell(int location) {
     ecvGenericGLDisplay* view = m_layout->getView(location);
     QWidget* frame = nullptr;
 
     if (view) {
+        // A view keeps its frame across reloads (m_viewFrames); only a view
+        // new to this widget gets a frame from the factory and is wired.
+        frame = m_viewFrames.value(view, nullptr);
         QWidget* viewWidget = view->asWidget();
-        if (viewWidget && m_frameFactory) {
-            frame = m_frameFactory(viewWidget, view->getTitle());
-        } else if (viewWidget) {
-            frame = viewWidget;
+        if (!frame) {
+            if (viewWidget && m_frameFactory) {
+                frame = m_frameFactory(viewWidget, view->getTitle());
+            } else if (viewWidget) {
+                frame = viewWidget;
+            }
+            // QVTKWidgetCustom hides itself in its constructor and a layout
+            // never shows an explicitly hidden child: undo it here, once
+            // per frame, like the splitter path did on every reload.
+            if (viewWidget && !viewWidget->isVisible()) viewWidget->show();
         }
-        if (viewWidget && !viewWidget->isVisible()) {
-            viewWidget->show();
-        }
-    } else if (m_preservedNonGLFrames.contains(location)) {
-        frame = m_preservedNonGLFrames.take(location);
-        if (frame) frame->show();
+    } else if (m_nonGLFrames.contains(location)) {
+        frame = m_nonGLFrames.take(location);
+    } else if (!m_emptyCellFrames.isEmpty()) {
+        frame = m_emptyCellFrames.takeLast();
     } else {
-        frame = createEmptyCellWidget(location);
+        frame = createEmptyCellWidget();
     }
 
     if (frame) {
         frame->setProperty("CELL_INDEX", location);
+        // The root cell cannot be closed; a pooled frame may land anywhere.
+        if (frame->property("IS_EMPTY_CELL").toBool()) {
+            if (auto* closeBtn = frame->findChild<QToolButton*>(
+                        QStringLiteral("closeViewBtn"))) {
+                closeBtn->setEnabled(location != 0);
+            }
+        }
         m_cellFrames[location] = frame;
         if (view) {
+            const bool isNewFrame = !m_viewFrames.contains(view);
             m_viewFrames[view] = frame;
-            if (m_frameWiredCallback) {
+            if (isNewFrame && m_frameWiredCallback) {
                 m_frameWiredCallback(frame, view);
             }
         }
@@ -448,7 +739,7 @@ static void copyRepresentationsOnSplit(ecvGenericGLDisplay* sourceView,
 // Empty cell placeholder (ParaView pqEmptyView / "Create View" pattern)
 // ============================================================================
 
-QWidget* ecvMultiViewWidget::createEmptyCellWidget(int location) {
+QWidget* ecvMultiViewWidget::createEmptyCellWidget() {
     auto* frame = new QFrame(this);
     frame->setFrameStyle(QFrame::NoFrame);
     frame->setMinimumSize(50, 50);
@@ -504,7 +795,6 @@ QWidget* ecvMultiViewWidget::createEmptyCellWidget(int location) {
     closeBtn->setObjectName(QStringLiteral("closeViewBtn"));
     connect(closeBtn, &QToolButton::clicked, this,
             [this, frame]() { onCloseView(frame); });
-    closeBtn->setEnabled(location != 0);
     headerLayout->addWidget(closeBtn);
 
     outerLayout->addWidget(headerBar);
@@ -583,8 +873,13 @@ QWidget* ecvMultiViewWidget::createEmptyCellWidget(int location) {
             {QStringLiteral("SpreadSheet View"), tr("SpreadSheet View"), true},
     };
 
-    auto createRenderViewForCell = [this, location]() {
+    // The frame is pooled and may be placed on any empty leaf: read the cell
+    // at click time rather than capturing the cell it was built for.
+    auto cellOf = [frame]() { return frame->property("CELL_INDEX").toInt(); };
+
+    auto createRenderViewForCell = [this, cellOf]() {
         if (!m_viewFactory || !m_layout) return;
+        const int location = cellOf();
 
         ecvGenericGLDisplay* siblingView = nullptr;
         int parentIdx = ecvViewLayoutProxy::parent(location);
@@ -624,13 +919,8 @@ QWidget* ecvMultiViewWidget::createEmptyCellWidget(int location) {
         ecvViewManager::instance().setActiveView(newView);
     };
 
-    auto createSpreadSheetForCell = [this, location, frame]() {
-        QWidget* oldWidget = m_cellFrames.value(location);
-        QWidget* parentWidget = oldWidget ? oldWidget->parentWidget() : nullptr;
-        auto* parentSplitter = qobject_cast<QSplitter*>(parentWidget);
-        int splitterIdx =
-                parentSplitter ? parentSplitter->indexOf(oldWidget) : -1;
-
+    auto createSpreadSheetForCell = [this, cellOf, frame]() {
+        const int location = cellOf();
         auto* spreadSheet = new ecvSpreadSheetView(this);
         spreadSheet->setEntityListProvider(collectDisplayableEntities);
         auto& sel = MainWindow::TheInstance()->getSelectedEntities();
@@ -639,11 +929,17 @@ QWidget* ecvMultiViewWidget::createEmptyCellWidget(int location) {
         }
 
         connect(spreadSheet, &ecvSpreadSheetView::tableSelectionChanged, this,
-                [](ccHObject* entity, const QVector<unsigned>& indices) {
-                    if (!entity || indices.isEmpty()) return;
-                    QSet<unsigned> idxSet = qtCompatQSetFromVector(indices);
-                    emit ecvViewManager::instance().pointIndicesSelected(
-                            entity, idxSet);
+                [spreadSheet](ccHObject* entity,
+                              const QVector<unsigned>& indices) {
+#ifdef USE_VTK_BACKEND
+                    publishSourceSelection(
+                            entity, indices,
+                            spreadSheet->getModel()->attributeType() ==
+                                    ecvSpreadSheetModel::CELL_DATA);
+#else
+                    if (entity) emit ecvViewManager::instance().pointIndicesSelected(
+                        entity, qtCompatQSetFromVector(indices));
+#endif
                 });
 
         QWidget* wrapped = spreadSheet;
@@ -654,31 +950,55 @@ QWidget* ecvMultiViewWidget::createEmptyCellWidget(int location) {
 
         wrapped->setProperty("CELL_INDEX", location);
         m_cellFrames[location] = wrapped;
-
-        if (parentSplitter && splitterIdx >= 0) {
-            parentSplitter->insertWidget(splitterIdx, wrapped);
-        } else if (parentWidget && parentWidget->layout()) {
-            auto* lay = parentWidget->layout();
-            if (oldWidget)
-                lay->replaceWidget(oldWidget, wrapped);
-            else
-                lay->addWidget(wrapped);
-        }
-
-        if (oldWidget && oldWidget != wrapped) {
-            oldWidget->setParent(nullptr);
-            oldWidget->deleteLater();
-        }
+        makeActive(wrapped);
+        reload();
     };
 
-    auto createPythonViewForCell = [this, location]() {
-        QWidget* oldWidget = m_cellFrames.value(location);
-        QWidget* parentWidget = oldWidget ? oldWidget->parentWidget() : nullptr;
-        auto* parentSplitter = qobject_cast<QSplitter*>(parentWidget);
-        int splitterIdx =
-                parentSplitter ? parentSplitter->indexOf(oldWidget) : -1;
-
+    auto createPythonViewForCell = [this, cellOf]() {
+        const int location = cellOf();
         auto* pyView = new ecvPythonView(this);
+#ifdef USE_VTK_BACKEND
+        const QPointer<vtkGLView> sourceView = dynamic_cast<vtkGLView*>(
+                ecvViewManager::instance().getActiveView());
+        pyView->setDataObjectProvider([sourceView](ccHObject* entity) {
+            QList<vtkSmartPointer<vtkDataObject>> result;
+            auto* vis = sourceView ? dynamic_cast<Visualization::VtkVis*>(
+                                             sourceView->getVisualizer3D())
+                                   : nullptr;
+            if (!vis) return result;
+            const auto sources =
+                    entity ? vis->representationActors(
+                                     entity->getViewId().toStdString())
+                           : vis->sourceRepresentationActors();
+            QSet<vtkDataObject*> seen;
+            for (const auto& source : sources) {
+                if (!source.actor || !source.actor->GetVisibility()) continue;
+                // A native aggregate and its registered leaves are one input,
+                // not duplicate visible data objects. Explicit leaf scopes keep
+                // their original data object rather than widening to the group.
+                if (source.block &&
+                    std::any_of(sources.begin(), sources.end(),
+                                [&](const auto& candidate) {
+                                    return candidate.actor == source.actor &&
+                                           !candidate.block;
+                                }))
+                    continue;
+                auto* mapper = source.actor->GetMapper();
+                if (auto* lod = vtkPVLODActor::SafeDownCast(source.actor))
+                    if (lod->GetFullResolutionMapper())
+                        mapper = lod->GetFullResolutionMapper();
+                if (!mapper) continue;
+                mapper->Update();
+                auto* data = source.block ? source.block
+                                          : mapper->GetInputDataObject(0, 0);
+                if (data && !seen.contains(data)) {
+                    seen.insert(data);
+                    result.append(data);
+                }
+            }
+            return result;
+        });
+#endif
         pyView->setEntityListProvider([]() -> QList<ccHObject*> {
             QList<ccHObject*> result;
             auto* mw = MainWindow::TheInstance();
@@ -706,50 +1026,29 @@ QWidget* ecvMultiViewWidget::createEmptyCellWidget(int location) {
 
         wrapped->setProperty("CELL_INDEX", location);
         m_cellFrames[location] = wrapped;
-
-        if (parentSplitter && splitterIdx >= 0) {
-            parentSplitter->insertWidget(splitterIdx, wrapped);
-        } else if (parentWidget && parentWidget->layout()) {
-            auto* lay = parentWidget->layout();
-            if (oldWidget)
-                lay->replaceWidget(oldWidget, wrapped);
-            else
-                lay->addWidget(wrapped);
-        }
-
-        if (oldWidget && oldWidget != wrapped) {
-            oldWidget->setParent(nullptr);
-            oldWidget->deleteLater();
-        }
+        makeActive(wrapped);
+        reload();
     };
 
 #ifdef USE_VTK_BACKEND
-    auto createChartForCell = [this, location](vtkChartView::ChartType type) {
-        QWidget* oldWidget = m_cellFrames.value(location);
-        QWidget* parentWidget = oldWidget ? oldWidget->parentWidget() : nullptr;
-        auto* parentSplitter = qobject_cast<QSplitter*>(parentWidget);
-        int splitterIdx =
-                parentSplitter ? parentSplitter->indexOf(oldWidget) : -1;
-
+    auto createChartForCell = [this, cellOf](vtkChartView::ChartType type) {
+        const int location = cellOf();
         auto* chartView = new vtkChartView(type, this);
-        chartView->setEntityListProvider(collectDisplayableEntities);
-
-        connect(chartView, &vtkChartView::pointsHighlighted, this,
-                [](ccHObject* entity, const QVector<unsigned>& indices) {
-                    if (!entity || indices.isEmpty()) return;
-                    QSet<unsigned> idxSet = qtCompatQSetFromVector(indices);
-                    emit ecvViewManager::instance().pointIndicesSelected(
-                            entity, idxSet);
-                });
+        auto provider = type == vtkChartView::IMAGE_CHART
+                                ? collectChartImages
+                                : collectDisplayableEntities;
+        chartView->setEntityListProvider(provider);
 
         ccHObject* initEntity = nullptr;
-        auto& sel = MainWindow::TheInstance()->getSelectedEntities();
-        if (!sel.empty()) {
-            initEntity = sel.front();
-        } else {
-            auto entities = collectDisplayableEntities();
-            if (!entities.empty()) initEntity = entities.front();
+        const auto eligible = provider();
+        for (auto* selected :
+             MainWindow::TheInstance()->getSelectedEntities()) {
+            if (eligible.contains(selected)) {
+                initEntity = selected;
+                break;
+            }
         }
+        if (!initEntity && !eligible.isEmpty()) initEntity = eligible.front();
         if (initEntity) {
             QTimer::singleShot(0, chartView, [chartView, initEntity]() {
                 chartView->setEntity(initEntity);
@@ -764,25 +1063,13 @@ QWidget* ecvMultiViewWidget::createEmptyCellWidget(int location) {
 
         wrapped->setProperty("CELL_INDEX", location);
         m_cellFrames[location] = wrapped;
-
-        if (parentSplitter && splitterIdx >= 0) {
-            parentSplitter->insertWidget(splitterIdx, wrapped);
-        } else if (parentWidget && parentWidget->layout()) {
-            auto* lay = parentWidget->layout();
-            if (oldWidget)
-                lay->replaceWidget(oldWidget, wrapped);
-            else
-                lay->addWidget(wrapped);
-        }
-
-        if (oldWidget && oldWidget != wrapped) {
-            oldWidget->setParent(nullptr);
-            oldWidget->deleteLater();
-        }
+        makeActive(wrapped);
+        reload();
     };
 
-    auto createEDLViewForCell = [this, location]() {
+    auto createEDLViewForCell = [this, cellOf]() {
         if (!m_viewFactory || !m_layout) return;
+        const int location = cellOf();
 
         ecvGenericGLDisplay* siblingView = nullptr;
         int parentIdx = ecvViewLayoutProxy::parent(location);
@@ -836,7 +1123,7 @@ QWidget* ecvMultiViewWidget::createEmptyCellWidget(int location) {
                 edlLayout->addWidget(
                         new QLabel(QStringLiteral("<b>EDL</b>"), edlBar));
 
-                auto* radiusLabel = new QLabel(tr("Radius:"), edlBar);
+                auto* radiusLabel = new QLabel(tr("Low-res factor:"), edlBar);
                 edlLayout->addWidget(radiusLabel);
                 auto* radiusSpin = new QSpinBox(edlBar);
                 radiusSpin->setRange(1, 16);
@@ -889,8 +1176,9 @@ QWidget* ecvMultiViewWidget::createEmptyCellWidget(int location) {
         }
     };
 
-    auto createSliceViewForCell = [this, location]() {
+    auto createSliceViewForCell = [this, cellOf]() {
         if (!m_viewFactory || !m_layout) return;
+        const int location = cellOf();
         auto* view = m_viewFactory();
         if (!view) return;
 
@@ -909,17 +1197,11 @@ QWidget* ecvMultiViewWidget::createEmptyCellWidget(int location) {
         }
 
         m_layout->assignView(location, view);
-        view->enableSliceMode(true);
 
         if (siblingView && siblingView != view) {
             copyRepresentationsOnSplit(siblingView, view);
         }
-
-        QWidget* oldWidget = m_cellFrames.value(location);
-        QWidget* parentWidget = oldWidget ? oldWidget->parentWidget() : nullptr;
-        auto* parentSplitter = qobject_cast<QSplitter*>(parentWidget);
-        int splitterIdx =
-                parentSplitter ? parentSplitter->indexOf(oldWidget) : -1;
+        view->enableSliceMode(true);
 
         auto* sliceWrapper = new vtkSliceViewWidget(view, nullptr);
 
@@ -946,39 +1228,19 @@ QWidget* ecvMultiViewWidget::createEmptyCellWidget(int location) {
 
         wrapped->setProperty("CELL_INDEX", location);
         m_cellFrames[location] = wrapped;
+        makeActive(wrapped);
         m_viewFrames[view] = wrapped;
         if (m_frameWiredCallback) {
             m_frameWiredCallback(wrapped, view);
         }
-
-        if (parentSplitter && splitterIdx >= 0) {
-            parentSplitter->insertWidget(splitterIdx, wrapped);
-        } else if (parentWidget && parentWidget->layout()) {
-            auto* lay = parentWidget->layout();
-            if (oldWidget)
-                lay->replaceWidget(oldWidget, wrapped);
-            else
-                lay->addWidget(wrapped);
-        }
-
-        if (oldWidget && oldWidget != wrapped) {
-            oldWidget->setParent(nullptr);
-            oldWidget->deleteLater();
-        }
+        reload();
 
         ecvViewManager::instance().setActiveView(view);
     };
 
     auto createComparativeForCell =
-            [this, location](vtkComparativeViewWidget::ComparativeType type) {
-                QWidget* oldWidget = m_cellFrames.value(location);
-                QWidget* parentWidget =
-                        oldWidget ? oldWidget->parentWidget() : nullptr;
-                auto* parentSplitter = qobject_cast<QSplitter*>(parentWidget);
-                int splitterIdx = parentSplitter
-                                          ? parentSplitter->indexOf(oldWidget)
-                                          : -1;
-
+            [this, cellOf](vtkComparativeViewWidget::ComparativeType type) {
+                const int location = cellOf();
                 auto* sourceViewGL = dynamic_cast<vtkGLView*>(
                         ecvViewManager::instance().getActiveView());
 
@@ -1036,6 +1298,7 @@ QWidget* ecvMultiViewWidget::createEmptyCellWidget(int location) {
 
                 wrapped->setProperty("CELL_INDEX", location);
                 m_cellFrames[location] = wrapped;
+                makeActive(wrapped);
 
                 connect(compView, &vtkComparativeViewWidget::clicked, this,
                         [this, wrapped]() { makeActive(wrapped); });
@@ -1049,30 +1312,11 @@ QWidget* ecvMultiViewWidget::createEmptyCellWidget(int location) {
                                 }
                             }
                         });
-
-                if (parentSplitter && splitterIdx >= 0) {
-                    parentSplitter->insertWidget(splitterIdx, wrapped);
-                } else if (parentWidget && parentWidget->layout()) {
-                    auto* lay = parentWidget->layout();
-                    if (oldWidget)
-                        lay->replaceWidget(oldWidget, wrapped);
-                    else
-                        lay->addWidget(wrapped);
-                }
-
-                if (oldWidget && oldWidget != wrapped) {
-                    oldWidget->setParent(nullptr);
-                    oldWidget->deleteLater();
-                }
+                reload();
             };
 
-    auto createOrthoSliceForCell = [this, location]() {
-        QWidget* oldWidget = m_cellFrames.value(location);
-        QWidget* parentWidget = oldWidget ? oldWidget->parentWidget() : nullptr;
-        auto* parentSplitter = qobject_cast<QSplitter*>(parentWidget);
-        int splitterIdx =
-                parentSplitter ? parentSplitter->indexOf(oldWidget) : -1;
-
+    auto createOrthoSliceForCell = [this, cellOf]() {
+        const int location = cellOf();
         auto* orthoView = new vtkOrthoSliceViewWidget(this);
         orthoView->setEntityListProvider(collectDisplayableEntities);
 
@@ -1083,15 +1327,7 @@ QWidget* ecvMultiViewWidget::createEmptyCellWidget(int location) {
 
         auto* activeView = dynamic_cast<vtkGLView*>(
                 ecvViewManager::instance().getActiveView());
-        if (activeView && activeView->getVtkWidget()) {
-            auto* rw = activeView->getVtkWidget()->renderWindow();
-            if (rw && rw->GetRenderers()) {
-                auto* srcRen = rw->GetRenderers()->GetFirstRenderer();
-                if (srcRen) {
-                    orthoView->populateFromRenderer(srcRen);
-                }
-            }
-        }
+        orthoView->populateFromView(activeView);
 
         QWidget* wrapped = orthoView;
         if (m_frameFactory) {
@@ -1101,24 +1337,11 @@ QWidget* ecvMultiViewWidget::createEmptyCellWidget(int location) {
 
         wrapped->setProperty("CELL_INDEX", location);
         m_cellFrames[location] = wrapped;
+        makeActive(wrapped);
 
         connect(orthoView, &vtkOrthoSliceViewWidget::clicked, this,
                 [this, wrapped]() { makeActive(wrapped); });
-
-        if (parentSplitter && splitterIdx >= 0) {
-            parentSplitter->insertWidget(splitterIdx, wrapped);
-        } else if (parentWidget && parentWidget->layout()) {
-            auto* lay = parentWidget->layout();
-            if (oldWidget)
-                lay->replaceWidget(oldWidget, wrapped);
-            else
-                lay->addWidget(wrapped);
-        }
-
-        if (oldWidget && oldWidget != wrapped) {
-            oldWidget->setParent(nullptr);
-            oldWidget->deleteLater();
-        }
+        reload();
     };
 #endif  // USE_VTK_BACKEND
 
@@ -1256,6 +1479,11 @@ bool ecvMultiViewWidget::eventFilter(QObject* caller, QEvent* evt) {
                 }
             }
         }
+    } else if (evt->type() == QEvent::MouseMove && m_contentContainer &&
+               caller != m_contentContainer) {
+        // The pointer moved onto a frame: drop the splitter resize cursor
+        // (pqHierarchicalGridWidget does the same from an app-wide filter).
+        m_contentContainer->restoreCursor();
     } else if (evt->type() == QEvent::Close &&
                caller == m_popoutWindow.data()) {
         togglePopout();
@@ -1509,17 +1737,9 @@ void ecvMultiViewWidget::onCloseView(QWidget* frame) {
             glView->setSceneDB(nullptr);
             emit glView->aboutToClose(glView);
             glView->disconnect();
-            QWidget* vw = glView->asWidget();
-            if (vw) {
-                vw->setParent(nullptr);
-                vw->hide();
-            }
-            m_cellFrames.remove(location);
-            m_viewFrames.remove(view);
-            QTimer::singleShot(0, this, [glView, vw]() {
-                glView->deleteLater();
-                if (vw) vw->deleteLater();
-            });
+            // reload() below drops the frame of a view that left the layout;
+            // the view follows right after.
+            glView->deleteLater();
         }
 #endif
     } else {
@@ -1529,21 +1749,6 @@ void ecvMultiViewWidget::onCloseView(QWidget* frame) {
         if (!compView && frame)
             compView = qobject_cast<vtkComparativeViewWidget*>(frame);
         if (compView) {
-#ifdef USE_VTK_BACKEND
-            if (auto* selCtrl = cvSelectionToolController::instance()) {
-                compView->disconnectExternalHighlighter();
-                if (auto* hl = selCtrl->highlighter()) {
-                    auto* activeVis = dynamic_cast<Visualization::VtkVis*>(
-                            hl->getVisualizer());
-                    for (auto* sv : compView->subViews()) {
-                        if (sv && sv->getVisualizer3D() == activeVis) {
-                            selCtrl->setVisualizer(nullptr);
-                            break;
-                        }
-                    }
-                }
-            }
-#endif
             compView->shutdown();
             compView->disconnect();
         }
@@ -1556,7 +1761,6 @@ void ecvMultiViewWidget::onCloseView(QWidget* frame) {
 #endif
         m_cellFrames.remove(location);
         if (frame) {
-            frame->setParent(nullptr);
             frame->hide();
             frame->deleteLater();
         }
@@ -1711,12 +1915,12 @@ QList<vtkGLView*> ecvMultiViewWidget::destroyAllViews() {
                 compView = qobject_cast<vtkComparativeViewWidget*>(frame);
             if (compView) compView->shutdown();
 #endif
-            frame->setParent(nullptr);
             frame->hide();
             frame->deleteLater();
         }
     }
     m_cellFrames.clear();
+    m_viewFrames.clear();
 
     return orphaned;
 }

@@ -73,7 +73,8 @@ Candidate create_candidate(const std::string& request,
     if (candidate.handle != nullptr) {
         // Match public UI/task IDs (cuda, cuda:1, vulkan, metal) instead of
         // backend-specific display names such as CUDA0.
-        candidate.device = ggml_common::resolve_device_request(request);
+        candidate.device = ggml_common::canonical_device_id(
+                ggml_backend_get_device(candidate.handle));
     }
     return candidate;
 }
@@ -124,7 +125,11 @@ BackendLease adopt_backend_lease(ggml_backend_t backend,
         n_threads = static_cast<int>(ggml_common::default_cpu_threads());
 
     const bool cpu = ggml_common::is_cpu_backend(backend);
-    const std::string key = lease_key(resolved_device, n_threads, cpu);
+    const std::string canonical =
+            ggml_common::canonical_device_id(ggml_backend_get_device(backend));
+    const std::string identity =
+            canonical.empty() ? resolved_device : canonical;
+    const std::string key = lease_key(identity, n_threads, cpu);
     std::lock_guard<std::mutex> lock(g_registry_mutex);
     auto it = g_registry.find(key);
     if (it != g_registry.end()) {
@@ -136,7 +141,7 @@ BackendLease adopt_backend_lease(ggml_backend_t backend,
     }
 
     std::shared_ptr<BackendLease::State> state =
-            std::make_shared<BackendLease::State>(backend, resolved_device);
+            std::make_shared<BackendLease::State>(backend, identity);
     g_registry.emplace(key, state);
     return BackendLease(std::move(state));
 }

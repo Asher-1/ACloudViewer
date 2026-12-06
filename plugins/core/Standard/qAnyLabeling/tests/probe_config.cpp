@@ -8,34 +8,49 @@
 #include <aicore/rfdetr_capi.h>
 #include <aicore/yolo_capi.h>
 #include <ecvStdPluginInterface.h>
+#include <gtest/gtest.h>
 
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCryptographicHash>
+#include <QDialog>
 #include <QDockWidget>
 #include <QDoubleSpinBox>
 #include <QFile>
 #include <QFileInfo>
 #include <QFrame>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QMainWindow>
 #include <QPlainTextEdit>
 #include <QPluginLoader>
+#include <QPushButton>
 #include <QSettings>
+#include <QSpinBox>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <cstdio>
 
 #include "AnnotationClassifierPrompt.h"
 #include "AnnotationConfig.h"
+#include "RemoteServerClient.h"
 
-int main(int argc, char** argv) {
+namespace {
+int probeArgc = 0;
+char** probeArgv = nullptr;
+}  // namespace
+
+TEST(AnnotationConfigContractTest, PluginDefaultsAndAppearance) {
+    int argc = probeArgc;
+    char** argv = probeArgv;
     QApplication app(argc, argv);
-    if (argc < 2 || argc > 4) return 2;
+    ASSERT_GE(argc, 2);
+    ASSERT_LE(argc, 4);
     QTemporaryDir settingsDir;
-    if (!settingsDir.isValid()) return 1;
+    if (!settingsDir.isValid()) FAIL();
     QCoreApplication::setOrganizationName(QStringLiteral("ACloudViewerTests"));
     QCoreApplication::setApplicationName(
             QStringLiteral("qAnyLabelingDefaults"));
@@ -47,7 +62,7 @@ int main(int argc, char** argv) {
     auto* plugin = qobject_cast<ccStdPluginInterface*>(loader.instance());
     if (!plugin) {
         std::fprintf(stderr, "%s\n", qPrintable(loader.errorString()));
-        return 1;
+        FAIL();
     }
     plugin->getActions().first()->trigger();
     QApplication::processEvents();
@@ -55,8 +70,21 @@ int main(int argc, char** argv) {
     for (QWidget* widget : QApplication::topLevelWidgets())
         if (widget->objectName() == QStringLiteral("qAnyLabelingWorkspace"))
             window = qobject_cast<QMainWindow*>(widget);
-    if (!window) return 1;
+    if (!window) FAIL();
     QJsonObject report, shortcuts, checks;
+    // A proxy action (e.g. undo_last_point) clears its own key sequence and
+    // shares the owning command's binding. Map each command id to its effective
+    // sequences so a proxy reports the binding it actually triggers.
+    QMap<QString, QJsonArray> commandSequences;
+    for (QAction* action : window->findChildren<QAction*>()) {
+        const QString command =
+                action->property("shortcutCommandId").toString();
+        if (command.isEmpty() || action->shortcuts().isEmpty()) continue;
+        QJsonArray sequences;
+        for (const QKeySequence& key : action->shortcuts())
+            sequences.append(key.toString(QKeySequence::PortableText));
+        commandSequences.insert(command, sequences);
+    }
     for (QAction* action : window->findChildren<QAction*>()) {
         const QString id = action->property("qAnyShortcutId").toString();
         if (id.isEmpty()) {
@@ -79,6 +107,12 @@ int main(int argc, char** argv) {
         QJsonArray sequences;
         for (const QKeySequence& key : action->shortcuts())
             sequences.append(key.toString(QKeySequence::PortableText));
+        if (sequences.isEmpty()) {
+            const QString command =
+                    action->property("shortcutCommandId").toString();
+            if (commandSequences.contains(command))
+                sequences = commandSequences.value(command);
+        }
         shortcuts.insert(id, sequences);
         if (action->isCheckable()) checks.insert(id, action->isChecked());
     }
@@ -88,7 +122,7 @@ int main(int argc, char** argv) {
             QStringLiteral("AnnotationConfidence"));
     auto* iou =
             window->findChild<QDoubleSpinBox*>(QStringLiteral("AnnotationIou"));
-    if (!model || !confidence || !iou) return 1;
+    if (!model || !confidence || !iou) FAIL();
     QJsonObject models;
     for (int i = 0; i < model->count(); ++i) {
         model->setCurrentIndex(i);
@@ -139,7 +173,7 @@ int main(int argc, char** argv) {
             window->findChild<QAction*>(QStringLiteral("AnnotationTheme_dark"));
     auto* light = window->findChild<QAction*>(
             QStringLiteral("AnnotationTheme_light"));
-    if (!dark || !light) return 1;
+    if (!dark || !light) FAIL();
     auto panelStyles = [&]() {
         QJsonObject styles;
         auto* dock =
@@ -171,7 +205,7 @@ int main(int argc, char** argv) {
         model->setCurrentIndex(0);
         window->resize(1280, 800);
         QApplication::processEvents();
-        if (!window->grab().save(QString::fromLocal8Bit(argv[3]))) return 1;
+        if (!window->grab().save(QString::fromLocal8Bit(argv[3]))) FAIL();
     }
     QJsonObject colors;
     const QPalette palette = window->palette();
@@ -217,16 +251,68 @@ int main(int argc, char** argv) {
         !checks.value(QStringLiteral("show_labels")).toBool()) {
         std::fprintf(stderr,
                      "Cold-start workspace configuration is incomplete\n");
-        return 1;
+        FAIL();
     }
+    // Reach settings through the same model/run controls as a user. The
+    // settings handler is a private C++ method, not a Qt meta-object slot.
+    const QString imagePath = settingsDir.filePath("remote-settings.png");
+    QImage image(16, 16, QImage::Format_RGB888);
+    image.fill(Qt::white);
+    ASSERT_TRUE(image.save(imagePath));
+    ASSERT_TRUE(QMetaObject::invokeMethod(window, "openImage",
+                                          Qt::DirectConnection,
+                                          Q_ARG(QString, imagePath)));
+    const int remoteIndex = model->findText(QStringLiteral("Remote Server"));
+    ASSERT_GE(remoteIndex, 0);
+    model->setCurrentIndex(remoteIndex);
+    auto* runButton = window->findChild<QPushButton*>(
+            QStringLiteral("AnnotationRunModel"));
+    ASSERT_NE(runButton, nullptr);
+    ASSERT_TRUE(runButton->isEnabled());
+    QJsonObject remoteSettings;
+    for (const int savedTimeout : {0, 47}) {
+        QSettings settings;
+        if (savedTimeout)
+            settings.setValue(
+                    QStringLiteral("qAnyLabeling/remoteServerTimeout"),
+                    savedTimeout);
+        int actualTimeout = -1;
+        QTimer::singleShot(0, window, [&actualTimeout]() {
+            auto* dialog =
+                    qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            if (dialog->objectName() == QStringLiteral("RemoteServerDialog")) {
+                if (auto* timeout = dialog->findChild<QSpinBox*>(
+                            QStringLiteral("RemoteServerTimeout")))
+                    actualTimeout = timeout->value();
+            }
+            dialog->reject();
+        });
+        runButton->click();
+        ASSERT_EQ(actualTimeout,
+                  savedTimeout ? savedTimeout
+                               : RemoteServerClient::Settings{}.timeoutSec);
+        remoteSettings.insert(savedTimeout ? QStringLiteral("saved_timeout")
+                                           : QStringLiteral("default_timeout"),
+                              actualTimeout);
+    }
+    QSettings().remove(QStringLiteral("qAnyLabeling/remoteServerTimeout"));
+    report.insert(QStringLiteral("remote_server"), remoteSettings);
     const QByteArray data = QJsonDocument(report).toJson();
     if (argc >= 3) {
         QFile file(QString::fromLocal8Bit(argv[2]));
         if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size())
-            return 1;
+            FAIL();
     }
     std::printf("Default probe: %d shortcuts, %d model families, %d docks\n",
                 shortcuts.size(), models.size(), docks.size());
     window->close();
-    return 0;
+}
+
+int main(int argc, char** argv) {
+    if (argc < 2 || argc > 4) return 2;
+    probeArgc = argc;
+    probeArgv = argv;
+    ::testing::InitGoogleTest(&argc, argv);
+    return RUN_ALL_TESTS();
 }

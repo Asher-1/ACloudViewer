@@ -16,12 +16,18 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QPointer>
 #include <QThread>
 #include <algorithm>
 #include <functional>
 
 #include "ecvModelDownloader.h"
+#ifdef CVPLUGIN_HAS_AICORE_ASSETS
+#include "aicore/assets_capi.h"
+#endif
 
 extern "C" {
 #include "ioapi.h"
@@ -150,17 +156,17 @@ constexpr const char* kPpocrTablesSha256 =
 // upstream X-AnyLabeling-GGML demo assets bundled by
 // plugins/core/Standard/qAnyLabeling/scripts/build_test_data.py from the
 // pinned upstream revision (see MANIFEST.txt inside the archive for the
-// per-file provenance — 12 verbatim members, the DOTA-converted rotation
-// sidecar and the four curated sidecars). image_modes/ holds one image +
-// sidecar pair per annotation mode; the action copies the tree to
+// per-file provenance, including the DOTA conversion and four hand-placed
+// sidecars). tasks.json routes 26 images to canvas tools and public model
+// tasks. Inputs without upstream annotations remain unlabeled; all edits use
 // cloudViewer_data/anylabeling_demo so edits never touch this cache.
-constexpr const char* kAnyLabelingZipName = "anylabeling_test_data.zip";
-constexpr const char* kAnyLabelingExtractDir = "anylabeling_test_data";
+constexpr const char* kAnyLabelingZipName = "anylabeling_test_data_v2.zip";
+constexpr const char* kAnyLabelingExtractDir = "anylabeling_test_data_v2";
 constexpr const char* kAnyLabelingDownloadUrl =
         "https://github.com/Asher-1/cloudViewer_downloads/releases/"
-        "download/anylabeling-test-data/anylabeling_test_data.zip";
+        "download/anylabeling-test-data-v2/anylabeling_test_data_v2.zip";
 constexpr const char* kAnyLabelingSha256 =
-        "462bc317feed53a735e948a83659675a6cc6be45856f0738825cf5e64991a43b";
+        "149c78989e43c64333d51f221b87ca267d48c6f501601e651cf6eaa396f6efc4";
 
 // LingBot-Map streaming reconstruction scenes (qLingbotMap). Four official
 // demo sequences (courthouse/loop/oxford/university, pre-cropped to the
@@ -203,6 +209,23 @@ constexpr const char* kMapAnythingTestGroupDir = "map_anything_test_data";
 constexpr const char* kMapAnythingDownloadBase =
         "https://github.com/Asher-1/cloudViewer_downloads/releases/download/"
         "map_anything_vggt_test_data/";
+// Pi4 official Space example videos (qMapAnything pi4 page): the seven
+// examples/ catalog clips of huggingface.co/spaces/yyfz233/Pi4 at the pinned
+// revision (the per-member provenance is pinned by catalog.json inside the
+// archive). The archive digest lives in aicore/asset_digests.h; it shares the
+// MapAnything group directory.
+constexpr const char* kPi4ExamplesZipName = "pi4_examples.zip";
+constexpr const char* kPi4ExamplesExtractDir = "pi4_examples";
+constexpr const char* kPi4ExamplesDownloadUrl =
+        "https://github.com/Asher-1/cloudViewer_downloads/releases/"
+        "download/pi4-examples/pi4_examples.zip";
+// Every catalog member must be extracted (the dialog offers all seven).
+constexpr const char* kPi4ExampleMembers[] = {
+        "catalog.json",          "bmx_pump_track.mp4",
+        "figure_skating.mp4",    "kart.mp4",
+        "cycling.mp4",           "modern_home.mp4",
+        "waterfall_surfing.mp4", "rooftop_pursuit.mp4"};
+
 struct MapAnythingScene {
     ecvTestDataRepository::Dataset kind;
     const char* scene;  // zip name without extension (= extract dir name)
@@ -259,21 +282,24 @@ constexpr const char* kLingbotMapUniversitySkyMasksExtractDir =
 constexpr const char* kLingbotMapUniversitySkyMasksSha256 =
         "fccfd832ea675d7b29708c80ed37504c1f5d1f5e6ab19bf8eb3cbf620498324e";
 
-// OpenPCDet detection sample (qOpenPCDet): one raw KITTI LiDAR frame
-// (kitti_000008.bin, 17238 x 4), its PointRCNN pre-sampled 16384 x 4
-// variant, one nuScenes 5-feature sweep (n015 scene) and the two
-// multi-modal scene bundles (scene_caddn single-camera, scene_bevfusion
-// 6-camera). The zip keeps a top-level "openpcdet_test_data" group
-// directory, so the dataset lands UNDER the extract group of the same
-// name (mirroring the LingBot-Map / MapAnything grouped layout).
-constexpr const char* kOpenPCDetZipName = "openpcdet_test_data.zip";
-constexpr const char* kOpenPCDetExtractDir = "openpcdet_test_data";
-constexpr const char* kOpenPCDetGroupDir = "openpcdet_test_data";
+// OpenPCDet detection samples (qOpenPCDet), v2 multi-frame bundle: every
+// selectable frame lives under frames/<id>/ with its unique original
+// basenames — the raw KITTI LiDAR frame (kitti_000008.bin, 17238 x 4) and
+// its PointRCNN pre-sampled 16384 x 4 variant, the nuScenes 5-feature
+// sweep (nuscenes_n015_lidar.bin) — each next to its calibrated scene/
+// directory (CaDDN single-camera / BEVFusion 6-camera). The recursive
+// basename lookup keeps the three readiness members unambiguous. The zip
+// keeps a top-level "openpcdet_test_data_v2" group directory, so the
+// dataset lands UNDER the extract group of the same name (mirroring the
+// LingBot-Map / MapAnything grouped layout).
+constexpr const char* kOpenPCDetZipName = "openpcdet_test_data_v2.zip";
+constexpr const char* kOpenPCDetExtractDir = "openpcdet_test_data_v2";
+constexpr const char* kOpenPCDetGroupDir = "openpcdet_test_data_v2";
 constexpr const char* kOpenPCDetDownloadUrl =
         "https://github.com/Asher-1/cloudViewer_downloads/releases/download/"
-        "OpenPCDet-GGUF/openpcdet_test_data.zip";
+        "OpenPCDet-GGUF/openpcdet_test_data_v2.zip";
 constexpr const char* kOpenPCDetSha256 =
-        "f1f185a385ddd0b440ed5699be47169eb89b7a0107e29fd26e33ed81a07939dd";
+        "9e60d9240b8f2f8cfdfc95da0d4cdc3990e7e9bb8375531fc0abfc8e91b89db5";
 
 }  // namespace
 
@@ -674,6 +700,31 @@ ecvTestDataRepository::DatasetInfo ecvTestDataRepository::getDatasetInfo(
                     QString::fromLatin1(kAnyLabelingDownloadUrl),
                     {QCryptographicHash::Sha256,
                      QByteArray(kAnyLabelingSha256)}};
+        case Dataset::WeVisOne:
+            // Revision-pinned URL: the pinned manifest (task-sample queries)
+            // only exists from this commit onward; the digest in
+            // asset_digests.h matches exactly this revision's LFS object.
+            return {kind,
+                    QStringLiteral("WeVisOne-VL official test images"),
+                    QStringLiteral("wevisone_vl_test_data.zip"),
+                    QStringLiteral("wevisone_vl_test_data"),
+                    QStringLiteral(
+                            "https://huggingface.co/Asher-1/WeVisOne-VL-GGML/"
+                            "resolve/ec7bf6528100a17ac97269e1a7d94d35d9e0c792/"
+                            "wevisone_vl_test_data.zip"),
+                    {QCryptographicHash::Sha256,
+                     ecvAssetIntegrity::PinnedDigest(
+                             QStringLiteral("wevisone_vl_test_data.zip"))}};
+        case Dataset::Pi4Examples:
+            return {kind,
+                    QStringLiteral("Pi4 official Space example videos"),
+                    QString::fromLatin1(kPi4ExamplesZipName),
+                    QString::fromLatin1(kPi4ExamplesExtractDir),
+                    QString::fromLatin1(kPi4ExamplesDownloadUrl),
+                    {QCryptographicHash::Sha256,
+                     ecvAssetIntegrity::PinnedDigest(
+                             QStringLiteral("pi4_examples.zip"))},
+                    QString::fromLatin1(kMapAnythingTestGroupDir)};
     }
     Q_UNREACHABLE();
     return {};
@@ -751,6 +802,22 @@ bool ecvTestDataRepository::isExtractedComplete(Dataset kind) const {
             break;
         case Dataset::FriendsFaces:
             extractedComplete = !findFriendsVideo(extract).isEmpty();
+            // FaceDetect also consumes the gallery and the group-photo input.
+            // A video-only interrupted extract is not a ready shared bundle.
+            for (const char* name :
+                 {"gallery/label.txt", "gallery/Chandler/Chandler00009.png",
+                  "gallery/Monica/Monica00022.png",
+                  "gallery/Phoebe/Phoebe00001.jpg",
+                  "gallery/Rachel/Rachel00002.png",
+                  "gallery/Joey/Joey00030.jpg", "gallery/Ross/Ross00002.png",
+                  "query/multiple_people.jpg"}) {
+                if (!QFileInfo(
+                             QDir(extract).filePath(QString::fromLatin1(name)))
+                             .isFile()) {
+                    extractedComplete = false;
+                    break;
+                }
+            }
             break;
         case Dataset::ObjectsDetection: {
             const QStringList required = {
@@ -876,22 +943,61 @@ bool ecvTestDataRepository::isExtractedComplete(Dataset kind) const {
                     !findDatasetFile(kind, QStringLiteral("ja_val_0.jpg"))
                              .isEmpty();
             break;
-        case Dataset::AnyLabeling:
-            // Complete when the guide, the deterministic first-fill demo
-            // pair (the upstream canonical rectangle demo) and the curated
-            // cuboid unit are all present.
+        case Dataset::AnyLabeling: {
+            // The task catalog owns the complete bundle inventory. Checking
+            // only the first image misses partially removed task inputs.
+            const QDir root(extractPath(kind));
+            QFile catalog(root.filePath(QStringLiteral("tasks.json")));
+            if (!catalog.open(QIODevice::ReadOnly)) break;
+            const QJsonObject document =
+                    QJsonDocument::fromJson(catalog.readAll()).object();
+            const QJsonArray tasks =
+                    document.value(QStringLiteral("tasks")).toArray();
+            const QJsonArray files =
+                    document.value(QStringLiteral("required_files")).toArray();
             extractedComplete =
-                    !findDatasetFile(kind, QStringLiteral("README.md"))
+                    document.value(QStringLiteral("version")).toInt() == 2 &&
+                    !tasks.isEmpty() && !files.isEmpty();
+            QStringList required{QStringLiteral("README.md"),
+                                 QStringLiteral("MANIFEST.txt")};
+            for (const QJsonValue& value : tasks) {
+                const QJsonObject task = value.toObject();
+                required.append(task.value(QStringLiteral("image")).toString());
+                const QString sidecar =
+                        task.value(QStringLiteral("sidecar")).toString();
+                if (!sidecar.isEmpty()) required.append(sidecar);
+            }
+            for (const QJsonValue& file : files)
+                required.append(file.toString());
+            for (const QString& file : required) {
+                if (file.isEmpty() ||
+                    !QFileInfo(root.filePath(file)).isFile()) {
+                    extractedComplete = false;
+                    break;
+                }
+            }
+            break;
+        }
+        case Dataset::WeVisOne:
+            // Complete when the deterministic first-fill demo image (the
+            // detection sample) and the segmentation/matting demo photo are
+            // both present.
+            extractedComplete =
+                    !findDatasetFile(kind, QStringLiteral("livingroom.jpg"))
                              .isEmpty() &&
-                    !findDatasetFile(kind,
-                                     QStringLiteral("01_rectangle_demo.jpg"))
-                             .isEmpty() &&
-                    !findDatasetFile(kind,
-                                     QStringLiteral("01_rectangle_demo.json"))
-                             .isEmpty() &&
-                    !findDatasetFile(kind,
-                                     QStringLiteral("14_cuboid_street.json"))
+                    !findDatasetFile(kind, QStringLiteral("seabreeze.jpg"))
                              .isEmpty();
+            break;
+        case Dataset::Pi4Examples:
+            // Complete when the catalog and every example clip are present.
+            extractedComplete = true;
+            for (const char* member : kPi4ExampleMembers) {
+                if (findDatasetFile(kind, QString::fromLatin1(member))
+                            .isEmpty()) {
+                    extractedComplete = false;
+                    break;
+                }
+            }
             break;
     }
     return extractedComplete;
@@ -1214,9 +1320,34 @@ bool ecvTestDataRepository::extractZip(const QString& zipPath,
                                        const QString& extractDir,
                                        const ExtractProgressFn& onProgress) {
     if (zipPath.isEmpty() || !QFileInfo::exists(zipPath)) return false;
+#ifdef CVPLUGIN_HAS_AICORE_ASSETS
+    // Generic callers may supply local archives. Dataset preparation verifies
+    // the source catalog pin before reaching this export boundary.
+    QFile source(zipPath);
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (!source.open(QIODevice::ReadOnly) || !hash.addData(&source))
+        return false;
+    source.close();
+    const QByteArray path = zipPath.toUtf8();
+    const QByteArray root = extractDir.toUtf8();
+    const QByteArray digest = hash.result().toHex();
+    auto notify = [](void* user, uint64_t current, uint64_t total) -> int {
+        const auto& callback = *static_cast<const ExtractProgressFn*>(user);
+        if (callback)
+            callback(static_cast<int>(current), static_cast<int>(total));
+        return 1;
+    };
+    char error[1024] = {};
+    return aicore_asset_extract_archive_members(
+                   path.constData(), digest.constData(), root.constData(),
+                   nullptr, 0, notify,
+                   const_cast<ExtractProgressFn*>(&onProgress), nullptr, error,
+                   sizeof(error)) == AICORE_ASSET_OK;
+#else
     QDir().mkpath(extractDir);
     return extractFromZipFile(QFileInfo(zipPath).absoluteFilePath(), extractDir,
                               onProgress);
+#endif
 }
 
 bool ecvTestDataRepository::isSingleFileDataset(Dataset kind) {
@@ -1468,6 +1599,56 @@ QStringList ecvTestDataRepository::getMapAnythingSceneImages(
     // directory (<zip stem>/<...>/frames), so the scan is recursive (same
     // contract as getLingbotMapImages).
     return getLingbotMapImages(bundleRoot);
+}
+
+QVector<ecvTestDataRepository::OpenPCDetFrame>
+ecvTestDataRepository::getOpenPCDetFrames(const QString& bundleRoot) {
+    if (bundleRoot.isEmpty()) return {};
+    const QDir framesDir(QDir(bundleRoot).filePath(QStringLiteral("frames")));
+    if (!framesDir.exists()) return {};
+
+    // One subdirectory per selectable frame, ordered by id so the combo
+    // fill is deterministic (kitti_* before nuscenes_*).
+    const QStringList ids =
+            framesDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    QVector<OpenPCDetFrame> frames;
+    for (const QString& id : ids) {
+        const QDir frameDir(framesDir.filePath(id));
+        OpenPCDetFrame frame;
+        frame.id = id;
+        // KITTI frames keep <id>.bin; nuScenes sweeps <id>_lidar.bin.
+        const QString raw = frameDir.filePath(id + QStringLiteral(".bin"));
+        const QString sweep =
+                frameDir.filePath(id + QStringLiteral("_lidar.bin"));
+        if (QFileInfo::exists(raw)) {
+            frame.pointsFile = QFileInfo(raw).absoluteFilePath();
+        } else if (QFileInfo::exists(sweep)) {
+            frame.pointsFile = QFileInfo(sweep).absoluteFilePath();
+        } else {
+            continue;  // a frame without a LiDAR input is not selectable
+        }
+        const QString sampled =
+                frameDir.filePath(id + QStringLiteral("_sampled16384.bin"));
+        if (QFileInfo::exists(sampled)) {
+            frame.sampledFile = QFileInfo(sampled).absoluteFilePath();
+        }
+        const QString scene = frameDir.filePath(QStringLiteral("scene"));
+        if (QFileInfo::exists(
+                    QDir(scene).filePath(QStringLiteral("scene.json")))) {
+            frame.sceneDir = QFileInfo(scene).absoluteFilePath();
+        }
+        if (id.startsWith(QStringLiteral("kitti_"))) {
+            frame.displayName = QStringLiteral("KITTI ") +
+                                id.mid(QStringLiteral("kitti_").size());
+        } else if (id.startsWith(QStringLiteral("nuscenes_"))) {
+            frame.displayName = QStringLiteral("nuScenes ") +
+                                id.mid(QStringLiteral("nuscenes_").size());
+        } else {
+            frame.displayName = id;
+        }
+        frames.append(frame);
+    }
+    return frames;
 }
 
 QStringList ecvTestDataRepository::getSamImages(const QString& bundleRoot) {

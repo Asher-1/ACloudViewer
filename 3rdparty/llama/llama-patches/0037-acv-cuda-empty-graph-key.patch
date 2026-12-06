@@ -1,0 +1,11 @@
+diff --git a/src/ggml-cuda/ggml-cuda.cu b/src/ggml-cuda/ggml-cuda.cu
+--- a/src/ggml-cuda/ggml-cuda.cu
++++ b/src/ggml-cuda/ggml-cuda.cu
+@@ -3313,7 +3313,6 @@
+ }
+ 
+ static ggml_cuda_graph_key ggml_cuda_graph_get_key(ggml_cgraph * cgraph) {
+-    GGML_ASSERT(cgraph->n_nodes > 0);
+     uint64_t signature = 1469598103934665603ULL;
+     const auto mix = [&](const void * data, size_t size) {
+         const uint8_t * bytes = static_cast<const uint8_t *>(data);

@@ -3,18 +3,18 @@ channels:
   - conda-forge
 dependencies:
   - cmake=3.31.8
-  - python=3.10
-  - pip
+  - python=3.13
   - ninja
   - pkg-config
   - eigen=3.4.*
-  - boost=1.84.* # reconstruction
+  # No `boost` pin: the conda-forge `boost` meta package is python-coupled and
+  # has no cp313 build; libboost-devel comes with flann / cgal / pcl / vtk.
   - flann=1.9.*
   - qhull=2020.2
-  - xerces-c=3.2.* # reconstruction
-  - qt=5.15.* # reconstruction
-  - cgal=5.* # facets
-  - ffmpeg=6.1.*
+  - xerces-c=3.2.* # reconstruction or PLUGIN_IO_QE57
+  - qt6-main>=6.4.*
+  - cgal=6.*
+  - ffmpeg=7.1.*
   - openssl # For curl build on Windows
   - libcurl=8.14.* # For curl support
   - nodejs  # jupyter

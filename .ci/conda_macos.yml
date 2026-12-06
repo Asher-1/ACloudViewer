@@ -3,16 +3,16 @@ channels:
   - conda-forge
 dependencies:
   - cmake=3.31.8
-  - python=3.10
+  - python=3.13
   - pip
   - ninja
   - pkg-config
   - openssl
   - libcurl=8.14.*
-  - boost=1.84.* # reconstruction
-  - qt=5.15.* # reconstruction
+  - vtk=9.4.* # shared VTK algorithms; bundled into the wheel
+  - qt6-main>=6.4.* # reconstruction
   - xerces-c=3.2.* # reconstruction
-  - cgal=5.* # facets
   - llvm-openmp # AppleClang does not ship OpenMP runtime; required by reconstruction/CVCoreLib
-  - ffmpeg=6.1.*
+  - cgal=6.* # facets
+  - ffmpeg=7.1.*
   - typing_extensions # fix pytorch import missing issues

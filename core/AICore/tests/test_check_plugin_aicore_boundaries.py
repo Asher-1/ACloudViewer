@@ -105,6 +105,24 @@ class DemoWorker : public QThread {
                     sum("DemoWorker destructor" in i for i in issues),
                     expected, issues)
 
+    def test_remote_auth_exception_does_not_allow_task_environment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.plugin_source(root, '#include "aicore/depth_capi.h"\n',
+                               "include/Task.h")
+            source = '''// aicore-boundary: remote-inference-transport
+auto token = qEnvironmentVariable("GROUNDING_DINO_API_TOKEN");
+auto backend = qEnvironmentVariable("AICORE_BACKEND");
+'''
+            self.plugin_source(root, source, "src/GroundingDinoApiClient.cpp")
+            issues, warnings = BOUNDARIES.check_plugin_root(root, strict=True)
+            self.assertEqual(len(issues), 1)
+            self.assertIn(":3: environment-controlled", issues[0])
+            self.assertEqual(warnings, [])
+            self.plugin_source(root, source, "src/Dialog.cpp")
+            issues, _ = BOUNDARIES.check_plugin_root(root, strict=True)
+            self.assertEqual(len(issues), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

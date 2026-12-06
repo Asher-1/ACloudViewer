@@ -37,6 +37,7 @@
 #include "exe/gui.h"
 #include "feature/sift.h"
 #include "feature/utils.h"
+#include "optim/random_sampler.h"
 #include "retrieval/resources.h"
 #include "retrieval/visual_index.h"
 #include "util/download.h"

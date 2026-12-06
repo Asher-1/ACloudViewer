@@ -10,11 +10,14 @@
 // AICore task surface: opaque context, explicit options, typed results,
 // common timings, last_error, readiness, cache dir and shutdown.
 
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -31,6 +34,7 @@
 #include "common/ggml_backend_utils.hpp"
 #include "common/model_cache.hpp"
 #include "tasks/openpcdet/gguf_loader.h"
+#include "tasks/openpcdet/model_catalog.h"
 #include "tasks/openpcdet/models/bevfusion.h"
 #include "tasks/openpcdet/models/caddn.h"
 #include "tasks/openpcdet/models/parta2.h"
@@ -48,6 +52,12 @@ using aicore::capi::json_escape;
 #define AICORE_OPENPCDET_ABI_VERSION 1
 
 namespace {
+
+// Product visualization default for the detection score threshold. The
+// GGUF-declared score stays the official evaluation threshold (reported
+// verbatim by read_model_info); inference without an explicit score option
+// uses this default so first-open results filter low-confidence boxes.
+constexpr float kDefaultScoreThresh = 0.3f;
 
 std::unique_ptr<openpcdet::model> create_engine_model(const std::string& path,
                                                       std::string& error) {
@@ -176,9 +186,11 @@ struct aicore_openpcdet_ctx {
     int32_t threads = 0;
     std::string last_error;
 
-    // Runtime threshold overrides captured from the options (NaN/0 = keep
-    // GGUF values; applied to the engine hparams right after load).
-    float score_thresh = 0.0f;
+    // Effective thresholds applied to the engine hparams right after load.
+    // Score: explicit option verbatim (0 = no filtering), otherwise the
+    // product visualization default. NMS/max: 0 = keep the GGUF value,
+    // >0 = explicit override.
+    float score_thresh = kDefaultScoreThresh;
     float nms_thresh = 0.0f;
     int max_boxes = 0;
 
@@ -254,9 +266,21 @@ AICORE_CAPI aicore_openpcdet_ctx* aicore_openpcdet_load_opts(
     if (ctx == nullptr) return nullptr;
     ctx->model_path = gguf_path;
     ctx->threads = opts ? opts->common.threads : 0;
+    // No-option fallback uses the per-checkpoint visualization defaults
+    // (score + NMS); the GGUF keeps the official evaluation thresholds and
+    // the accuracy probe pins those explicitly, so the gate never shifts.
+    openpcdet::OpenPCDetVisDefaults vis{};
+    const std::string gguf_filename =
+            std::filesystem::path(gguf_path).filename().string();
+    const bool has_vis =
+            openpcdet::openpcdet_visualization_defaults(gguf_filename, &vis);
+    const bool nms_explicit = opts && opts->nms_thresh_set;
     ctx->score_thresh =
-            opts && opts->score_thresh_set ? opts->score_thresh : 0.0f;
-    ctx->nms_thresh = opts && opts->nms_thresh_set ? opts->nms_thresh : 0.0f;
+            opts && opts->score_thresh_set
+                    ? opts->score_thresh
+                    : (has_vis ? vis.score_thresh : kDefaultScoreThresh);
+    ctx->nms_thresh =
+            nms_explicit ? opts->nms_thresh : (has_vis ? vis.nms_thresh : 0.0f);
     ctx->max_boxes = opts && opts->max_boxes_set ? opts->max_boxes : 0;
     ctx->dump_taps_dir = opts ? opts->dump_taps_dir : std::string();
     try {
@@ -272,11 +296,14 @@ AICORE_CAPI aicore_openpcdet_ctx* aicore_openpcdet_load_opts(
             return ctx;
         }
         ctx->device = ctx->engine->be.device;
-        // Apply runtime threshold overrides after the GGUF hparams exist.
-        if (ctx->score_thresh > 0.0f) {
-            ctx->engine->file.hp.score_thresh = ctx->score_thresh;
-        }
-        if (ctx->nms_thresh > 0.0f) {
+        // Apply the effective thresholds after the GGUF hparams exist.
+        // Score is always applied: an explicit 0 means no filtering, an
+        // unset option resolves to the product default captured above.
+        ctx->engine->file.hp.score_thresh = ctx->score_thresh;
+        // An explicit NMS option applies verbatim (0 disables the final IoU
+        // NMS stage); otherwise the per-checkpoint default (>0) applies, and
+        // a 0 fallback keeps the GGUF value.
+        if (nms_explicit || ctx->nms_thresh > 0.0f) {
             ctx->engine->file.hp.nms_thresh = ctx->nms_thresh;
         }
         if (ctx->max_boxes > 0) {
@@ -484,6 +511,9 @@ namespace {
 struct SceneFileBuffer {
     std::vector<float> data;
 };
+std::mutex scene_registry_mutex;
+std::map<const aicore_openpcdet_scene*, std::unique_ptr<SceneFileBuffer[]>>
+        scene_registry;
 
 bool read_scene_bin(const std::string& path, std::vector<float>& out) {
     std::ifstream stream = cloudViewer::utility::filesystem::OpenInputStream(
@@ -491,7 +521,8 @@ bool read_scene_bin(const std::string& path, std::vector<float>& out) {
     if (!stream) return false;
     const std::streampos size = stream.tellg();
     stream.seekg(0);
-    if (size % static_cast<std::streampos>(sizeof(float)) != 0) return false;
+    if (size < 0 || size % static_cast<std::streampos>(sizeof(float)) != 0)
+        return false;
     out.resize(static_cast<size_t>(size / sizeof(float)));
     return static_cast<bool>(
             stream.read(reinterpret_cast<char*>(out.data()), size));
@@ -505,96 +536,114 @@ AICORE_CAPI int aicore_openpcdet_load_scene_dir(const char* scene_dir,
     if (scene_dir == nullptr || scene_dir[0] == '\0' || out == nullptr) {
         return -1;
     }
-    *out = {};
-    out->abi_version = AICORE_OPENPCDET_SCENE_ABI_VERSION;
-    std::string failure;
-    auto fail = [&](const char* reason) {
-        failure = reason;
-        return false;
-    };
-    const std::string prefix = std::string(scene_dir) + "/";
-    // The decoded buffers are caller-visible borrowed pointers owned by one
-    // heap block; a registry keyed on the scene struct address lets
-    // aicore_openpcdet_free_scene release it.
-    auto buffers = new SceneFileBuffer[6];
-    auto read_all = [&](const char* name, std::vector<float>& dst) {
-        return read_scene_bin(prefix + name, dst) ? true : fail(name);
-    };
-    if (!read_all("images.bin", buffers[0].data) ||
-        !read_all("lidar_to_image.bin", buffers[1].data) ||
-        !read_all("camera_to_lidar.bin", buffers[2].data) ||
-        !read_all("camera_intrinsics.bin", buffers[3].data) ||
-        !read_all("image_aug.bin", buffers[4].data) ||
-        !read_all("lidar_aug.bin", buffers[5].data)) {
-        delete[] buffers;
-        if (error != nullptr) *error = dup_cstr(failure);
-        return -1;
-    }
-    // scene.json: num_cameras / image_height / image_width / image_channels.
-    std::ifstream json = cloudViewer::utility::filesystem::OpenInputStream(
-            prefix + "scene.json");
-    if (!json) {
-        delete[] buffers;
-        if (error != nullptr) *error = dup_cstr("scene.json");
-        return -1;
-    }
-    std::string line;
-    while (std::getline(json, line)) {
-        auto grab = [&](const char* key, int32_t& value) {
-            const std::string needle = std::string("\"") + key + "\"";
-            const auto pos = line.find(needle);
-            if (pos != std::string::npos) {
-                value = std::atoi(line.c_str() + line.find(':', pos) + 1);
-            }
+    if (error) *error = nullptr;
+    try {
+        aicore_openpcdet_free_scene(out);
+        out->abi_version = AICORE_OPENPCDET_SCENE_ABI_VERSION;
+        std::string failure;
+        auto fail = [&](const char* reason) {
+            failure = reason;
+            return false;
         };
-        grab("num_cameras", out->num_cameras);
-        grab("image_height", out->image_height);
-        grab("image_width", out->image_width);
-        grab("image_channels", out->image_channels);
-    }
-    if (out->num_cameras <= 0 || out->image_height <= 0 ||
-        out->image_width <= 0 || out->image_channels <= 0) {
-        delete[] buffers;
-        if (error != nullptr) *error = dup_cstr("scene.json dimensions");
+        const std::string prefix = std::string(scene_dir) + "/";
+        // The decoded buffers are caller-visible borrowed pointers owned by one
+        // heap block; a registry keyed on the scene struct address lets
+        // aicore_openpcdet_free_scene release it.
+        auto buffers = std::make_unique<SceneFileBuffer[]>(6);
+        auto read_all = [&](const char* name, std::vector<float>& dst) {
+            return read_scene_bin(prefix + name, dst) ? true : fail(name);
+        };
+        if (!read_all("images.bin", buffers[0].data) ||
+            !read_all("lidar_to_image.bin", buffers[1].data) ||
+            !read_all("camera_to_lidar.bin", buffers[2].data) ||
+            !read_all("camera_intrinsics.bin", buffers[3].data) ||
+            !read_all("image_aug.bin", buffers[4].data) ||
+            !read_all("lidar_aug.bin", buffers[5].data)) {
+            if (error != nullptr) *error = dup_cstr(failure);
+            return -1;
+        }
+        // scene.json: num_cameras / image_height / image_width /
+        // image_channels.
+        std::ifstream json = cloudViewer::utility::filesystem::OpenInputStream(
+                prefix + "scene.json");
+        if (!json) {
+            if (error != nullptr) *error = dup_cstr("scene.json");
+            return -1;
+        }
+        std::string line;
+        while (std::getline(json, line)) {
+            auto grab = [&](const char* key, int32_t& value) {
+                const std::string needle = std::string("\"") + key + "\"";
+                const auto pos = line.find(needle);
+                if (pos != std::string::npos) {
+                    const auto colon = line.find(':', pos + needle.size());
+                    if (colon == std::string::npos) return;
+                    char* end = nullptr;
+                    errno = 0;
+                    const char* begin = line.c_str() + colon + 1;
+                    const long long parsed = std::strtoll(begin, &end, 10);
+                    if (errno || end == begin || parsed <= 0 ||
+                        parsed > std::numeric_limits<int32_t>::max())
+                        return;
+                    value = static_cast<int32_t>(parsed);
+                }
+            };
+            grab("num_cameras", out->num_cameras);
+            grab("image_height", out->image_height);
+            grab("image_width", out->image_width);
+            grab("image_channels", out->image_channels);
+        }
+        if (out->num_cameras <= 0 || out->image_height <= 0 ||
+            out->image_width <= 0 || out->image_channels <= 0) {
+            if (error != nullptr) *error = dup_cstr("scene.json dimensions");
+            return -1;
+        }
+        size_t image_values = 1;
+        for (const int32_t dimension :
+             {out->num_cameras, out->image_height, out->image_width,
+              out->image_channels}) {
+            if (image_values > std::numeric_limits<size_t>::max() /
+                                       static_cast<size_t>(dimension)) {
+                if (error) *error = dup_cstr("scene dimensions overflow");
+                return -1;
+            }
+            image_values *= static_cast<size_t>(dimension);
+        }
+        bool valid_sizes = buffers[0].data.size() == image_values &&
+                           buffers[5].data.size() == 16;
+        for (int i = 1; i < 5; ++i)
+            valid_sizes = valid_sizes &&
+                          buffers[i].data.size() / 16 ==
+                                  static_cast<size_t>(out->num_cameras) &&
+                          buffers[i].data.size() % 16 == 0;
+        if (!valid_sizes) {
+            if (error) *error = dup_cstr("scene sizes inconsistent");
+            return -1;
+        }
+        out->images = buffers[0].data.data();
+        out->lidar_to_image = buffers[1].data.data();
+        out->camera_to_lidar = buffers[2].data.data();
+        out->camera_intrinsics = buffers[3].data.data();
+        out->image_augmentation = buffers[4].data.data();
+        out->lidar_augmentation = buffers[5].data.data();
+        std::lock_guard<std::mutex> lock(scene_registry_mutex);
+        scene_registry[out] = std::move(buffers);
+        return 0;
+    } catch (const std::exception& exception) {
+        aicore_openpcdet_free_scene(out);
+        if (error) *error = dup_cstr(exception.what());
+        return -1;
+    } catch (...) {
+        aicore_openpcdet_free_scene(out);
+        if (error) *error = dup_cstr("scene loading failed");
         return -1;
     }
-    if (static_cast<int>(buffers[1].data.size()) != out->num_cameras * 16 ||
-        static_cast<int>(buffers[3].data.size()) != out->num_cameras * 16 ||
-        static_cast<size_t>(buffers[0].data.size()) !=
-                static_cast<size_t>(out->num_cameras) * out->image_height *
-                        out->image_width * out->image_channels) {
-        delete[] buffers;
-        if (error != nullptr) *error = dup_cstr("scene sizes inconsistent");
-        return -1;
-    }
-    out->images = buffers[0].data.data();
-    out->lidar_to_image = buffers[1].data.data();
-    out->camera_to_lidar = buffers[2].data.data();
-    out->camera_intrinsics = buffers[3].data.data();
-    out->image_augmentation = buffers[4].data.data();
-    out->lidar_augmentation = buffers[5].data.data();
-    // Keep the storage alive: stash the heap block pointer in reserved and
-    // let free_scene recover it. reserved is int32 x2, so store a compressed
-    // owner handle instead — a static registry is the portable option.
-    static std::mutex scene_registry_mutex;
-    static std::map<const aicore_openpcdet_scene*, SceneFileBuffer*>
-            scene_registry;
-    std::lock_guard<std::mutex> lock(scene_registry_mutex);
-    scene_registry[out] = buffers;
-    return 0;
 }
 
 AICORE_CAPI void aicore_openpcdet_free_scene(aicore_openpcdet_scene* scene) {
     if (scene == nullptr) return;
-    static std::mutex scene_registry_mutex;
-    static std::map<const aicore_openpcdet_scene*, SceneFileBuffer*>
-            scene_registry;
     std::lock_guard<std::mutex> lock(scene_registry_mutex);
-    const auto it = scene_registry.find(scene);
-    if (it != scene_registry.end()) {
-        delete[] it->second;
-        scene_registry.erase(it);
-    }
+    scene_registry.erase(scene);
     *scene = {};
 }
 
@@ -746,8 +795,11 @@ AICORE_CAPI int aicore_openpcdet_model_defaults(const char* gguf_path,
                                                 float* score_thresh,
                                                 float* nms_thresh,
                                                 int32_t* max_boxes) {
-    // Thin view over the same metadata reader: one owner for the GGUF
-    // header facts, one place that validates them.
+    // Effective defaults for seeding UI controls: the per-checkpoint
+    // visualization score + NMS (the GGUF keeps the official evaluation
+    // thresholds, see read_model_info); max boxes stays GGUF-declared. Thin
+    // view over the same metadata reader: one owner for the GGUF header
+    // facts, one place that validates them.
     aicore_openpcdet_model_info info{};
     info.struct_size = sizeof(info);
     info.abi_version = AICORE_OPENPCDET_MODEL_INFO_ABI_VERSION;
@@ -757,8 +809,14 @@ AICORE_CAPI int aicore_openpcdet_model_defaults(const char* gguf_path,
     if (!(info.score_thresh >= 0.0f && info.score_thresh <= 1.0f)) return -1;
     if (!(info.nms_thresh >= 0.0f && info.nms_thresh <= 1.0f)) return -1;
     if (info.max_boxes <= 0) return -1;
-    if (score_thresh) *score_thresh = info.score_thresh;
-    if (nms_thresh) *nms_thresh = info.nms_thresh;
+    openpcdet::OpenPCDetVisDefaults vis{};
+    const std::string gguf_filename =
+            std::filesystem::path(gguf_path).filename().string();
+    const bool has_vis =
+            openpcdet::openpcdet_visualization_defaults(gguf_filename, &vis);
+    if (score_thresh)
+        *score_thresh = has_vis ? vis.score_thresh : kDefaultScoreThresh;
+    if (nms_thresh) *nms_thresh = has_vis ? vis.nms_thresh : info.nms_thresh;
     if (max_boxes) *max_boxes = info.max_boxes;
     return 0;
 }

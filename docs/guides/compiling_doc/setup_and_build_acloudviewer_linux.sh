@@ -5,7 +5,7 @@
 # One-click end-to-end builder for ACloudViewer on a fresh Ubuntu machine:
 #
 #   [1/7] system packages (apt, idempotent — installed packages are skipped)
-#   [2/7] pyenv + Python 3.12 (skipped when already present)
+#   [2/7] pyenv + Python 3.13 (skipped when already present)
 #   [3/7] Vulkan SDK build environment (skipped when already present)
 #   [4/7] VTK 9.3.1 + PCL 1.14.1 via docker/build_vtk_pcl_deps.sh consume
 #         (skipped when already installed; prebuilt tarball preferred, source
@@ -31,7 +31,9 @@ QT_DIR_ARG=""
 SOURCE_DIR="${REPO_ROOT}"
 PREFIX="${HOME}/install"
 SKIP_BUILD=OFF
-PYTHON_VERSION=3.12
+# App builds pin the newest supported Python on every platform (see
+# .github/workflows/README.md "Python version policy").
+PYTHON_VERSION=3.13
 VTK_VERSION=9.3.1
 PCL_VERSION=1.14.1
 
@@ -100,6 +102,32 @@ ${SUDO} apt-get install -y -q zlib1g-dev libbz2-dev libreadline-dev \
     libsqlite3-dev libffi-dev liblzma-dev libncurses-dev libxmlsec1-dev
 
 # ---------------------------------------------------------------------------
+# CMake >= 3.24 gate (cmake_minimum_required). install_deps_ubuntu.sh above
+# installs the pinned pip CMake when the apt one is too old (Ubuntu
+# 20.04/22.04 ship 3.16/3.22), but it may run under sudo (landing in root's
+# ~/.local/bin), so re-check here as the invoking user and fall back to the
+# pinned pip CMake directly if the system one is still unsatisfied.
+# ---------------------------------------------------------------------------
+log "[1/7] Verifying CMake >= 3.24"
+# Must be a version PyPI publishes; 3.31.8 never existed.
+CMAKE_PIP_VERSION="3.31.10"
+cmake_min_ok() {
+    local ver="$(cmake --version 2>/dev/null | awk 'NR == 1 {print $3}' || true)"
+    [[ -n "${ver}" ]] \
+        && [[ "$(printf '%s\n%s\n' "${ver}" "3.24" | sort -V | head -n1)" == "3.24" ]]
+}
+if ! cmake_min_ok; then
+    warn "CMake $(cmake --version 2>/dev/null | awk 'NR == 1 {print $3}' || echo '<missing>') found; installing the pinned pip CMake ${CMAKE_PIP_VERSION}."
+    python3 -m pip install --user --upgrade "cmake==${CMAKE_PIP_VERSION}" \
+        || die "pip install cmake failed; install CMake >= 3.24 manually: https://apt.kitware.com/ (Ubuntu) / https://cmake.org/download/"
+    # The pip wheel lands in ~/.local/bin/cmake; put it ahead on PATH for the
+    # cmake configure in [6/7].
+    export PATH="${HOME}/.local/bin:${PATH}"
+fi
+cmake_min_ok || die "CMake >= 3.24 still unavailable after the pip fallback (https://apt.kitware.com/ / https://cmake.org/download/)"
+echo "CMake $(cmake --version | awk 'NR == 1 {print $3}') OK"
+
+# ---------------------------------------------------------------------------
 # [2/7] pyenv + Python (skip when the requested version already exists)
 # ---------------------------------------------------------------------------
 log "[2/7] Setting up pyenv + Python ${PYTHON_VERSION}"
@@ -116,7 +144,7 @@ if [[ ! -d "${PYENV_ROOT}/versions/${PYTHON_VERSION}" ]] && \
    ! ls -d "${PYENV_ROOT}"/versions/${PYTHON_VERSION}.* >/dev/null 2>&1; then
     pyenv install -s "${PYTHON_VERSION}"
 fi
-# Resolve "3.12" to the newest installed 3.12.x via a stable symlink.
+# Resolve "3.13" to the newest installed 3.13.x via a stable symlink.
 _real=$(ls -d "${PYENV_ROOT}"/versions/${PYTHON_VERSION}.* 2>/dev/null | sort -V | tail -1 | xargs basename)
 if [[ -n "${_real}" && "${_real}" != "${PYTHON_VERSION}" ]]; then
     ln -sfn "${PYENV_ROOT}/versions/${_real}" "${PYENV_ROOT}/versions/${PYTHON_VERSION}"
@@ -349,6 +377,7 @@ cmake \
     -DPLUGIN_STANDARD_QOPENPCDET=ON \
     -DPLUGIN_STANDARD_QINSTANTMESH=ON \
     -DPLUGIN_STANDARD_QVLXSEEK=ON \
+    -DPLUGIN_STANDARD_QWEVISONE=ON \
     -DPLUGIN_STANDARD_QQUERYSPLAT=ON \
     -DPLUGIN_PYTHON=ON \
     -DBUILD_PYTHON_MODULE=ON \

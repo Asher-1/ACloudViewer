@@ -177,6 +177,20 @@ public:
         unsigned index;
     };
 
+    //! Minimum-area rectangle of integer 2D points.
+    /** Preserves OpenCV's integer hull, float calipers and boxPoints order.
+        Empty input returns four zero corners. Nonempty input must contain
+        count point pairs. Sorting costs O(count log count).
+        \param points borrowed integer point pairs
+        \param count number of input points
+        \param box output corners in RotatedRect::points order
+        \param minSide optional smaller rectangle side
+    **/
+    static void minimumAreaRectangle(const int (*points)[2],
+                                     int count,
+                                     float box[4][2],
+                                     float* minSide = nullptr);
+
     //! Determines the convex hull of a set of points
     /** Returns a list of points on the convex hull in counter-clockwise order.
             Implementation of Andrew's monotone chain 2D convex hull algorithm.

@@ -179,6 +179,13 @@ void ecvViewManager::unregisterView(ecvGenericGLDisplay* view) {
     int idx = m_views.indexOf(view);
     if (idx < 0) return;
 
+    // A deferred pick or the 2D-label timer may still resolve state through
+    // the picking target after this view is gone; drop the identity here so
+    // no singleton reader dereferences a destroyed display.
+    if (m_displayTools && m_displayTools->m_pickingTargetView == view) {
+        m_displayTools->m_pickingTargetView = nullptr;
+    }
+
     detachEntitiesFromView(view);
 
     // Disconnect per-view signal relay.
@@ -219,6 +226,10 @@ void ecvViewManager::registerLayout(ecvViewLayoutProxy* layout) {
     if (!layout || m_layouts.contains(layout)) return;
     layout->setUndoManager(m_undoManager);
     m_layouts.append(layout);
+    // Layouts are QObject-owned by their tab, not by this singleton. Remove
+    // their identity before a later view activation can traverse a dead tree.
+    connect(layout, &QObject::destroyed, this,
+            [this, layout]() { unregisterLayout(layout); });
     emit layoutRegistered(layout);
 }
 
@@ -227,6 +238,7 @@ void ecvViewManager::unregisterLayout(ecvViewLayoutProxy* layout) {
     int idx = m_layouts.indexOf(layout);
     if (idx < 0) return;
     m_layouts.removeAt(idx);
+    disconnect(layout, &QObject::destroyed, this, nullptr);
     emit layoutUnregistered(layout);
 }
 
@@ -422,8 +434,6 @@ void ecvViewManager::sharedSetupProjectiveViewport(
 int ecvViewManager::sharedGetOptimizedFontSize(int baseFontSize) {
     return ecvDisplayTools::GetOptimizedFontSize(baseFontSize);
 }
-
-bool ecvViewManager::useVtkPick() { return ecvDisplayTools::USE_VTK_PICK; }
 
 bool ecvViewManager::use2D() { return ecvDisplayTools::USE_2D; }
 

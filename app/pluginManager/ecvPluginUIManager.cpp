@@ -7,6 +7,8 @@
 
 #include "ecvPluginUIManager.h"
 
+#include <Shortcuts/ecvKeySequences.h>
+
 #include <QAction>
 #include <QMenu>
 #include <QToolBar>
@@ -51,6 +53,42 @@ QList<QAction *> filterValidActions(const QString &owner,
     }
     return valid;
 }
+void registerPluginCommands(const QString &owner,
+                            const QList<QAction *> &actions,
+                            bool primary = false,
+                            const QString &pluginName = QString(),
+                            const QString &category = QString()) {
+    if (owner.isEmpty()) return;
+    for (auto *action : actions) {
+        if (!action || action->isSeparator() ||
+            action->property("shortcutTransient").toBool() ||
+            action->property("shortcutProxy").toBool() ||
+            action->property("shortcutGesture").toBool())
+            continue;
+        if (action->menu()) {
+            QString path = action->menu()->title();
+            path.remove('&');
+            if (!category.isEmpty()) path.prepend(category + " / ");
+            registerPluginCommands(owner, action->menu()->actions(), false,
+                                   pluginName, path);
+            continue;
+        }
+        QString id = action->objectName();
+        if (id.isEmpty()) id = action->property("shortcutCommandId").toString();
+        if (id.isEmpty() && primary && actions.size() == 1) id = "primary";
+        if (id.isEmpty()) {
+            CVLog::Warning(QString("[Shortcuts] Plugin %1 must give command "
+                                   "'%2' a stable objectName")
+                                   .arg(owner, action->text()));
+            continue;
+        }
+        QString feature = action->property("shortcutCategory").toString();
+        if (feature.isEmpty())
+            feature = category.isEmpty() ? QObject::tr("Commands") : category;
+        ecvKeySequences::instance().registerPluginCommand(owner, id, action,
+                                                          feature, pluginName);
+    }
+}
 }  // namespace
 
 ccPluginUIManager::ccPluginUIManager(ecvMainAppInterface *appInterface,
@@ -73,7 +111,13 @@ ccPluginUIManager::ccPluginUIManager(ecvMainAppInterface *appInterface,
     setupToolbars();
 }
 
-ccPluginUIManager::~ccPluginUIManager() {}
+ccPluginUIManager::~ccPluginUIManager() {
+    // Only the opt-out path detaches the toolbar from the main window; a
+    // parented toolbar stays owned by the MainWindow child tree.
+    if (m_pclAlgorithmsToolbar && !m_pclAlgorithmsToolbar->parent()) {
+        delete m_pclAlgorithmsToolbar;
+    }
+}
 
 void ccPluginUIManager::init() {
     auto plugins = ccPluginManager::get().pluginList();
@@ -237,6 +281,9 @@ void ccPluginUIManager::init() {
 
         for (int i = 0; i < moduleNames.size(); ++i) {
             addActionsToMenu(moduleNames[i], allModuleActions[i]);
+            registerPluginCommands(ccPluginManager::get().pluginId(plugin),
+                                   allModuleActions[i], false,
+                                   plugin->getName(), moduleNames[i]);
             addActionsToToolBar(moduleNames[i], allModuleActions[i]);
         }
         plugin->onNewSelection(m_appInterface->getSelectedEntities());
@@ -253,6 +300,9 @@ void ccPluginUIManager::init() {
 
             for (int i = 0; i < moduleNames.size(); ++i) {
                 addActionsToMenu(moduleNames[i], allModuleActions[i]);
+                registerPluginCommands(ccPluginManager::get().pluginId(plugin),
+                                       allModuleActions[i], false,
+                                       plugin->getName(), moduleNames[i]);
                 addActionsToToolBar(moduleNames[i], allModuleActions[i]);
             }
 
@@ -287,9 +337,12 @@ void ccPluginUIManager::init() {
 
     m_showAICoreToolbar->setChecked(m_aiCoreToolbar->isEnabled());
 #else
-    // Opt-out build: the PCL toolbar is never mounted, but a QMainWindow
-    // auto-manages child toolbars the moment one becomes visible — keep it
-    // explicitly hidden and its toggle dead, or it pops up at the top.
+    // Opt-out build: the PCL toolbar is never mounted. Hiding it is not
+    // enough: restoreState() finds child toolbars by objectName and would
+    // re-mount + show it from an old saved layout. Detach it from the main
+    // window (same pattern as the unified additional toolbars) so it is
+    // unreachable by restoreState; the manager owns it from here on.
+    m_pclAlgorithmsToolbar->setParent(nullptr);
     m_pclAlgorithmsToolbar->setVisible(false);
     m_showPCLAlgorithmToolbar->setEnabled(false);
     m_showPCLAlgorithmToolbar->setChecked(false);
@@ -424,6 +477,8 @@ void ccPluginUIManager::addActionsToMenu(ccStdPluginInterface *stdPlugin,
     {
         m_pluginMenu->addAction(valid.at(0));
     }
+    registerPluginCommands(ccPluginManager::get().pluginId(stdPlugin), valid,
+                           true, stdPlugin->getName());
 }
 
 void ccPluginUIManager::addActionsToToolBar(ccStdPluginInterface *stdPlugin,

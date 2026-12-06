@@ -55,11 +55,14 @@ static ggml_tensor* as_f32(ggml_context* ctx, ggml_tensor* t) {
     return t;
 }
 
-// Quantized projection weights are consumed directly by ggml MUL_MAT. Casting
-// them first inserts a dequantization copy in every graph evaluation and, for
-// K-quants, bypasses the backend's optimized quantized GEMM implementation.
+// The condition chain evaluates once per pipeline, so the one-time weight
+// dequantize copy is cheap (and hoistable). Keeping the K-quant weights in
+// MUL_MAT instead routes them through the backend quantized GEMM, whose
+// half-precision MMA math diverges from the official true-F32 DINO contract
+// (Metal rel_rmse ~0.07 on the cond tokens); the F32-upcast weights pair with
+// the strict_f32 PREC contract below.
 static ggml_tensor* matmul_weight(ggml_context* ctx, ggml_tensor* t) {
-    return ggml_is_quantized(t->type) ? t : as_f32(ctx, t);
+    return as_f32(ctx, t);
 }
 
 // debug: returns cls_token (C, 1) — lets the CLI verify the F16->F32 cast path
@@ -135,7 +138,8 @@ ggml_tensor* DinoGraph::build(ggml_tensor* img) {
     ggml_tensor* patches = ggml_get_rows(ctx, img1, tids);  // (1, kdim*n_patch)
     patches = ggml_reshape_2d(ctx, patches, kdim, n_patch);
     if (debug_stage == "patches_raw") return patches;
-    ggml_tensor* x = gb_linear(ctx, w2d, wb, patches);  // (C, n_patch)
+    ggml_tensor* x = gb_linear(ctx, w2d, wb, patches,
+                               /*strict_f32=*/true);  // (C, n_patch)
     if (debug_stage == "post_patch") return x;
     if (debug_stage == "pos_raw") return pos_probe(ctx, m, prefix);
 
@@ -181,15 +185,16 @@ ggml_tensor* DinoGraph::build(ggml_tensor* img) {
         ggml_tensor* bk = ggml_view_1d(ctx, bqkv, C, C * sizeof(float));
         ggml_tensor* bv = ggml_view_1d(ctx, bqkv, C, 2 * C * sizeof(float));
         ggml_tensor* q = gb_linear(
-                ctx, ggml_view_2d(ctx, wqkv, Cw, C, wqkv->nb[1], 0), bq, h);
+                ctx, ggml_view_2d(ctx, wqkv, Cw, C, wqkv->nb[1], 0), bq, h,
+                /*strict_f32=*/true);
         ggml_tensor* k = gb_linear(
                 ctx,
                 ggml_view_2d(ctx, wqkv, Cw, C, wqkv->nb[1], C * wqkv->nb[1]),
-                bk, h);
+                bk, h, /*strict_f32=*/true);
         ggml_tensor* v = gb_linear(ctx,
                                    ggml_view_2d(ctx, wqkv, Cw, C, wqkv->nb[1],
                                                 2 * C * wqkv->nb[1]),
-                                   bv, h);
+                                   bv, h, /*strict_f32=*/true);
         if (debug_stage == "b0_q" && i == 0) return q;
         // to heads: (C, N) -> (D, H, N) -> (D, N, H)
         auto to_heads = [&](ggml_tensor* t) {
@@ -204,12 +209,14 @@ ggml_tensor* DinoGraph::build(ggml_tensor* img) {
         if (manual_attn) {
             // exact fp32 attention (debug path): softmax(Q^T K / sqrt(D)) V
             ggml_tensor* sc = ggml_mul_mat(ctx, k, q);  // (N, N, H)
+            ggml_mul_mat_set_prec(sc, GGML_PREC_F32);
             sc = ggml_scale(ctx, sc, scale);
             if (debug_stage == "b0_scores" && i == 0) return sc;
             sc = ggml_soft_max(ctx, sc);  // over ne[0]=keys
             if (debug_stage == "b0_probs" && i == 0) return sc;
             ggml_tensor* vt = ggml_cont(ctx, ggml_transpose(ctx, v));
             att = ggml_mul_mat(ctx, vt, sc);  // (D, N, H)
+            ggml_mul_mat_set_prec(att, GGML_PREC_F32);
         } else {
             // Fused flash attention with the F32-KV strict contract. The
             // default flash path casts K/V to F16, and on the DINOv2
@@ -231,17 +238,20 @@ ggml_tensor* DinoGraph::build(ggml_tensor* img) {
             att = ggml_cont(ctx, ggml_permute(ctx, att, 0, 2, 1, 3));
         }
         att = ggml_reshape_2d(ctx, att, C, N);
-        att = gb_linear(ctx, m->get(b + ".attn.proj.weight"),
-                        m->get(b + ".attn.proj.bias"), att);
+        att = gb_linear(
+                ctx, matmul_weight(ctx, m->get(b + ".attn.proj.weight")),
+                m->get(b + ".attn.proj.bias"), att, /*strict_f32=*/true);
         att = ggml_mul(ctx, att, m->get(b + ".ls1.gamma"));  // LayerScale
         xfull = ggml_add(ctx, xfull, att);
 
         h = gb_layer_norm(ctx, xfull, m->get(b + ".norm2.weight"),
                           m->get(b + ".norm2.bias"), 1e-6f);
-        h = gb_ffn_gelu(ctx, h, m->get(b + ".mlp.fc1.weight"),
+        h = gb_ffn_gelu(ctx, h,
+                        matmul_weight(ctx, m->get(b + ".mlp.fc1.weight")),
                         m->get(b + ".mlp.fc1.bias"),
-                        m->get(b + ".mlp.fc2.weight"),
-                        m->get(b + ".mlp.fc2.bias"), /*erf=*/true);  // (C, N)
+                        matmul_weight(ctx, m->get(b + ".mlp.fc2.weight")),
+                        m->get(b + ".mlp.fc2.bias"), /*erf=*/true,
+                        /*strict_f32=*/true);  // (C, N)
         h = ggml_mul(ctx, h, m->get(b + ".ls2.gamma"));
         xfull = ggml_add(ctx, xfull, h);
         if (debug_stage == "block" + std::to_string(i)) return xfull;

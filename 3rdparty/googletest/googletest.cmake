@@ -3,7 +3,7 @@ include(FetchContent)
 FetchContent_Declare(
     ext_googletest
     PREFIX googletest
-    URL https://github.com/google/googletest/releases/download/v1.16.0/googletest-1.16.0.tar.gz
+    URL https://codeload.github.com/google/googletest/tar.gz/refs/tags/v1.16.0
     URL_HASH SHA256=78c676fc63881529bf97bf9d45948d905a66833fbfa5318ea2cd7478cb98f399
     DOWNLOAD_DIR "${CLOUDVIEWER_THIRD_PARTY_DOWNLOAD_DIR}/googletest"
     UPDATE_COMMAND ""
@@ -12,11 +12,9 @@ FetchContent_Declare(
     INSTALL_COMMAND ""
 )
 
+# Test frameworks are build dependencies, never application install artifacts.
+set(INSTALL_GTEST OFF CACHE BOOL "Enable installation of googletest" FORCE)
 if (WIN32)
-    # Disable installation of googletest (it's only used for testing, not needed in install)
-    # This prevents "file INSTALL cannot find" errors on Windows when gmock.lib is locked
-    # Set options before MakeAvailable so they take effect during configuration
-    set(INSTALL_GTEST OFF CACHE BOOL "Enable installation of googletest" FORCE)
     set(gtest_force_shared_crt ON CACHE BOOL "Use shared (DLL) run-time lib" FORCE)
 endif()
 

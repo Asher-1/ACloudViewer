@@ -34,10 +34,10 @@ else
 fi
 echo
 
-echo "Start to build wheel with python3.10-3.12 On MacOS..."
+echo "Start to build wheel with python3.10-3.13 On MacOS..."
 echo
 
-PYTHON_VERSIONS=("3.10" "3.11" "3.12")
+PYTHON_VERSIONS=("3.10" "3.11" "3.12" "3.13")
 MACOS_WHL_BUILD_SHELL=${CLOUDVIEWER_SOURCE_ROOT}/scripts/build_macos_whl.sh
 
 for version in "${PYTHON_VERSIONS[@]}"; do

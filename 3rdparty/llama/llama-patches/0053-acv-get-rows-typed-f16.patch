@@ -1,0 +1,68 @@
+From 699cfbb02a7cad6404e85277d0717ee8bed76609 Mon Sep 17 00:00:00 2001
+From: ludahai <ludahai19@163.com>
+Date: Mon, 30 Nov 2026 23:12:19 +0800
+Subject: [PATCH] ACV 0053: ggml_get_rows_typed - explicit result type for
+ get_rows (F16 gathered activations)
+
+---
+ include/ggml.h |  9 +++++++++
+ src/ggml.c     | 18 +++++++++++++-----
+ 2 files changed, 22 insertions(+), 5 deletions(-)
+
+diff --git a/include/ggml.h b/include/ggml.h
+index 187b4ac..0075184 100644
+--- a/include/ggml.h
++++ b/include/ggml.h
+@@ -1809,6 +1809,15 @@ GGML_API void ggml_l2_norm_set_hint(struct ggml_tensor * a, enum ggml_op_hint hi
+             struct ggml_tensor  * a,  // data
+             struct ggml_tensor  * b); // row indices
+ 
++    // ggml_get_rows with an explicit result type (e.g. F16 to keep gathered
++    // activations half-width). Backend support varies: CUDA handles F32/F16/
++    // BF16/I32 results; the CPU path only supports the ggml_get_rows default.
++    GGML_API struct ggml_tensor * ggml_get_rows_typed(
++            struct ggml_context * ctx,
++            struct ggml_tensor  * a,  // data
++            struct ggml_tensor  * b,  // row indices
++            enum ggml_type        type); // result type
++
+     // Sparse convolution lowering primitive (OpenPCDet-GGML AICore port).
+     //
+     // a     [n_channels, n_input]
+diff --git a/src/ggml.c b/src/ggml.c
+index f48dfa9..da02afc 100644
+--- a/src/ggml.c
++++ b/src/ggml.c
+@@ -4069,16 +4069,24 @@ struct ggml_tensor * ggml_get_rows(
+         struct ggml_context * ctx,
+         struct ggml_tensor  * a,
+         struct ggml_tensor  * b) {
+-    GGML_ASSERT(a->ne[2] == b->ne[1]);
+-    GGML_ASSERT(a->ne[3] == b->ne[2]);
+-    GGML_ASSERT(b->ne[3] == 1);
+-    GGML_ASSERT(b->type == GGML_TYPE_I32);
+-
+     // TODO: implement non F32 return
+     enum ggml_type type = GGML_TYPE_F32;
+     if (a->type == GGML_TYPE_I32) {
+         type = a->type;
+     }
++    return ggml_get_rows_typed(ctx, a, b, type);
++}
++
++struct ggml_tensor * ggml_get_rows_typed(
++        struct ggml_context * ctx,
++        struct ggml_tensor  * a,
++        struct ggml_tensor  * b,
++        enum ggml_type        type) {
++    GGML_ASSERT(a->ne[2] == b->ne[1]);
++    GGML_ASSERT(a->ne[3] == b->ne[2]);
++    GGML_ASSERT(b->ne[3] == 1);
++    GGML_ASSERT(b->type == GGML_TYPE_I32);
++
+     struct ggml_tensor * result = ggml_new_tensor_4d(ctx, type, a->ne[0], b->ne[0], b->ne[1], b->ne[2]);
+ 
+     result->op     = GGML_OP_GET_ROWS;
+-- 
+2.34.1
+

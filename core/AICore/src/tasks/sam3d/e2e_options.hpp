@@ -104,6 +104,11 @@ struct E2eOptions {
     bool dino_dbg = false;
     std::string dino_dbg_out;
     std::string debug_stage;
+    // Comma-separated SS flow tap names (ss_flow_graph tap_names). Taps dump
+    // intermediates of the FULL production graph at step 0 without the
+    // debug-stage short-circuit, whose truncated node set changes the
+    // allocator layout and can shift the computed values themselves.
+    std::string debug_taps;
     // SS sampling
     int ss_steps = 25;
     bool ss_flow_only = false;

@@ -8,6 +8,7 @@
 #include "AnnotationYaml.h"
 
 #include <QHash>
+#include <QRegularExpression>
 
 namespace {
 
@@ -143,12 +144,18 @@ AnnotationYamlNode parseBlock(const QVector<Line>& lines,
                               QHash<QString, AnnotationYamlNode>* anchors,
                               QString* error);
 
-QString scalarOrError(const QString& text, int line, QString* error) {
+QString scalarOrError(const QString& text,
+                      int line,
+                      QString* error,
+                      bool* quoted) {
     if (text.startsWith(QLatin1Char('"')) ||
         text.startsWith(QLatin1Char('\''))) {
         bool ok = false;
         const QString value = parseQuoted(text, &ok);
-        if (ok) return value;
+        if (ok) {
+            *quoted = true;
+            return value;
+        }
     }
     if (text.contains(QStringLiteral(": ")) ||
         text.contains(QStringLiteral(":#"))) {
@@ -267,7 +274,7 @@ AnnotationYamlNode parseFlow(const QString& text,
             AnnotationYamlNode value;
             value.type = AnnotationYamlNode::Scalar;
             value.line = line;
-            value.scalar = scalarOrError(token, line, error);
+            value.scalar = scalarOrError(token, line, error, &value.quoted);
             if (!error->isEmpty()) return node;
             setEntry(&node, pendingKey, value);
             pendingKey = QString();
@@ -275,7 +282,7 @@ AnnotationYamlNode parseFlow(const QString& text,
             AnnotationYamlNode value;
             value.type = AnnotationYamlNode::Scalar;
             value.line = line;
-            value.scalar = scalarOrError(token, line, error);
+            value.scalar = scalarOrError(token, line, error, &value.quoted);
             if (!error->isEmpty()) return node;
             node.sequence.append(value);
         }
@@ -367,7 +374,7 @@ bool parseInline(const QString& text,
         return true;
     }
     node->type = AnnotationYamlNode::Scalar;
-    node->scalar = scalarOrError(value, line, error);
+    node->scalar = scalarOrError(value, line, error, &node->quoted);
     return error->isEmpty();
 }
 
@@ -566,4 +573,107 @@ AnnotationYamlResult parseAnnotationYaml(const QString& text) {
         return result;
     }
     return result;
+}
+
+namespace {
+
+// Plain scalars are only safe for unquoted numbers and YAML 1.1 booleans;
+// anything else is double-quoted so strings like "no" or "1.0" keep their
+// type. A quoted source scalar always stays quoted.
+QString yamlScalar(const AnnotationYamlNode& node) {
+    if (node.type == AnnotationYamlNode::Null) return QStringLiteral("null");
+    const QString& value = node.scalar;
+    static const QRegularExpression number(
+            QStringLiteral("^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$"));
+    if (!node.quoted && (node.isBool() || number.match(value).hasMatch()))
+        return value;
+    QString quoted = QStringLiteral("\"");
+    for (const QChar& c : value) {
+        switch (c.unicode()) {
+            case '\\':
+                quoted += QLatin1String("\\\\");
+                break;
+            case '"':
+                quoted += QLatin1String("\\\"");
+                break;
+            case '\n':
+                quoted += QLatin1String("\\n");
+                break;
+            case '\t':
+                quoted += QLatin1String("\\t");
+                break;
+            case '\r':
+                quoted += QLatin1String("\\r");
+                break;
+            default:
+                quoted += c;
+        }
+    }
+    return quoted + QLatin1Char('"');
+}
+
+// Mapping keys stay plain whenever YAML 1.1 resolution cannot change their
+// type (yaml.safe_dump writes nc:/train:/0: without quotes); bool/null-like
+// words and anything outside the safe character set keep double quotes.
+QString yamlKey(const QString& text) {
+    static const QRegularExpression safe(
+            QStringLiteral("^[A-Za-z0-9_][A-Za-z0-9_./+-]*$"));
+    static const QStringList nulls{QStringLiteral("null"),
+                                   QStringLiteral("Null"),
+                                   QStringLiteral("NULL")};
+    AnnotationYamlNode node;
+    node.type = AnnotationYamlNode::Scalar;
+    node.scalar = text;
+    if (safe.match(text).hasMatch() && !node.isBool() && !nulls.contains(text))
+        return text;
+    return yamlScalar(node);
+}
+
+void writeYamlNode(const AnnotationYamlNode& node, int indent, QString* out) {
+    const QString pad(indent, QLatin1Char(' '));
+    if (node.type == AnnotationYamlNode::Mapping) {
+        for (const auto& entry : node.mapping) {
+            const AnnotationYamlNode& value = entry.second;
+            *out += pad + yamlKey(entry.first) + QLatin1Char(':');
+            if (value.type == AnnotationYamlNode::Mapping &&
+                !value.mapping.isEmpty()) {
+                *out += QLatin1Char('\n');
+                writeYamlNode(value, indent + 2, out);
+            } else if (value.type == AnnotationYamlNode::Sequence &&
+                       !value.sequence.isEmpty()) {
+                *out += QLatin1Char('\n');
+                writeYamlNode(value, indent + 2, out);
+            } else if (value.type == AnnotationYamlNode::Mapping) {
+                *out += QLatin1String(" {}\n");
+            } else if (value.type == AnnotationYamlNode::Sequence) {
+                *out += QLatin1String(" []\n");
+            } else {
+                *out += QLatin1Char(' ') + yamlScalar(value) +
+                        QLatin1Char('\n');
+            }
+        }
+        return;
+    }
+    if (node.type == AnnotationYamlNode::Sequence) {
+        for (const AnnotationYamlNode& item : node.sequence) {
+            if (item.type == AnnotationYamlNode::Mapping ||
+                item.type == AnnotationYamlNode::Sequence) {
+                *out += pad + QLatin1String("-\n");
+                writeYamlNode(item, indent + 2, out);
+            } else {
+                *out += pad + QLatin1String("- ") + yamlScalar(item) +
+                        QLatin1Char('\n');
+            }
+        }
+        return;
+    }
+    *out += pad + yamlScalar(node) + QLatin1Char('\n');
+}
+
+}  // namespace
+
+QString writeAnnotationYaml(const AnnotationYamlNode& root) {
+    QString out;
+    writeYamlNode(root, 0, &out);
+    return out;
 }

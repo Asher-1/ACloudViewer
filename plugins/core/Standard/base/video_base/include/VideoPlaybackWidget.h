@@ -14,6 +14,9 @@
 //  - pipeline-driven reads with backpressure (queueNextRead) + a fallback
 //    pacemaker timer
 //  - playback controls: play / pause / resume / stop / seek / speed / loop
+//  - shared Play/Pause transport button + first-frame paused preview
+//    (startVideoFilePaused): every video-file host gets the same transport
+//    instead of building plugin-local buttons
 //  - seek preview thumbnails (async decode + QPixmapCache, generation-guarded)
 //  - camera enumeration and source switching
 //
@@ -42,6 +45,7 @@
 class QComboBox;
 class QLabel;
 class QLineEdit;
+class QPushButton;
 class QSlider;
 class QTimer;
 class QVBoxLayout;
@@ -63,6 +67,12 @@ public:
 
     bool startCamera(int deviceIndex = 0);
     bool startVideoFile(const QString& path);
+    // Open a video and hold it PAUSED at the first frame: preview semantics
+    // for test-data fills and file picks (frame 0 is painted, playback starts
+    // only when the user presses the shared Play button). ClockDriven only;
+    // ConsumerDriven falls back to startVideoFile because inference paces
+    // that mode, not the user's play intent.
+    bool startVideoFilePaused(const QString& path);
     void restartVideoFile();
     // Video file: pause (keep the capture open for resume).  Camera: stop
     // and release the device.
@@ -85,6 +95,11 @@ public:
     void setVideoFilePath(const QString& path);
     void selectVideoFileSource();
     void setInputSource(InputSource source);
+
+    // Show/hide the source/camera/video picker rows. Preview-only hosts own
+    // their path field and hide the pickers; the choice survives later
+    // source switches (order-independent, unlike hiding the rows by hand).
+    void setSourceSelectorsVisible(bool visible);
 
     // ---- Stream metadata --------------------------------------------------
 
@@ -201,6 +216,9 @@ protected:
     QWidget* videoControlsRow() const { return m_videoControlsRow; }
     QWidget* cameraRow() const { return m_cameraRow; }
     QWidget* videoRow() const { return m_videoRow; }
+    // Shared Play/Pause transport (video-file mode); enabled once a video is
+    // loaded, text tracks the playing/paused state.
+    QPushButton* playPauseButton() const { return m_playPauseBtn; }
 
     // True when a video file is loaded and its controls should be enabled.
     bool videoFileLoaded() const;
@@ -226,6 +244,7 @@ private:
 #endif
 
     void onSourceChangedInternal(int index);
+    void updatePlayPauseButton();
     void onBrowseVideoFile();
     void onVideoSeekSliderChanged(int value);
     void onPlaybackSpeedChanged(int index);
@@ -294,12 +313,20 @@ private:
     QWidget* m_videoControlsRow = nullptr;
     QWidget* m_cameraRow = nullptr;
     QWidget* m_videoRow = nullptr;
+    QPushButton* m_playPauseBtn = nullptr;
     QVBoxLayout* m_mainLayout = nullptr;
+    bool m_sourceSelectorsVisible = true;
 
     // Playback state
     QTimer* m_frameTimer = nullptr;  // UI-side display tick
     bool m_streamActive = false;
     bool m_videoPaused = false;  // video paused (not released) for resume
+    // One-shot: the next startVideoFile paints frame 0 and holds paused
+    // (startVideoFilePaused); consumed by the first frameReady delivery.
+    bool m_pauseAfterFirstFrame = false;
+    // One-shot: a seek issued while paused decodes exactly the target frame
+    // and paints it without restarting the decode clock.
+    bool m_pausedSeekPending = false;
     FrameAdvanceMode m_frameAdvanceMode = FrameAdvanceMode::ClockDriven;
     bool m_waitingForConsumer = false;
     InputSource m_inputSource = InputSource::Camera;

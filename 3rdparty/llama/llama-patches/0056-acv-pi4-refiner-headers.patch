@@ -1,0 +1,427 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -337,6 +337,7 @@ set(GGML_PUBLIC_HEADERS
+     include/ggml-cann.h
+     include/ggml-cpp.h
+     include/ggml-cuda.h
++    include/ggml-cuda-refiner.h
+     include/ggml-opt.h
+     include/ggml-metal.h
+     include/ggml-rpc.h
+@@ -343,6 +344,7 @@ set(GGML_PUBLIC_HEADERS
+     include/ggml-virtgpu.h
+     include/ggml-sycl.h
+     include/ggml-vulkan.h
++    include/ggml-vk-refiner.h
+     include/ggml-vulkan-aliked.h
+     include/ggml-webgpu.h
+     include/ggml-zendnn.h
+diff --git a/include/ggml-cuda-refiner.h b/include/ggml-cuda-refiner.h
+new file mode 100644
+--- /dev/null
++++ b/include/ggml-cuda-refiner.h
+@@ -0,0 +1,119 @@
++#ifndef GGML_CUDA_REFINER_H
++#define GGML_CUDA_REFINER_H
++
++// mapggml: device-side pi4 sparse-refiner index build (lev6).
++//
++// The host refiner loop rebuilds the per-level active sets and the 27-way
++// submanifold-conv / 8-way pool / nearest-upsample neighbour indices every
++// iteration (build_refiner_slots + fill_refiner_indices + upload). That host
++// phase is ~53 ms/frame plus ~20 ms of index upload on CUDA. These kernels
++// move the whole index build onto the GPU, writing the graph-B input tensors
++// directly (no host fill, no index upload).
++//
++// Slot numbering: level 0 is the dense pixel grid (slot t == pixel t, fixed
++// order). Pooled levels 1-4 replicate the host's DETERMINISTIC FIRST-TOUCH
++// order (earliest parent index t wins, via atomicMin + CUB sort by t): the
++// host keeps a SINGLE shared pool_cnt vector that each level's claim resets
++// (GPU: =0, count adds ALL parents incl. first toucher; host: =1 then bumps
++// only on subsequent hits — equivalent) and members bump, so deeper levels
++// overwrite shallower counts at the
++// same slot index — and that overwrite maps slot k to a fixed coordinate
++// ONLY under first-touch numbering. Arbitrary (atomicAdd) numbering breaks
++// the shared-count parity even when the overwrite mechanism is replicated
++// (measured: 29k/90k slot counts differ by coordinate). Both the numbering
++// and the shared count are therefore load-bearing for host parity.
++//
++// Layout contract (iron rule #4): all index buffers are slot-major im2col
++// order [t*27 + k] (k = k0*9 + k1*3 + k2, k0/k1/k2 in {-1,0,1}); ggml reads
++// ne[0] fastest. The feature matrix is per-pixel interleaved [rx,ry,ld] at
++// [3*n + c]. Missing neighbours address the sentinel zero row at index caps[l].
++
++#include "ggml-backend.h"
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++// Opaque compute stream (cudaStream_t) of a CUDA backend. Kernels launched on
++// it are ordered before ggml_backend_graph_compute on the same backend.
++GGML_BACKEND_API void * ggml_cuda_refiner_stream(ggml_backend_t backend);
++
++// All pointer fields are DEVICE pointers. The struct is passed by value into
++// the kernels (host memory holding device addresses).
++struct ggml_cuda_refiner_idx {
++    int H, W, N0;          // level-0 grid (N0 = H*W)
++    int Hl[5], Wl[5];      // per-level grid dims (H/2^l, W/2^l)
++    int zdom[5];           // per-level z domain (host: min(1024, (span>>l)+1))
++    int caps[5];           // gb_caps: capacity per level (sentinel index)
++    int Wp;                // bottleneck grid width (= Wl[4]) for cond gather
++
++    // device scratch
++    const float * ld;      // [N0] current log-depth
++    const float * rx;      // [N0] rays x (frame-invariant)
++    const float * ry;      // [N0] rays y
++    int * bins;            // [N0] round(ld*256) - bmin (also level-0 slot_z)
++    int * slot_r[5];       // [cap] per-slot row (levels 1-4 used; 0 implicit)
++    int * slot_c[5];       // [cap] per-slot col
++    int * slot_z[5];       // [cap] per-slot zbin
++    int * pool_cnt;        // [N0] the host's SINGLE shared pool member count:
++                           // each level's claim resets (=1) and members bump;
++                           // deeper levels overwrite shallower counts at the
++                           // same slot index. Replicated for output parity.
++    int * n_alive;         // [5] active count per level (host-uploaded)
++    int * da_slot[4];      // levels 1-4 cell -> slot [Hl*Wl*zdom]; -1 empty
++                           // (memset 0xFF), >=0 finalized slot. During the
++                           // claim phase the same buffer holds the earliest-
++                           // parent index t (atomicMin), reinterpreted as
++                           // da_min; the number phase overwrites it with the
++                           // first-touch slot.
++    int * ft[4];           // [N0] per-level claimed-cell list (sort input/output)
++    int * ft_keys[4];      // [N0] per-level sort keys (earliest-parent t)
++    int * ft_vals[4];      // [N0] per-level sort values (cell index)
++    int * ft_count;        // [4] device claimed-cell count per level (atomic)
++    void * cub_temp;       // CUB radix-sort temp storage
++    size_t cub_temp_bytes; // its capacity (grown on demand)
++    int * bminmax;         // [2] device {bmin, bmax} of raw bins
++
++    // graph-B input tensor data (device), written by the fill phase
++    int   * out_conv[5];   // [cap*27] submconv neighbour indices
++    int   * out_pool[4][8];// [cap_{l+1}] pool member indices
++    float * out_pinv[4];   // [cap_{l+1}] 1/count per pooled slot
++    int   * out_up[4];     // [cap_{3-i}] nearest-upsample parent indices
++    int   * out_cond;      // [cap4] bottleneck condition gather
++    float * out_feat;      // [3*N0] interleaved [rx,ry,ld]
++};
++
++// Phase 1a: raw bins = nearbyint(ld*256); reduce {bmin,bmax} into bminmax
++// (caller pre-sets bminmax = {INT_MAX, INT_MIN}). Launch, sync, read bminmax
++// to compute zdom host-side.
++GGML_BACKEND_API void ggml_cuda_refiner_bins_raw(
++        const struct ggml_cuda_refiner_idx * p, void * stream);
++// Phase 1b: bins -= bmin (bmin read from p->bminmax[0] on device); level-0
++// slot_z = bins. Launch after the host has read bminmax and set zdom.
++GGML_BACKEND_API void ggml_cuda_refiner_bins_sub(
++        const struct ggml_cuda_refiner_idx * p, void * stream);
++// Phase 2: pool ONE level l (0..3) with deterministic first-touch numbering
++// (host parity). Four sub-passes: (A) each parent claims its cell with
++// atomicMin(da_min[cell], t) and the winner appends the cell to ft[l];
++// (B) gather keys/values + CUB-sort the claimed cells by earliest-parent t;
++// (C) number them in sorted order (slot = rank), write coords + da_slot +
++// reset pool_cnt[slot]=0; (D) every parent atomicAdd(pool_cnt[da_slot[cell]]).
++// Caller clears the level's da_slot prefix to -1 (memset 0xFF) and
++// ft_count[l]=0 first, and reads ft_count[l] (= n_alive[l+1]) host-side
++// before launching level l+1. pool_cnt is the single shared count (cleared
++// once per build). May grow p->cub_temp/cub_temp_bytes: persist them back.
++GGML_BACKEND_API void ggml_cuda_refiner_pool_level(
++        const struct ggml_cuda_refiner_idx * p, int l, int n_parents,
++        void * stream);
++// Phase 3: fill all index/feature outputs against the finalized caps.
++GGML_BACKEND_API void ggml_cuda_refiner_fill(
++        const struct ggml_cuda_refiner_idx * p, void * stream);
++// Free the CUB temp storage grown by ggml_cuda_refiner_pool_level (the module
++// cudaMallocs it; the builder persists the pointer and calls this on teardown).
++GGML_BACKEND_API void ggml_cuda_refiner_release_temp(void * cub_temp);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif // GGML_CUDA_REFINER_H
+\ No newline at end of file
+diff --git a/include/ggml-vk-refiner.h b/include/ggml-vk-refiner.h
+new file mode 100644
+--- /dev/null
++++ b/include/ggml-vk-refiner.h
+@@ -0,0 +1,277 @@
++#pragma once
++
++// mapggml: device-side pi4 refiner level-0 conv index build (lev13 vk-4,
++// upstream patch 0014 / ACV 0043). The Vulkan twin of the CUDA refiner API
++// (ggml-cuda-refiner.h), scoped to the ONE level that needs no hashmap:
++// level 0 is the dense pixel grid, so its 27-way submanifold-conv neighbor
++// probe is a direct array read against the per-pixel z-bin array.
++//
++// LAYOUT CONTRACT (iron rule #4, both sides verbatim):
++//   zbin  ggml {N0}     I32  flat t = r*W + c (row-major pixel grid),
++//         zbin[t] = round(log_depth[t]*256) - amin  (host slots phase)
++//   dst   ggml {N0*27}  I32  flat [t*27 + k], k = (k0+1)*9+(k1+1)*3+(k2+1)
++//         dst[t*27+k] = in-bounds(r+k0,c+k1) && z+k2>=0 &&
++//                       zbin[(r+k0)*W+(c+k1)] == z+k2
++//                         ? (r+k0)*W+(c+k1) : N0   (sentinel zero row)
++// Integer math only — bit-identical to the host fill_refiner_indices conv0
++// block it replaces (which stays the CPU/CUDA fallback).
++//
++// Both tensors must already be allocated (gallocr or a dedicated buffer).
++// The call is SYNCHRONOUS: it submits on the backend's compute queue and
++// waits on the device fence before returning, so a graph compute launched
++// afterwards reads the finished indices. Upload zbin BEFORE calling.
++
++#include "ggml.h"
++#include "ggml-backend.h"
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++GGML_BACKEND_API void ggml_vk_refiner_conv0(
++        ggml_backend_t backend, const ggml_tensor * zbin, ggml_tensor * dst,
++        int H, int W);
++
++// ACV 0044 (upstream 0016, lev14 Gap1 S1): pi4 refiner phase-1 bins on
++// device, the Vulkan twin of CUDA's ggml_cuda_refiner_bins_raw + _bins_sub.
++//
++// LAYOUT CONTRACT (both sides verbatim):
++//   ld      ggml {N0}   F32  flat t = r*W + c: the current log-depth
++//            (host vector `ld` in Pi4Impl::run), uploaded by the caller
++//   bins    ggml {N0}   I32  out: bins[t] = (int)nearbyintf(ld[t]*256) - bmin
++//            == host bins_scratch[t] == slot_z[0][t] (level-0 z coordinate;
++//            the same array ggml_vk_refiner_conv0 consumes as `zbin`)
++//   bminmax ggml {2}    I32  in {INT_MAX, INT_MIN} (caller pre-sets);
++//            out {bmin, bmax} of the RAW bins (host `bmin` / `bmax` in
++//            build_refiner_slots)
++// Both passes run in ONE synchronous submit (raw -> barrier -> sub, the sub
++// pass reads bmin from device memory), same fence protocol as
++// ggml_vk_refiner_conv0. Synchronous: returns after the device fence, so a
++// following ggml_backend_tensor_get reads finished data.
++
++GGML_BACKEND_API void ggml_vk_refiner_bins(
++        ggml_backend_t backend, const ggml_tensor * ld, ggml_tensor * bins,
++        ggml_tensor * bminmax);
++
++// ACV 0049 (upstream 0021, lev21 lever 3): the SAME bins pass with the reducer
++// init and the {bmin, bmax} readback fused into the ONE submit. out_bminmax
++// receives the 2 I32 == what a following ggml_backend_tensor_get(bminmax)
++// would return under the 0044 contract; the caller must NOT pre-set bminmax
++// (this call does, on device). Replaces 3 fences (tensor_set + bins +
++// tensor_get) with 1. Kernels and bytes identical.
++
++GGML_BACKEND_API void ggml_vk_refiner_bins_fused(
++        ggml_backend_t backend, const ggml_tensor * ld, ggml_tensor * bins,
++        ggml_tensor * bminmax, void * out_bminmax);
++
++// ACV 0045 (upstream 0017, lev14 Gap1 S2), reworked by ACV 0046 (upstream
++// 0018): ONE pooled level of the pi4 refiner active-set build on device —
++// the Vulkan twin of one `l` iteration of the pool loop in
++// build_refiner_slots (first-touch slot numbering + 2x2x2 pool members +
++// member counts), without the CUDA twin's radix sort: parent indices are
++// already ascending, so is_first[t] = (first_toucher[key(t)] == t) and
++// slot(t) = rank of t among the first-touchers (the flag is written per
++// parent, then block sums -> single-workgroup root scan -> block-local
++// scan). l0 = parent level: 1 = level 0 (dense pixel grid) -> level 1;
++// 2..4 = pooled -> pooled.
++//
++// LAYOUT CONTRACT (both sides verbatim; all I32, flat, host == device):
++//   bins    {N0}          in  l0 == 1 only: level-0 z-bins (ggml_vk_refiner_bins
++//            output == host slot_z[0]); else nullptr
++//   in_xyz  {3, cap}      in  l0 >= 2 only: flat 3*t + {0,1,2} = {r, c, z} of
++//            parent slot t (== host slot_r/c/z[l0-1]); else nullptr
++//   da      {Rp2*Cp2*zdomc}  in INT_MAX over the addressed prefix (the call
++//            memsets it); out cell (r2*Cp2 + c2)*zdomc + z2 -> CHILD SLOT
++//            index (INT_MAX = no slot), Rp2 = ceil(Rp/2), Cp2 = ceil(Cp/2) =
++//            the CHILD's reachable dims. Reachable dims compound:
++//            reach[0] = H, reach[l+1] = ceil(reach[l]/2) (518 -> 259 -> 130
++//            -> 65 -> 33) while Hl[l] = H>>l (259 -> 129 -> 64 -> 32): once a
++//            level is odd the host keeps child coords one past the Hl grid,
++//            so a pitch derived from Hl/Hp would alias them into the next
++//            row. (512 input: reach == Hl at every level.) The table may be
++//            allocated at the hard cap
++//   flags   {n}           scratch: reduce writes flags[t] = 1 iff t is the
++//            first toucher of its bucket; emit reads it (ACV 0046: emit no
++//            longer re-tests the table, so ONE table serves claim and the
++//            slot lookup — the 0045 da_s table is gone)
++//   da_p    {Rp*Cp*zdomp} in  l0 >= 2 only: the PREVIOUS level's da, dims
++//            Rp x Cp = the parent's reachable dims. INT_MAX = empty; absent
++//            == host find_slot(l0-1, ...); else nullptr
++//   bsum    {nb}         scratch: per-block first-toucher counts, nb = ceil(n/256)
++//   boff    {nb+1}       scratch: exclusive scan of bsum; boff[nb] = total
++//   out_xyz {3, cap}     out flat 3*s + {0,1,2} = {r>>1, c>>1, z>>1}
++//            == host slot_r/c/z[l0][s]
++//   out_cnt {cap}        out member count == host pool_cnt[s]: EVERY parent
++//            mapping into the bucket, including the ones find_slot rejects
++//            (level-0 z >= zdomp at the hard cap; slots stored one past the
++//            child grid after an odd parent dim). The call zeroes the whole
++//            [0, n) range first
++//   out_pidx{8, cap}     out flat s*8 + k = parent slot at
++//            (2*r2 + ((k>>2)&1), 2*c2 + ((k>>1)&1), 2*z2 + (k&1)) or
++//            prm->sentinel (== host ref_pidx[l0-1][k][s], k order as host)
++//   out_n   {1}          out number of child slots == host n_alive[l0]
++//   pcnt    {N0}         optional (nullptr = off): the host's cross-level SHARED
++//            pool_cnt mirror — every out_cnt[s] write is copied to pcnt[s], so
++//            after levels run in order pcnt[t] = count of the LAST level l' with
++//            n_alive[l'] > t, which is what the host fill's 1/pool_cnt[t] reads
++//            (fill_refiner_indices runs after the whole pool loop). Not reset
++// Parents with z>>1 >= zdomc are dropped exactly like the host `continue`.
++// The root scan chunks its block counts generically (n is not size-limited
++// beyond the buffers). Four passes in ONE synchronous submit; returns after
++// the device fence.
++
++struct ggml_vk_refiner_pool_params {
++    int n;        // number of parents
++    int l0;       // parent level (1..4)
++    int H, W;     // level-0 grid (l0 == 1 parent coords: r = t/W, c = t%W)
++    int Hp, Wp, zdomp;  // parent grid + z domain (find_slot bounds; l0 == 1: == H, W)
++    int Rp, Cp;         // parent REACHABLE dims (parent table rows / pitch;
++                        //   l0 == 1: == H, W; l0 >= 2: previous child's Rp2, Cp2)
++    int zdomc;          // child z domain (da cell formula: pitch ceil(Cp/2))
++    int sentinel;       // "no member" index (host gb_caps[l0-1])
++};
++
++GGML_BACKEND_API void ggml_vk_refiner_pool(
++        ggml_backend_t backend, const ggml_tensor * bins, const ggml_tensor * in_xyz,
++        ggml_tensor * da, ggml_tensor * flags, const ggml_tensor * da_p,
++        ggml_tensor * bsum, ggml_tensor * boff, ggml_tensor * out_xyz,
++        ggml_tensor * out_cnt, ggml_tensor * out_pidx, ggml_tensor * out_n,
++        ggml_tensor * pcnt, const ggml_vk_refiner_pool_params * prm);
++
++// ACV 0046 (upstream 0018, lev14 Gap1 S3): the FULL four-level pool chain
++// (level 0 -> 1 -> 2 -> 3 -> 4) in ONE synchronous submit — the device twin
++// of the whole pool loop of build_refiner_slots. Level l0 consumes level
++// l0-1's out_xyz (parent coords), out_cnt (alive test) and da (parent cell
++// -> slot); the wiring is fixed by the call (lv[l0-1] outputs -> lv[l0]
++// inputs), so a level struct carries outputs only.
++//
++// Every level dispatches the full bound N0 because the live parent count is
++// known on device only. Parents t >= parent n_alive are STALE slots (leftovers
++// of an earlier iteration of the same buffers): they are recognized by the
++// parent's out_cnt[t] == 0 — which is why the chain zeroes out_cnt over the
++// full [0, N0) range before every emit — and their coordinates are never
++// read. An alive slot always has >= 1 member.
++//
++// LAYOUT CONTRACT (both sides verbatim; all I32, flat):
++//   lv[i] (level l0 = i+1) outputs are exactly the ggml_vk_refiner_pool
++//   outputs above with n = N0:
++//     da       >= Rh[l0]*Rw[l0]*zdom[l0]  cell -> child slot, INT_MAX = absent
++//     out_xyz  >= 3*N0   out_cnt >= N0 (zeroed, then the live prefix written)
++//     out_pidx >= 8*N0   out_n  >= 1   (== host n_alive[l0])
++//   consecutive levels need DIFFERENT da buffers (asserted)
++//   bsum >= ceil(N0/256), boff >= ceil(N0/256)+1, flags >= N0: shared scratch
++//   Rh / Rw: reachable dims per level, Rh[0] = H, Rh[l] = ceil(Rh[l-1]/2)
++//   (asserted; == Hl/Wl for even grids such as 512x512)
++//   Hl / Wl: grid dims (find_slot bounds: a parent stored one past the grid
++//   is a pool member but not an addressable slot)
++//   zdom:  z domains; zdom[l0] sizes level l0's table, zdom[l0-1] its parent's
++//   sentinel[l0-1]: "no member" index of the parent level (host gb_caps[l0-1])
++// Returns after the device fence; the caller reads lv[i].out_n for n_alive.
++
++struct ggml_vk_refiner_chain_level {
++    ggml_tensor * da;        // out: cell -> child slot index (INT_MAX = absent)
++    ggml_tensor * out_xyz;   // out {3, N0}: flat 3*s + {0,1,2} = {r, c, z}
++    ggml_tensor * out_cnt;   // out {N0}: member count (0 = not a live slot)
++    ggml_tensor * out_pidx;  // out {8, N0}: flat s*8 + k
++    ggml_tensor * out_n;     // out {1}: number of child slots
++};
++
++struct ggml_vk_refiner_chain_params {
++    int N0;                 // level-0 slot count == H*W (dispatch bound, all levels)
++    int H, W;               // level-0 grid
++    int Hl[5], Wl[5];       // grid dims per level (Hl[0] = H, Wl[0] = W)
++    int Rh[5], Rw[5];       // reachable dims per level (table rows / pitch)
++    int zdom[5];            // z domains (zdom[0]: level-0 find_slot bound)
++    int sentinel[4];        // sentinel[l] = "no member" index of level l
++    ggml_tensor * bsum;     // scratch I32 >= ceil(N0/256)
++    ggml_tensor * boff;     // scratch I32 >= ceil(N0/256)+1
++    ggml_tensor * flags;    // scratch I32 >= N0
++    ggml_tensor * pcnt;     // ACV 0047 (upstream 0019): out {N0} I32 shared
++                            //   pool_cnt mirror (required; consumed by
++                            //   ggml_vk_refiner_fill)
++};
++
++GGML_BACKEND_API void ggml_vk_refiner_pool_chain(
++        ggml_backend_t backend, const ggml_tensor * bins,
++        ggml_vk_refiner_chain_level * lv, const ggml_vk_refiner_chain_params * prm);
++
++// ACV 0049 (upstream 0021, lev21 lever 3): the SAME chain with one readback
++// fused into its submit: exactly rd_bytes (a multiple of 4) are copied from
++// the I32 tensor rd (e.g. the n_all block holding every level's out_n) to
++// out_rd, so the caller's fence wait doubles as the readback's (it replaces
++// a separate ggml_backend_tensor_get = a second submit + fence). rd must
++// live on this backend and be contiguous. Kernels and bytes identical.
++
++GGML_BACKEND_API void ggml_vk_refiner_pool_chain_fused(
++        ggml_backend_t backend, const ggml_tensor * bins,
++        ggml_vk_refiner_chain_level * lv, const ggml_vk_refiner_chain_params * prm,
++        const ggml_tensor * rd, void * out_rd, size_t rd_bytes);
++
++// ACV 0047 (upstream 0019, lev14 Gap1 S4): the pi4 refiner index FILL on
++// device — the twin of fill_refiner_indices (Pi4Impl, map_anything_graph.cpp)
++// AFTER a ggml_vk_refiner_pool_chain call on the same inputs: it turns the
++// chain's slot coordinates / tables / member indices into every graph-B index
++// tensor the host used to upload (~47 ms/iter of host work on the Vulkan path).
++// Sixteen dispatches in ONE synchronous submit (same fence protocol):
++//   conv0   level-0 27 neighbours (ACV 0043 kernel, dense bin probe)
++//   gather  levels 1..4: 27-neighbour find_slot per slot against the level's
++//           own table; up i = 0..3: parent lookup in level lt+1 (lt = 3-i)
++//   pool    8 member arrays de-interleaved per pooled level
++//   pinv    1/shared-pool_cnt[t] per pooled level (padding tail 0)
++//   cond    bottleneck gather index;  feat {rays_x, rays_y, log_depth}
++//
++// LAYOUT CONTRACT (both sides verbatim; flat, host vector == device tensor):
++//   bins   {N0} I32 in   chain input == host bins_scratch / slot_z[0]
++//   pcnt   {N0} I32 in   chain output (prm->pcnt) == host pool_cnt after the
++//          whole pool loop
++//   rays   {W, H, 3} F32 in  point-head output a_rays_ld: plane*W*H + n,
++//          plane 0 = x, 1 = y (flat n = pixel == slot)
++//   ld     {N0} F32 in   the uploaded log-depth (host vector `ld`)
++//   lv[i]  chain outputs of level i+1 (da, out_xyz, out_pidx, out_n; out_cnt
++//          unused here)
++//   out_conv[0]  {N0*27} I32      flat t*27 + k (host ref_conv[0])
++//   out_conv[l]  {cap[l]*27} I32  l = 1..4 (host ref_conv[l])
++//          k = (k0+1)*9+(k1+1)*3+(k2+1); value = find_slot(target, r+k0, c+k1,
++//          z+k2) or the TARGET level's sentinel cap[target]:
++//          0 <= r < Hl, 0 <= c < Wl, 0 <= z < zdom of the target, table cell
++//          (r*Rw + c)*zdom + z (pitch = reachable width)
++//   out_pool[l-1][k] {cap[l]} I32  host ref_pidx[l-1][k]: parent slot at
++//          (2r + ((k>>2)&1), 2c + ((k>>1)&1), 2z + (k&1)) or sentinel cap[l-1]
++//   out_pinv[l-1] {cap[l]} F32  host ref_pinv[l-1]: t < n_alive[l]:
++//          1/pool_cnt[t]; tail 0
++//   out_up[i] {cap[lt]} I32     host ref_up[i]: find_slot(lt+1, r>>1, c>>1,
++//          z>>1) or sentinel cap[lt+1]; level-0 coords = (t/W, t%W, bins[t])
++//   out_cond {cap[4]} I32      host ref_cond: c4 + Wp*r4, tail 0
++//   out_feat {3*N0} F32        host ref_feat: flat 3*n + {0,1,2}
++//   t >= n_alive of a slot range is the sentinel/0-padded tail (the host
++//   pads so the whole capacity uploads at once). Pure integer/copied float
++//   math — bit-identical to the host arrays.
++
++struct ggml_vk_refiner_fill_io {
++    const ggml_tensor * bins;   // {N0} I32
++    const ggml_tensor * pcnt;   // {N0} I32
++    const ggml_tensor * rays;   // {W, H, 3} F32
++    const ggml_tensor * ld;     // {N0} F32
++    ggml_vk_refiner_chain_level lv[4];  // level l0 = i+1 (as left by the chain)
++    ggml_tensor * out_conv[5];  // [0] {N0*27}; [l] {cap[l]*27}
++    ggml_tensor * out_pool[4][8];  // [l-1][k] {cap[l]}
++    ggml_tensor * out_pinv[4];  // [l-1] {cap[l]}
++    ggml_tensor * out_up[4];    // [i] {cap[3-i]}
++    ggml_tensor * out_cond;     // {cap[4]}
++    ggml_tensor * out_feat;     // {3*N0}
++    int N0;                     // == H*W (cap[0] == n_alive[0] == N0)
++    int H, W;                   // level-0 grid
++    int Wp;                     // bottleneck grid cols (level 4)
++    int n_alive[5];             // host n_alive[l] (0 = N0)
++    int cap[5];                 // capacities gb_caps[l] (sentinel of level l)
++    int Hl[5], Wl[5];           // grid dims (find_slot bounds)
++    int Rw[5];                  // reachable widths (table pitch; Rw[0] unused)
++    int zdom[5];                // z domains (runtime span-shrunk values)
++};
++
++GGML_BACKEND_API void ggml_vk_refiner_fill(
++        ggml_backend_t backend, const ggml_vk_refiner_fill_io * io);
++
++#ifdef __cplusplus
++}
++#endif
+\ No newline at end of file

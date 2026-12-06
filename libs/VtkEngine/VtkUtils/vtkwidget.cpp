@@ -127,7 +127,7 @@ void VtkWidgetPrivate::layoutRenderers() {
 
 void VtkWidgetPrivate::init() { layoutRenderers(); }
 
-VtkWidget::VtkWidget(QWidget* parent) : QVTKOpenGLNativeWidget(parent) {
+VtkWidget::VtkWidget(QWidget* parent) : QVTKOpenGLWidgetBase(parent) {
     vtkObject::GlobalWarningDisplayOff();
     d_ptr = new VtkWidgetPrivate(this);
     d_ptr->configRenderer(this->defaultRenderer(), true);

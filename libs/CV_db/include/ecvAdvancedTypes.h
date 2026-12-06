@@ -18,7 +18,14 @@
 ***************************************************/
 
 //! Array of compressed 3D normals (single index)
+// ELF/Mach-O consumers need the class's vtable/typeinfo exported for RTTI.
+// On Windows, export only the out-of-line members: exporting the class also
+// exports its ccArray/std::vector bases and causes duplicate STL definitions.
+#if defined(Q_OS_WIN)
 class NormsIndexesTableType
+#else
+class CV_DB_LIB_API NormsIndexesTableType
+#endif
     : public ccArray<CompressedNormType, 1, CompressedNormType> {
 public:
     //! Default constructor

@@ -379,6 +379,52 @@ int main(int argc, char** argv) {
     }
     aicore_map_anything_free(sq);
 
+    // ---- "max_size_nocrop": the official Pi4 Space load_images target ----
+    // A 640x256 frame (aspect 0.4) would lose 128 px to the [0.5, 2.0]
+    // crop in "max_size"; the Space keeps the full frame, so the grid is
+    // (R, round(R * 0.4 / patch) * patch).
+    opts = aicore_map_anything_options_new();
+    aicore_map_anything_options_set_device(opts, device);
+    aicore_map_anything_options_set_resize_mode(opts, "max_size_nocrop");
+    aicore_map_anything_ctx* nc = aicore_map_anything_load_opts(gguf, opts);
+    aicore_map_anything_options_free(opts);
+    AICORE_CHECK(nc != nullptr && aicore_map_anything_is_ready(nc) == 1);
+    if (nc && aicore_map_anything_is_ready(nc)) {
+        const int32_t nw = 640, nh = 256;
+        std::vector<uint8_t> wide((size_t)nw * nh * 3);
+        for (int32_t y = 0; y < nh; ++y)
+            for (int32_t x = 0; x < nw; ++x)
+                for (int c = 0; c < 3; ++c)
+                    wide[((size_t)y * nw + x) * 3 + c] =
+                            (uint8_t)((x * 7 + y * 3 + c * 41) & 255);
+        aicore_image_view wv[2];
+        for (int v = 0; v < 2; ++v) {
+            wv[v].data = wide.data();
+            wv[v].width = nw;
+            wv[v].height = nh;
+            wv[v].row_stride_bytes = (size_t)nw * 3;
+            wv[v].format = AICORE_IMAGE_RGB8;
+        }
+        AICORE_CHECK(aicore_map_anything_run_images(nc, wv, 2) == 0);
+        const int32_t R = aicore_map_anything_context_default_image_size(nc);
+        const int32_t patch = aicore_map_anything_context_patch_size(nc);
+        const double patches = R * 0.4 / patch;
+        const double fl = std::floor(patches);
+        int expectH = (int)fl;
+        if (patches - fl > 0.5 || (patches - fl == 0.5 && expectH % 2 != 0))
+            ++expectH;
+        expectH = std::max(patch, expectH * patch);
+        AICORE_CHECK(aicore_map_anything_result_width(nc) == R);
+        AICORE_CHECK(aicore_map_anything_result_height(nc) == expectH);
+        int32_t vw = 0, vh = 0;
+        AICORE_CHECK(aicore_map_anything_result_view_valid_size(nc, 0, &vw,
+                                                                &vh) == 0);
+        AICORE_CHECK(vw == R && vh == expectH);
+        std::fprintf(stderr, "max_size_nocrop grid %dx%d (patch %d)\n", R,
+                     expectH, patch);
+    }
+    aicore_map_anything_free(nc);
+
     aicore_map_anything_shutdown();
 
     std::fprintf(stderr, "map_anything load ok: %s arch=%s device=%s %dx%d\n",

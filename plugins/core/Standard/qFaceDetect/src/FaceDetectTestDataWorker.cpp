@@ -76,8 +76,6 @@ QStringList registrationCandidatesForName(const QString& bundleRoot,
 namespace {
 
 // Relative cost units: embed/detect dominate; zip I/O is cheap.
-constexpr int kWeightExtractEntry = 1;
-constexpr int kWeightResolveBundle = 1;
 constexpr int kWeightModelLoad = 3;
 constexpr int kWeightRegisterEmbed = 10;
 constexpr int kWeightVerifyDetect = 8;
@@ -139,13 +137,8 @@ QVector<FaceDetectGalleryEntry> resolveRegistrationEntries(
 }
 
 int estimateTotalWeight(const FaceDetectTestDataWorker::Job& job,
-                        int extractEntries,
                         int registerCount) {
     int total = 0;
-    if (job.extractZipFirst) {
-        const int files = extractEntries > 0 ? extractEntries : 1;
-        total += files * kWeightExtractEntry + kWeightResolveBundle;
-    }
     if (job.registerGallery || job.runVerify) {
         total += kWeightModelLoad;
     }
@@ -181,72 +174,16 @@ void FaceDetectTestDataWorker::run() {
 #else
     Job job = m_job;
 
-    const int extractEntries =
-            job.extractZipFirst
-                    ? ecvTestDataRepository::zipEntryCount(job.zipPath)
-                    : 0;
-    const QVector<FaceDetectGalleryEntry> plannedEntries =
-            resolveRegistrationEntries(job);
-    const int registerCountEstimate =
-            job.registerGallery ? plannedEntries.size() : 0;
-
     WeightedProgress progress(
             [this](int completed, int total, const QString& label) {
                 emit phaseProgress(completed, total, label);
             });
-    progress.setTotal(
-            estimateTotalWeight(job, extractEntries, registerCountEstimate));
-
-    if (job.extractZipFirst) {
-        const int extractBase = progress.completed();
-        int extractFileTotal = extractEntries;
-        const int extractWeight =
-                (extractFileTotal > 0 ? extractFileTotal : 1) *
-                kWeightExtractEntry;
-        if (!ecvTestDataRepository::extractZip(
-                    job.zipPath, job.extractParentDir,
-                    [&](int current, int total) {
-                        if (extractFileTotal <= 0 && total > 0) {
-                            extractFileTotal = total;
-                        }
-                        const int weight =
-                                (extractFileTotal > 0 ? extractFileTotal
-                                                      : total) *
-                                kWeightExtractEntry;
-                        const int done = extractBase +
-                                         weight * current / std::max(1, total);
-                        progress.report(done,
-                                        tr("Extracting archive (%1/%2 files)…")
-                                                .arg(current)
-                                                .arg(total));
-                    })) {
-            emit logMessage(tr("[Test data] Failed to extract archive."));
-            emit finished(false, 0, 0, 0);
-            return;
-        }
-        progress.setCompleted(
-                extractBase + extractWeight,
-                tr("Extract complete (%1 files).")
-                        .arg(extractFileTotal > 0 ? extractFileTotal
-                                                  : extractEntries));
-
-        progress.report(progress.completed(),
-                        tr("Resolving FriendsFaces bundle…"));
-        FaceDetectFriendsBundle resolved;
-        if (!FaceDetectTestData::resolveBundle(&resolved)) {
-            emit logMessage(tr("[Test data] Extracted but bundle not found."));
-            emit finished(false, 0, 0, 0);
-            return;
-        }
-        job.bundle = resolved;
-        progress.advance(kWeightResolveBundle, tr("Bundle ready."));
-    }
 
     const QVector<FaceDetectGalleryEntry> registrationEntries =
             resolveRegistrationEntries(job);
     const int registerCount =
             job.registerGallery ? registrationEntries.size() : 0;
-    progress.setTotal(estimateTotalWeight(job, extractEntries, registerCount));
+    progress.setTotal(estimateTotalWeight(job, registerCount));
 
     if (!job.registerGallery && !job.runVerify) {
         progress.report(progress.total(), tr("Test data ready."));

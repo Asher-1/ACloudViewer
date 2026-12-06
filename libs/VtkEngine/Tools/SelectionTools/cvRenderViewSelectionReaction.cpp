@@ -61,14 +61,15 @@ class MainWindow;
 #include <vtkVector.h>
 
 // QT
+#include <Shortcuts/ecvKeySequences.h>
+#include <Shortcuts/ecvModalShortcut.h>
+
 #include <QActionGroup>
 #include <QApplication>
 #include <QClipboard>
 #include <QKeySequence>
-#include <QMainWindow>
 #include <QMessageBox>
 #include <QPixmap>
-#include <QShortcut>
 #include <QTimer>
 #include <QToolTip>
 #include <QWidget>
@@ -141,38 +142,8 @@ cvRenderViewSelectionReaction::cvRenderViewSelectionReaction(
     connect(&m_mouseMovingTimer, &QTimer::timeout, this,
             &cvRenderViewSelectionReaction::onMouseStop);
 
-    // Copy tooltip shortcut (ParaView-style)
-    // Reference: pqRenderViewSelectionReaction.cxx line 59, 118-120
-    // Use main window widget as parent (like ParaView's
-    // pqCoreUtilities::mainWidget()) ParaView uses
-    // pqCoreUtilities::mainWidget() which finds QMainWindow from top-level
-    // widgets
-    QWidget* parentWidget = nullptr;
-    // Find main window from top-level widgets (ParaView-style)
-    for (QWidget* widget : QApplication::topLevelWidgets()) {
-        if (widget->isWindow() && widget->isVisible() &&
-            qobject_cast<QMainWindow*>(widget)) {
-            parentWidget = widget;
-            break;
-        }
-    }
-    if (!parentWidget) {
-        // Fallback: find any main window (even if not visible)
-        for (QWidget* widget : QApplication::topLevelWidgets()) {
-            if (widget->isWindow() && qobject_cast<QMainWindow*>(widget)) {
-                parentWidget = widget;
-                break;
-            }
-        }
-    }
-    // If still no parent, use nullptr (shortcut will be application-wide)
-    m_copyTooltipShortcut = new QShortcut(parentWidget);
-    connect(m_copyTooltipShortcut, &QShortcut::activated, this, [this]() {
-        if (!m_plainTooltipText.isEmpty()) {
-            QApplication::clipboard()->setText(m_plainTooltipText);
-        }
-    });
-    m_copyTooltipShortcut->setEnabled(false);
+    // Tooltip copy is a transient, view-local gesture. Its shortcut is
+    // created with the actual hover widget when a tooltip becomes available.
 
     // Initial enable state update
     updateEnableState();
@@ -217,6 +188,9 @@ void cvRenderViewSelectionReaction::setVisualizer(
     m_viewer = viewer;
     m_interactor = nullptr;
     m_renderer = nullptr;
+    m_hoveredId = -1;
+    m_currentPolyData = nullptr;
+    m_mousePosition[0] = m_mousePosition[1] = -1;
 
     Visualization::VtkVis* pclVis = getVtkVis();
     if (pclVis) {
@@ -576,7 +550,6 @@ void cvRenderViewSelectionReaction::endSelection() {
     // Disable copy tooltip shortcut
     // Reference: pqRenderViewSelectionReaction.cxx line 930-931
     if (m_copyTooltipShortcut) {
-        m_copyTooltipShortcut->setKey(QKeySequence());
         m_copyTooltipShortcut->setEnabled(false);
     }
 
@@ -965,12 +938,8 @@ void cvRenderViewSelectionReaction::onWheelRotate() {
     // Reference: pqRenderViewSelectionReaction::onWheelRotate()
     // lines 1063-1069
     if (ActiveReaction == this) {
-        // CRITICAL: Invalidate selection cache after zoom
-        // Camera changed, so cached selection buffer is no longer valid
-        cvSelectionPipeline* pipeline = getSelectionPipeline();
-        if (pipeline) {
-            pipeline->invalidateCachedSelection();
-        }
+        // The camera is a recorded dependency of the captured buffers, so the
+        // selector invalidates itself on the next query.
         onMouseMove();
     }
 }
@@ -987,13 +956,6 @@ void cvRenderViewSelectionReaction::onRightButtonRelease() {
     // Reference: pqRenderViewSelectionReaction::onRightButtonRelease()
     // lines 1077-1080
     m_disablePreSelection = false;
-
-    // CRITICAL: Invalidate selection cache after rotate/zoom
-    // Camera changed, so cached selection buffer is no longer valid
-    cvSelectionPipeline* pipeline = getSelectionPipeline();
-    if (pipeline) {
-        pipeline->invalidateCachedSelection();
-    }
 }
 
 //-----------------------------------------------------------------------------
@@ -1006,13 +968,6 @@ void cvRenderViewSelectionReaction::onMiddleButtonPressed() {
 void cvRenderViewSelectionReaction::onMiddleButtonRelease() {
     // Middle button released after panning
     m_disablePreSelection = false;
-
-    // CRITICAL: Invalidate selection cache after pan
-    // Camera changed, so cached selection buffer is no longer valid
-    cvSelectionPipeline* pipeline = getSelectionPipeline();
-    if (pipeline) {
-        pipeline->invalidateCachedSelection();
-    }
 }
 
 //-----------------------------------------------------------------------------
@@ -1067,10 +1022,8 @@ void cvRenderViewSelectionReaction::preSelection() {
         // Show highlight using highlightElement
         cvSelectionHighlighter* highlighter = getSelectionHighlighter();
         if (highlighter && info.polyData) {
-            // fieldAssociation: 0 for cells, 1 for points
-            int fieldAssociation = selectCells ? 0 : 1;
-            highlighter->highlightElement(info.polyData, info.attributeID,
-                                          fieldAssociation);
+            highlighter->highlightSelection(info.selection,
+                                            cvSelectionHighlighter::HOVER);
         }
     } else {
         m_hoveredId = -1;
@@ -1141,9 +1094,8 @@ void cvRenderViewSelectionReaction::fastPreSelection() {
 
         cvSelectionHighlighter* highlighter = getSelectionHighlighter();
         if (highlighter && info.polyData) {
-            int fieldAssociation = selectCells ? 0 : 1;
-            highlighter->highlightElement(info.polyData, info.attributeID,
-                                          fieldAssociation);
+            highlighter->highlightSelection(info.selection,
+                                            cvSelectionHighlighter::HOVER);
         }
     } else {
         if (m_hoveredId < 0 && !m_currentPolyData) {
@@ -1162,6 +1114,10 @@ void cvRenderViewSelectionReaction::fastPreSelection() {
 
 //-----------------------------------------------------------------------------
 void cvRenderViewSelectionReaction::updateTooltip() {
+    // Early exits (moving mouse / invalid hover data) must release ownership
+    // too; a hidden tooltip must never retain a stale clipboard command.
+    if (m_copyTooltipShortcut) m_copyTooltipShortcut->setEnabled(false);
+    m_plainTooltipText.clear();
     // Reference: pqRenderViewSelectionReaction::UpdateTooltip()
     // lines 891-935
 
@@ -1437,17 +1393,29 @@ void cvRenderViewSelectionReaction::updateTooltip() {
             // ParaView sets PlainTooltipText first, then enables shortcut and
             // sets key
             m_plainTooltipText = tooltipText;
-            if (m_copyTooltipShortcut) {
-                m_copyTooltipShortcut->setEnabled(true);
-                m_copyTooltipShortcut->setKey(QKeySequence::Copy);
+            if (!m_copyTooltipShortcut) {
+                m_copyTooltipShortcut =
+                        ecvKeySequences::instance().addModalShortcut(
+                                QKeySequence::Copy, nullptr, widget,
+                                Qt::WidgetWithChildrenShortcut);
+                m_copyTooltipShortcut->setParent(this);
+                m_copyTooltipShortcut->setObjectName("hover.copy");
+                connect(m_copyTooltipShortcut, &ecvModalShortcut::activated,
+                        this, [this]() {
+                            if (!m_plainTooltipText.isEmpty())
+                                QApplication::clipboard()->setText(
+                                        m_plainTooltipText);
+                        });
             }
+            m_copyTooltipShortcut->setContextWidget(
+                    widget, Qt::WidgetWithChildrenShortcut);
+            m_copyTooltipShortcut->setEnabled(true, false);
         }
     } else {
         QToolTip::hideText();
         // Disable copy tooltip shortcut when no tooltip
         // Reference: pqRenderViewSelectionReaction.cxx line 930-931
         if (m_copyTooltipShortcut) {
-            m_copyTooltipShortcut->setKey(QKeySequence());
             m_copyTooltipShortcut->setEnabled(false);
         }
     }
@@ -1455,53 +1423,34 @@ void cvRenderViewSelectionReaction::updateTooltip() {
 
 //-----------------------------------------------------------------------------
 int cvRenderViewSelectionReaction::getSelectionModifier() {
-    // Reference: pqSelectionReaction::getSelectionModifier() and
-    // pqRenderViewSelectionReaction::getSelectionModifier()
+    // Keyboard modifiers apply only to the current selection gesture.
+    if (m_interactor) {
+        const bool ctrl = m_interactor->GetControlKey() == 1;
+        const bool shift = m_interactor->GetShiftKey() == 1;
+        if (ctrl && shift) {
+            return static_cast<int>(SelectionModifier::SELECTION_TOGGLE);
+        }
+        if (ctrl) {
+            return static_cast<int>(SelectionModifier::SELECTION_ADDITION);
+        }
+        if (shift) {
+            return static_cast<int>(SelectionModifier::SELECTION_SUBTRACTION);
+        }
+    }
 
-    cvViewSelectionManager* manager = cvViewSelectionManager::instance();
-    int selectionModifier =
-            manager ? static_cast<int>(manager->getCurrentModifier())
-                    : static_cast<int>(SelectionModifier::SELECTION_DEFAULT);
+    const auto* manager = cvViewSelectionManager::instance();
+    const auto modifier = manager ? manager->getCurrentModifier()
+                                  : SelectionModifier::SELECTION_DEFAULT;
 
-    // Fallback: toolbar group (in case manager was not updated yet).
-    if (selectionModifier ==
-                static_cast<int>(SelectionModifier::SELECTION_DEFAULT) &&
-        m_modifierGroup) {
-        for (QAction* maction : m_modifierGroup->actions()) {
-            if (maction && maction->isChecked() && maction->data().isValid()) {
-                selectionModifier = maction->data().toInt();
-                if (manager) {
-                    manager->setSelectionModifier(
-                            static_cast<SelectionModifier>(selectionModifier));
-                }
-                break;
+    // A standalone reaction can receive an action group without a controller.
+    if (modifier == SelectionModifier::SELECTION_DEFAULT && m_modifierGroup) {
+        for (const auto* action : m_modifierGroup->actions()) {
+            if (action->isChecked() && action->data().isValid()) {
+                return action->data().toInt();
             }
         }
     }
-
-    // Keyboard overrides toolbar (ParaView pqRenderViewSelectionReaction).
-    if (m_interactor) {
-        bool ctrl = m_interactor->GetControlKey() == 1;
-        bool shift = m_interactor->GetShiftKey() == 1;
-
-        if (ctrl && shift) {
-            selectionModifier =
-                    static_cast<int>(SelectionModifier::SELECTION_TOGGLE);
-        } else if (ctrl) {
-            selectionModifier =
-                    static_cast<int>(SelectionModifier::SELECTION_ADDITION);
-        } else if (shift) {
-            selectionModifier =
-                    static_cast<int>(SelectionModifier::SELECTION_SUBTRACTION);
-        }
-    }
-
-    if (manager) {
-        manager->setSelectionModifier(
-                static_cast<SelectionModifier>(selectionModifier));
-    }
-
-    return selectionModifier;
+    return static_cast<int>(modifier);
 }
 
 //-----------------------------------------------------------------------------
@@ -1567,28 +1516,10 @@ void cvRenderViewSelectionReaction::cleanupObservers() {
 }
 
 //-----------------------------------------------------------------------------
-void cvRenderViewSelectionReaction::prepareHardwareSelectionPick() {
-    if (cvSelectionHighlighter* highlighter = getSelectionHighlighter()) {
-        highlighter->setHighlightsVisible(false);
-    }
-    if (cvSelectionPipeline* pipeline = getSelectionPipeline()) {
-        pipeline->invalidateCachedSelection();
-    }
-    if (Visualization::VtkVis* vis = getVtkVis()) {
-        vis->UpdateScreen();
-    } else if (m_renderer) {
-        if (vtkRenderWindow* rw = m_renderer->GetRenderWindow()) {
-            rw->Render();
-        }
-    }
-}
-
-//-----------------------------------------------------------------------------
 void cvRenderViewSelectionReaction::uncheckSelectionModifiers() {
     if (m_modifierGroup) {
-        QAction* checkedAction = m_modifierGroup->checkedAction();
-        if (checkedAction) {
-            checkedAction->setChecked(false);
+        for (auto* action : m_modifierGroup->actions()) {
+            action->setChecked(false);
         }
     }
 }
@@ -1607,15 +1538,10 @@ void cvRenderViewSelectionReaction::selectCellsOnSurface(
         return;
     }
 
-    prepareHardwareSelectionPick();
-
-    cvSelectionHighlighter* highlighter = getSelectionHighlighter();
+    // No pre-hide/pre-render: cvHardwareSelector::CaptureBuffers already hides
+    // every non-data prop for the duration of the capture, and PrepareSelect
+    // renders only when the recorded scene dependencies changed.
     cvSelectionData selection = pipeline->selectCellsOnSurface(region);
-
-    if (highlighter) {
-        highlighter->setHighlightsVisible(true);
-    }
-
     finalizeSelection(selection, selectionModifier, "SurfaceCells");
 }
 
@@ -1630,15 +1556,7 @@ void cvRenderViewSelectionReaction::selectPointsOnSurface(
         return;
     }
 
-    prepareHardwareSelectionPick();
-
-    cvSelectionHighlighter* highlighter = getSelectionHighlighter();
     cvSelectionData selection = pipeline->selectPointsOnSurface(region);
-
-    if (highlighter) {
-        highlighter->setHighlightsVisible(true);
-    }
-
     finalizeSelection(selection, selectionModifier, "SurfacePoints");
 }
 
@@ -1653,11 +1571,7 @@ void cvRenderViewSelectionReaction::selectFrustumCells(int region[4],
         return;
     }
 
-    prepareHardwareSelectionPick();
-    cvSelectionHighlighter* highlighter = getSelectionHighlighter();
     cvSelectionData selection = pipeline->selectCellsInFrustum(region);
-    if (highlighter) highlighter->setHighlightsVisible(true);
-
     finalizeSelection(selection, selectionModifier, "FrustumCells");
 }
 
@@ -1672,11 +1586,7 @@ void cvRenderViewSelectionReaction::selectFrustumPoints(int region[4],
         return;
     }
 
-    prepareHardwareSelectionPick();
-    cvSelectionHighlighter* highlighter = getSelectionHighlighter();
     cvSelectionData selection = pipeline->selectPointsInFrustum(region);
-    if (highlighter) highlighter->setHighlightsVisible(true);
-
     finalizeSelection(selection, selectionModifier, "FrustumPoints");
 }
 
@@ -1721,39 +1631,26 @@ void cvRenderViewSelectionReaction::finalizeSelection(
             break;
     }
 
-    cvSelectionData combined = cvSelectionPipeline::combineSelections(
-            currentSel, newSelection, combineOp);
-
     // Update source object from VtkVis for direct extraction
     Visualization::VtkVis* pclVis = getVtkVis();
+
+    // The stored selection may be an InsideOut condition: the modifier algebra
+    // must see the same effective set the views show.
+    cvSelectionData combined = cvSelectionPipeline::combineSelections(
+            currentSel, newSelection, combineOp, pclVis);
+
+    manager->setSourceObject(nullptr);
     if (pclVis && combined.hasActorInfo()) {
-        vtkActor* primaryActor = combined.primaryActor();
-        if (primaryActor) {
-            primaryActor = cvSelectionHighlighter::resolveRegisteredMeshActor(
-                    pclVis, primaryActor);
-            std::string viewID = pclVis->getIdByActor(primaryActor);
-            if (viewID.empty() && combined.primaryPolyData()) {
-                viewID = pclVis->getIdByPolyData(combined.primaryPolyData());
-            }
-            if (!viewID.empty()) {
-                if (ccHObject* sourceObj = pclVis->getSourceObject(viewID)) {
-                    manager->setSourceObject(sourceObj);
-                } else {
-                    CVLog::Warning(
-                            QString("[finalizeSelection] No source object "
-                                    "found for viewID='%1'")
-                                    .arg(QString::fromStdString(viewID)));
-                }
-            }
+        const auto sourceId = combined.actorInfo(0).sourceId.toStdString();
+        if (!sourceId.empty()) {
+            manager->setSourceObject(pclVis->getSourceObject(sourceId));
         }
     }
 
     cvSelectionHighlighter* highlighter = getSelectionHighlighter();
 
-    // Highlight on the active view first, then publish selection state.
-    // Avoids selectionChanged handlers re-highlighting with stripped actor
-    // info.
-    manager->blockSignals(true);
+    // Commit the complete qualified selection once. The manager's existing
+    // typed notification owns publication to all views and the controller.
     if (highlighter && !combined.isEmpty()) {
         highlighter->highlightSelection(combined,
                                         cvSelectionHighlighter::SELECTED);
@@ -1761,7 +1658,6 @@ void cvRenderViewSelectionReaction::finalizeSelection(
         highlighter->clearHighlights();
     }
     manager->setCurrentSelection(combined);
-    manager->blockSignals(false);
 
     emit selectionFinished(combined);
 }
@@ -1772,11 +1668,7 @@ void cvRenderViewSelectionReaction::selectPolygonCells(vtkIntArray* polygon,
     cvSelectionPipeline* pipeline = getSelectionPipeline();
     if (!pipeline || !polygon) return;
 
-    prepareHardwareSelectionPick();
-    cvSelectionHighlighter* highlighter = getSelectionHighlighter();
     cvSelectionData selection = pipeline->selectCellsInPolygon(polygon);
-    if (highlighter) highlighter->setHighlightsVisible(true);
-
     finalizeSelection(selection, selectionModifier, "PolygonCells");
 }
 
@@ -1786,11 +1678,7 @@ void cvRenderViewSelectionReaction::selectPolygonPoints(vtkIntArray* polygon,
     cvSelectionPipeline* pipeline = getSelectionPipeline();
     if (!pipeline || !polygon) return;
 
-    prepareHardwareSelectionPick();
-    cvSelectionHighlighter* highlighter = getSelectionHighlighter();
     cvSelectionData selection = pipeline->selectPointsInPolygon(polygon);
-    if (highlighter) highlighter->setHighlightsVisible(true);
-
     finalizeSelection(selection, selectionModifier, "PolygonPoints");
 }
 
@@ -1805,11 +1693,7 @@ void cvRenderViewSelectionReaction::selectBlock(int region[4],
         return;
     }
 
-    prepareHardwareSelectionPick();
-    cvSelectionHighlighter* highlighter = getSelectionHighlighter();
     cvSelectionData selection = pipeline->selectBlocksOnSurface(region);
-    if (highlighter) highlighter->setHighlightsVisible(true);
-
     finalizeSelection(selection, selectionModifier, "BlockSurface");
 }
 
@@ -1824,11 +1708,7 @@ void cvRenderViewSelectionReaction::selectFrustumBlocks(int region[4],
         return;
     }
 
-    prepareHardwareSelectionPick();
-    cvSelectionHighlighter* highlighter = getSelectionHighlighter();
     cvSelectionData selection = pipeline->selectBlocksInFrustum(region);
-    if (highlighter) highlighter->setHighlightsVisible(true);
-
     finalizeSelection(selection, selectionModifier, "FrustumBlocks");
 }
 

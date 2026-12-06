@@ -21,17 +21,14 @@ import shutil
 import statistics
 import subprocess
 import sys
-import tempfile
+import threading
 import time
 import urllib.parse
-import urllib.request
-import zipfile
-import tarfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
-from runtime_environment import (configured_qt_library_dir, embedded_qt_library_dir,
+from runtime_environment import (NativeAssets, configured_qt_library_dir, embedded_qt_library_dir,
                                  find_binary, is_windows, loader_variable,
                                  runtime_directories as _runtime_directories)
 
@@ -41,7 +38,7 @@ REPO_ROOT = SCRIPT_DIR.parents[2]
 DEFAULT_MANIFEST = SCRIPT_DIR / "validation_manifest.json"
 TIMING_SUFFIXES = ("_ms", "_mib")
 HASH_KEYS = ("hash", "sha", "digest")
-DOWNLOAD_USER_AGENT = "ACloudViewer-AICore-validation/1"
+_ASSET_SERVICE: NativeAssets | None = None
 DEFAULT_VRAM_OVERHEAD_MIB = 1024.0
 VRAM_SKIP_STATUS = "vram_skipped"
 _FILE_HASH_CACHE: dict[tuple[str, int, int], str] = {}
@@ -142,6 +139,74 @@ def vram_gate_decision(spec: RunSpec, args: argparse.Namespace
     if needed <= free:
         return None
     return {"needed_mib": needed, "free_mib": free}
+
+
+class VramBudget:
+    """VRAM reservation ledger for --jobs > 1 on GPU backends.
+
+    The advisory gate alone lets concurrent rows pass together before any
+    of them allocates. The ledger reserves each admitted row's estimate
+    against the free VRAM measured at run start, and a row that does not
+    fit waits for its own peers to finish instead of being skipped, so a
+    full matrix keeps full coverage. Peers always release (probe attempts
+    are timeout-bounded), so the wait cannot deadlock.
+    """
+
+    def __init__(self, capacity_mib: float | None):
+        self.capacity_mib = capacity_mib
+        self.reserved_mib = 0.0
+        self._cv = threading.Condition()
+
+    def admit(self, needed_mib: float
+              ) -> tuple[dict[str, float] | None, float]:
+        """Return (skip_gate, reserved_mib): skip_gate is None when the row
+        may run; reserved_mib is the amount to release afterwards (0 when
+        fail-open or skipped)."""
+        if self.capacity_mib is None:
+            return None, 0.0
+        with self._cv:
+            while True:
+                free = query_free_vram_mib()
+                if free is None:
+                    return None, 0.0
+                if (needed_mib <= self.capacity_mib - self.reserved_mib
+                        and needed_mib <= free):
+                    self.reserved_mib += needed_mib
+                    return None, needed_mib
+                if self.reserved_mib == 0.0:
+                    return {"needed_mib": needed_mib, "free_mib": free}, 0.0
+                self._cv.wait()
+
+    def release(self, reserved_mib: float) -> None:
+        if reserved_mib <= 0.0:
+            return
+        with self._cv:
+            self.reserved_mib -= reserved_mib
+            self._cv.notify_all()
+
+
+def adaptive_gpu_jobs(requested_jobs: int, specs: list[RunSpec],
+                      default_overhead: float,
+                      free_mib: float | None) -> int:
+    """Clamp --jobs to what the physical GPU can hold concurrently.
+
+    The safe invariant is concurrency-level, not per-row: even the worst
+    row must fit `jobs` times over. Per-row estimates proved unreliable for
+    the ONNX reference caching allocator (its arena peak exceeds the
+    source-derived estimate), so this sizes concurrency from the worst-case
+    unit `max(estimate) + overhead` against free VRAM instead of trusting
+    each row's estimate. Returns at least 1; fails open (returns
+    requested_jobs) when free VRAM is unknown or no specs are selected,
+    matching the advisory gate's fail-open rule.
+    """
+    if free_mib is None or not specs or requested_jobs <= 1:
+        return requested_jobs
+    worst_unit = max(estimate_spec_vram_mib(spec, default_overhead)
+                     for spec in specs) + max(0.0, default_overhead)
+    if worst_unit <= 0.0:
+        return requested_jobs
+    fit = int(free_mib // worst_unit)
+    return max(1, min(requested_jobs, fit))
 
 
 @dataclass
@@ -409,6 +474,15 @@ def load_model_catalog(args: argparse.Namespace, manifest: dict[str, Any],
     model_filter = [
         item.strip() for item in (getattr(args, "models", "") or "").split(",")
         if item.strip()]
+    # Local-only scenarios consume installed conversions, not download rows.
+    # Mixed and empty tasks still retain their published-catalog obligation.
+    tasks_with_scenarios = {
+        row["task"] for row in manifest["scenarios"]
+        if row["task"] in selected}
+    published_tasks = {
+        row["task"] for row in manifest["scenarios"]
+        if row["task"] in selected and not row.get("local_only")}
+    catalog_selected = published_tasks | (selected - tasks_with_scenarios)
     if model_filter:
         # Explicit selection: bypass the tier and prefetch exactly the named
         # models plus the bundle scenarios and required dependencies they
@@ -420,25 +494,14 @@ def load_model_catalog(args: argparse.Namespace, manifest: dict[str, Any],
             if not pattern.lower().endswith(".gguf"):
                 expanded.add(f"*/{pattern}.gguf")
             selection.update(expanded)
-        task_selection = {task: set(selection) for task in selected}
+        task_selection = {task: set(selection) for task in catalog_selected}
         return parse_catalog_output(
-            catalog_stdout, selected, selection,
-            task_selection=task_selection)
+            catalog_stdout, catalog_selected, selection,
+            task_selection=task_selection if catalog_selected else None)
     light_patterns = {
         task: manifest_model_patterns(
             manifest, {task}, full=False, tiered=tiered)
         for task in tiered}
-    # Only tasks with exclusively explicit local_only scenarios need no downloads; empty or mixed published tasks still require a catalog.
-    # Keep task publication responsibility in one pass; one local scenario must not exempt its published models.
-    tasks_with_scenarios: set[str] = set()
-    published_tasks: set[str] = set()
-    for scenario in manifest['scenarios']:
-        task = scenario['task']
-        if task in selected:
-            tasks_with_scenarios.add(task)
-            if not scenario.get('local_only'):
-                published_tasks.add(task)
-    catalog_selected = published_tasks | (selected - tasks_with_scenarios)
     return parse_catalog_output(
         catalog_stdout, catalog_selected,
         manifest_model_patterns(manifest, selected, full=full, tiered=tiered),
@@ -514,12 +577,24 @@ def parse_input_assets(manifest: dict[str, Any], selected: set[str],
         scoped_input_ids = {
             str(asset_id) for scenario in selected_scenarios
             for asset_id in scenario.get("input_ids", [])}
-    known_input_ids = {
-        str(raw.get("id", "")) for raw in manifest.get("input_assets", [])}
-    unknown_input_ids = (scoped_input_ids or set()) - known_input_ids
+    known_inputs = {
+        str(raw.get("id", "")): raw
+        for raw in manifest.get("input_assets", [])}
+    required_input_ids = {
+        str(asset_id) for scenario in selected_scenarios
+        for asset_id in scenario.get("input_ids", [])}
+    unknown_input_ids = required_input_ids - known_inputs.keys()
     if unknown_input_ids:
         raise ValueError("scenario input_ids name unknown assets: " +
                          ", ".join(sorted(unknown_input_ids)))
+    mismatched_inputs = sorted({
+        f"{scenario['id']}: {asset_id}"
+        for scenario in selected_scenarios
+        for asset_id in scenario.get("input_ids", [])
+        if scenario["task"] not in known_inputs[str(asset_id)].get("tasks", [])})
+    if mismatched_inputs:
+        raise ValueError("scenario input asset omits the consuming task: " +
+                         ", ".join(mismatched_inputs))
 
     assets: list[InputAsset] = []
     for index, raw in enumerate(manifest.get("input_assets", []), 1):
@@ -621,13 +696,15 @@ def sha256_file(path: Path) -> str:
 
 def verify_asset(asset: ModelAsset | InputAsset, root: Path) -> tuple[bool, str]:
     destination = asset.destination(root)
-    if not destination.is_file():
-        return False, "missing"
+    if destination.is_symlink() or not destination.is_file():
+        return False, "missing or unsafe file"
     try:
         if asset.size_bytes and destination.stat().st_size != asset.size_bytes:
             return False, "size mismatch"
         if sha256_file(destination) != asset.sha256:
             return False, "SHA-256 mismatch"
+        if not asset_service().verified(destination, asset.sha256, asset.size_bytes):
+            return False, "native cache verification failed"
     except OSError as error:
         return False, str(error)
     return True, "verified"
@@ -668,60 +745,20 @@ def apply_candidate_assets(catalog: list[ModelAsset], rows: list[dict[str, Any]]
     return [replacements.get(str(asset.relative_path), asset) for asset in catalog]
 
 
+def asset_service() -> NativeAssets:
+    global _ASSET_SERVICE
+    if _ASSET_SERVICE is None:
+        _ASSET_SERVICE = NativeAssets(Path(os.environ.get(
+            "AICORE_LIBRARY", str(REPO_ROOT / "build_app"))))
+    return _ASSET_SERVICE
+
+
 def download_asset(asset: ModelAsset | InputAsset, root: Path, timeout: int,
                    retries: int) -> tuple[Path, int]:
     destination = asset.destination(root)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    last_error: Exception | None = None
-    for attempt in range(1, retries + 1):
-        partial: Path | None = None
-        try:
-            request = urllib.request.Request(
-                asset.url, headers={"User-Agent": DOWNLOAD_USER_AGENT})
-            with urllib.request.urlopen(request, timeout=timeout) as response:
-                expected_header = response.headers.get("Content-Length")
-                expected = int(expected_header) if expected_header else 0
-                digest = hashlib.sha256()
-                received = 0
-                with tempfile.NamedTemporaryFile(
-                        mode="wb", prefix=f".{destination.name}.", suffix=".part",
-                        dir=destination.parent, delete=False) as stream:
-                    partial = Path(stream.name)
-                    while True:
-                        chunk = response.read(4 * 1024 * 1024)
-                        if not chunk:
-                            break
-                        stream.write(chunk)
-                        digest.update(chunk)
-                        received += len(chunk)
-                    stream.flush()
-                    os.fsync(stream.fileno())
-            if expected and received != expected:
-                raise OSError(
-                    f"Content-Length mismatch: expected {expected}, got {received}")
-            if asset.size_bytes and received != asset.size_bytes:
-                raise OSError(
-                    f"catalog size mismatch: expected {asset.size_bytes}, got {received}")
-            actual_digest = digest.hexdigest()
-            if actual_digest != asset.sha256:
-                raise OSError(
-                    f"SHA-256 mismatch: expected {asset.sha256}, got {actual_digest}")
-            os.replace(partial, destination)
-            partial = None
-            stat = destination.stat()
-            _FILE_HASH_CACHE[(str(destination.resolve()), stat.st_size,
-                              stat.st_mtime_ns)] = actual_digest
-            return destination, received
-        except Exception as error:  # noqa: BLE001 - preserve network detail
-            last_error = error
-            if partial:
-                try:
-                    partial.unlink()
-                except FileNotFoundError:
-                    pass
-            if attempt < retries:
-                time.sleep(min(attempt, 3))
-    raise RuntimeError(f"download failed after {retries} attempt(s): {last_error}")
+    asset_service().prepare(asset.url, destination, asset.sha256,
+                            asset.size_bytes, timeout, retries)
+    return destination, destination.stat().st_size
 
 
 def ensure_assets(assets: list[ModelAsset] | list[InputAsset], root: Path, *,
@@ -789,73 +826,22 @@ def ensure_model_assets(assets: list[ModelAsset], root: Path, *, offline: bool,
 def verify_extracted_input(asset: InputAsset, root: Path) -> tuple[bool, str]:
     for relative, digest, size in asset.extracted_files:
         destination = root.joinpath(*relative.parts)
-        if not destination.is_file():
+        if destination.is_symlink() or not destination.is_file():
             return False, f"missing extracted file {relative}"
         try:
             if size and destination.stat().st_size != size:
                 return False, f"size mismatch for extracted file {relative}"
             if sha256_file(destination) != digest:
                 return False, f"SHA-256 mismatch for extracted file {relative}"
+            if not asset_service().verified(destination, digest, size):
+                return False, f"native cache verification failed for {relative}"
         except OSError as error:
             return False, str(error)
     return True, "verified"
 
 
 def extract_input_archive(asset: InputAsset, archive: Path, root: Path) -> None:
-    try:
-        is_zip = zipfile.is_zipfile(archive)
-        with (zipfile.ZipFile(archive) if is_zip else tarfile.open(archive, "r:*")) as stream:
-            wanted = {str(path) for path, _, _ in asset.extracted_files}
-            members = {}
-            for entry in stream.infolist() if is_zip else stream.getmembers():
-                name = entry.filename if is_zip else entry.name
-                normalized = PurePosixPath(name)
-                # Official Paddle archives may prefix regular members with
-                # './'. Normalize that spelling without accepting traversal,
-                # absolute paths or ambiguous duplicate members.
-                if normalized.is_absolute() or ".." in normalized.parts:
-                    continue
-                key = str(normalized)
-                if key not in wanted:
-                    continue
-                if key in members:
-                    raise RuntimeError(f"ambiguous archive member: {key}")
-                members[key] = entry
-            for relative, digest, size in asset.extracted_files:
-                member = str(relative)
-                if member not in members:
-                    raise RuntimeError(f"archive is missing {member}")
-                entry = members[member]
-                destination = root.joinpath(*relative.parts)
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                if is_zip:
-                    if (entry.is_dir() or
-                            (entry.external_attr >> 16) & 0o170000 == 0o120000 or
-                            (size and entry.file_size != size)):
-                        raise RuntimeError(f"invalid archive member: {member}")
-                    source = stream.open(entry)
-                else:
-                    # Read only pinned regular members. Never extract paths,
-                    # device entries, symbolic links or hard links from a tar.
-                    if not entry.isfile() or (size and entry.size != size):
-                        raise RuntimeError(f"invalid archive member: {member}")
-                    source = stream.extractfile(entry)
-                with source:
-                    payload = source.read()
-                if size and len(payload) != size:
-                    raise RuntimeError(f"archive member size mismatch: {member}")
-                if hashlib.sha256(payload).hexdigest() != digest:
-                    raise RuntimeError(f"archive member SHA-256 mismatch: {member}")
-                with tempfile.NamedTemporaryFile(
-                        mode="wb", prefix=f".{destination.name}.", suffix=".part",
-                        dir=destination.parent, delete=False) as temporary:
-                    partial = Path(temporary.name)
-                    temporary.write(payload)
-                    temporary.flush()
-                    os.fsync(temporary.fileno())
-                os.replace(partial, destination)
-    except (OSError, zipfile.BadZipFile, tarfile.TarError) as error:
-        raise RuntimeError(f"could not extract {asset.relative_path}: {error}") from error
+    asset_service().extract(archive, asset.sha256, root, asset.extracted_files)
 
 
 def ensure_input_assets(assets: list[InputAsset], root: Path, *, offline: bool,
@@ -913,7 +899,8 @@ def filter_unavailable_specs(
             path for path in spec.model_paths if path.resolve() in blocked_paths)
         if blocked:
             relative = ", ".join(
-                str(path.resolve().relative_to(root)) for path in blocked)
+                path.resolve().relative_to(root.resolve()).as_posix()
+                for path in blocked)
             skipped.append(f"{spec.key}: unavailable model(s): {relative}")
         else:
             runnable.append(spec)
@@ -923,6 +910,19 @@ def filter_unavailable_specs(
 def load_manifest(path: Path, *, identity: dict[str, Any] | None = None) -> dict[str, Any]:
     data = path.read_bytes()
     manifest = json.loads(data)
+    if manifest.get("input_assets_catalog"):
+        if manifest["input_assets_catalog"] != "aicore_samples_v1" or "input_assets" in manifest:
+            raise ValueError("unknown or duplicated native sample catalog")
+        catalog_path = SCRIPT_DIR.parent / "data" / "sample_assets.json"
+        catalog_data = catalog_path.read_bytes()
+        catalog = json.loads(catalog_data)
+        if catalog.get("schema") != 1:
+            raise ValueError("unsupported native sample catalog schema")
+        manifest["input_assets"] = catalog["assets"]
+        if identity is not None:
+            identity["sample_catalog"] = {
+                "path": str(catalog_path), "bytes": len(catalog_data),
+                "sha256": hashlib.sha256(catalog_data).hexdigest()}
     if identity is not None:
         identity.update(path=str(path), bytes=len(data),
                         sha256=hashlib.sha256(data).hexdigest())
@@ -1088,17 +1088,73 @@ def release_accuracy_contract_failures(specs: list[RunSpec]) -> list[str]:
 
     Legacy probes may still enforce useful assertions internally, so they
     remain available to the developer profile.  A release row, however, must
-    expose a structured reference identity and either a machine-evaluated
-    metric contract or an explicit probe-owned invariant; otherwise the
-    runner cannot prove what was gated. Probe invariants establish structural
+    expose a structured reference identity and a machine-evaluated numeric
+    threshold for its selected backend. Probe invariants establish structural
     correctness only, not upstream semantic accuracy.
     """
-    return [
-        f"{spec.key}: release profile requires structured accuracy; "
-        "migrate accuracy_gate prose to accuracy.reference/reference_id and "
-        "checks/require_metrics or an explicit probe_invariant"
-        for spec in specs if not spec.accuracy.get("structured", False)
-    ]
+    failures: list[str] = []
+    for spec in specs:
+        accuracy = spec.accuracy
+        if not accuracy.get("structured", False):
+            failures.append(
+                f"{spec.key}: strict validation requires structured accuracy; "
+                "migrate accuracy_gate prose to accuracy.reference/reference_id "
+                "and numeric checks")
+            continue
+        checks = accuracy.get("checks", [])
+        if accuracy.get("reference") == "probe_invariant" or not any(
+                check.get("op") != "finite" and
+                (not spec.backend or spec.backend in
+                 check.get("backends", [spec.backend])) for check in checks):
+            failures.append(
+                f"{spec.key}: strict validation requires at least one numeric "
+                "threshold; probe_invariant and finite-only checks are not "
+                "accuracy acceptance")
+    return failures
+
+
+def strict_scope_failures(specs: list[RunSpec],
+                          diagnostics: dict[str, list[str]],
+                          results: list[dict[str, Any]] | None = None,
+                          *, strict: bool) -> list[str]:
+    """Return failures that make a selected full scope incomplete.
+
+    The report may describe a narrowed explicit selection, but every item in
+    that selection must be covered and executed. Developer light-tier runs
+    retain their diagnostic behavior unless the caller explicitly selects a
+    strict scope.
+    """
+    if not strict:
+        return []
+    failures: list[str] = []
+    for category in ("missing_assets", "uncovered_assets",
+                     "local_only_scenarios", "skipped_model_assets",
+                     "skipped_scenarios"):
+        failures.extend(f"{category}: {item}"
+                        for item in diagnostics.get(category, []))
+    if not specs:
+        failures.append("selected validation scope expanded to zero scenarios")
+    if results is None:
+        return failures
+    if len(results) != len(specs):
+        failures.append(
+            f"scenario execution incomplete: expected {len(specs)} result rows, "
+            f"received {len(results)}")
+    for row in results:
+        if row.get("status") != "pass":
+            failures.append(
+                f"scenario did not pass: {row.get('key', '<unknown>')} "
+                f"({row.get('status', 'missing status')})")
+    return failures
+
+
+def strict_validation_scope(args: argparse.Namespace) -> bool:
+    """Whether this invocation claims complete acceptance for its selection."""
+    return (getattr(args, "profile", "developer") == "release" or
+            bool(getattr(args, "full", False)) or
+            bool(getattr(args, "tasks", "")) or
+            bool(getattr(args, "models", "")) or
+            bool(getattr(args, "scenarios", "")))
 
 
 def release_manifest_accuracy_contract_failures(
@@ -1136,12 +1192,19 @@ def release_manifest_accuracy_contract_failures(
                        for path in catalog_paths for pattern in patterns):
                 continue
         gate = normalize_accuracy_gate(scenario)
-        if not gate.get("structured", False):
+        checks = gate.get("checks", [])
+        has_numeric_threshold = any(
+            check.get("op") != "finite" and
+            (not getattr(args, "backend", "") or args.backend in
+             check.get("backends", [args.backend])) for check in checks)
+        if (not gate.get("structured", False) or
+                gate.get("reference") == "probe_invariant" or
+                not has_numeric_threshold):
             failures.append(
                 f"{task}/{scenario['id']}: release profile requires "
-                "structured accuracy; migrate accuracy_gate prose to "
-                "accuracy.reference/reference_id and checks/require_metrics "
-                "or an explicit probe_invariant")
+                "structured accuracy with at least one numeric threshold; "
+                "probe_invariant and finite-only checks do not establish "
+                "accuracy acceptance")
     return failures
 
 
@@ -1179,7 +1242,8 @@ def parse_references(items: list[str]) -> dict[str, str]:
             raise ValueError(f"--reference expects NAME=PATH, got {item!r}")
         # A venv's python is often a symlink to the base interpreter. Resolving
         # it changes sys.prefix and silently discards the selected packages.
-        references[name] = str(Path(path).expanduser().absolute())
+        executable = Path(path).expanduser().absolute()
+        references[name] = str(executable.parent.resolve() / executable.name)
     return references
 
 
@@ -1428,7 +1492,7 @@ def expand_specs(manifest: dict[str, Any], args: argparse.Namespace,
     for task in selected:
         for path in sorted(owned[task] - covered[task]):
             diagnostics["uncovered_assets"].append(
-                f"{task}: {path.relative_to(args.assets)}")
+                f"{task}: {path.relative_to(args.assets.resolve()).as_posix()}")
     return specs, diagnostics
 
 
@@ -1689,7 +1753,7 @@ def prune_consumed_model_cache(task: str, model_paths,
             print(f"model-cache cleanup could not remove {relative}: {error}",
                   file=sys.stderr, flush=True)
             continue
-        removed.append(str(relative))
+        removed.append(relative.as_posix())
     return removed
 
 
@@ -2121,7 +2185,9 @@ def execution_artifacts(specs: list[RunSpec], build: Path) -> dict[str, Any]:
                                    path.is_relative_to(binary_dir)):
                 # A model cache/report in build/Testing is not executable code.
                 if index == 0 or path.suffix != ".gguf":
-                    paths.add(path)
+                    # Resolved keys keep the artifact identity stable across
+                    # 8.3 short-name temp roots and symlinked staging trees.
+                    paths.add(path.resolve())
     return {str(path): {**file_identity(path), "resolved_path": str(path.resolve())}
             for path in sorted(paths)}
 
@@ -2204,7 +2270,7 @@ def compare_report(current: dict[str, Any], baseline: dict[str, Any],
                    allow_incomplete: bool = False) -> list[str]:
     failures: list[str] = []
     for key in ("backend", "profile", "repeats", "warmup_runs", "inference_runs",
-                "threads", "trellis_steps", "tier"):
+                "threads", "trellis_steps", "tier", "jobs"):
         baseline_value = baseline.get(key, "developer" if key == "profile"
                                       else None)
         current_value = current.get(key, "developer" if key == "profile"
@@ -2420,8 +2486,17 @@ def render_markdown(report: dict[str, Any]) -> str:
              f"- revision: `{report['revision'] or 'unknown'}`", "",
              *render_summary_section(rows),
              *render_per_task_section(rows)]
-    lines.extend(["| Task | Scenario/model | Accuracy gate | Accuracy contract | Stability | Metrics |",
-                  "|---|---|---|---|---|---|"])
+    if report.get("execution_started") is False:
+        lines.extend([
+            f"- failed preflight: `{report['phase']}`",
+            "- inference execution: **not started**",
+            "- requested selection: `" +
+            json.dumps(report["selection"], sort_keys=True) + "`", ""
+        ])
+    lines.extend([
+        "| Task | Scenario/model | Accuracy gate | Accuracy contract | Stability | Metrics |",
+        "|---|---|---|---|---|---|"
+    ])
     for row in rows:
         metric_text = ", ".join(f"{key}={value:.3f}"
                                 for key, value in row["metrics"].items())
@@ -2512,6 +2587,13 @@ def parse_args() -> argparse.Namespace:
                              "developer=2, release=10)")
     parser.add_argument("--trellis-steps", type=int, default=12)
     parser.add_argument("--threads", type=int, default=0)
+    parser.add_argument("--jobs", type=int, default=1,
+                        help="run up to N scenario rows concurrently; each "
+                             "row's repeats stay sequential so cross-attempt "
+                             "fingerprint stability gates are unchanged, but "
+                             "concurrent probes share the device, so pick N "
+                             "to fit its memory. Default 1 keeps the "
+                             "historical serial run.")
     parser.add_argument("--timeout", type=int, default=3600)
     parser.add_argument("--threshold", type=float, default=5.0)
     parser.add_argument("--gpu-idle-timeout", type=float, default=60.0,
@@ -2560,8 +2642,9 @@ def parse_args() -> argparse.Namespace:
                              "only if you re-download separately.")
     parser.add_argument("--download-jobs", type=int, default=3)
     parser.add_argument("--download-retries", type=int, default=3)
-    parser.add_argument("--download-timeout", type=int, default=120,
-                        help="per-socket model download timeout in seconds")
+    parser.add_argument("--download-timeout", type=int, default=7200,
+                        help="overall transfer deadline per asset in seconds "
+                             "(matches the native asset service default)")
     parser.add_argument("--list", action="store_true",
                         help="ensure model and test-input caches and print expanded "
                              "commands without executing inference")
@@ -2643,6 +2726,46 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
+    manifest_identity: dict[str, Any] = {}
+
+    def preflight_failed(phase: str, failures: list[str]) -> int:
+        # Replace any previous successful receipt even when no probe ran.
+        report = {
+            "schema": 1,
+            "verdict": "FAIL",
+            "phase": phase,
+            "execution_started": False,
+            "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "revision": git_output(args.repo, "rev-parse", "HEAD"),
+            "build": str(args.build),
+            "assets": str(args.assets),
+            "backend": args.backend,
+            "profile": args.profile,
+            "tier": "full" if args.full else "minimal",
+            "selection": {
+                "tasks": args.tasks,
+                "models": args.models,
+                "scenarios": args.scenarios
+            },
+            "repeats": args.repeats,
+            "threads": args.threads,
+            "manifest": manifest_identity,
+            "references": dict(args.references),
+            "coverage": {
+                "models_by_task": {}
+            },
+            "results": [],
+            "failures": failures,
+        }
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(report, indent=2, sort_keys=True) +
+                               "\n",
+                               encoding="utf-8")
+        args.output.with_suffix(".md").write_text(render_markdown(report),
+                                                  encoding="utf-8")
+        print(f"failed preflight report: {args.output}", file=sys.stderr)
+        return 1
+
     cpu_backend_profiles = {"candidate": cpu_backend_profile(args.build)}
     if args.baseline_build:
         cpu_backend_profiles["baseline"] = cpu_backend_profile(args.baseline_build)
@@ -2654,24 +2777,29 @@ def main() -> int:
                 print(f"- {failure}", file=sys.stderr)
             print("Rebuild the candidate until its CPU fallback dispatch "
                   "capability matches the baseline.", file=sys.stderr)
-            return 1
-    manifest_identity: dict[str, Any] = {}
+            return preflight_failed("cpu_backend_profile", profile_failures)
     candidate_assets_identity: dict[str, Any] = {}
-    manifest = select_scenarios(load_manifest(args.manifest, identity=manifest_identity), args.scenarios)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    selected = selected_tasks(manifest, args.tasks)
+    try:
+        manifest = select_scenarios(
+            load_manifest(args.manifest, identity=manifest_identity),
+            args.scenarios)
+        selected = selected_tasks(manifest, args.tasks)
+    except (OSError, RuntimeError, ValueError) as error:
+        print(f"validation selection preflight failed: {error}", file=sys.stderr)
+        return preflight_failed("selection", [str(error)])
     minimal_skipped: list[str] = []
     catalog_stdout: str | None = None
-    if not args.full and not args.models and not args.scenarios:
-        # Default tier: one cheapest runnable scenario per task under the
-        # per-task model budget. --full and explicit --models/--scenarios
-        # selections bypass the narrowing entirely.
-        catalog_stdout = read_catalog_stdout(args)
-        manifest, minimal_skipped = minimal_tier_narrow(
-            manifest, catalog_stdout, selected,
-            max(0, args.model_budget_mib) << 20)
-        selected = {s["task"] for s in manifest["scenarios"]}
     try:
+        if not args.full and not args.models and not args.scenarios:
+            # Default tier: one cheapest runnable scenario per task under the
+            # per-task model budget. --full and explicit --models/--scenarios
+            # selections bypass the narrowing entirely.
+            catalog_stdout = read_catalog_stdout(args)
+            manifest, minimal_skipped = minimal_tier_narrow(
+                manifest, catalog_stdout, selected,
+                max(0, args.model_budget_mib) << 20)
+            selected = {s["task"] for s in manifest["scenarios"]}
         catalog = load_model_catalog(args, manifest, selected, catalog_stdout)
         if args.candidate_assets:
             candidate_bytes = args.candidate_assets.read_bytes()
@@ -2680,14 +2808,17 @@ def main() -> int:
             candidate_assets_identity = {"path": str(args.candidate_assets),
                                          "sha256": hashlib.sha256(candidate_bytes).hexdigest(),
                                          "rows": candidate_rows, "release_qualified": False}
-        if args.profile == "release":
+        strict_scope = strict_validation_scope(args)
+        if strict_scope:
             contract_failures = release_manifest_accuracy_contract_failures(
                 manifest, args, selected, catalog)
             if contract_failures:
-                print("release accuracy contract failed:", file=sys.stderr)
+                print("strict accuracy contract failed:", file=sys.stderr)
                 for failure in contract_failures:
                     print(f"- {failure}", file=sys.stderr)
-                return 1
+                return preflight_failed("accuracy_contract", contract_failures)
+        global _ASSET_SERVICE
+        _ASSET_SERVICE = NativeAssets(args.build)
         cache_summary, cache_failures = ensure_model_assets(
             catalog, args.assets, offline=args.offline,
             timeout=args.download_timeout, retries=args.download_retries,
@@ -2702,14 +2833,14 @@ def main() -> int:
         input_failures.extend(ocr_probe_input_failures(specs))
     except (OSError, RuntimeError, ValueError) as error:
         print(f"validation cache preflight failed: {error}", file=sys.stderr)
-        return 1
+        return preflight_failed("asset_preflight", [str(error)])
     if cache_failures:
         for failure in cache_failures:
             prefix = ("model cache incomplete" if args.allow_incomplete else
                       "model cache preflight failed")
             print(f"{prefix}: {failure}", file=sys.stderr)
         if not args.allow_incomplete:
-            return 1
+            return preflight_failed("model_cache", cache_failures)
     cache_state = ("incomplete" if cache_summary["unavailable"] else "ready")
     print(f"model cache {cache_state}: "
           f"{cache_summary['expected']} expected, "
@@ -2719,7 +2850,7 @@ def main() -> int:
     if input_failures:
         for failure in input_failures:
             print(f"input cache preflight failed: {failure}", file=sys.stderr)
-        return 1
+        return preflight_failed("input_cache", input_failures)
     input_cache_state = "incomplete" if input_summary["unavailable"] else "ready"
     print(f"input cache {input_cache_state}: "
           f"{input_summary['expected']} expected, "
@@ -2734,12 +2865,12 @@ def main() -> int:
         diagnostics["skipped_scenarios"].extend(skipped)
     release_contract_failures = (
         release_accuracy_contract_failures(specs)
-        if args.profile == "release" else [])
+        if strict_validation_scope(args) else [])
     if release_contract_failures:
-        print("release accuracy contract failed:", file=sys.stderr)
+        print("strict accuracy contract failed:", file=sys.stderr)
         for failure in release_contract_failures:
             print(f"- {failure}", file=sys.stderr)
-        return 1
+        return preflight_failed("accuracy_contract", release_contract_failures)
     baseline_args = None
     baseline_specs: dict[str, RunSpec] = {}
     if args.baseline_build:
@@ -2770,7 +2901,7 @@ def main() -> int:
                 list(baseline_specs.values()), baseline_args.build)
     except OSError as error:
         print(f"execution artifact preflight failed: {error}", file=sys.stderr)
-        return 1
+        return preflight_failed("execution_artifacts", [str(error)])
     results: list[dict[str, Any]] = []
     baseline_results: list[dict[str, Any]] = []
     failures: list[str] = []
@@ -2796,10 +2927,37 @@ def main() -> int:
         for path in paths:
             holders_by_path.setdefault(path, set()).add(task)
 
+    # Row-level parallelism (--jobs > 1) serializes the progress prints and
+    # the per-task cleanup counters with this lock; run_attempt only touches
+    # per-row state (its own report path and captured output), so rows are
+    # safe to overlap otherwise.
+    print_lock = threading.Lock()
+    # GPU concurrency must fit the physical card. Clamp --jobs so that
+    # jobs * (worst row estimate + overhead) <= free VRAM: per-row estimates
+    # proved unreliable for the ONNX reference arena, so the safe invariant
+    # is enforced at the concurrency level (worst case), not per row. Serial
+    # runs and the CPU backend keep the historical advisory gate unchanged.
+    free_vram_mib = (query_free_vram_mib()
+                     if args.backend != "cpu" else None)
+    if args.jobs > 1 and args.backend != "cpu":
+        effective_jobs = adaptive_gpu_jobs(
+            args.jobs, specs, args.vram_overhead_mib, free_vram_mib)
+        if effective_jobs != args.jobs:
+            print(f"VRAM adaptive jobs: {args.jobs} -> {effective_jobs} "
+                  f"(free {free_vram_mib:.0f} MiB)", flush=True)
+            args.jobs = effective_jobs
+    # --jobs > 1 on a GPU backend: reserve VRAM per admitted row so peers
+    # queue instead of over-admitting into an OOM (the advisory gate alone
+    # cannot see allocations that have not happened yet). Serial runs keep
+    # the historical advisory gate unchanged.
+    vram_budget = (VramBudget(free_vram_mib)
+                   if args.jobs > 1 and args.backend != "cpu" else None)
+
     def release_task_outputs(task: str) -> None:
-        probe_removed, model_removed = release_finished_task_outputs(
-            task, specs_left_per_task, consumed_by_task, holders_by_path,
-            args)
+        with print_lock:
+            probe_removed, model_removed = release_finished_task_outputs(
+                task, specs_left_per_task, consumed_by_task, holders_by_path,
+                args)
         if probe_removed:
             print(f"  cleaned {probe_removed} probe output file(s) for task "
                   f"{task}", flush=True)
@@ -2807,51 +2965,93 @@ def main() -> int:
             print(f"  pruned {len(model_removed)} cached model file(s) for "
                   f"task {task}", flush=True)
 
-    for index, spec in enumerate(specs, 1):
-        print(f"[{index}/{len(specs)}] {spec.key}", flush=True)
+    def run_row(index: int, spec: RunSpec
+                ) -> tuple[dict[str, Any], list[str], dict[str, Any] | None]:
+        """Run one row's attempts; return (row, failures, baseline_row).
+
+        failures includes any formatted baseline-side failures so the caller
+        only extends the shared lists. baseline_row is None unless the
+        interleaved A/B recorded a baseline row for this key.
+        """
+        with print_lock:
+            print(f"[{index}/{len(specs)}] {spec.key}", flush=True)
         # OOM guard: skip probes whose estimated working set cannot fit in
-        # the currently free VRAM instead of crashing mid-run.
-        gate = vram_gate_decision(spec, args)
+        # the currently free VRAM instead of crashing mid-run. Under
+        # --jobs > 1 the budget ledger reserves each admitted row's estimate
+        # and queues peers, so concurrent rows can no longer pass the gate
+        # together before any of them allocates.
+        needed_mib = estimate_spec_vram_mib(spec, args.vram_overhead_mib)
+        if vram_budget is not None:
+            gate, reserved_mib = vram_budget.admit(needed_mib)
+        else:
+            gate, reserved_mib = vram_gate_decision(spec, args), 0.0
         if gate is not None:
             row = vram_skipped_row(spec, gate)
-            results.append(row)
             release_task_outputs(spec.task)
-            print(f"  {VRAM_SKIP_STATUS}: need {gate['needed_mib']:.0f} MiB, "
-                  f"free {gate['free_mib']:.0f} MiB", flush=True)
-            continue
-        attempts: list[Attempt] = []
-        baseline_attempts: list[Attempt] = []
-        baseline_spec = baseline_specs.get(spec.key)
-        for repeat in range(args.repeats):
-            order = ("baseline", "candidate") if repeat % 2 == 0 else (
-                "candidate", "baseline")
-            for side in order:
-                if side == "baseline" and baseline_spec and baseline_args:
-                    attempt = run_attempt(baseline_spec, baseline_args)
-                    baseline_attempts.append(attempt)
-                    print(f"  baseline {repeat + 1}/{args.repeats}: "
-                          f"rc={attempt.returncode} "
-                          f"wall={attempt.duration_ms:.1f} ms", flush=True)
-                elif side == "candidate":
-                    attempt = run_attempt(spec, args)
-                    attempts.append(attempt)
-                    print(f"  candidate {repeat + 1}/{args.repeats}: "
-                          f"rc={attempt.returncode} "
-                          f"wall={attempt.duration_ms:.1f} ms", flush=True)
-        row, row_failures, baseline_row, baseline_row_failures = (
-            summarize_attempt_pair(spec, attempts, baseline_spec,
-                                   baseline_attempts, args.allow_incomplete))
-        results.append(row)
-        failures.extend(row_failures)
-        if args.baseline_build:
-            if not baseline_spec:
-                failures.append(f"{spec.key}: missing baseline build scenario")
-            else:
-                assert baseline_row is not None
+            with print_lock:
+                print(f"  {VRAM_SKIP_STATUS}: need {gate['needed_mib']:.0f} MiB, "
+                      f"free {gate['free_mib']:.0f} MiB", flush=True)
+            return row, [], None
+        try:
+            attempts: list[Attempt] = []
+            baseline_attempts: list[Attempt] = []
+            baseline_spec = baseline_specs.get(spec.key)
+            for repeat in range(args.repeats):
+                order = ("baseline", "candidate") if repeat % 2 == 0 else (
+                    "candidate", "baseline")
+                for side in order:
+                    if side == "baseline" and baseline_spec and baseline_args:
+                        attempt = run_attempt(baseline_spec, baseline_args)
+                        baseline_attempts.append(attempt)
+                        with print_lock:
+                            print(f"  baseline {repeat + 1}/{args.repeats}: "
+                                  f"rc={attempt.returncode} "
+                                  f"wall={attempt.duration_ms:.1f} ms", flush=True)
+                    elif side == "candidate":
+                        attempt = run_attempt(spec, args)
+                        attempts.append(attempt)
+                        with print_lock:
+                            print(f"  candidate {repeat + 1}/{args.repeats}: "
+                                  f"rc={attempt.returncode} "
+                                  f"wall={attempt.duration_ms:.1f} ms", flush=True)
+            row, row_failures, baseline_row, baseline_row_failures = (
+                summarize_attempt_pair(spec, attempts, baseline_spec,
+                                       baseline_attempts, args.allow_incomplete))
+            failures = list(row_failures)
+            if args.baseline_build:
+                if not baseline_spec:
+                    failures.append(f"{spec.key}: missing baseline build scenario")
+                else:
+                    assert baseline_row is not None
+                    failures.extend(f"baseline: {failure}"
+                                    for failure in baseline_row_failures)
+            release_task_outputs(spec.task)
+            return row, failures, baseline_row
+        finally:
+            if vram_budget is not None:
+                vram_budget.release(reserved_mib)
+
+    if args.jobs > 1:
+        # Submit every row, bound the concurrency with max_workers, and
+        # consume the futures in submission order so the report keeps the
+        # historical row order. Each row's repeats stay sequential inside
+        # run_row, so per-row stability and accuracy gates are unchanged.
+        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            futures = [pool.submit(run_row, index, spec)
+                       for index, spec in enumerate(specs, 1)]
+            for future in futures:
+                row, row_failures, baseline_row = future.result()
+                results.append(row)
+                failures.extend(row_failures)
+                if baseline_row is not None:
+                    baseline_results.append(baseline_row)
+    else:
+        for index, spec in enumerate(specs, 1):
+            row, row_failures, baseline_row = run_row(index, spec)
+            results.append(row)
+            failures.extend(row_failures)
+            if baseline_row is not None:
                 baseline_results.append(baseline_row)
-                failures.extend(f"baseline: {failure}"
-                                for failure in baseline_row_failures)
-        release_task_outputs(spec.task)
 
     assets_by_task: dict[str, set[str]] = {}
     for row in results:
@@ -2860,9 +3060,11 @@ def main() -> int:
     models_by_task = {task: len(paths)
                       for task, paths in sorted(assets_by_task.items())}
     try:
-        if file_identity(args.manifest) != manifest_identity:
+        current_manifest_identity: dict[str, Any] = {}
+        load_manifest(args.manifest, identity=current_manifest_identity)
+        if current_manifest_identity != manifest_identity:
             failures.append("validation manifest changed during execution")
-    except OSError as error:
+    except (OSError, ValueError, KeyError) as error:
         failures.append(f"validation manifest unavailable after execution: {error}")
     artifact_failures = []
     for label, side_specs, side_build in [
@@ -2891,7 +3093,7 @@ def main() -> int:
         "profile": args.profile,
         "tier": "full" if args.full else "minimal",
         "minimal_skipped_tasks": minimal_skipped,
-        "repeats": args.repeats,
+        "repeats": args.repeats, "jobs": args.jobs,
         "warmup_runs": args.warmup_runs, "inference_runs": args.inference_runs,
         "threads": args.threads, "trellis_steps": args.trellis_steps,
         "gpu_idle_timeout": args.gpu_idle_timeout,
@@ -2956,6 +3158,9 @@ def main() -> int:
                                        args.absolute_noise_floor,
                                        args.allow_incomplete))
         report["interleaved_baseline_results"] = baseline_results
+    failures.extend(strict_scope_failures(
+        specs, diagnostics, results, strict=strict_validation_scope(args)))
+    report["failures"] = failures
     report["verdict"] = ("FAIL" if failures else
                          "INCOMPLETE" if incomplete_reasons else "PASS")
     args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n",

@@ -9,7 +9,6 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <string>
 #include <utility>
 #include <vector>
@@ -121,16 +120,18 @@ aicore_depth_ctx* Load(const char* anyview_or_model,
 
 static int failures = 0;
 
-int main() {
+int main(int argc, char** argv) {
     const char* gguf = std::getenv("AICORE_TEST_DEPTH_GGUF");
     const char* image = std::getenv("AICORE_TEST_DEPTH_IMAGE");
     const char* device = std::getenv("AICORE_TEST_DEVICE");
     const char* metric = std::getenv("AICORE_TEST_DEPTH_METRIC_GGUF");
-    if (!gguf || !gguf[0] || !image || !image[0] || !device || !device[0] ||
-        std::strcmp(device, "cpu") == 0) {
+    if (!gguf || !gguf[0] || !image || !image[0] || !device || !device[0]) {
         return 77;
     }
+    const int parity_resize_target = argc == 2 ? std::atoi(argv[1]) : 504;
+    if (argc > 2 || parity_resize_target <= 0) return 1;
 
+    // CPU mode compares independent contexts under the same numeric gates.
     aicore_depth_ctx* cpu = Load(gguf, metric, "cpu");
     aicore_depth_ctx* accelerator = Load(gguf, metric, device);
     AICORE_CHECK(cpu != nullptr);
@@ -144,14 +145,13 @@ int main() {
     // A fixed task resolution makes a backend result comparable. This catches
     // hidden backend-specific input caps before COLMAP can mask the mismatch.
     constexpr int kRequestedTaskTarget = 1512;
-    constexpr int kParityResizeTarget = 504;
     AICORE_CHECK(aicore_depth_cap_img_resize_target(
                          cpu, kRequestedTaskTarget) == kRequestedTaskTarget);
     AICORE_CHECK(aicore_depth_cap_img_resize_target(accelerator,
                                                     kRequestedTaskTarget) ==
                  kRequestedTaskTarget);
-    aicore_depth_set_img_resize_target(cpu, kParityResizeTarget);
-    aicore_depth_set_img_resize_target(accelerator, kParityResizeTarget);
+    aicore_depth_set_img_resize_target(cpu, parity_resize_target);
+    aicore_depth_set_img_resize_target(accelerator, parity_resize_target);
 
     DenseResult reference;
     DenseResult got;

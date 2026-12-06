@@ -26,6 +26,15 @@ class QVTK_ENGINE_LIB_API AbstractWidgetObserver : public QObject,
                                                    public vtkCommand {
     Q_OBJECT
 public:
+#if defined(_WIN32) || defined(VTK_USE_MEMKIND)
+    // Qt metatypes construct observers in preallocated storage. Keep VTK's
+    // allocator for ordinary new while exposing the placement overload.
+    using vtkCommand::operator new;
+    static void* operator new(size_t, void* address) noexcept {
+        return address;
+    }
+#endif
+
     explicit AbstractWidgetObserver(QObject* parent = 0);
     virtual ~AbstractWidgetObserver();
 

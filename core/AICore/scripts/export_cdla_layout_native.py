@@ -42,7 +42,7 @@ def main():
     if len(set(names)) != len(names):
         raise ValueError("duplicate CDLA page")
     dependencies = {str(path): sha256_file(path) for path in (Path(__file__), args.library,
-        args.det, args.rec, args.layout, args.pins, Path(digest.__code__.co_filename),
+        args.det, args.rec, args.layout, args.pins, Path(sha256_file.__code__.co_filename),
         Path(__file__).with_name("run_ocr_source_pipeline.py"))}
     args.library = aicore_library_path(args.library)
     library = C.CDLL(str(args.library))

@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "aicore/export.h"
+#include "aicore/sam3_capi.h"
 
 /*
 ** ── DLL Export Decoration ────────────────────────────────────────────────
@@ -75,7 +76,9 @@ using sam3_tracker_ptr = std::unique_ptr<sam3_tracker, sam3_tracker_deleter>;
 enum sam3_model_type {
     SAM3_MODEL_SAM3 = 0,         // Full SAM3 (ViT + detector + tracker)
     SAM3_MODEL_SAM3_VISUAL = 1,  // SAM3 visual-only (ViT + tracker, no text)
+    SAM3_MODEL_SAM_HQ = 3,       // SAM-HQ ViT-B/L/H, no text/tracking
     SAM3_MODEL_SAM2 = 2,         // SAM2 (Hiera + tracker, no text/detector)
+    SAM3_MODEL_SAM = 4,          // Original SAM ViT, no text/tracking
 };
 
 /*****************************************************************************
@@ -119,6 +122,8 @@ struct sam3_detection {
     int instance_id = -1;
     sam3_mask mask;
     std::vector<float> sam_token;  // raw SAM decoder output token (for obj_ptr)
+    std::vector<float> mask_logits;  // selected low-resolution decoder mask
+    float obj_score_logit = 0.0f;
 };
 
 struct sam3_result {
@@ -151,6 +156,7 @@ struct sam3_params {
                                             // the platform auto order
     int seed = 42;
     int encode_img_size = 0;  // 0 = model default; override input resolution
+    aicore_sam2_profile sam2_profile = AICORE_SAM2_PROFILE_NATIVE;
 };
 
 struct sam3_tensor_info {
@@ -409,7 +415,9 @@ struct sam3_visual_track_params {
     int recondition_every = 16;
     int fill_hole_area = 16;
     /* Optional total video length hint for the object-pointer temporal
-    ** encoding (see sam3_video_params::total_frames). */
+    ** encoding (see sam3_video_params::total_frames). An unknown length
+    ** selects SAM2 camera tracking: retain num_maskmem non-conditioning
+    ** outputs and keep conditioning pointers separately. */
     int total_frames = -1;
 };
 

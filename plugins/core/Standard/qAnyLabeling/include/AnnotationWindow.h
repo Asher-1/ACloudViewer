@@ -7,11 +7,14 @@
 
 #pragma once
 
+#include <QFont>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QKeySequence>
 #include <QMainWindow>
 #include <QPair>
+#include <QPixmap>
 #include <QPointer>
 #include <QStringList>
 #include <QThread>
@@ -21,6 +24,7 @@
 #include "AnnotationCanvas.h"
 #include "AnnotationExporter.h"
 #include "AnnotationImporter.h"
+#include "AnnotationLabelDialog.h"
 #include "AnnotationMask.h"
 #include "AnnotationMot.h"
 #include "AnnotationOdvg.h"
@@ -31,6 +35,7 @@
 #include "RelationFilterWidget.h"
 
 class QActionGroup;
+class AnnotationImageTags;
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
@@ -66,8 +71,14 @@ class QFontComboBox;
 class PointCloudWindow;
 class QMenu;
 
+class UltralyticsTrainDialog;
+
 class AnnotationWindow final : public QMainWindow {
     Q_OBJECT
+    // The training dialog reads the image list / output dir snapshot and
+    // reuses newIcon(); it never mutates the window.
+    friend class UltralyticsTrainDialog;
+
 public:
     explicit AnnotationWindow(QWidget* parent = nullptr);
     ~AnnotationWindow() override;
@@ -80,10 +91,12 @@ signals:
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dragMoveEvent(QDragMoveEvent* event) override;
     void dropEvent(QDropEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
 
 private:
     struct Model {
@@ -92,16 +105,34 @@ private:
         QString family;
         QString quant;
         QString task;
+        QByteArray digestHex;
         bool supportsText = false;
         // Interaction defaults from the owning public task catalog.
         float confDefault = 0.25f;
         float iouDefault = -1.0f;
+        QString segmenterFilename;
+        QString groundingOutputDefault;
+        // User-owned file; filename/family template metadata stays
+        // catalog-owned.
+        QString localPath;
+        QString templateFamily;
     };
 
     void createUi();
     void createActions();
     void populateModels();
+    QString addCustomModel(const QString& path,
+                           const QString& family,
+                           const QString& filename);
+    void saveCustomModels() const;
     void refreshQuantizations();
+    QString modelCacheDirectory(const QString& task) const;
+    // Prompt field state of the selected WeVisOne-VL task.
+    void updateWeVisOnePrompt();
+    // Upstream toggle_preserve_existing_annotations: checked = preserve.
+    void updateReplaceToggle(bool preserve);
+    // Upstream on_mask_fineness_changed: slider 1..100 -> epsilon 0.0001..0.01.
+    double maskEpsilon() const;
     void openFile(const QString& file);
     void openVideoTracking();
     void openImageClassifier();
@@ -115,28 +146,29 @@ private:
     void saveVisualizationVideo();
     void openShapeConverter();
     void openDirectory();
-    void openDirectoryPath(const QString& path);
-    /** Which test-data bundle the File > Use Test Data menu fills. */
+    bool openDirectoryPath(const QString& path,
+                           const QString& preferredImage = {});
+    /** Which existing workspace consumes a prepared test-data session. */
     enum class TestDataTarget {
+        CurrentTask,
+        ChooseTask,
         ImageModes,
         PointCloud,
+        PointCloudSegmentation,
         VideoTracking,
-        CompareView
+        VideoClassification,
+        CompareView,
+        Training
     };
-    /** File > Use Test Data: fill the requested annotation mode with the
-     *  official X-AnyLabeling demo data. Available cache fills directly;
-     *  an absent cache starts the shared repository preparation. */
     void useTestData(TestDataTarget target);
-    /** Route a ready test-data cache to the target mode entry. */
     void applyTestData(TestDataTarget target);
-    /** Copy the extracted archive into the session demo directory and
-     *  open its image_modes/ folder (the one-click mode guide). */
-    void applyTestDataDirectory();
-    /** Open the KITTI 3D cuboid sample in the point-cloud window. */
-    void applyTestPointCloud();
-    /** Load the official tracking demo into the SAM3 video tab. */
+    /** Capture the current public model task or canvas tool before preparing.
+     */
+    QString currentTestDataTask() const;
+    void applyTestDataDirectory(const QString& task = {});
+    void applyTestPointCloud(bool segmentation = false);
     void applyTestVideoTracking();
-    /** Point the compare view at the bundled LLVIP infrared folder. */
+    void applyTestVideoClassification();
     void applyTestCompareView();
     /** Build the compare file map for a folder and enable the view
      *  (shared by the File > Compare View dialog and the test-data fill).
@@ -145,6 +177,7 @@ private:
     /** Recursively copy a directory tree (demo session preparation). */
     static bool copyDirectoryTree(const QString& from, const QString& to);
     void editLabels();
+    void editGroupIds();
     void editShapes();
     void updateRecentMenu();
     void rememberRecentFile(const QString& file);
@@ -173,6 +206,7 @@ private:
     void importSam3Archive();
     void openSam3ArchiveWorkspace();
     void importOdvgLabels();
+    void importMmgdLabels();
     void importVlmLabels();
     void importPpocrLabels(PpocrMode mode);
     void importImageFlags();
@@ -198,6 +232,7 @@ private:
     void exportPpocr(PpocrMode mode);
     bool confirmSave();
     void setDirty(bool dirty);
+    void updateWindowTitle();
     void updateObjects();
     void updateDescriptionEditor();
     void updateFileStatus();
@@ -207,6 +242,10 @@ private:
     // reads checked when any shape is locked.
     void toggleAllShapesVisibility();
     void toggleAllShapesLock();
+    // Upstream label_widget.py: bulk visibility/lock scoped to the labels
+    // listed in the Labels panel, mirroring the shapes toggles.
+    void toggleAllLabelsVisibility();
+    void toggleAllLabelsLock();
     void refreshShapeBulkButtons();
     void undo();
     void redo();
@@ -225,6 +264,9 @@ private:
     void onInference(const AnnotationInference& result);
     void openRemoteServerSettings();
     void startRemoteInference();
+    // Upstream grounding_dino_api: the vendor cloud task through
+    // GroundingDinoApiClient (no local weights).
+    void startGroundingDinoInference();
     // Remote video-session flow (upstream batch_processing_mode == "video"):
     // a /v1/models probe decides the mode; video models upload the file-list
     // frames once, prompt the current frame, propagate over SSE and save
@@ -240,20 +282,44 @@ private:
     bool validateLabel(const QString& label) const;
     void updateFlags();
     void updateTags();
-    void setTagBatchMode(bool enabled);
     void finishTagEditing();
+    void updateThumbnailDisplay();
+    void updateThumbnailPixmap();
+    void openThumbnailPreview();
     void syncTagsToDocument();
-    void commitTagInput();
-    void cancelTagInput();
     void updateNavigator();
     void toggleCompareView();
     void closeCompareView();
     void closeCompareView(bool confirm);
     void loadCompareImage();
-    void openSettings();
+    void openSettings(int page = 0);
+    /** Upstream _relation_dialog: create a directed edge between two shapes,
+     *  or edit/delete the saved relation at a sidecar index (index >= 0). */
+    void relationDialog(int index);
+    /** Upstream manage_relations: list, preview and edit saved relations. */
+    void manageRelations();
+    /** Upstream delete_selected_relation: remove the saved relation at a
+     *  sidecar index and uncheck the annotation. */
+    void deleteRelation(int index);
+    /** Sidecar index of the relation drawn at a canvas overlay row (-1 when
+     *  the row is filtered out). */
+    int relationIndexAt(int row) const;
+    /** Republish m_document["relations"] through the filter and canvas. */
+    void syncRelations();
+    /** Resolve the persisted subject_id/object_id pairs to canvas overlay
+     *  rows; unresolvable edges are skipped like upstream _relation_segments.
+     */
+    QJsonArray relationOverlay() const;
     void updateInstruction();
     void applyTheme(const QString& mode);
-    void syncHostShortcuts();
+    // Upstream label_widget.py _update_ui_density: derive the UI scale from
+    // the window size, rescale the workspace font, the tool strip and the
+    // right sidebar.
+    void updateUiDensity();
+    // Upstream widgets/toolbar.py ToolBar.setUiScale for every tool cell.
+    void applyToolbarScale();
+    QIcon newIcon(const QString& name) const;
+    void restoreShortcuts();
     void configureDigitShortcuts();
     void activateDigitShortcut(int digit);
     void updateActionState();
@@ -265,13 +331,17 @@ private:
     /** Source-compatible label editing dialog honoring sort_labels,
      *  show_label_text_field, label_completion and fit_to_content. When
      *  flagsOut is given the dialog renders the Label Flags template fields
-     *  for the chosen label and returns the checked states. */
+     *  for the chosen label and returns the checked states. The label
+     *  context carries group_id/description/difficult/kie_linking both ways
+     *  like the upstream pop_up result tuple. */
     QString openLabelDialog(const QString& initial,
                             bool* accepted,
                             QJsonObject* flagsOut = nullptr,
                             const QJsonObject& currentFlags = {},
                             const QString& reviewStatus = {},
-                            QString* reviewOut = nullptr);
+                            QString* reviewOut = nullptr,
+                            const AnnotationLabelContext& context = {},
+                            AnnotationLabelContext* contextOut = nullptr);
     /** Upload template editors (source Upload menu). */
     void uploadLabelFlags();
     void uploadShapeAttributes();
@@ -293,14 +363,22 @@ private:
     AnnotationCanvas* m_canvas = nullptr;
     QWidget* m_workspace = nullptr;
     QWidget* m_toolbarHost = nullptr;
-    QVBoxLayout* m_toolbarHostLayout = nullptr;
+    QHBoxLayout* m_toolbarHostLayout = nullptr;
     QScrollArea* m_toolbarScrollArea = nullptr;
+    int m_toolbarHeight = 26;
+    qreal m_uiScale = 1.0;
+    QFont m_baseFont;
+    QTimer* m_uiResizeTimer = nullptr;
     QSplitter* m_workspaceSplitter = nullptr;
     QScrollArea* m_canvasScrollArea = nullptr;
+    QFrame* m_canvasPanel = nullptr;
     QWidget* m_rightSidebar = nullptr;
     QVBoxLayout* m_rightSidebarLayout = nullptr;
     QToolButton* m_sidebarToggle = nullptr;
+    QToolButton* m_settingsButton = nullptr;
+    QAction* m_createRelationAction = nullptr;
     int m_rightSidebarWidth = 320;
+    int m_sidebarBaseWidth = 260;
     AnnotationNavigator* m_navigator = nullptr;
     QDockWidget* m_navigatorDock = nullptr;
     // The auto-labeling controls are a plain central-widget section between
@@ -313,6 +391,8 @@ private:
     QString m_createdReviewStatus;
     QToolButton* m_objectsVisibilityButton = nullptr;
     QToolButton* m_objectsLockButton = nullptr;
+    QToolButton* m_labelsVisibilityButton = nullptr;
+    QToolButton* m_labelsLockButton = nullptr;
     QListWidget* m_flags = nullptr;
     QDockWidget* m_flagsDock = nullptr;
     RelateOptions m_relateOptions;
@@ -322,11 +402,12 @@ private:
     QStringList m_imageFlagNames;
     QPlainTextEdit* m_description = nullptr;
     QLabel* m_descriptionTitle = nullptr;
-    QListWidget* m_tags = nullptr;
-    QLineEdit* m_tagInput = nullptr;
-    QWidget* m_tagsPanel = nullptr;
+    AnnotationImageTags* m_tagsPanel = nullptr;
     QAction* m_tagsAction = nullptr;
-    bool m_tagBatchMode = false;
+    // Upstream thumbnail_container: hidden preview strip atop the sidebar.
+    QWidget* m_thumbnailContainer = nullptr;
+    QLabel* m_thumbnailLabel = nullptr;
+    QPixmap m_thumbnailPixmap;
     QLineEdit* m_fileFilter = nullptr;
     QComboBox* m_model = nullptr;
     QComboBox* m_quant = nullptr;
@@ -346,7 +427,20 @@ private:
     QSpinBox* m_brushRadius = nullptr;
     QSpinBox* m_zoomWidget = nullptr;
     QLineEdit* m_samText = nullptr;
+    QComboBox* m_wevisoneTask = nullptr;
+    QComboBox* m_florenceTask = nullptr;
+    QComboBox* m_groundingOutput = nullptr;
+    QLineEdit* m_groundingKeywords = nullptr;
+    QPushButton* m_groundingCrop = nullptr;
+    QSlider* m_maskFineness = nullptr;
+    QLabel* m_maskFinenessLabel = nullptr;
+    QPushButton* m_replaceToggle = nullptr;
+    QPushButton* m_classesFilterButton = nullptr;
+    QStringList m_filterClasses;
     QPushButton* m_gkdSupportButton = nullptr;
+    // Upstream gd_select_combobox and button_set_api_token.
+    QComboBox* m_gdMode = nullptr;
+    QPushButton* m_gdTokenButton = nullptr;
     QDoubleSpinBox* m_confidence = nullptr;
     QDoubleSpinBox* m_iou = nullptr;
     QCheckBox* m_slicedDetection = nullptr;
@@ -354,7 +448,6 @@ private:
     QSpinBox* m_sliceHeight = nullptr;
     QDoubleSpinBox* m_sliceOverlap = nullptr;
     QDoubleSpinBox* m_sliceMergeThreshold = nullptr;
-    QCheckBox* m_checked = nullptr;
     QLabel* m_instruction = nullptr;
     QLabel* m_status = nullptr;
     ecvModelDownloader* m_downloader = nullptr;
@@ -362,6 +455,7 @@ private:
     AnnotationWorker* m_worker = nullptr;
     class RemoteServerClient* m_remoteClient = nullptr;
     class RemoteServerDialog* m_remoteDialog = nullptr;
+    class GroundingDinoApiClient* m_groundingDinoClient = nullptr;
     class ChatServiceClient* m_vlmDescribeClient = nullptr;
     QAction* m_vlmDescribeAction = nullptr;
     class QTemporaryDir* m_vlmDescribeCrops = nullptr;
@@ -370,12 +464,15 @@ private:
     int m_vlmDescribeDone = 0;
     int m_vlmDescribeTotal = 0;
     QString m_remoteModelId;
+    QString m_remoteTaskId;
     QAction* m_testDataAction = nullptr;
+    QPushButton* m_testDataButton = nullptr;
     // True only between a Use Test Data cache miss and its datasetReady
     // settlement; gates the shared repository's console routing here.
     bool m_testDataPreparation = false;
-    // The menu entry the pending preparation serves.
+    // The click-time intent; a later tool/model change must not retarget it.
     TestDataTarget m_testDataTarget = TestDataTarget::ImageModes;
+    QString m_testDataTask;
     QString m_validateLabel;
     QString m_loggerLevel;
     bool m_remoteInferenceRunning = false;
@@ -429,7 +526,9 @@ private:
     QAction* m_showLinkingAction = nullptr;
     QAction* m_settingsAction = nullptr;
     QMenu* m_recentMenu = nullptr;
-    QToolBar* m_compareBar = nullptr;
+    // Upstream CompareViewSlider: an inline central-layout strip between the
+    // canvas panel and the image tags, not a dockable toolbar.
+    QWidget* m_compareBar = nullptr;
     QSlider* m_compareSlider = nullptr;
     QLabel* m_compareValue = nullptr;
     QFrame* m_adjustmentPanel = nullptr;
@@ -486,7 +585,6 @@ private:
     bool m_batchRunning = false;
     bool m_batchCancelRequested = false;
     bool m_runAfterDownload = false;
-    bool m_downloadDependencyModel = false;
     bool m_ignoreNextChange = false;
     bool m_sidecarBlocked = false;
     int m_pasteCount = 0;
@@ -506,7 +604,6 @@ private:
     QHash<QString, QString> m_compareFiles;
     QHash<int, QPair<QString, QString>> m_digitShortcuts;
     QHash<QString, QPair<int, int>> m_displayAdjustments;
-    QHash<QAction*, bool> m_suspendedHostActions;
     bool m_keepPreviousBrightness = false;
     bool m_keepPreviousContrast = false;
     bool m_keepPreviousScale = false;
@@ -538,6 +635,7 @@ private:
     double m_crosshairOpacity = 0.5;
     double m_rotationLargeIncrement = 1.0;
     double m_rotationSmallIncrement = 0.1;
+    bool m_resetOutOfBoundsRotation = false;
     double m_brushPointDistance = 25.0;
     double m_brushSimplifyEpsilon = 2.0;
     int m_brushMaxUndoSteps = 30;

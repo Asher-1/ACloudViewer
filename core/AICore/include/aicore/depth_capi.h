@@ -106,6 +106,7 @@ AICORE_CAPI const char* aicore_depth_device_name(
         aicore_depth_ctx* ctx); /* owned by ctx, "" if none */
 AICORE_CAPI int aicore_depth_last_pipeline_timings(
         const aicore_depth_ctx* ctx, aicore_pipeline_timings* out);
+struct aicore_depth_dense_result;
 /** In-memory RGB image entry point. The view is borrowed for the duration of
  *  the call and may have a padded row stride. Results are returned in the
  *  same dense struct as aicore_depth_depth_dense. */

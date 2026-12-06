@@ -1,0 +1,65 @@
+// ----------------------------------------------------------------------------
+// -                        CloudViewer: www.cloudViewer.org                  -
+// ----------------------------------------------------------------------------
+// Copyright (c) 2018-2024 www.cloudViewer.org
+// SPDX-License-Identifier: MIT
+// ----------------------------------------------------------------------------
+
+#include "pybind/aicore/gaussian/gaussian.h"
+
+#include "cloudViewer/aicore/gaussian/Gaussian.h"
+#include "pybind/aicore/common/utils.h"
+
+namespace cloudViewer {
+namespace py = pybind11;
+using namespace py::literals;
+using namespace aicore_binding;
+
+void pybind_aicore_gaussian_Gaussian(pybind11::module& ai) {
+    py::class_<aicore::GaussianResult>(ai, "GaussianResult")
+            .def_readonly("views", &aicore::GaussianResult::views)
+            .def_readonly("width", &aicore::GaussianResult::width)
+            .def_readonly("height", &aicore::GaussianResult::height)
+            .def_readonly("channels", &aicore::GaussianResult::channels)
+            .def_property_readonly(
+                    "values",
+                    [](const aicore::GaussianResult& r) {
+                        auto flat =
+                                planeArray(r.values,
+                                           static_cast<py::ssize_t>(r.views) *
+                                                   r.height * r.width,
+                                           r.channels);
+                        flat.resize({r.views, r.height, r.width, r.channels});
+                        return flat;
+                    })
+            .def_readonly("timings", &aicore::GaussianResult::timings)
+            .def("export_ply", &aicore::GaussianResult::ExportPly, "path"_a,
+                 "opacity_threshold"_a = 0.01f,
+                 py::call_guard<py::gil_scoped_release>());
+
+    auto gaussiansession =
+            py::class_<aicore::GaussianSession>(ai, "GaussianSession");
+
+    gaussiansession.def(py::init<const std::string&, const std::string&, int>(),
+                        "model_path"_a, "device"_a = "auto", "threads"_a = 0,
+                        py::call_guard<py::gil_scoped_release>());
+
+    bindSessionLifetime(gaussiansession);
+
+    gaussiansession.def(
+            "infer",
+            [](aicore::GaussianSession& session,
+               const std::vector<py::array>& images) {
+                std::vector<BorrowedImage> owners;
+                std::vector<aicore_image_view> views;
+                for (auto image : images) {
+                    owners.emplace_back(std::move(image));
+                    views.push_back(owners.back().view());
+                }
+                py::gil_scoped_release release;
+                return session.Infer(views);
+            },
+            "images"_a);
+}
+
+}  // namespace cloudViewer

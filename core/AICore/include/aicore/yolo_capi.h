@@ -100,15 +100,38 @@ AICORE_CAPI void aicore_yolo_options_set_mask_upsample(
 /** Current segment-mask upsampling mode (0 nearest, 1 bilinear; 0 for NULL). */
 AICORE_CAPI int aicore_yolo_options_get_mask_upsample(
         const aicore_yolo_options* opts);
+/** Explicit mask composition policy. The legacy mask_upsample setter still
+ *  maps every nonzero value to BILINEAR_LOGITS; its getter reports whether
+ *  either bilinear policy is selected. */
+typedef enum aicore_yolo_mask_policy {
+    AICORE_YOLO_MASK_NEAREST = 0,
+    AICORE_YOLO_MASK_BILINEAR_LOGITS = 1,
+    /** X-AnyLabeling: sigmoid on the proto grid, crop probabilities to the
+     *  scaled box, bilinear resize to the canvas, then threshold at > 0.5.
+     *  Interpolation can extend the mask beyond the original float box. */
+    AICORE_YOLO_MASK_BILINEAR_PROBABILITIES = 2
+} aicore_yolo_mask_policy;
+/** Takes effect at load. Returns 0 on success, -1 for NULL/invalid policy;
+ *  invalid values preserve the current policy. */
+AICORE_CAPI int aicore_yolo_options_set_mask_policy(
+        aicore_yolo_options* opts, aicore_yolo_mask_policy policy);
+/** Returns NEAREST for NULL. */
+AICORE_CAPI aicore_yolo_mask_policy
+aicore_yolo_options_get_mask_policy(const aicore_yolo_options* opts);
 /* Session-level debug/tuning knobs (default: model metadata / off). 0 clears
  * back to the default. log_level: 0=DEBUG,1=INFO,2=WARN,3=ERROR. */
 AICORE_CAPI void aicore_yolo_options_set_log_level(aicore_yolo_options* opts,
                                                    int log_level);
-/* Override the inference input size (0 = use the square imgsz from the GGUF
- * metadata; both dimensions must be > 0 once set). */
+/* Override the inference input size (0 = use the declared GGUF input canvas;
+ * both dimensions must be > 0 once set). */
 AICORE_CAPI void aicore_yolo_options_set_input_size(aicore_yolo_options* opts,
                                                     int width,
                                                     int height);
+/** LetterBox padding: nonzero keeps the default stride-reduced rectangle;
+ *  zero pads to the full configured width and height (square by default).
+ *  Takes effect at load and preserves the image aspect ratio in either mode. */
+AICORE_CAPI void aicore_yolo_options_set_letterbox_auto(
+        aicore_yolo_options* opts, int enabled);
 /* Debug: keep every op output alive / print a per-op wall-time table /
  * per-stage timing on stderr (default off). */
 AICORE_CAPI void aicore_yolo_options_set_keep_all_ops(aicore_yolo_options* opts,
@@ -241,6 +264,15 @@ AICORE_CAPI void aicore_yolo_set_detect_thresholds(aicore_yolo_ctx* ctx,
                                                    float conf_thres,
                                                    float iou_thres,
                                                    uint32_t top_k);
+/** Select closed-set detection/segmentation classes by exact UTF-8 names.
+ *  Names are copied; count == 0 restores all classes. Returns 0 on success,
+ *  -1 for invalid names, arguments, or an unsupported context.
+ *  Invalid updates preserve the previous selection. Filtering precedes NMS;
+ *  end-to-end models retain their original TopK before filtering. */
+AICORE_CAPI int aicore_yolo_set_class_filter(aicore_yolo_ctx* ctx,
+                                             const char* const* classes,
+                                             size_t count);
+
 /** Enable loose-NMS recovery rows for the TrackTrack tracker (upstream
  *  track mode's attach_raw_preds_hook + compute_dets_del). Off by
  *  default (zero cost); adjustable at runtime without a reload; see the
@@ -402,6 +434,8 @@ typedef struct aicore_yolo_model_entry {
     // Suggested annotation thresholds. Negative means not applicable.
     float confidence_threshold;
     float iou_threshold;
+    uint64_t size_bytes; /**< Exact published size; 0 when unavailable. */
+    const char* sha256;  /**< Published digest; NULL when unavailable. */
 } aicore_yolo_model_entry;
 
 /** Catalog role filter for the unified query entry points. */
@@ -536,6 +570,19 @@ AICORE_CAPI const char* aicore_yolo_seg_det_class_name(
 AICORE_CAPI aicore_yolo_plane_view
 aicore_yolo_seg_mask_at(const aicore_yolo_segment_result* res, int index);
 
+/** Borrowed canvas-space window, retained by the explicit
+ *  BILINEAR_PROBABILITIES policy for contour extraction before coordinate
+ *  restoration. Other policies and invalid indices return an empty view.
+ *  plane contains binary bytes; (x,y) is its origin on the full canvas.
+ *  The existing seg_mask_at always remains a full source-image mask. */
+typedef struct aicore_yolo_mask_window_view {
+    aicore_yolo_plane_view plane;
+    int32_t x, y;
+    int32_t canvas_width, canvas_height;
+} aicore_yolo_mask_window_view;
+AICORE_CAPI aicore_yolo_mask_window_view aicore_yolo_seg_canvas_mask_at(
+        const aicore_yolo_segment_result* res, int index);
+
 /** Release a segment result. Safe on NULL. */
 AICORE_CAPI void aicore_yolo_seg_result_free(aicore_yolo_segment_result* res);
 
@@ -551,7 +598,7 @@ typedef struct aicore_yolo_keypoint {
 
 typedef struct aicore_yolo_pose_result aicore_yolo_pose_result;
 
-/** Run pose estimation on a borrowed RGB buffer (person boxes + COCO-17
+/** Run pose estimation on a borrowed RGB buffer (boxes and model-defined
  *  keypoints). Thresholds come from the context (see
  *  aicore_yolo_set_detect_thresholds). Returns NULL on failure; inspect
  *  aicore_yolo_last_error(). Valid until aicore_yolo_pose_result_free. */
@@ -569,6 +616,16 @@ AICORE_CAPI aicore_yolo_detection
 aicore_yolo_pose_det_at(const aicore_yolo_pose_result* res, int index);
 /** Keypoint count per detection (17 for the shipped COCO models). */
 AICORE_CAPI int aicore_yolo_pose_kpt_count(const aicore_yolo_pose_result* res);
+/** Model-declared keypoint name, owned by the result; NULL when absent or
+ *  out of range. Older COCO models may omit names. */
+AICORE_CAPI const char* aicore_yolo_pose_kpt_name(
+        const aicore_yolo_pose_result* res, int kpt);
+/** Model-declared annotation convention, owned by the result. NULL means
+ *  standard pose; "face_landmarks" keeps every named point without a
+ *  visibility score, using rounded source coordinates and source group order.
+ */
+AICORE_CAPI const char* aicore_yolo_pose_annotation_style(
+        const aicore_yolo_pose_result* res);
 /** Get the k-th keypoint of the i-th detection (zeroed when out of
  *  range). */
 AICORE_CAPI aicore_yolo_keypoint
@@ -606,6 +663,16 @@ AICORE_CAPI int aicore_yolo_obb_count(const aicore_yolo_obb_result* res);
 /** Get the i-th oriented box (shallow copy). */
 AICORE_CAPI aicore_yolo_obb_box
 aicore_yolo_obb_at(const aicore_yolo_obb_result* res, int index);
+/** Source annotation vertices in original order, in source-image pixels.
+ *  The first edge determines the saved annotation direction. */
+typedef struct aicore_yolo_obb_polygon {
+    double xy[8];
+} aicore_yolo_obb_polygon;
+/** Copy the i-th polygon. Returns 0 on success, -1 on invalid arguments.
+ *  A non-NULL output is zeroed on failure. */
+AICORE_CAPI int aicore_yolo_obb_polygon_at(const aicore_yolo_obb_result* res,
+                                           int index,
+                                           aicore_yolo_obb_polygon* out);
 /** Class name of the i-th box (owned by the result). */
 AICORE_CAPI const char* aicore_yolo_obb_class_name(
         const aicore_yolo_obb_result* res, int index);

@@ -1381,6 +1381,14 @@ struct model::impl {
     // is rebuilt (growth phase only) instead of re-reserved in place.
     ggml_gallocr_t pooled_allocr = nullptr;
     size_t pooled_key = 0;
+    // Pinned D2H readback buffer for the KV cache-capture path. Must be
+    // context-owned: on Metal the device has no host buffer type, so the
+    // fallback allocates a device buffer that registers in the residency
+    // sets; a function-local static would outlive release() and trip the
+    // residency-set empty assert when the static Metal device is destroyed
+    // at process exit.
+    ggml_backend_buffer_t capture_read_buf = nullptr;
+    size_t capture_read_cap = 0;
     // Device-resident KV payloads, keyed by layer cache key (see
     // graph_builder::res_payload). Owns the payload contexts and buffers.
     std::unordered_map<std::string, graph_builder::res_payload> res_cache;
@@ -1842,6 +1850,11 @@ void model::release() {
         ggml_gallocr_free(p_->pooled_allocr);
         p_->pooled_allocr = nullptr;
         p_->pooled_key = 0;
+    }
+    if (p_->capture_read_buf) {
+        ggml_backend_buffer_free(p_->capture_read_buf);
+        p_->capture_read_buf = nullptr;
+        p_->capture_read_cap = 0;
     }
     if (p_->weights) ggml_backend_buffer_free(p_->weights);
     if (p_->host_weights) ggml_backend_buffer_free(p_->host_weights);
@@ -2791,23 +2804,23 @@ bool model::infer(const float *images,
             // D2H readback through PINNED memory: a pageable destination
             // makes cudaMemcpy stage through the driver kernel-side, which
             // measured ~3 s per frame for this single buffer.
-            static ggml_backend_buffer_t read_buf = nullptr;
-            static size_t read_cap = 0;
-            if (read_cap < total) {
-                if (read_buf) ggml_backend_buffer_free(read_buf);
-                read_cap = total + total / 4;
+            if (p_->capture_read_cap < total) {
+                if (p_->capture_read_buf)
+                    ggml_backend_buffer_free(p_->capture_read_buf);
+                p_->capture_read_cap = total + total / 4;
                 ggml_backend_buffer_type_t host_buft =
                         ggml_backend_dev_host_buffer_type(
                                 ggml_backend_get_device(p_->be.get()));
-                read_buf = ggml_backend_buft_alloc_buffer(
+                p_->capture_read_buf = ggml_backend_buft_alloc_buffer(
                         host_buft ? host_buft
                                   : ggml_backend_get_default_buffer_type(
                                             p_->be.get()),
-                        read_cap * sizeof(float));
+                        p_->capture_read_cap * sizeof(float));
             }
-            float *flat =
-                    read_buf ? (float *)ggml_backend_buffer_get_base(read_buf)
-                             : (float *)std::calloc(total, sizeof(float));
+            float *flat = p_->capture_read_buf
+                                  ? (float *)ggml_backend_buffer_get_base(
+                                            p_->capture_read_buf)
+                                  : (float *)std::calloc(total, sizeof(float));
             ggml_backend_tensor_get(grp.flat, flat, 0, total * sizeof(float));
             prof.mark("  capture:get");
             // the flat layout is ALL K slices (graph order) followed by ALL

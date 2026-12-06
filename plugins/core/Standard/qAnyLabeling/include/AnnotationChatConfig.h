@@ -21,6 +21,10 @@
 #include <optional>
 #include <tuple>
 
+// Generated light/dark style sheet of an upstream style module
+// (AnnotationChatStyles.inc). An unknown name yields a null string.
+QString chatStyle(const char* name, bool dark);
+
 namespace AnnotationChatConfig {
 // Process-local call tracking only; models.json remains the model-list owner.
 // Match provider.get_models_data + EventTracker, including reset(timer=0)
@@ -488,6 +492,50 @@ inline bool initialize(QString* error) {
                                               {"favorite", false}}}}}});
         if (!write("models.json", document, error)) return false;
     }
+    return true;
+}
+// The persisted chat selection exactly as the service panel restores it
+// (ServicePanel::loadProvider): the provider entry address/key, the model
+// named by settings.model_id (model_name for a custom provider) and the
+// generation parameters. Headless consumers read the same files; absent
+// files fall back to the defaults without writing anything.
+struct Selection {
+    QString provider;
+    QString apiAddress;
+    QString apiKey;
+    QString model;
+    double temperature = 1.0;  // Chatbot: source slider 10 / 10.
+    int maxLength = 0;         // Unset, like the source default.
+    QString systemPrompt;
+};
+inline bool selection(Selection* value, QString* error) {
+    auto readOr = [&](const char* filename, const QJsonObject& defaults,
+                      QJsonObject* out) {
+        if (!QFileInfo::exists(path(filename))) {
+            *out = defaults;
+            return true;
+        }
+        *out = read(filename, error);
+        return error->isEmpty();
+    };
+    QJsonObject providers, models;
+    if (!readOr("providers.json", defaultProviders(), &providers) ||
+        !readOr("models.json", defaultModels(), &models))
+        return false;
+    const auto settings = models.value("settings").toObject();
+    value->provider = settings.value("provider").toString();
+    const auto entry = providers.value(value->provider)
+                               .toObject(defaultProviders()
+                                                 .value(value->provider)
+                                                 .toObject());
+    value->apiAddress = entry.value("api_address").toString();
+    value->apiKey = entry.value("api_key").toString();
+    value->model = settings.value("model_id").toString();
+    if (value->provider == "custom")
+        value->model = entry.value("model_name").toString(value->model);
+    value->temperature = settings.value("temperature").toDouble(10) / 10;
+    value->maxLength = settings.value("max_length").toInt();
+    value->systemPrompt = settings.value("system_prompt").toString();
     return true;
 }
 }  // namespace AnnotationChatConfig

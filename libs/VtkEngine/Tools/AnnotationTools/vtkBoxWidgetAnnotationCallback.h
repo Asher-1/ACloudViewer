@@ -14,13 +14,15 @@
 
 #include <vtkCommand.h>
 
+#include "qVTK.h"
+
 class Annotation;
 
 /**
  * @class vtkBoxWidgetCallback0
  * @brief VTK command callback for annotation box widget (first event).
  */
-class vtkBoxWidgetCallback0 : public vtkCommand {
+class QVTK_ENGINE_LIB_API vtkBoxWidgetCallback0 : public vtkCommand {
 public:
     static vtkBoxWidgetCallback0 *New();
     /// @param caller Caller object (vtkBoxWidget).
@@ -33,14 +35,16 @@ public:
     void setAnno(Annotation *value);
 
 private:
-    Annotation *anno;
+    /// Execute() may fire before setAnno(); never read an indeterminate
+    /// pointer.
+    Annotation *anno = nullptr;
 };
 
 /**
  * @class vtkBoxWidgetCallback1
  * @brief VTK command callback for annotation box widget (second event).
  */
-class vtkBoxWidgetCallback1 : public vtkCommand {
+class QVTK_ENGINE_LIB_API vtkBoxWidgetCallback1 : public vtkCommand {
 public:
     static vtkBoxWidgetCallback1 *New();
     /// @param caller Caller object (vtkBoxWidget).
@@ -53,5 +57,7 @@ public:
     void setAnno(Annotation *value);
 
 private:
-    Annotation *anno;
+    /// Execute() may fire before setAnno(); never read an indeterminate
+    /// pointer.
+    Annotation *anno = nullptr;
 };

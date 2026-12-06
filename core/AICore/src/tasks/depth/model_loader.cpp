@@ -74,12 +74,16 @@ static std::vector<int32_t> kv_i32_arr(gguf_context* g, const char* k) {
     }
     return out;
 }
-static std::vector<float> kv_f32_arr(gguf_context* g, const char* k) {
-    std::vector<float> out;
+static std::vector<double> kv_float_arr(gguf_context* g, const char* k) {
+    std::vector<double> out;
     int64_t id = gguf_find_key(g, k);
     if (id >= 0 && gguf_get_arr_type(g, id) == GGUF_TYPE_FLOAT32) {
         size_t n = gguf_get_arr_n(g, id);
         const float* a = (const float*)gguf_get_arr_data(g, id);
+        out.assign(a, a + n);
+    } else if (id >= 0 && gguf_get_arr_type(g, id) == GGUF_TYPE_FLOAT64) {
+        size_t n = gguf_get_arr_n(g, id);
+        const double* a = (const double*)gguf_get_arr_data(g, id);
         out.assign(a, a + n);
     }
     return out;
@@ -190,8 +194,8 @@ bool ModelLoader::load(const std::string& path) {
         cfg_.head_pos_embed =
                 kv_bool(gguf_, AICORE_DEPTH_KV_HEAD_POS_EMBED, true);
     }
-    cfg_.img_mean = kv_f32_arr(gguf_, AICORE_DEPTH_KV_IMG_MEAN);
-    cfg_.img_std = kv_f32_arr(gguf_, AICORE_DEPTH_KV_IMG_STD);
+    cfg_.img_mean = kv_float_arr(gguf_, AICORE_DEPTH_KV_IMG_MEAN);
+    cfg_.img_std = kv_float_arr(gguf_, AICORE_DEPTH_KV_IMG_STD);
     // The nested-metric converter omits the img mean/std KV, but every DA3
     // checkpoint shares the same ImageNet preprocessing; fall back to the
     // canonical values instead of failing preprocess on the missing KV.
@@ -203,7 +207,7 @@ bool ModelLoader::load(const std::string& path) {
             kv_str(gguf_, AICORE_DEPTH_KV_IMG_RESIZE_MODE, "upper_bound");
     cfg_.checkpoint_name = kv_str(gguf_, AICORE_DEPTH_KV_CHECKPOINT_NAME);
     cfg_.head_max_depth = kv_f32(gguf_, AICORE_DEPTH_KV_HEAD_MAX_DEPTH, 0.f);
-    cfg_.arch = kv_str(gguf_, AICORE_DEPTH_ARCH, "depthanything3");
+    cfg_.arch = kv_str(gguf_, AICORE_DEPTH_KV_ARCH, "depthanything3");
 
     const int64_t nt = gguf_get_n_tensors(gguf_);
     for (int64_t i = 0; i < nt; ++i) {

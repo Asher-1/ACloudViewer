@@ -31,16 +31,20 @@
  */
 
 #include "aicore/aliked_capi.h"
+#include "aicore/anycalib_capi.h"
+#include "aicore/assets_capi.h"
 #include "aicore/attribute_capi.h"
 #include "aicore/backend_capi.h"
 #include "aicore/deeplsd_capi.h"
 #include "aicore/depth_capi.h"
-#include "aicore/depth_image.h"
+#include "aicore/dfine_capi.h"
 #include "aicore/export.h"
 #include "aicore/facedetect_capi.h"
 #include "aicore/gaussian_capi.h"
 #include "aicore/gkd_capi.h"
+#include "aicore/grounding_capi.h"
 #include "aicore/image_view.h"
+#include "aicore/instantmesh_capi.h"
 // NOTE: inference_log.h is intentionally NOT umbrella-included: it depends
 // on <CVLog.h> (libs-layer logging), which lean capi test targets and other
 // non-CVLog consumers do not have on their include path. Include it
@@ -49,7 +53,10 @@
 #include "aicore/lingbot_capi.h"
 #include "aicore/llm_capi.h"
 #include "aicore/loma_capi.h"
+#include "aicore/map_anything_capi.h"
 #include "aicore/model_catalog_capi.h"
+#include "aicore/ocr_capi.h"
+#include "aicore/openpcdet_capi.h"
 #include "aicore/pipeline_timing.h"
 #include "aicore/querysplat_capi.h"
 #include "aicore/reid_capi.h"
@@ -60,7 +67,10 @@
 #include "aicore/runtime_raii.h"
 #include "aicore/sam3_capi.h"
 #include "aicore/sam3d_capi.h"
+#include "aicore/table_capi.h"
 #include "aicore/tagging_capi.h"
 #include "aicore/trellis_capi.h"
+#include "aicore/vision_language_capi.h"
 #include "aicore/vlx_seek_capi.h"
+#include "aicore/wevisone_capi.h"
 #include "aicore/yolo_capi.h"

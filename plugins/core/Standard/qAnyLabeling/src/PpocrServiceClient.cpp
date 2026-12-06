@@ -100,6 +100,36 @@ bool pipelineCapability(const QJsonObject& model) {
            QStringList{"1", "true", "yes", "enabled"}.contains(
                    capability.toString().toCaseFolded());
 }
+// Upstream document_models (66ef84a0) tests `is True` on
+// capabilities.document_inference; any other spelling stays per-page.
+bool documentInference(const QJsonObject& model) {
+    const auto capability =
+            model.value("capabilities").toObject().value("document_inference");
+    return capability.isBool() && capability.toBool();
+}
+QImage decodePage(const QString& path, QString* error) {
+    QImageReader reader(path);
+    reader.setAutoTransform(true);
+    const auto source = reader.read();
+    if (source.isNull()) {
+        *error = reader.errorString();
+        return {};
+    }
+    QImage image(source.size(), QImage::Format_RGB32);
+    image.fill(Qt::white);
+    {
+        QPainter painter(&image);
+        painter.drawImage(0, 0, source);
+    }
+    return image;
+}
+QByteArray pngBase64(const QImage& image) {
+    QByteArray png;
+    QBuffer buffer(&png);
+    buffer.open(QIODevice::WriteOnly);
+    if (!image.save(&buffer, "PNG")) return {};
+    return png.toBase64();
+}
 bool truth(const QJsonValue& value) {
     if (value.isUndefined() || value.isNull()) return false;
     if (value.isBool()) return value.toBool();
@@ -157,7 +187,8 @@ QJsonObject normalizedPage(const QJsonObject& data,
                            const QImage& image,
                            const QString& relativePath,
                            const QString& model,
-                           QString* error) {
+                           QString* error,
+                           bool fitToImageSize = false) {
     QJsonObject page;
     if (data.value("layoutParsingResults").isArray()) {
         for (const auto& value : data.value("layoutParsingResults").toArray())
@@ -179,6 +210,20 @@ QJsonObject normalizedPage(const QJsonObject& data,
         *error = QStringLiteral("Invalid PPOCR page dimensions");
         return {};
     }
+    // The async and document APIs may report a page size other than the
+    // input image; fitToImageSize rescales the blocks onto the image
+    // (upstream fit_to_image_size).
+    const int outWidth = fitToImageSize ? image.width() : width;
+    const int outHeight = fitToImageSize ? image.height() : height;
+    const double scaleX = double(outWidth) / width;
+    const double scaleY = double(outHeight) / height;
+    const bool rescale = outWidth != width || outHeight != height;
+    // Python round is ties-to-even, same as coordinate().
+    const auto rescaled = [](double value) {
+        const double low = std::floor(value), fraction = value - low;
+        return int(low + (fraction > .5 ||
+                          (fraction == .5 && std::fmod(low, 2.) != 0)));
+    };
     QJsonArray blocks;
     const auto rawBlocks = pruned.value("parsing_res_list").toArray();
     for (int i = 0; i < rawBlocks.size(); ++i) {
@@ -211,6 +256,25 @@ QJsonObject normalizedPage(const QJsonObject& data,
             rectangle = bbox(QJsonArray{x1, y1, x2, y2}, width, height);
         }
         if (rectangle.isEmpty()) rectangle = {0, 0, width, height};
+        if (rescale) {
+            for (int i = 0; i < points.size(); ++i) {
+                auto pair = points[i].toArray();
+                pair[0] = qBound(0, rescaled(pair[0].toDouble() * scaleX),
+                                 outWidth);
+                pair[1] = qBound(0, rescaled(pair[1].toDouble() * scaleY),
+                                 outHeight);
+                points[i] = pair;
+            }
+            rectangle = QJsonArray{
+                    qBound(0, rescaled(rectangle[0].toDouble() * scaleX),
+                           outWidth),
+                    qBound(0, rescaled(rectangle[1].toDouble() * scaleY),
+                           outHeight),
+                    qBound(0, rescaled(rectangle[2].toDouble() * scaleX),
+                           outWidth),
+                    qBound(0, rescaled(rectangle[3].toDouble() * scaleY),
+                           outHeight)};
+        }
         const int order = integer(block, "block_order", i + 1, error);
         const int group = integer(block, "group_id", order, error);
         QString label = first(block, {"block_label", "label"}).toCaseFolded();
@@ -247,8 +311,8 @@ QJsonObject normalizedPage(const QJsonObject& data,
     return {{"prunedResult",
              QJsonObject{
                      {"page_count", integer(pruned, "page_count", 1, error)},
-                     {"width", width},
-                     {"height", height},
+                     {"width", outWidth},
+                     {"height", outHeight},
                      {"model_settings", settings},
                      {"parsing_res_list", blocks}}},
             {"markdown", markdown},
@@ -570,6 +634,8 @@ void PpocrServiceClient::beginProbe(const RemoteSettings& settings,
     m_remoteResults = {};
     m_remoteSizes = {};
     m_remoteImages = {};
+    m_remoteDocumentModel = false;
+    m_remoteDocumentMarkdown = {};
     m_probeError = tr("Remote server URL is not configured.");
     auto append = [this](QString url) {
         url = url.trimmed();
@@ -640,7 +706,8 @@ void PpocrServiceClient::probeNext() {
                     models.append(QJsonObject{
                             {"model_id", member.first},
                             {"display_name",
-                             name.isEmpty() ? member.first : name}});
+                             name.isEmpty() ? member.first : name},
+                            {"document_inference", documentInference(model)}});
                 }
                 if (models.isEmpty()) {
                     failed(
@@ -657,6 +724,13 @@ void PpocrServiceClient::probeNext() {
                                             .toObject()
                                             .value("model_id")
                                             .toString();
+                m_remoteDocumentModel = false;
+                for (const auto& value : models) {
+                    const auto model = value.toObject();
+                    if (model.value("model_id") == m_remoteModel)
+                        m_remoteDocumentModel =
+                                model.value("document_inference").toBool();
+                }
                 m_remoteBase = base;
                 if (m_remotePath.isEmpty()) {
                     m_busy = false;
@@ -697,7 +771,16 @@ void PpocrServiceClient::predictRemote() {
     const int pageIndex = m_remoteResults.size();
     if (pageIndex == m_remotePages.size()) {
         const auto name = QFileInfo(m_remotePath).fileName();
-        finish({{"layoutParsingResults", m_remoteResults},
+        auto meta = QJsonObject{
+                {"status", "parsed"},
+                {"source_path", QStringLiteral("files/%1").arg(name)},
+                {"updated_at", ""},
+                {"error_message", ""},
+                {"edited_blocks", QJsonArray()},
+                {"block_image_paths", m_remoteImages},
+                {"pipeline_model", m_remoteModel}};
+        QJsonObject document{
+                {"layoutParsingResults", m_remoteResults},
                 {"preprocessedImages", QJsonArray()},
                 {"dataInfo",
                  QJsonObject{{"type", QFileInfo(name).suffix().compare(
@@ -705,45 +788,38 @@ void PpocrServiceClient::predictRemote() {
                                               ? "pdf"
                                               : "image"},
                              {"numPages", m_remoteResults.size()},
-                             {"pages", m_remoteSizes}}},
-                {"_ppocr_meta",
-                 QJsonObject{
-                         {"status", "parsed"},
-                         {"source_path", QStringLiteral("files/%1").arg(name)},
-                         {"updated_at", ""},
-                         {"error_message", ""},
-                         {"edited_blocks", QJsonArray()},
-                         {"block_image_paths", m_remoteImages},
-                         {"pipeline_model", m_remoteModel}}}},
-               {});
+                             {"pages", m_remoteSizes}}}};
+        if (m_remoteDocumentModel) {
+            // Upstream _normalize_document_result(remote=True).
+            meta.insert("api_mode", "document");
+            meta.insert("api_job_id", "");
+            document.insert("markdown", m_remoteDocumentMarkdown);
+        }
+        document.insert("_ppocr_meta", meta);
+        finish(document, {});
         return;
     }
-    QImageReader reader(m_remotePages[pageIndex]);
-    reader.setAutoTransform(true);
-    const auto source = reader.read();
-    if (source.isNull()) {
-        finish({}, reader.errorString());
+    if (m_remoteDocumentModel) {
+        predictRemoteDocument();
+        return;
+    }
+    QString decodeError;
+    const auto image = decodePage(m_remotePages[pageIndex], &decodeError);
+    if (image.isNull()) {
+        finish({}, decodeError);
         return;
     }
     // One decoded page plus PNG/base64/request buffers at a time; no whole-PDF
     // image list.
-    QImage image(source.size(), QImage::Format_RGB32);
-    image.fill(Qt::white);
-    {
-        QPainter painter(&image);
-        painter.drawImage(0, 0, source);
-    }
-    QByteArray png;
-    QBuffer buffer(&png);
-    buffer.open(QIODevice::WriteOnly);
-    if (!image.save(&buffer, "PNG")) {
+    const auto encoded = pngBase64(image);
+    if (encoded.isEmpty()) {
         finish({}, tr("Could not encode OCR input PNG"));
         return;
     }
     const QJsonObject body{
             {"model", m_remoteModel},
             {"image", QStringLiteral("data:image/png;base64,%1")
-                              .arg(QString::fromLatin1(png.toBase64()))},
+                              .arg(QString::fromLatin1(encoded))},
             {"params",
              QJsonObject{
                      {"page_no", pageIndex + 1},
@@ -786,88 +862,173 @@ void PpocrServiceClient::predictRemote() {
                     finish({}, error);
                     return;
                 }
-                // Build keys through the same duplicate-ID contract used by
-                // rendering/editing.
-                auto markdown = page.value("markdown").toObject();
-                auto images = markdown.value("images").toObject();
-                const auto blocks = PpocrDocument::blocks(
-                        {{"layoutParsingResults", QJsonArray{page}}});
-                auto serverImages = data.value("block_image_paths").toObject();
-                const auto metaImages = data.value("_ppocr_meta")
-                                                .toObject()
-                                                .value("block_image_paths")
-                                                .toObject();
-                for (auto it = metaImages.begin(); it != metaImages.end(); ++it)
-                    serverImages.insert(it.key(), it.value());
-                const auto rawBlocks = page.value("prunedResult")
-                                               .toObject()
-                                               .value("parsing_res_list")
-                                               .toArray();
-                for (const auto& block : blocks) {
-                    if (!QStringList{"image", "header_image", "footer_image"}
-                                 .contains(block.label))
-                        continue;
-                    const QString key = QStringLiteral("page_%1:%2")
-                                                .arg(pageIndex + 1)
-                                                .arg(block.key.section(':', 1));
-                    const auto baseKey = key.section("__dup_", 0, 0);
-                    auto asset = serverImages.value(key).toString();
-                    if (asset.isEmpty())
-                        asset = serverImages.value(baseKey).toString();
-                    const auto canonical =
-                            QFileInfo(root.filePath(asset)).canonicalFilePath();
-                    if (!asset.isEmpty() && QFileInfo(canonical).isFile() &&
-                        canonical.startsWith(root.canonicalPath() + '/')) {
-                        images.insert(key, root.relativeFilePath(canonical));
-                        continue;
-                    }
-                    const auto rectangle =
-                            bbox(rawBlocks[block.index].toObject().value(
-                                         "block_bbox"),
-                                 image.width(), image.height());
-                    if (rectangle.size() != 4) continue;
-                    const QRect crop(
-                            rectangle[0].toInt(), rectangle[1].toInt(),
-                            rectangle[2].toInt() - rectangle[0].toInt(),
-                            rectangle[3].toInt() - rectangle[1].toInt());
-                    if (crop.isEmpty()) continue;
-                    const QString relative =
-                            QStringLiteral(
-                                    "files/__BLOCK_IMAGES_%1/"
-                                    "page_%2_block_%3.png")
-                                    .arg(QFileInfo(m_remotePath).fileName())
-                                    .arg(pageIndex + 1, 3, 10, QChar('0'))
-                                    .arg(block.index + 1, 4, 10, QChar('0'));
-                    if (!QDir().mkpath(QFileInfo(root.filePath(relative))
-                                               .absolutePath())) {
-                        finish({},
-                               tr("Could not create block image directory"));
-                        return;
-                    }
-                    QSaveFile file(root.filePath(relative));
-                    if (!file.open(QIODevice::WriteOnly) ||
-                        !image.copy(crop).save(&file, "PNG") ||
-                        !file.commit()) {
-                        finish({}, tr("Could not save OCR block image"));
-                        return;
-                    }
-                    images.insert(key, relative);
-                }
-                markdown.insert("images", images);
-                page.insert("markdown", markdown);
-                for (auto it = images.begin(); it != images.end(); ++it)
-                    m_remoteImages.insert(it.key(), it.value());
-                const auto pruned = page.value("prunedResult").toObject();
-                m_remoteSizes.append(
-                        QJsonObject{{"width", pruned.value("width")},
-                                    {"height", pruned.value("height")}});
-                m_remoteResults.append(page);
+                if (!appendRemotePage(page, image, pageIndex, data)) return;
                 predictRemote();
             },
             qMax(1, m_remoteSettings.timeoutMs));
     emit progress(tr("Parsing page %1 of %2…")
                           .arg(pageIndex + 1)
                           .arg(m_remotePages.size()));
+}
+
+bool PpocrServiceClient::appendRemotePage(QJsonObject page,
+                                          const QImage& image,
+                                          int pageIndex,
+                                          const QJsonObject& data) {
+    // Build keys through the same duplicate-ID contract used by
+    // rendering/editing.
+    auto markdown = page.value("markdown").toObject();
+    auto images = markdown.value("images").toObject();
+    const auto blocks =
+            PpocrDocument::blocks({{"layoutParsingResults", QJsonArray{page}}});
+    auto serverImages = data.value("block_image_paths").toObject();
+    const auto metaImages = data.value("_ppocr_meta")
+                                    .toObject()
+                                    .value("block_image_paths")
+                                    .toObject();
+    for (auto it = metaImages.begin(); it != metaImages.end(); ++it)
+        serverImages.insert(it.key(), it.value());
+    const auto rawBlocks = page.value("prunedResult")
+                                   .toObject()
+                                   .value("parsing_res_list")
+                                   .toArray();
+    const QDir root(QFileInfo(m_remotePath).absolutePath() + "/..");
+    for (const auto& block : blocks) {
+        if (!QStringList{"image", "header_image", "footer_image"}.contains(
+                    block.label))
+            continue;
+        const QString key = QStringLiteral("page_%1:%2")
+                                    .arg(pageIndex + 1)
+                                    .arg(block.key.section(':', 1));
+        const auto baseKey = key.section("__dup_", 0, 0);
+        auto asset = serverImages.value(key).toString();
+        if (asset.isEmpty()) asset = serverImages.value(baseKey).toString();
+        const auto canonical =
+                QFileInfo(root.filePath(asset)).canonicalFilePath();
+        if (!asset.isEmpty() && QFileInfo(canonical).isFile() &&
+            canonical.startsWith(root.canonicalPath() + '/')) {
+            images.insert(key, root.relativeFilePath(canonical));
+            continue;
+        }
+        const auto rectangle =
+                bbox(rawBlocks[block.index].toObject().value("block_bbox"),
+                     image.width(), image.height());
+        if (rectangle.size() != 4) continue;
+        const QRect crop(rectangle[0].toInt(), rectangle[1].toInt(),
+                         rectangle[2].toInt() - rectangle[0].toInt(),
+                         rectangle[3].toInt() - rectangle[1].toInt());
+        if (crop.isEmpty()) continue;
+        const QString relative =
+                QStringLiteral(
+                        "files/__BLOCK_IMAGES_%1/"
+                        "page_%2_block_%3.png")
+                        .arg(QFileInfo(m_remotePath).fileName())
+                        .arg(pageIndex + 1, 3, 10, QChar('0'))
+                        .arg(block.index + 1, 4, 10, QChar('0'));
+        if (!QDir().mkpath(QFileInfo(root.filePath(relative)).absolutePath())) {
+            finish({}, tr("Could not create block image directory"));
+            return false;
+        }
+        QSaveFile file(root.filePath(relative));
+        if (!file.open(QIODevice::WriteOnly) ||
+            !image.copy(crop).save(&file, "PNG") || !file.commit()) {
+            finish({}, tr("Could not save OCR block image"));
+            return false;
+        }
+        images.insert(key, relative);
+    }
+    markdown.insert("images", images);
+    page.insert("markdown", markdown);
+    for (auto it = images.begin(); it != images.end(); ++it)
+        m_remoteImages.insert(it.key(), it.value());
+    const auto pruned = page.value("prunedResult").toObject();
+    m_remoteSizes.append(QJsonObject{{"width", pruned.value("width")},
+                                     {"height", pruned.value("height")}});
+    m_remoteResults.append(page);
+    return true;
+}
+
+void PpocrServiceClient::predictRemoteDocument() {
+    // Every page is encoded up front: the joint request carries them all in
+    // page order, and the server answers one layout result per page.
+    QJsonArray images;
+    for (const auto& path : m_remotePages) {
+        QString error;
+        const auto image = decodePage(path, &error);
+        if (image.isNull()) {
+            finish({}, error);
+            return;
+        }
+        const auto encoded = pngBase64(image);
+        if (encoded.isEmpty()) {
+            finish({}, tr("Could not encode OCR input PNG"));
+            return;
+        }
+        images.append(QString::fromLatin1(encoded));
+    }
+    const QJsonObject body{{"model", m_remoteModel},
+                           {"images", images},
+                           {"params", QJsonObject{}}};
+    watch(
+            m_network.post(serverRequest(m_remoteBase + "/v1/predict/document",
+                                         m_remoteSettings.apiKey),
+                           QJsonDocument(body).toJson(QJsonDocument::Compact)),
+            [this](const QByteArray& bytes) {
+                QJsonParseError parseError;
+                const auto json = QJsonDocument::fromJson(bytes, &parseError);
+                if (parseError.error != QJsonParseError::NoError ||
+                    !json.isObject()) {
+                    finish({}, tr("Invalid remote inference response"));
+                    return;
+                }
+                const auto object = json.object();
+                if (object.contains("success") &&
+                    !truth(object.value("success"))) {
+                    const auto message = first(object.value("error").toObject(),
+                                               {"message"});
+                    finish({}, message.isEmpty()
+                                       ? tr("Document inference failed")
+                                       : message);
+                    return;
+                }
+                const auto data = object.value("data").toObject();
+                const auto results =
+                        data.value("layoutParsingResults").toArray();
+                if (results.isEmpty() ||
+                    results.size() != m_remotePages.size()) {
+                    finish({}, tr("Parsed page count does not match input "
+                                  "document"));
+                    return;
+                }
+                const QDir root(QFileInfo(m_remotePath).absolutePath() + "/..");
+                for (int i = 0; i < results.size(); ++i) {
+                    QString error;
+                    const auto image = decodePage(m_remotePages[i], &error);
+                    if (image.isNull()) {
+                        finish({}, error);
+                        return;
+                    }
+                    auto page = normalizedPage(
+                            {{"layoutParsingResults", QJsonArray{results[i]}}},
+                            image, root.relativeFilePath(m_remotePages[i]),
+                            m_remoteModel, &error, /*fitToImageSize=*/true);
+                    if (!error.isEmpty()) {
+                        finish({}, error);
+                        return;
+                    }
+                    auto pruned = page.value("prunedResult").toObject();
+                    auto settings = pruned.value("model_settings").toObject();
+                    if (!settings.contains("api_mode"))
+                        settings.insert("api_mode", "document");
+                    pruned.insert("model_settings", settings);
+                    page.insert("prunedResult", pruned);
+                    if (!appendRemotePage(page, image, i, data)) return;
+                }
+                m_remoteDocumentMarkdown = data.value("markdown").toObject();
+                predictRemote();
+            },
+            qMax(1, m_remoteSettings.documentTimeoutMs));
+    emit progress(tr("Parsing %1 pages jointly…").arg(m_remotePages.size()));
 }
 
 void PpocrServiceClient::cancel() { finish({}, tr("Parsing cancelled")); }

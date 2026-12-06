@@ -82,6 +82,12 @@ public:
     //! Returns polygon mesh (if any)
     inline const ccMesh* getPolygon() const { return m_polygonMesh; }
 
+    //! Returns the facet that owns this polygon or contour.
+    static const ccFacet* FromComponent(const ccHObject* object);
+
+    //! Returns the scene group whose lighting the polygon inherits.
+    static const ccHObject* PolygonGroup(const ccHObject* object);
+
     //! Returns contour polyline (if any)
     inline ccPolyline* getContour() { return m_contourPolyline; }
     //! Returns contour polyline (if any)

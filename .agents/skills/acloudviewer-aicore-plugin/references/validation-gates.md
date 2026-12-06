@@ -52,6 +52,42 @@ sha256 of any submodule working-tree diff) and fails when the reference
 binary is older than any file it is compiled from: a source pin over a stale
 binary certifies a different program (`run_map_anything_upstream_parity.py`).
 
+A bit-exact (`max_diff <= 0`) claim is only meaningful when the reference
+itself is deterministic across backends. When the upstream program's own
+backends disagree (map-anything-ggml pi4: cpu-vs-cuda depth mean |diff| 0.53,
+31% of pixels off by >1%, pose translation 0.30), measure that
+cross-backend spread first, then gate AICore-vs-same-backend-reference with
+a tolerance bound strictly inside it (mean |diff| per tensor plus an
+in-tolerance pixel fraction), and report a single normalized margin
+(`bound_ratio <= 1`; `inf` under the bit-exact profile) so the manifest
+check stays a scalar. Record the spread in the comparator profile comment;
+never widen a bit-exact profile to absorb an unexplained residual.
+
+Whether an upstream row is bit-exact against a differently built reference
+ggml is a per-(model, backend) fact, not a quant-class rule. Measure every
+catalog row on every backend first; list the measured non-bit-exact rows in
+one explicit routing table (`run_map_anything_upstream_parity.GGML_DRIFT_ROWS`)
+and keep `atol 0` as the default for everything else. Measure every row:
+extrapolating a CPU result to the GPU rows that were not run produced a
+false "bit-exact" claim. Map-anything-ggml examples that broke class rules:
+dust3r/omega/vggt-1b are bit-exact everywhere while the mapanything family
+(1.9e-6 pose) and `pi3-f16` (not `pi3-q8_0`) drift on CUDA/Vulkan;
+`pi3x-q8_0` is bit-exact on Vulkan while pi3x f16/q6_K are not. Mechanisms
+behind the measured rows (CPU K-quant native vec_dot with Q8_K activation
+quantization, reference CUDA `-use_fast_math` feeding pi3x's `exp(z)`, CPU
+F32 reduction order) explain the residues but do not predict the rows. A
+unit test must cross-check every routing-table stem against the owning
+catalog source so a retired model cannot linger.
+
+Exact repeated-forward and context-recreation hashes also require every
+run to execute the same program state. A graph whose widths follow
+data-dependent capacities must re-derive them from the run's own inputs and
+never carry them across runs: a GEMM selects its kernel from its column
+count, so capacities that only grew made the second run of a pi4 context
+differ from the first on CUDA and Vulkan while a fresh process stayed
+deterministic (`test_map_anything_capi_load` covers it with two runs and a
+recreated context; fix the owner, do not relax the hash).
+
 Every model glob of a selected task (`model_glob`, `owned_globs`,
 `covered_globs`, `required_globs`, `light_globs`) must match at least one
 `test_catalog_dump_urls --json` row; the preflight fails closed on a pattern

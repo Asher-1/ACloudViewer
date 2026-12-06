@@ -1,0 +1,28 @@
+diff --git a/src/ggml-metal/ggml-metal-device.cpp b/src/ggml-metal/ggml-metal-device.cpp
+--- a/src/ggml-metal/ggml-metal-device.cpp
++++ b/src/ggml-metal/ggml-metal-device.cpp
+@@ -1023,13 +1023,20 @@
+     // ACV 0034: honor the GGML_PREC_F32 accumulator contract (op params slot
+     // 0, set by ggml_mul_mat_set_prec / ggml_prec_set_acc). The stock f32_f32
+     // kernel rounds both operands to half for the tensor-core multiply; the
+-    // _prec variant keeps them in float. Force element-wise input loads for
+-    // the float variant: float2x4 device reads need 32-byte row alignment,
+-    // which the vectorized path cannot guarantee for arbitrary K.
++    // _prec variant keeps them in float.
+     const bool prec_f32 = tsrc0 == GGML_TYPE_F32 && tsrc1 == GGML_TYPE_F32 &&
+                           ggml_get_op_params_i32(op, 0) == GGML_PREC_F32;
+ 
+-    const bool bc_inp = prec_f32 || op->src[0]->ne[0] % 32 != 0;
++    // ACV 0036: the _prec variant originally forced element-wise (scalar)
++    // input loads for every K, fearing float2x4 device reads need 32-byte row
++    // alignment. A 32-element K multiple already gives 128-byte rows, which
++    // satisfies the float2x4 (and half2x4) vector loads, so the aligned case
++    // can use the vectorized path. This is a pure load-width change: the
++    // operands and the simdgroup_float8x8 accumulation stay true F32, so the
++    // result is bit-exact (sam3d SS/SLat 25-step dumps rel_rmse = 0) while the
++    // F32 GEMM runs ~2x faster (M2 Max single-object 290s -> 151s). Unaligned
++    // K still falls back to scalar loads.
++    const bool bc_inp = op->src[0]->ne[0] % 32 != 0;
+ 
+     constexpr int NRA = SZ_SIMDGROUP * N_MM_BLOCK_Y * N_MM_SIMD_GROUP_Y;
+     constexpr int NRB = SZ_SIMDGROUP * N_MM_BLOCK_X * N_MM_SIMD_GROUP_X;

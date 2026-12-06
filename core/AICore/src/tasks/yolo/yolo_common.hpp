@@ -1,6 +1,5 @@
 #pragma once
 
-
 // ----------------------------------------------------------------------------
 // -                        CloudViewer: www.cloudViewer.org                  -
 // ----------------------------------------------------------------------------
@@ -23,7 +22,6 @@
 
 #include "aicore/yolo_capi.h"
 #include "common/aicore_log.hpp"
-
 #include "ggml.h"
 
 namespace yolo {
@@ -39,21 +37,18 @@ void logf(int level, const char* fmt, ...);
 void set_log_level(int level);
 int get_log_level();
 
-#define YOLO_LOG_DEBUG(...)                                                    \
-    ::yolo::logf(AICORE_LOG_LEVEL_DEBUG, __VA_ARGS__)
-#define YOLO_LOG_INFO(...)                                                     \
-    ::yolo::logf(AICORE_LOG_LEVEL_INFO, __VA_ARGS__)
-#define YOLO_LOG_WARN(...)                                                     \
-    ::yolo::logf(AICORE_LOG_LEVEL_WARN, __VA_ARGS__)
-#define YOLO_LOG_ERROR(...)                                                    \
-    ::yolo::logf(AICORE_LOG_LEVEL_ERROR, __VA_ARGS__)
+#define YOLO_LOG_DEBUG(...) ::yolo::logf(AICORE_LOG_LEVEL_DEBUG, __VA_ARGS__)
+#define YOLO_LOG_INFO(...) ::yolo::logf(AICORE_LOG_LEVEL_INFO, __VA_ARGS__)
+#define YOLO_LOG_WARN(...) ::yolo::logf(AICORE_LOG_LEVEL_WARN, __VA_ARGS__)
+#define YOLO_LOG_ERROR(...) ::yolo::logf(AICORE_LOG_LEVEL_ERROR, __VA_ARGS__)
 
 // SessionOptions: explicit typed configuration (no env vars) -----------------
 
 struct SessionOptions {
-    int threads = 0;             // <=0: hardware default
-    int input_w = 0;             // 0: square imgsz stored in the GGUF metadata
+    int threads = 0;  // <=0: hardware default
+    int input_w = 0;  // 0: square imgsz stored in the GGUF metadata
     int input_h = 0;
+    bool letterbox_auto = true;  // false: fixed configured export canvas
     int log_level = 1;           // 0=DEBUG,1=INFO,2=WARN,3=ERROR
     bool keep_all_ops = false;   // debug: keep every op output alive
     bool profile_ops = false;    // debug: per-op wall-time table
@@ -92,18 +87,18 @@ struct Detection {
     float x1, y1, x2, y2;  // pixels in the original input image
     float score;           // max class probability after sigmoid
     int class_id;
-    int anchor = -1;       // index into the raw [no, na] output; -1 = not tracked
+    int anchor = -1;  // index into the raw [no, na] output; -1 = not tracked
 };
 
 // Letterbox geometry shared by detect (box unscaling) and depth (canvas
 // restore): one description must serve both tasks for a given input.
 struct LetterboxInfo {
-    float scale;   // resized / original
-    int pad_w;     // left padding in pixels (right may differ by 1px)
+    float scale;  // resized / original
+    int pad_w;    // left padding in pixels (right may differ by 1px)
     int pad_h;
-    int new_w;     // resized dims before padding
+    int new_w;  // resized dims before padding
     int new_h;
-    int imgsz_w;   // padded canvas dims
+    int imgsz_w;  // padded canvas dims
     int imgsz_h;
 };
 
@@ -120,13 +115,22 @@ struct ModelMeta {
     std::string text_model;
     bool has_text_input = false;
     int nc = 80;
-    int nm = 0;          // mask prototypes (0 for detect/depth)
-    int nk = 0;          // pose: keypoint values (kpt_shape[0]*kpt_shape[1])
-    int kpt_ndim = 0;    // pose: dims per keypoint (2 = xy, 3 = xy+visible)
-    int ne = 0;          // obb: angle channels (1)
+    int nm = 0;         // mask prototypes (0 for detect/depth)
+    int nk = 0;         // pose: keypoint values (kpt_shape[0]*kpt_shape[1])
+    int kpt_ndim = 0;   // pose: dims per keypoint (2 = xy, 3 = xy+visible)
+    int kpt_scale = 1;  // pose raw coordinates: 1 for Pose26, 2 for Pose
+    std::vector<std::string> keypoint_names;
+    std::string pose_annotation_style;
+    int ne = 0;                 // obb: one angle or 180 CSL bins
+    bool angle_logits = false;  // OBB sigmoid/pi encoding; OBB26 uses radians
+    bool classify_crop_first = false;
     int nl = 3;
     int imgsz = 640;
+    int input_width = 640;
+    int input_height = 640;
     int reg_max = 16;
+    int anchors_per_cell = 1;
+    std::vector<int64_t> anchor_wh;
     bool end2end = false;
     int max_det = 300;
     std::vector<float> strides;
@@ -138,13 +142,14 @@ struct ModelMeta {
 // One node of the op-graph vocabulary written by the upstream converter
 // (scripts/convert_yolo_to_gguf.py).
 struct OpDef {
-    std::string type;  // conv|dwconv|maxpool|concat|upsample|interpolate|conv_transpose|add|slice|psa_attention|detect|depth
-    std::vector<int> inputs;                     // op indices; -1 = graph input image
-    std::map<std::string, int64_t> iparams;      // ints
-    std::map<std::string, double> fparams;       // floats
+    std::string
+            type;  // conv|dwconv|maxpool|concat|upsample|interpolate|conv_transpose|add|slice|psa_attention|detect|depth
+    std::vector<int> inputs;  // op indices; -1 = graph input image
+    std::map<std::string, int64_t> iparams;               // ints
+    std::map<std::string, double> fparams;                // floats
     std::map<std::string, std::vector<int64_t>> aparams;  // int arrays (s/p/d)
-    std::map<std::string, std::string> sparams;  // strings (act)
-    std::vector<std::string> tensor_names;       // w, b, qkv_w, ...
+    std::map<std::string, std::string> sparams;           // strings (act)
+    std::vector<std::string> tensor_names;                // w, b, qkv_w, ...
 
     int64_t ip(const std::string& k, int64_t def = 0) const {
         auto it = iparams.find(k);
@@ -167,9 +172,9 @@ struct OpDef {
 // the GGUF on demand.
 struct HostTensor {
     std::vector<uint8_t> data;
-    ggml_type type = GGML_TYPE_F32;   // current (possibly backend-preprocessed)
+    ggml_type type = GGML_TYPE_F32;  // current (possibly backend-preprocessed)
     ggml_type file_type = GGML_TYPE_F32;  // original type stored in the GGUF
-    int64_t ne[4] = {1, 1, 1, 1};     // ggml order: ne[0] fastest
+    int64_t ne[4] = {1, 1, 1, 1};         // ggml order: ne[0] fastest
     std::string name;
     size_t file_offset = 0;  // absolute GGUF file offset (for on-demand reload)
 };
@@ -216,7 +221,7 @@ struct Clock {
     Clock() : t0(std::chrono::steady_clock::now()) {}
     double ms_since() const {
         return std::chrono::duration<double, std::milli>(
-                   std::chrono::steady_clock::now() - t0)
+                       std::chrono::steady_clock::now() - t0)
                 .count();
     }
     static std::chrono::steady_clock::time_point now() {

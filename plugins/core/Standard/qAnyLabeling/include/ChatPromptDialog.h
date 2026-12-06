@@ -13,6 +13,8 @@ class QWidget;
 
 // Shared remote-service configuration for VQA and arbitrary-category VLM
 // classification. Local inference still goes through public AICore APIs.
+// A non-null concurrency pointer adds the batch "Concurrent requests" field
+// (upstream MultiTaskAIDialog, range 1-8, default 2).
 struct AnnotationChatRequest {
     ChatServiceClient::Settings settings;
     QString prompt;
@@ -23,4 +25,5 @@ struct AnnotationChatRequest {
 bool configureAnnotationChatRequest(QWidget* parent,
                                     const QString& title,
                                     const QString& prompt,
-                                    AnnotationChatRequest* request);
+                                    AnnotationChatRequest* request,
+                                    int* concurrency = nullptr);

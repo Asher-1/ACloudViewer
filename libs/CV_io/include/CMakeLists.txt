@@ -35,5 +35,9 @@ target_sources( ${PROJECT_NAME}
 
 target_include_directories( ${PROJECT_NAME}
 	PUBLIC
-	    ${CMAKE_CURRENT_LIST_DIR}
+	    $<BUILD_INTERFACE:${CMAKE_CURRENT_LIST_DIR}>
+	    $<INSTALL_INTERFACE:${CloudViewer_INSTALL_INCLUDE_DIR}/CV_io>
 )
+install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/
+        DESTINATION ${CloudViewer_INSTALL_INCLUDE_DIR}/CV_io
+        FILES_MATCHING PATTERN "*.h")

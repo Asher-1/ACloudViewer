@@ -8981,7 +8981,7 @@ diff --git a/src/ggml-cuda/rmbg-deform-im2col.cu b/src/ggml-cuda/rmbg-deform-im2
 new file mode 100644
 --- /dev/null
 +++ b/src/ggml-cuda/rmbg-deform-im2col.cu
-@@ -0,0 +1,610 @@
+@@ -0,0 +1,622 @@
 +#include "rmbg-deform-im2col.cuh"
 +
 +#include <cstdio>
@@ -9444,6 +9444,14 @@ new file mode 100644
 +    rmbg_swin_pack_kernel<<<pack_blocks, threads, 0, ctx.stream()>>>(
 +        (const float *) input->data, packed.get(), C, H, W, Hp, Wp, ws, shift, nW);
 +
++    // Honor the task's per-session precision contract without changing other ops.
++    const bool strict = std::strstr(ggml_get_name(dst), "_strict") != nullptr;
++    cublasMath_t previous = CUBLAS_DEFAULT_MATH;
++    if (strict) {
++        CUBLAS_CHECK(cublasGetMathMode(ctx.cublas_handle(), &previous));
++        CUBLAS_CHECK(cublasSetMathMode(ctx.cublas_handle(), CUBLAS_DEFAULT_MATH));
++    }
++
 +    rmbg_swin_gemm(ctx, (const float *) qkv_weight->data, packed.get(), qkv.get(),
 +                   3 * C, cols, C, qkv_nn);
 +    const int qkv_blocks = (int) std::min<int64_t>(
@@ -9478,6 +9486,10 @@ new file mode 100644
 +        projected.get(), (const float *) proj_bias->data, C, cols);
 +    rmbg_swin_unpack_kernel<<<pack_blocks, threads, 0, ctx.stream()>>>(
 +        projected.get(), (float *) dst->data, C, H, W, Hp, Wp, ws, shift);
++
++    if (strict) {
++        CUBLAS_CHECK(cublasSetMathMode(ctx.cublas_handle(), previous));
++    }
 +}
 +
 +bool ggml_cuda_is_rmbg_patch_merge(const ggml_tensor * dst) {

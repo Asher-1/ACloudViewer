@@ -1,0 +1,24 @@
+diff --git a/src/ggml-metal/ggml-metal-fusion.cpp b/src/ggml-metal/ggml-metal-fusion.cpp
+--- a/src/ggml-metal/ggml-metal-fusion.cpp
++++ b/src/ggml-metal/ggml-metal-fusion.cpp
+@@ -151,6 +151,20 @@
+ 
+         if (nodes[j]->type != GGML_TYPE_F32) {
+             return false;
++        }
++
++        // ACV 0035: the fused kernel evaluates norm(x)*f0 + f1 in one pass
++        // and never materializes the intermediate chain outputs. A MUL/ADD
++        // operand that reads such an intermediate (e.g. the DiT modulate
++        // pattern add(mul(norm(x), scale), norm(x))) would read an unwritten
++        // buffer, so reject the fusion when src1 is any earlier chain node
++        // or a view of one.
++        for (const ggml_tensor * s = nodes[j]->src[1]; s; s = s->view_src) {
++            for (int k = 0; k < j; k++) {
++                if (s == nodes[k]) {
++                    return false;
++                }
++            }
+         }
+     }
+ 

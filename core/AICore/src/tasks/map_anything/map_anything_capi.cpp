@@ -61,10 +61,10 @@ map_anything::LogLevel log_level_from_int(int level) {
 int32_t pose_stride_for(const std::string& architecture) {
     // Layout contract (see aicore/map_anything_capi.h):
     //   vggt_omega / vggt      -> pose_enc [n*9]
-    //   pi3 / pi3x / mapanything -> camera-to-world 4x4 [n*16]
+    //   pi3 / pi3x / pi4 / mapanything -> camera-to-world 4x4 [n*16]
     //   dust3r                 -> no pose head
     if (architecture == "pi3" || architecture == "pi3x" ||
-        architecture == "mapanything") {
+        architecture == "pi4" || architecture == "mapanything") {
         return 16;
     }
     if (architecture == "dust3r") return 0;
@@ -82,6 +82,9 @@ struct aicore_map_anything_options {
     std::string resize_mode = "balanced";
     int log_level = 1;
     std::string dump_dir;
+    int tracking = 0;     // pi4 dense motion tracking head
+    int query_frame = 0;  // tracked (reference) sampled-frame index
+    int island_off = 0;   // debug F16 island A/B mask (DUMP builds only)
 };
 
 struct aicore_map_anything_ctx {
@@ -97,6 +100,9 @@ struct aicore_map_anything_ctx {
     int image_size = 0;  // resolved option snapshot
     std::string resize_mode = "balanced";
     std::string dump_dir;
+    int tracking = 0;
+    int query_frame = 0;
+    int island_off = 0;
     std::string last_error;
 
     // Context-owned result store of the most recent successful run. The
@@ -129,6 +135,9 @@ int ensure_runtime(aicore_map_anything_ctx* ctx, int s, int h, int w) {
     ctx->cur_s = ctx->cur_h = ctx->cur_w = 0;
     map_anything::RuntimeOptions opts;
     opts.dump_dir = ctx->dump_dir;
+    opts.tracking = ctx->tracking != 0 && s >= 2;
+    opts.query_frame = ctx->query_frame;
+    opts.island_off = ctx->island_off;
     ctx->runtime.reset(new map_anything::VGGTRuntime(*ctx->model, ctx->backend,
                                                      s, h, w, opts));
     if (!ctx->runtime->valid()) {
@@ -275,6 +284,19 @@ AICORE_CAPI void aicore_map_anything_options_set_dump_dir(
     if (opts != nullptr) opts->dump_dir = dir != nullptr ? dir : "";
 }
 
+AICORE_CAPI void aicore_map_anything_options_set_tracking(
+        aicore_map_anything_options* opts, int enable, int query_frame) {
+    if (opts == nullptr) return;
+    opts->tracking = enable ? 1 : 0;
+    opts->query_frame = query_frame > 0 ? query_frame : 0;
+}
+
+AICORE_CAPI void aicore_map_anything_options_set_island_off(
+        aicore_map_anything_options* opts, int mask) {
+    if (opts == nullptr || mask < 0) return;
+    opts->island_off = mask;
+}
+
 AICORE_CAPI aicore_map_anything_ctx* aicore_map_anything_load_opts(
         const char* gguf_path, const aicore_map_anything_options* opts) {
     if (gguf_path == nullptr) return nullptr;
@@ -291,12 +313,15 @@ AICORE_CAPI aicore_map_anything_ctx* aicore_map_anything_load_opts(
                                ? opts->resize_mode
                                : "balanced";
     ctx->dump_dir = opts != nullptr ? opts->dump_dir : "";
+    ctx->tracking = opts != nullptr ? opts->tracking : 0;
+    ctx->query_frame = opts != nullptr ? opts->query_frame : 0;
+    ctx->island_off = opts != nullptr ? opts->island_off : 0;
     map_anything::set_log_level(
             log_level_from_int(opts != nullptr ? opts->log_level : 1));
     if (ctx->resize_mode != "balanced" && ctx->resize_mode != "max_size" &&
-        ctx->resize_mode != "square") {
+        ctx->resize_mode != "max_size_nocrop" && ctx->resize_mode != "square") {
         ctx->last_error = "unknown resize mode '" + ctx->resize_mode +
-                          "' (balanced|max_size|square)";
+                          "' (balanced|max_size|max_size_nocrop|square)";
         return ctx;  // not ready; last_error carries the reason
     }
     // VRAM admission guard (same contract as gkd/yolo: a fatal backend
@@ -416,11 +441,13 @@ AICORE_CAPI int aicore_map_anything_run_images(aicore_map_anything_ctx* ctx,
     int image_size = ctx->image_size;
     if (image_size <= 0) {
         // Checkpoint's nominal resolution (dust3r ships 512_dpt; the omega
-        // variants name their nominal resolution; everything else gates at
-        // 518) — same contract as the upstream C API.
+        // variants name their nominal resolution; pi4 trains at 512 and
+        // requires patch multiples; everything else gates at 518) — same
+        // contract as the upstream C API.
         image_size =
                 ctx->model->meta.architecture == "dust3r" ||
-                                ctx->model->meta.architecture == "vggt_omega"
+                                ctx->model->meta.architecture == "vggt_omega" ||
+                                ctx->model->meta.architecture == "pi4"
                         ? 512
                         : 518;
     }
@@ -586,6 +613,47 @@ AICORE_CAPI const float* aicore_map_anything_result_text_embedding(
     return ctx->out.text_embedding.data();
 }
 
+// pi4 tracking outputs: NULL unless the last run produced them.
+AICORE_CAPI const float* aicore_map_anything_result_tracks(
+        const aicore_map_anything_ctx* ctx) {
+    if (ctx == nullptr || !ctx->has_result || ctx->out.tracks.empty()) {
+        return nullptr;
+    }
+    return ctx->out.tracks.data();
+}
+
+AICORE_CAPI const float* aicore_map_anything_result_visibility(
+        const aicore_map_anything_ctx* ctx) {
+    if (ctx == nullptr || !ctx->has_result || ctx->out.visibility.empty()) {
+        return nullptr;
+    }
+    return ctx->out.visibility.data();
+}
+
+AICORE_CAPI const float* aicore_map_anything_result_track_conf(
+        const aicore_map_anything_ctx* ctx) {
+    if (ctx == nullptr || !ctx->has_result || ctx->out.track_conf.empty()) {
+        return nullptr;
+    }
+    return ctx->out.track_conf.data();
+}
+
+AICORE_CAPI const float* aicore_map_anything_result_dynamic_mask(
+        const aicore_map_anything_ctx* ctx) {
+    if (ctx == nullptr || !ctx->has_result || ctx->out.dynamic_mask.empty()) {
+        return nullptr;
+    }
+    return ctx->out.dynamic_mask.data();
+}
+
+AICORE_CAPI const float* aicore_map_anything_result_tracks_3d(
+        const aicore_map_anything_ctx* ctx) {
+    if (ctx == nullptr || !ctx->has_result || ctx->out.tracks_3d.empty()) {
+        return nullptr;
+    }
+    return ctx->out.tracks_3d.data();
+}
+
 AICORE_CAPI int aicore_map_anything_last_pipeline_timings(
         const aicore_map_anything_ctx* ctx,
         aicore_pipeline_timings* out_timings) {
@@ -607,6 +675,7 @@ aicore_map_anything_context_default_image_size(aicore_map_anything_ctx* ctx) {
     // Same dispatch as the typed run path (see aicore_map_anything_capi.h).
     if (ctx->model->meta.architecture == "dust3r") return 512;
     if (ctx->model->meta.architecture == "vggt_omega") return 512;
+    if (ctx->model->meta.architecture == "pi4") return 512;
     return 518;
 }
 

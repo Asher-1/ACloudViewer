@@ -34,6 +34,10 @@ namespace map_anything {
 //     tokens; mixed sizes white-padded to a common size.
 //   max_size: longest side = image_resolution, other side rounded to a
 //     patch multiple; mixed sizes white-padded to a common size.
+//   max_size_nocrop: the max_size shape without the aspect crop (the
+//     official Pi4 Space load_images target: scale = max_size / longest
+//     side, each side round(v*scale/16)*16, full frame kept).
+//   square: original VGGT load_and_preprocess_images_square.
 // Bicubic resize; returns (S, 3, H, W) floats in [0, 1] plus the common
 // H, W. When \p valid_sizes is non-null it receives, per view, the
 // RESIZED content size (w, h) BEFORE the centered white pad to the common

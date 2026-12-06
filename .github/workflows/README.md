@@ -8,20 +8,20 @@ job uploads (artifacts and releases).
 
 | Workflow | File | Triggers | Runner(s) | Matrix / cells | Jobs |
 |---|---|---|---|---|---|
-| Windows | `windows.yml` | `workflow_dispatch` (`developer_build`, `cold_build`), `schedule` (Mon 03:00 UTC, cold-build gate), `push: main`, `release: released`, `pull_request` | `windows-2022` | app: `CONFIG` (Release/Debug) x `BUILD_CUDA_MODULE` (ON/OFF), py3.12; agent: CUDA ON/OFF; wheel: CUDA ON x py3.10–3.12 (PR: py3.12); test-wheel: py3.10–3.12 (PR: py3.12) | `windows`, `agent-integration`, `build-wheel`, `test-wheel` |
-| Ubuntu | `ubuntu.yml` | `workflow_dispatch`, `push: main`, `release: released`, `pull_request` | `ubuntu-latest` (+ `ubuntu-20.04/22.04/24.04` for agent job) | docker: `cpu-focal`, `cpu-jammy`, `cpu-noble` | `skip-check`, `build-and-run-docker`, `agent-integration`, `aicore-tests` |
-| Ubuntu CUDA | `ubuntu-cuda.yml` | same as Ubuntu | `ubuntu-latest` | docker: `cuda-focal`, `cuda-jammy`, `cuda-noble` | `skip-check`, `build-and-run-docker` |
-| Ubuntu Wheel | `ubuntu-wheel.yml` | `workflow_dispatch`, `push: main`, `release: released`, `pull_request` | `ubuntu-latest` (test: `ubuntu-22.04`) | wheel: py3.10–3.13 (PR: py3.12 only); fork PRs skipped | `skip-check`, `build-wheel`, `test-wheel` |
-| MacOS | `macos.yml` | `workflow_dispatch`, `push: main`, `release: released`, `pull_request` | macOS runners (`runner.arch` = ARM64/X64) | app: py3.12; wheel: py3.10–3.12 (PR: py3.12) | `MacOS`, `agent-integration` (macos-15), `build-wheel`, `test-wheel` |
+| Windows | `windows.yml` | `workflow_dispatch` (`developer_build`, `cold_build`), `schedule` (Mon 03:00 UTC, cold-build gate), `push: main`, `release: released`, `pull_request` | `windows-2022` | app: `CONFIG` (Release/Debug) x `BUILD_CUDA_MODULE` (ON/OFF), py3.13 only; agent: CUDA ON/OFF; wheel: CUDA ON x py3.10–3.13 (PR: py3.13); test-wheel: py3.10–3.13 (PR: py3.13) | `windows`, `agent-integration`, `build-wheel`, `test-wheel` |
+| Ubuntu | `ubuntu.yml` | `workflow_dispatch`, `push: main`, `release: released`, `pull_request` | `ubuntu-latest` (+ `ubuntu-20.04/22.04/24.04` for agent job) | docker: `cpu-focal`, `cpu-jammy`, `cpu-noble` (app: py3.13 via pyenv) | `skip-check`, `build-and-run-docker`, `agent-integration`, `aicore-tests` |
+| Ubuntu CUDA | `ubuntu-cuda.yml` | same as Ubuntu | `ubuntu-latest` | docker: `cuda-focal`, `cuda-jammy`, `cuda-noble` (app: py3.13 via pyenv) | `skip-check`, `build-and-run-docker` |
+| Ubuntu Wheel | `ubuntu-wheel.yml` | `workflow_dispatch`, `push: main`, `release: released`, `pull_request` | build: `ubuntu-latest` + Docker; test: focal build container, jammy/noble/resolute matching hosted release | focal/jammy/noble/resolute × py3.10–3.13 (non-main: py3.13); CPU + CUDA packages; fork PRs skipped | `skip-check`, `build-wheel` (includes focal runtime tests), `test-wheel` |
+| MacOS | `macos.yml` | `workflow_dispatch`, `push: main`, `release: released`, `pull_request` | `macos-15` arm64 | app: py3.13 only; wheel: py3.10–3.13 (PR: py3.13) | `MacOS`, `agent-integration` (macos-15), `build-wheel`, `test-wheel` |
 | CodeQL Security Analysis | `codeql.yml` | `push: main`, `pull_request: main`, `schedule` (Mon 00:00 UTC), `workflow_dispatch` (`cpp-optimization`) | `ubuntu-24.04` | Python + C/C++ analyses | `analyze-python`, `analyze-cpp` |
 | Documentation | `documentation.yml` | `workflow_dispatch`, `push: main`, `pull_request`, `release` | `ubuntu-latest` | — | `build-docs`, `deploy-docs` |
 | Style Check | `style.yml` | `workflow_dispatch`, `push: main`, `pull_request` | `ubuntu-latest` | — | `style-check` (auto-formats PR branches, plus Vulkan/RealSense script checks) |
 | Agent Integration | `agent-integration.yml` | `workflow_dispatch`, `push`/`pull_request` with `agent-integration/**`, `core/AICore/**`, plugin/AICore paths | per matrix | OS x Python (newest interpreter on macOS/Windows) | `test-basic` (Level 1+2+5), more levels |
-| Prebuild Ubuntu deps (VTK/PCL) | `prebuild-deps.yml` | `workflow_dispatch` only | docker (ubuntu) | per-codename tarball `vtk-pcl-deps-<codename>-vtk9.3.1-pcl1.14.1.tar.gz` | single build job (skips when the asset already exists) |
+| Prebuild App deps (VTK/PCL) | `app-prebuild-deps.yml` | `workflow_dispatch` only | docker (ubuntu) + `windows-2022` | Linux: per-codename tarball `vtk-pcl-deps-<codename>-vtk9.3.1-pcl1.14.1.tar.gz`; Windows: `vtk_9.3_win_shared.tar.gz` (Qt6-linked) | Linux job skips when the asset already exists; Windows job re-publishes on every dispatch (macOS app uses conda pcl/vtk instead — no packaging job) |
 | Update Downloads Data | `update-downloads.yml` | `workflow_run` after Windows/MacOS/Ubuntu (main-branch completions only), `release` events, `workflow_dispatch` | `ubuntu-latest` | — | refreshes `downloads_data.json` |
 | Clean release | `update-release.yml` | `workflow_run` after Windows/MacOS/Ubuntu/Ubuntu CUDA/Ubuntu Wheel (main-branch completions only) | `ubuntu-latest` | — | idempotent release-asset cleanup |
 | npm publish | `npm-publish.yml` | `push: main` (npm/**), tags `npm-v*`, `workflow_dispatch`, `workflow_run` after the 5 uploaders (main-branch completions only), `release: published` (targeting main) | `ubuntu-latest` | — | `uploaders-complete` gate, `publish` (reconciles stable/`next` channels on npmjs + GitHub Packages mirror) |
-| VTK Packages | `vtk_packages.yml` | `workflow_dispatch` only | Linux / Windows / macOS | per-OS VTK archives | `Linux`, `Windows`, `MacOS` |
+| Wheel VTK Packages (static, no Qt) | `wheel-vtk-package.yml` | `workflow_dispatch` only | `ubuntu-latest` + Ubuntu 20.04 Docker | Linux static VTK archive (Windows shares the app archive; macOS uses conda — see §6) | `Linux` |
 | WebRTC | `webrtc.yml` | `workflow_dispatch` only (pin commits) | Linux / Windows | — | WebRTC static libs build |
 
 Notes:
@@ -31,6 +31,39 @@ Notes:
 - Windows `COLD_BUILD=true` (releases, weekly schedule, explicit dispatch
   input) disables the compile cache end-to-end so shipped artifacts stay
   reproducible from clean sources; builds keep the full 360 min budget.
+
+### Python version policy (all platforms)
+
+One rule set, every platform — the per-workflow rows above are projections
+of it:
+
+- **App builds: one single Python on every branch, always the newest
+  supported release (currently 3.13).** macOS/Windows ship Qt6 for every
+  supported Python, and the Ubuntu docker lanes install one pyenv Python
+  per codename, so a second app interpreter adds no dependency coverage
+  anywhere.
+  - macOS/Windows: `python_version: ['3.13']` in the app matrix
+    (`macos.yml`, `windows.yml`).
+  - Ubuntu: the `PYTHON_VERSION` pin of every app target in
+    `docker/docker_build.sh` (cpu/cuda × focal/jammy/noble/resolute ×
+    dev/release), consumed by `Dockerfile.ci`'s pyenv install.
+- **Wheel builds own the multi-version matrix**: full supported range
+  (3.10–3.13) on main/tags; newest supported version only on non-main
+  branches (`is_main` + `exclude` pattern, `ubuntu-wheel.yml` is the
+  reference; macOS/Windows mirror it).
+- **Focal wheel coverage:** Ubuntu 20.04 follows the same Python matrix as
+  the other Ubuntu versions: 3.10–3.13 on main/tags, 3.13 on non-main branches.
+  Its CPU and CUDA wheels run `test_wheel` and the original
+  `run_python_tests` suite inside the built focal image before artifact upload;
+  a newer hosted runner does not establish the glibc 2.31 runtime baseline.
+- **When a newer Python becomes the newest supported release**, move all
+  app pins together (both workflow matrices + the docker app targets +
+  the one-click local app builder
+  `docs/guides/compiling_doc/setup_and_build_acloudviewer_linux.sh`) and
+  extend the wheel range; never bump one platform alone.
+- **Exempt (test harnesses, not app builds)**: the `agent-integration`
+  jobs' `setup-python` interpreter on every platform, and the
+  `aicore-tests` torch pin in `ubuntu.yml` (documented at the step).
 
 ## 2. Compiler-Cache Mechanisms
 
@@ -47,7 +80,7 @@ Cache never gates CI: every failure path degrades to a cold build
 | MacOS `MacOS` (app) | ccache + stash artifact pool | `ccache-macos-${runner.arch}-app`; legacy release-asset seed `ccache-macos-wheel-py*.tar.gz` (cloudViewer_downloads) when the stash missed | `${{ github.workspace }}/.ccache` | restore → `ccache -z` in build → save on success/failure build (no partial-run pruning); retention 14 d |
 | MacOS `build-wheel` | ccache + stash artifact pool | `ccache-macos-${runner.arch}-wheel-py${py}` (+ same legacy seed) | `${{ github.workspace }}/.ccache` | same policy as the app job |
 | CodeQL | CodeQL built-in caches (traps/queries) | managed by `github/codeql-action` | runner-managed | not repo-visible; no `actions/cache` steps |
-| Documentation, Style, VTK Packages, WebRTC, Prebuild deps, Update-* | none | — | — | prebuilt-deps are the cache for normal CI (see `ubuntu-prebuild-deps` release below) |
+| Documentation, Style, VTK Packages, WebRTC, App Prebuild deps, Update-* | none | — | — | prebuilt-deps are the cache for normal CI (see `linux-prebuild-deps` / `windows-prebuild-deps` releases below) |
 
 ## 3. Artifact & Release Uploads
 
@@ -83,8 +116,8 @@ Artifact uploads marked *always* run with `if: always()` +
 | Documentation `build-docs` | docs archive artifact (`acloudviewer-*-docs.tar.gz`) | repo-root archive | build success |
 | Documentation | `docs-output`, `website-deploy` | build outputs, retention 1 d (hand-off to deploy job) | build success |
 | Documentation | release `main-devel` / versioned release | docs archive | `push: main` / `release` |
-| Prebuild deps | `${TARBALL}` artifact + `ubuntu-prebuild-deps` release | `vtk-pcl-deps-<codename>-*.tar.gz` | build success (published once, then skipped) |
-| VTK Packages | `vtk_linux_*` / `vtk_windows_*` / `vtk_macos_*` | `vtk*.tar.gz` + `checksum*.txt` | build success |
+| App Prebuild deps | `${TARBALL}` / `vtk_windows_shared` artifact + `linux-prebuild-deps` / `windows-prebuild-deps` release | `vtk-pcl-deps-<codename>-*.tar.gz` / `vtk_9.3_win_shared.tar.gz` | build success (Linux published once then skipped; Windows re-published with --clobber) |
+| VTK Packages (Linux wheel static) | `vtk_linux_static` | `vtk*.tar.gz` + `checksum*.txt` | build success |
 | WebRTC | `webrtc_release_<os>` | `webrtc_*.tar.gz` / `webrtc_*.zip` + `checksum_*.txt` | build success |
 | Update Downloads Data | release `main-devel` | `downloads_data.json` | after build workflows |
 
@@ -129,3 +162,46 @@ Artifact uploads marked *always* run with `if: always()` +
 - Windows compile-cache incident history and tuning rationale live in the
   step comments of `windows.yml` (ghac quota flood, release-asset 2 GiB
   thrashing, sccache version pinning).
+
+## 6. Prebuilt Dependency Distribution Map (app vs wheel)
+
+Linux builds use per-distribution dependency layers for the App and a
+Focal-built static VTK archive for wheels. Windows shares a VTK archive
+between the App and wheel. Both macOS builds use conda-forge.
+
+| Consumer | Package | Producer workflow | Published at | Notes |
+|----------|---------|-------------------|--------------|-------|
+| Linux app (`ubuntu.yml`, `ubuntu-cuda.yml`) | `vtk-pcl-deps-<codename>-vtk9.3.1-pcl1.14.1.tar.gz` (+ noble/resolute vtk9.4.2/pcl1.15.1) | `app-prebuild-deps.yml` (Docker, `PREBUILD_DEPS_ONLY=ON`) | ACloudViewer release `linux-prebuild-deps` | installed into `/usr`; consumed via `docker/build_vtk_pcl_deps.sh consume` |
+| Windows app (`windows.yml`) | `vtk_9.3_win_shared.tar.gz` (Qt6-linked shared) | `app-prebuild-deps.yml` Windows job | ACloudViewer release `windows-prebuild-deps` | Uses the pinned asset from the cloudViewer_downloads `vtk` release; see [BUILD.md](../../BUILD.md#app--wheel-dependency-matrix) for archive promotion. The App builds PCL from source against this VTK. |
+| macOS app (`macos.yml`) | conda `pcl=1.15.1` + `vtk=9.4.*` (Qt6) | none (conda-forge) | `.ci/conda_macos_cloudViewer.yml` | headless PCL + Qt6-enabled VTK from conda-forge |
+| Windows wheel (`windows.yml build-wheel`) | `vtk_9.3_win_shared.tar.gz` (Qt6-linked shared — **same archive as the Windows app**) | `app-prebuild-deps.yml` Windows job | ACloudViewer release `windows-prebuild-deps` | Uses the same pinned asset as the App, with `STATIC_WINDOWS_RUNTIME=OFF` and `USE_VTK_BACKEND=OFF`. The wheel links non-Qt VTK modules. |
+| Linux wheel (`ubuntu-wheel.yml`) | `vtk_9.3_linux_x86_64_static.tar.gz` (static, non-Qt link set) | `wheel-vtk-package.yml` Linux job | cloudViewer_downloads release `vtk` | `vtk_build_or_download.cmake` UNIX branch (BUILD_VTK_FROM_SOURCE=OFF); focal baseline, compatible with focal/jammy/noble/resolute consumers. The pinned archive's objects identify Ubuntu 20.04/GCC 9.4; its URL and SHA-256 are unchanged |
+| macOS wheel (`macos.yml build-wheel`) | conda `vtk=9.4.*` shared dylibs | conda-forge | `.ci/conda_macos.yml` | arm64 only in CI; `USE_SYSTEM_VTK=ON` even with `USE_VTK_BACKEND=OFF`. The existing wheel bundler copies the dependency closure, rewrites install names and signs the payload; no macOS VTK archive |
+
+Rules:
+- The Qt-bound VTK modules (`GUISupportQt` / `RenderingQt` / `ViewsQt`) are
+  gated behind `USE_VTK_BACKEND=ON` in `vtk_build_or_download.cmake`: app
+  builds enable them; wheel builds set `USE_VTK_BACKEND=OFF` and never link
+  them. The Linux wheel archive producer excludes the Qt modules.
+- Workflow files must exist on the default branch for `workflow_dispatch`
+  to find them; dispatching a renamed workflow against a feature branch
+  requires merging it to main first.
+- Retired: `prebuild-deps.yml` (renamed), `vtk_packages.yml` (renamed),
+  `vtk_build.cmake` (VTK 9.1-era wheel source-build file, superseded by
+  `vtk_build_or_download.cmake`).
+
+### macOS conda consolidation (2026-12-01)
+
+Both macOS builds consume shared VTK from conda-forge and the App also
+uses PCL. The macOS archive job, Intel download branch and Apple VTK
+source-patch path have been removed.
+`USE_VTK_BACKEND` keeps its original application rendering meaning and defaults
+ON on all three operating systems; wheel builders explicitly set it OFF while
+retaining VTK algorithms. Declare it before selecting the dependency source.
+The standalone archive project uses VTK's `VTK_GROUP_ENABLE_Qt=YES/NO` setting
+(default NO); the Windows producer explicitly selects YES. There is no second
+`USE_VTK_BACKEND` default in the archive project.
+
+The macOS wheel is intended to run without the build conda environment. Keep
+both the existing Mach-O minimum-version check and the fresh-Python wheel test;
+configuration or bundler unit checks do not establish native acceptance.

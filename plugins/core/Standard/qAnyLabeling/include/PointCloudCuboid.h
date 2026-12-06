@@ -22,6 +22,8 @@ CuboidVector cuboidRotationAngles(const CuboidMatrix& matrix);
 CuboidVector cuboidTransform(const CuboidMatrix& matrix,
                              const CuboidVector& point,
                              bool inverse = false);
+// Upstream cuboid.MIN_SIZE: no side of a box gets smaller than this.
+constexpr double kCuboidMinimumSize = 0.01;
 
 struct PointCloudCuboid {
     int id = 1;

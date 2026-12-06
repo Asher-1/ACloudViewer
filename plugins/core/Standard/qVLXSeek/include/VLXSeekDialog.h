@@ -5,8 +5,9 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 //
-// VLX-Seek grounding dialog. Configuration area scrolls; the image input,
-// actions and progress stay visible at the minimum window size.
+// VLX-Seek grounding dialog. The image input, actions and progress share
+// the top block with the preview; the two-column configuration area scrolls
+// only for the task-specific rows.
 
 #pragma once
 
@@ -98,7 +99,9 @@ private:
     QPushButton* m_testDataButton = nullptr;
     ecvClickableImageLabel* m_inputPreview = nullptr;
     QCheckBox* m_exportDb = nullptr;
-    QWidget* m_targetsRow = nullptr;
+    /** Region-task row: the label and edit are separate grid cells so the
+     *  label column stays aligned; both are hidden outside region tasks. */
+    QLabel* m_targetsLabel = nullptr;
     QLineEdit* m_targetsEdit = nullptr;
     QComboBox* m_proposalSourceCombo = nullptr;
     QWidget* m_boxesRow = nullptr;
@@ -127,7 +130,12 @@ private:
     } m_pendingAction = PendingAction::None;
     QVector<VLXSeekModelEntry> m_catalog;
     VLXSeekWorker::Settings m_settings;  // staged paths between prepare/run
+    /** Persistent inference worker; the AICore context is cached inside it
+     *  across runs (reload only when load-defining settings change). */
     VLXSeekWorker* m_worker = nullptr;
+    /** True between onRun start and onWorkerFinished (worker existence no
+     *  longer implies busy because the worker instance is reused). */
+    bool m_workerBusy = false;
     QString m_lastSummary;  // result headline shown when the worker settles
     // Task of the run in flight (the summary must not follow combo edits
     // made while inference runs).

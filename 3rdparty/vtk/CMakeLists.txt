@@ -1,14 +1,31 @@
 cmake_minimum_required(VERSION 3.19.2)
 
 # This file is used for creating the precompiled VTK archives that will be
-# downloaded when building ACloudViewer. This will make use of vtk_build.cmake.
-# See .github/workflows/vtk_packages.yml for more information.
+# downloaded when building ACloudViewer. This will make use of
+# vtk_build_or_download.cmake.
+# See .github/workflows/wheel-vtk-package.yml (wheel static archives) and
+# .github/workflows/app-prebuild-deps.yml (app packages) for more information.
 
 project(VTKArchiveBuild)
 
 option(BUILD_WITH_CONDA "Build with conda env" OFF)
 option(BUILD_SHARED_LIBS "Build shared library" OFF)
 option(STATIC_WINDOWS_RUNTIME "Use static (MT/MTd) Windows runtime" OFF)
+option(USE_QT6 "Use Qt6 instead of Qt5" OFF)
+set(VTK_GROUP_ENABLE_Qt "NO" CACHE STRING "Enable Qt modules in the VTK archive (YES/NO)")
+
+if(BUILD_WITH_CONDA)
+    set(CONDA_PREFIX "$ENV{CONDA_PREFIX}" CACHE PATH "Conda environment prefix")
+    if(NOT IS_DIRECTORY "${CONDA_PREFIX}")
+        message(FATAL_ERROR "BUILD_WITH_CONDA requires an active conda environment or CONDA_PREFIX.")
+    endif()
+    file(TO_CMAKE_PATH "${CONDA_PREFIX}" CONDA_PREFIX)
+    list(PREPEND CMAKE_PREFIX_PATH "${CONDA_PREFIX}")
+endif()
+
+if(VTK_GROUP_ENABLE_Qt STREQUAL "YES")
+    include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/CMakeExternalLibs.cmake")
+endif()
 
 # OS specific settings
 if(WIN32)
@@ -33,11 +50,6 @@ if(WIN32)
     endif()
 endif()
 
-if (APPLE)
-set (CMAKE_OSX_DEPLOYMENT_TARGET "12.6" CACHE STRING
-    "Minimum OS X deployment version" FORCE)
-endif()
-
 if(UNIX AND NOT APPLE)
     execute_process(COMMAND uname -p
         OUTPUT_VARIABLE PROCESSOR_ARCH
@@ -47,16 +59,6 @@ if(UNIX AND NOT APPLE)
         set(LINUX_AARCH64 TRUE)
     endif()
 endif()
-if(APPLE)
-    execute_process(COMMAND uname -m
-        OUTPUT_VARIABLE PROCESSOR_ARCH
-        OUTPUT_STRIP_TRAILING_WHITESPACE
-    )
-    if(PROCESSOR_ARCH STREQUAL "arm64")
-        set(APPLE_AARCH64 TRUE)
-    endif()
-endif()
-
 # copy of var definitions from find_dependencies.cmake
 
 # CMake arguments for configuring ExternalProjects. Use the second _hidden
@@ -96,10 +98,6 @@ include(vtk_build_or_download.cmake)
 
 if(LINUX_AARCH64)
     set(ARCHIVE_SUFFIX "_linux_aarch64")
-elseif(APPLE_AARCH64)
-    set(ARCHIVE_SUFFIX "_macos_${CMAKE_OSX_DEPLOYMENT_TARGET}_arm64")
-elseif(APPLE)
-    set(ARCHIVE_SUFFIX "_macos_${CMAKE_OSX_DEPLOYMENT_TARGET}")
 elseif(UNIX)
     set(ARCHIVE_SUFFIX "_linux_x86_64")
 elseif(WIN32)
@@ -109,7 +107,7 @@ elseif(WIN32)
         set(ARCHIVE_SUFFIX "_win")
     endif()
 else()
-    message(FATAL "Unsupported platform")
+    message(FATAL_ERROR "Unsupported platform")
 endif()
 
 if (BUILD_SHARED_LIBS)
