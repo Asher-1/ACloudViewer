@@ -13,6 +13,7 @@
 #include <Tools/AnnotationTools/Annotaion.h>
 #include <Tools/AnnotationTools/vtkBoxWidgetAnnotationCallback.h>
 #include <VTKExtensions/Points/vtkAnnotationBoxSource.h>
+#include <VTKExtensions/Widgets/vtkBalloonWidgetOwnedTimer.h>
 #include <VTKExtensions/Widgets/vtkBoxWidgetRestricted.h>
 #include <vtkActor.h>
 #include <vtkBalloonRepresentation.h>
@@ -409,7 +410,7 @@ Annotaions::Annotaions(vtkRenderWindowInteractor* interactor)
                 vtkSmartPointer<vtkBalloonRepresentation>::New();
         balloonRep->SetBalloonLayoutToImageRight();
 
-        m_balloonWidget = vtkSmartPointer<vtkBalloonWidget>::New();
+        m_balloonWidget = vtkBalloonWidgetOwnedTimer::New();
         m_balloonWidget->SetInteractor(interactor);
         m_balloonWidget->SetRepresentation(balloonRep);
         m_balloonWidget->On();
