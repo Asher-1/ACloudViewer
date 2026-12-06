@@ -388,11 +388,11 @@ QVector<QVector<QPointF>> maskPolygons(const uint8_t* data,
     return polygons;
 }
 
-QVector<QPointF> refinedMaskPolygon(const uint8_t* data,
-                                    int width,
-                                    int height,
-                                    size_t rowStride,
-                                    double epsilonFactor) {
+QVector<QVector<QPointF>> refinedMaskPolygons(const uint8_t* data,
+                                              int width,
+                                              int height,
+                                              size_t rowStride,
+                                              double epsilonFactor) {
     auto contours = externalMaskContours(data, width, height, rowStride);
     double totalArea = 0;
     for (auto& contour : contours) {
@@ -401,13 +401,26 @@ QVector<QPointF> refinedMaskPolygon(const uint8_t* data,
     }
     const double minimum =
             contours.size() > 1 ? .2 * totalArea / contours.size() : -1;
+    QVector<QVector<QPointF>> result;
     for (auto& contour : contours) {
         if (!contour.isEmpty() && std::abs(signedArea(contour)) > minimum) {
-            contour.append(contour.first());
-            return contour;
+            result.append(contour);
         }
     }
-    return {};
+    return result;
+}
+
+QVector<QPointF> refinedMaskPolygon(const uint8_t* data,
+                                    int width,
+                                    int height,
+                                    size_t rowStride,
+                                    double epsilonFactor) {
+    const auto contours =
+            refinedMaskPolygons(data, width, height, rowStride, epsilonFactor);
+    if (contours.isEmpty()) return {};
+    auto polygon = contours.first();
+    polygon.append(polygon.first());
+    return polygon;
 }
 
 QVector<QPointF> largestMaskPolygon(const uint8_t* data,

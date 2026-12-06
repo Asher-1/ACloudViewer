@@ -883,12 +883,10 @@ __global__ void SddhKernel(const float *feature_map,
             static_cast<float>(h - 1));
 
     if (kernel_size > 1) {
-        const int32_t x0 =
-                min(max(static_cast<int32_t>(lroundf(x_wh)) - pad, 0),
-                    max(w - kernel_size, 0));
-        const int32_t y0 =
-                min(max(static_cast<int32_t>(lroundf(y_wh)) - pad, 0),
-                    max(h - kernel_size, 0));
+        const int32_t x0 = min(max(static_cast<int32_t>(x_wh) - pad, 0),
+                               max(w - 1 - kernel_size, 0));
+        const int32_t y0 = min(max(static_cast<int32_t>(y_wh) - pad, 0),
+                               max(h - 1 - kernel_size, 0));
         for (int32_t c = 0; c < dim; ++c) {
             for (int32_t ky = 0; ky < kernel_size; ++ky) {
                 for (int32_t kx = 0; kx < kernel_size; ++kx) {
@@ -899,10 +897,8 @@ __global__ void SddhKernel(const float *feature_map,
             }
         }
     } else {
-        const int32_t xi =
-                min(max(static_cast<int32_t>(lroundf(x_wh)), 0), w - 1);
-        const int32_t yi =
-                min(max(static_cast<int32_t>(lroundf(y_wh)), 0), h - 1);
+        const int32_t xi = min(max(static_cast<int32_t>(x_wh), 0), w - 1);
+        const int32_t yi = min(max(static_cast<int32_t>(y_wh), 0), h - 1);
         for (int32_t c = 0; c < dim; ++c) {
             patch[c] = feature_map[WhcnIndex(xi, yi, c, h, w)];
         }

@@ -78,6 +78,9 @@ typedef struct aicore_asset_request {
     /* Borrowed curl proxy URL. NULL uses curl's environment defaults.
      * An empty string requests a direct connection. */
     const char* proxy_url;
+    /* Optional borrowed UTF-8 local source, mutually exclusive with URLs.
+     * Its bytes are rehashed while copying; a source ledger is not trusted. */
+    const char* source_path;
 } aicore_asset_request;
 
 #define AICORE_ASSET_REQUEST_ABI_VERSION 1u
@@ -94,6 +97,7 @@ typedef struct aicore_asset_request {
      7200,                             \
      0,                                \
      0,                                \
+     NULL,                             \
      NULL,                             \
      NULL,                             \
      NULL}
@@ -124,13 +128,15 @@ AICORE_CAPI void aicore_asset_cancel_token_destroy(
         aicore_asset_cancel_token* token);
 
 /**
- * Download one pinned file into the requested cache path.
+ * Prepare one pinned file from HTTP(S) URLs or a local source.
  *
  * The service uses the shared <destination>.download.lock protocol, resumes a
  * pinned .part file when the server supports ranges, verifies TLS and SHA-256,
  * and records the existing .cvintegrity ledger after atomic promotion. A
  * SHA-256 pin is required. Error text is copied to the caller's buffer when
- * one is supplied.
+ * one is supplied. Local sources use bounded streaming into a sibling
+ * temporary file and the same destination lock and publication transaction;
+ * cancellation, checksum or commit failure preserves the previous asset.
  */
 AICORE_CAPI aicore_asset_status
 aicore_asset_prepare_file(const aicore_asset_request* request,

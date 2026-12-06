@@ -114,6 +114,33 @@ class QuerySplatComparison(unittest.TestCase):
                                 tto_steps=0,
                                 views=4)))
 
+    def test_cli_rejects_missing_declared_render_views(self):
+        for path, value in zip(self.paths,
+                               (self.gaussians, self.gaussians,
+                                self.renders[:1], self.renders[:1])):
+            value.tofile(path)
+        output = Path(self.directory.name) / "view-report.json"
+        for views, code in ((1, 0), (4, 1)):
+            with self.subTest(views=views):
+                arguments = [
+                    "compare_upstream_bins.py", "--ours-gaussians",
+                    str(self.paths[0]), "--ref-gaussians",
+                    str(self.paths[1]), "--ours-renders",
+                    str(self.paths[2]), "--ref-renders",
+                    str(self.paths[3]), "--views",
+                    str(views), "--json",
+                    str(output)
+                ]
+                with patch.object(self.comparator.sys, "argv", arguments):
+                    self.assertEqual(self.comparator.main(), code)
+                report = self.comparator.json.loads(output.read_text())
+                self.assertEqual(report["views"], views)
+                self.assertEqual(report["verdict"],
+                                 "PASS" if code == 0 else "FAIL")
+                if code:
+                    self.assertIn("every selected render view",
+                                  report["failures"][0])
+
     def test_preflight_failures_replace_stale_success_receipts(self):
         output = Path(self.directory.name) / "report.json"
         for extra, code, verdict in ((["--probe",

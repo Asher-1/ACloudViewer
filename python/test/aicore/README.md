@@ -18,7 +18,7 @@ python -m pytest python/test/aicore -q --aicore-report=contracts.json
 # Numeric acceptance is the separate command below.
 python -m pytest python/test/aicore -q --aicore-run-models \
   --ignore=python/test/aicore/test_native_acceptance.py --aicore-require-assets \
-  --aicore-tasks=aliked --aicore-models=aliked-n16rot-q8_0.gguf \
+  --aicore-tasks=aliked --aicore-models=aliked-n16rot-f16.gguf \
   --aicore-device=cpu --aicore-data-root=/tmp/aliked-python-cache \
   --aicore-report=aliked.json --junitxml=aliked-junit.xml
 
@@ -28,12 +28,14 @@ python -m pytest python/test/aicore --collect-only -q \
 
 # Audit remote metadata without downloading. Unqualified catalog entries FAIL.
 python -m pytest python/test/aicore/test_assets.py \
-  -k published_model_metadata --aicore-require-assets --aicore-report=assets.json
+  -k published_model_metadata --aicore-models=all --aicore-require-assets \
+  --aicore-report=assets.json
 
 # Selected native numeric gate through pytest, using the exact wheel runtime.
 python -m pytest python/test/aicore/test_native_acceptance.py \
   --aicore-native-build=build_aicore_wheel_cpu --aicore-device=vulkan \
-  --aicore-tasks=aliked --aicore-models=aliked-n16rot-q8_0.gguf --aicore-threads=4
+  --aicore-tasks=aliked --aicore-models=aliked-n16rot-f16.gguf \
+  --aicore-scenarios=aliked-original --aicore-threads=4
 
 # Selected low-weight release acceptance: real Python models + existing numeric gate.
 python -m pytest python/test/aicore --aicore-acceptance \
@@ -89,6 +91,51 @@ values, thresholds or scenario matrices are duplicated here. Preserve pytest's
 temporary native reports/logs with `--basetemp=<new-directory>` when collecting
 evidence.
 
+Direct `validate_all.py` runs also default to four threads and require a positive
+`--threads` value, as both native and framework reference probes need an explicit
+budget. The runner forwards it to legacy native probes through the existing
+test-only `AICORE_TEST_THREADS` variable. This does not change the Python session
+API's `threads=0` automatic setting or production runtime options.
+
+The ALIKED real-model test also covers `maximum_keypoints`, explicit small
+resolution, `resize_long_edge=0`, read-only and strided images, owned results
+and closed sessions. Invalid extraction options must fail before looking up
+a missing model or creating a cache. The separate `aliked-original` native
+scenario runs the pinned original PyTorch forward on identical 256-pixel
+input, alongside the existing backend-parity scenario. Its reference assets
+use the AICore asset service. Run it with an existing PyTorch, torchvision,
+Kornia and Pillow reference environment; these are validation dependencies,
+not wheel dependencies. Feature-count mismatches and the unchanged
+0.005-pixel / 0.9996-cosine thresholds fail that scenario.
+
+For this pytest command, install the exact candidate wheel in the reference
+environment as well: both the Python import and the original framework run
+under that interpreter. An existing reference Python can create an isolated
+`python -m venv --system-site-packages /path/to/reference-venv`, followed by
+`/path/to/reference-venv/bin/python -m pip install --no-index --no-deps
+/path/to/exact-candidate.whl`. This reuses already installed reference packages;
+the ordinary wheel environment does not need them. Keep `--basetemp` and
+`--aicore-report` outputs when collecting evidence. F16 is the qualified small
+ALIKED default; explicitly selecting Q8 still runs its strict failing numerical
+gate.
+
+The `lightglue-aliked-original` and `lightglue-sift-original` scenarios compare
+all registered matcher precisions with the pinned original LightGlue forward.
+Both implementations receive identical real-image features from 256-pixel
+center crops, capped at 512 points. These gates require mutual-match precision
+and recall of at least 0.995, score error at most 0.001, and deterministic
+recreated contexts. They retain original and native NPZ outputs and input
+identities. ALIKED inputs share the existing F16 extractor; detector accuracy
+remains a separate gate. Reference source and checkpoints use the existing
+asset service. PyTorch, Pillow and OpenCV are reference-environment tools, not
+new wheel dependencies. A functional example or synthetic self-match does not
+qualify matcher accuracy. Failed quantized variants remain failures.
+
+The default ALIKED/SIFT matchers use F32, with the shared F16 ALIKED detector.
+F32 passes the original matcher gates on CPU and Vulkan for this fixture;
+F16/Q8 score drift remains a numerical failure. The Vulkan strict-F32 fix
+applies to the existing shared matcher graph, leaving the CPU path unchanged.
+
 `--aicore-native-timeout` forwards the native per-scenario deadline in seconds
 (default 3600). It includes the independent reference process. CPU QuerySplat
 TTO can need longer; use an explicit value such as
@@ -143,6 +190,21 @@ collecting them or passing a default run with skips is not execution evidence.
 The PLY check reads the written vertex count and binary coordinates, rather
 than merely checking that a file appeared. QuerySplat TTO accuracy remains a
 separate native numerical gate.
+
+The SAM real-model case also covers `segment_tracked_frame()`,
+`add_instance_from_mask()`, `refine_instance()` and `tracker_frame_index`,
+including padded mask rows, invalid dtype, calls before tracking and calls
+after session closure. Run the small quantized tracker on each backend:
+
+```bash
+python -m pytest python/test/aicore/test_sam3.py -q \
+  --aicore-tasks=sam3 --aicore-models=sam2.1_hiera_tiny_q8_0.gguf \
+  --aicore-run-models --aicore-device=cpu --aicore-threads=2
+# Repeat with --aicore-device=vulkan for the separate Vulkan scope.
+```
+
+These are real inference and interface checks. They do not establish the
+separate original-framework mask accuracy or release performance gates.
 
 Relation exports preserve the native fixed-size pair slots: `valid` masks
 unused rows, and their `pair_logits` may be negative infinity. Tests require

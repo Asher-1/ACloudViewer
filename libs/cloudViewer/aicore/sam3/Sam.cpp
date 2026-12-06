@@ -193,6 +193,7 @@ int SamSession::AddInstance(
         const std::vector<std::array<float, 2>>& negative_points,
         const std::vector<float>& box) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("SamSession is closed");
     if (!impl_->tracker)
         throw std::runtime_error("track a frame before adding an instance");
     std::vector<aicore_sam3_point> pos, neg;
@@ -204,6 +205,69 @@ int SamSession::AddInstance(
         throw std::runtime_error(nativeError(
                 aicore_sam3_tracker_last_error(impl_->tracker.get())));
     return id;
+}
+
+PromptSegmentationResult SamSession::SegmentTrackedFrame(
+        const std::vector<std::array<float, 2>>& positive_points,
+        const std::vector<std::array<float, 2>>& negative_points,
+        const std::vector<float>& box,
+        bool multimask) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("SamSession is closed");
+    if (!impl_->tracker)
+        throw std::runtime_error("track a frame before segmenting it");
+    std::vector<aicore_sam3_point> pos, neg;
+    auto prompt = samPrompt(positive_points, negative_points, box, multimask,
+                            pos, neg);
+    auto* raw = aicore_sam3_tracker_segment_pvs(impl_->tracker.get(), &prompt);
+    if (!raw)
+        throw std::runtime_error(nativeError(
+                aicore_sam3_tracker_last_error(impl_->tracker.get())));
+    auto result = copySamResult(raw);
+    aicore_sam3_tracker_last_pipeline_timings(impl_->tracker.get(),
+                                              &result.timings);
+    return result;
+}
+
+int SamSession::AddInstanceFromMask(const aicore_image_view& mask) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("SamSession is closed");
+    if (!impl_->tracker)
+        throw std::runtime_error("track a frame before adding an instance");
+    if (mask.format != AICORE_IMAGE_GRAY8)
+        throw std::invalid_argument("mask must be a uint8 grayscale image");
+    const aicore_sam3_plane_view view{mask.data, mask.width, mask.height,
+                                      mask.row_stride_bytes};
+    const int id = aicore_sam3_tracker_add_instance_from_mask(
+            impl_->tracker.get(), &view);
+    if (id < 0)
+        throw std::runtime_error(nativeError(
+                aicore_sam3_tracker_last_error(impl_->tracker.get())));
+    return id;
+}
+
+void SamSession::RefineInstance(
+        int instance_id,
+        const std::vector<std::array<float, 2>>& positive_points,
+        const std::vector<std::array<float, 2>>& negative_points) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("SamSession is closed");
+    if (!impl_->tracker)
+        throw std::runtime_error("track a frame before refining an instance");
+    std::vector<aicore_sam3_point> pos, neg;
+    auto prompt =
+            samPrompt(positive_points, negative_points, {}, false, pos, neg);
+    if (aicore_sam3_refine_instance(impl_->tracker.get(), instance_id,
+                                    prompt.pos_points, prompt.n_pos_points,
+                                    prompt.neg_points, prompt.n_neg_points))
+        throw std::runtime_error(nativeError(
+                aicore_sam3_tracker_last_error(impl_->tracker.get())));
+}
+
+int SamSession::GetTrackerFrameIndex() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->context) throw std::runtime_error("SamSession is closed");
+    return aicore_sam3_tracker_frame_index(impl_->tracker.get());
 }
 
 void SamSession::ResetTracker() {

@@ -18,10 +18,11 @@ def pytest_addoption(parser):
     group.addoption("--aicore-tasks", default="all")
     group.addoption("--aicore-models", default="default")
     group.addoption("--aicore-device", default="cpu")
-    group.addoption("--aicore-threads",
-                    type=int,
-                    default=4,
-                    help="Model session and numeric probe threads (default: 4).")
+    group.addoption(
+        "--aicore-threads",
+        type=int,
+        default=4,
+        help="Model session and numeric probe threads (default: 4).")
     group.addoption("--aicore-data-root", default=None)
     group.addoption("--aicore-run-models",
                     action="store_true",
@@ -34,7 +35,8 @@ def pytest_addoption(parser):
     group.addoption(
         "--aicore-scenarios",
         default="",
-        help="Exact native numeric scenario IDs; does not filter Python recipes.")
+        help="Exact native numeric scenario IDs; does not filter Python recipes."
+    )
     group.addoption(
         "--aicore-native-timeout",
         type=int,

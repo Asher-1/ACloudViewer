@@ -179,8 +179,11 @@ int main(int argc, char** argv) {
                                   static_cast<size_t>(width) * 3,
                                   AICORE_IMAGE_RGB8};
     const char* classes[] = {"person", "car", "bus", "dog"};
+    const int threads = aicore::test::validationThreads();
+    if (threads < 0) return 1;
     aicore_yolo_options* options = aicore_yolo_options_new();
     aicore_yolo_options_set_device(options, device.c_str());
+    aicore_yolo_options_set_threads(options, threads);
     aicore_yolo_options_set_conf_thres(options, 0.05f);
     aicore_yolo_options_set_classes(options, classes, 4);
     aicore_yolo_options_set_text_model(options, text_path.c_str());

@@ -147,11 +147,11 @@ The following editors are currently supported:
 | Editor | Trigger Scenario | Description |
 | :--- | :--- | :--- |
 | Rich text editor | Plain text, titles, footers, seals, and other non-table or non-formula content | Supports basic rich text editing and saves the result as Markdown/text content |
-| LaTeX formula editor | `display_formula`, `formula`, `formula_number`, `algorithm` | Supports editing LaTeX source and renders a live preview below |
+| Formula block editor | `display_formula`, `formula`, `formula_number`, `algorithm` | Opens a multiline text dialog to edit the source. LaTeX rendering, live preview, and syntax validation are not implemented yet; this remains an upstream parity gap |
 | Table editor | `table` or content recognized as a table structure | Supports cell editing, selection copying, adding and deleting rows or columns, and basic text styling |
 
-> [!WARNING]
-> If an item contains many formulas, the first time you open it or scroll to the corresponding result block may take a short while. This is mainly caused by formula preview rendering. Rendered results are cached, so the same content does not need to be rendered again on subsequent loads.
+> [!NOTE]
+> When the build includes QtPdf, uncached PDFs are rendered locally at 144 DPI into `files/__PDF_<filename>/page_NNN.png`, matching the official page-size rounding. Remote parsing refreshes these pages before submitting them; reopening a document reuses its cache. Without QtPdf, existing cached pages remain usable, while an uncached PDF reports that local rendering is unavailable. Official asynchronous API submission can still upload the original PDF.
 
 ### Data Storage and Directory Structure
 

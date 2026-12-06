@@ -160,10 +160,9 @@ bool ecvAssetIntegrity::isVerified(const QString& path,
 #endif
     // Unpinned legacy assets retain their existing exact-size contract.
     if (!passesCheapChecks(path, minBytes, requireGgufMagic)) {
-        // Artifact missing or junk: any recorded evidence describes bytes
-        // that are no longer there — drop it so orphan sidecars left by
-        // manual deletions self-clean on the next check.
-        invalidate(path);
+        // A stricter request must not delete another valid cache generation's
+        // evidence. Only a missing payload leaves an orphaned ledger.
+        if (!QFileInfo::exists(path)) invalidate(path);
         return false;
     }
 

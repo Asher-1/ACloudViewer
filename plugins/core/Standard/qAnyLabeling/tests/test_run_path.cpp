@@ -1116,7 +1116,7 @@ int runSamNegative(QMainWindow* window,
                    const QTemporaryDir& work,
                    const QStringList& inputs) {
     const QString filename = QStringLiteral("sam2.1_hiera_tiny_q8_0.gguf");
-    if (!check(selectModel(window, "SAM 2.1 Hiera", filename),
+    if (!check(selectModel(window, "sam2.1_hiera_tiny", filename),
                "Select the existing SAM2 catalog entry"))
         return 1;
     for (auto* action : window->findChildren<QAction*>())

@@ -6780,3 +6780,408 @@ also remain open. Keep both TODOs and the command-local six-thread resource cap.
   tracker-v839-original/{checks.json,landing.json,run_gate.py}. Synthetic
   association checks cannot establish model, real-video or UI acceptance.
   Declaration coverage remains 163/204; both TODO documents remain required.
+
+
+### 2026-12-06: frozen official baseline and installed Python tracking gap
+
+- Fresh official API queries confirm default branch `main` at
+  `52017c623014d5c8f23bce90761d9f1df9a8a9e1`, committed
+  `2026-11-26T16:30:25Z`; the latest release remains `v4.3.4`, published
+  `2026-11-26T16:50:05Z`. This immutable commit is the current audit baseline.
+  The candidate started at `adc238acb2496616df29e71bf1877dadf947d72c`
+  and another session advanced HEAD to
+  `4f32d609607455a028ae3c94d0b612d4d7d7d45f` during inspection.
+  Staged and unstaged snapshots were preserved; a clean HEAD alone does not
+  identify the modified candidate.
+- The existing inventory tool rechecks all 204 configurations in 91 loader
+  families: 166 have dependency declarations and 38 remain unmatched. Each
+  row in `model-coverage-matrix.json` records its exact configuration/adapter
+  digest, original assets/defaults, declared roles, scenario IDs and source
+  Python owners. Component execution, complete workflow, official numerical
+  alignment and installed-wheel acceptance are separate unverified fields.
+  Existing SAM/SAM-HQ components do not close exact-checkpoint gaps.
+- `workflow-coverage-matrix.json` inventories 1,158 named official behavior
+  tests plus two workflows, from 133 hashed source files. It routes image,
+  video, point-cloud, prompts, training, batching, import/export, persistence,
+  recovery, settings and lifecycle to their existing owners. The point-cloud
+  mapping checker accepts 368 existing mappings (247 covered, 114 adapted,
+  seven excluded); this is structural mapping evidence, not a current Qt UI
+  execution. Other candidate owner routing still requires test-level review.
+  Host update/installer behavior requires an explicit applicability decision.
+- An isolated installation of the previous formal wheel reproduces four
+  missing SAM tracking entry points. The existing C ABI already owns encoded
+  frame prompting, mask initialization, instance refinement and frame-position
+  queries. Their C++ facade and pybind implementations now call that ABI and
+  return owned `PromptSegmentationResult` values. The existing example gains
+  point/box tracking initialization and the existing camera profile option.
+  No second inference engine or model/download catalog is introduced.
+- The baseline public-surface test fails as expected; retain its XML and log.
+  The inventory suite passes 33 tests plus 18 subtests; the common validator
+  passes 193 tests plus 5,591 subtests; eight image-format example checks and
+  18 CI-helper contracts pass. These are scoped structural/unit results.
+  A current formal wheel, its installed model checks, backend numerical gates
+  and dual-Qt workflow execution are still required.
+- Linux/Windows workflows run installed Python contracts but do not enable
+  real-model acceptance by default. At the initial inventory, macOS performed installed import/backend smoke
+  checks while its full Python-test step was commented out (see the dated
+  continuation below). Current
+  local HEAD has no remote workflow run; GitHub check lookup returns 422
+  because that commit is not available remotely. No current remote CI pass
+  or native Windows/macOS acceptance is inferred.
+- Evidence root: `build_aicore_wheel_cpu/Testing/anylabeling-upstream-wheel-20261206/`.
+  `acceptance-state.json` hashes the frozen audit and failure evidence;
+  `baseline.json`, `official-test-workflow-sources.json`, both coverage
+  matrices, `cabi-facade-surface.json`, `baseline-missing-api.xml`, and
+  `current-head-runs.json` retain provenance and claim limits. The lexical
+  C ABI audit is a review aid: a missing direct facade call may be an option,
+  deleter or legacy alias, not a missing Python feature.
+
+#### Formal wheel follow-up: Linux CPU installed evidence
+
+The official remote head was checked again with `git ls-remote`; both `main`
+and `v4.3.4` still resolve to
+`52017c623014d5c8f23bce90761d9f1df9a8a9e1`. The formal Linux CPU wheel is
+`cloudviewer_cpu-3.9.5-cp311-cp311-manylinux_2_31_x86_64.whl`, SHA-256
+`f525dd0a0fbb12a72c9d2d5c3e69571af958e32b6b454a7efe87be6f061731dc`;
+it was built from candidate HEAD `4f32d609607455a028ae3c94d0b612d4d7d7d45f`
+with matching pre/post workspace identity hashes. The installed AICore
+library SHA-256 is
+`1a6357aa9fb98a80e93ada37af12ec1e433d0c3f440728364f60bbfd0e77c284`.
+
+The isolated-wheel suite reports 194 passed and one skipped native Q4 SAM3
+recipe. A focused rerun of that exact parameterized case from the same installed
+wheel passed (`1 passed in 134.01 s`, CPU, four threads); its report identifies
+the installed package and `libAICore.so` digest. The original aggregate report
+is preserved as INCOMPLETE, and the focused result is only a supplement, not a
+full-suite rerun. The installed wheel also passes a CPU SAM2 Tiny Q8 tracker
+exercise and the existing two-frame public Python example. The exact model digest, source-frame digest, operation outputs, peak
+RSS, loader maps and package dependency check are retained under
+`build_aicore_wheel_cpu/Testing/anylabeling-upstream-wheel-20261206/cpu-r21-formal-wheel/installed-checks/`.
+The focused Qt5 CTest subset passes 3/3 and the strict AICore/plugin boundary
+check passes. This is package/import/model-smoke evidence, not official numeric
+alignment or a full workflow pass. The audit remains INCOMPLETE: 38/204 model
+configurations have no declaration match, 853/1,158 behavior rows still need
+owner review, every upstream behavior execution remains unverified, and
+CUDA/Vulkan inference, Qt6 execution, native macOS/Windows wheel tests and
+current-head remote CI are not established. Prior QuerySplat TTO and SAM2
+camera numerical issues remain open at their existing thresholds.
+
+
+#### Wheel CI coverage continuation: macOS AICore contracts — 2026-12-06
+
+The platform workflow inventory confirms Linux and Windows wheel test jobs
+install CPU/CUDA artifacts and run Python tests; macOS runs the installed-wheel
+smoke check. The macOS job previously left its Python suite commented out even
+though the wheel enables AICore. `.github/workflows/macos.yml` now runs a
+focused AICore Python contract selection after `test_wheel`: it reactivates
+`cloudViewer_test.venv`, checks `AICore_ENABLED` from the installed package,
+then runs `python/test/aicore -m "not aicore_model"`. This exercises bindings,
+catalog and helper contracts without real-model downloads.
+
+PyYAML parsed all three project wheel workflows and confirmed the macOS step
+order. The same test selection passed against the isolated Linux CPU wheel
+(459 passed, 96 skipped, 186 deselected, 14.99 s); this is local Linux package
+evidence only, not native macOS execution or Actions schema validation.
+GitHub's current-head checks lookup returned 422 and the workflow-run query
+returned zero runs because candidate HEAD
+`4f32d609607455a028ae3c94d0b612d4d7d7d45f` is not available remotely. Native
+macOS/Windows wheel jobs and exact-head CI remain unverified. The source
+inventory, workflow hashes and local test receipt are recorded in
+`build_aicore_wheel_cpu/Testing/anylabeling-upstream-wheel-20261206/platform-ci-inventory.json`
+and `platform-workflow-audit.log`.
+
+
+### 2026-12-06: qAnyLabeling-only recheck against the current upstream
+
+- A live GitHub ref query confirms `CVHub520/X-AnyLabeling` `main` and tag
+  `v4.3.4` both resolve to `52017c623014d5c8f23bce90761d9f1df9a8a9e1`
+  (commit time `2026-11-26T16:30:25Z`). The official releases page still marks
+  `v4.3.4` Latest (published `2026-11-26T16:50:05Z`). This is the frozen
+  source and release baseline for this recheck. Candidate HEAD is
+  `4f32d609607455a028ae3c94d0b612d4d7d7d45f`; the report records SHA-256
+  identities for the inspected qAny source, test, official source and loaded
+  build-tree binaries.
+- Scope for this continuation is qAnyLabeling upstream behavior only. Wheel
+  packaging, Python bindings and wheel CI are owned by another workspace and
+  were not changed or counted as qAny acceptance here. Existing shared-tree
+  changes remain intact.
+- The current Qt5 plugin and configuration probe build successfully. With
+  `CLOUDVIEWER_TEST_RUN_HEAVY` unset, qAny CTest reports 36 passed, 109
+  skipped, 0 failed out of 145. The plugin test was rebuilt from the current
+  source and the focused MM-Grounding-DINO plugin/import and exporter tests
+  pass 2/2. The full run is scoped native regression evidence; skipped model,
+  network and other capability-gated rows are not acceptance passes.
+- The older statement that MM-Grounding-DINO file import is disabled is
+  superseded by current source and this run. `AnnotationWindow` registers the
+  `AnnotationImportMmgd` action and handles class/category selection and
+  replacement; `AnnotationImporter::importMmgd` owns parsing; the plugin test
+  drives the real action/dialog path through cancellation, rejected
+  replacement, malformed input and successful replacement. This is
+  annotation-file import and does not require AICore model inference.
+- Two PPOCR workflow gaps remain current. First, `PpocrDialog::renderPreviewPage`
+  reads only the existing `files/__PDF_<base>/page_NNN.png` cache; a cache miss
+  leaves the preview blank. `PpocrServiceClient` rejects remote parsing when
+  no cached page images exist, as exercised by
+  `test_ppocr_document.cpp:612-615`. Upstream `ensure_pdf_pages` loads the PDF
+  with `QPdfDocument` and renders every uncached page at twice its point size.
+  The current Qt5 prefix has no QtPdf module; host `pdftoppm` availability is
+  not an application dependency and does not establish portable support.
+  Second, formula labels open a multiline `QInputDialog`; there is no rendered
+  preview or invalid-source save guard. Upstream routes them to
+  `PPOCRLatexBlockEditor`, renders a debounced preview, blocks save on invalid
+  LaTeX and renders formula cards; the official test file covers these states.
+  On the frozen official checkout, the formula-editor and document-pipeline
+  tests run here pass 14/14 (11 editor/rendering, three pipeline cases). This
+  verifies the reference behavior only; it does not close the native gap.
+  English and Chinese PPOCR docs now describe these observed limits accurately.
+- The existing `build_app_qt6` cache is not a current-source Qt6 build: its
+  recorded source path `/tmp/acv-parity-qt6-src` is absent. Its five cached
+  qAny test binaries also cannot load Qt6 runtime libraries. The attempted
+  build returns 2 and runtime CTest returns 8 (0/5); these failures are
+  retained as environment/build-tree failures and are not parity results.
+- No model numerical comparison or heavy model workflow was run in this
+  continuation. Current official numeric alignment, all model-backed
+  components, comprehensive interactive behavior coverage, a current Qt6
+  build/run and the two PPOCR gaps remain open. The Qt5 pass must not be read
+  as complete upstream alignment.
+- Evidence: `build_app/Testing/qany-upstream-alignment-20261206/report.json`,
+  with Qt5 build/CTest and MMGD/exporter receipts under `qt5/` and the Qt6
+  stale-tree failure under `qt6/`.
+
+#### Remaining qAnyLabeling alignment tasks
+
+- Add PDF page rendering through a renderer available across the supported Qt
+  platforms; validate cache reuse, page ordering and remote OCR on a PDF with
+  no pre-generated images.
+- Add the interactive LaTeX source/preview/validation flow and formula-card
+  rendering; cover valid and invalid source, save gating, cancel and persisted
+  block state.
+- Restore a reproducible Qt6 source/build environment and rerun the current
+  qAny Qt suite after the next Qt-facing change.
+- Continue owner-level review of the upstream behavior inventory and run
+  same-input, same-checkpoint numeric comparisons for model-backed workflows;
+  the current 36 Qt5 passes do not close those rows.
+
+#### qAny-only continuation: point-cloud map and gated-test classification — 2026-12-06
+
+- The official repository checkout still resolves to frozen baseline
+  `52017c623014d5c8f23bce90761d9f1df9a8a9e1`; release `v4.3.4` remains the
+  latest. The checkout has unrelated local launcher/example changes, which
+  were preserved. This continuation is limited to qAnyLabeling; wheel,
+  Python-binding and wheel-CI work is outside its scope.
+- Re-ran
+  `python3 plugins/core/Standard/qAnyLabeling/tests/check_pointcloud_upstream_map.py
+  --upstream /home/ludahai/develop/code/github/dl/X-AnyLabeling-GGML
+  --fail-on-gap`: all 368 mapped point-cloud behavior rows pass the structural
+  checker (247 covered, 114 adapted to the ACloudViewer host, seven explicitly
+  excluded). This checks that each row has an owner/status and that no gap is
+  unclassified; it does not execute the corresponding UI interactions or
+  demonstrate that adapted interactions reach the same user-visible result.
+- The existing Qt5 run remains 36 passed, 109 skipped, zero failed out of 145.
+  The skipped rows are now classified: 99 direct model run paths, one
+  model-backed LOMA bridge, four model-backed batch/bridge cases, one
+  network/sample-data case, one plugin visual/model gate, two real-GL
+  point-cloud UI suites, and one real-document corpus fixture. The skips are
+  capability-gate outcomes, not passing evidence. The two point-cloud UI
+  suites and model-backed rows still need controlled execution.
+- Re-ran the official reference-only PPOCR editor/document tests at the frozen
+  commit: 14/14 pass (11 editor/rendering, three document pipeline). This
+  confirms the reference expectations but does not close either native PPOCR
+  gap: PDF cache-miss rendering/remote OCR and interactive LaTeX preview,
+  validation and formula-card rendering.
+- Current Qt6 evidence remains invalid for parity: the only cached tree points
+  to a removed source path and its tests cannot load the Qt6 runtime. No Qt6
+  result is inferred. No qAny implementation source changed in this evidence
+  continuation; the two PPOCR workflow gaps and broader numerical/model
+  workflow gates remain open.
+- Reproducible evidence and candidate/source hashes are recorded in
+  `build_app/Testing/qany-upstream-alignment-20261206/continuation-02/report.json`;
+  raw point-cloud and official PPOCR logs plus the skip classification are in
+  the same directory. The qAny-specific audit remains incomplete.
+
+#### qAny-only continuation: SAM2 contour workflow and current evidence — 2026-12-06
+
+- The live official `main` and `v4.3.4` tag still resolve to
+  `52017c623014d5c8f23bce90761d9f1df9a8a9e1` (commit time
+  `2026-11-26T16:30:25Z`; release time `2026-11-26T16:50:05Z`). The official
+  SAM2 post-process source is pinned by SHA-256 in the continuation report.
+- The fixed-mask reproduction retained its initial failure: upstream accepts
+  two external contours while the previous candidate kept only one. The
+  corrected native helper now returns both polygons in upstream order with
+  the same vertices and implicit closure. The exact ordered comparison passes;
+  Qt5 mask tests and the isolated Qt6 helper each pass seven cases. Qt6 evidence
+  covers the worker/helper only, not a full plugin or UI.
+- The affected current Qt5 build and a fresh serial CTest rerun pass 2/2, including
+  the real negative-point UI path; the rerun logs are in `continuation-03/`. With the current build-tree plugin
+  (`libQANYLABELING_PLUGIN.so`, SHA-256
+  `e1ffc208df529f39c23661d4b8d160ab32f241bcfd468053d4455366ca460c47`), the
+  42,597,504-byte `sam2.1_hiera_tiny_q8_0.gguf` and `bus.jpg` inputs are
+  recorded with SHA-256 in the report. The UI rejects empty prompts, accepts a
+  negative point, preserves a manually drawn rectangle, and returns identical
+  output on repeated runs. This proves that narrow interaction path; it does
+  not prove same-checkpoint numerical truth for SAM2.
+- The current Q8 output has IoU `0.359088` against the available official ONNX
+  mask. The GGUF-to-ONNX checkpoint identity is unproven, so the result remains
+  an unqualified diagnostic difference, not a numeric pass or an attribution
+  to quantization. The matching-checkpoint comparison remains a required gate.
+- The Qt5 canvas comparison still fails six attribute-overlay cases (39/45
+  overall) against Qt 6.9.2 at the unchanged one-pixel-tolerant MAE and
+  full-image MAE thresholds. The observed Arial 8-point metric delta is 13 px
+  versus 12 px high and 73 px versus 72 px wide. No tolerance was changed.
+- The upstream inventory remains 204 model configurations, 166 dependency
+  declarations and 1,158 behavior-test identities. These are inventory counts,
+  not current runtime coverage. The point-cloud map's 247 covered, 114
+  host-adapted and seven excluded rows remain structural classifications;
+  adapted user outcomes and most model-backed workflows still need execution.
+  Native PPOCR PDF cache-miss rendering/remote OCR and formula preview,
+  validation and formula-card behavior remain open. Current complete Qt6 UI,
+  all-platform runtime and full official workflow acceptance are not proven.
+- Evidence, candidate/source identities, failure artifacts, model/input hashes,
+  command lines and criteria are in
+  `build_app/Testing/qany-upstream-alignment-20261206/continuation-03/report.json`
+  and `acceptance-matrix.json`; raw comparisons and test receipts are retained
+  under `continuation-02/`. Overall status remains `PARTIAL_QANY_ONLY`.
+
+#### Remaining qAnyLabeling alignment tasks
+
+- Resolve or explicitly document the Qt5 attribute-overlay metric/rendering
+  difference without relaxing the existing comparison threshold; rerun the
+  Qt5/Qt6 compatibility gate.
+- Qualify a SAM2 GGUF whose source checkpoint identity is established, then
+  rerun the official same-input, same-options numeric comparison.
+- Run the current full Qt6 qAny plugin/UI test surface from a reproducible
+  source/build tree; the seven-case helper run is not a substitute.
+- Complete the official model and workflow matrix, including adapted
+  point-cloud interactions, batch/import/export/save/restore and error/lifecycle
+  outcomes. Keep the 204/1,158 inventory counts separate from executed passes.
+- Implement and test PDF cache-miss rendering/remote OCR and the interactive
+  LaTeX preview/validation/formula-card workflow.
+
+
+#### qAny-only continuation: corrected cross-size canvas parity — 2026-12-06
+
+- Rechecked the frozen official baseline from the live remote: `main` and tag
+  `v4.3.4` both resolve to `52017c623014d5c8f23bce90761d9f1df9a8a9e1`.
+  GitHub still marks `v4.3.4` as the latest release. No wheel or Python-wheel
+  work is included in this continuation.
+- Corrected the added attribute-font comparison after discovering that the
+  official `Canvas.render_visualization()` helper constructs a scratch canvas
+  without copying `attr_font_size`. The new 6/10/16/36pt cases therefore render
+  the upstream widget's normal paint path; the existing 45 default cases still
+  use the original frozen export comparator. The earlier 5pt diagnostic remains
+  archived but is excluded because the official schema range is 6–48pt; the
+  host control currently exposes 5–36pt.
+- The corrected 49-case Qt5-versus-Qt6.9.2 report is still **FAIL**: 40 pass,
+  nine fail at the existing thresholds (one-pixel nearest MAE ≤ 1.0 and full
+  image MAE ≤ 0.25). Six original default-8pt attribute overlays fail. Of the
+  valid shared sizes, 10pt passes while 6pt, 16pt and 36pt fail. The observed
+  font family and pixel sizes match; Qt5/Qt6.9.2 metric deltas vary by size:
+  height differs by 1px at 6/8pt and 2px at 16/36pt, while the advance width is
+  equal at every sampled size. No tolerance or production rendering code was
+  changed to mask the failure.
+- `probe_qanylabeling_render/fast` rebuilt successfully from the current
+  shared source. Current probe SHA-256 is
+  `b9f2c35624d92a2cc2bfbeeeab2f8af0c4feb6714012e6961762e68d5d69fad2`; the
+  candidate `AnnotationCanvas.cpp` worktree SHA-256 remains
+  `15115c5a4113bbbb948175dcb6a35af3c37c4c46cd1d750e26814dea8e27dc98`.
+  The current Qt5 canvas CTest passes 1/1. The qAnyLabeling CTest selection
+  completes with 36 passed, 109 capability-gated skips and zero failures; those
+  skips are not acceptance passes.
+- The machine-readable evidence is in
+  `build_app/Testing/qany-upstream-alignment-20261206/continuation-06/`:
+  `qany-current-source-parity-report.json`, `acceptance-matrix.json`, the
+  corrected 49-case render report and retained JUnit XML. Build and comparator
+  logs are under `/tmp/opencode/`.
+- Current gaps remain: reproduce pixel parity or document the Qt rasterization
+  boundary without relaxing thresholds; run valid-range parity and the full
+  plugin/UI surface from a reproducible Qt6 source tree; execute the official
+  model/workflow matrix and adapted point-cloud user outcomes; obtain a
+  same-source-checkpoint SAM2 comparison; implement/verify PDF cache-miss OCR
+  and interactive LaTeX preview, validation and formula-card flows. Overall
+  status remains `PARTIAL_QANY_ONLY`.
+
+#### qAny-only continuation: v4.3.4 contracts and attribute-font range — 2026-12-06
+
+- Refreshed the public baseline again. Live `main` and tag `v4.3.4` still
+  resolve to `52017c623014d5c8f23bce90761d9f1df9a8a9e1`; GitHub's latest
+  release page still identifies v4.3.4. The release's settings schema sets
+  the attribute overlay font range to 6–48 points and the default to 8.
+- Fixed the host control to expose the same 6–48 range. The canvas setter
+  applies the same bounds, and the visible value label now starts with the
+  effective configured value. Focused canvas and widget tests cover the
+  default, endpoints, clamping, slider bounds and initial label.
+- Re-ran the corrected Qt5-versus-Qt6.9.2 canvas comparison across 50 cases:
+  41 pass and nine remain above the existing one-pixel ink MAE ≤ 1.0 or full
+  image MAE ≤ 0.25 gates. The newly added 48-point case passes (full-image MAE
+  0.106692; ink-region MAE 0.074748). The nine failures are six default
+  attribute overlays plus valid-range 6, 16 and 36 point cases. No threshold
+  changed; this does not establish cross-major rendering parity.
+- Verified two additional v4.3.4 behavior contracts against the exact
+  upstream commit: tilted PPOCR quadrilaterals remain four-corner shapes unless
+  their integer corners are strictly axis-aligned, and prepared training
+  dataset splits accept paths/lists while invalid YAML reports an error. Their
+  focused native contract tests pass; this is not same-model OCR accuracy or
+  end-to-end training execution evidence.
+- The current Qt5 focused set passes 5/5 (`canvas`, `plugin`, `wevisone`,
+  `training_dataset`, `training_dialog`). The current-source Qt6 UI gate remains
+  untested because `build_app_qt6` refers to the absent scratch source tree
+  `/tmp/acv-parity-qt6-src` and does not contain the current qAny targets.
+- Exact commands, source and binary SHA-256 identities, upstream source hashes,
+  retained render failures and per-criterion results are recorded in
+  `build_app/Testing/qany-upstream-alignment-20261206/continuation-07/`.
+  Wheel work remains outside this continuation. Overall status is
+  `PARTIAL_QANY_ONLY`.
+- The current Qt5 candidate also passes the real Q8 English OCR plugin path on
+  the pinned `ppocrv4_en.jpg` fixture. The end-to-end test verifies non-empty
+  text regions, integer four-corner geometry, score threshold, metadata and
+  prior-annotation handling, skip-detection transcription, selected/unselected
+  and locked-shape preservation, autosave/reload, and undo/redo. Detector,
+  recognizer, available layout-option model and input image digests are frozen
+  with the candidate/plugin/test-binary identities in continuation-07. This
+  proves a current real-model host workflow only; official Paddle same-checkpoint
+  numeric parity, uncached PDF/remote OCR, and the interactive LaTeX flow remain
+  open.
+
+
+#### qAny-only continuation: uncached PPOCR PDF workflow — 2026-12-06
+
+- The frozen official baseline remains X-AnyLabeling v4.3.4/main
+  `52017c623014d5c8f23bce90761d9f1df9a8a9e1`. This continuation supersedes
+  the earlier PDF-cache-miss implementation gap for builds with QtPdf; it
+  does not change the model inventory or establish complete upstream parity.
+- `PpocrDocument::ensurePdfPages` now owns the optional local renderer used
+  by both preview and remote parsing. It preserves official 144 DPI sizing,
+  Python ties-to-even rounding, ordered `page_NNN.png` names, preview cache
+  reuse and forced refresh for remote parsing. Complete pages are staged
+  before cache replacement so a failed render preserves the previous cache.
+  Without QtPdf, the host retains its existing cached-page remote workflow
+  and explicitly reports the missing renderer for an uncached PDF. The
+  official asynchronous API still submits the source PDF through its existing
+  path. This cached-page fallback is a documented host adaptation.
+- The current Qt5 actual plugin and document test rebuild successfully with
+  at most six build workers. Six focused Qt5 CTests pass without skips or
+  failures. Current-source Qt6.4.2 document/UI tests, built in an isolated
+  harness with the optional PDF component and existing Qt6 common libraries,
+  verify first import, immediate preview, two-page navigation, reopen,
+  stale-cache refresh, ordered remote page requests and failed-refresh cache
+  preservation. The HTTP service is a protocol fixture, not a model reference.
+- Running the exact frozen official `ensure_pdf_pages` method under Qt6.9.2
+  produces identical dimensions and zero differing pixels for both supplied
+  fractional-size vector pages. The input SHA-256 is
+  `ed6a626c50f7c024a37aae935d44d7d0a1715894bf4363ae3b50c7589bb9d7ce`.
+  This is strict rendering evidence for that fixture, not an arbitrary PDF
+  font/corpus or OCR numerical-accuracy claim.
+- Actual plugin CMake configures with the expected optional component/link
+  on both Qt majors. The PDF-enabled document code also passes a syntax
+  check with the official Qt5.15.2 PDF headers. The selected Qt5 prefix lacks
+  a PDF runtime; this syntax check does not replace runtime verification.
+  Full current-source Qt6 plugin/application, native Windows/macOS, large-PDF
+  UI responsiveness and actual remote Paddle service runs remain unverified.
+- Source and native binary SHA-256 identities, exact commands, official
+  method hashes, page artifacts, JUnit XML and scoped verdicts are frozen in
+  `build_app/Testing/qany-upstream-alignment-20261206/continuation-08/`.
+  The strict AICore plugin-boundary check passes. No inference operator,
+  backend, model catalog or wheel behavior is changed by this PDF fix.
+- The interactive LaTeX editor/validation/formula-card gap, the nine retained
+  canvas render failures, and the complete official model/workflow and
+  same-checkpoint numeric matrix remain open. Overall: `PARTIAL_QANY_ONLY`.

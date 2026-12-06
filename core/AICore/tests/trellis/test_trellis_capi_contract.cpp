@@ -9,11 +9,13 @@
 // options lifecycle, error paths, image preprocessing (real decode path),
 // model catalog and runtime plumbing.
 
+#include <CVLog.h>
 #include <gtest/gtest.h>
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #include "aicore/trellis_capi.h"
@@ -112,6 +114,44 @@ TEST(TrellisCApiContract, OptionsLifecycleAndMissingModelsFail) {
     aicore_trellis_model_paths empty{};
     EXPECT_EQ(aicore_trellis_load_opts(&empty, nullptr), nullptr);
     aicore_trellis_options_free(opts);
+}
+
+TEST(TrellisCApiContract, ExplicitUnavailableDevicesFailBeforeModelLoading) {
+    class Capture final : public CVLog {
+    public:
+        Capture() : previous_(CVLog::TheInstance()) {
+            CVLog::RegisterInstance(this);
+        }
+        ~Capture() override { CVLog::RegisterInstance(previous_); }
+        void logMessage(const QString& message, int) override {
+            messages += message.toStdString();
+        }
+        std::string messages;
+
+    private:
+        CVLog* previous_;
+    } capture;
+    auto* options = aicore_trellis_options_new();
+    ASSERT_NE(options, nullptr);
+    aicore_trellis_options_set_threads(options, 1);
+    aicore_trellis_model_paths paths{};
+    paths.dino_gguf = "/nonexistent/dino.gguf";
+    paths.ss_flow_gguf = "/nonexistent/flow.gguf";
+    paths.ss_dec_gguf = "/nonexistent/decoder.gguf";
+    for (const char* device : {"unavailable:998", "cuda:2147483647",
+                               "vulkan:2147483647", "metal:2147483647"}) {
+        SCOPED_TRACE(device);
+        capture.messages.clear();
+        aicore_trellis_options_set_device(options, device);
+        auto* context = aicore_trellis_load_opts(&paths, options);
+        EXPECT_EQ(context, nullptr);
+        EXPECT_NE(capture.messages.find(
+                          std::string("TRELLIS device is unavailable: ") +
+                          device),
+                  std::string::npos);
+        aicore_trellis_free(context);
+    }
+    aicore_trellis_options_free(options);
 }
 
 TEST(TrellisCApiContract, NullGenerationAndPreviewCallbacksFail) {

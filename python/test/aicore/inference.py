@@ -38,6 +38,17 @@ def check_recipe_inference(ai, recipe, data_root, model_execution, request,
             Path(path)
             for path in row["outputs"]
             if Path(path).suffix == ".json").read_text(encoding="utf-8"))
+    if recipe["method"] == "match":
+        with np.load(next(
+                path for path in row["outputs"] if Path(path).suffix == ".npz"),
+                     allow_pickle=False) as arrays:
+            pairs = arrays[metadata["indices"]["npz_key"]]
+            scores = arrays[metadata["scores"]["npz_key"]]
+            assert pairs.dtype == np.int32 and pairs.shape == (len(scores), 2)
+            assert scores.dtype == np.float32 and scores.ndim == 1
+            for key in ("keypoints0", "keypoints1"):
+                points = arrays[metadata[key]["npz_key"]]
+                assert points.dtype == np.float32 and points.shape[1:] == (4,)
     for output in row["outputs"]:
         path = Path(output)
         assert path.is_file()

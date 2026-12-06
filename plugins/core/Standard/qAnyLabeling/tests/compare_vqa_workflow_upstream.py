@@ -412,6 +412,9 @@ if style_fixture.exists():
                      str(style_source), 'exec'), env)
         for widget, (role, arguments) in roles.items():
             expected = env['get_' + role + '_style'](*arguments)
+            # Match generate_chat_styles.py's whitespace-only line cleanup.
+            expected = '\n'.join('' if not line.strip(' \t\r') else line
+                                 for line in expected.split('\n'))
             assert sample['styles'][widget] == expected, (sample['mode'], widget)
         assert sample['image_container_surface'] == theme['background_secondary'].lower()
         assert sample['filename_text'] == theme['text'].lower()

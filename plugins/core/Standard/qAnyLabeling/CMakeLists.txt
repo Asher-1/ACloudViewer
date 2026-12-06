@@ -57,6 +57,14 @@ if(PLUGIN_STANDARD_QANYLABELING)
     target_link_libraries(${PROJECT_NAME} AICore CVPluginAPI video_base Qt::OpenGL Qt::Svg)
     target_link_libraries(${PROJECT_NAME} Qt${QT_VERSION_MAJOR}::Concurrent
         Qt${QT_VERSION_MAJOR}::Network Threads::Threads)
+    # QtPdf is optional upstream too. Reuse the selected Qt prefix; do not
+    # introduce a second PDF renderer or load a different Qt installation.
+    find_package(${QT_PREFIX}Pdf QUIET
+        PATHS "${${QT_PREFIX}Core_DIR}/.." NO_DEFAULT_PATH)
+    if(TARGET ${QT_PREFIX}::Pdf)
+        target_link_libraries(${PROJECT_NAME} ${QT_PREFIX}::Pdf)
+        target_compile_definitions(${PROJECT_NAME} PRIVATE QANYLABELING_HAS_QTPDF)
+    endif()
     cloudviewer_plugin_link_zlib_minizip(${PROJECT_NAME} PLUGIN_NAME ${PROJECT_NAME})
     if(TARGET 3rdparty_opencv)
         target_link_libraries(${PROJECT_NAME} 3rdparty_opencv)

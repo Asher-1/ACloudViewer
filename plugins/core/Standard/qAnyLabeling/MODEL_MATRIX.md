@@ -2917,3 +2917,118 @@ running or queued separately; both TODO documents remain required.
   This is source/format evidence; current compiled and workflow gates remain
   pending. Shared-GPU occupancy is recorded for numeric runs; their elapsed
   times are diagnostic, with the common VRAM guard unchanged.
+
+### qAnyLabeling live SAM2 workflow continuation — 2026-12-06
+
+Baseline: official X-AnyLabeling `main` and release `v4.3.4`, SHA
+`52017c623014d5c8f23bce90761d9f1df9a8a9e1`.
+
+| Acceptance layer | Current observation | State |
+|---|---|---|
+| Configuration inventory | 204 model configurations; exact dependency declarations match 166/204 | Partial; 38 configurations have no exact declared dependency match |
+| Native SAM2 component | Current Qt5 plugin accepts a negative point using `sam2.1_hiera_tiny_q8_0.gguf` on CPU; model, image and loaded-plugin hashes are in the evidence report | Passed for this selected operation only |
+| Contour-to-annotation conversion | Fixed-mask output has two accepted external contours with exact upstream order and vertices; no duplicate closing vertex | Passed; Qt5 and isolated Qt6 helper tests each cover seven cases |
+| Interactive behavior | Empty prompts rejected, negative point accepted, manual rectangle preserved, repeated output stable | Passed for the tested workflow |
+| Official numerical alignment | Q8 mask IoU `0.359088` against available ONNX output; source checkpoint identity is not established | Unqualified diagnostic; not a numeric pass |
+| Qt compatibility | Qt5 affected build and CTest pass 2/2; isolated current-source Qt6 helper passes seven cases | Full Qt6 plugin/UI remains unverified |
+| Canvas attributes | Six attribute-overlay render cases fail unchanged Qt5-vs-Qt6 tolerance; 39/45 total cases pass | Failed; threshold unchanged |
+| Official workflow coverage | 1,158 behavior-test identities and point-cloud status map are inventory/structure, not executed workflow coverage | Incomplete |
+
+Exact candidate/source/model/input identities, reproduction commands, retained
+failures and acceptance criteria are recorded in
+`build_app/Testing/qany-upstream-alignment-20261206/continuation-03/report.json`
+and `acceptance-matrix.json`; raw comparison and test receipts are under
+`continuation-02/`. This row does not qualify other SAM checkpoints, model
+families, adapted point-cloud interactions or complete workflows.
+
+
+### 2026-12-06: current official inventory and wheel qualification
+
+The frozen baseline is official `main`
+`52017c623014d5c8f23bce90761d9f1df9a8a9e1` / release `v4.3.4`.
+The fresh `upstream_inventory.py` output remains PARTIAL: 166/204 dependency
+matches, with 38 unmatched configurations. Historical completion counts are
+not current runtime qualification.
+
+| Evidence layer | Current observation | Outstanding acceptance |
+|---|---|---|
+| Configuration/dependency declaration | 204 exact source configurations; 166 declared matches | 38 exact checkpoint/composition gaps remain |
+| Native component | Existing task owners and scenario declarations are mapped | Run each current component with verified model/input identities |
+| Complete official workflow | 1,158 upstream test identities are inventoried; existing point-cloud map is structurally valid | Current equivalent user outcomes, including adapted host interactions |
+| Official numerical alignment | Original scenario IDs and thresholds are retained | Current same-input, same-checkpoint, same-options independent comparisons |
+| Python exposure | The formal wheel imports 32 AICore tasks; the four SAM tracker methods are present. The installed SAM API suite reports 194 passed and one skipped native SAM3 Q4 inference case; that exact case subsequently passed in a focused run from the same installed wheel. An installed Q8 SAM2 session and public example also run. | The original aggregate report is retained as INCOMPLETE; remaining task/operation gaps and full-suite rerun remain open. |
+| Installed wheel/platform | Linux CPU cp311 `manylinux_2_31_x86_64` formal wheel was built and installed in an isolated venv; bundled `libAICore`, pybind and Qt libraries were observed from that installation. Q8 SAM2 inference and a two-frame example pass. | CUDA/Vulkan inference, Qt6, macOS/Windows wheels and native runs, and exact-head remote CI remain unverified. |
+
+Per-configuration identities, source roles and all five acceptance fields are
+in `build_aicore_wheel_cpu/Testing/anylabeling-upstream-wheel-20261206/model-coverage-matrix.json`.
+`UPSTREAM_PARITY_AUDIT.md` records the current commands, test scope and retained
+failures. Native components that happen to share a family name do not qualify
+an unmatched official checkpoint. GUI DB insertion and annotation widgets stay
+with qAnyLabeling; reusable headless inference stays in the existing AICore
+owners and typed public bindings. Both TODO documents remain necessary.
+
+#### Formal Linux CPU wheel continuation
+
+The current artifact is
+`build_aicore_wheel_cpu/Testing/anylabeling-upstream-wheel-20261206/cpu-r21-formal-wheel/frozen-wheel/cloudviewer_cpu-3.9.5-cp311-cp311-manylinux_2_31_x86_64.whl`
+(SHA-256 `f525dd0a0fbb12a72c9d2d5c3e69571af958e32b6b454a7efe87be6f061731dc`,
+142,159,945 bytes). It was built from candidate HEAD
+`4f32d609607455a028ae3c94d0b612d4d7d7d45f`; the pre/post build workspace
+identity hashes match. The wheel's `libAICore.so` SHA-256 is
+`1a6357aa9fb98a80e93ada37af12ec1e433d0c3f440728364f60bbfd0e77c284`.
+
+In an isolated Python 3.11 environment, the installed package imported with 32
+AICore tasks and CPU/Vulkan device enumeration. The targeted Python suite
+reported 194 passed and one skipped (`test_recipe_inference[sam3/sam3-q4_0.gguf]`).
+That exact parameterized recipe then passed a focused real-inference rerun from
+the same installed wheel (`1 passed in 134.01 s`, CPU, four threads; report and
+log retained). The original aggregate report remains unchanged and marked
+INCOMPLETE; the supplement closes only that case, not the full test suite.
+Separate real CPU runs through the installed wheel passed SAM2 Tiny Q8 tracker
+operations and a two-frame run of the public
+`sam3_prompt_segmentation.py` example. The cached model is 42,579,392 bytes,
+SHA-256 `f2817c85bc5ef01e56767908ef72eb8305a4bdd9f5da76759e7d1ddd67b700fb`;
+the tracker source frame hash is
+`6748d99129e40c2bc897d3cec320b5bd8f58691b6f0ae3b69bb5b39b77e20797`.
+The tracker and example peaked at about 1.44 GiB and 1.17 GiB RSS respectively.
+Runtime maps confirm the pybind extension, AICore, GGML-Vulkan and bundled Qt5
+libraries loaded from the wheel's isolated `site-packages`; `uv pip check`
+accepted all 50 installed packages. Three focused Qt5 CTests and the strict
+plugin/AICore boundary check pass. This smoke validates wheel loading, cache
+resolution, typed operations and one example; it does not establish official
+SAM numerical parity, full workflow coverage, GPU inference, or cross-platform
+wheel support. Evidence and exact commands are in
+`build_aicore_wheel_cpu/Testing/anylabeling-upstream-wheel-20261206/cpu-r21-formal-wheel/installed-checks/`.
+
+
+#### Wheel CI contract-test update — 2026-12-06
+
+The macOS wheel test job now runs installed AICore Python contract tests after
+its package smoke check (`python/test/aicore -m "not aicore_model"`). The
+workflow source parses and the same selection passes on the isolated Linux
+wheel (459 passed, 96 skipped, 186 deselected); this does not establish native
+macOS execution. Linux/Windows full Python test declarations were confirmed
+from their current workflow sources, but current-head Actions results and
+native Windows/macOS installation remain unverified. See the platform CI
+inventory under `build_aicore_wheel_cpu/Testing/anylabeling-upstream-wheel-20261206/`.
+
+
+#### qAny-only PPOCR PDF workflow supplement — 2026-12-06
+
+Against frozen X-AnyLabeling v4.3.4/main
+`52017c623014d5c8f23bce90761d9f1df9a8a9e1`, the existing document owner now
+renders uncached PDFs through optional QtPdf for preview and remote per-page
+parsing. The current Qt6 document/UI test covers first import, pagination,
+reopen, stale-cache refresh and preservation on failed refresh; the Qt5
+plugin build and six focused tests pass without the optional renderer. Two
+fractional-size vector pages match the frozen official renderer exactly.
+The remote protocol fixture validates requests, not Paddle inference.
+
+This supplement does not add or reclassify model checkpoints. Qt5 PDF runtime,
+full current-source Qt6 plugin/application, native Windows/macOS, real remote
+OCR, arbitrary PDF corpus rendering, LaTeX editing/formula cards and the full
+official numerical/workflow matrix remain open. Source/binary identities,
+commands, input digest and per-criterion evidence are in
+`build_app/Testing/qany-upstream-alignment-20261206/continuation-08/`.
+Wheel work stays with its separate workspace; qAny status remains
+`PARTIAL_QANY_ONLY`.

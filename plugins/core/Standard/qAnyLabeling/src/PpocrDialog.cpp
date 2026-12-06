@@ -1417,13 +1417,14 @@ void PpocrDialog::render() {
 
 void PpocrDialog::renderPreviewPage() {
     QImage image;
+    m_preview->setToolTip(QString());
     if (!m_name.isEmpty()) {
         QString path = m_root + "/files/" + m_name;
         if (isPdf(m_name)) {
-            // Display cached upstream PDF renders when available. Upload and
-            // document editing also work on Qt builds without QtPdf.
-            path = pageImagePath(m_root, m_name, m_pageNo);
-            if (!QFileInfo::exists(path)) path.clear();
+            QString error;
+            const auto pages = PpocrDocument::ensurePdfPages(path, &error);
+            path = pages.value(m_pageNo - 1);
+            m_preview->setToolTip(error);
         }
         if (!path.isEmpty()) {
             QImageReader reader(path);

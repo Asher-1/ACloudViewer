@@ -23,6 +23,7 @@
 #include <string>
 #include <vector>
 
+#include "../common/validation_probe.hpp"
 #include "aicore/anycalib_capi.h"
 
 namespace {
@@ -149,8 +150,11 @@ int main(int argc, char** argv) {
         return 2;
     }
 
+    const int threads = aicore::test::validationThreads();
+    if (threads < 0) return 1;
     aicore_anycalib_options* opts = aicore_anycalib_options_new();
     aicore_anycalib_options_set_device(opts, device.c_str());
+    aicore_anycalib_options_set_threads(opts, threads);
     aicore_anycalib_ctx* ctx = aicore_anycalib_load_opts(gguf.c_str(), opts);
     aicore_anycalib_options_free(opts);
     if (!aicore_anycalib_is_ready(ctx)) {

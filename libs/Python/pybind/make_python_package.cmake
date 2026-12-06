@@ -22,8 +22,8 @@ file(COPY ${PYTHON_PACKAGE_SRC_DIR}/
 #    Optionally other modules e.g. cloudViewer_tf_ops.so may be included.
 # pybind and libCloudViewer are copied flat into cloudViewer/. The ML ops
 # (cloudViewer_{torch,tf}_ops) are built into base_dir/{cpu,cuda} subdirs; copy
-# every arch subdir that exists so a CUDA wheel bundles both CPU- and CUDA-linked
-# ops (cloudViewer/cpu and cloudViewer/cuda), selected by device at runtime.
+# the configured architectures so a CUDA wheel retains its CPU fallback and a
+# CPU wheel excludes CUDA artifacts left by an earlier build in the same tree.
 set(_copied_pybind FALSE)
 foreach(COMPILED_MODULE_PATH ${COMPILED_MODULE_PATH_LIST})
     get_filename_component(COMPILED_MODULE_NAME ${COMPILED_MODULE_PATH} NAME)
@@ -32,7 +32,8 @@ foreach(COMPILED_MODULE_PATH ${COMPILED_MODULE_PATH_LIST})
     if(COMPILED_MODULE_PARENT STREQUAL "cpu" OR COMPILED_MODULE_PARENT STREQUAL "cuda")
         get_filename_component(COMPILED_MODULE_BASE_DIR ${COMPILED_MODULE_DIR} DIRECTORY)
         foreach(ARCH cpu cuda)
-            if(EXISTS "${COMPILED_MODULE_BASE_DIR}/${ARCH}/${COMPILED_MODULE_NAME}")
+            if((ARCH STREQUAL "cpu" OR BUILD_CUDA_MODULE) AND
+               EXISTS "${COMPILED_MODULE_BASE_DIR}/${ARCH}/${COMPILED_MODULE_NAME}")
                 file(COPY "${COMPILED_MODULE_BASE_DIR}/${ARCH}/${COMPILED_MODULE_NAME}"
                      DESTINATION "${PYTHON_PACKAGE_DST_DIR}/cloudViewer/${ARCH}/"
                      FOLLOW_SYMLINK_CHAIN)

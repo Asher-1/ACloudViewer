@@ -899,6 +899,9 @@ private:
         glEnable(GL_DEPTH_TEST);
         glDepthFunc(GL_LEQUAL);
         glDepthMask(GL_TRUE);
+        const int axesStart = m_meshCount - m_axes.size() / 7;
+        glLineWidth(1);
+        glDrawArrays(GL_LINES, axesStart, m_meshCount - axesStart);
         glEnable(GL_BLEND);
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE,
                             GL_ONE_MINUS_SRC_ALPHA);
@@ -910,7 +913,7 @@ private:
         glDisable(GL_POLYGON_OFFSET_FILL);
         glDisable(GL_CULL_FACE);
         glLineWidth(1);
-        glDrawArrays(GL_LINES, m_meshFaces, m_meshCount - m_meshFaces);
+        glDrawArrays(GL_LINES, m_meshFaces, axesStart - m_meshFaces);
         glDisable(GL_BLEND);
         m_meshVao.release();
         m_meshShader.release();

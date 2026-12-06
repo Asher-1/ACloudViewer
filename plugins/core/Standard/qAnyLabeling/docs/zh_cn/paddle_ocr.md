@@ -146,11 +146,11 @@ PaddleOCR 面板由三部分组成：
 | 编辑器 | 触发场景 | 说明 |
 | :--- | :--- | :--- |
 | 富文本编辑器 | 普通文本、标题、页脚、印章等非表格/公式内容 | 支持基础富文本编辑，并保存为 Markdown/文本内容 |
-| LaTeX 公式编辑器 | `display_formula`, `formula`, `formula_number`, `algorithm` | 支持编辑 LaTeX 源码，并在下方实时渲染预览 |
+| 公式块编辑器 | `display_formula`, `formula`, `formula_number`, `algorithm` | 使用多行文本对话框编辑源码；尚未实现 LaTeX 渲染、实时预览和语法校验，这是当前上游对齐差距 |
 | 表格编辑器 | `table` 或被识别为表格结构的内容 | 支持单元格编辑、选择复制、增删行列、基础文本样式 |
 
-> [!WARNING]
-> 如果某个 item 中包含较多公式，首次打开或首次滚动到相关结果块时可能需要等待一小段时间。这主要来自公式预览渲染；渲染结果会被缓存，后续再次加载同一内容不会重复等待。
+> [!NOTE]
+> When the build includes QtPdf, uncached PDFs are rendered locally at 144 DPI into `files/__PDF_<filename>/page_NNN.png`, matching the official page-size rounding. Remote parsing refreshes these pages before submitting them; reopening a document reuses its cache. Without QtPdf, existing cached pages remain usable, while an uncached PDF reports that local rendering is unavailable. Official asynchronous API submission can still upload the original PDF.
 
 ### 数据保存与目录结构
 

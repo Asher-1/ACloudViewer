@@ -21,6 +21,9 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPageSize>
+#include <QPainter>
+#include <QPdfWriter>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QTcpServer>
@@ -596,6 +599,16 @@ TEST(PpocrDocumentTest, DocumentServiceAndEditors) {
     prediction = QJsonDocument(QJsonObject{{"data", remoteData}}).toJson();
     // Cached PDF pages are sent in source order and retain PDF/page_no params.
     const QString pdfPath = remoteWork + "/files/document.pdf";
+    {
+        QPdfWriter writer(pdfPath);
+        writer.setResolution(72);
+        writer.setPageSize(QPageSize(QSizeF(50, 60), QPageSize::Point));
+        writer.setPageMargins(QMarginsF(), QPageLayout::Point);
+        QPainter painter(&writer);
+        painter.fillRect(QRect(0, 0, 50, 60), Qt::red);
+        REQUIRE(writer.newPage());
+        painter.fillRect(QRect(0, 0, 50, 60), Qt::blue);
+    }
     REQUIRE(QDir().mkpath(remoteWork + "/files/__PDF_document"));
     REQUIRE(transparent.save(remoteWork +
                              "/files/__PDF_document/page_001.png"));
@@ -609,10 +622,17 @@ TEST(PpocrDocumentTest, DocumentServiceAndEditors) {
             QJsonDocument::fromJson(remoteRequests.last().body).object();
     REQUIRE(pdfSent.value("params").toObject() ==
             (QJsonObject{{"page_no", 2}, {"source_file_type", "pdf"}}));
+#ifdef QANYLABELING_HAS_QTPDF
+    // Parsing refreshes stale preview pages, as upstream force=True does.
+    REQUIRE(QImage(remoteWork + "/files/__PDF_document/page_001.png")
+                    .pixelColor(50, 60) == QColor(Qt::red));
+    REQUIRE(QImage(remoteWork + "/files/__PDF_document/page_002.png")
+                    .pixelColor(50, 60) == QColor(Qt::blue));
+#endif
     client.parseRemoteFile(remoteWork + "/files/uncached.pdf", remote,
                            "a-last");
-    REQUIRE(waitFor([&]() { return finished == 16; }) &&
-            failure.contains("PDF page images are unavailable"));
+    REQUIRE(waitFor([&]() { return finished == 16; }) && !failure.isEmpty());
+    REQUIRE(!QDir(remoteWork + "/files/__PDF_uncached").exists());
     const auto goodModels = modelResponse;
     const auto goodDiscovered = discovered;
     modelResponse =
@@ -672,6 +692,88 @@ TEST(PpocrDocumentTest, DocumentServiceAndEditors) {
                                                  {"data", documentData}})
                                .toJson();
     modelResponse = goodModels;
+    // A real two-page PDF with fractional point sizes exercises the cold
+    // cache. Its page dimensions hit both directions of Python's even tie.
+    const QString coldPdf = remoteWork + "/files/cold.pdf";
+    QByteArray pdf = "%PDF-1.4\n";
+    QList<qint64> offsets{0};
+    const QList<QByteArray> objects{
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10.25 12.75] "
+            "/Contents 5 0 R /Resources << >> >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 13.75 15.25] "
+            "/Contents 6 0 R /Resources << >> >>",
+            "<< /Length 23 >>\nstream\n1 0 0 rg 1 1 5 5 re f\n\nendstream",
+            "<< /Length 23 >>\nstream\n0 0 1 rg 1 1 5 5 re f\n\nendstream"};
+    for (const auto& object : objects) {
+        offsets.append(pdf.size());
+        pdf += QByteArray::number(offsets.size() - 1) + " 0 obj\n" + object +
+               "\nendobj\n";
+    }
+    const auto xref = pdf.size();
+    pdf += "xref\n0 7\n0000000000 65535 f \n";
+    for (int i = 1; i < offsets.size(); ++i)
+        pdf += QByteArray::number(offsets[i]).rightJustified(10, '0') +
+               " 00000 n \n";
+    pdf += "trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n" +
+           QByteArray::number(xref) + "\n%%EOF\n";
+    QFile coldFile(coldPdf);
+    REQUIRE(coldFile.open(QIODevice::WriteOnly) &&
+            coldFile.write(pdf) == pdf.size());
+    coldFile.close();
+    const auto coldStart = remoteRequests.size();
+    client.parseRemoteFile(coldPdf, remote, "a-last");
+    REQUIRE(waitFor([&]() { return finished == 20; }));
+#ifdef QANYLABELING_HAS_QTPDF
+    REQUIRE(failure.isEmpty());
+    const auto coldPages = PpocrDocument::ensurePdfPages(coldPdf, &error);
+    REQUIRE(error.isEmpty() && coldPages.size() == 2);
+    REQUIRE(QImage(coldPages[0]).size() == QSize(20, 26));
+    REQUIRE(QImage(coldPages[1]).size() == QSize(28, 30));
+    REQUIRE(remoteRequests.size() == coldStart + 3);
+    for (int i = 0; i < 2; ++i) {
+        const auto request =
+                QJsonDocument::fromJson(remoteRequests[coldStart + i + 1].body)
+                        .object();
+        REQUIRE(request.value("params").toObject().value("page_no") == i + 1);
+        REQUIRE(request.value("params").toObject().value("source_file_type") ==
+                "pdf");
+        const auto sentPage = QImage::fromData(QByteArray::fromBase64(
+                request.value("image").toString().section(',', 1).toLatin1()));
+        REQUIRE(sentPage.size() == QImage(coldPages[i]).size());
+        REQUIRE(sentPage.pixelColor(0, 0) == QColor(Qt::white));
+    }
+    // Reopening uses the complete cache without requiring the source file.
+    REQUIRE(QFile::remove(coldPdf));
+    REQUIRE(PpocrDocument::ensurePdfPages(coldPdf, &error) == coldPages &&
+            error.isEmpty());
+    REQUIRE(PpocrDocument::ensurePdfPages(coldPdf, &error, true).isEmpty() &&
+            !error.isEmpty());
+    REQUIRE(QImage(coldPages[0]).size() == QSize(20, 26) &&
+            QImage(coldPages[1]).size() == QSize(28, 30));
+    REQUIRE(coldFile.open(QIODevice::WriteOnly) &&
+            coldFile.write(pdf) == pdf.size());
+    coldFile.close();
+    if (argc == 2) {
+        const QString artifactRoot =
+                QFileInfo(QString::fromLocal8Bit(argv[1])).absolutePath();
+        QFile input(artifactRoot + "/cold.pdf");
+        REQUIRE(input.open(QIODevice::WriteOnly) &&
+                input.write(pdf) == pdf.size());
+        for (int i = 0; i < coldPages.size(); ++i) {
+            const QString output =
+                    artifactRoot +
+                    QStringLiteral("/cold-page-%1.png").arg(i + 1);
+            QFile::remove(output);
+            REQUIRE(QFile::copy(coldPages[i], output));
+        }
+    }
+#else
+    REQUIRE(failure.contains("QtPdf is not available"));
+    REQUIRE(remoteRequests.size() == coldStart + 1);
+    REQUIRE(!QDir(remoteWork + "/files/__PDF_cold").exists());
+#endif
     if (argc == 2) {
         const QString artifactRoot =
                 QFileInfo(QString::fromLocal8Bit(argv[1])).absolutePath();
@@ -992,6 +1094,31 @@ TEST(PpocrDocumentTest, DocumentServiceAndEditors) {
     REQUIRE(afterStale.open(QIODevice::ReadOnly) &&
             afterStale.readAll() == beforeStaleBytes);
     delete reopened;
+    // Importing a PDF with no workspace cache must immediately populate the
+    // preview and page controls, before any OCR service has returned results.
+    const QString pdfWork = temporary.path() + "/pdf-workspace";
+    {
+        PpocrDialog pdfDialog(nullptr, pdfWork);
+        REQUIRE(pdfDialog.importFiles({coldPdf}) == QStringList{"cold.pdf"});
+        auto* preview = pdfDialog.findChild<QGraphicsView*>("PpocrPreview");
+        auto* total = pdfDialog.findChild<QLabel*>("PpocrPageTotal");
+        REQUIRE(preview && total);
+#ifdef QANYLABELING_HAS_QTPDF
+        REQUIRE(preview->sceneRect().size() == QSizeF(20, 26));
+        REQUIRE(total->text().contains('2'));
+        pdfDialog.findChild<QPushButton*>("PpocrNext")->click();
+        REQUIRE(preview->sceneRect().size() == QSizeF(28, 30));
+#else
+        REQUIRE(preview->sceneRect().isEmpty());
+        REQUIRE(preview->toolTip().contains("QtPdf is not available"));
+#endif
+    }
+#ifdef QANYLABELING_HAS_QTPDF
+    PpocrDialog restoredPdf(nullptr, pdfWork);
+    REQUIRE(restoredPdf.findChild<QGraphicsView*>("PpocrPreview")
+                    ->sceneRect()
+                    .size() == QSizeF(20, 26));
+#endif
     std::puts(
             "PASS: OCR document editing, JSONL, service "
             "success/error/cancel/timeout/restart, workspace persistence");

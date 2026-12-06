@@ -20,7 +20,7 @@ python examples/Python/aicore/model_zoo.py run --tasks aliked,lightglue \
   --session-options '{"threads":4}'
 
 # Any task/model: exact recipe IDs and its options come from catalog.json.
-python examples/Python/aicore/task.py aliked/aliked-n16rot-q8_0.gguf \
+python examples/Python/aicore/task.py aliked/aliked-n16rot-f16.gguf \
   --input photo.jpg --device cpu --output-dir ./local-results \
   --session-options '{"threads":4}'
 
@@ -42,6 +42,18 @@ unqualified variants are excluded from that profile and remain selectable by
 exact recipe/model ID. Weight size does not predict every runtime
 allocation, which also depends on input shape, task options and backend. Use
 `--models all` when the full registered model matrix is intended.
+
+The DeepLSD default uses wireframe F16 while the published Q8 weights fail
+the dense-field accuracy gate. LoMa defaults to its F32 B128 matcher, F32 DaD
+detector and F32 DeDoDe-B descriptor. The published F16/Q8 descriptors fail
+their independent ONNX gates; the Q8 B128 matcher also fails the real-image
+composition gate with an F32 descriptor. Those variants remain explicit
+selections, and successful inference alone does not qualify their accuracy.
+
+ALIKED defaults to its 1.37 MB F16 model, and ALIKED-LightGlue uses that same
+extractor dependency. The fixed 256-pixel original-checkpoint numerical gate
+passes on CPU and Vulkan. Q8 remains available explicitly but fails that gate;
+its smaller weight file alone does not qualify its accuracy or runtime memory.
 
 `task.py` can run **every registered task** with its original input fixtures or
 your own ordered `--input` group. `--session-options` overrides public session
@@ -91,6 +103,7 @@ extensions to the Open3D-style bindings, rather than upstream Open3D APIs.
 | One recipe with your own files/options | `run_recipe(id, input_paths=..., session_options=..., call_options=...)` | One receipt, typed results exported as JSON and lossless NPZ |
 | Repeated images, video or interactive prompts | `with <Task>Session(...) as session:` | Reuse loaded weights; call typed methods and keep results in memory |
 | Inspect saved predictions | `visualize_results.py report.json` | No inference or downloads; blocking image/3D windows |
+| Export previews without a display | `visualize_results.py report.json --output-dir previews` | PNG panels and bounded PLY geometry through wheel I/O; no inference, downloads or viewer windows |
 
 The batch APIs orchestrate registered compositions. They do not create a
 Cartesian product of unrelated models. A model pattern can select more than
@@ -98,6 +111,10 @@ one consuming recipe, including shared dependencies. Python selectors take a
 single name or a sequence of names; the command-line tools accept comma lists.
 `models="default"` selects declared examples; `models="all"` selects the full
 registered recipe matrix and fails on catalog entries without a consumer.
+An explicitly selected task without a default recipe raises `ValueError`;
+select an exact recipe or model ID for that task. This prevents an empty batch
+from appearing successful. `tasks="all", models="default"` uses the documented
+curated profile and its exclusions.
 
 Installed wheels also expose the scripts as Python modules, so the repository
 checkout and current working directory are not required:
@@ -107,7 +124,16 @@ python -m cloudViewer.examples.aicore.model_zoo list --tasks rmbg
 python -m cloudViewer.examples.aicore.rmbg_inference --models default --device cpu
 python -m cloudViewer.examples.aicore.yolo_inference --models default --device vulkan --visualize
 python -m cloudViewer.examples.aicore.visualize_results ./results/run-123/report.json
+python -m cloudViewer.examples.aicore.visualize_results ./results/run-123/report.json --output-dir ./previews
 ```
+
+Preview output uses numeric report/item directories to avoid collisions between
+recipes. PNG panels retain the existing overlay coordinates and matching
+canvases. PLY previews contain meshes, bounded point samples, camera frames or
+LiDAR wireframes; they are geometry exports, not rendered screenshots. Gaussian
+centers remain a point preview. The original JSON/NPZ prediction arrays are
+unchanged and retain full results, including textures and other task fields.
+File creation/write failures raise an error instead of reporting success.
 
 Use `python -c 'import cloudViewer as cv; print(cv.__file__); print(cv._build_config)'`
 to identify the installed candidate. `AICore_ENABLED` must be true. A CUDA
@@ -146,8 +172,28 @@ three/four channels mean RGB/RGBA. Convert
 OpenCV BGR input explicitly. Positive padded row strides are borrowed during
 the synchronous call; unsupported column/channel strides are made contiguous
 while retaining the Python owner. The binding releases the GIL for inference.
+Do not modify or resize an input buffer until the synchronous call returns.
 This does not imply simultaneous execution on one backend: native session and
 device locks still apply. Reusing a session avoids repeated model loading.
+
+ALIKED's extraction controls also work through the existing CLI. For example,
+prepare the registered F16 model explicitly and process a local image without
+upsampling:
+
+```bash
+python examples/Python/aicore/aliked_inference.py aliked/aliked-n16rot-f16.gguf \
+  --device cpu --input image.png \
+  --session-options '{"threads":2,"maximum_keypoints":512,"resize_long_edge":0,"detection_threshold":0.2}' \
+  --output-dir aliked-output
+```
+
+The default recipe selects the numerically qualified F16 model. Model preparation
+is explicit when running the example; importing it does not download assets.
+The session's positive `maximum_keypoints` caps output count. Its
+`resize_long_edge=0` preserves input resolution; positive values resize the
+long edge, including upsampling (the default is 1024). Results retain
+original-image pixel coordinates. Lower resolution reduces the selected
+workload; a small weight file alone does not prove low runtime memory usage.
 
 Not every method consumes image views. `AnyCalibSession.run()` requires a
 C-contiguous `float32` tensor `(3,322,322)` preprocessed for that model.
@@ -157,6 +203,28 @@ images `(C,H,W,channels)`, per-camera `(C,4,4)` transforms/intrinsics and a
 `(4,4)` LiDAR augmentation. Feature matchers accept the feature structures and
 coordinate conventions shown in their method signatures. Use `help()` and
 the corresponding task example rather than guessing shapes or normalization.
+
+Feature and correspondence arrays follow Open3D's typed numerical-data
+convention. `FeatureResult.keypoints` is a `float32` array `(N,4)` and
+`descriptors` is `float32` `(N,D)`. Keypoint columns 0/1 are x/y pixels;
+ALIKED/SIFT use scale/orientation in columns 2/3, while LoMa retains its
+detector score/zero there. `MatchResult.indices` is `int32` `(M,2)` and
+`scores` is `float32` `(M,)`. Each property returns an independent contiguous
+copy, including empty arrays with their declared dimensions. Editing a returned
+array does not modify native features or later matches. Saved batches retain
+these arrays losslessly in NPZ.
+
+Local Open3D's registration `Feature.data` is `float64` with layout `(D,N)`.
+AICore retains the matchers' native `float32` `(N,D)` layout, avoiding an
+unnecessary transpose and precision conversion. The two APIs share naming and
+named-argument conventions; their feature layouts and ownership are explicit
+contracts rather than an assumption that all Open3D arrays have one layout.
+
+`run_recipe(input_paths=...)` validates fixed input counts before preparing
+assets, so a single-image recipe cannot silently discard an extra file.
+Image-group sessions accept variable-length groups; text-only language-model
+calls can use `input_paths=[]`. Native methods still enforce model-specific
+input constraints.
 
 `close()` is idempotent; methods needing a closed session raise an error.
 The context manager closes on both normal return and exceptions. Tracking,

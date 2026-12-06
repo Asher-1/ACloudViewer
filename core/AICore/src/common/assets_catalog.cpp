@@ -569,8 +569,7 @@ extern "C" AICORE_CAPI const char* aicore_example_catalog_json(void) {
                 if (expanded.isEmpty())
                     throw std::runtime_error(
                             "example selector has no native model");
-                if (!explicit_default.isEmpty() &&
-                    !explicit_default_found)
+                if (!explicit_default.isEmpty() && !explicit_default_found)
                     throw std::runtime_error("unknown default example model");
                 // Select the first catalog row unless the recipe names a
                 // default.

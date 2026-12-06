@@ -37,7 +37,9 @@ inline bool annotationHasReplaceToggle(const QString& task,
            task == QStringLiteral("dfine-segment") ||
            task == QStringLiteral("dfine-obb") ||
            task.startsWith(QStringLiteral("rfdetr-")) ||
-           task.startsWith(QStringLiteral("sam3-")) ||
+           (task.startsWith(QStringLiteral("sam3-")) &&
+            (catalogFilename.isEmpty() ||
+             catalogFilename.startsWith(QStringLiteral("sam3-")))) ||
            task.startsWith(QStringLiteral("facedetect")) ||
            task.startsWith(WeVisOneLabeling::prefix());
 }

@@ -42,6 +42,10 @@ cloudviewer_add_plugin_test(test_qanylabeling_ppocr_document
         Qt${QT_VERSION_MAJOR}::Network Qt${QT_VERSION_MAJOR}::Svg)
 cloudviewer_add_test(NAME test_qanylabeling_ppocr_document COMMAND test_qanylabeling_ppocr_document)
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_ppocr_document)
+if(TARGET ${QT_PREFIX}::Pdf)
+    target_link_libraries(test_qanylabeling_ppocr_document PRIVATE ${QT_PREFIX}::Pdf)
+    target_compile_definitions(test_qanylabeling_ppocr_document PRIVATE QANYLABELING_HAS_QTPDF)
+endif()
 
 # Gap #3 corpus parity: the TableRec val split (100 real-document pages)
 # drives a full PPOCR det adapter round trip; skips honestly when the

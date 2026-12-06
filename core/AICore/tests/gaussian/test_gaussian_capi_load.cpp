@@ -20,11 +20,13 @@ int main() {
     const char* device = std::getenv("AICORE_TEST_DEVICE");
     if (!device || device[0] == '\0') device = "cpu";
 
+    const int threads = aicore::test::validationThreads();
+    if (threads < 0) return 1;
     aicore_gaussian_options* opts = aicore_gaussian_options_new();
     AICORE_CHECK(opts != nullptr);
     if (!opts) return 1;
     aicore_gaussian_options_set_device(opts, device);
-    aicore_gaussian_options_set_threads(opts, 0);
+    aicore_gaussian_options_set_threads(opts, threads);
     aicore_gaussian_ctx* ctx = aicore_gaussian_load_opts(gguf, opts);
     aicore_gaussian_options_free(opts);
     AICORE_CHECK(ctx != nullptr);

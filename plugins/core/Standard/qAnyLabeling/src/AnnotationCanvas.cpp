@@ -199,6 +199,7 @@ void drawAnnotationLabels(QPainter& painter,
                           const QVector<AnnotationShape>& shapes,
                           const AnnotationCanvas::VisualizationOptions& options,
                           const QRect& bounds,
+                          double lineWidth,
                           int excludedIndex = -1) {
     if (!options.showLabels && !options.showTexts) return;
     struct Label {
@@ -207,6 +208,8 @@ void drawAnnotationLabels(QPainter& painter,
         QPoint textPosition;
         QString text;
         QPolygonF leader;
+        QTransform transform;
+        bool rectangular = false;
     };
     QVector<Label> labels;
     labels.reserve(shapes.size());
@@ -253,7 +256,18 @@ void drawAnnotationLabels(QPainter& painter,
         if (shape.type == QStringLiteral("rectangle") ||
             shape.type == QStringLiteral("rotation")) {
             QPointF point = transform.map(shapeBounds(shape).topLeft());
-            if (shape.type == QStringLiteral("rectangle")) point.ry() -= height;
+            if (shape.type == QStringLiteral("rotation") &&
+                shape.points.size() == 4) {
+                const QPointF start = transform.map(shape.points[0]);
+                const QPointF end = transform.map(shape.points[1]);
+                label.transform.translate(start.x(), start.y());
+                label.transform.rotate(
+                        std::atan2(end.y() - start.y(), end.x() - start.x()) *
+                        180.0 / 3.14159265358979323846);
+                point = QPointF();
+            }
+            point -= QPointF(lineWidth / 2, height - lineWidth / 2);
+            label.rectangular = true;
             label.box = QRect(int(point.x()), int(point.y()), width, height);
             label.textPosition =
                     QPoint(int(point.x() + 4),
@@ -313,12 +327,23 @@ void drawAnnotationLabels(QPainter& painter,
     }
     painter.setPen(Qt::NoPen);
     for (const auto& label : labels) {
+        painter.save();
+        painter.setTransform(label.transform, true);
         painter.setBrush(label.color);
         painter.drawRoundedRect(QRectF(label.box), 4.0, 4.0);
+        if (label.rectangular)
+            painter.fillRect(QRect(label.box.left(), label.box.bottom() - 3,
+                                   label.box.width(), 4),
+                             label.color);
+        painter.restore();
     }
     painter.setPen(QPen(Qt::black, 8, Qt::SolidLine));
-    for (const auto& label : labels)
+    for (const auto& label : labels) {
+        painter.save();
+        painter.setTransform(label.transform, true);
         painter.drawText(label.textPosition, label.text);
+        painter.restore();
+    }
     painter.restore();
 }
 
@@ -962,7 +987,7 @@ void AnnotationCanvas::setGridOptions(bool enabled,
 }
 
 void AnnotationCanvas::setAttributeFontSize(int size) {
-    m_attributeFontSize = std::clamp(size, 5, 36);
+    m_attributeFontSize = std::clamp(size, 6, 48);
     update();
 }
 
@@ -1396,7 +1421,8 @@ QImage AnnotationCanvas::renderVisualizationImage(
             drawRotationDirection(painter, shape, 1.0, m_shapePointSize,
                                   options.showDegrees);
     }
-    drawAnnotationLabels(painter, *this, shapes, options, result.rect());
+    drawAnnotationLabels(painter, *this, shapes, options, result.rect(),
+                         m_shapeLineWidth);
     if (options.showAttributes)
         for (const auto& shape : shapes)
             if (shape.visible)
@@ -2594,7 +2620,8 @@ void AnnotationCanvas::paintEvent(QPaintEvent*) {
     QRect labelBounds = visibleRegion().boundingRect();
     if (labelBounds.isEmpty()) labelBounds = rect();
     drawAnnotationLabels(painter, *this, m_shapes, visualizationOptions(),
-                         labelBounds, m_brushEditing ? m_brushTarget : -1);
+                         labelBounds, m_shapeLineWidth,
+                         m_brushEditing ? m_brushTarget : -1);
     if (m_showAttributes)
         for (int index = 0; index < m_shapes.size(); ++index)
             if (m_shapes[index].visible &&

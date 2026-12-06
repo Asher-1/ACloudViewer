@@ -49,6 +49,7 @@
 
 #include "aicore/runtime_capi.h"
 #include "aicore/wevisone_capi.h"
+#include "tests/common/validation_probe.hpp"
 
 namespace {
 
@@ -510,6 +511,8 @@ std::string boxes_json(const std::vector<std::array<float, 4>>& boxes) {
 
 int main(int argc, char** argv) {
     Args a;
+    a.threads = aicore::test::validationThreads();
+    if (a.threads < 0) return 1;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         auto need = [&](const char* name) -> std::string {

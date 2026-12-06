@@ -41,6 +41,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -787,10 +788,10 @@ size_t familyFreeVram(const std::string &family, int want_idx) {
 extern "C++" {
 
 // Resolve the requested device against the actual free VRAM.  Returns the
-// device string every model load should use ("cpu" when no GPU can hold the
-// pipeline); `note` collects a user-facing explanation when the request was
-// downgraded.  `requested` may carry an index ("cuda:1"), which is
-// preserved on the winning family.
+// device string every model load should use. Automatic requests may fall
+// back to CPU; explicit requests fail instead of changing backend families.
+// `note` explains automatic fallback or explicit Vulkan system-memory spill.
+// `requested` may carry an index ("cuda:1"), which is preserved.
 std::string resolveVramAwareDevice(const std::string &requested,
                                    const aicore_trellis_model_paths *paths,
                                    const aicore_trellis_options *opts,
@@ -799,6 +800,11 @@ std::string resolveVramAwareDevice(const std::string &requested,
     std::string fam;
     int want_idx = 0;
     ggml_common::parse_device(requested, fam, want_idx);
+    const bool generic = fam.empty() || fam == "auto" || fam == "gpu";
+    if (!generic && !aicore_device_available(requested.c_str())) {
+        throw std::invalid_argument("TRELLIS device is unavailable: " +
+                                    requested);
+    }
     if (fam == "cpu") return "cpu";
 
     // Need = the largest of the pipeline's VRAM windows; each window is its
@@ -837,14 +843,12 @@ std::string resolveVramAwareDevice(const std::string &requested,
     const size_t need =
             std::max(std::max(sampling_window, decode_window), texture_window);
 
-    // Candidate order: the explicitly requested family first, then the
-    // platform auto order (CUDA → Vulkan on Linux/Windows, Metal on macOS).
+    // Only automatic requests may consider another backend family.
     std::vector<std::string> candidates;
-    const bool generic = fam.empty() || fam == "auto" || fam == "gpu";
-    if (!generic) candidates.push_back(fam);
-    for (const char *const *p = ggml_common::auto_backend_ids(); *p; ++p) {
-        if (std::find(candidates.begin(), candidates.end(), *p) ==
-            candidates.end()) {
+    if (!generic) {
+        candidates.push_back(fam);
+    } else {
+        for (const char *const *p = ggml_common::auto_backend_ids(); *p; ++p) {
             candidates.push_back(*p);
         }
     }
@@ -887,8 +891,8 @@ std::string resolveVramAwareDevice(const std::string &requested,
     // process-wide sysmem fallback enabled (see ggml_env_bridge), an
     // allocation that no longer fits VRAM degrades to host memory instead
     // of failing, so a tight fit runs slower rather than not at all. Auto
-    // requests keep the conservative downgrade below (and CUDA has no
-    // sysmem fallback, so its requests still downgrade).
+    // requests keep the conservative downgrade below. Explicit requests
+    // for other backends fail if their memory requirement cannot be met.
     if (!generic && fam == "vulkan") {
         const size_t free = familyFreeVram(fam, want_idx);
         if (free > 0) {
@@ -905,6 +909,17 @@ std::string resolveVramAwareDevice(const std::string &requested,
             *note = buf;
             return want_idx > 0 ? fam + ":" + std::to_string(want_idx) : fam;
         }
+    }
+
+    if (!generic) {
+        char buf[256];
+        std::snprintf(buf, sizeof(buf),
+                      "TRELLIS device '%s' cannot hold this preset "
+                      "(~%.1f GiB needed, %.1f GiB free); select a smaller "
+                      "preset or request auto explicitly.",
+                      requested.c_str(), (double)need / (1u << 30),
+                      (double)preferred_free / (1u << 30));
+        throw std::runtime_error(buf);
     }
 
     // No GPU (CUDA/Vulkan, incl. iGPU) can hold the pipeline: fall back to
@@ -949,7 +964,6 @@ static aicore_trellis_ctx *trellis_load_opts_impl(
     trellis2_set_timing(opts ? opts->timing : false);
 
     std::string e;
-    auto *p = new aicore_trellis_ctx();
 
     // Decide the compute device before any model load (see
     // resolveVramAwareDevice): a small-VRAM card must never reach a CUDA
@@ -957,8 +971,12 @@ static aicore_trellis_ctx *trellis_load_opts_impl(
     // pipeline (dino / flows / decoders / RMBG / texture stage) loads with
     // this same resolved device, so a downgrade applies to the whole
     // pipeline, never to individual models.
-    p->device = resolveVramAwareDevice(requested_device, paths, opts,
-                                       &p->backend_note);
+    std::string backend_note;
+    const std::string device = resolveVramAwareDevice(requested_device, paths,
+                                                      opts, &backend_note);
+    auto *p = new aicore_trellis_ctx();
+    p->device = device;
+    p->backend_note = std::move(backend_note);
     {
         std::string f;
         int idx = 0;

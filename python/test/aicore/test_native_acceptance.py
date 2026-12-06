@@ -152,12 +152,10 @@ def test_native_numeric_acceptance(request, tmp_path):
             tasks = config.getoption("--aicore-tasks")
             selected_tasks = (None if tasks == "all" else set(tasks.split(",")))
             recipes = [
-                row for row in cv.aicore.example_catalog()
-                if row["default"] and
+                row for row in cv.aicore.example_catalog() if row["default"] and
                 (selected_tasks is None or row["task"] in selected_tasks)
             ]
-            value = ",".join(
-                sorted({row["primary_model"] for row in recipes}))
+            value = ",".join(sorted({row["primary_model"] for row in recipes}))
             if not value:
                 pytest.fail("The selected low-memory profile has no models")
             command += ["--models", value]
@@ -191,8 +189,8 @@ def test_native_numeric_acceptance(request, tmp_path):
 
 @pytest.mark.parametrize("timeout", [3600, 172800])
 @pytest.mark.parametrize("scenarios", ["", "querysplat"])
-def test_native_gate_forwards_timeout_and_scenario_scope(monkeypatch, tmp_path,
-                                                       timeout, scenarios):
+def test_native_gate_forwards_timeout_and_scenario_scope(
+        monkeypatch, tmp_path, timeout, scenarios):
     options = {
         "--aicore-native-build": str(tmp_path / "build"),
         "--aicore-native-timeout": timeout,

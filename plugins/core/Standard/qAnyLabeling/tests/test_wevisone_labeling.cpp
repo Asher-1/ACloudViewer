@@ -199,6 +199,15 @@ TEST(WeVisOnePanel, WidgetMembershipFollowsTheUpstreamMetaWidgets) {
           "wevisone-detection"})
         EXPECT_TRUE(annotationHasReplaceToggle(QString::fromLatin1(task)))
                 << task;
+    // SAM/SAM-HQ/SAM2 share the SAM task but always append upstream.
+    EXPECT_TRUE(annotationHasReplaceToggle(QStringLiteral("sam3-pvs"),
+                                           QStringLiteral("sam3-q8_0.gguf")));
+    for (const char* filename :
+         {"sam_vit_b_q8_0.gguf", "sam_hq_vit_b_q8_0.gguf",
+          "sam2.1_hiera_tiny_q8_0.gguf"})
+        EXPECT_FALSE(annotationHasReplaceToggle(QStringLiteral("sam3-pvs"),
+                                                QString::fromLatin1(filename)))
+                << filename;
     // Attribute and OCR replace unconditionally; the remaining tasks append.
     for (const char* task :
          {"attribute", "ocr", "rmbg", "gkd", "ram", "relate"})

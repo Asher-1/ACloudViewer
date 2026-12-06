@@ -478,6 +478,9 @@ def main() -> int:
             if not all(paths):
                 raise ValueError("all four parity buffers are required")
             report = compare(*paths)
+            if report["renders"]["views"] != args.views:
+                raise ValueError(
+                    "The registered scene requires every selected render view")
     except (OSError, ValueError, RuntimeError,
             subprocess.SubprocessError) as error:
         print("FAIL: QuerySplat upstream comparison: " + str(error),

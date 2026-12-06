@@ -1825,6 +1825,8 @@ def release_finished_task_outputs(
 def runtime_env(spec: RunSpec, args: argparse.Namespace) -> dict[str, str]:
     env = os.environ.copy()
     env.update(spec.env)
+    # Legacy native probes consume this instead of a positional argument.
+    env["AICORE_TEST_THREADS"] = str(args.threads)
     add_runtime_library_path(env, args.build)
     return env
 
@@ -2634,7 +2636,11 @@ def parse_args() -> argparse.Namespace:
                         help="timed forwards per process (profile default: "
                              "developer=2, release=10)")
     parser.add_argument("--trellis-steps", type=int, default=12)
-    parser.add_argument("--threads", type=int, default=0)
+    parser.add_argument(
+        "--threads",
+        type=int,
+        default=4,
+        help="positive per-probe inference/reference thread count (default: 4)")
     parser.add_argument("--jobs", type=int, default=1,
                         help="run up to N scenario rows concurrently; each "
                              "row's repeats stay sequential so cross-attempt "
@@ -2710,6 +2716,9 @@ def parse_args() -> argparse.Namespace:
                              "skipped and fail the gate unless "
                              "--allow-incomplete")
     args = parser.parse_args()
+    if args.threads <= 0:
+        parser.error(
+            "--threads must be positive for native and framework probes")
     try:
         args.references = parse_references(args.reference)
     except ValueError as exc:

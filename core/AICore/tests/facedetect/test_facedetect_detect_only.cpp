@@ -112,8 +112,11 @@ int main() {
     const char* image = std::getenv("AICORE_TEST_FACEDETECT_IMAGE");
     if (!model || !image) return 77;
 
+    const int threads = aicore::test::validationThreads();
+    if (threads < 0) return 1;
     aicore_facedetect_options* options = aicore_facedetect_options_new();
     if (!options) return 1;
+    aicore_facedetect_options_set_threads(options, threads);
     if (const char* device = std::getenv("AICORE_TEST_FACEDETECT_DEVICE")) {
         aicore_facedetect_options_set_device(options, device);
     }

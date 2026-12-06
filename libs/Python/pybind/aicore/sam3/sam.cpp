@@ -47,7 +47,8 @@ void pybind_aicore_sam3_Sam(pybind11::module& ai) {
             "Load a local model without downloads. image_size=0 keeps its "
             "native encoder resolution. sam2_profile=0 preserves the native "
             "SAM2 preprocessing/attention contract; 1 selects X-AnyLabeling "
-            "float Pillow bilinear resizing and F32 matrix operations. "
+            "float Pillow bilinear resizing and F32 matrix operations; "
+            "2 selects its camera predictor contract. "
             "device='auto' permits fallback; explicit unavailable devices "
             "raise. threads=0 uses the native default.",
             py::call_guard<py::gil_scoped_release>());
@@ -119,6 +120,49 @@ void pybind_aicore_sam3_Sam(pybind11::module& ai) {
             "Clear tracking state while retaining the loaded model. Safe "
             "before tracking has started; the session must remain open.",
             py::call_guard<py::gil_scoped_release>());
+
+    sam.def(
+            "segment_tracked_frame",
+            [](aicore::SamSession& session,
+               const std::vector<std::array<float, 2>>& positive,
+               const std::vector<std::array<float, 2>>& negative,
+               const ScalarList<float>& box, bool multimask) {
+                py::gil_scoped_release release;
+                return session.SegmentTrackedFrame(positive, negative, box,
+                                                   multimask);
+            },
+            "positive_points"_a = std::vector<std::array<float, 2>>{},
+            "negative_points"_a = std::vector<std::array<float, 2>>{},
+            "box"_a = ScalarList<float>{}, "multimask"_a = false,
+            "Segment the most recently tracked frame without advancing it. "
+            "Use original-image pixel points or a four-value xyxy box. "
+            "Requires track() first; returns owned masks and timings.");
+
+    sam.def(
+            "add_instance_from_mask",
+            [](aicore::SamSession& session, py::array mask) {
+                BorrowedImage input(std::move(mask));
+                py::gil_scoped_release release;
+                return session.AddInstanceFromMask(input.view());
+            },
+            "mask"_a,
+            "Add an instance from a uint8 (H,W) binary mask containing "
+            "0/255 in the current frame's original dimensions. Padded rows "
+            "are supported. Requires track() first; returns the instance ID.");
+
+    sam.def("refine_instance", &aicore::SamSession::RefineInstance,
+            "instance_id"_a, "positive_points"_a,
+            "negative_points"_a = std::vector<std::array<float, 2>>{},
+            "Refine an existing tracked instance with original-image pixel "
+            "points on the encoded frame. The native tracker updates its "
+            "conditioning frame and propagation position.",
+            py::call_guard<py::gil_scoped_release>());
+
+    sam.def_property_readonly(
+            "tracker_frame_index", &aicore::SamSession::GetTrackerFrameIndex,
+            "Native propagation position; -1 before tracker creation. "
+            "Adding or refining prompts may move this position back to the "
+            "conditioning frame.");
 }
 
 }  // namespace cloudViewer

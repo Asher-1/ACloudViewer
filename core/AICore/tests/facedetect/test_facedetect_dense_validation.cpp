@@ -30,8 +30,11 @@ double percentile(std::vector<double> values, double q) {
 }
 
 aicore_facedetect_ctx* load(const char* path, const char* device) {
+    const int threads = aicore::test::validationThreads();
+    if (threads < 0) return nullptr;
     aicore_facedetect_options* options = aicore_facedetect_options_new();
     aicore_facedetect_options_set_device(options, device);
+    aicore_facedetect_options_set_threads(options, threads);
     aicore_facedetect_ctx* ctx = aicore_facedetect_load_opts(path, options);
     aicore_facedetect_options_free(options);
     return ctx;

@@ -126,6 +126,19 @@ TEST(AnnotationCanvas, NavigatorPreservesFractionalBoundaryCoordinates) {
             << "Navigator must normalize the original fractional coordinates";
 }
 
+TEST(AnnotationCanvas, AttributeFontSizeUsesUpstreamRange) {
+    AnnotationCanvas canvas;
+    EXPECT_EQ(canvas.attributeFontSize(), 8);
+    canvas.setAttributeFontSize(6);
+    EXPECT_EQ(canvas.attributeFontSize(), 6);
+    canvas.setAttributeFontSize(48);
+    EXPECT_EQ(canvas.attributeFontSize(), 48);
+    canvas.setAttributeFontSize(5);
+    EXPECT_EQ(canvas.attributeFontSize(), 6);
+    canvas.setAttributeFontSize(49);
+    EXPECT_EQ(canvas.attributeFontSize(), 48);
+}
+
 TEST(AnnotationCanvas, DisplayAdjustmentsPreserveSourcePixelsAndClampOpacity) {
     AnnotationCanvas display;
     // Format_Grayscale16 requires Qt 5.13+; images can never carry that

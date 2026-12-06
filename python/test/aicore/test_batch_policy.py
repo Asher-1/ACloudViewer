@@ -326,6 +326,49 @@ def test_custom_recipe_missing_inputs_fail_before_preparation(tmp_path, inputs):
     assert models == samples == [] and not list(tmp_path.iterdir())
 
 
+def test_fixed_input_recipe_rejects_extra_files_before_preparation(tmp_path):
+    module = load_orchestrator()
+    ai, models, samples, _ = make_api()
+    module._install(ai)
+    image = tmp_path / "input.png"
+    image.touch()
+    with pytest.raises(ValueError, match="requires 1 local input"):
+        ai.run_recipe("depth/one",
+                      input_paths=[image, image],
+                      output_dir=tmp_path / "outputs")
+    assert models == samples == []
+    assert not (tmp_path / "outputs").exists()
+
+
+@pytest.mark.parametrize("tasks", ["depth", ["depth"]])
+def test_explicit_task_without_default_is_not_empty_success(tmp_path, tasks):
+    module = load_orchestrator()
+    ai, models, samples, _ = make_api()
+    for recipe in ai.example_catalog():
+        recipe["default"] = False
+    module._install(ai)
+    with pytest.raises(ValueError, match="No default example.*depth"):
+        ai.run_examples(tasks=tasks, output_dir=tmp_path)
+    assert models == samples == [] and not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("kind,count", [("QuerySplatSession", 2),
+                                        ("LlmSession", 0)])
+def test_variable_input_recipe_preserves_local_group(tmp_path, kind, count):
+    module = load_orchestrator()
+    ai, models, samples, _ = make_api()
+    ai.example_catalog()[0]["session"] = kind
+    module._install(ai)
+    image = tmp_path / "input.png"
+    image.touch()
+    with patch.object(module, "_execute", return_value={"ok": True}) as run:
+        row = ai.run_recipe("depth/one",
+                            input_paths=[image] * count,
+                            output_dir=tmp_path / "outputs")
+    assert row["status"] == "ok" and samples == []
+    assert run.call_args.args[3] == [str(image.resolve())] * count
+
+
 def test_custom_recipe_requires_exact_identity(tmp_path):
     module = load_orchestrator()
     ai, models, samples, _ = make_api()

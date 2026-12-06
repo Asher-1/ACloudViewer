@@ -71,50 +71,55 @@ def test_model_zoo_preserves_selection_and_error_exit(monkeypatch, tmp_path,
 def test_selection_default_uses_native_defaults_and_all_keeps_full_matrix():
     from cloudViewer._aicore_examples import _selection
 
-    ai = SimpleNamespace(
-        model_catalog=lambda: [
-            {"task": "demo", "id": "model-q8.gguf"},
-            {"task": "demo", "id": "model-f32.gguf"},
-            {"task": "large", "id": "model-q8.gguf"},
-            {"task": "unused", "id": "unused-model.gguf"}
-        ],
-        example_catalog=lambda: [
-            {
-                "task": "demo",
-                "id": "demo/model-q8.gguf",
-                "primary_model": "model-q8.gguf",
-                "models": {"model_path": "model-q8.gguf"},
-                "inputs": [],
-                "default": True
-            },
-            {
-                "task": "demo",
-                "id": "demo/model-f32.gguf",
-                "primary_model": "model-f32.gguf",
-                "models": {"model_path": "model-f32.gguf"},
-                "inputs": [],
-                "default": False
-            },
-            {
-                "task": "large",
-                "id": "large/model-q8.gguf",
-                "primary_model": "model-q8.gguf",
-                "models": {
-                    "vision_path": "model-q8.gguf",
-                    "llm_path": "large-llm-q8.gguf"
-                },
-                "inputs": [],
-                "default": False
-            }
-        ])
+    ai = SimpleNamespace(model_catalog=lambda: [{
+        "task": "demo",
+        "id": "model-q8.gguf"
+    }, {
+        "task": "demo",
+        "id": "model-f32.gguf"
+    }, {
+        "task": "large",
+        "id": "model-q8.gguf"
+    }, {
+        "task": "unused",
+        "id": "unused-model.gguf"
+    }],
+                         example_catalog=lambda: [{
+                             "task": "demo",
+                             "id": "demo/model-q8.gguf",
+                             "primary_model": "model-q8.gguf",
+                             "models": {
+                                 "model_path": "model-q8.gguf"
+                             },
+                             "inputs": [],
+                             "default": True
+                         }, {
+                             "task": "demo",
+                             "id": "demo/model-f32.gguf",
+                             "primary_model": "model-f32.gguf",
+                             "models": {
+                                 "model_path": "model-f32.gguf"
+                             },
+                             "inputs": [],
+                             "default": False
+                         }, {
+                             "task": "large",
+                             "id": "large/model-q8.gguf",
+                             "primary_model": "model-q8.gguf",
+                             "models": {
+                                 "vision_path": "model-q8.gguf",
+                                 "llm_path": "large-llm-q8.gguf"
+                             },
+                             "inputs": [],
+                             "default": False
+                         }])
 
     defaults, missing = _selection(ai, "all", "default")
     assert [row["primary_model"] for row in defaults] == ["model-q8.gguf"]
     assert missing == []
     complete, missing = _selection(ai, "all", "all")
-    assert {row["primary_model"] for row in complete} == {
-        "model-q8.gguf", "model-f32.gguf"
-    }
+    assert {row["primary_model"] for row in complete
+           } == {"model-q8.gguf", "model-f32.gguf"}
     assert all(row["task"] != "large" for row in defaults)
     assert any(row["task"] == "large" for row in complete)
     assert missing == [("unused", "unused-model.gguf")]
@@ -303,6 +308,7 @@ def test_rgb_session_tools_convert_decoded_image_formats(
         return SimpleNamespace(keypoints=np.zeros((0, 4), np.float32),
                                boxes=[],
                                scores=[],
+                               instance_ids=[],
                                masks=[])
 
     session = SimpleNamespace(
@@ -342,6 +348,42 @@ def test_rgb_session_tools_convert_decoded_image_formats(
         assert value.flags.c_contiguous
         np.testing.assert_array_equal(value, expected)
     assert all(Path(path).is_file() for path in outputs)
+
+
+def test_sam_tracking_archive_keeps_assigned_instance_id(monkeypatch, tmp_path):
+    from contextlib import nullcontext
+    import numpy as np
+
+    def result(instance_id):
+        return SimpleNamespace(
+            boxes=[[0, 0, 2, 2]],
+            scores=[0.9],
+            instance_ids=[instance_id],
+            masks=[SimpleNamespace(alpha=np.ones((2, 2), dtype=np.uint8))])
+
+    session = SimpleNamespace(
+        track=lambda image, text, propagate: result(7 if propagate else -1),
+        add_instance=lambda points, box: 7,
+        segment_tracked_frame=lambda **kwargs: result(-1),
+        reset_tracker=lambda: None)
+    ai = SimpleNamespace(
+        is_device_available=lambda device: True,
+        prepare_model=lambda asset, root: asset,
+        SamSession=lambda *args, **kwargs: nullcontext(session))
+    monkeypatch.setitem(
+        sys.modules, "cloudViewer",
+        SimpleNamespace(
+            aicore=ai,
+            io=SimpleNamespace(
+                read_image=lambda path: np.zeros((2, 2, 3), np.uint8))))
+    paths = [tmp_path / name for name in ("first.png", "second.png")]
+    for path in paths:
+        path.touch()
+    outputs = load_example("sam3_prompt_segmentation").segment_frames(
+        paths, "sam", tmp_path / "output", points=[[1, 1]], track=True)
+    for path in outputs:
+        with np.load(path, allow_pickle=False) as archive:
+            np.testing.assert_array_equal(archive["instance_ids"], [7])
 
 
 @pytest.mark.parametrize("shape", [(2, 2), (2, 2, 1), (2, 2, 3), (2, 2, 4)])

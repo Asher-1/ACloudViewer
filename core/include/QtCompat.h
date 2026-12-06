@@ -169,6 +169,10 @@
 //      child-side hook before exec
 //    - Function: qtCompatProcessStartNewSession()
 //
+// 31. PDF Page Point Size:
+//    - QPdfDocument::pageSize() (Qt5) / pagePointSize() (Qt6)
+//    - Function: qtCompatPdfPagePointSize() (template; no QtPdf dependency)
+//
 // Module boundary: this header only includes QtCore/QtWidgets headers, which
 // every consumer already links. Helpers needing another Qt module (e.g. Svg)
 // belong to the consuming library's own compatibility surface, not here.
@@ -1912,5 +1916,16 @@ inline void qtCompatProcessStartNewSession(QProcess* process,
     process->start(program, arguments);
 #else
     process->start(program, arguments);
+#endif
+}
+
+// The caller owns the optional QtPdf include/link dependency. Keep this
+// template dependent so consumers without QtPdf need no additional module.
+template <class PdfDocument>
+inline auto qtCompatPdfPagePointSize(const PdfDocument& document, int page) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    return document.pagePointSize(page);
+#else
+    return document.pageSize(page);
 #endif
 }

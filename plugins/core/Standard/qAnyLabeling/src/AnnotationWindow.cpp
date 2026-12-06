@@ -1502,12 +1502,15 @@ void AnnotationWindow::createUi() {
     contentLayout->addLayout(statusRow);
     // Attribute overlay font size (upstream configurable overlay font).
     m_fontSizeSlider =
-            addAdjustment(tr("Attr Font"), 36,
+            addAdjustment(tr("Attr Font"), 48,
                           annotationConfig::jsonValue(
                                   QStringLiteral("canvas/attributes/font_size"))
                                   .toInt(8),
                           m_fontSizeValue);
+    m_fontSizeSlider->setRange(6, 48);
     m_fontSizeSlider->setObjectName(QStringLiteral("AnnotationAttrFont"));
+    m_fontSizeValue->setObjectName(QStringLiteral("AnnotationAttrFontValue"));
+    m_fontSizeValue->setText(QString::number(m_fontSizeSlider->value()));
     connect(m_fontSizeSlider, &QSlider::valueChanged, this, [this](int value) {
         m_fontSizeValue->setText(QString::number(value));
         m_canvas->setAttributeFontSize(value);

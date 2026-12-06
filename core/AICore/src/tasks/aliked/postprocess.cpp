@@ -310,12 +310,12 @@ std::vector<float> RunSddh(const std::vector<float> &feature_map,
 
         std::vector<float> patch;
         if (kernel_size > 1) {
-            const int32_t x0 = std::min(
-                    std::max(static_cast<int32_t>(std::lround(x_wh)) - pad, 0),
-                    w - kernel_size);
-            const int32_t y0 = std::min(
-                    std::max(static_cast<int32_t>(std::lround(y_wh)) - pad, 0),
-                    h - kernel_size);
+            const int32_t x0 =
+                    std::min(std::max(static_cast<int32_t>(x_wh) - pad, 0),
+                             std::max(w - 1 - kernel_size, 0));
+            const int32_t y0 =
+                    std::min(std::max(static_cast<int32_t>(y_wh) - pad, 0),
+                             std::max(h - 1 - kernel_size, 0));
             patch.assign(static_cast<size_t>(dim) * kernel_size * kernel_size,
                          0.0f);
             for (int32_t c = 0; c < dim; ++c) {
@@ -329,12 +329,10 @@ std::vector<float> RunSddh(const std::vector<float> &feature_map,
             }
         } else {
             patch.assign(static_cast<size_t>(dim), 0.0f);
-            const int32_t xi = std::min(
-                    std::max(static_cast<int32_t>(std::lround(x_wh)), 0),
-                    w - 1);
-            const int32_t yi = std::min(
-                    std::max(static_cast<int32_t>(std::lround(y_wh)), 0),
-                    h - 1);
+            const int32_t xi =
+                    std::min(std::max(static_cast<int32_t>(x_wh), 0), w - 1);
+            const int32_t yi =
+                    std::min(std::max(static_cast<int32_t>(y_wh), 0), h - 1);
             for (int32_t c = 0; c < dim; ++c) {
                 patch[static_cast<size_t>(c)] =
                         feature_map[IndexNchw(c, yi, xi, h, w)];
@@ -437,12 +435,12 @@ bool RunSddhStages(const std::vector<float> &feature_map,
     out->y_wh = (y_norm / 2.0f + 0.5f) * wh_y;
 
     if (kernel_size > 1) {
-        const int32_t x0 = std::min(
-                std::max(static_cast<int32_t>(std::lround(out->x_wh)) - pad, 0),
-                w - kernel_size);
-        const int32_t y0 = std::min(
-                std::max(static_cast<int32_t>(std::lround(out->y_wh)) - pad, 0),
-                h - kernel_size);
+        const int32_t x0 =
+                std::min(std::max(static_cast<int32_t>(out->x_wh) - pad, 0),
+                         std::max(w - 1 - kernel_size, 0));
+        const int32_t y0 =
+                std::min(std::max(static_cast<int32_t>(out->y_wh) - pad, 0),
+                         std::max(h - 1 - kernel_size, 0));
         out->patch.assign(static_cast<size_t>(dim) * kernel_size * kernel_size,
                           0.0f);
         for (int32_t c = 0; c < dim; ++c) {
@@ -455,12 +453,10 @@ bool RunSddhStages(const std::vector<float> &feature_map,
         }
     } else {
         out->patch.assign(static_cast<size_t>(dim), 0.0f);
-        const int32_t xi = std::min(
-                std::max(static_cast<int32_t>(std::lround(out->x_wh)), 0),
-                w - 1);
-        const int32_t yi = std::min(
-                std::max(static_cast<int32_t>(std::lround(out->y_wh)), 0),
-                h - 1);
+        const int32_t xi =
+                std::min(std::max(static_cast<int32_t>(out->x_wh), 0), w - 1);
+        const int32_t yi =
+                std::min(std::max(static_cast<int32_t>(out->y_wh), 0), h - 1);
         for (int32_t c = 0; c < dim; ++c) {
             out->patch[static_cast<size_t>(c)] =
                     feature_map[IndexNchw(c, yi, xi, h, w)];

@@ -2,6 +2,95 @@
   "schema": 1,
   "assets": [
     {
+      "id": "lightglue-source-model",
+      "tasks": [
+        "lightglue"
+      ],
+      "relative_path": "lightglue_reference_models/lightglue.py",
+      "url": "https://raw.githubusercontent.com/cvg/LightGlue/5a650c444718caffc2669dc0094cde908f42dd73/lightglue/lightglue.py",
+      "sha256": "dcb75b9cad1985c5e7a537c512d4318d47fbcc99df75b39a513de60e027c039f",
+      "size_bytes": 26417,
+      "description": "Pinned original LightGlue reference input. Validation only; not a wheel dependency or vendored weight."
+    },
+    {
+      "id": "lightglue-source-aliked",
+      "tasks": [
+        "lightglue"
+      ],
+      "relative_path": "lightglue_reference_models/aliked_lightglue.pth",
+      "url": "https://github.com/cvg/LightGlue/releases/download/v0.1_arxiv/aliked_lightglue.pth",
+      "sha256": "d975e965b105311a6143194852297dff4f02aea5cc2e10cecfed966ca0e22503",
+      "size_bytes": 47632827,
+      "description": "Pinned original LightGlue reference input. Validation only; not a wheel dependency or vendored weight."
+    },
+    {
+      "id": "lightglue-source-sift",
+      "tasks": [
+        "lightglue"
+      ],
+      "relative_path": "lightglue_reference_models/sift_lightglue.pth",
+      "url": "https://github.com/cvg/LightGlue/releases/download/v0.1_arxiv/sift_lightglue.pth",
+      "sha256": "5b52b8d9982d43532dc042606b346bb9594c9f5a4bd6f64362c63866287b4ac0",
+      "size_bytes": 47632573,
+      "description": "Pinned original LightGlue reference input. Validation only; not a wheel dependency or vendored weight."
+    },
+    {
+      "id": "aliked-source-model",
+      "tasks": [
+        "aliked"
+      ],
+      "relative_path": "aliked_reference_models/aliked.py",
+      "url": "https://raw.githubusercontent.com/cvg/LightGlue/5a650c444718caffc2669dc0094cde908f42dd73/lightglue/aliked.py",
+      "sha256": "bf579653b2d1b5b4d0c88cefd87113b4ea8ce1ad094fa07e2db41c9bc47b178e",
+      "size_bytes": 27607,
+      "description": "Pinned original ALIKED reference input. Validation only; not a wheel dependency or vendored model."
+    },
+    {
+      "id": "aliked-source-utils",
+      "tasks": [
+        "aliked"
+      ],
+      "relative_path": "aliked_reference_models/utils.py",
+      "url": "https://raw.githubusercontent.com/cvg/LightGlue/5a650c444718caffc2669dc0094cde908f42dd73/lightglue/utils.py",
+      "sha256": "82c7336f56853e26bd0a7cf69e1706f32910d9ac53a059e19820e0a8a7ccaa8a",
+      "size_bytes": 6266,
+      "description": "Pinned original ALIKED reference input. Validation only; not a wheel dependency or vendored model."
+    },
+    {
+      "id": "aliked-source-lightglue-license",
+      "tasks": [
+        "aliked",
+        "lightglue"
+      ],
+      "relative_path": "aliked_reference_models/LICENSE-LightGlue",
+      "url": "https://raw.githubusercontent.com/cvg/LightGlue/5a650c444718caffc2669dc0094cde908f42dd73/LICENSE",
+      "sha256": "0e6031ed3e62dc91dc8b1c8f240abd200b1083f60773362e64e339fe01d1bf18",
+      "size_bytes": 11340,
+      "description": "Pinned original ALIKED reference input. Validation only; not a wheel dependency or vendored model."
+    },
+    {
+      "id": "aliked-source-checkpoint",
+      "tasks": [
+        "aliked"
+      ],
+      "relative_path": "aliked_reference_models/aliked-n16rot.pth",
+      "url": "https://raw.githubusercontent.com/Shiaoming/ALIKED/683d7c65197395c0b3f01ebe76e1084a27e73a65/models/aliked-n16rot.pth",
+      "sha256": "ddf3abbf38e86f6a74540d214e1a9712c54b2d8551abc864542199f2347d7332",
+      "size_bytes": 2738325,
+      "description": "Pinned original ALIKED reference input. Validation only; not a wheel dependency or vendored model."
+    },
+    {
+      "id": "aliked-source-aliked-license",
+      "tasks": [
+        "aliked"
+      ],
+      "relative_path": "aliked_reference_models/LICENSE-ALIKED",
+      "url": "https://raw.githubusercontent.com/Shiaoming/ALIKED/683d7c65197395c0b3f01ebe76e1084a27e73a65/LICENSE",
+      "sha256": "c48ae933e262f77087a1956ae95f4675bfe20895b52fb328eed5b4e11d477bfb",
+      "size_bytes": 1521,
+      "description": "Pinned original ALIKED reference input. Validation only; not a wheel dependency or vendored model."
+    },
+    {
       "id": "deeplsd-source-model",
       "tasks": ["deeplsd"],
       "relative_path": "deeplsd_reference_models/deeplsd.py",
@@ -9161,7 +9250,7 @@
         }
       ],
       "call": {},
-      "default_model": "lightglue_models/aliked-n16rot-q8_0.gguf"
+      "default_model": "lightglue_models/aliked-n16rot-f16.gguf"
     },
     {
       "id": "deeplsd",
@@ -9179,7 +9268,7 @@
         }
       ],
       "call": {},
-      "default_model": "deeplsd_models/deeplsd_wireframe-q8_0.gguf"
+      "default_model": "deeplsd_models/deeplsd_wireframe-f16.gguf"
     },
     {
       "id": "gaussian",
@@ -9583,7 +9672,7 @@
       "method": "match",
       "models": {
         "model_path": "{model}",
-        "detector": "lightglue_models/aliked-n16rot-q8_0.gguf"
+        "detector": "lightglue_models/aliked-n16rot-f16.gguf"
       },
       "inputs": [
         {
@@ -9596,7 +9685,7 @@
         }
       ],
       "call": {},
-      "default_model": "lightglue_models/aliked-lightglue-q8_0.gguf"
+      "default_model": "lightglue_models/aliked-lightglue-f32.gguf"
     },
     {
       "id": "loma-b128",
@@ -9606,7 +9695,7 @@
       "method": "match",
       "models": {
         "model_path": "{model}",
-        "detector": "loma_models/loma_detector.f16.gguf",
+        "detector": "loma_models/loma_detector.f32.gguf",
         "descriptor": "loma_models/loma_descriptor_dedode_b.{quant}.gguf"
       },
       "inputs": [
@@ -9621,7 +9710,7 @@
       ],
       "call": {},
       "default_model": "loma_models/loma_matcher_B128.f32.gguf",
-      "default_enabled": false
+      "default_enabled": true
     },
     {
       "id": "loma-g",
@@ -9645,7 +9734,8 @@
         }
       ],
       "call": {},
-      "default_model": "loma_models/loma_matcher_G.q8_0.gguf"
+      "default_model": "loma_models/loma_matcher_G.q8_0.gguf",
+      "default_enabled": false
     },
     {
       "id": "llm",
@@ -10138,7 +10228,7 @@
       "models": {
         "model_path": "{model}",
         "detector": "loma_models/loma_detector.f16.gguf",
-        "descriptor": "loma_models/loma_descriptor_dedode_b.f16.gguf"
+        "descriptor": "loma_models/loma_descriptor_dedode_b.f32.gguf"
       },
       "inputs": [
         {
@@ -10152,7 +10242,7 @@
       ],
       "call": {},
       "default_model": "loma_models/loma_matcher_B128.q8_0.gguf",
-      "default_enabled": true
+      "default_enabled": false
     },
     {
       "id": "yolo-source",
@@ -10737,7 +10827,7 @@
       ],
       "call": {},
       "feature_extractor": "sift",
-      "default_model": "lightglue_models/sift-lightglue-q8_0.gguf"
+      "default_model": "lightglue_models/sift-lightglue-f32.gguf"
     },
     {
       "id": "yolo-source-seg",

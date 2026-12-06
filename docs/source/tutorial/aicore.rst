@@ -76,6 +76,13 @@ generation is estimated at 10,240 MiB and is also excluded. Select these exact
 recipes only when the device has enough memory. Weight size does not predict
 every runtime allocation, which also depends on input shape and task options.
 
+DeepLSD currently defaults to wireframe F16 because the published Q8 weights
+fail the dense-field accuracy gate. LoMa uses the F32 B128 matcher, DaD
+detector and DeDoDe-B descriptor. Its published F16/Q8 descriptors fail the
+independent ONNX gates, and Q8 B128 matching also fails the real-image
+composition gate with an F32 descriptor. These remain explicitly selectable.
+Successful inference does not establish numerical acceptance.
+
 Reuse a session with local images
 ---------------------------------
 
@@ -107,9 +114,68 @@ repeating its channel and strip RGBA alpha before those calls. TRELLIS's
 decoded-image API receives opaque RGB; it cannot preserve source-file alpha.
 Convert OpenCV BGR inputs explicitly. Tensor, point-cloud and feature methods
 have their own shape, dtype and normalization contracts in the API reference.
+Positive padded image row strides are borrowed without copying. Negative or
+incompatible column/channel strides are copied into contiguous storage; the
+binding retains the Python owner throughout the synchronous call. Inference
+releases the GIL, so do not modify or resize an input buffer until the call
+returns. Results own their storage and do not retain borrowed input pixels.
+
 Use ``run_recipe(id, input_paths=[...], session_options={...},
 call_options={...})`` when local files should use the existing recipe's input
 adapter and output export. File order and formats must match that recipe.
+Fixed-input recipes reject extra or missing local files before preparing assets;
+image-group sessions accept variable-length groups. Text-only language-model
+calls can use ``input_paths=[]``.
+
+``FeatureResult.keypoints`` is a copied ``float32`` array ``(N,4)`` and
+``descriptors`` is ``float32`` ``(N,D)``. The first two keypoint columns are
+original-image x/y pixels; ALIKED/SIFT use scale/orientation for columns 2/3,
+while LoMa retains detector score/zero. ``MatchResult.indices`` is ``int32``
+``(M,2)`` and ``scores`` is ``float32`` ``(M,)``. Arrays retain their declared
+dimensions when empty and own their storage independently of the result and
+session. Editing an array does not mutate the native result. Batch export
+preserves these arrays in the lossless NPZ output.
+
+Open3D's registration ``Feature.data`` uses ``float64`` with shape ``(D,N)``.
+AICore's ``float32`` ``(N,D)`` descriptors follow its native matchers and avoid
+an otherwise unnecessary transpose and precision conversion. The naming and
+named-argument conventions follow Open3D; array layouts, explicit preparation
+and stateful inference follow the task's actual data and lifetime contracts.
+
+ALIKED exposes its native extraction controls as constructor arguments. For
+small inputs, explicitly avoid the default 1024-pixel upsampling:
+
+.. code-block:: python
+
+   with cv.aicore.AlikedSession(
+           model_path, device="cpu", threads=2, maximum_keypoints=512,
+           resize_long_edge=0, detection_threshold=0.2) as session:
+       features = session.extract(rgb_uint8)
+
+``resize_long_edge=0`` retains the input resolution. Positive values resize
+the long edge, including upsampling; the default is 1024. Keypoints remain
+in original-image pixel coordinates. ``maximum_keypoints`` must be positive
+and ``detection_threshold`` must be finite in [0, 1]. The same controls can
+be passed through ``run_recipe(..., session_options={...})``. Smaller
+resolution and keypoint limits bound the chosen workload; model file size
+alone does not establish runtime memory usage.
+
+The default ALIKED recipe and the ALIKED detector used by LightGlue select
+the existing F16 asset. On the pinned 256-pixel original-model fixture, F16
+meets the keypoint and descriptor accuracy gates on CPU and Vulkan; Q8 does
+not. Q8 remains explicitly selectable and participates in the strict
+``aliked-original`` validation scenario. Successful inference alone does not
+qualify a model numerically.
+
+Both LightGlue matcher recipes select the existing F32 assets. On the pinned
+256-pixel real-image fixture, they pass the original full-depth matcher's
+precision, recall and score gates on CPU and Vulkan. F16 and Q8 remain
+explicitly selectable, but fail the score gate; ALIKED Q8 also loses matches.
+The native Vulkan loader already widens F16 and Q8 matcher weights to F32,
+so a smaller download does not imply a smaller runtime weight allocation.
+Vulkan matching uses the existing graph-local strict F32 operator path.
+These results do not certify other resolutions, the complete model matrix
+or performance.
 
 Tracking and reconstruction state belong to each session. Use
 ``SamSession.reset_tracker()`` or ``LingbotSession.reset()`` before an unrelated
@@ -118,6 +184,40 @@ sequence. QuerySplat requires ``infer()`` before ``render()``, ``run_tto()`` or
 weights at construction. Earlier returned results remain independent of
 later session updates. All sessions support idempotent ``close()`` and the
 ``with`` statement.
+
+SAM tracking prompts use the same loaded ``SamSession`` and typed
+``PromptSegmentationResult`` as image segmentation. After ``track(frame)``,
+``add_instance(points, box=...)`` returns an instance ID;
+``segment_tracked_frame(positive_points=..., box=...)`` obtains the display
+mask without advancing the tracker. ``add_instance_from_mask(mask)`` accepts a
+binary ``uint8`` 0/255 array with the original frame dimensions, including
+padded rows. ``refine_instance(id, positive_points, negative_points=...)``
+updates an existing instance. Read-only ``tracker_frame_index`` reports the
+native propagation position; adding or refining prompts may return it to the
+conditioning frame. These operations retain the task's native model/profile
+limitations; exposing them does not establish official numerical parity.
+
+For example, initialize tracking from a predicted binary mask and refine its
+point prompt. ``frame`` is a local ``uint8`` RGB array; the model is prepared
+explicitly before creating the session:
+
+.. code-block:: python
+
+    model = cv.aicore.prepare_model("sam3_models/sam2.1_hiera_tiny_q8_0.gguf")
+    height, width = frame.shape[:2]
+    points = [[width / 2, height / 2]]
+    with cv.aicore.SamSession(model, device="cpu", threads=4) as session:
+        session.track(frame)
+        prediction = session.segment_tracked_frame(positive_points=points)
+        if prediction.masks:
+            instance_id = session.add_instance_from_mask(prediction.masks[0].alpha)
+            session.refine_instance(instance_id, positive_points=points)
+            tracked = session.track(next_frame, propagate=True)
+        session.reset_tracker()
+
+Mask arrays returned before ``reset_tracker()`` or ``close()`` remain valid.
+Calls requiring tracker state raise ``RuntimeError`` before the first tracked
+frame or after closing; a non-``uint8`` mask raises ``TypeError``.
 
 Installed command-line examples
 -------------------------------
@@ -146,6 +246,19 @@ after inference. To inspect existing output without rerunning a model:
 .. code-block:: bash
 
     python -m cloudViewer.examples.aicore.visualize_results results/run-123/report.json --max-points 200000
+
+For a display-free export of the same saved results:
+
+.. code-block:: bash
+
+    python -m cloudViewer.examples.aicore.visualize_results results/run-123/report.json --output-dir previews
+
+This writes PNG image panels and bounded PLY geometry previews using wheel I/O,
+without opening windows or rerunning inference. Numeric report/item directories
+keep outputs separate. Geometry previews include sampled Gaussian centers,
+meshes, cameras and LiDAR wireframes; they are not rendered screenshots. The
+original JSON/NPZ files retain full prediction arrays and textures. Write
+failures raise an error.
 
 The tools reuse CloudViewer's image and 3D geometry viewers for image overlays,
 depth maps, point clouds, meshes, cameras and 3D detections. Close each window

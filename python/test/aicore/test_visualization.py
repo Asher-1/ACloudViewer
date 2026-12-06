@@ -7,6 +7,7 @@
 """Validate result coordinates, archive contracts and native viewer adapters."""
 
 import json
+from pathlib import Path
 import numpy as np
 import pytest
 from .test_examples import EXAMPLES, load_example
@@ -187,3 +188,44 @@ def test_viewer_dispatch_uses_wheel_image_and_geometry_windows(
     assert calls[0][1]["window_name"] == "selected"
     assert calls[-1][1]["window_name"] == "selected: summary"
     assert isinstance(calls[-1][0][0], cv.geometry.Image)
+
+
+def test_headless_preview_roundtrips_saved_results(visual, tmp_path):
+    import cloudViewer as cv
+    from cloudViewer._aicore_examples import _save_result
+    from PIL import Image
+    image = tmp_path / "input.png"
+    Image.fromarray(np.zeros((40, 60, 3), dtype=np.uint8)).save(image)
+    points = np.eye(3)
+    outputs = _save_result(
+        dict(points=points,
+             keypoints=[[15, 20, 1, 0]],
+             vertices=points,
+             triangles=[[0, 1, 2]],
+             boxes=[[1, 2, 3, 4, 6, 8, 0, 0.9]]), tmp_path / "result")
+    report = tmp_path / "report.json"
+    report.write_text(
+        json.dumps(
+            [dict(status="ok", outputs=outputs, input_paths=[str(image)])]))
+    before = {path: Path(path).read_bytes() for path in outputs}
+    destination = tmp_path / "preview"
+    assert visual.main([str(report), "--output-dir", str(destination)]) is None
+    directory = destination / "0" / "0"
+    panel = np.asarray(cv.io.read_image(str(directory / "overlay.png")))
+    assert panel.shape == (40, 60, 3)
+    assert tuple(panel[20, 15]) == (255, 255, 0)
+    mesh = cv.io.read_triangle_mesh(str(directory / "geometry-0.ply"))
+    assert len(np.asarray(mesh.triangles())) == 1
+    cloud = cv.io.read_point_cloud(str(directory / "geometry-1.ply"))
+    np.testing.assert_allclose(np.asarray(cloud.get_points()), points)
+    wire = cv.io.read_line_set(str(directory / "geometry-2.ply"))
+    assert wire.has_lines()
+    assert before == {path: Path(path).read_bytes() for path in outputs}
+
+
+def test_headless_preview_reports_write_failure(visual, tmp_path):
+    destination = tmp_path / "existing-file"
+    destination.write_text("retain")
+    with pytest.raises(OSError):
+        visual.show_result(dict(text="answer"), output_dir=destination)
+    assert destination.read_text() == "retain"

@@ -873,3 +873,22 @@ same cause. Receipt:
   Evidence: `build_app/Testing/parity-continuation/model-port-inspection/qt5-list-v855-fix/syntax-receipt.json`.
   Full target builds and the real CSL worker/source gate remain queued; the
   syntax result does not establish complete Qt or model acceptance.
+
+## 51. QtPdf page-size API renamed between Qt5 and Qt6 (2026-12-06)
+
+- **Symptom**: using the official Qt6 `QPdfDocument::pagePointSize()` call
+  directly does not compile with the Qt5 PDF interface.
+- **Essence**: Qt5 names the point-size query `pageSize(int)`; Qt6 names it
+  `pagePointSize(int)`. QtPdf is optional and must not become a dependency of
+  every consumer of the shared compatibility header.
+- **Fix owner**: `QtCompat.h` feature 31 uses a dependent template to select
+  the method without including or linking QtPdf. qAnyLabeling discovers and
+  links the optional component from its selected Qt prefix.
+- **Verification**: the current PDF document implementation passes syntax
+  checking against the official Qt 5.15.2 PDF headers and the installed Qt5
+  Core/Gui/Widgets headers. Qt5 plugin build and six focused CTests pass without
+  QtPdf; isolated current-source Qt6.4.2 PDF/UI CTest passes with QtPdf. The
+  actual plugin CMake configures with the expected definitions and links on
+  both majors. A Qt5 PDF runtime, complete Qt6 plugin build, and native
+  Windows/macOS execution remain unverified. Evidence:
+  `build_app/Testing/qany-upstream-alignment-20261206/continuation-08/`.

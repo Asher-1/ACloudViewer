@@ -48,17 +48,25 @@ def test_missing_local_model_fails_without_download(session_type, tmp_path,
     assert not (tmp_path / "absent-cache").exists()
 
 
-def test_feature_arrays_own_their_storage(ai):
-    keypoints = np.ones((2, 4), dtype=np.float32)
-    descriptors = np.arange(16, dtype=np.float32).reshape(2, 8)
+@pytest.mark.parametrize("count", [0, 2])
+def test_feature_arrays_own_their_storage(ai, count):
+    keypoints = np.ones((count, 4), dtype=np.float32)
+    descriptors = np.arange(count * 8, dtype=np.float32).reshape(count, 8)
     features = ai.FeatureResult(keypoints, descriptors, 640, 480)
     keypoints[:] = 0
     descriptors[:] = 0
     assert features.width == 640 and features.height == 480
-    np.testing.assert_array_equal(features.keypoints, np.ones((2, 4)))
+    points = features.keypoints
+    assert isinstance(points, np.ndarray) and points.dtype == np.float32
+    assert points.shape == (count, 4) and points.flags.c_contiguous
+    np.testing.assert_array_equal(points, np.ones((count, 4)))
+    points[:] = 3
+    np.testing.assert_array_equal(features.keypoints, np.ones((count, 4)))
     owned = features.descriptors
+    assert owned.dtype == np.float32 and owned.shape == (count, 8)
+    assert owned.flags.c_contiguous
     del features
-    np.testing.assert_array_equal(owned, np.arange(16).reshape(2, 8))
+    np.testing.assert_array_equal(owned, np.arange(count * 8).reshape(count, 8))
 
 
 @pytest.mark.parametrize("keypoints,descriptors,width,height", [

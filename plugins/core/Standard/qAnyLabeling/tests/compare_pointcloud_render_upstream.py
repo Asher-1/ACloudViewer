@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Compare real Qt/OpenGL framebuffers; run under xvfb-run on Linux.
 
-Captures the GL geometry surface only. Text, controls, axes and whole-window
-theme parity require separate comparisons and are not claimed by this gate.
+Captures the GL geometry surface, including world axes. Text, controls and
+whole-window theme parity require separate comparisons and are not claimed.
 """
 import argparse
 from dataclasses import asdict
@@ -63,7 +63,6 @@ def main():
             # to isolate GL geometry from Qt5/Qt6 font raster differences.
             view = source.CuboidViewport()
             view.resize(640, 480)
-            view._show_axes = False
             view.show()
             app.processEvents()
             view.set_cloud(cloud)
@@ -92,8 +91,8 @@ def main():
         inputs = temporary / 'cases.json'
         inputs.write_text(json.dumps(cases))
         environment = os.environ.copy()
-        # The reference runs Qt6; the compiled plugin probe owns its Qt5
-        # platform plugin path through RPATH and must not inherit Qt6 plugins.
+        # Each probe owns its platform plugin path and must not inherit
+        # plugins from the reference's Qt installation.
         environment.pop('QT_PLUGIN_PATH', None)
         environment.pop('QT_QPA_PLATFORM_PLUGIN_PATH', None)
         subprocess.run([str(args.probe.resolve()), '--render-probe', str(inputs)], check=True, env=environment)
@@ -109,7 +108,7 @@ def main():
     # Report differences without silently declaring raster parity from mesh
     # equality. Exact pixels are required by this controlled geometry protocol.
     report = dict(verdict='PASS' if all(r['differing_pixels'] == 0 for r in rows) else 'FAIL',
-                  protocol='640x480 geometry GL surface, samples=4, point size=8; excludes text, controls and axes',
+                  protocol='640x480 geometry GL surface, samples=4, point size=8; includes world axes; excludes text and controls',
                   rows=rows, upstream_revision=subprocess.check_output(
                       ['git', '-C', str(args.upstream), 'rev-parse', 'HEAD'], text=True).strip(),
                   source_sha256={name: hashlib.sha256((folder/name).read_bytes()).hexdigest()

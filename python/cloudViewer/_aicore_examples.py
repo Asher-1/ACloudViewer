@@ -49,6 +49,12 @@ def _selection(ai, tasks, models):
     missing = []
     if models == "default":
         recipes = [item for item in recipes if item["default"]]
+        if tasks != "all":
+            absent = selected_tasks - {item["task"] for item in recipes}
+            if absent:
+                raise ValueError("No default example for selected tasks: " +
+                                 ", ".join(sorted(absent)) +
+                                 "; select an explicit recipe or model ID")
     elif models != "all":
         patterns = [models] if isinstance(models, str) else list(models)
         if not patterns or any(not isinstance(p, str) for p in patterns):
@@ -385,10 +391,20 @@ def _install(ai):
             # This API requests one recipe, not coverage of the other tasks.
             missing = []
             paths = custom["input_paths"]
-            if paths is not None and (not paths or any(not Path(p).is_file()
-                                                       for p in paths)):
-                raise ValueError(
-                    "input_paths must contain existing local files")
+            if paths is not None:
+                kind = recipes[0]["session"]
+                if kind not in ("GaussianSession", "MapAnythingSession",
+                                "QuerySplatSession", "LingbotSession",
+                                "WeVisOneSession", "LlmSession"):
+                    expected = len(recipes[0]["inputs"])
+                    if len(paths) != expected:
+                        raise ValueError(
+                            f"This recipe requires {expected} local input "
+                            f"file(s); received {len(paths)}")
+                if (not paths and kind != "LlmSession") or any(
+                        not Path(p).is_file() for p in paths):
+                    raise ValueError(
+                        "input_paths must contain existing local files")
         if run_inference and not ai.is_device_available(device):
             raise ValueError("AICore device is unavailable: " + str(device))
         root = Path(output_dir) if output_dir is not None else Path(
@@ -490,6 +506,8 @@ def _install(ai):
 
         Raises:
             ValueError: Invalid task/model selection or error policy.
+                An explicitly selected task without a default recipe requires
+                an explicit model or recipe selection.
             ExampleRunError: Preparation failed with on_error="raise";
                 its results attribute retains receipts completed so far.
         """
@@ -585,6 +603,9 @@ def _install(ai):
                 None selects registered, verified test inputs. File formats
                 follow the recipe method (images, point binaries, scene
                 metadata or an NPZ fixture); inputs are not interchangeable.
+                Fixed-input recipes require the registered number of files.
+                Image-group sessions accept a variable number of images;
+                text-only language-model calls may pass an empty list.
             device (str): Explicit native backend or "auto".
             data_root (str or pathlib.Path, optional): Verified native cache.
             output_dir (str or pathlib.Path, optional): Parent for a fresh

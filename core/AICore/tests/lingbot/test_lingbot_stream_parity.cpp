@@ -279,10 +279,12 @@ int main() {
         return 77;
     }
 
+    const int threads = aicore::test::validationThreads(4);
+    if (threads < 0) return 1;
     aicore_lingbot_options* opts = aicore_lingbot_options_new();
     AICORE_CHECK(opts != nullptr);
     aicore_lingbot_options_set_device(opts, device);
-    aicore_lingbot_options_set_threads(opts, 4);
+    aicore_lingbot_options_set_threads(opts, threads);
     aicore_lingbot_options_set_stream_capacity(opts, n);
     // The golden capture profile (2,8): a 2-frame scale pass plus window
     // eviction inside the 12-frame stream — the same semantics the upstream

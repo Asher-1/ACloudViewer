@@ -63,8 +63,14 @@ bool Extract(const char* model,
              int resize,
              aicore_lightglue_features* out,
              std::string* error) {
+    const int threads = aicore::test::validationThreads();
+    if (threads < 0) {
+        *error = "invalid AICORE_TEST_THREADS";
+        return false;
+    }
     aicore_aliked_options* options = aicore_aliked_options_new();
     aicore_aliked_options_set_device(options, device);
+    aicore_aliked_options_set_threads(options, threads);
     aicore_aliked_options_set_max_keypoints(options, max_keypoints);
     aicore_aliked_options_set_resize_long_edge(options, resize);
     aicore_aliked_ctx* ctx = aicore_aliked_load_opts(model, options);
@@ -105,6 +111,8 @@ int main(int argc, char** argv) {
         return 77;
     }
 
+    const int threads = aicore::test::validationThreads();
+    if (threads < 0) return 1;
     RgbImage rgb0;
     RgbImage rgb1;
     if (!LoadRgb(image0, resize, &rgb0) || !LoadRgb(image1, resize, &rgb1)) {
@@ -120,6 +128,7 @@ int main(int argc, char** argv) {
     // reverse-order test misses shared-backend lifetime regressions.
     aicore_lightglue_options* options = aicore_lightglue_options_new();
     aicore_lightglue_options_set_device(options, device);
+    aicore_lightglue_options_set_threads(options, threads);
     // This GGUF exports 0.1 as its filtering configuration. The product
     // default remains 0.5; keep the fixture-specific setting explicit so the
     // test does not redefine the UI/API policy.

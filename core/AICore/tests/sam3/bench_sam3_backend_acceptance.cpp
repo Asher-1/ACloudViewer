@@ -43,6 +43,7 @@
 #include <vector>
 
 #include "aicore/sam3_capi.h"
+#include "common/validation_probe.hpp"
 
 namespace {
 
@@ -203,11 +204,13 @@ bool run_backend(const char *device,
     prompt.use_box = 1;
     const size_t stride = static_cast<size_t>(image.width) * 3;
 
+    const int threads = aicore::test::validationThreads(4);
+    if (threads < 0) return false;
     for (int run = -warmup_runs; run < total_runs; ++run) {
         const auto begin = std::chrono::steady_clock::now();
         aicore_sam3_options *options = aicore_sam3_options_new();
         aicore_sam3_options_set_device(options, device);
-        aicore_sam3_options_set_threads(options, 4);
+        aicore_sam3_options_set_threads(options, threads);
         aicore_sam3_ctx *ctx = aicore_sam3_load_opts(model_path, options);
         aicore_sam3_options_free(options);
         const auto loaded = std::chrono::steady_clock::now();

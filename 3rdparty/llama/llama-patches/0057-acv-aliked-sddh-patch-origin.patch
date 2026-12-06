@@ -1,0 +1,25 @@
+diff --git a/src/ggml-vulkan/vulkan-shaders/aliked_sddh.comp b/src/ggml-vulkan/vulkan-shaders/aliked_sddh.comp
+--- a/src/ggml-vulkan/vulkan-shaders/aliked_sddh.comp
++++ b/src/ggml-vulkan/vulkan-shaders/aliked_sddh.comp
+@@ -116,8 +116,8 @@
+     float y_wh = (y_norm / 2.0 + 0.5) * float(p.h - 1u);
+ 
+     if (p.kernel_size > 1u) {
+-        int x0 = clamp(int(round(x_wh)) - pad, 0, max(int(p.w) - int(p.kernel_size), 0));
+-        int y0 = clamp(int(round(y_wh)) - pad, 0, max(int(p.h) - int(p.kernel_size), 0));
++        int x0 = clamp(int(x_wh) - pad, 0, max(int(p.w) - 1 - int(p.kernel_size), 0));
++        int y0 = clamp(int(y_wh) - pad, 0, max(int(p.h) - 1 - int(p.kernel_size), 0));
+         for (uint c = lane; c < p.dim; c += lanes) {
+             for (uint ky = 0u; ky < p.kernel_size; ++ky) {
+                 for (uint kx = 0u; kx < p.kernel_size; ++kx) {
+@@ -127,8 +127,8 @@
+             }
+         }
+     } else {
+-        int xi = clamp(int(round(x_wh)), 0, int(p.w) - 1);
+-        int yi = clamp(int(round(y_wh)), 0, int(p.h) - 1);
++        int xi = clamp(int(x_wh), 0, int(p.w) - 1);
++        int yi = clamp(int(y_wh), 0, int(p.h) - 1);
+         for (uint c = lane; c < p.dim; c += lanes) {
+             workspace[base + c] = read_feature(int(c), yi, xi);
+         }

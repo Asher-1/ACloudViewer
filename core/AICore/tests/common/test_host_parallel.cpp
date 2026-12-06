@@ -5,15 +5,19 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 
+#include <FileSystem.h>
 #include <Parallel.h>
 #include <gtest/gtest.h>
 
 #include <cstring>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "tasks/aliked/deform_conv.hpp"
 #include "tasks/aliked/tensor_ops.hpp"
 #include "tasks/openpcdet/extensions/deterministic_sparse_conv.h"
+#include "tests/common/validation_probe.hpp"
 
 namespace {
 void equal(const std::vector<float>& a, const std::vector<float>& b) {
@@ -83,4 +87,28 @@ TEST(HostParallelKernels, AlikedPreservesPerCellArithmetic) { check_aliked(); }
 
 TEST(HostParallelKernels, SparseConvolutionMatchesSerialFma) {
     check_sparse_conv();
+}
+
+TEST(HostParallelKernels, ValidationThreadBudgetRejectsMalformedValues) {
+    namespace fs = cloudViewer::utility::filesystem;
+    const auto saved = fs::GetEnvVar("AICORE_TEST_THREADS");
+    EXPECT_TRUE(fs::SetEnvVar("AICORE_TEST_THREADS", ""));
+    EXPECT_EQ(aicore::test::validationThreads(4), 4);
+    for (const auto& item : std::vector<std::pair<std::string, int>>{
+                 {"", 0},
+                 {"0", 0},
+                 {"2", 2},
+                 {"6", 6},
+                 {"-1", -1},
+                 {"2junk", -1},
+                 {"junk", -1},
+                 {"999999999999999999999", -1}}) {
+        EXPECT_TRUE(fs::SetEnvVar("AICORE_TEST_THREADS", item.first));
+        EXPECT_EQ(aicore::test::validationThreads(), item.second)
+                << "Thread budget: " << item.first;
+        if (!item.first.empty()) {
+            EXPECT_EQ(aicore::test::validationThreads(4), item.second);
+        }
+    }
+    EXPECT_TRUE(fs::SetEnvVar("AICORE_TEST_THREADS", saved));
 }

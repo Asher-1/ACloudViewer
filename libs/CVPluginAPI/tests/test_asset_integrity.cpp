@@ -68,6 +68,19 @@ TEST_F(AssetIntegrityTest, SourcePinChangesRejectOldPayloadAndEvidence) {
     EXPECT_TRUE(ecvAssetIntegrity::isVerified(path, pin, 64, true));
 }
 
+TEST_F(AssetIntegrityTest, StricterRequestPreservesOtherVerifiedEvidence) {
+    ASSERT_NO_FATAL_FAILURE(verifyOriginal());
+    QFile ledger(path + ".cvintegrity");
+    ASSERT_TRUE(ledger.open(QIODevice::ReadOnly));
+    const QByteArray original = ledger.readAll();
+    ledger.close();
+    EXPECT_FALSE(
+            ecvAssetIntegrity::isVerified(path, pin, bytes.size() + 1, true));
+    ASSERT_TRUE(ledger.open(QIODevice::ReadOnly));
+    EXPECT_EQ(ledger.readAll(), original);
+    EXPECT_TRUE(ecvAssetIntegrity::isVerified(path, pin, 64, true));
+}
+
 TEST_F(AssetIntegrityTest, VerifiedPinSupersedesLegacyIngestionSize) {
     ASSERT_NO_FATAL_FAILURE(verifyOriginal());
     ecvAssetIntegrity::invalidate(path);

@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -356,6 +357,9 @@ TEST(AICoreAssetsCAPI, ExplicitProxyCarriesPinnedTransfer) {
     request.proxy_url = proxy_url.constData();
     request.maximum_attempts = 1;
     request.timeout_seconds = 5;
+    // A caller built before source_path was appended still owns proxy_url.
+    request.struct_size = offsetof(aicore_asset_request, source_path);
+    request.source_path = "outside the caller's declared struct";
     char error[512] = {};
     ASSERT_EQ(aicore_asset_prepare_file(&request, nullptr, nullptr, nullptr,
                                         error, sizeof(error)),
@@ -364,6 +368,109 @@ TEST(AICoreAssetsCAPI, ExplicitProxyCarriesPinnedTransfer) {
     QFile downloaded(QString::fromUtf8(path));
     ASSERT_TRUE(downloaded.open(QIODevice::ReadOnly));
     EXPECT_EQ(downloaded.readAll(), payload);
+}
+
+TEST(AICoreAssetsCAPI, LocalCopyRehashesAndPreservesPriorCache) {
+    QTemporaryDir temp;
+    ASSERT_TRUE(temp.isValid());
+    const QByteArray old_bytes("GGUFprevious verified payload");
+    const QByteArray new_bytes("GGUFreplacement payload");
+    const QByteArray source_path = temp.filePath("source.bin").toUtf8();
+    const QByteArray destination = temp.filePath("asset.bin").toUtf8();
+    const QByteArray old_digest = sha256(old_bytes);
+    const QByteArray new_digest = sha256(new_bytes);
+    const auto write = [](const QByteArray& path, const QByteArray& bytes) {
+        QFile file(QString::fromUtf8(path));
+        return file.open(QIODevice::WriteOnly) &&
+               file.write(bytes) == bytes.size();
+    };
+    const auto read = [](const QByteArray& path) {
+        QFile file(QString::fromUtf8(path));
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    };
+    ASSERT_TRUE(write(destination, old_bytes));
+    ASSERT_EQ(aicore_asset_is_verified(destination.constData(),
+                                       old_digest.constData(), old_bytes.size(),
+                                       0, 1),
+              1);
+    const QByteArray ledger_path = destination + ".cvintegrity";
+    const QByteArray old_ledger = read(ledger_path);
+    ASSERT_FALSE(old_ledger.isEmpty());
+    aicore_asset_request request = AICORE_ASSET_REQUEST_INIT;
+    request.source_path = source_path.constData();
+    request.destination_path = destination.constData();
+    request.sha256 = new_digest.constData();
+    request.expected_size_bytes = new_bytes.size();
+    request.require_gguf_magic = 1;
+    char error[512] = {};
+    auto prepare = [&](aicore_asset_progress_fn progress = nullptr) {
+        return aicore_asset_prepare_file(&request, progress, nullptr, nullptr,
+                                         error, sizeof(error));
+    };
+    auto prior_is_intact = [&] {
+        EXPECT_EQ(read(destination), old_bytes);
+        EXPECT_EQ(read(ledger_path), old_ledger);
+    };
+    // Matching source size cannot bless bytes that do not match the pin.
+    ASSERT_TRUE(write(source_path, QByteArray(new_bytes.size(), 'x')));
+    EXPECT_EQ(prepare(), AICORE_ASSET_INTEGRITY_FAILED) << error;
+    prior_is_intact();
+    ASSERT_TRUE(write(source_path, new_bytes));
+    EXPECT_EQ(prepare([](void*, uint64_t completed, uint64_t) -> int {
+                  return completed == 0;
+              }),
+              AICORE_ASSET_CANCELLED)
+            << error;
+    prior_is_intact();
+    QLockFile lock(QString::fromUtf8(destination) + ".download.lock");
+    lock.setStaleLockTime(0);
+    ASSERT_TRUE(lock.tryLock(0));
+    EXPECT_EQ(prepare(), AICORE_ASSET_LOCKED) << error;
+    prior_is_intact();
+    lock.unlock();
+    // Invalid size and GGUF magic cannot replace a previously verified file.
+    request.expected_size_bytes += 1;
+    EXPECT_EQ(prepare(), AICORE_ASSET_INTEGRITY_FAILED) << error;
+    request.expected_size_bytes -= 1;
+    const QByteArray non_gguf(new_bytes.size(), 'x');
+    const QByteArray non_gguf_digest = sha256(non_gguf);
+    ASSERT_TRUE(write(source_path, non_gguf));
+    request.sha256 = non_gguf_digest.constData();
+    EXPECT_EQ(prepare(), AICORE_ASSET_INTEGRITY_FAILED) << error;
+    prior_is_intact();
+    request.sha256 = new_digest.constData();
+    ASSERT_TRUE(write(source_path, new_bytes));
+    const char* urls[] = {"http://127.0.0.1:9/unused"};
+    request.urls = urls;
+    request.url_count = 1;
+    EXPECT_EQ(prepare(), AICORE_ASSET_INVALID_ARGUMENT) << error;
+    prior_is_intact();
+    request.urls = nullptr;
+    request.url_count = 0;
+    // A non-file ledger destination must fail before the prior payload moves.
+    ASSERT_TRUE(QFile::rename(QString::fromUtf8(ledger_path),
+                              QString::fromUtf8(ledger_path) + ".saved"));
+    ASSERT_TRUE(QDir().mkpath(QString::fromUtf8(ledger_path)));
+    EXPECT_EQ(prepare(), AICORE_ASSET_IO_FAILED) << error;
+    EXPECT_EQ(read(destination), old_bytes);
+    ASSERT_TRUE(QDir(QString::fromUtf8(ledger_path)).removeRecursively());
+    ASSERT_TRUE(QFile::rename(QString::fromUtf8(ledger_path) + ".saved",
+                              QString::fromUtf8(ledger_path)));
+    prior_is_intact();
+    EXPECT_EQ(prepare(), AICORE_ASSET_OK) << error;
+    EXPECT_EQ(read(destination), new_bytes);
+    EXPECT_EQ(read(source_path), new_bytes);
+    EXPECT_EQ(aicore_asset_has_verified_record(destination.constData(),
+                                               new_digest.constData(), 0, 1),
+              1);
+    const auto mtime = QFileInfo(QString::fromUtf8(destination)).lastModified();
+    // A warm valid destination does not require its former source to remain.
+    ASSERT_TRUE(QFile::remove(QString::fromUtf8(source_path)));
+    EXPECT_EQ(prepare(), AICORE_ASSET_OK) << error;
+    EXPECT_EQ(QFileInfo(QString::fromUtf8(destination)).lastModified(), mtime);
+    EXPECT_TRUE(QDir(temp.path())
+                        .entryList({"*.aicore-local-*"}, QDir::Files)
+                        .isEmpty());
 }
 
 TEST(AICoreAssetsCAPI, ExtractsVerifiedZipAndRejectsUnsafeMembers) {

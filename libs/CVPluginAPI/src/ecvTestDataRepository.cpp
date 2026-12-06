@@ -19,7 +19,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLockFile>
 #include <QPointer>
+#include <QSaveFile>
 #include <QThread>
 #include <algorithm>
 #include <functional>
@@ -194,7 +196,7 @@ constexpr const char* kLingbotMapDriveVideoSha256 =
 constexpr const char* kLingbotMapLingboWorldVideoName =
         "lingbo_world_frames.mp4";
 constexpr const char* kLingbotMapLingboWorldVideoExtractDir =
-        "lingbot_map_long";
+        "lingbo_world_frames.mp4";
 constexpr const char* kLingbotMapLingboWorldVideoSha256 =
         "28bd8cbb7cf6b214865176c74083e89ed40adba50add05a768adae990913478e";
 
@@ -614,8 +616,8 @@ ecvTestDataRepository::DatasetInfo ecvTestDataRepository::getDatasetInfo(
                      QByteArray(kLingbotMapUniversitySkyMasksSha256)},
                     QString::fromLatin1(kLingbotMapTestGroupDir)};
         case Dataset::LingbotMapDriveVideo:
-            // Single-file mp4 asset: zipFileName carries the download file,
-            // extractDirName the directory it is materialized into.
+            // Preserve the existing drive cache file. The other long-model
+            // video uses its own filename instead of overwriting this path.
             return {kind,
                     QStringLiteral("LingBot-Map drive (long model)"),
                     QString::fromLatin1(kLingbotMapDriveVideoName),
@@ -1094,13 +1096,6 @@ void ecvTestDataRepository::startDownload(Dataset kind) {
         return;
     }
 
-    // Remove invalid cached file (and its ledger, so the artifact and the
-    // recorded evidence never diverge).
-    if (QFileInfo::exists(destPath)) {
-        QFile::remove(destPath);
-        ecvAssetIntegrity::invalidate(destPath);
-    }
-
     m_downloadInProgress = true;
     emit downloadLogMessage(QStringLiteral("[Info] Downloading %1 dataset...")
                                     .arg(info.displayName));
@@ -1395,17 +1390,53 @@ bool ecvTestDataRepository::extractDataset(Dataset kind) {
             finishExtraction(kind, false);
             return false;
         }
-        QFile::remove(dest);
-        if (!QFile::copy(zip, dest)) {
-            emit downloadLogMessage(
-                    QStringLiteral("[Error] Cannot materialize %1 -> %2")
-                            .arg(zip, dest));
-            finishExtraction(kind, false);
-            return false;
+        bool ok = false;
+        QString errorMessage;
+#ifdef CVPLUGIN_HAS_AICORE_ASSETS
+        const QByteArray source = zip.toUtf8();
+        const QByteArray target = dest.toUtf8();
+        aicore_asset_request request = AICORE_ASSET_REQUEST_INIT;
+        request.source_path = source.constData();
+        request.destination_path = target.constData();
+        request.sha256 = info.anchor.digestHex.constData();
+        request.expected_size_bytes =
+                static_cast<uint64_t>(QFileInfo(zip).size());
+        char error[1024] = {};
+        ok = aicore_asset_prepare_file(&request, nullptr, nullptr, nullptr,
+                                       error, sizeof(error)) == AICORE_ASSET_OK;
+        errorMessage = QString::fromUtf8(error);
+#else
+        // Non-AICore builds retain the shared repository's Qt-only path.
+        // Never unlink a prior payload or trust the source's ledger alone.
+        QLockFile lock(dest + QStringLiteral(".download.lock"));
+        lock.setStaleLockTime(0);
+        QFile input(zip);
+        QSaveFile output(dest);
+        if (lock.tryLock(0) && input.open(QIODevice::ReadOnly) &&
+            output.open(QIODevice::WriteOnly)) {
+            QCryptographicHash hash(info.anchor.algo);
+            QByteArray buffer(1024 * 1024, Qt::Uninitialized);
+            bool copied = true;
+            while (!input.atEnd()) {
+                const qint64 count = input.read(buffer.data(), buffer.size());
+                if (count <= 0 ||
+                    output.write(buffer.constData(), count) != count) {
+                    copied = false;
+                    break;
+                }
+                hash.addData(buffer.constData(), static_cast<int>(count));
+            }
+            ok = copied &&
+                 hash.result().toHex().compare(info.anchor.digestHex,
+                                               Qt::CaseInsensitive) == 0 &&
+                 output.commit() &&
+                 ecvAssetIntegrity::markVerified(dest, info.anchor);
         }
-        // The source was verified above. Record the materialized copy so
-        // subsequent lookups share its size/mtime evidence without rehashing.
-        if (!ecvAssetIntegrity::markVerified(dest, info.anchor)) {
+#endif
+        if (!ok) {
+            emit downloadLogMessage(
+                    QStringLiteral("[Error] Cannot materialize %1 -> %2: %3")
+                            .arg(zip, dest, errorMessage));
             finishExtraction(kind, false);
             return false;
         }

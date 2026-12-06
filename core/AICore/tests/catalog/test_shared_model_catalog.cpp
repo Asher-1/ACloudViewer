@@ -167,11 +167,44 @@ TEST(AICoreAssetsCAPI,
             EXPECT_EQ(recipe.value("vram_estimate_mib").toInt(), 24600);
         }
         if (id.startsWith(
-                    QStringLiteral("deeplsd/deeplsd_wireframe-q8_0.gguf")) ||
-            id.startsWith(QStringLiteral("loma-b128-q8/")) ||
-            id.startsWith(
-                    QStringLiteral("loma-g/loma_matcher_G.q8_0.gguf"))) {
+                    QStringLiteral("deeplsd/deeplsd_wireframe-f16.gguf")) ||
+            id == QStringLiteral("loma-b128/loma_matcher_B128.f32.gguf") ||
+            id == QStringLiteral("aliked/aliked-n16rot-f16.gguf")) {
             EXPECT_TRUE(recipe.value("default").toBool());
+        }
+        if (id.startsWith(QStringLiteral("deeplsd/")) &&
+            id.contains(QStringLiteral("q8_0"))) {
+            EXPECT_FALSE(recipe.value("default").toBool());
+        }
+        if (id == QStringLiteral("aliked/aliked-n16rot-q8_0.gguf")) {
+            EXPECT_FALSE(recipe.value("default").toBool());
+        }
+        if (id.startsWith(QStringLiteral("lightglue/"))) {
+            EXPECT_EQ(
+                    recipe.value("models")
+                            .toObject()
+                            .value("detector")
+                            .toString(),
+                    QStringLiteral("lightglue_models/aliked-n16rot-f16.gguf"));
+        }
+        if (recipe.value("task").toString() == QStringLiteral("lightglue")) {
+            EXPECT_EQ(recipe.value("default").toBool(),
+                      recipe.value("primary_model")
+                              .toString()
+                              .endsWith(QStringLiteral("-f32.gguf")));
+        }
+        if (id == QStringLiteral("loma-b128/loma_matcher_B128.f32.gguf")) {
+            EXPECT_EQ(recipe.value("models")
+                              .toObject()
+                              .value("descriptor")
+                              .toString(),
+                      QStringLiteral(
+                              "loma_models/loma_descriptor_dedode_b.f32.gguf"));
+            EXPECT_EQ(recipe.value("models")
+                              .toObject()
+                              .value("detector")
+                              .toString(),
+                      QStringLiteral("loma_models/loma_detector.f32.gguf"));
         }
         if (id.startsWith(QStringLiteral("vlx_seek/"))) {
             EXPECT_FALSE(recipe.value("default").toBool());
@@ -179,7 +212,9 @@ TEST(AICoreAssetsCAPI,
         if (id.startsWith(QStringLiteral("instantmesh/"))) {
             EXPECT_FALSE(recipe.value("default").toBool());
         }
-        if (id.startsWith(QStringLiteral("loma-b128/")) ||
+        if (id == QStringLiteral("loma-b128/loma_matcher_B128.f16.gguf") ||
+            id.startsWith(QStringLiteral("loma-b128-q8/")) ||
+            id.startsWith(QStringLiteral("loma-g/")) ||
             id.startsWith(QStringLiteral("instantmesh-f32-diffusion/")) ||
             id.startsWith(QStringLiteral("trellis-f32-decoder/"))) {
             EXPECT_FALSE(recipe.value("default").toBool());

@@ -109,10 +109,18 @@ def build_paths(models, pipeline, quant):
     return paths
 
 
-def run_once(lib, models, image_bytes, device, pipeline, quant, steps, seed):
+def run_once(lib,
+             models,
+             image_bytes,
+             device,
+             pipeline,
+             quant,
+             steps,
+             seed,
+             threads=0):
     opts = lib.aicore_trellis_options_new()
     lib.aicore_trellis_options_set_device(opts, device.encode())
-    lib.aicore_trellis_options_set_threads(opts, 0)
+    lib.aicore_trellis_options_set_threads(opts, threads)
 
     class ModelPaths(ctypes.Structure):
         _fields_ = [(n, ctypes.c_char_p) for n in
@@ -201,10 +209,15 @@ def main():
     ap.add_argument("--quant", choices=("f16", "q8", "f32", "mixed"), default="q8")
     ap.add_argument("--steps", type=int, default=12)
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--threads",
+                    type=int,
+                    default=os.getenv("AICORE_TEST_THREADS", "0"))
     ap.add_argument("--lib", default=None, help="path to the AICore runtime library")
     ap.add_argument("--torch-lib", default=None,
                     help="Torch runtime directory for the CuMesh dependency chain")
     args = ap.parse_args()
+    if args.threads < 0:
+        ap.error("--threads must be nonnegative")
 
     lib_path = find_lib(args.lib)
     torch_libraries = (preload_shared_libraries(
@@ -246,8 +259,8 @@ def main():
         print(f"=== running device={device} pipeline={args.pipeline} "
               f"steps={args.steps} ...", flush=True)
         t0 = time.perf_counter()
-        r = run_once(lib, args.models, image_bytes, device, pipeline, args.quant,
-                     args.steps, args.seed)
+        r = run_once(lib, args.models, image_bytes, device, pipeline,
+                     args.quant, args.steps, args.seed, args.threads)
         r["quant"] = args.quant
         r["wall_ms"] = round((time.perf_counter() - t0) * 1000.0, 1)
         results.append(r)

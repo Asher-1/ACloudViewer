@@ -61,6 +61,7 @@ def main():
         ("point-right-edge", "point", [[620, 140]], {}),
         ("point-top-edge", "point", [[80, 8]], {}),
         ("point-bottom-edge", "point", [[620, 475]], {}),
+        ("rotation-angled-label", "rotation", [[160, 100], [260, 200], [180, 280], [80, 180]], {}),
         ("rectangle-description-only", "rectangle", shapes[0][1],
          {"show_labels": False, "description": "parked vehicle"}),
         ("rectangle-scores-off", "rectangle", shapes[0][1], {"show_scores": False}),
@@ -73,6 +74,18 @@ def main():
         cases.append({"name": name, "shapes": [data], "show_masks": False,
                       "show_labels": overrides.get("show_labels", True),
                       "show_scores": overrides.get("show_scores", True)})
+    # The upstream schema accepts 6–48 points while the host control exposes
+    # 6–48. Test representative values across that supported range; keep
+    # the default 8-point cases above so Qt-major metric differences cannot be
+    # hidden by one fixed-size fixture.
+    for font_size in (6, 10, 16, 36, 48):
+        cases.append({"name": f"rectangle-attributes-font-{font_size}",
+                      "shapes": [{"label": "car", "shape_type": "rectangle",
+                                  "points": shapes[0][1], "group_id": 4,
+                                  "score": 0.87, "flags": {},
+                                  "attributes": {"color": "red", "occluded": True}}],
+                      "attribute_font_size": font_size, "show_labels": True,
+                      "show_scores": True, "show_masks": False})
     cases.append({"name": "point-leaders-below-labels", "show_masks": False,
                   "show_labels": True, "shapes": [
                       {"label": "car", "shape_type": "point", "points": [point],
@@ -84,12 +97,27 @@ def main():
     subprocess.run([str(args.probe.resolve()), str(request.resolve()), str(cpp.resolve())], check=True)
     palette = label_colormap()
     actual_palette = json.loads((cpp / "palette.json").read_text())
+    reference_fonts = []
+    for size in (6, 8, 10, 16, 36, 48):
+        font = QtGui.QFont("Arial", size, QtGui.QFont.Weight.Normal)
+        metrics = QtGui.QFontMetrics(font)
+        info = QtGui.QFontInfo(font)
+        reference_fonts.append({
+            "point_size": size,
+            "pixel_size": info.pixelSize(),
+            "family": info.family(),
+            "height": metrics.height(),
+            "ascent": metrics.ascent(),
+            "advance_width": metrics.horizontalAdvance("occluded: True"),
+            "text_width": metrics.tightBoundingRect("occluded: True").width(),
+        })
     errors = []
     if actual_palette != [palette[i % 256].tolist() for i in range(-256, 512)]:
         errors.append("label palette mismatch")
     rows = []
     for case in cases:
-        canvas = Canvas(parent=None, label_font_size=8)
+        canvas = Canvas(parent=None, label_font_size=8,
+                        attributes={"font_size": case.get("attribute_font_size", 8)})
         canvas.show_attributes = True
         canvas.show_degrees = False
         source_shapes = []
@@ -109,11 +137,45 @@ def main():
             source_shapes.append(shape)
         image = QtGui.QPixmap(640, 480)
         image.fill(QtCore.Qt.GlobalColor.white)
-        reference = canvas.render_visualization(image, source_shapes,
-                                                 show_labels=case["show_labels"],
-                                                 show_scores=case.get("show_scores", True),
-                                                 show_texts=case.get("show_texts", True),
-                                                 show_masks=case["show_masks"])
+        if "attribute_font_size" in case:
+            # render_visualization() builds a scratch Canvas but does not copy
+            # attr_font_size; render the normal widget path for these cases so
+            # the configured size is actually exercised.
+            canvas.resize(image.size())
+            canvas.pixmap = image
+            canvas.shapes = list(source_shapes)
+            canvas.scale = 1.0
+            canvas.current = None
+            canvas.selected_shapes = []
+            canvas.selected_shapes_copy = []
+            canvas.h_shape = None
+            canvas.h_vertex = None
+            canvas.h_edge = None
+            canvas.h_cuboid_face = None
+            canvas.compare_pixmap = None
+            canvas.cross_line_show = False
+            canvas.show_labels = case["show_labels"]
+            canvas.show_scores = case.get("show_scores", True)
+            canvas.show_groups = False
+            canvas.show_texts = case.get("show_texts", True)
+            canvas.show_masks = case["show_masks"]
+            canvas.show_degrees = False
+            canvas.show_attributes = True
+            canvas.show_linking = True
+            canvas.visible = {shape: shape.visible for shape in canvas.shapes}
+            reference = QtGui.QImage(image.size(), QtGui.QImage.Format.Format_ARGB32)
+            reference.fill(QtCore.Qt.GlobalColor.transparent)
+            painter = QtGui.QPainter(reference)
+            try:
+                canvas.render(painter)
+            finally:
+                painter.end()
+        else:
+            reference = canvas.render_visualization(image, source_shapes,
+                                                     show_labels=case["show_labels"],
+                                                     show_scores=case.get("show_scores", True),
+                                                     show_texts=case.get("show_texts", True),
+                                                     show_masks=case["show_masks"])
         reference_path = args.output / (case["name"] + ".png")
         reference.save(str(reference_path))
         expected = np.asarray(Image.open(reference_path).convert("RGB"), dtype=np.int16)
@@ -150,6 +212,7 @@ def main():
                                              args.upstream / "anylabeling/views/labeling/utils/colormap.py"]},
               "palette_cases": len(actual_palette), "cases": rows, "errors": errors,
               "native_runtime": json.loads((cpp / "qt-runtime.json").read_text()),
+              "reference_fonts": reference_fonts,
               "reference_qt_version": QtCore.qVersion(),
               "probe_sha256": hashlib.sha256(args.probe.read_bytes()).hexdigest(),
               "verdict": "PASS" if not errors else "FAIL"}

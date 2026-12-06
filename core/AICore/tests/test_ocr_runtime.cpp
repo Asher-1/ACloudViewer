@@ -35,6 +35,7 @@
 
 #include "common/blocked_conv.hpp"
 #include "common/ggml_backend_utils.hpp"
+#include "common/validation_probe.hpp"
 #include "ggml-alloc.h"
 #include "ggml-backend.h"
 #include "tasks/ocr/ocr_runtime.hpp"
@@ -498,7 +499,8 @@ int main(int argc, char** argv) {
         return 1;
     }
     const bool isCpu = ggml_common::is_cpu_backend(backend);
-    const int nThreads = argc > 10 ? std::atoi(argv[10]) : 8;
+    const int nThreads = argc > 10 ? std::atoi(argv[10])
+                                   : aicore::test::validationThreads(8);
     if (nThreads < 1) {
         std::fprintf(stderr, "invalid thread count\n");
         return 2;

@@ -66,6 +66,13 @@ TEST(MaskPolygon, RefinedContourKeepsSourceOrderAndFiltersSmallFragments) {
     EXPECT_EQ(points, (QVector<QPointF>{QPointF(20, 12), QPointF(20, 18),
                                         QPointF(26, 18), QPointF(26, 12),
                                         QPointF(20, 12)}));
+    const auto contours =
+            refinedMaskPolygons(mask.data(), width, height, width, .005);
+    ASSERT_EQ(contours.size(), 2);
+    EXPECT_EQ(contours.first(), points.mid(0, points.size() - 1));
+    EXPECT_EQ(contours.last(),
+              (QVector<QPointF>{QPointF(1, 1), QPointF(1, 10), QPointF(10, 10),
+                                QPointF(10, 1)}));
 }
 
 TEST(MaskPolygon, SelectsLargestExternalContourWithoutFillingHole) {

@@ -3069,26 +3069,210 @@
       "metric_parser": "generic"
     },
     {
-      "id": "lightglue",
-      "task": "lightglue",
-      "model_glob": "lightglue_models/*-lightglue-*.gguf",
+      "id": "aliked-original",
+      "task": "aliked",
+      "model_glob": "lightglue_models/aliked-n16rot-*.gguf",
       "for_each_model": true,
-      "executable": "binary:test_lightglue_model_validation",
+      "executable": "python",
       "args": [
+        "{repo}/core/AICore/scripts/run_aliked_reference.py",
+        "--build",
+        "{build}",
+        "--model",
         "{model}",
+        "--source-root",
+        "{assets}/aliked_reference_models",
+        "--image",
+        "{image}",
+        "--backend",
         "{backend}",
+        "--report",
+        "{scenario_report}",
+        "--threads",
+        "{threads}",
+        "--warmup-runs",
         "{warmup_runs}",
+        "--inference-runs",
         "{inference_runs}"
       ],
       "env": {},
-      "accuracy_gate": "model-role-correct deterministic features, finite non-empty stable matches",
+      "input_ids": [
+        "sacre-coeur-1",
+        "aliked-source-model",
+        "aliked-source-utils",
+        "aliked-source-lightglue-license",
+        "aliked-source-checkpoint",
+        "aliked-source-aliked-license"
+      ],
+      "accuracy_gate": "Unmodified original checkpoint on identical 256x256 pixels, 1024-point cap and equal feature count; keypoint median <= 0.005 px, descriptor cosine median >= 0.9996. Q8 failures remain release-blocking; backend parity is a separate scenario.",
       "accuracy": {
-        "reference": "probe_invariant",
-        "reference_id": "probe:lightglue",
-        "checks": [],
-        "require_metrics": []
+        "reference": "upstream",
+        "reference_id": "cvg/LightGlue@5a650c444718caffc2669dc0094cde908f42dd73; Shiaoming/ALIKED@683d7c65197395c0b3f01ebe76e1084a27e73a65; assets pinned by aicore_samples_v1",
+        "checks": [
+          {
+            "metric": "kpt_median_px",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "descriptor_cosine_median",
+            "op": ">=",
+            "value": 0.9996
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          }
+        ],
+        "require_metrics": [
+          "e2e_ms"
+        ]
       },
       "metric_parser": "generic"
+    },
+    {
+      "id": "lightglue-aliked-original",
+      "task": "lightglue",
+      "model_glob": "lightglue_models/aliked-lightglue-*.gguf",
+      "for_each_model": true,
+      "executable": "python",
+      "env": {},
+      "input_ids": [
+        "sacre-coeur-1",
+        "sacre-coeur-2",
+        "lightglue-source-model",
+        "lightglue-source-aliked",
+        "aliked-source-lightglue-license"
+      ],
+      "accuracy_gate": "Unmodified pinned original full-depth LightGlue matching on identical real-image features, 256-pixel crops and 512-point cap; mutual match precision/recall >= 0.995, maximum score error <= 0.001, stable recreated contexts. Detector accuracy and performance are separate.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "cvg/LightGlue@5a650c444718caffc2669dc0094cde908f42dd73; v0.1_arxiv checkpoints; assets pinned by aicore_samples_v1",
+        "checks": [
+          {
+            "metric": "precision",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "recall",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "max_score_error",
+            "op": "<=",
+            "value": 0.001
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          }
+        ],
+        "require_metrics": [
+          "e2e_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "args": [
+        "{repo}/core/AICore/scripts/run_lightglue_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--source-root",
+        "{assets}/lightglue_reference_models",
+        "--image",
+        "{image}",
+        "--image2",
+        "{image2}",
+        "--backend",
+        "{backend}",
+        "--report",
+        "{scenario_report}",
+        "--threads",
+        "{threads}",
+        "--warmup-runs",
+        "{warmup_runs}",
+        "--inference-runs",
+        "{inference_runs}",
+        "--extractor-model",
+        "{assets}/lightglue_models/aliked-n16rot-f16.gguf"
+      ],
+      "required_globs": [
+        "lightglue_models/aliked-n16rot-f16.gguf"
+      ]
+    },
+    {
+      "id": "lightglue-sift-original",
+      "task": "lightglue",
+      "model_glob": "lightglue_models/sift-lightglue-*.gguf",
+      "for_each_model": true,
+      "executable": "python",
+      "env": {},
+      "input_ids": [
+        "sacre-coeur-1",
+        "sacre-coeur-2",
+        "lightglue-source-model",
+        "lightglue-source-sift",
+        "aliked-source-lightglue-license"
+      ],
+      "accuracy_gate": "Unmodified pinned original full-depth LightGlue matching on identical real-image features, 256-pixel crops and 512-point cap; mutual match precision/recall >= 0.995, maximum score error <= 0.001, stable recreated contexts. Detector accuracy and performance are separate.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "cvg/LightGlue@5a650c444718caffc2669dc0094cde908f42dd73; v0.1_arxiv checkpoints; assets pinned by aicore_samples_v1",
+        "checks": [
+          {
+            "metric": "precision",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "recall",
+            "op": ">=",
+            "value": 0.995
+          },
+          {
+            "metric": "max_score_error",
+            "op": "<=",
+            "value": 0.001
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          }
+        ],
+        "require_metrics": [
+          "e2e_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "args": [
+        "{repo}/core/AICore/scripts/run_lightglue_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--source-root",
+        "{assets}/lightglue_reference_models",
+        "--image",
+        "{image}",
+        "--image2",
+        "{image2}",
+        "--backend",
+        "{backend}",
+        "--report",
+        "{scenario_report}",
+        "--threads",
+        "{threads}",
+        "--warmup-runs",
+        "{warmup_runs}",
+        "--inference-runs",
+        "{inference_runs}"
+      ]
     },
     {
       "id": "loma-default-triplet",

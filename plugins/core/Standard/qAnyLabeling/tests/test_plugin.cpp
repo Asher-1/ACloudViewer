@@ -656,11 +656,17 @@ int main(int argc, char** argv) {
     }
     // v4.3.1 alignment: the new canvas-panel controls and the jump commands
     // must exist with their pinned object names / texts.
+    auto* attributeFont =
+            window->findChild<QSlider*>(QStringLiteral("AnnotationAttrFont"));
+    auto* attributeFontValue = window->findChild<QLabel*>(
+            QStringLiteral("AnnotationAttrFontValue"));
     if (!window->findChild<QWidget*>(QStringLiteral("AnnotationCheckPass")) ||
         !window->findChild<QWidget*>(QStringLiteral("AnnotationCheckFail")) ||
         !window->findChild<QWidget*>(
                 QStringLiteral("AnnotationCheckPending")) ||
-        !window->findChild<QSlider*>(QStringLiteral("AnnotationAttrFont")) ||
+        !attributeFont || attributeFont->minimum() != 6 ||
+        attributeFont->maximum() != 48 || !attributeFontValue ||
+        attributeFontValue->text() != QString::number(attributeFont->value()) ||
         !window->findChild<QCheckBox*>(QStringLiteral("AnnotationGridCheck"))) {
         std::fprintf(stderr, "v4.3.1 canvas-panel controls missing\n");
         return 1;

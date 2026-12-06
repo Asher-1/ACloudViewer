@@ -77,7 +77,7 @@ void pybind_aicore_loma_Loma(pybind11::module& ai) {
             "Detect points in one uint8 RGB NumPy image (H,W,3). Convert "
             "grayscale/RGBA inputs to RGB before calling. "
             "Returns an owned FeatureResult: keypoints (N,4) contain "
-            "x,y,score,angle; width/height identify the coordinate canvas. "
+            "x,y,score,0; width/height identify the coordinate canvas. "
             "Pass this result and the same image to describe().");
 
     lomadescriptorsession.def(

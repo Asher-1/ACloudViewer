@@ -18,28 +18,57 @@ else:
     from .image_visualization import field, image_panels
 
 
-def show_result(result, images=(), title="AICore", max_points=200000):
-    """Open existing wheel viewers, sequentially; close a window to continue."""
+def show_result(result,
+                images=(),
+                title="AICore",
+                max_points=200000,
+                *,
+                output_dir=None):
+    """Open wheel viewers, or save PNG panels and bounded PLY previews."""
     import cloudViewer as cv
     import numpy as np
+    directory = Path(output_dir) if output_dir is not None else None
+    if directory is not None:
+        directory.mkdir(parents=True, exist_ok=True)
     for name in ("prediction", "tto"):
         child = field(result, name)
         if child is not None:
-            show_result(child, images, f"{title}: {name}", max_points)
+            show_result(child,
+                        images,
+                        f"{title}: {name}",
+                        max_points,
+                        output_dir=directory /
+                        name if directory is not None else None)
     geometries = result_geometries(result, images, max_points)
-    if geometries:
+    if directory is not None:
+        for index, geometry in enumerate(geometries):
+            if isinstance(geometry, cv.geometry.ccMesh):
+                write = cv.io.write_triangle_mesh
+            elif isinstance(geometry, cv.geometry.ccPointCloud):
+                write = cv.io.write_point_cloud
+            else:
+                write = cv.io.write_line_set
+            path = directory / f"geometry-{index}.ply"
+            if not write(str(path), geometry):
+                raise RuntimeError(f"Cannot save geometry preview: {path}")
+    elif geometries:
         cv.visualization.draw_geometries(geometries, window_name=title)
     for name, panel in image_panels(result, images):
-        cv.visualization.draw_geometries(
-            [cv.geometry.Image(np.ascontiguousarray(panel))],
-            window_name=f"{title}: {name}")
+        image = cv.geometry.Image(np.ascontiguousarray(panel))
+        if directory is None:
+            cv.visualization.draw_geometries([image],
+                                             window_name=f"{title}: {name}")
+        else:
+            path = directory / f"{name}.png"
+            if not cv.io.write_image(str(path), image):
+                raise RuntimeError(f"Cannot save image panel: {path}")
 
 
-def show_results(rows, max_points=200000):
+def show_results(rows, max_points=200000, *, output_dir=None):
     """Read each successful saved result once; never download or rerun a model."""
     import numpy as np
     from PIL import Image
-    for row in rows:
+    for index, row in enumerate(rows):
         if row["status"] != "ok":
             continue
         metadata = next(
@@ -84,7 +113,15 @@ def show_results(rows, max_points=200000):
                     recipe.get("call", {}).get("point_dimension", 4))
                 points = np.fromfile(row["input_paths"][0], dtype="<f4")
                 result["points"] = points.reshape(-1, dimension)[:, :3]
-            show_result(result, images, row.get("recipe", "AICore"), max_points)
+            if output_dir is None:
+                show_result(result, images, row.get("recipe", "AICore"),
+                            max_points)
+            else:
+                show_result(result,
+                            images,
+                            row.get("recipe", "AICore"),
+                            max_points,
+                            output_dir=Path(output_dir) / str(index))
         finally:
             if arrays is not None:
                 arrays.close()
@@ -99,13 +136,19 @@ def main(argv=None):
                         type=int,
                         default=200000,
                         help="Point display limit; saved results are unchanged")
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        help="Save PNG panels and PLY previews without opening windows")
     args = parser.parse_args(argv)
     if args.max_points <= 0:
         parser.error("--max-points must be positive")
-    for path in args.reports:
+    for index, path in enumerate(args.reports):
         rows = json.loads(Path(path).read_text(encoding="utf-8"))
         show_results(rows if isinstance(rows, list) else [rows],
-                     args.max_points)
+                     args.max_points,
+                     output_dir=args.output_dir /
+                     str(index) if args.output_dir is not None else None)
 
 
 if __name__ == "__main__":

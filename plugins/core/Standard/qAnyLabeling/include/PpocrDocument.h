@@ -26,6 +26,11 @@ QVector<Block> blocks(const QJsonObject& document);
 bool edit(QJsonObject* document, const QString& key, const QString& text);
 QString markdown(const QJsonObject& document);
 QColor categoryColor(const QString& label);
+// Official 144 DPI page cache, shared by preview and remote inference.
+// Cached pages remain usable on builds without the optional QtPdf module.
+QStringList ensurePdfPages(const QString& path,
+                           QString* error,
+                           bool force = false);
 // Upstream document bundle: doc_0.md, imgs/*.jpg, layout_det_res_N.jpg.
 // Page paths are ordered, decoded one at a time. Destination changes
 // atomically.

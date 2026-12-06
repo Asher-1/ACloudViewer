@@ -471,7 +471,8 @@ add_executable(test_host_parallel common/test_host_parallel.cpp
     ../src/tasks/openpcdet/extensions/deterministic_sparse_conv.cpp
     ../src/tasks/openpcdet/extensions/sparse_ops.cpp)
 target_link_libraries(test_host_parallel PRIVATE CVCoreLib ${GGML_DEPENDENCY_TARGET} gtest_main)
-target_include_directories(test_host_parallel PRIVATE ${GGML_INCLUDE_DIRS})
+target_include_directories(test_host_parallel PRIVATE ${GGML_INCLUDE_DIRS}
+    ${AICORE_TEST_INC}/../include)
 add_dependencies(test_host_parallel ${GGML_DEPENDENCY_TARGET})
 if(TARGET OpenMP::OpenMP_CXX)
     target_link_libraries(test_host_parallel PRIVATE OpenMP::OpenMP_CXX)
@@ -829,7 +830,7 @@ target_include_directories(cmp_sam3_vit_stages PRIVATE ${AICORE_TEST_INC})
 target_include_directories(cmp_sam3_vit_stages PRIVATE ${AICORE_TEST_INC}/../src)
 aicore_apply_compile_definitions(cmp_sam3_vit_stages)
 cloudviewer_set_aicore_test_runtime_layout(cmp_sam3_vit_stages)
-aicore_add_capi_test(test_trellis_capi_contract trellis)
+aicore_add_capi_test(test_trellis_capi_contract trellis LIBS CVCoreLib)
 aicore_add_capi_test(test_instantmesh_capi_contract instantmesh)
 target_link_libraries(test_instantmesh_capi_contract PRIVATE Qt::Core Qt::Gui)
 
@@ -1879,6 +1880,18 @@ set_tests_properties(test_instantmesh_synth_reference_contract PROPERTIES
                 ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/test_deeplsd_reference.py)
     set_tests_properties(test_deeplsd_reference_contract PROPERTIES
         LABELS "fast;deeplsd;validation")
+
+    aicore_add_registered_test(NAME test_aliked_reference_contract
+        COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/test_aliked_reference.py)
+    set_tests_properties(test_aliked_reference_contract PROPERTIES
+        LABELS "fast;aliked;validation")
+
+    aicore_add_registered_test(NAME test_lightglue_reference_contract
+        COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/test_lightglue_reference.py)
+    set_tests_properties(test_lightglue_reference_contract PROPERTIES
+        LABELS "fast;lightglue;validation")
 
     aicore_add_registered_test(NAME test_ocr_gt_eval
         COMMAND ${Python3_EXECUTABLE}

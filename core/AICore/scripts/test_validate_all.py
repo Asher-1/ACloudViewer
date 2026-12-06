@@ -294,6 +294,31 @@ class MinimalTierTests(unittest.TestCase):
 
 class ValidateAllTests(unittest.TestCase):
 
+    def test_explicit_threads_reach_legacy_probes_and_override_inherited_budget(
+            self):
+        with tempfile.TemporaryDirectory() as directory:
+            spec = SimpleNamespace(env={"AICORE_TEST_THREADS": "12"})
+            args = SimpleNamespace(build=Path(directory), threads=2)
+            with mock.patch.dict(os.environ, {"AICORE_TEST_THREADS": "24"}):
+                env = VALIDATE_ALL.runtime_env(spec, args)
+                self.assertEqual(env["AICORE_TEST_THREADS"], "2")
+                self.assertEqual(os.environ["AICORE_TEST_THREADS"], "24")
+
+    def test_default_threads_are_accepted_by_framework_probes(self):
+        with mock.patch.object(sys, "argv", ["validate_all.py"]):
+            args = VALIDATE_ALL.parse_args()
+        self.assertEqual(args.threads, 4)
+
+    def test_nonpositive_threads_are_rejected_before_asset_preparation(self):
+        for value in ("-1", "0"):
+            with self.subTest(threads=value), \
+                    mock.patch.object(sys, "argv", ["validate_all.py", "--threads", value]), \
+                    mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                with self.assertRaises(SystemExit) as error:
+                    VALIDATE_ALL.parse_args()
+            self.assertEqual(error.exception.code, 2)
+            self.assertIn("--threads must be positive", stderr.getvalue())
+
     def test_failed_preflight_replaces_stale_success_without_running_probes(
             self):
         with tempfile.TemporaryDirectory() as directory:
@@ -4612,7 +4637,7 @@ class ValidateAllTests(unittest.TestCase):
             spec = self.make_spec(
                 temp, command=(sys.executable, "-c", adapter),
                 report_path=root / "probe.json")
-            args = SimpleNamespace(repo=root, build=root, timeout=2)
+            args = SimpleNamespace(repo=root, build=root, timeout=2, threads=1)
             started = time.monotonic()
             attempt = VALIDATE_ALL.run_attempt(spec, args)
             self.assertEqual(attempt.returncode, 124)
@@ -4638,7 +4663,7 @@ class ValidateAllTests(unittest.TestCase):
             root = Path(temp)
             spec = self.make_spec(temp, command=("adapter.exe",),
                                   report_path=root / "probe.json")
-            args = SimpleNamespace(repo=root, build=root, timeout=2)
+            args = SimpleNamespace(repo=root, build=root, timeout=2, threads=1)
             process = mock.MagicMock(pid=1234)
             process.__enter__.return_value = process
             process.communicate.side_effect = [
@@ -4660,7 +4685,7 @@ class ValidateAllTests(unittest.TestCase):
             spec = self.make_spec(temp,
                                   command=(str(root / "absent_probe"),),
                                   report_path=root / "probe.json")
-            args = SimpleNamespace(repo=root, build=root, timeout=5)
+            args = SimpleNamespace(repo=root, build=root, timeout=5, threads=1)
             attempt = VALIDATE_ALL.run_attempt(spec, args)
             self.assertEqual(attempt.returncode, 127)
             self.assertIn("cannot execute probe", attempt.output_tail)

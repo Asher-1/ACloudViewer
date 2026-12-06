@@ -71,10 +71,12 @@ int main() {
     if (!device || device[0] == '\0') device = "cpu";
     const char* skyseg = std::getenv("AICORE_TEST_LINGBOT_SKYSEG");
 
+    const int threads = aicore::test::validationThreads(4);
+    if (threads < 0) return 1;
     aicore_lingbot_options* opts = aicore_lingbot_options_new();
     AICORE_CHECK(opts != nullptr);
     aicore_lingbot_options_set_device(opts, device);
-    aicore_lingbot_options_set_threads(opts, 4);
+    aicore_lingbot_options_set_threads(opts, threads);
     aicore_lingbot_options_set_stream_capacity(opts, 3);
     // Bounded KV-cache profile for constrained probes
     // (AICORE_TEST_LINGBOT_KV = "scale,window"); unset keeps the official

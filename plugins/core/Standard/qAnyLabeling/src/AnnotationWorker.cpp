@@ -940,33 +940,46 @@ void AnnotationWorker::infer(const QString& modelPath,
                 for (int i = 0; i < aicore_sam3_seg_det_count(segment); ++i) {
                     const aicore_sam3_plane_view mask =
                             aicore_sam3_seg_mask_at(segment, i);
-                    const QVector<QPointF> polygon = simplifyMaskPolygon(
-                            largestMaskPolygon(
-                                    static_cast<const uint8_t*>(mask.data),
-                                    mask.width, mask.height,
-                                    mask.row_stride_bytes),
-                            prompt.maskEpsilon);
-                    if (polygon.size() < 3) continue;
-                    AnnotationShape shape;
-                    shape.type = QStringLiteral("polygon");
-                    shape.label =
-                            textPrompt ? prompt.text
-                            : !prompt.rois.isEmpty() &&
-                                            roi < prompt.roiLabels.size() &&
-                                            !prompt.roiLabels.at(roi).isEmpty()
-                                    ? prompt.roiLabels.at(roi)
-                            : prompt.label.isEmpty() ? tr("object")
-                                                     : prompt.label;
-                    shape.points = polygon;
-                    shape.mask = instanceMask(
-                            static_cast<const uint8_t*>(mask.data), mask.width,
-                            mask.height, mask.row_stride_bytes, image.size());
-                    shape.extra.insert(
-                            QStringLiteral("score"),
-                            double(aicore_sam3_seg_det_score_at(segment, i)));
-                    if (!prompt.rois.isEmpty())
-                        shape.extra.insert(QStringLiteral("source_roi"), roi);
-                    result.shapes.append(shape);
+                    const auto* data = static_cast<const uint8_t*>(mask.data);
+                    const bool sam2 = aicore_sam3_context_model_type(context) ==
+                                      AICORE_SAM3_MODEL_SAM2;
+                    const auto polygons =
+                            sam2 ? refinedMaskPolygons(data, mask.width,
+                                                       mask.height,
+                                                       mask.row_stride_bytes,
+                                                       prompt.maskEpsilon)
+                                 : QVector<QVector<QPointF>>{simplifyMaskPolygon(
+                                           largestMaskPolygon(
+                                                   data, mask.width,
+                                                   mask.height,
+                                                   mask.row_stride_bytes),
+                                           prompt.maskEpsilon)};
+                    for (const auto& polygon : polygons) {
+                        if (polygon.size() < 3) continue;
+                        AnnotationShape shape;
+                        shape.type = QStringLiteral("polygon");
+                        shape.label =
+                                textPrompt ? prompt.text
+                                : !prompt.rois.isEmpty() &&
+                                                roi < prompt.roiLabels.size() &&
+                                                !prompt.roiLabels.at(roi)
+                                                         .isEmpty()
+                                        ? prompt.roiLabels.at(roi)
+                                : prompt.label.isEmpty() ? tr("object")
+                                                         : prompt.label;
+                        shape.points = polygon;
+                        shape.mask = instanceMask(
+                                static_cast<const uint8_t*>(mask.data),
+                                mask.width, mask.height, mask.row_stride_bytes,
+                                image.size());
+                        shape.extra.insert(QStringLiteral("score"),
+                                           double(aicore_sam3_seg_det_score_at(
+                                                   segment, i)));
+                        if (!prompt.rois.isEmpty())
+                            shape.extra.insert(QStringLiteral("source_roi"),
+                                               roi);
+                        result.shapes.append(shape);
+                    }
                 }
                 aicore_sam3_seg_result_free(segment);
             }
