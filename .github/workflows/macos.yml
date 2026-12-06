@@ -179,10 +179,14 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
 
+      - name: Unified C++ tests
+        run: cmake -DBUILD_DIR=build -DCONFIG=Release -P tests/Run.cmake
+
       - name: Upload build log
         # Persist the full build log (GitHub truncates very long step logs in
         # the UI). if: always() + continue-on-error: upload even when the build
-        # failed, so it can be inspected.
+        # failed, so it can be inspected. Run after the C++ tests so their
+        # LastTest.log and any native crash reports are included too.
         if: always()
         continue-on-error: true
         uses: actions/upload-artifact@v4
@@ -193,9 +197,6 @@ jobs:
             build/Testing/Temporary/LastTest.log
             ~/Library/Logs/DiagnosticReports/test_*.ips
           if-no-files-found: ignore
-
-      - name: Unified C++ tests
-        run: cmake -DBUILD_DIR=build -DCONFIG=Release -P tests/Run.cmake
 
       - name: Upload ACloudViewer app to GitHub artifacts
         uses: actions/upload-artifact@v4
