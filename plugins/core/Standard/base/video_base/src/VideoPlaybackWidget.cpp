@@ -411,7 +411,7 @@ void VideoPlaybackWidget::setupFrameReader() {
     connect(m_frameReaderThread, &QThread::finished, m_frameReader,
             &QObject::deleteLater);
     connect(m_frameReader, &VideoFrameReader::frameReady, this,
-            [this](const cv::Mat& rgbFrame, int frameIndex) {
+            [this](const cv::Mat& rgbFrame, int frameIndex, bool seekFrame) {
                 {
                     QMutexLocker lock(&m_frameMutex);
                     // Shallow copy (refcount bump): the signal argument owns
@@ -433,10 +433,9 @@ void VideoPlaybackWidget::setupFrameReader() {
                     }
                     return;
                 }
-                if (m_pausedSeekPending) {
-                    // Scrub-while-paused: paint the seeked frame without
-                    // restarting the decode clock.
-                    m_pausedSeekPending = false;
+                if (seekFrame && m_videoPaused && !m_streamActive) {
+                    // Only the reader's seek result may paint a paused
+                    // preview; older frameReady deliveries can still be queued.
                     processFrame();
                     return;
                 }
@@ -465,7 +464,6 @@ void VideoPlaybackWidget::setupFrameReader() {
                 queueNextRead();
             } else if (m_videoPaused && !m_streamActive) {
                 // Paused preview looped back to 0: paint the wrapped frame.
-                m_pausedSeekPending = true;
                 QMetaObject::invokeMethod(m_frameReader, "readFrame",
                                           Qt::QueuedConnection);
             }
@@ -748,7 +746,6 @@ void VideoPlaybackWidget::restartVideoFile() {
     const QString requestedPath = normalizedVideoPath(m_videoFilePath);
     if (requestedPath.isEmpty()) return;
     m_pauseAfterFirstFrame = false;
-    m_pausedSeekPending = false;
     if (!m_frameReaderReady || m_openVideoPath != requestedPath) {
         startVideoFile(requestedPath);
         return;
@@ -886,7 +883,6 @@ void VideoPlaybackWidget::seekToFrame(int frameIndex) {
     } else if (m_videoPaused && !m_streamActive) {
         // Paused preview: decode exactly the seeked frame and paint it;
         // the decode clock stays off.
-        m_pausedSeekPending = true;
         QMetaObject::invokeMethod(m_frameReader, "readFrame",
                                   Qt::QueuedConnection);
     }

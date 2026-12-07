@@ -102,13 +102,16 @@ void VideoFrameReader::readFrame() {
     m_reading = false;
 
     switch (result) {
-        case IFrameSource::ReadResult::Ok:
+        case IFrameSource::ReadResult::Ok: {
             m_lastFrameIndex = static_cast<int>(frameIndex);
             // Emit the raw BGR frame.  Downstream consumers (cvMatToQImage /
             // detection) perform the single BGR->RGB conversion; converting
             // here would double-swap the channels and corrupt colors.
-            emit frameReady(frame, static_cast<int>(frameIndex));
+            const bool seekFrame = m_seekFramePending;
+            m_seekFramePending = false;
+            emit frameReady(frame, static_cast<int>(frameIndex), seekFrame);
             break;
+        }
         case IFrameSource::ReadResult::NoFrame:
             // Backend (mpv) is clock-driven and has nothing new yet — the
             // pipeline keeps ticking and will pick the frame up next call.
@@ -120,7 +123,7 @@ void VideoFrameReader::readFrame() {
 }
 
 void VideoFrameReader::seekToFrame(int frameIndex) {
-    if (m_source) m_source->seekToFrame(frameIndex);
+    m_seekFramePending = m_source && m_source->seekToFrame(frameIndex);
 }
 
 void VideoFrameReader::setPaused(bool paused) {
@@ -154,6 +157,7 @@ void VideoFrameReader::setClockInterval(int intervalMs) {
 }
 
 void VideoFrameReader::release() {
+    m_seekFramePending = false;
     if (m_source) m_source->release();
 }
 

@@ -324,9 +324,6 @@ private:
     // One-shot: the next startVideoFile paints frame 0 and holds paused
     // (startVideoFilePaused); consumed by the first frameReady delivery.
     bool m_pauseAfterFirstFrame = false;
-    // One-shot: a seek issued while paused decodes exactly the target frame
-    // and paints it without restarting the decode clock.
-    bool m_pausedSeekPending = false;
     FrameAdvanceMode m_frameAdvanceMode = FrameAdvanceMode::ClockDriven;
     bool m_waitingForConsumer = false;
     InputSource m_inputSource = InputSource::Camera;

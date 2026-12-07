@@ -105,7 +105,10 @@ signals:
     // Delivers the raw BGR frame.  Downstream consumers (cvMatToQImage /
     // detection) perform the single BGR->RGB conversion; converting here
     // would double-swap the channels and corrupt colors.
-    void frameReady(const cv::Mat& rgbFrame, int frameIndex);
+    // seekFrame identifies the first decoded frame after a successful seek.
+    // Carry it with the frame so queued pre-seek deliveries cannot consume
+    // a paused seek's one-shot preview.
+    void frameReady(const cv::Mat& rgbFrame, int frameIndex, bool seekFrame);
 
     // Emitted when a read fails or returns an empty frame (e.g. video
     // end-of-file).
@@ -116,7 +119,8 @@ private:
 
     std::unique_ptr<IFrameSource> m_source;
     std::atomic<bool> m_reading{false};
-    int m_lastFrameIndex = 0;  // frame number of the last emitted frame
+    bool m_seekFramePending = false;  // reader-thread-only seek result
+    int m_lastFrameIndex = 0;         // frame number of the last emitted frame
     bool m_consumerDriven = false;
     QTimer* m_clockTimer = nullptr;  // reader-thread decode pacemaker
 };
