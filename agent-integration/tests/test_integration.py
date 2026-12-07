@@ -609,20 +609,23 @@ class TestLevel1_CppPlugin:
                 assert source.count("uses: ./.github/actions/checkout-agent-harness") == 1
 
     def test_level1_ci_macos_cache_wiring(self):
-        source = _read_repo_text(REPO_ROOT / ".github/workflows/macos.yml")
-        saves = re.findall(
-            r"^      - name: Save compiler cache \(stash\)\n(.*?)(?=^      - name:|\Z)",
-            source, re.MULTILINE | re.DOTALL)
-        assert len(saves) == 2
-        for save in saves:
+        caller = _read_repo_text(REPO_ROOT / ".github/workflows/macos.yml")
+        assert caller.count("uses: ./.github/workflows/macos-wheel-cell.yml") == 1
+        for workflow in ("macos.yml", "macos-wheel-cell.yml"):
+            source = _read_repo_text(REPO_ROOT / ".github/workflows" / workflow)
+            saves = re.findall(
+                r"^      - name: Save compiler cache \(stash\)\n(.*?)(?=^      - name:|\Z)",
+                source, re.MULTILINE | re.DOTALL)
+            assert len(saves) == 1, workflow
+            save = saves[0]
             # The cache directory is hidden; artifact uploads otherwise omit it.
             assert "include-hidden-files: true" in save
             assert "compression-level: 0" in save
             assert "path: ${{ env.CCACHE_DIR }}" in save
             assert "!cancelled()" in save
-        assert source.count("ccache -M 10G") == 2
-        assert source.count("ccache -z") == 2
-        assert source.count("trap 'ccache -s' EXIT") == 2
+            assert source.count("ccache -M 10G") == 1
+            assert source.count("ccache -z") == 1
+            assert source.count("trap 'ccache -s' EXIT") == 1
 
     def test_level1_ci_cmake_pin_is_retained(self):
         setup = _read_repo_text(REPO_ROOT / ".github/actions/setup-cmake/action.yml")
@@ -684,12 +687,12 @@ class TestLevel1_CppPlugin:
             assert "CLOUDVIEWER_CMAKE_BIN=" not in recorded
 
     @pytest.mark.skipif(IS_WINDOWS, reason="Requires a Unix login shell")
-    @pytest.mark.parametrize("job,step_name", [
-        ("MacOS", "Config and build APP"),
-        ("build-wheel", "Config and build Wheel"),
-        ("build-wheel", "Install dependencies")])
-    def test_level1_ci_macos_failure_propagates(self, tmp_path, job, step_name):
-        source = _read_repo_text(REPO_ROOT / ".github/workflows/macos.yml")
+    @pytest.mark.parametrize("workflow,job,step_name", [
+        ("macos.yml", "MacOS", "Config and build APP"),
+        ("macos-wheel-cell.yml", "build-wheel", "Config and build Wheel"),
+        ("macos-wheel-cell.yml", "build-wheel", "Install dependencies")])
+    def test_level1_ci_macos_failure_propagates(self, tmp_path, workflow, job, step_name):
+        source = _read_repo_text(REPO_ROOT / ".github/workflows" / workflow)
         job_source = source.split(f"  {job}:\n", 1)[1]
         step = job_source.split(f"      - name: {step_name}\n", 1)[1]
         step = step.split("      - name:", 1)[0]
