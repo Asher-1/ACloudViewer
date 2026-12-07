@@ -37,6 +37,8 @@ jobs:
           python -W error util/vulkan/tests/test_vulkan_download.py -v
       - name: Verify RealSense connectivity recovery
         run: python -W error 3rdparty/librealsense/tests/test_connectivity.py -v
+      - name: Verify compiler cache recovery and publication
+        run: python -W error util/tests/test_ci_cache.py -v
       - name: Apply style formatting
         if: github.event_name == 'pull_request'
         run: |

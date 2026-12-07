@@ -237,12 +237,13 @@ ENV ACloudViewer_DEV=/root \
 # CCACHE_DIR points inside the repo tree on purpose: the repo is COPY'd into
 # the image, the workflow restores the previous run's .ccache/ before the
 # build, and docker_build.sh exports the updated directory back out after the
-# build for the actions/cache post-step to save. ccache is auto-wired as
+# build for the release-asset save step. ccache is auto-wired as
 # CMAKE_*_COMPILER_LAUNCHER by CMakeLists.txt (find_program(CCACHE)),
-# including the CUDA launcher. 2G per pool keeps the union of all Ubuntu
-# config pools within the 10 GB GitHub Actions cache quota (LRU evicts).
+# including the CUDA launcher. Compressed entries retain the focal working
+# set inside the 1500M live pool; publication checks the 2 GiB asset limit.
 ENV CCACHE_DIR=/root/ACloudViewer/.ccache \
     CCACHE_MAXSIZE=1500M \
+    CCACHE_COMPRESS=1 \
     CCACHE_COMPILERCHECK=content
 COPY . ${ACloudViewer_DEV}/ACloudViewer
 WORKDIR ${ACloudViewer_DEV}/ACloudViewer
@@ -272,12 +273,13 @@ WORKDIR ${ACloudViewer_DEV}/ACloudViewer
 # Build cloudviewer wheel
 RUN echo "Build cloudviewer wheel for ${PYTHON_VERSION}..." \
     && rm -rf ${ACloudViewer_BUILD}/* \
+    && ccache --zero-stats \
     && ./docker/build_cloudviewer_whl.sh ${PYTHON_VERSION} \
     && rm -rf ${ACloudViewer_BUILD}/*
 WORKDIR ${ACloudViewer_DEV}/ACloudViewer
 
 # Compile-cache visibility: ccache has no daemon, its stats file lives in
-# CCACHE_DIR and survives the build, so this prints the true cumulative
+# CCACHE_DIR and survives the build, so this prints the current build's
 # hit-rate.
 RUN ccache --show-stats || true
 

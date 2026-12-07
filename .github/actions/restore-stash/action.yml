@@ -1,0 +1,24 @@
+name: Restore compiler stash
+description: Restore the current branch pool, retry metadata failures and fall back to the base branch
+inputs:
+  key:
+    required: true
+    description: Key used by apache/infrastructure-actions/stash/save
+  path:
+    required: true
+    description: Directory to restore (existing seed entries are retained)
+outputs:
+  stash-hit:
+    description: Whether an artifact was restored
+    value: ${{ steps.restore.outputs.stash-hit }}
+runs:
+  using: composite
+  steps:
+    - id: restore
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        STASH_KEY: ${{ inputs.key }}
+        STASH_PATH: ${{ inputs.path }}
+        STASH_PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
+      run: '"$STASH_PYTHON" "$GITHUB_ACTION_PATH/../../../util/ci_cache.py" stash-restore --key "$STASH_KEY" --path "$STASH_PATH"'

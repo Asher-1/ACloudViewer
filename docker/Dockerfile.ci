@@ -246,7 +246,7 @@ ARG BUILD_JOBS=4
 # CCACHE_DIR points inside the repo tree on purpose: the repo is COPY'd into
 # the image, the CI workflow restores the previous run's .ccache/ into the
 # workspace before the build, and docker_build.sh exports the updated
-# directory back out after the build for the actions/cache post-step to save.
+# directory back out after the build for the release-asset save step.
 # ccache is auto-wired as CMAKE_*_COMPILER_LAUNCHER by CMakeLists.txt
 # (find_program(CCACHE)), including the CUDA launcher. 1500M per pool keeps
 # each tarball under the 2 GiB release-asset limit. CCACHE_COMPRESS=1 is
@@ -300,12 +300,13 @@ WORKDIR ${ACloudViewer_DEV}/ACloudViewer
 RUN if [ "${PREBUILD_DEPS_ONLY}" = "OFF" ]; then \
         echo "Start Build ACloudViewer apps installer..." \
         && rm -rf ${ACloudViewer_BUILD}/* \
+        && ccache --zero-stats \
         && WITH_RDB=ON NINJA_GRAPH_CHECK=ON ./docker/build_gui_app.sh ${PYTHON_VERSION} ${BUILD_CUDA_MODULE}; \
     fi
 WORKDIR ${ACloudViewer_DEV}/ACloudViewer
 
 # Compile-cache visibility: ccache has no daemon, its stats file lives in
-# CCACHE_DIR and survives the build, so this prints the true cumulative
+# CCACHE_DIR and survives the build, so this prints the current build's
 # hit-rate (unlike the Windows sccache daemon whose stats die with the step).
 RUN ccache --show-stats || true
 

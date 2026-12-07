@@ -201,18 +201,25 @@ cuda_wheel_build() {
         bash -c "cp /root/install/cloudviewer*.whl /opt/mount \
             && chown $(id -u):$(id -g) /opt/mount/cloudviewer*.whl"
 
-    # Export the container's ccache directory for the workflow's
-    # actions/cache post-step to save; same bind-mounted-file + ccache -p
-    # resolution contract as ci_build (the NVIDIA ENTRYPOINT banner would
-    # corrupt a stdout tar pipe).
-    if docker run --rm -v "${PWD}:/opt/mount" cloudviewer-ci:wheel \
-        bash -c "D=\$(ccache --get-config=cache_dir) && ccache --show-stats > /opt/mount/.ccache-stats.txt || true && tar -C \"\$D\" -czf /opt/mount/.ccache-export.tgz ." \
-       && mkdir -p "${PWD}/.ccache" && tar -C "${PWD}/.ccache" -xzf "${PWD}/.ccache-export.tgz"; then
-        rm -f "${PWD}/.ccache-export.tgz"
-        echo "[cuda_wheel_build()] ccache exported to ${PWD}/.ccache"
+    export_ccache cloudviewer-ci:wheel
+}
+
+# Export the live container snapshot once. Overlaying it onto the restored
+# host tree resurrected entries ccache evicted inside Docker and produced
+# archives above GitHub's 2 GiB limit. Publish this exact archive instead.
+# A bind-mounted file avoids the NVIDIA entrypoint banner on stdout.
+export_ccache() {
+    rm -f "${PWD}/.ccache-export.tgz"
+    if docker run --rm -v "${PWD}:/opt/mount" "$1" bash -euc '
+        cache_dir=$(ccache --get-config=cache_dir)
+        ccache --show-stats > /opt/mount/.ccache-stats.txt
+        tar -C "$cache_dir" -czf /opt/mount/.ccache-export.tgz .
+        chown "$1:$2" /opt/mount/.ccache-export.tgz /opt/mount/.ccache-stats.txt
+    ' bash "$(id -u)" "$(id -g)"; then
+        echo "[cache] exported complete snapshot (stats: .ccache-stats.txt)"
     else
         rm -f "${PWD}/.ccache-export.tgz"
-        echo "[cuda_wheel_build()] WARNING: ccache export failed/skipped (next run builds cold)"
+        echo "[cache] export failed; previous remote snapshots retained"
     fi
 }
 
@@ -265,39 +272,7 @@ ci_build() {
         bash -cx "cp /root/install/*run /opt/mount \
                && chown $(id -u):$(id -g) /opt/mount/*run"
 
-    # Export the container's ccache directory (CCACHE_DIR=/root/ACloudViewer/.ccache,
-    # see Dockerfile.ci) back into the workspace, on top of the copy the
-    # actions/cache step restored before the build. The workflow's
-    # actions/cache post-step then saves the updated tree for the next run.
-    # Hosted runners boot a fresh VM every run, so the Docker layer cache is
-    # always empty; the compiler cache in this directory is the only thing
-    # that survives between runs. Best-effort: a missing/failed export must
-    # not fail the build (the next run just recompiles cold).
-    # The tarball goes through a bind-mounted FILE, never through the
-    # container's stdout: the NVIDIA base image ENTRYPOINT prints a banner to
-    # stdout on every docker run, which corrupts a streamed tar pipe (run
-    # 39565766621 cuda-jammy: "tar: This does not look like a tar archive" ->
-    # the cache was silently never saved and every run stayed cold).
-    # ccache -p resolves the live cache_dir (Open3D's pattern) so the export
-    # cannot drift from whatever CCACHE_DIR the image actually uses; the
-    # archive stores the directory's CONTENTS so the on-disk name stays
-    # .ccache/ regardless of that path. The \$ escapes keep ccache -p running
-    # inside the container, not on the runner host. The cache dir is resolved
-    # via --get-config, NOT via parsing `ccache -p`: 3.7.7 (focal) prints
-    # -p output as "(origin) key = value" with a cache_dir_levels key, so
-    # every field-position awk variant either absorbed "2" into the path
-    # (substring match) or matched nothing (exact $1 match) — both aborted
-    # the export and left the focal pools empty (95622928/702727a6 rounds).
-    # --get-config prints just the value on 3.7.x and 4.x alike.
-    if docker run --rm -v "${PWD}:/opt/mount" "${DOCKER_TAG}" \
-        bash -c "D=\$(ccache --get-config=cache_dir) && ccache --show-stats > /opt/mount/.ccache-stats.txt || true && tar -C \"\$D\" -czf /opt/mount/.ccache-export.tgz ." \
-       && mkdir -p "${PWD}/.ccache" && tar -C "${PWD}/.ccache" -xzf "${PWD}/.ccache-export.tgz"; then
-        rm -f "${PWD}/.ccache-export.tgz"
-        echo "[ci_build()] ccache exported to ${PWD}/.ccache (stats: .ccache-stats.txt)"
-    else
-        rm -f "${PWD}/.ccache-export.tgz"
-        echo "[ci_build()] WARNING: ccache export failed/skipped (next run builds cold)"
-    fi
+    export_ccache "${DOCKER_TAG}"
 }
 
 # App CI targets pin one Python (the newest supported release) on every

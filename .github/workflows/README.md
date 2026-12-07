@@ -75,10 +75,10 @@ Cache never gates CI: every failure path degrades to a cold build
 | Windows `windows` (app) | sccache daemon + stash artifact pool | `sccache-win-app-cuda${ON/OFF}` (apache/infrastructure-actions/stash; one artifact per cell, newest run wins) | `${{ runner.temp }}\sccache` | restore → launcher wired via `CLOUDVIEWER_COMPILER_LAUNCHER` → trim (drop entries untouched since `SCCACHE_POOL_T0`, success only) → save on success/failure/cancelled build; retention 14 d, compression 0; skipped when `COLD_BUILD=true`; build timeout 330 min cached / 360 min cold |
 | Windows `build-wheel` | sccache daemon + stash artifact pool | `sccache-win-wheel-cuda${ON/OFF}-py${py}`; **seeded** from both `sccache-win-app-cuda*` pools when its own stash missed (cold-start deadlock breaker) | `${{ runner.temp }}\sccache` | same trim/save policy as the app job (20 GB ceiling for the two-pass CUDA+CPU build) |
 | Windows `agent-integration`, `test-wheel` | none | — | — | downloads artifacts only |
-| Ubuntu / Ubuntu CUDA (docker build) | ccache tarball on release assets | `ccache-ubuntu-${CI_CONFIG}.tar.gz` on `Asher-1/cloudViewer_downloads` release `ci-ccache` (free, no total quota, 2 GiB per-asset limit) | `.ccache/` in the checkout, COPY'd into the docker image, exported back by `docker/docker_build.sh` | curl restore (plain HTTPS, fork PRs work) → save via `gh release upload --clobber` (`ACCESS_TOKEN`); tarballs < 50 MB are treated as cancelled-run debris and not uploaded; **no branch dimension** (content-addressed keys make cross-branch sharing safe) |
-| Ubuntu Wheel (docker build) | ccache tarball on release assets | `ccache-ubuntu-wheel-py${py}.tar.gz` on the same `ci-ccache` release | `.ccache/` | same policy as Ubuntu; per-python pool names |
-| MacOS `MacOS` (app) | ccache + stash artifact pool | `ccache-macos-${runner.arch}-app`; legacy release-asset seed `ccache-macos-wheel-py*.tar.gz` (cloudViewer_downloads) when the stash missed | `${{ github.workspace }}/.ccache` | restore → `ccache -z` in build → save on success/failure build (no partial-run pruning); retention 14 d |
-| MacOS `build-wheel` | ccache + stash artifact pool | `ccache-macos-${runner.arch}-wheel-py${py}` (+ same legacy seed) | `${{ github.workspace }}/.ccache` | same policy as the app job |
+| Ubuntu / Ubuntu CUDA (docker build) | ccache snapshots on release assets | `ccache-ubuntu-${CI_CONFIG}-run-${run_id}-${attempt}.tar.gz` on `Asher-1/cloudViewer_downloads` release `ci-ccache` | `.ccache/` restored before Docker COPY; `.ccache-export.tgz` exported once by `docker/docker_build.sh` | `util/ci_cache.py`: newest complete generation → older generation → legacy fixed-name seed; publish only completed exports in [50 MiB, 2 GiB), verify upload, then retain two generations; **no branch dimension**, no destructive `--clobber`; uploads use `ACCESS_TOKEN` |
+| Ubuntu Wheel (docker build) | ccache snapshots on release assets | `ccache-ubuntu-wheel-${codename}-py${py}-run-${run_id}-${attempt}.tar.gz` (noble omits `${codename}-` for compatibility) | `.ccache/` → container → `.ccache-export.tgz` | same publication policy as Ubuntu; per-codename/Python pools; compressed entries on ccache 3.7 and 4.x; counters reset once before the two-pass build |
+| MacOS `MacOS` (app) | ccache + stash artifact pool | `ccache-macos-${runner.arch}-app` | `${{ github.workspace }}/.ccache` | local `restore-stash` retries metadata queries with stderr, then tries the base/default branch; upstream stash/save format unchanged; `ccache -z` before build; save on success/failure build, retention 14 d |
+| MacOS `build-wheel` | ccache + stash artifact pool | `ccache-macos-${runner.arch}-wheel-py${py}` | `${{ github.workspace }}/.ccache` | same restore/save policy as the app; no obsolete release-asset fallback (Python 3.13 never had a legacy seed) |
 | CodeQL | CodeQL built-in caches (traps/queries) | managed by `github/codeql-action` | runner-managed | not repo-visible; no `actions/cache` steps |
 | Documentation, Style, VTK Packages, WebRTC, App Prebuild deps, Update-* | none | — | — | prebuilt-deps are the cache for normal CI (see `linux-prebuild-deps` / `windows-prebuild-deps` releases below) |
 
@@ -205,3 +205,22 @@ The standalone archive project uses VTK's `VTK_GROUP_ENABLE_Qt=YES/NO` setting
 The macOS wheel is intended to run without the build conda environment. Keep
 both the existing Mach-O minimum-version check and the fresh-Python wheel test;
 configuration or bundler unit checks do not establish native acceptance.
+
+## Wheel scheduling and compiler-cache recovery
+
+Each wheel matrix cell calls `ubuntu-wheel-cell.yml`, `macos-wheel-cell.yml`
+or `windows-wheel-cell.yml`. Its test job depends only on its own build, uses
+an independent clean runner and downloads only that cell's Python/platform
+artifacts. Ubuntu focal retains the CPU/CUDA Docker tests on glibc 2.31 because
+there is no Ubuntu 20.04 hosted runner. Main/product tags retain Python
+3.10–3.13; non-main branches retain Python 3.13 only.
+
+`util/ci_cache.py` owns release snapshot publication and the local
+`restore-stash` action used by both macOS and Windows. Stash restore filters
+expired artifacts and foreign repositories, retries read failures with the
+original diagnostic and continues to the base branch if the head lookup fails.
+Release publication never removes a working pool before a replacement is
+verified; the legacy fixed-name asset remains a migration seed. Container
+exports replace snapshots rather than overlaying evicted files onto old host
+pools. The recovery/publication failure paths run in Style Check via
+`python -W error util/tests/test_ci_cache.py -v`.

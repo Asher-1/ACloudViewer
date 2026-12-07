@@ -10,3 +10,6 @@ docs/_out
 docs/doxygen
 .python-version
 cmake-build-*
+
+.ccache-export.tgz
+.ccache-stats.txt

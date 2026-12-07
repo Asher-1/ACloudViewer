@@ -1,0 +1,469 @@
+name: windows wheel cell
+permissions: {}
+
+on:
+  workflow_call:
+    inputs:
+      python_version:
+        required: true
+        type: string
+      build_cuda_module:
+        required: true
+        type: string
+
+env:
+  PIP_VER: "23.2.1"
+  WHEEL_VER: "0.38.4"
+  STOOLS_VER: "67.3.2"
+  JEDI_VER: "0.17.2"  # https://github.com/ipython/ipython/issues/12740
+  IDNA_VER: "2.8"  # https://github.com/psf/requests/issues/5710
+  CUDA_VERSION: "12.6.0" # CUDA_VERSION: "11.8.0"
+  SRC_DIR: "D:\\a\\ACloudViewer\\ACloudViewer"
+  INSTALL_DIR: "C:\\dev\\cloudViewer_install"
+  NPROC: 8
+  DEVELOPER_BUILD: ${{ github.event.inputs.developer_build || 'ON' }}
+  VULKAN_SDK_VERSION: 1.4.350.0
+
+jobs:
+  build-wheel:
+    name: Build wheel
+    permissions:
+      contents: write  # upload
+      actions: write   # release
+    runs-on: windows-2022
+    env:
+      BUILD_PYTORCH_OPS: ON
+      BUILD_TENSORFLOW_OPS: OFF
+      BUILD_JUPYTER_EXTENSION: ON
+      BUILD_AZURE_KINECT: ON
+      BUILD_LIBREALSENSE: ON
+      CLOUDVIEWER_ML_ROOT: ${{ github.workspace }}/CloudViewer-ML
+      # Windows ships Qt6 only: util/ci_utils.ps1 Build-PipPackage -> -DUSE_QT6.
+      USE_QT6: ON
+      # Ninja Multi-Config, same as the app matrix job: the CMAKE_C/CXX
+      # COMPILER_LAUNCHER (sccache) is ONLY honored by Makefile/Ninja
+      # generators — a Visual Studio generator routes compiles through
+      # MSBuild, silently ignores the launcher, and the wheel job therefore
+      # compiled the whole double pass with 0 sccache requests (job summary
+      # all-zero stats in run 39088510659) and hit the 6h runner limit.
+      CLOUDVIEWER_GENERATOR: "Ninja Multi-Config"
+      # Cold-build gate, same expression as the app matrix job: releases and
+      # an explicit workflow_dispatch run WITHOUT the compile cache so the
+      # shipped artifacts stay reproducible.
+      COLD_BUILD: ${{ (github.event_name == 'release' || github.event.inputs.cold_build == 'true') && 'true' || 'false' }}
+
+    steps:
+      - name: Setup DEVELOPER_BUILD
+        run: |
+          if ($env:GITHUB_EVENT_NAME -eq "release") {
+            echo "DEVELOPER_BUILD=OFF" >> $env:GITHUB_ENV
+          } else {
+            echo "DEVELOPER_BUILD=$env:DEVELOPER_BUILD" >> $env:GITHUB_ENV
+          }
+
+      - name: Set up MSVC environment
+        # Ninja generators need cl.exe / INCLUDE / LIB from vcvarsall; the
+        # app matrix job wires the same step for its Ninja Multi-Config
+        # build. Without it the NMC wheel build cannot find a compiler.
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install CUDA
+        uses: Jimver/cuda-toolkit@v0.2.23
+        if: ${{ inputs.build_cuda_module == 'ON' }}
+        id: cuda-toolkit
+        with:
+          cuda: "${{ env.CUDA_VERSION }}"
+          sub-packages: '["nvcc", "visual_studio_integration", "cublas", "cublas_dev", "cudart", "cusolver", "cusolver_dev", "cusparse", "cusparse_dev", "npp", "npp_dev", "thrust", "nvtx", "curand", "curand_dev", "nvrtc_dev"]'
+          method: 'network'
+          use-github-cache: 'false'
+          use-local-cache: 'false'
+
+      - name: Setup ENV
+        if: ${{ inputs.build_cuda_module == 'ON' }}
+        run: |
+          $CUDA_VER_FULL = "${{ env.CUDA_VERSION }}"
+          $CUDA_VER_ARR = $CUDA_VER_FULL.Split(".")
+          $CUDA_VER = "$($CUDA_VER_ARR[0]).$($CUDA_VER_ARR[1])"
+          $CUDA_VER_ID = "$($CUDA_VER_ARR[0])_$($CUDA_VER_ARR[1])"
+
+          # Add CUDA environment variables.
+          $CUDA_PATH = "${{ steps.cuda-toolkit.outputs.CUDA_PATH }}"
+          echo "CUDA_PATH=$CUDA_PATH" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          echo "CUDA_PATH_V$CUDA_VER_ID=$CUDA_PATH" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          echo "$CUDA_PATH\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+          echo "DEVELOPER_BUILD is $env:DEVELOPER_BUILD"
+
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Install Vulkan SDK
+        shell: powershell
+        working-directory: ${{ env.SRC_DIR }}
+        run: |
+          # LunarG silent install -> $GITHUB_WORKSPACE/VULKAN_SDK/{Include,Bin,Lib,...}
+          # Do not use humbletim 7z extract on SDK >= 1.4.313 (Include/ missing).
+          $sdkRoot = Join-Path $env:GITHUB_WORKSPACE 'VULKAN_SDK'
+          New-Item -ItemType Directory -Force -Path $sdkRoot | Out-Null
+          .\util\vulkan\install_vulkan_sdk_windows.ps1 -InstallRoot $sdkRoot -SkipProfile
+
+      - name: Sync ACloudViewer Vulkan env
+        shell: powershell
+        working-directory: ${{ env.SRC_DIR }}
+        run: .\util\vulkan\sync_vulkan_env_from_sdk.ps1
+
+      - name: Checkout CloudViewer-ML source code
+        uses: actions/checkout@v4
+        with:
+          repository: Asher-1/CloudViewer-ML
+          ref: main
+          path: ${{ env.CLOUDVIEWER_ML_ROOT }}
+
+      # DGM: without caching, using conda on Windows takes a long time...
+      - name: Set up Python environment
+        uses: conda-incubator/setup-miniconda@v3
+        with:
+          python-version: ${{ inputs.python_version }}
+          auto-activate-base: true
+      - name: Set up fixed CMake
+        uses: ./.github/actions/setup-cmake
+      - name: Set up sccache binary (warm runs only)
+        # Same contract as the app matrix job above: the action installs the
+        # binary only; the ghac backend stays disabled (see the app job for
+        # the thrashing incident that justified the local disk pool).
+        # This job is the one that hits the 6h runner limit (the CPU pass
+        # alone compiles ~3.5h of C++ without cache), so the launcher matters
+        # most here.
+        if: env.COLD_BUILD != 'true'
+        id: sccache
+        continue-on-error: true
+        uses: mozilla-actions/sccache-action@v0.0.11
+        with:
+          # Pin the sccache binary: the action without a version pulls the
+          # latest release, and 0.19.0 (published 2026-10-24T10:25Z) fixed
+          # #2740 "include validation in the preprocessor cache" — the exact
+          # bug that made rounds 2-4 (0.18.0) miss every MSVC compile while
+          # the pool grew. A silent bump to 0.20+ would re-shuffle the key
+          # space and cost one full-cold round per cell.
+          version: "v0.19.0"
+          # See the app matrix job: the post step would annotate a fresh
+          # empty daemon as "0% - 0 hits"; the trim step reports instead.
+          disable_annotations: "true"
+      - name: Restore sccache pool (stash)
+        # Same stash backend as the app matrix job (see there for why the
+        # release-asset pool thrashed).
+        id: stash-wheel
+        if: env.COLD_BUILD != 'true' && steps.sccache.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/restore-stash
+        with:
+          key: sccache-win-wheel-cuda${{ inputs.build_cuda_module }}-py${{ inputs.python_version }}
+          path: ${{ runner.temp }}\sccache
+      - name: Seed sccache pool from the app pools (CUDA app)
+        # Cold-start seed only: the wheel's two passes (CUDA + CPU) compile
+        # nearly the same 3rdparty/core object set as the two app jobs. A
+        # cold wheel run (~353-400 min) exceeds the 360 min job cap and
+        # could never save its own pool — a chicken-and-egg deadlock. The
+        # pools merge into one directory (content-addressed names carry
+        # identical content); the job-scoped trim before save drops the
+        # entries this job did not use.
+        if: env.COLD_BUILD != 'true' && steps.sccache.outcome == 'success' && steps.stash-wheel.outputs.stash-hit != 'true'
+        continue-on-error: true
+        uses: ./.github/actions/restore-stash
+        with:
+          key: sccache-win-app-cuda${{ inputs.build_cuda_module }}
+          path: ${{ runner.temp }}\sccache
+      - name: Seed sccache pool from the app pools (CPU app)
+        if: env.COLD_BUILD != 'true' && steps.sccache.outcome == 'success' && steps.stash-wheel.outputs.stash-hit != 'true' && inputs.build_cuda_module == 'ON'
+        continue-on-error: true
+        uses: ./.github/actions/restore-stash
+        with:
+          key: sccache-win-app-cudaOFF
+          path: ${{ runner.temp }}\sccache
+      - name: Enable sccache launcher
+        # util/ci_utils.ps1 Build-PipPackage forwards it as
+        # CMAKE_C/CXX/CUDA_COMPILER_LAUNCHER when this env var is set.
+        # CUDA (nvcc) caching is included; the gate evidence is recorded at
+        # the forwarding site in util/ci_utils.ps1.
+        # SCCACHE_IDLE_TIMEOUT=36000 keeps the daemon alive past packaging so
+        # the in-step stats are real numbers (see the app-matrix job for the
+        # full 600 s default autopsy). The explicit --start-server also
+        # verifies the restored pool is visible to the daemon. 20G is a
+        # ceiling for the two-pass (CUDA + CPU) working set; the pool size is
+        # bounded by the job-scoped trim before save.
+        if: env.COLD_BUILD != 'true' && steps.sccache.outcome == 'success'
+        run: |
+          New-Item -ItemType Directory -Force -Path "${{ runner.temp }}\sccache" | Out-Null
+          echo "SCCACHE_DIR=${{ runner.temp }}\sccache" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          echo "SCCACHE_CACHE_SIZE=20G" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          echo "CLOUDVIEWER_COMPILER_LAUNCHER=$env:SCCACHE_PATH" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          echo "SCCACHE_IDLE_TIMEOUT=36000" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          echo "SCCACHE_POOL_T0=$((Get-Date).ToUniversalTime().Ticks)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $env:SCCACHE_DIR = "${{ runner.temp }}\sccache"
+          $env:SCCACHE_CACHE_SIZE = "20G"
+          $env:SCCACHE_IDLE_TIMEOUT = "36000"
+          & $env:SCCACHE_PATH --start-server
+          & $env:SCCACHE_PATH --show-stats | Select-String -Pattern "Cache location|Cache size|Max cache size|Version"
+
+      - name: Install 3rdparty_downloads
+        working-directory: ${{ env.SRC_DIR }}
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/Asher-1/cloudViewer_downloads/releases/download/1.9.4/3rdparty_downloads.zip" -OutFile "3rdparty_downloads.zip"
+          Expand-Archive "3rdparty_downloads.zip" "${{ env.SRC_DIR }}" -Force && Remove-Item "3rdparty_downloads.zip"
+
+      - name: Fix Windows 11 appverifUI issues (Wheel Build)
+        run: |
+          echo "Running Windows 11 appverifUI fix script for wheel build..."
+          $ErrorActionPreference = 'Continue'
+          & "${{ env.SRC_DIR }}\scripts\platforms\windows\fix_win11_appverifUI.bat"
+          if ($LASTEXITCODE -ne 0) {
+            Write-Warning "appverifUI fix script returned exit code: $LASTEXITCODE"
+          }
+          $ErrorActionPreference = 'Stop'
+
+      - name: Config and Building
+        id: build
+        # Same 330 min cached-build budget as the app job (see there).
+        timeout-minutes: ${{ (env.COLD_BUILD != 'true' && steps.sccache.outcome == 'success') && 330 || 360 }}
+        working-directory: ${{ env.SRC_DIR }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          # no need to test due to to next step is test-wheel
+          $env:IGNORE_TEST = "ON"
+          echo "IGNORE_TEST=$env:IGNORE_TEST" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+          # Call build script with named parameters
+          & "${{ env.SRC_DIR }}\scripts\build_win_wheel.ps1" `
+            -PythonVersion "${{ inputs.python_version }}" `
+            -ACloudViewerInstall "${{ env.INSTALL_DIR }}" `
+            -CloudViewerMLRoot "${{ env.CLOUDVIEWER_ML_ROOT }}" 2>&1 | `
+            Tee-Object -FilePath "${{ runner.temp }}\windows-wheel-build.log"
+          # Propagate build exit code (exit N in .ps1 sets $LASTEXITCODE,
+          # but the Tee-Object pipeline above resets the step exit code)
+          if ($LASTEXITCODE -ne 0) {
+              Write-Error "build_win_wheel.ps1 failed with exit code $LASTEXITCODE"
+              exit $LASTEXITCODE
+          }
+
+          $PIP_PKG_NAME=(Get-ChildItem (Join-Path "${{ env.INSTALL_DIR }}" "cloudviewer-*.whl")).Name
+          $PIP_CPU_PKG_NAME=(Get-ChildItem (Join-Path "${{ env.INSTALL_DIR }}" "cloudviewer_cpu*.whl")).Name
+          echo "PIP_PKG_NAME=$PIP_PKG_NAME"  | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          echo "PIP_CPU_PKG_NAME=$PIP_CPU_PKG_NAME"  | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Upload wheel build diagnostics
+        # Persist the full wheel build log (GitHub truncates very long step
+        # logs in the UI) together with the profiling evidence (stage timings,
+        # sccache stats, .ninja_log snapshots) — on ephemeral runners these are
+        # the only sources for timeout attribution and cache A/B once the run
+        # is gone. if: always() + continue-on-error: upload even when the
+        # build failed, so it can be inspected; nothing here gates the job.
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-wheel-diagnostics-py${{ inputs.python_version }}-cuda${{ inputs.build_cuda_module }}
+          path: |
+            ${{ runner.temp }}\windows-wheel-build.log
+            ${{ runner.temp }}\build-timings.jsonl
+            ${{ runner.temp }}\sccache-*.json
+            ${{ runner.temp }}\ninja-*
+            ${{ env.SRC_DIR }}\build\**\.ninja_log
+          include-hidden-files: true
+          if-no-files-found: ignore
+
+      - name: Trim sccache pool to this job's working set
+        # See the app matrix job: keep only entries this job touched, and
+        # only after a successful build. Also seals the seeded app entries
+        # the wheel never used out of its own pool. The daemon is stopped
+        # whenever the build ran, so a partial pool is flushed before save.
+        if: ${{ always() && env.COLD_BUILD != 'true' && steps.sccache.outcome == 'success' && contains(fromJSON('["success","failure","cancelled"]'), steps.build.outcome) }}
+        continue-on-error: true
+        run: |
+          & $env:SCCACHE_PATH --show-stats
+          # Publish the live daemon's stats before stopping it (see the app
+          # matrix job "Stop sccache server").
+          . "${{ env.SRC_DIR }}\util\ci_utils.ps1"
+          Write-SccacheStats -Label "wheel py${{ inputs.python_version }} cuda${{ inputs.build_cuda_module }}"
+          & $env:SCCACHE_PATH --stop-server 2>$null
+          $global:LASTEXITCODE = 0
+          if ('${{ steps.build.outcome }}' -ne 'success') {
+            Write-Host "[cache] build ${{ steps.build.outcome }}; keeping the untrimmed pool"
+            exit 0
+          }
+          $t0 = [long]$env:SCCACHE_POOL_T0
+          $all = Get-ChildItem "${{ runner.temp }}\sccache" -Recurse -File
+          $stale = $all | Where-Object { $_.LastWriteTimeUtc.Ticks -lt $t0 }
+          $stale | Remove-Item -Force -ErrorAction SilentlyContinue
+          $kept = ($all | Measure-Object -Property Length -Sum).Sum - ($stale | Measure-Object -Property Length -Sum).Sum
+          Write-Host ("[cache] trimmed {0} untouched entries; pool = {1} files, {2:N2} GB" -f @($stale).Count, (@($all).Count - @($stale).Count), ($kept / 1GB))
+      - name: Save sccache pool (stash)
+        # Same save policy as the app job: any run that reached the build.
+        if: ${{ always() && env.COLD_BUILD != 'true' && steps.sccache.outcome == 'success' && contains(fromJSON('["success","failure","cancelled"]'), steps.build.outcome) }}
+        continue-on-error: true
+        uses: apache/infrastructure-actions/stash/save@e3e0a2261a9c6d5bdd882802b303f34b1511b6df
+        with:
+          key: sccache-win-wheel-cuda${{ inputs.build_cuda_module }}-py${{ inputs.python_version }}
+          path: ${{ runner.temp }}\sccache
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: ignore
+      - name: Upload Wheel to GitHub artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PIP_PKG_NAME }}
+          path: |
+            ${{ env.INSTALL_DIR }}/${{ env.PIP_PKG_NAME }}
+            ${{ env.INSTALL_DIR }}/${{ env.PIP_CPU_PKG_NAME }}
+          if-no-files-found: error
+
+      - name: Update devel release
+        if: ${{ github.ref == 'refs/heads/main' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload main-devel ${{ env.INSTALL_DIR }}/${{ env.PIP_PKG_NAME }} ${{ env.INSTALL_DIR }}/${{ env.PIP_CPU_PKG_NAME }} --clobber
+          gh release view main-devel
+
+      - name: Public Wheel Release
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          fail_on_unmatched_files: false
+          generate_release_notes: false
+          prerelease: false
+          files: |
+            ${{ env.INSTALL_DIR }}/${{ env.PIP_PKG_NAME }}
+            ${{ env.INSTALL_DIR }}/${{ env.PIP_CPU_PKG_NAME }}
+
+  test-wheel:
+    name: Test wheel
+    permissions:
+      contents: read
+    runs-on: windows-2022
+    # Hard cap well below the 6h runner limit: the 4fddd764b run wedged for
+    # ~6h after a C++-side abort in the python suite (faulthandler dumped,
+    # the pipeline never released) and burned a full runner. The suite
+    # itself completes in ~6min on Ubuntu; 60min leaves generous headroom
+    # for the slower Windows host while reclaiming the runner on a wedge.
+    timeout-minutes: 60
+    needs: [build-wheel]
+    env:
+      BUILD_PYTORCH_OPS: ON
+      BUILD_TENSORFLOW_OPS: OFF
+      CLOUDVIEWER_ML_ROOT: ${{ github.workspace }}/CloudViewer-ML
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Checkout CloudViewer-ML source code
+        uses: actions/checkout@v4
+        with:
+          repository: Asher-1/CloudViewer-ML
+          ref: main
+          path: ${{ env.CLOUDVIEWER_ML_ROOT }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python_version }}
+
+      - name: Select this cell's wheels
+        id: wheels
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os, platform, sys
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"pattern=cloudviewer*-cp{sys.version_info.major}{sys.version_info.minor}-*-win_amd64.whl\n")
+          PY
+      - name: Download wheels
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ${{ steps.wheels.outputs.pattern }}
+          merge-multiple: true
+
+      - name: Test Python package (CPU)
+        env:
+          BUILD_CUDA_MODULE: OFF
+        run: |
+          python -V
+          $env:PIP_VER = "${{ env.PIP_VER }}"
+          $env:CLOUDVIEWER_SOURCE_ROOT = (Get-Location).Path
+          . util/ci_utils.ps1
+          $py_tag=(python -c "import sys; print(f'cp{sys.version_info.major}{sys.version_info.minor}')")
+          if (Test-Path -Path "pip_package") {
+            $PIP_PKG_NAME=(Get-ChildItem pip_package\cloudviewer_cpu*-$py_tag-*.whl).Name
+          } else {
+            $PIP_PKG_NAME=(Get-ChildItem cloudviewer_cpu*-$py_tag-*.whl).Name
+          }
+          echo "Testing wheel: $PIP_PKG_NAME"
+          Test-Wheel -wheel_path $PIP_PKG_NAME
+      - name: Run Python unit tests (CPU)
+        env:
+          # Unbuffered stdout: the 4fddd764b Test-wheel crash (Fatal Python
+          # error: Aborted in test_parity_batches.py) printed only buffered
+          # progress dots - the verbose per-test lines that name the failing
+          # test stayed in the stdio buffer and were lost when the abort
+          # wedged the pipeline for the remaining ~6h (Ubuntu's
+          # run_python_tests passes -v and the same suite passes in ~6min).
+          PYTHONUNBUFFERED: '1'
+          # Forensics gate for test_database_management_surface (the Windows
+          # abort diagnosed via test_parity_batches.py): set the repository
+          # variable ACV_WINDOWS_DB_DIAG=1 (repo Settings -> Variables) to run
+          # that test with its step-level stderr markers on; default 0 keeps
+          # it skipped per the upstream verification boundary.
+          ACV_WINDOWS_DB_DIAG: ${{ vars.ACV_WINDOWS_DB_DIAG || '0' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cloudViewer_test.venv\Scripts\Activate.ps1
+          python -V
+          echo "Installing test dependencies..."
+          python -m pip install -r python/requirements_test.txt
+          echo "Running CloudViewer python tests (CPU)..."
+          echo "Testing ML and ML Ops disabled"
+          # -v + fixed seed (parity with run_python_tests' -v): verbose lines
+          # name every test, the fixed seed makes any failure locally
+          # reproducible.
+          python -m pytest -v --randomly-seed=42 python/test/ --ignore python/test/ml_ops/
+          deactivate
+      - name: Test Python package (CUDA)
+        env:
+          BUILD_CUDA_MODULE: ON
+        run: |
+          python -V
+          $env:PIP_VER = "${{ env.PIP_VER }}"
+          $env:CLOUDVIEWER_SOURCE_ROOT = (Get-Location).Path
+          . util/ci_utils.ps1
+          $py_tag=(python -c "import sys; print(f'cp{sys.version_info.major}{sys.version_info.minor}')")
+          if (Test-Path -Path "pip_package") {
+            $PIP_PKG_NAME=(Get-ChildItem pip_package\cloudviewer-*-$py_tag-*.whl).Name
+          } else {
+            $PIP_PKG_NAME=(Get-ChildItem cloudviewer-*-$py_tag-*.whl).Name
+          }
+          echo "Testing wheel: $PIP_PKG_NAME"
+          Test-Wheel -wheel_path $PIP_PKG_NAME
+      - name: Run Python unit tests (CUDA)
+        env:
+          # Same forensics as the CPU step above (unbuffered verbose lines
+          # name the failing test when a C++ extension aborts mid-run).
+          PYTHONUNBUFFERED: '1'
+          # Forensics gate for test_database_management_surface (the Windows
+          # abort diagnosed via test_parity_batches.py): set the repository
+          # variable ACV_WINDOWS_DB_DIAG=1 (repo Settings -> Variables) to run
+          # that test with its step-level stderr markers on; default 0 keeps
+          # it skipped per the upstream verification boundary.
+          ACV_WINDOWS_DB_DIAG: ${{ vars.ACV_WINDOWS_DB_DIAG || '0' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cloudViewer_test.venv\Scripts\Activate.ps1
+          echo "Installing test dependencies..."
+          python -V
+          python -m pip install -r python/requirements_test.txt
+          echo "Running CloudViewer python tests (CUDA)..."
+          echo "Testing ML and ML Ops disabled"
+          python -m pytest -v --randomly-seed=42 python/test/ --ignore python/test/ml_ops/
+          deactivate
