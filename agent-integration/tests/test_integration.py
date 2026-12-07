@@ -83,8 +83,8 @@ AICORE_BATCH_COMMANDS = (
      "qLingbotMap/include/LingbotMapBatchCommand.h"),
     ("anylabel", "ANYLABEL_INFER", "qAnyLabeling/include/AnyLabelingBatchCommand.h"),
     ("llm", "LLM_GENERATE", "qAnyLabeling/include/LLMBatchCommand.h"),
-    ("map-anything", "MAP_ANYTHING_RECONSTRUCT",
-     "qMapAnything/include/MapAnythingReconstructCommand.h"),
+    ("multi-view-recon", "MULTI_VIEW_RECONSTRUCT",
+     "qMultiViewRecon/include/MultiViewReconReconstructCommand.h"),
     ("querysplat", "QUERY_SPLAT",
      "qQuerySplat/include/QuerySplatBatchCommand.h"),
     ("vlx-seek", "VLXSEEK_RUN", "qVLXSeek/include/VLXSeekBatchCommand.h"),
@@ -3381,7 +3381,7 @@ class TestLevel4_GUIRPC:
                          "colmap.reconstruct", "colmap.run",
                          "transform.apply",
                          "entity.rename", "entity.setColor",
-                         "yolo.track", "sam3d.generate", "mapanything.reconstruct",
+                         "yolo.track", "sam3d.generate", "multiviewrecon.reconstruct",
                          "methods.list", "ping"]:
             assert expected in names, f"Missing RPC method: {expected}"
 

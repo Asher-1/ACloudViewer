@@ -19,7 +19,7 @@ Detailed plugin documentation, implementation notes, and examples.
    qGKD <plugins/qGKD/README>
    qInstantMesh <plugins/qInstantMesh/README>
    qLingbotMap <plugins/qLingbotMap/README>
-   qMapAnything <plugins/qMapAnything/README>
+   qMultiViewRecon <plugins/qMultiViewRecon/README>
    qOCR <plugins/qOCR/README>
    qOpenPCDet <plugins/qOpenPCDet/README>
    qQuerySplat <plugins/qQuerySplat/README>

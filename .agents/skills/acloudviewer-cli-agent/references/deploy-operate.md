@@ -223,7 +223,7 @@ cli-anything-acloudviewer --mode headless plugin run ANIMATION \
   --arg=-FPS --arg=24 --arg=-TOTAL_FRAMES --arg=10
 ```
 
-DOWNLOAD support is established by a zero-side-effect parser probe against the installed binary, not a blanket assumption. `prepare()` commands (querysplat, anylabel, yolo, etc.) historically accept DOWNLOAD 1 and prefetch with `install models --task <name>` through shared ecvModelDownloader. Legacy handleSchemaHelp bridge commands (map-anything, yolo-track, sam3d) historically reject it: prefetch via GUI dialog or place GGUFs under `~/cloudViewer_data/extract/`. Assets are SHA-256 checked against the catalog. Query current schema/capability; do not convert these historical observations into an invented flag.
+DOWNLOAD support is established by a zero-side-effect parser probe against the installed binary, not a blanket assumption. `prepare()` commands (querysplat, anylabel, yolo, etc.) historically accept DOWNLOAD 1 and prefetch with `install models --task <name>` through shared ecvModelDownloader. Legacy handleSchemaHelp bridge commands (multi-view-recon, yolo-track, sam3d) historically reject it: prefetch via GUI dialog or place GGUFs under `~/cloudViewer_data/extract/`. Assets are SHA-256 checked against the catalog. Query current schema/capability; do not convert these historical observations into an invented flag.
 
 ## Integration tests and troubleshooting
 

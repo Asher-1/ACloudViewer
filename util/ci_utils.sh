@@ -740,7 +740,7 @@ build_gui_app() {
                 "-DPLUGIN_STANDARD_QANYLABELING=ON"
                 "-DBUILD_SPIRULA=ON"
                 "-DPLUGIN_STANDARD_QSPIRULA=ON"
-                "-DPLUGIN_STANDARD_QMAPANYTHING=ON"
+                "-DPLUGIN_STANDARD_QMULTIVIEWRECON=ON"
                 "-DPLUGIN_STANDARD_QOPENPCDET=ON"
                 "-DPLUGIN_STANDARD_QINSTANTMESH=ON"
                 "-DPLUGIN_STANDARD_QVLXSEEK=ON"

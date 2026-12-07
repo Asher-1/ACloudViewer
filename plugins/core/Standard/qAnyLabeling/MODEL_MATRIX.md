@@ -158,7 +158,7 @@
   coordinate correction at the CPU/CUDA/Vulkan/Metal operator owners. v629
   passes pristine application, idempotent reapplication and exact reversal
   for all five manifests. Runtime acceptance remains in progress; the audit
-  includes grounding, RMBG, LingBot, MapAnything, WeVisOne and any YOLO graph
+  includes grounding, RMBG, LingBot, MultiViewRecon, WeVisOne and any YOLO graph
   that requests align-corners. Patch replay alone is not backend acceptance.
 - v634 rebuilds and freezes current owners for **89 UI/catalog/contract cases
   per Qt major, repeated three times**; the complete **38-row depth** matrix
@@ -1011,7 +1011,7 @@ qualification. The original OCR was restored after the GPU idle-slot acceptance.
 A published catalog/digest, an independent attribute dataset GT, complete
 live/cancel/UI automation and release all remain to be closed. The original Linux
 L3 schema 16 PASS/1 FAIL is retained in `automation-l3-schema-resume.log`.
-The actual configuration had PLUGIN_STANDARD_QMAPANYTHING=OFF; after the original
+The actual configuration had PLUGIN_STANDARD_QMULTIVIEWRECON=OFF; after the original
 official queue finished, that consumer was enabled and built,
 `mapanything-consumer-{configure,build}-v1.log` succeeded, and all 17 schemas in
 `automation-l3-schema-formal-green-v1.log` PASS with no skips.
@@ -2184,7 +2184,7 @@ cpp} (namespace aicore::img); facedetect keeps a using-shim header (its
   `op.110.w/op.107.w/op.20.w` errors 0.04792762/0.08504459/0.08508769 still FAIL.
   User chose original frozen baseline only; original release veto remains, no new
   substitute baseline. Original Linux L3 schema 16 PASS/1 FAIL remains. Actual
-  PLUGIN_STANDARD_QMAPANYTHING=OFF; after original queue completion normal
+  PLUGIN_STANDARD_QMULTIVIEWRECON=OFF; after original queue completion normal
   enable/build succeeds in `mapanything-consumer-{configure,build}-v1.log`.
   `automation-l3-schema-formal-green-v1.log` now 17/17 PASS, no skips, not
   cross-platform installer/packaged GUI L4. Official PA100K archive SHA pinned:

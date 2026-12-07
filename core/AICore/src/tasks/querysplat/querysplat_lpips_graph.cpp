@@ -16,14 +16,14 @@
 #include "ggml-alloc.h"
 #include "ggml-backend.h"
 #include "ggml.h"
-#include "tasks/map_anything/map_anything_common.hpp"
-#include "tasks/map_anything/map_anything_gguf_loader.hpp"
+#include "tasks/multi_view_recon/multi_view_recon_common.hpp"
+#include "tasks/multi_view_recon/multi_view_recon_gguf_loader.hpp"
 #include "tasks/querysplat/querysplat_log.hpp"
 
 namespace qs {
 
 // Task-identity logging (see querysplat_log.hpp): querysplat messages must
-// not carry the shared runtime's [map_anything] tag.
+// not carry the shared runtime's [multi_view_recon] tag.
 using qs::log_error;
 using qs::log_info;
 
@@ -47,8 +47,8 @@ struct LpipsHost {
 }  // namespace
 
 struct LpipsVgg::Impl {
-    map_anything::Backend be;
-    std::unique_ptr<map_anything::GGUFModel> model;
+    multi_view_recon::Backend be;
+    std::unique_ptr<multi_view_recon::GGUFModel> model;
     ggml_context* wctx = nullptr;
     ggml_backend_buffer_t wbuf = nullptr;
     std::map<std::string, ggml_tensor*> wt;
@@ -194,10 +194,11 @@ struct LpipsVgg::Impl {
     }
 };
 
-LpipsVgg::LpipsVgg(const std::string& gguf_path, map_anything::Backend backend)
+LpipsVgg::LpipsVgg(const std::string& gguf_path,
+                   multi_view_recon::Backend backend)
     : impl_(new Impl()) {
     impl_->be = backend;
-    impl_->model = map_anything::load_gguf(gguf_path);
+    impl_->model = multi_view_recon::load_gguf(gguf_path);
     if (!impl_->model || !impl_->stage_weights()) {
         impl_.reset();
         return;

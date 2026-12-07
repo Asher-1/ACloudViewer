@@ -118,7 +118,7 @@ def _sync_plugin_showcase_assets(app):
         "qInstantMesh": ("images/instantmesh_test.jpg",),
         "qSAM3D": ("images/sam3_seg_with_prompt.jpg",),
         "qQuerySplat": ("images/querysplat_test.jpg",),
-        "qMapAnything": ("images/courtyard_reconstruction.png",
+        "qMultiViewRecon": ("images/courtyard_reconstruction.png",
                          "images/relief_reconstruction.png"),
         "qLingbotMap": ("images/courthouse_reconstruction.png",
                         "images/loop_reconstruction.png"),

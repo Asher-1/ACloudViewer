@@ -6,7 +6,7 @@
 // ----------------------------------------------------------------------------
 //
 // Real-model QuerySplat probe: contract validation against the published
-// querysplat_models decoder + the shared map_anything_models encoder. Also
+// querysplat_models decoder + the shared multi_view_recon_models encoder. Also
 // the aicore-validate-all "querysplat" scenario executable.
 //
 // Usage: test_querysplat_capi <decoder.gguf> <encoder.gguf> <image1>
@@ -42,7 +42,7 @@
 #include <string>
 #include <vector>
 
-#include "aicore/map_anything_capi.h"
+#include "aicore/multi_view_recon_capi.h"
 #include "aicore/querysplat_capi.h"
 #include "tests/common/test_macros.hpp"
 #include "tests/common/validation_probe.hpp"
@@ -180,20 +180,20 @@ int main(int argc, char** argv) {
     }
 
     // decode the four inputs through the shared RGB loader (the
-    // map_anything compatibility helper; any image task may use it)
+    // multi_view_recon compatibility helper; any image task may use it)
     std::vector<uint8_t> rgb[4];
     int32_t w[4] = {0, 0, 0, 0}, h[4] = {0, 0, 0, 0};
     for (int i = 0; i < 4; ++i) {
         uint8_t* data = nullptr;
-        if (aicore_map_anything_load_path_rgb(images_arg[i], &data, &w[i],
-                                              &h[i]) != 0 ||
+        if (aicore_multi_view_recon_load_path_rgb(images_arg[i], &data, &w[i],
+                                                  &h[i]) != 0 ||
             !data) {
             std::printf("FAIL: cannot decode %s\n", images_arg[i]);
             aicore_querysplat_free(ctx);
             return 1;
         }
         rgb[i].assign(data, data + (size_t)w[i] * h[i] * 3);
-        aicore_map_anything_free_buffer(data);
+        aicore_multi_view_recon_free_buffer(data);
     }
     QThreadPool::globalInstance()->waitForDone();
 

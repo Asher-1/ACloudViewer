@@ -29,7 +29,7 @@ Plugins self-declare a UI group via the optional `"group"` field in their
 plugins cluster behind their own `Plugins` menu section and their own
 draggable toolbar instead of the generic plugin menu/toolbar. The only group
 today is `"aicore"` (the AI inference family: qDA3, qDeepLSD, qFaceDetect,
-qFreeSplatter, qGKD, qInstantMesh, qLightGlue, qLingbotMap, qMapAnything,
+qFreeSplatter, qGKD, qInstantMesh, qLightGlue, qLingbotMap, qMultiViewRecon,
 qOCR, qOpenPCDet, qQuerySplat, qRAM, qRelateAnything, qRFDetr, qRMBG,
 qSAM3, qSAM3D, qTrellis, qVLXSeek, qWeVisOne, qYOLO, qAnyLabeling); ungrouped plugins
 keep the historical order and toolbar.
@@ -60,7 +60,7 @@ inference tasks with one shared ggml runtime (including RelateAnything).
 | **qLingbotMap** | `PLUGIN_STANDARD_QLINGBOTMAP` | [docs/guides/plugins/qLingbotMap.md](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qLingbotMap.md) | [qLingbotMap/README.md](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qLingbotMap/README.md) |
 | **qRAM** | `PLUGIN_STANDARD_QRAM` | [docs/guides/plugins/qRAM.md](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qRAM.md) | [qRAM/README.md](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qRAM/README.md) |
 | **qRelateAnything** | `PLUGIN_STANDARD_QRELATEANYTHING` | [docs/guides/plugins/qRelateAnything.md](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qRelateAnything.md) | [qRelateAnything/README.md](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qRelateAnything/README.md) |
-| **qMapAnything** | `PLUGIN_STANDARD_QMAPANYTHING` | [docs/guides/plugins/qMapAnything.md](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qMapAnything.md) | [qMapAnything/README.md](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qMapAnything/README.md) |
+| **qMultiViewRecon** | `PLUGIN_STANDARD_QMULTIVIEWRECON` | [docs/guides/plugins/qMultiViewRecon.md](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qMultiViewRecon.md) | [qMultiViewRecon/README.md](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qMultiViewRecon/README.md) |
 | **qOpenPCDet** | `PLUGIN_STANDARD_QOPENPCDET` | [docs/guides/plugins/qOpenPCDet.md](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qOpenPCDet.md) | [qOpenPCDet/README.md](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qOpenPCDet/README.md) |
 | **qQuerySplat** | `PLUGIN_STANDARD_QQUERYSPLAT` | [docs/guides/plugins/qQuerySplat.md](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qQuerySplat.md) | [qQuerySplat/README.md](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qQuerySplat/README.md) |
 | **qVLXSeek** | `PLUGIN_STANDARD_QVLXSEEK` | [docs/guides/plugins/qVLXSeek.md](https://github.com/Asher-1/ACloudViewer/blob/main/docs/guides/plugins/qVLXSeek.md) | [qVLXSeek/README.md](https://github.com/Asher-1/ACloudViewer/blob/main/plugins/core/Standard/qVLXSeek/README.md) |
@@ -90,7 +90,7 @@ cmake -DBUILD_GUI=ON \
       -DPLUGIN_STANDARD_QRAM=ON \
       -DPLUGIN_STANDARD_QRELATEANYTHING=ON \
       -DPLUGIN_STANDARD_QANYLABELING=ON \
-      -DPLUGIN_STANDARD_QMAPANYTHING=ON \
+      -DPLUGIN_STANDARD_QMULTIVIEWRECON=ON \
       -DPLUGIN_STANDARD_QOPENPCDET=ON \
       -DPLUGIN_STANDARD_QINSTANTMESH=ON \
       -DPLUGIN_STANDARD_QVLXSEEK=ON \

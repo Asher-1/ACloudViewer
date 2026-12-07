@@ -1007,7 +1007,7 @@ diff --git a/src/ggml-vulkan/ggml-vulkan-types.h b/src/ggml-vulkan/ggml-vulkan-t
      uint32_t limit_occupancy_shmem;
      ggml_type k_type;
      ggml_type v_type;
-+    // map_anything: mapany_* FA nodes keep the pristine F32-K/V module choice
++    // Parity: mapany_* FA nodes keep the pristine F32-K/V module choice
 +    // (see ggml_vk_mapany_pristine_node); part of the key because it selects
 +    // a different SPIR-V module for the same scalar tuning.
 +    bool pristine;
@@ -1170,7 +1170,7 @@ diff --git a/src/ggml-vulkan/ggml-vulkan.cpp b/src/ggml-vulkan/ggml-vulkan.cpp
 +    // The cooperative-matrix modules use F16/BF16 multiplicands.  F32 K/V is
 +    // still useful for accuracy-sensitive attention, but must run through the
 +    // scalar module whose packed-F32 decode path preserves those inputs.
-+    // map_anything: pristine nodes keep the upstream device-based path.
++    // Parity: pristine nodes keep the upstream device-based path.
 +    FaCodePath path = (!pristine && (k_type == GGML_TYPE_F32 || v_type == GGML_TYPE_F32)) ? FA_SCALAR :
 +                      device->coopmat2 ? FA_COOPMAT2 :
                        device->coopmat1_fa_support ? FA_COOPMAT1 : FA_SCALAR;
@@ -1373,7 +1373,7 @@ diff --git a/src/ggml-vulkan/ggml-vulkan.cpp b/src/ggml-vulkan/ggml-vulkan.cpp
 +#define CREATE_F16_CONVS(spv_suffix) \
 +        CREATE_CONV(conv2d, _f16_f32, spv_suffix) \
          CREATE_CONV(conv_transpose_2d, _f16_f32, spv_suffix)
-+// map_anything: F32-weight conv_transpose_2d for mapany_* nodes with the
++// Parity: F32-weight conv_transpose_2d for mapany_* nodes with the
 +// module pristine ggml selects on this device (cooperative-matrix variant on
 +// cm2/cm1), next to the lingbot scalar routing of the regular _f32 slot.
 +#define CREATE_MAPANY_CONVT(spv_suffix) \
@@ -1563,12 +1563,12 @@ diff --git a/src/ggml-vulkan/ggml-vulkan.cpp b/src/ggml-vulkan/ggml-vulkan.cpp
      return f16_type;
  }
  
-+// MapAnything parity contract: the map-anything-ggml reference runs on
++// Upstream-parity contract: the map-anything-ggml reference runs on
 +// pristine ggml Vulkan dispatch. Three downstream overrides change the module
 +// selected for its graph: the RMBG F32-K/V flash-attention scalar routing, the
 +// SAM3 2x2/stride-2 conv_transpose fast path, and the lingbot scalar routing of
-+// F32-weight conv_transpose_2d on cooperative-matrix devices. The MapAnything
-+// graph builder names its flash-attention / conv_transpose outputs "mapany_*";
++// F32-weight conv_transpose_2d on cooperative-matrix devices. The builder
++// names its flash-attention / conv_transpose outputs "mapany_*";
 +// those nodes keep the pristine selection, every other task is unchanged.
 +static bool ggml_vk_mapany_pristine_node(const ggml_tensor * t) {
 +    return strncmp(t->name, "mapany_", 7) == 0;
@@ -4409,7 +4409,7 @@ diff --git a/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp b/src/ggml-vu
 -                    + (a_f16 ? "_f16" : "") + "_f32";
 +                    + (a_f16 ? "_f16" : "") + (io_f16 ? "" : "_f32");
                  string_to_spv(name + (unroll ? "_unroll" : ""), "conv2d_mm.comp", defines);
-+                // map_anything: the pristine F32-weight conv_transpose_2d
++                // Parity: the pristine F32-weight conv_transpose_2d
 +                // coopmat modules stay available for mapany_* nodes
 +                // (pipeline_conv_transpose_2d_f32_mapany); the regular _f32
 +                // slot keeps the scalar routing below.

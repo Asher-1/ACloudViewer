@@ -93,7 +93,7 @@ this property.
 - Plugin tests that load Qt/AICore/plugin DLLs now receive the matching
   configuration and Conda directories on `PATH`; archive/catalog filename
   handling normalizes Windows separators before extracting basenames.
-- The ggml upgrade and MapAnything parity runners now discover `.exe` files in
+- The ggml upgrade and MultiViewRecon parity runners now discover `.exe` files in
   configuration-specific test directories and prepend `PATH` on Windows.
 - Reference fixtures that only need byte identity now use regular copies; tests
   that specifically validate symlink rejection retain an explicit skip when the

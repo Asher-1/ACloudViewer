@@ -418,7 +418,7 @@ Registered task demonstrations (snapshot of the tested wheel; `list` is authorit
 | [`lingbot`](./lingbot_inference.py) | `LingbotSession.infer()` |
 | [`llm`](./llm_inference.py) | `LlmSession.generate()` |
 | [`loma`](./loma_inference.py) | `LomaDetectorSession.detect()`, `LomaDescriptorSession.describe()`, `LomaMatcherSession.match()`; composed recipes retain compatible detector/descriptor dependencies |
-| [`map_anything`](./map_anything_inference.py) | `MapAnythingSession.infer()` |
+| [`multi_view_recon`](./multi_view_recon_inference.py) | `MultiViewReconSession.infer()` |
 | [`ocr`](./ocr_inference.py) | `OcrSession.infer()` |
 | [`openpcdet`](./openpcdet_inference.py) | `OpenPCDetSession.detect()`, `OpenPCDetSession.detect_scene()` |
 | [`querysplat`](./querysplat_inference.py) | `QuerySplatSession.infer()` |

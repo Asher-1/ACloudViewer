@@ -16,12 +16,12 @@
 #   src/tasks/trellis/    — TRELLIS image-to-3D generation
 #   src/tasks/instantmesh/ — InstantMesh image-to-3D mesh (InstantMesh-GGML port)
 #   src/tasks/gkd/        — general keypoint detection (GKDT, General-Keypoint-Detection-GGML port)
-#   src/tasks/map_anything/ — universal feed-forward metric 3D reconstruction
+#   src/tasks/multi_view_recon/ — universal feed-forward metric 3D reconstruction
 #                           (map-anything-ggml cpp_ggml port: VGGT-Omega / VGGT /
 #                            Pi3 / Pi3X / MapAnything / DUSt3R)
 #   src/tasks/querysplat/ — multi-view image-to-3DGS prediction (QuerySplat
 #                           cpp_ggml port: VGGT-Omega encoder via the
-#                           map_anything builder + querysplat decoder graph +
+#                           multi_view_recon builder + querysplat decoder graph +
 #                           gsplat-semantics CPU rasterizer + TTO + LPIPS)
 #   src/tasks/lingbot/    — LingBot-Map streaming RGB-D reconstruction
 #   src/tasks/loma/       — LoMa feature extraction and matching
@@ -70,7 +70,7 @@ set(AICORE_SAM3_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/sam3)
 set(AICORE_TRELLIS_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/trellis)
 set(AICORE_INSTANTMESH_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/instantmesh)
 set(AICORE_GKD_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/gkd)
-set(AICORE_MAP_ANYTHING_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/map_anything)
+set(AICORE_MULTI_VIEW_RECON_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/multi_view_recon)
 set(AICORE_QUERYSPLAT_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/querysplat)
 set(AICORE_LINGBOT_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/lingbot)
 set(AICORE_SAM3D_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/tasks/sam3d)
@@ -151,8 +151,8 @@ file(GLOB AICORE_WEVISONE_SOURCES CONFIGURE_DEPENDS
     ${AICORE_WEVISONE_SRC_DIR}/*.cpp)
 file(GLOB AICORE_ATTRIBUTE_SOURCES CONFIGURE_DEPENDS ${AICORE_TASKS_SRC_DIR}/attribute/*.cpp)
 file(GLOB AICORE_GKD_SOURCES CONFIGURE_DEPENDS ${AICORE_GKD_SRC_DIR}/*.cpp)
-file(GLOB AICORE_MAP_ANYTHING_SOURCES CONFIGURE_DEPENDS
-    ${AICORE_MAP_ANYTHING_SRC_DIR}/*.cpp)
+file(GLOB AICORE_MULTI_VIEW_RECON_SOURCES CONFIGURE_DEPENDS
+    ${AICORE_MULTI_VIEW_RECON_SRC_DIR}/*.cpp)
 file(GLOB AICORE_QUERYSPLAT_SOURCES CONFIGURE_DEPENDS
     ${AICORE_QUERYSPLAT_SRC_DIR}/*.cpp)
 file(GLOB AICORE_QUERYSPLAT_HEADERS CONFIGURE_DEPENDS
@@ -197,8 +197,8 @@ endif()
 if(NOT EXISTS ${AICORE_GKD_SRC_DIR}/gkd_graph.cpp)
     message(FATAL_ERROR "AICore: missing GKD module at ${AICORE_GKD_SRC_DIR}")
 endif()
-if(NOT EXISTS ${AICORE_MAP_ANYTHING_SRC_DIR}/map_anything_graph.cpp)
-    message(FATAL_ERROR "AICore: missing MapAnything module at ${AICORE_MAP_ANYTHING_SRC_DIR}")
+if(NOT EXISTS ${AICORE_MULTI_VIEW_RECON_SRC_DIR}/multi_view_recon_graph.cpp)
+    message(FATAL_ERROR "AICore: missing MultiViewRecon module at ${AICORE_MULTI_VIEW_RECON_SRC_DIR}")
 endif()
 if(NOT EXISTS ${AICORE_QUERYSPLAT_SRC_DIR}/querysplat_graph.cpp)
     message(FATAL_ERROR "AICore: missing QuerySplat module at ${AICORE_QUERYSPLAT_SRC_DIR}")
@@ -225,8 +225,8 @@ if(NOT EXISTS ${AICORE_OPENPCDET_SRC_DIR}/capi.cpp)
     message(FATAL_ERROR "AICore: missing OpenPCDet module at ${AICORE_OPENPCDET_SRC_DIR}")
 endif()
 
-option(MAP_ANYTHING_ENABLE_DUMP
-       "Compile qMapAnything parity stage dumps (debug-only, increases runtime I/O)"
+option(MULTI_VIEW_RECON_ENABLE_DUMP
+       "Compile qMultiViewRecon parity stage dumps (debug-only, increases runtime I/O)"
        OFF)
 
 add_library(${PROJECT_NAME} SHARED
@@ -258,7 +258,7 @@ add_library(${PROJECT_NAME} SHARED
     ${AICORE_WEVISONE_SOURCES}
     ${AICORE_ATTRIBUTE_SOURCES}
     ${AICORE_GKD_SOURCES}
-    ${AICORE_MAP_ANYTHING_SOURCES}
+    ${AICORE_MULTI_VIEW_RECON_SOURCES}
     ${AICORE_QUERYSPLAT_SOURCES} ${AICORE_QUERYSPLAT_HEADERS}
     ${AICORE_LINGBOT_SOURCES}
     ${AICORE_OPENPCDET_SOURCES}
@@ -284,26 +284,26 @@ set_source_files_properties(
     ${AICORE_LINGBOT_SRC_DIR}/lingbot_gguf_loader.cpp
     PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 
-# MapAnything host-side floating-point parity: the reference implementation
+# MultiViewRecon host-side floating-point parity: the reference implementation
 # (upstream map-anything-ggml cpp_ggml) compiles WITHOUT -march (x86-64
 # baseline, no FMA), while CMakeFindSSE adds -march=x86-64-v3 (AVX2+FMA) to
 # this tree. With contraction enabled GCC fuses `a*b+c` into vfmadd inside
 # the graph-builder's host-side float math (RoPE cos/sin tables, mean/std
 # staging, DPT resample weight math), drifting 1-ULP through the 24
 # transformer blocks and visibly changing depth/pose output versus the
-# upstream parity feeds. Disabling contraction on the map_anything TUs
+# upstream parity feeds. Disabling contraction on the multi_view_recon TUs
 # restores the reference bit-exact contract; ggml kernels are unaffected
 # (they are compiled in the dependency project without -march).
 set_source_files_properties(
-    ${AICORE_MAP_ANYTHING_SRC_DIR}/map_anything_graph.cpp
-    ${AICORE_MAP_ANYTHING_SRC_DIR}/map_anything_capi.cpp
-    ${AICORE_MAP_ANYTHING_SRC_DIR}/map_anything_gguf_loader.cpp
-    ${AICORE_MAP_ANYTHING_SRC_DIR}/map_anything_image_io.cpp
-    ${AICORE_MAP_ANYTHING_SRC_DIR}/map_anything_encoder_runtime.cpp
+    ${AICORE_MULTI_VIEW_RECON_SRC_DIR}/multi_view_recon_graph.cpp
+    ${AICORE_MULTI_VIEW_RECON_SRC_DIR}/multi_view_recon_capi.cpp
+    ${AICORE_MULTI_VIEW_RECON_SRC_DIR}/multi_view_recon_gguf_loader.cpp
+    ${AICORE_MULTI_VIEW_RECON_SRC_DIR}/multi_view_recon_image_io.cpp
+    ${AICORE_MULTI_VIEW_RECON_SRC_DIR}/multi_view_recon_encoder_runtime.cpp
     PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 
 # QuerySplat host-side floating-point parity: same reasoning as the
-# map_anything TUs above — the reference implementation (upstream cpp_ggml)
+# multi_view_recon TUs above — the reference implementation (upstream cpp_ggml)
 # compiles WITHOUT -march/FMA contraction, and the decoder assembly + host
 # activation heads + TTO loss chain amplify a 1-ULP vfmadd drift through 18
 # transformer blocks. Every querysplat TU keeps the reference contract;
@@ -409,8 +409,8 @@ elseif(MSVC)
         PROPERTIES COMPILE_DEFINITIONS QS_USE_OPENMP)
 endif()
 
-if(MAP_ANYTHING_ENABLE_DUMP)
-    target_compile_definitions(${PROJECT_NAME} PRIVATE MAP_ANYTHING_ENABLE_DUMP)
+if(MULTI_VIEW_RECON_ENABLE_DUMP)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE MULTI_VIEW_RECON_ENABLE_DUMP)
 endif()
 
 set_target_properties(${PROJECT_NAME} PROPERTIES
@@ -473,7 +473,7 @@ target_include_directories(${PROJECT_NAME}
         ${AICORE_TRELLIS_SRC_DIR}
         ${AICORE_INSTANTMESH_SRC_DIR}
         ${AICORE_GKD_SRC_DIR}
-        ${AICORE_MAP_ANYTHING_SRC_DIR}
+        ${AICORE_MULTI_VIEW_RECON_SRC_DIR}
         ${AICORE_QUERYSPLAT_SRC_DIR}
         ${AICORE_LINGBOT_SRC_DIR}
         ${AICORE_TRELLIS_SRC_DIR}/third_party/xatlas

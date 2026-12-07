@@ -240,4 +240,37 @@ TEST(DatasetRepositoryIntegration, CachedPreparationReentryRepairAndRetry) {
     ASSERT_TRUE(completions == 12 && failures == 6);
     ASSERT_TRUE(!repository.isDownloadInProgress());
     QNetworkProxy::setApplicationProxy(savedProxy);
+
+    // Group-directory rename migration. The qMultiViewRecon scene bundles are
+    // hundreds of MB each, so a cache filled under the pre-rename group must
+    // keep resolving; the renamed group wins once it exists and receives every
+    // fresh download. extractDataset() shares this resolution, so a rename
+    // cannot split one family across two trees.
+    {
+        const auto scene = Dataset::MultiViewReconCourtyard;
+        const auto info = Repository::getDatasetInfo(scene);
+        QDir root(Repository::extractDir());
+        const QString renamed = root.filePath(
+                QStringLiteral("multi_view_recon_test_data/courtyard"));
+        const QString legacy = root.filePath(
+                QStringLiteral("map_anything_test_data/courtyard"));
+        ASSERT_NE(renamed, legacy);
+        // The release tag was renamed server-side and GitHub does not redirect
+        // a renamed tag, so the only valid endpoint is the canonical one.
+        EXPECT_TRUE(info.downloadUrl.startsWith(QStringLiteral("https://")));
+        EXPECT_TRUE(info.downloadUrl.contains(QStringLiteral(
+                "/releases/download/multi_view_recon_test_data/")));
+        EXPECT_TRUE(
+                info.downloadUrl.endsWith(QStringLiteral("/courtyard.zip")));
+        // Empty cache: the renamed location is where a download lands.
+        ASSERT_FALSE(QFileInfo::exists(renamed));
+        ASSERT_FALSE(QFileInfo::exists(legacy));
+        EXPECT_EQ(Repository::extractPath(scene), renamed);
+        // Pre-rename cache alone: keeps resolving, no re-download.
+        ASSERT_TRUE(QDir().mkpath(legacy));
+        EXPECT_EQ(Repository::extractPath(scene), legacy);
+        // Renamed directory present: it wins.
+        ASSERT_TRUE(QDir().mkpath(renamed));
+        EXPECT_EQ(Repository::extractPath(scene), renamed);
+    }
 }

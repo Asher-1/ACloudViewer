@@ -18,8 +18,16 @@ an old run evidence for the current tree.
 | [all-model-regression-scope.json](all-model-regression-scope.json) | Full catalog scope, not a pass result |
 | [full-model-regression-evidence.json](full-model-regression-evidence.json) | Running full matrix and unresolved accuracy/performance gates |
 | [relocated-patch-replay-evidence.json](relocated-patch-replay-evidence.json) | Original patch bytes replayed after relocation |
-| [resource-move-inventory.json](resource-move-inventory.json) | Inventory of moved patch/dependency resources |
+| [resource-move-inventory.json](resource-move-inventory.json) | Inventory of moved patch/dependency resources; keys and digests are the bytes recorded at that migration, so they predate the current layout |
 | [resource-migration-evidence.json](resource-migration-evidence.json) | Source-owner/resource relocation verification |
+
+`resource-move-inventory.json` is therefore an audit trail, not a path index:
+241 of its 244 keys name a location that no longer exists on this tree, and its
+`map_anything_merged/…` entry is one of them — that directory was later renamed
+to `multi_view_recon_merged/` by the qMultiViewRecon task rename, which does not
+rewrite the byte record of the earlier migration. Resolve current patch
+locations from `../llama-patches/` and the backend manifests, never from this
+inventory.
 
 Fresh raw probe output belongs under the selected build's `Testing/` directory.
 Do not add machine-generated logits or more per-run receipts to the dependency

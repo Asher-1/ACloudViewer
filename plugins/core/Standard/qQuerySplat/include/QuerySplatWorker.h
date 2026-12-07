@@ -78,7 +78,8 @@ class QuerySplatWorker : public QThread {
 public:
     struct Settings {
         QString decoderPath;
-        QString encoderPath;  // empty = catalog default (shared map_anything)
+        QString encoderPath;  // empty = catalog default (shared
+                              // multi_view_recon)
         QStringList imagePaths;
         int threads = 0;
         QString device = QStringLiteral("auto");

@@ -18,15 +18,16 @@
 #include "ggml-backend.h"
 #include "ggml.h"
 #include "gguf.h"
-#include "tasks/map_anything/map_anything_common.hpp"
-#include "tasks/map_anything/map_anything_gguf_loader.hpp"
+#include "tasks/multi_view_recon/multi_view_recon_common.hpp"
+#include "tasks/multi_view_recon/multi_view_recon_gguf_loader.hpp"
 #include "tasks/querysplat/querysplat_activations.hpp"
 #include "tasks/querysplat/querysplat_log.hpp"
 
 namespace qs {
 
 // Task-identity logging: the shared runtime's log helpers stay tagged
-// [map_anything]; querysplat messages stamp their own tag (querysplat_log.hpp).
+// [multi_view_recon]; querysplat messages stamp their own tag
+// (querysplat_log.hpp).
 using qs::log_error;
 using qs::log_info;
 using qs::log_warn;
@@ -65,7 +66,7 @@ ggml_tensor* exact_attention_core(ggml_context* ctx,
 // Read a staged HostTensor (f32 or f16) into an f32 vector (host constant
 // folding needs plain floats; the converter keeps these small parameters
 // f32 in every tier, so quantized types are rejected loudly).
-std::vector<float> host_f32(const map_anything::HostTensor& ht) {
+std::vector<float> host_f32(const multi_view_recon::HostTensor& ht) {
     const int64_t n = ht.ne[0] * ht.ne[1] * ht.ne[2] * ht.ne[3];
     std::vector<float> out((size_t)n);
     if (ht.type == GGML_TYPE_F32) {
@@ -88,13 +89,13 @@ inline float gelu_erf(float x) {
 
 // Constant folding of layer_weights = softmax(MLP(eye_token)) — the exact
 // torch op sequence in VGGTEncoder._tokens_from_layers (f32).
-void fold_layer_weights(const map_anything::HostTensor& eye,
-                        const map_anything::HostTensor& ln_w,
-                        const map_anything::HostTensor& ln_b,
-                        const map_anything::HostTensor& fc1_w,
-                        const map_anything::HostTensor& fc1_b,
-                        const map_anything::HostTensor& fc2_w,
-                        const map_anything::HostTensor& fc2_b,
+void fold_layer_weights(const multi_view_recon::HostTensor& eye,
+                        const multi_view_recon::HostTensor& ln_w,
+                        const multi_view_recon::HostTensor& ln_b,
+                        const multi_view_recon::HostTensor& fc1_w,
+                        const multi_view_recon::HostTensor& fc1_b,
+                        const multi_view_recon::HostTensor& fc2_w,
+                        const multi_view_recon::HostTensor& fc2_b,
                         float out[4]) {
     const std::vector<float> e = host_f32(eye);    // {C,1,1,1}
     const std::vector<float> w0 = host_f32(ln_w);  // {C}
@@ -149,8 +150,8 @@ void fold_layer_weights(const map_anything::HostTensor& eye,
 }  // namespace
 
 struct QuerySplatDecoder::Impl {
-    map_anything::Backend be;
-    std::unique_ptr<map_anything::GGUFModel> model;
+    multi_view_recon::Backend be;
+    std::unique_ptr<multi_view_recon::GGUFModel> model;
     DecoderConfig* cfg = nullptr;
 
     // CUDA flash attention narrows F32 K/V internally. Vulkan flash attention
@@ -923,7 +924,7 @@ bool read_decoder_config(const std::string& gguf_path, DecoderConfig* out) {
 }
 
 QuerySplatDecoder::QuerySplatDecoder(const std::string& gguf_path,
-                                     map_anything::Backend backend,
+                                     multi_view_recon::Backend backend,
                                      const DecoderRuntimeOptions& opts)
     : impl_(new Impl()) {
     impl_->be = backend;
@@ -933,7 +934,7 @@ QuerySplatDecoder::QuerySplatDecoder(const std::string& gguf_path,
         impl_.reset();
         return;
     }
-    impl_->model = map_anything::load_gguf(gguf_path);
+    impl_->model = multi_view_recon::load_gguf(gguf_path);
     if (!impl_->model) {
         impl_.reset();  // valid() must be false after a failed load
         return;
@@ -949,7 +950,7 @@ QuerySplatDecoder::QuerySplatDecoder(const std::string& gguf_path,
 
     // constant-fold the layer weights from eye_token/eye_layer_mlp
     const auto& t = impl_->model->tensors;
-    auto ht = [&](const char* k) -> const map_anything::HostTensor& {
+    auto ht = [&](const char* k) -> const multi_view_recon::HostTensor& {
         return t.at(k);
     };
     fold_layer_weights(ht("eye"), ht("elm.0.weight"), ht("elm.0.bias"),

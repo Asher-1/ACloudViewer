@@ -219,6 +219,29 @@ class Attempt:
     output_tail: str = ""
 
 
+# Renamed model-cache directories: a rename must never force a re-download, so
+# the pre-rename location keeps resolving while the renamed one is absent.
+LEGACY_MODEL_DIRS = {
+    "multi_view_recon_models": "map_anything_models",
+    # Renamed test-data group directory: the scene bundles are hundreds of MB
+    # each, so a cache that predates the rename keeps resolving (the GUI side
+    # applies the same rule through ecvTestDataRepository::extractPath).
+    "multi_view_recon_test_data": "map_anything_test_data",
+}
+
+
+def legacy_model_destination(root: Path,
+                             relative: PurePosixPath) -> Path | None:
+    """Pre-rename location of a model file, or None when it does not apply."""
+    if len(relative.parts) != 2:
+        return None
+    legacy_dir = LEGACY_MODEL_DIRS.get(relative.parts[0])
+    if legacy_dir is None or (root / relative.parts[0]).exists():
+        return None
+    candidate = root / legacy_dir / relative.parts[1]
+    return candidate if candidate.exists() else None
+
+
 @dataclass(frozen=True)
 class ModelAsset:
     task: str
@@ -228,7 +251,9 @@ class ModelAsset:
     size_bytes: int = 0
 
     def destination(self, root: Path) -> Path:
-        return root.joinpath(*self.relative_path.parts)
+        destination = root.joinpath(*self.relative_path.parts)
+        legacy = legacy_model_destination(root, self.relative_path)
+        return legacy if legacy is not None else destination
 
 
 @dataclass(frozen=True)
@@ -245,7 +270,9 @@ class InputAsset:
     extracted_files: tuple[tuple[PurePosixPath, str, int], ...] = ()
 
     def destination(self, root: Path) -> Path:
-        return root.joinpath(*self.relative_path.parts)
+        destination = root.joinpath(*self.relative_path.parts)
+        legacy = legacy_model_destination(root, self.relative_path)
+        return legacy if legacy is not None else destination
 
 
 def selected_tasks(manifest: dict[str, Any], task_text: str) -> set[str]:
@@ -1252,11 +1279,19 @@ def model_quant(path: Path) -> str:
 
 def resolve_token(text: str, values: dict[str, str], build: Path,
                   references: dict[str, str] | None = None) -> str:
-    """Expand ``{binary:X}``, ``{reference:NAME}`` and plain ``{key}`` tokens.
+    """Expand ``{binary:X}``, ``{reference:NAME}``, ``{model_asset:REL}`` and
+    plain ``{key}`` tokens.
 
     An unconfigured reference expands to the empty string; the consuming
     probe must exit 77 on it so the row is reported as skipped (a gate
     failure unless --allow-incomplete), never silently passed.
+
+    ``{model_asset:REL}`` resolves one catalog relative path against the asset
+    root through the same renamed-cache fallback ``existing_files`` and
+    ``legacy_model_destination`` apply, so a bundle scenario can name a model a
+    pre-rename cache still holds under its old directory. ``{assets}`` stays
+    literal on purpose: it also addresses input fixtures, which have no rename
+    mapping, and a path that silently moved would hide a real layout change.
     """
     def binary_replace(match: re.Match[str]) -> str:
         return str(find_binary(build, match.group(1)))
@@ -1264,8 +1299,15 @@ def resolve_token(text: str, values: dict[str, str], build: Path,
     def reference_replace(match: re.Match[str]) -> str:
         return (references or {}).get(match.group(1), "")
 
+    def model_asset_replace(match: re.Match[str]) -> str:
+        root = Path(values["assets"])
+        relative = PurePosixPath(match.group(1))
+        legacy = legacy_model_destination(root, relative)
+        return str(legacy if legacy is not None else root / relative)
+
     text = re.sub(r"\{binary:([^}]+)\}", binary_replace, text)
     text = re.sub(r"\{reference:([^}]+)\}", reference_replace, text)
+    text = re.sub(r"\{model_asset:([^}]+)\}", model_asset_replace, text)
     return text.format_map(values)
 
 
@@ -1284,6 +1326,11 @@ def parse_references(items: list[str]) -> dict[str, str]:
 
 
 def existing_files(assets: Path, pattern: str) -> list[Path]:
+    head, sep, tail = pattern.partition("/")
+    legacy = LEGACY_MODEL_DIRS.get(head)
+    if sep and legacy and not (assets / head).exists():
+        if (assets / legacy).exists():
+            pattern = f"{legacy}/{tail}"
     return sorted(path.resolve() for path in assets.glob(pattern) if path.is_file())
 
 
@@ -1599,7 +1646,7 @@ def flatten_json(value: Any, prefix: str = "",
                 "pose_t_rmse", "pose_quat_maxdiff", "intr_maxdiff",
                 "depth_pool_rel_rmse", "conf_mean_maxdiff",
                 "max_diff", "mean_diff", "argmax_match",
-                # map_anything upstream-frames row: how many typed outputs
+                # multi_view_recon upstream-frames row: how many typed outputs
                 # were actually compared (a 0-file pass is not evidence)
                 "raw_files_compared"}:
             metrics[prefix] = float(value)

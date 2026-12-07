@@ -33,7 +33,7 @@
 #include "cloudViewer/aicore/lingbot/Lingbot.h"
 #include "cloudViewer/aicore/llm/Llm.h"
 #include "cloudViewer/aicore/loma/Loma.h"
-#include "cloudViewer/aicore/map_anything/MapAnything.h"
+#include "cloudViewer/aicore/multi_view_recon/MultiViewRecon.h"
 #include "cloudViewer/aicore/ocr/Ocr.h"
 #include "cloudViewer/aicore/openpcdet/OpenPCDet.h"
 #include "cloudViewer/aicore/querysplat/QuerySplat.h"

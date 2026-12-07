@@ -33,8 +33,8 @@
 #include "aicore/lingbot_capi.h"
 #include "aicore/llm_capi.h"
 #include "aicore/loma_capi.h"
-#include "aicore/map_anything_capi.h"
 #include "aicore/model_catalog_capi.h"
+#include "aicore/multi_view_recon_capi.h"
 #include "aicore/ocr_capi.h"
 #include "aicore/openpcdet_capi.h"
 #include "aicore/querysplat_capi.h"
@@ -289,12 +289,12 @@ struct CatalogBuilder {
                           e->download_url,
                           static_cast<long long>(e->size_bytes));
         }
-        for (int i = 0; i < aicore_map_anything_model_count(); ++i) {
-            const aicore_map_anything_model_entry* e =
-                    aicore_map_anything_model_at(i);
+        for (int i = 0; i < aicore_multi_view_recon_model_count(); ++i) {
+            const aicore_multi_view_recon_model_entry* e =
+                    aicore_multi_view_recon_model_at(i);
             if (e)
-                emitAsset("map_anything", "map_anything_models", e->filename,
-                          e->download_url,
+                emitAsset("multi_view_recon", "multi_view_recon_models",
+                          e->filename, e->download_url,
                           static_cast<long long>(e->size_bytes));
         }
         for (int i = 0; i < aicore_querysplat_model_count(); ++i) {
@@ -305,9 +305,9 @@ struct CatalogBuilder {
                           e->download_url,
                           static_cast<long long>(e->size_bytes));
         }
-        emitAsset("querysplat", "map_anything_models",
+        emitAsset("querysplat", "multi_view_recon_models",
                   "vggt-omega-1b-512-f32.gguf",
-                  "https://huggingface.co/Asher-1/map_anything_vggt/resolve/"
+                  "https://huggingface.co/Asher-1/multi_view_recon/resolve/"
                   "a54f959a7eea99d0030a7ad0787781e3674c16e8/"
                   "vggt-omega-1b-512-f32.gguf",
                   4575356288LL);

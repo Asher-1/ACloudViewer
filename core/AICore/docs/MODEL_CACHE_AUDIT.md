@@ -77,7 +77,7 @@ declared precision pairing; it does not imply every stage has every precision.
 | qInstantMesh | Selected preset/quantization chain, with only the selected RMBG entry if enabled. | `src/InstantMeshDialog.cpp`, `InstantMeshModelCatalog.cpp`; selected closure retained, invalid 1 MiB/16 MiB private floors removed. |
 | qLightGlue | Selected matcher and its matching ALIKED extractor when required; other matcher variants are unnecessary. | `src/LightGlueDialog.cpp`; public root retained, private fallback removed. |
 | qLingbotMap | Selected mapping model; skyseg only if enabled. | `src/LingbotMapDialog.cpp`; skyseg continuation fixed. |
-| qMapAnything | One selected model. | `src/MapAnythingDialog.cpp::ensureModelAvailable`; selected resume chain retained. |
+| qMultiViewRecon | One selected model. | `src/MultiViewReconDialog.cpp::ensureModelAvailable`; selected resume chain retained. |
 | qOCR | Selected recipe/precision detector and recognizer; same-tier layout/table only when enabled. | `src/OCRDialog.cpp::pumpQueue`, `updateRunState`; download completion enables the selected recipe without requiring alternate recipes/tiers. |
 | qOpenPCDet | One selected catalog model or explicit custom local model. | `src/OpenPCDetDialog.cpp`; shared presence checks. |
 | qQuerySplat | Selected decoder and shared VGGT encoder; LPIPS only when TTO is enabled. | `src/QuerySplatDialog.cpp::ensureModelsAvailable`; LPIPS cache gate fixed. |
@@ -346,14 +346,14 @@ The final review additionally found and repaired the following cases:
   extraction/fill, warm reuse, idle broadcasts and closure during preparation.
 - Linux runtime inspection lost library paths containing spaces. The shared
   Python loader parser now retains the complete resolved path. Remaining YOLO
-  JSONL, MapAnything PLY and FreeSplatter tool string-path streams reuse the
+  JSONL, MultiViewRecon PLY and FreeSplatter tool string-path streams reuse the
   existing UTF-8 filesystem boundary. The independent tracker YAML reader uses
   the native `std::filesystem::u8path` stream overload. Unicode PLY/YAML tests
   cover the affected consumers.
 - OCR layout tests still called a removed digest function, and the Python
   provenance test could select static `libclang.a` for `ctypes`. Tests now use
   the shared digest function and discover a shared libclang. A missing
-  generated MapAnything reference skips only its dependent test, preserving
+  generated MultiViewRecon reference skips only its dependent test, preserving
   independent reference-isolation and source-age tests.
 - Reinstalling CUDA dependencies could copy a runtime onto itself. The shared
   bundler now reuses that file, and an actual copy failure propagates instead
@@ -362,7 +362,7 @@ The final review additionally found and repaired the following cases:
 Current-source evidence is stored under `build_app/Testing/precommit-review`.
 The Python suite passes 263 tests with 143 subtests; three explicitly optional
 real-reference tests are skipped (two OCR orientation tests and one generated
-MapAnything twin test). Linux CuMesh was rebuilt with CUDA 12.6 / Torch 2.7.1;
+MultiViewRecon twin test). Linux CuMesh was rebuilt with CUDA 12.6 / Torch 2.7.1;
 both link/GPU tests pass, as does loading the bridge and its CUDA closure from
 an installed directory containing spaces. The production mesh exporter also
 compiles with `TRELLIS2_HAVE_CUMESH=1`, and the bridge header passes a C11 check.

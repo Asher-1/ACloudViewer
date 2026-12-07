@@ -56,7 +56,7 @@ README, `BUILD.md` and plugin index rows incrementally.
 
 In a multi-variant dialog (variant list plus one stacked page per variant),
 shared sample/scene controls carry per-page semantics: switching the active
-page must re-sync them to that page's input contract (qMapAnything pi4 selects
+page must re-sync them to that page's input contract (qMultiViewRecon pi4 selects
 the official example-video row on entry and restores the user's last image
 scene on leave), and a sample fill must leave the page runnable - the filled
 views ARE the input, so the fill switches the page's input mode to the one
@@ -132,7 +132,7 @@ symbol against the on-disk `.so`. A log from a pre-rebuild process is stale
 evidence: re-verify in a freshly started process instead of reopening the fix.
 
 A result-viewer dock staged before `addToDB` must not run its DB-liveness
-gate during construction. `MapAnythingSceneStudio::setScene` is called while
+gate during construction. `MultiViewReconSceneStudio::setScene` is called while
 the caller still owns the result group; a gate of the form "group findable
 under the DB root" misfires there, resets the dock and shows a fully grey
 playback toolbar after every run (the detach log line precedes the

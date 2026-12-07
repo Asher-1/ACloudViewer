@@ -50,7 +50,7 @@ An `upstream` row that executes an external reference program pins the
 program's source identity (revision, clean tree, submodule revision and the
 sha256 of any submodule working-tree diff) and fails when the reference
 binary is older than any file it is compiled from: a source pin over a stale
-binary certifies a different program (`run_map_anything_upstream_parity.py`).
+binary certifies a different program (`run_multi_view_recon_upstream_parity.py`).
 
 A bit-exact (`max_diff <= 0`) claim is only meaningful when the reference
 itself is deterministic across backends. When the upstream program's own
@@ -66,7 +66,7 @@ never widen a bit-exact profile to absorb an unexplained residual.
 Whether an upstream row is bit-exact against a differently built reference
 ggml is a per-(model, backend) fact, not a quant-class rule. Measure every
 catalog row on every backend first; list the measured non-bit-exact rows in
-one explicit routing table (`run_map_anything_upstream_parity.GGML_DRIFT_ROWS`)
+one explicit routing table (`run_multi_view_recon_upstream_parity.GGML_DRIFT_ROWS`)
 and keep `atol 0` as the default for everything else. Measure every row:
 extrapolating a CPU result to the GPU rows that were not run produced a
 false "bit-exact" claim. Map-anything-ggml examples that broke class rules:
@@ -85,7 +85,7 @@ data-dependent capacities must re-derive them from the run's own inputs and
 never carry them across runs: a GEMM selects its kernel from its column
 count, so capacities that only grew made the second run of a pi4 context
 differ from the first on CUDA and Vulkan while a fresh process stayed
-deterministic (`test_map_anything_capi_load` covers it with two runs and a
+deterministic (`test_multi_view_recon_capi_load` covers it with two runs and a
 recreated context; fix the owner, do not relax the hash).
 
 Every model glob of a selected task (`model_glob`, `owned_globs`,

@@ -200,22 +200,27 @@ constexpr const char* kLingbotMapLingboWorldVideoExtractDir =
 constexpr const char* kLingbotMapLingboWorldVideoSha256 =
         "28bd8cbb7cf6b214865176c74083e89ed40adba50add05a768adae990913478e";
 
-// MapAnything / VGGT official ETH3D benchmark scenes (qMapAnything). All 13
-// scene zips come from the map_anything_vggt_test_data release; their
+// VGGT / ETH3D official benchmark scenes (qMultiViewRecon upstream parity).
+// All 13 scene zips come from the multi_view_recon_test_data release; their
 // SHA-256 pins live in aicore/asset_digests.h (resolved once here through
 // ecvAssetIntegrity::PinnedDigest, the same single point the model
 // downloads use).
-// ALL MapAnything test data lands UNDER the "map_anything_test_data" group
-// directory, mirroring the LingBot-Map grouped layout.
-constexpr const char* kMapAnythingTestGroupDir = "map_anything_test_data";
-constexpr const char* kMapAnythingDownloadBase =
+// ALL of this plugin's test data lands UNDER the "multi_view_recon_test_data"
+// group directory, mirroring the LingBot-Map grouped layout.
+constexpr const char* kMultiViewReconTestGroupDir =
+        "multi_view_recon_test_data";
+// Pre-rename group directory: a cache that only holds it keeps resolving, so
+// the rename never re-downloads the ~9 GB of scene bundles.
+constexpr const char* kMultiViewReconTestGroupDirLegacy =
+        "map_anything_test_data";
+constexpr const char* kMultiViewReconDownloadBase =
         "https://github.com/Asher-1/cloudViewer_downloads/releases/download/"
-        "map_anything_vggt_test_data/";
-// Pi4 official Space example videos (qMapAnything pi4 page): the seven
+        "multi_view_recon_test_data/";
+// Pi4 official Space example videos (qMultiViewRecon pi4 page): the seven
 // examples/ catalog clips of huggingface.co/spaces/yyfz233/Pi4 at the pinned
 // revision (the per-member provenance is pinned by catalog.json inside the
 // archive). The archive digest lives in aicore/asset_digests.h; it shares the
-// MapAnything group directory.
+// multi-view-recon group directory.
 constexpr const char* kPi4ExamplesZipName = "pi4_examples.zip";
 constexpr const char* kPi4ExamplesExtractDir = "pi4_examples";
 constexpr const char* kPi4ExamplesDownloadUrl =
@@ -228,38 +233,38 @@ constexpr const char* kPi4ExampleMembers[] = {
         "cycling.mp4",           "modern_home.mp4",
         "waterfall_surfing.mp4", "rooftop_pursuit.mp4"};
 
-struct MapAnythingScene {
+struct MultiViewReconScene {
     ecvTestDataRepository::Dataset kind;
     const char* scene;  // zip name without extension (= extract dir name)
     const char* label;  // display name
 };
-constexpr MapAnythingScene kMapAnythingScenes[] = {
-        {ecvTestDataRepository::Dataset::MapAnythingCourtyard, "courtyard",
-         "MapAnything courtyard (ETH3D)"},
-        {ecvTestDataRepository::Dataset::MapAnythingDeliveryArea,
-         "delivery_area", "MapAnything delivery_area (ETH3D)"},
-        {ecvTestDataRepository::Dataset::MapAnythingElectro, "electro",
-         "MapAnything electro (ETH3D)"},
-        {ecvTestDataRepository::Dataset::MapAnythingFacade, "facade",
-         "MapAnything facade (ETH3D)"},
-        {ecvTestDataRepository::Dataset::MapAnythingKicker, "kicker",
-         "MapAnything kicker (ETH3D)"},
-        {ecvTestDataRepository::Dataset::MapAnythingMeadow, "meadow",
-         "MapAnything meadow (ETH3D)"},
-        {ecvTestDataRepository::Dataset::MapAnythingOffice, "office",
-         "MapAnything office (ETH3D)"},
-        {ecvTestDataRepository::Dataset::MapAnythingPipes, "pipes",
-         "MapAnything pipes (ETH3D)"},
-        {ecvTestDataRepository::Dataset::MapAnythingPlayground, "playground",
-         "MapAnything playground (ETH3D)"},
-        {ecvTestDataRepository::Dataset::MapAnythingRelief, "relief",
-         "MapAnything relief (ETH3D)"},
-        {ecvTestDataRepository::Dataset::MapAnythingRelief2, "relief_2",
-         "MapAnything relief_2 (ETH3D)"},
-        {ecvTestDataRepository::Dataset::MapAnythingTerrace, "terrace",
-         "MapAnything terrace (ETH3D)"},
-        {ecvTestDataRepository::Dataset::MapAnythingTerrains, "terrains",
-         "MapAnything terrains (ETH3D)"},
+constexpr MultiViewReconScene kMultiViewReconScenes[] = {
+        {ecvTestDataRepository::Dataset::MultiViewReconCourtyard, "courtyard",
+         "MultiViewRecon courtyard (ETH3D)"},
+        {ecvTestDataRepository::Dataset::MultiViewReconDeliveryArea,
+         "delivery_area", "MultiViewRecon delivery_area (ETH3D)"},
+        {ecvTestDataRepository::Dataset::MultiViewReconElectro, "electro",
+         "MultiViewRecon electro (ETH3D)"},
+        {ecvTestDataRepository::Dataset::MultiViewReconFacade, "facade",
+         "MultiViewRecon facade (ETH3D)"},
+        {ecvTestDataRepository::Dataset::MultiViewReconKicker, "kicker",
+         "MultiViewRecon kicker (ETH3D)"},
+        {ecvTestDataRepository::Dataset::MultiViewReconMeadow, "meadow",
+         "MultiViewRecon meadow (ETH3D)"},
+        {ecvTestDataRepository::Dataset::MultiViewReconOffice, "office",
+         "MultiViewRecon office (ETH3D)"},
+        {ecvTestDataRepository::Dataset::MultiViewReconPipes, "pipes",
+         "MultiViewRecon pipes (ETH3D)"},
+        {ecvTestDataRepository::Dataset::MultiViewReconPlayground, "playground",
+         "MultiViewRecon playground (ETH3D)"},
+        {ecvTestDataRepository::Dataset::MultiViewReconRelief, "relief",
+         "MultiViewRecon relief (ETH3D)"},
+        {ecvTestDataRepository::Dataset::MultiViewReconRelief2, "relief_2",
+         "MultiViewRecon relief_2 (ETH3D)"},
+        {ecvTestDataRepository::Dataset::MultiViewReconTerrace, "terrace",
+         "MultiViewRecon terrace (ETH3D)"},
+        {ecvTestDataRepository::Dataset::MultiViewReconTerrains, "terrains",
+         "MultiViewRecon terrains (ETH3D)"},
 };
 constexpr const char* kLingbotMapLoopZipName = "loop.zip";
 constexpr const char* kLingbotMapLoopExtractDir = "loop";
@@ -293,7 +298,7 @@ constexpr const char* kLingbotMapUniversitySkyMasksSha256 =
 // basename lookup keeps the three readiness members unambiguous. The zip
 // keeps a top-level "openpcdet_test_data_v2" group directory, so the
 // dataset lands UNDER the extract group of the same name (mirroring the
-// LingBot-Map / MapAnything grouped layout).
+// LingBot-Map / multi-view-recon grouped layout).
 constexpr const char* kOpenPCDetZipName = "openpcdet_test_data_v2.zip";
 constexpr const char* kOpenPCDetExtractDir = "openpcdet_test_data_v2";
 constexpr const char* kOpenPCDetGroupDir = "openpcdet_test_data_v2";
@@ -327,15 +332,41 @@ QString ecvTestDataRepository::zipPath(Dataset kind) {
     return QDir(downloadDir()).filePath(info.zipFileName);
 }
 
+namespace {
+/** Group directory under extract/ that a dataset actually occupies.
+ *
+ *  The renamed group wins as soon as it exists; otherwise a cache filled under
+ *  the pre-rename name keeps resolving, so a rename never re-downloads a scene
+ *  bundle (the model caches apply the same rule through
+ *  aicore::extract_model_dir_with_legacy). extractPath() and extractDataset()
+ *  must both go through here, or reads resolve to the legacy tree while a
+ *  re-extraction writes the renamed one and the data ends up duplicated. */
+QString activeGroupDir(const ecvTestDataRepository::DatasetInfo& info) {
+    if (info.extractGroupName.isEmpty()) return {};
+    if (info.legacyGroupName.isEmpty()) return info.extractGroupName;
+    const QString root = ecvTestDataRepository::extractDir();
+    if (QFileInfo::exists(QDir(QDir(root).filePath(info.extractGroupName))
+                                  .filePath(info.extractDirName))) {
+        return info.extractGroupName;
+    }
+    if (QFileInfo::exists(QDir(QDir(root).filePath(info.legacyGroupName))
+                                  .filePath(info.extractDirName))) {
+        return info.legacyGroupName;
+    }
+    return info.extractGroupName;  // fresh install downloads into the new name
+}
+}  // namespace
+
 QString ecvTestDataRepository::extractPath(Dataset kind) {
     const auto info = getDatasetInfo(kind);
-    if (!info.extractGroupName.isEmpty()) {
-        // Grouped layout: extract/<group>/<extractDirName> — keeps a plugin
-        // family's test data out of the extract root shared with catalogs.
-        return QDir(QDir(extractDir()).filePath(info.extractGroupName))
-                .filePath(info.extractDirName);
+    const QString group = activeGroupDir(info);
+    if (group.isEmpty()) {
+        return QDir(extractDir()).filePath(info.extractDirName);
     }
-    return QDir(extractDir()).filePath(info.extractDirName);
+    // Grouped layout: extract/<group>/<extractDirName> — keeps a plugin
+    // family's test data out of the extract root shared with catalogs.
+    return QDir(QDir(extractDir()).filePath(group))
+            .filePath(info.extractDirName);
 }
 
 QString ecvTestDataRepository::findDatasetFile(Dataset kind,
@@ -638,34 +669,36 @@ ecvTestDataRepository::DatasetInfo ecvTestDataRepository::getDatasetInfo(
                     {QCryptographicHash::Sha256,
                      QByteArray(kLingbotMapLingboWorldVideoSha256)},
                     QString::fromLatin1(kLingbotMapTestGroupDir)};
-        case Dataset::MapAnythingCourtyard:
-        case Dataset::MapAnythingDeliveryArea:
-        case Dataset::MapAnythingElectro:
-        case Dataset::MapAnythingFacade:
-        case Dataset::MapAnythingKicker:
-        case Dataset::MapAnythingMeadow:
-        case Dataset::MapAnythingOffice:
-        case Dataset::MapAnythingPipes:
-        case Dataset::MapAnythingPlayground:
-        case Dataset::MapAnythingRelief:
-        case Dataset::MapAnythingRelief2:
-        case Dataset::MapAnythingTerrace:
-        case Dataset::MapAnythingTerrains: {
-            const auto* row = std::find_if(std::begin(kMapAnythingScenes),
-                                           std::end(kMapAnythingScenes),
-                                           [kind](const MapAnythingScene& s) {
-                                               return s.kind == kind;
-                                           });
-            if (row == std::end(kMapAnythingScenes)) Q_UNREACHABLE();
+        case Dataset::MultiViewReconCourtyard:
+        case Dataset::MultiViewReconDeliveryArea:
+        case Dataset::MultiViewReconElectro:
+        case Dataset::MultiViewReconFacade:
+        case Dataset::MultiViewReconKicker:
+        case Dataset::MultiViewReconMeadow:
+        case Dataset::MultiViewReconOffice:
+        case Dataset::MultiViewReconPipes:
+        case Dataset::MultiViewReconPlayground:
+        case Dataset::MultiViewReconRelief:
+        case Dataset::MultiViewReconRelief2:
+        case Dataset::MultiViewReconTerrace:
+        case Dataset::MultiViewReconTerrains: {
+            const auto* row =
+                    std::find_if(std::begin(kMultiViewReconScenes),
+                                 std::end(kMultiViewReconScenes),
+                                 [kind](const MultiViewReconScene& s) {
+                                     return s.kind == kind;
+                                 });
+            if (row == std::end(kMultiViewReconScenes)) Q_UNREACHABLE();
             const QString zipName = QStringLiteral("%1.zip").arg(row->scene);
             return {kind,
                     QString::fromLatin1(row->label),
                     zipName,
                     QString::fromLatin1(row->scene),
-                    QString::fromLatin1(kMapAnythingDownloadBase) + zipName,
+                    QString::fromLatin1(kMultiViewReconDownloadBase) + zipName,
                     {QCryptographicHash::Sha256,
                      ecvAssetIntegrity::PinnedDigest(zipName)},
-                    QString::fromLatin1(kMapAnythingTestGroupDir)};
+                    QString::fromLatin1(kMultiViewReconTestGroupDir),
+                    QString::fromLatin1(kMultiViewReconTestGroupDirLegacy)};
         }
         case Dataset::OpenPCDetSample:
             return {kind,
@@ -726,7 +759,11 @@ ecvTestDataRepository::DatasetInfo ecvTestDataRepository::getDatasetInfo(
                     {QCryptographicHash::Sha256,
                      ecvAssetIntegrity::PinnedDigest(
                              QStringLiteral("pi4_examples.zip"))},
-                    QString::fromLatin1(kMapAnythingTestGroupDir)};
+                    QString::fromLatin1(kMultiViewReconTestGroupDir),
+                    // Same group-directory migration as the scene bundles; the
+                    // pi4-examples release tag is unrelated to the rename, so
+                    // this dataset needs no URL mirror.
+                    QString::fromLatin1(kMultiViewReconTestGroupDirLegacy)};
     }
     Q_UNREACHABLE();
     return {};
@@ -894,22 +931,23 @@ bool ecvTestDataRepository::isExtractedComplete(Dataset kind) const {
                     !findDatasetFile(kind, getDatasetInfo(kind).zipFileName)
                              .isEmpty();
             break;
-        case Dataset::MapAnythingCourtyard:
-        case Dataset::MapAnythingDeliveryArea:
-        case Dataset::MapAnythingElectro:
-        case Dataset::MapAnythingFacade:
-        case Dataset::MapAnythingKicker:
-        case Dataset::MapAnythingMeadow:
-        case Dataset::MapAnythingOffice:
-        case Dataset::MapAnythingPipes:
-        case Dataset::MapAnythingPlayground:
-        case Dataset::MapAnythingRelief:
-        case Dataset::MapAnythingRelief2:
-        case Dataset::MapAnythingTerrace:
-        case Dataset::MapAnythingTerrains:
-            // A MapAnything scene bundle is complete when its multi-view
+        case Dataset::MultiViewReconCourtyard:
+        case Dataset::MultiViewReconDeliveryArea:
+        case Dataset::MultiViewReconElectro:
+        case Dataset::MultiViewReconFacade:
+        case Dataset::MultiViewReconKicker:
+        case Dataset::MultiViewReconMeadow:
+        case Dataset::MultiViewReconOffice:
+        case Dataset::MultiViewReconPipes:
+        case Dataset::MultiViewReconPlayground:
+        case Dataset::MultiViewReconRelief:
+        case Dataset::MultiViewReconRelief2:
+        case Dataset::MultiViewReconTerrace:
+        case Dataset::MultiViewReconTerrains:
+            // A multi-view-recon scene bundle is complete when its multi-view
             // image sequence is present.
-            extractedComplete = !getMapAnythingSceneImages(extract).isEmpty();
+            extractedComplete =
+                    !getMultiViewReconSceneImages(extract).isEmpty();
             break;
         case Dataset::OpenPCDetSample:
             // Complete when the three LiDAR inputs the panels fill are all
@@ -1361,11 +1399,11 @@ bool ecvTestDataRepository::extractDataset(Dataset kind) {
     // Grouped datasets extract UNDER their group directory so the zip's
     // own top-level folder lands exactly at extractPath(kind)
     // (extract/<group>/<zip-root>); ungrouped datasets use the extract
-    // root (legacy layout).
+    // root (legacy layout). activeGroupDir keeps the extraction target and
+    // the read path on the same tree across the group-directory rename.
+    const QString group = activeGroupDir(info);
     const QString extract =
-            info.extractGroupName.isEmpty()
-                    ? extractDir()
-                    : QDir(extractDir()).filePath(info.extractGroupName);
+            group.isEmpty() ? extractDir() : QDir(extractDir()).filePath(group);
 
     if (!ecvAssetIntegrity::isVerified(zip, info.anchor, 0, false,
                                        ecvAssetIntegrity::OnMiss::DeepVerify)) {
@@ -1624,9 +1662,9 @@ QStringList ecvTestDataRepository::getLingbotMapImages(
     return images;
 }
 
-QStringList ecvTestDataRepository::getMapAnythingSceneImages(
+QStringList ecvTestDataRepository::getMultiViewReconSceneImages(
         const QString& bundleRoot) {
-    // The map_anything_vggt_test_data scene zips keep a top-level scene
+    // The multi_view_recon_test_data scene zips keep a top-level scene
     // directory (<zip stem>/<...>/frames), so the scan is recursive (same
     // contract as getLingbotMapImages).
     return getLingbotMapImages(bundleRoot);

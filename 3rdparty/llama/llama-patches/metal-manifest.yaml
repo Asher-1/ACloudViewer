@@ -132,7 +132,7 @@ patches:
     note: "Explicit GGML_SCALE_FLAG_DIRECT_COORDS selects multiply-before-divide bilinear align-corners coordinates for Depth V1/V2 source checkpoints. Unflagged callers retain pinned ggml arithmetic; nearest, bicubic, antialias and half-pixel paths keep their semantics. Require operator, independent source and backend gates; Metal replay alone is not native acceptance."
 
   - file: 0056-acv-pi4-refiner-headers.patch
-    note: "Install the CUDA and Vulkan PI4 refiner C ABI declarations with ggml on every backend. MapAnything builds its dispatch tables in all configurations and resolves optional implementations from the selected backend registry at runtime."
+    note: "Install the CUDA and Vulkan PI4 refiner C ABI declarations with ggml on every backend. The multi-view-recon task builds its dispatch tables in all configurations and resolves optional implementations from the selected backend registry at runtime."
 
   - file: 0039-acv-cpu-f32-vector-dot-hint.patch
     note: "Per-node CPU F32 vector-dot reduction intent. QuerySplat strict TTO annotates non-aligned F32 reductions to retain pinned-reference arithmetic; unannotated nodes and GPU dispatch are unchanged. Registered everywhere because task graph construction references the shared hint enum."

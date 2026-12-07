@@ -203,7 +203,7 @@ index 0000000..6aa5f64
 +
 +// ACV 0045 (upstream 0017, lev14 Gap1 S2): pi4 sparse-refiner POOL step on
 +// device — the Vulkan twin of one `l` iteration of the pool loop in
-+// Pi4Impl::build_refiner_slots (map_anything_graph.cpp), pass 1 of 4 (claim).
++// Pi4Impl::build_refiner_slots (multi_view_recon_graph.cpp), pass 1 of 4 (claim).
 +//
 +// WHAT THE HOST LOOP DOES (essence): every parent t maps to exactly ONE
 +// child bucket key(t) = (r>>1, c>>1, z>>1); a bucket's slot number is its

@@ -32,12 +32,12 @@ diff --git a/src/ggml-cuda/CMakeLists.txt b/src/ggml-cuda/CMakeLists.txt
      file(GLOB   SRCS "template-instances/mmf*.cu")
      list(APPEND GGML_SOURCES_CUDA ${SRCS})
  
-+    # MapAnything flash-attention twin (mapany/mapany-fattn.cuh): verbatim
++    # Upstream-parity flash-attention twin (mapany/mapany-fattn.cuh): verbatim
 +    # copies of the reference ggml's flash-attention sources, reached only by
 +    # mapany_* nodes. A tree that already is that ggml version must drop them.
 +    if (GGML_VERSION_BASE VERSION_EQUAL "0.24.0")
 +        message(FATAL_ERROR "ggml ${GGML_VERSION_BASE} is the version map-anything-ggml pins: "
-+                            "drop the mapany/ flash-attention twin from map_anything_merged "
++                            "drop the mapany/ flash-attention twin from multi_view_recon_merged "
 +                            "(this tree's own kernel already is the reference)")
 +    endif()
 +    file(GLOB GGML_SOURCES_CUDA_MAPANY CONFIGURE_DEPENDS "mapany/*.cu")
@@ -244,13 +244,13 @@ diff --git a/src/ggml-cuda/common.cuh b/src/ggml-cuda/common.cuh
  
  #define GGML_CUDA_MAX_STREAMS 8
 +
-+// MapAnything parity contract: the map-anything-ggml reference runs on pristine
++// Upstream-parity contract: the map-anything-ggml reference runs on pristine
 +// ggml CUDA numerics. The downstream precision overrides below (RMBG F32 GEMM
 +// output on Ampere+, the SAM3 2x2/stride-2 conv_transpose cuBLAS fast path, the
 +// cuBLAS route for F32 GEMMs that pristine ggml sends to MMF, the global
 +// precise-math SiLU of sam3d_merged/0002) each perturb the result by ULPs that
 +// the 24-block aggregator and the depth-confidence head amplify well past the
-+// parity gate. The MapAnything graph builder names every matmul /
++// parity gate. The multi-view-recon graph builder names every matmul /
 +// conv_transpose / SiLU output with this prefix so those nodes keep the
 +// pristine kernel selection; every other task keeps the downstream defaults.
 +static inline bool ggml_cuda_mapany_pristine_node(const char * name) {
@@ -667,7 +667,7 @@ diff --git a/src/ggml-cuda/conv2d-transpose.cu b/src/ggml-cuda/conv2d-transpose.
 +        ggml_cuda_cast<output_t>(accumulator);
 +}
 +
-+// k == s specialization (map_anything DPT upsampling, no-overlap
++// k == s specialization (multi-view-recon DPT upsampling, no-overlap
 +// transpose): every output element (co, oh, ow, n) is fed by exactly one
 +// input pixel (ih = oh/s, kh = oh%s, iw = ow/s, kw = ow%s), so the generic
 +// stride-alignment search (modulo + bounds check per iteration, 4x of the
@@ -768,7 +768,7 @@ diff --git a/src/ggml-cuda/conv2d-transpose.cu b/src/ggml-cuda/conv2d-transpose.
 +        input->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32) {
 +        // no-overlap transpose (k == s): direct-gather kernel. The 2x2
 +        // cuBLAS path above owns k == s == 2; this covers the rest
-+        // (map_anything DPT heads upsample with s == k in {4, 8, 16}).
++        // (the DPT heads upsample with s == k in {4, 8, 16}).
 +        if (kernel->type == GGML_TYPE_F16) {
 +            conv2d_transpose_ks_kernel<half><<<blocks, CUDA_CONV2D_TRANSPOSE_BLOCK_SIZE, 0, st>>>(
 +                (const float *) input->data, (const half *) kernel_data, (float *) dst->data,
@@ -3835,7 +3835,7 @@ new file mode 100644
 --- /dev/null
 +++ b/src/ggml-cuda/mapany/fattn-mapany.cu
 @@ -0,0 +1,73 @@
-+// Dispatch of the MapAnything flash-attention twin (see mapany-fattn.cuh).
++// Dispatch of the parity flash-attention twin (see mapany-fattn.cuh).
 +#include "../common.cuh"
 +#include "../convert.cuh"
 +#include "../vecdotq.cuh"
@@ -3913,7 +3913,7 @@ new file mode 100644
 --- /dev/null
 +++ b/src/ggml-cuda/mapany/fattn-mma-f16-instance-ncols1_16-ncols2_1-mapany.cu
 @@ -0,0 +1,15 @@
-+// MapAnything twin of the ggml v0.24.0 F16 MMA flash-attention instance
++// Parity twin of the ggml v0.24.0 F16 MMA flash-attention instance
 +// <64, 64, 16, 1> (see mapany-fattn.cuh). Shared v0.21.0 headers are included at
 +// global scope first, so only the vendored v0.24.0 flash-attention sources land
 +// in the namespace.
@@ -3933,7 +3933,7 @@ new file mode 100644
 --- /dev/null
 +++ b/src/ggml-cuda/mapany/fattn-mma-f16-instance-ncols1_32-ncols2_1-mapany.cu
 @@ -0,0 +1,15 @@
-+// MapAnything twin of the ggml v0.24.0 F16 MMA flash-attention instance
++// Parity twin of the ggml v0.24.0 F16 MMA flash-attention instance
 +// <64, 64, 32, 1> (see mapany-fattn.cuh). Shared v0.21.0 headers are included at
 +// global scope first, so only the vendored v0.24.0 flash-attention sources land
 +// in the namespace.
@@ -3953,7 +3953,7 @@ new file mode 100644
 --- /dev/null
 +++ b/src/ggml-cuda/mapany/fattn-mma-f16-instance-ncols1_64-ncols2_1-mapany.cu
 @@ -0,0 +1,15 @@
-+// MapAnything twin of the ggml v0.24.0 F16 MMA flash-attention instance
++// Parity twin of the ggml v0.24.0 F16 MMA flash-attention instance
 +// <64, 64, 64, 1> (see mapany-fattn.cuh). Shared v0.21.0 headers are included at
 +// global scope first, so only the vendored v0.24.0 flash-attention sources land
 +// in the namespace.
@@ -3973,7 +3973,7 @@ new file mode 100644
 --- /dev/null
 +++ b/src/ggml-cuda/mapany/fattn-mma-f16-instance-ncols1_8-ncols2_1-mapany.cu
 @@ -0,0 +1,15 @@
-+// MapAnything twin of the ggml v0.24.0 F16 MMA flash-attention instance
++// Parity twin of the ggml v0.24.0 F16 MMA flash-attention instance
 +// <64, 64, 8, 1> (see mapany-fattn.cuh). Shared v0.21.0 headers are included at
 +// global scope first, so only the vendored v0.24.0 flash-attention sources land
 +// in the namespace.
@@ -7570,7 +7570,7 @@ new file mode 100644
 @@ -0,0 +1,41 @@
 +#pragma once
 +
-+// MapAnything flash-attention twin of the reference ggml (map-anything-ggml
++// Parity flash-attention twin of the reference ggml (map-anything-ggml
 +// cpp_ggml pins ggml v0.24.0).
 +//
 +// Why a twin: the F16 MMA kernel is launched stream-k with
@@ -7603,7 +7603,7 @@ new file mode 100644
 +
 +// For a node the dispatcher already sends to the F16 MMA kernels: true for
 +// the shapes the twin mirrors, ncols2 == 1 (gqa_ratio == 1) at head size 64,
-+// i.e. every flash-attention node the MapAnything graphs build.
++// i.e. every flash-attention node the multi-view-recon graphs build.
 +bool flash_attn_ext_supported(const ggml_tensor * dst);
 +
 +void flash_attn_ext(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
@@ -11103,7 +11103,7 @@ diff --git a/src/ggml-cuda/unary.cu b/src/ggml-cuda/unary.cu
 +}
 +
 +// Pristine ggml SiLU (the expression sam3d_merged/0002 replaces globally with
-+// precise device math). mapany_* nodes keep it so MapAnything matches the
++// precise device math). mapany_* nodes keep it so the task matches the
 +// map-anything-ggml reference, which runs pristine ggml under -use_fast_math
 +// (see ggml_cuda_mapany_pristine_node in common.cuh).
 +static __device__ __forceinline__ float op_silu_pristine(float x) {

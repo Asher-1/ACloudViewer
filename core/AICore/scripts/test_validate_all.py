@@ -2113,6 +2113,55 @@ class ValidateAllTests(unittest.TestCase):
                                        {"gpu_idle_timeout": "600"},
                                        Path("/build")), "600")
 
+    def test_model_asset_token_follows_the_renamed_cache_fallback(self):
+        """``{model_asset:REL}`` must resolve exactly like the prefetch
+        destination: a pre-rename cache keeps serving the legacy directory, a
+        renamed cache wins, and an absent file stays on the renamed path so a
+        real layout change is never hidden behind a silent fallback."""
+        relative = "multi_view_recon_models/vggt-omega-1b-512-q8_0.gguf"
+        token = "{model_asset:%s}" % relative
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            values = {"assets": str(root)}
+            renamed = root / relative
+            legacy = root / "map_anything_models" / renamed.name
+            self.assertEqual(
+                VALIDATE_ALL.resolve_token(token, values, Path("/build")),
+                str(renamed))
+            legacy.parent.mkdir()
+            legacy.write_bytes(b"gguf")
+            self.assertEqual(
+                VALIDATE_ALL.resolve_token(token, values, Path("/build")),
+                str(legacy))
+            renamed.parent.mkdir()
+            renamed.write_bytes(b"gguf")
+            self.assertEqual(
+                VALIDATE_ALL.resolve_token(token, values, Path("/build")),
+                str(renamed))
+            # Fixtures have no rename mapping and must stay literal.
+            self.assertEqual(
+                VALIDATE_ALL.resolve_token("{assets}/courtyard/a.png", values,
+                                           Path("/build")),
+                str(root / "courtyard/a.png"))
+
+    def test_no_manifest_arg_addresses_a_renamed_model_dir_literally(self):
+        """A literal ``{assets}/<renamed dir>/...`` argument bypasses the
+        renamed-cache fallback that prefetch applies, so a pre-rename cache
+        fails the probe with 'failed to open GGUF'. Every such argument must
+        go through ``{model_asset:...}``."""
+        manifest = VALIDATE_ALL.load_manifest(VALIDATE_ALL.DEFAULT_MANIFEST)
+        literals = tuple("{assets}/%s/" % name
+                         for name in VALIDATE_ALL.LEGACY_MODEL_DIRS)
+        offenders = []
+        for scenario in manifest["scenarios"]:
+            items = [scenario["executable"]]
+            items.extend(scenario.get("args", []))
+            items.extend(scenario.get("env", {}).values())
+            for item in items:
+                if any(literal in item for literal in literals):
+                    offenders.append(f"{scenario['id']}: {item}")
+        self.assertEqual(offenders, [])
+
     def test_release_profile_rejects_allow_incomplete(self):
         with tempfile.TemporaryDirectory() as directory:
             baseline = Path(directory) / "baseline.json"
@@ -2577,6 +2626,31 @@ class ValidateAllTests(unittest.TestCase):
             self.assertEqual(summary["downloaded"], 1)
             self.assertEqual((root / "extract/images/input.jpg").read_bytes(),
                              payload)
+
+    def test_renamed_input_asset_cache_keeps_the_legacy_group_dir(self):
+        """Scene bundles follow the same cache fallback as model directories.
+
+        A pre-rename ``map_anything_test_data`` download keeps serving its
+        bytes so renaming the group directory never re-fetches gigabytes of
+        scenes; once the renamed directory exists it wins, and an untouched
+        cache stays on the canonical path so a real layout change is never
+        hidden behind a silent fallback.
+        """
+        relative = "multi_view_recon_test_data/courtyard.zip"
+        asset = VALIDATE_ALL.InputAsset(
+            "courtyard", frozenset({"multi_view_recon"}),
+            VALIDATE_ALL.PurePosixPath(relative),
+            "https://example.invalid/courtyard.zip", "a" * 64, 4)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.assertEqual(asset.destination(root), root / relative)
+            legacy = root / "map_anything_test_data" / "courtyard.zip"
+            legacy.parent.mkdir()
+            legacy.write_bytes(b"cached")
+            self.assertEqual(asset.destination(root), legacy)
+            (root / relative).parent.mkdir()
+            (root / relative).write_bytes(b"cached")
+            self.assertEqual(asset.destination(root), root / relative)
 
     def test_verified_extraction_does_not_require_retained_archive(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -4022,6 +4096,33 @@ class ValidateAllTests(unittest.TestCase):
         assets = VALIDATE_ALL.parse_input_assets(manifest, {"ocr"}, {"legacy"})
         self.assertEqual([asset.asset_id for asset in assets], ["fixture"])
 
+    def test_sample_catalog_addresses_renamed_assets_canonically(self):
+        """The compiled catalog is the URL source of truth for GUI and probes
+        alike. The release tag was renamed server-side and GitHub does not
+        redirect a renamed tag, so the pre-rename endpoint answers 404: a row
+        that still named it would turn a healthy cache into a download
+        failure. Every scene row must agree with the group directory it
+        downloads into, and no mirror key may survive."""
+        path = MODULE_PATH.parent.parent / "data" / "sample_assets.json"
+        catalog = json.loads(path.read_text(encoding="utf-8"))
+        offenders = [
+            f"{row['id']}:{key}" for row in catalog["assets"] for key in
+            ("relative_path", "url", "url_legacy")
+            if "map_anything" in str(row.get(key, ""))
+        ]
+        self.assertEqual(offenders, [])
+        self.assertEqual(
+            sorted(row["id"] for row in catalog["assets"]
+                   if "url_legacy" in row), [])
+        scenes = [row for row in catalog["assets"]
+                  if "multi_view_recon_test_data" in row["relative_path"]]
+        self.assertTrue(scenes)
+        for row in scenes:
+            with self.subTest(asset=row["id"]):
+                self.assertIn("/multi_view_recon_test_data/", row["url"])
+                self.assertEqual(Path(row["url"]).name,
+                                 Path(row["relative_path"]).name)
+
     def test_light_yolo_matrix_receives_light_model_globs(self):
         assets = Path.home() / "cloudViewer_data" / "extract"
         models = assets / "yolo_models"
@@ -4652,11 +4753,19 @@ class ValidateAllTests(unittest.TestCase):
             # Some container PID-1 implementations leave terminated orphans
             # as zombies; those cannot perform inference or hold resources.
             status = Path(f"/proc/{pid}/stat")
-            if status.is_file():
-                self.assertEqual(status.read_text().rsplit(")", 1)[1].split()[0],
-                                 "Z")
-            else:
-                self.fail("native child survived its scenario timeout")
+            if not Path("/proc/self/stat").is_file():
+                self.skipTest("/proc is not mounted")
+            try:
+                state = status.read_text().rsplit(")", 1)[1].split()[0]
+            except (FileNotFoundError, ProcessLookupError):
+                # The orphan was reaped between the liveness probe above and
+                # this read (the open itself can race the reaper). A process
+                # that no longer exists did not survive its scenario timeout,
+                # which is exactly the contract under test. A child that DID
+                # survive still has a readable stat and fails the assertion
+                # below with a non-zombie state.
+                return
+            self.assertEqual(state, "Z")
 
     def test_timeout_uses_windows_owned_process_tree_cleanup(self):
         with tempfile.TemporaryDirectory() as temp:

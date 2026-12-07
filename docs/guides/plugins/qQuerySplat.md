@@ -10,7 +10,7 @@ them into 524 288 gaussians, and the built-in gsplat-semantics CPU
 rasterizer renders the predicted views.*
 
 Predicts a full 3D Gaussian Splatting scene from **2–16 unposed images**:
-the in-tree VGGT-Omega encoder (shared with the MapAnything plugin — same
+the in-tree VGGT-Omega encoder (shared with the MultiViewRecon plugin — same
 published GGUFs, one implementation) exports cached-layer tokens, the
 QuerySplat decoder graph turns them into 524 288 gaussians, and the
 built-in gsplat-semantics CPU rasterizer renders the predicted input views.
@@ -23,9 +23,9 @@ Everything runs locally through `libAICore` — no Python at runtime.
   [Hugging Face Asher-1/querysplat_vggto](https://huggingface.co/Asher-1/querysplat_vggto)
   (`querysplat-paper-q8_0.gguf` recommended, 1.31 GB; f16 / f32 parity
   reference; `lpips-vgg-f32.gguf` 59 MB for TTO only)
-- The VGGT-Omega encoder resolves from the **shared MapAnything model
-  cache**; test images are shared with qMapAnything (the
-  `map_anything_vggt_test_data` scene bundles are fetched once through
+- The VGGT-Omega encoder resolves from the **shared MultiViewRecon model
+  cache**; test images are shared with qMultiViewRecon (the
+  `multi_view_recon_test_data` scene bundles are fetched once through
   `ecvTestDataRepository` and consumed by both plugins)
 
 ## Workflow

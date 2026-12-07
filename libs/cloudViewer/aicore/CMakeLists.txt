@@ -17,7 +17,7 @@ add_library(aicore OBJECT
     lingbot/Lingbot.cpp
     llm/Llm.cpp
     loma/Loma.cpp
-    map_anything/MapAnything.cpp
+    multi_view_recon/MultiViewRecon.cpp
     ocr/Ocr.cpp
     openpcdet/OpenPCDet.cpp
     querysplat/QuerySplat.cpp

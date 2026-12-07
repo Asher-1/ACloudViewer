@@ -67,7 +67,7 @@ TEST(QuerySplatLpips, HostWeightsBelongToTheirSession) {
     ASSERT_TRUE(WriteLpips(zero_path, 0.0f));
 
     std::string error;
-    auto backend = map_anything::init_backend("cpu", 4, &error);
+    auto backend = multi_view_recon::init_backend("cpu", 4, &error);
     ASSERT_TRUE(backend.valid()) << error;
     const auto lock = backend.lease.lock();
     const int side = 16;

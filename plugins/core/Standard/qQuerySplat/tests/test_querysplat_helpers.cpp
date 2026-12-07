@@ -46,12 +46,12 @@ TEST(QuerySplatCatalog, DecoderOrderPutsQ8First) {
     EXPECT_EQ(QuerySplatHelpers::defaultDecoderIndex(), 0);
 }
 
-TEST(QuerySplatCatalog, DefaultEncoderDelegatesToMapAnything) {
+TEST(QuerySplatCatalog, DefaultEncoderDelegatesToMultiViewRecon) {
     const QString enc = QuerySplatHelpers::encoderDefaultPath();
     EXPECT_TRUE(enc.contains(QStringLiteral("vggt-omega-1b-512")))
             << enc.toStdString();
-    // the shared encoder resolves through the map_anything cache root
-    EXPECT_TRUE(enc.contains(QStringLiteral("map_anything_models")))
+    // the shared encoder resolves through the multi_view_recon cache root
+    EXPECT_TRUE(enc.contains(QStringLiteral("multi_view_recon_models")))
             << enc.toStdString();
 }
 

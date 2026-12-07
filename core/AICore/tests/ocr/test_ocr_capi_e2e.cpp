@@ -36,7 +36,7 @@
 #include <string>
 #include <vector>
 
-#include "aicore/map_anything_capi.h"
+#include "aicore/multi_view_recon_capi.h"
 #include "aicore/ocr_capi.h"
 #include "tests/common/test_macros.hpp"
 
@@ -58,11 +58,12 @@ struct Image {
 
 bool load(const char* path, Image& out) {
     uint8_t* data = nullptr;
-    if (aicore_map_anything_load_path_rgb(path, &data, &out.w, &out.h) != 0 ||
+    if (aicore_multi_view_recon_load_path_rgb(path, &data, &out.w, &out.h) !=
+                0 ||
         !data)
         return false;
     out.rgb.assign(data, data + static_cast<size_t>(out.w) * out.h * 3);
-    aicore_map_anything_free_buffer(data);
+    aicore_multi_view_recon_free_buffer(data);
     return true;
 }
 

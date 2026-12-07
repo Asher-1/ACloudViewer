@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 
-#include <aicore/map_anything_capi.h>
+#include <aicore/multi_view_recon_capi.h>
 #include <aicore/ocr_capi.h>
 #include <json/json.h>
 
@@ -31,7 +31,8 @@ int main(int argc, char** argv) {
     if (!file || !(file >> reference) || reference["rows"].size() < 7) return 2;
     uint8_t* pixels = nullptr;
     int width = 0, height = 0;
-    if (aicore_map_anything_load_path_rgb(argv[4], &pixels, &width, &height) ||
+    if (aicore_multi_view_recon_load_path_rgb(argv[4], &pixels, &width,
+                                              &height) ||
         !pixels)
         return 2;
     // Deliberately padded BGR input exercises the borrowed stride contract.
@@ -42,7 +43,7 @@ int main(int argc, char** argv) {
             for (int c = 0; c < 3; ++c)
                 bgr[y * stride + x * 3 + c] =
                         pixels[(y * width + x) * 3 + 2 - c];
-    aicore_map_anything_free_buffer(pixels);
+    aicore_multi_view_recon_free_buffer(pixels);
     aicore_image_view image{bgr.data(), width, height, stride,
                             AICORE_IMAGE_BGR8};
     std::vector<float> quads;

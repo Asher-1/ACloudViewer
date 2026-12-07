@@ -1,0 +1,6 @@
+<RCC>
+    <qresource prefix="/CC/plugin/qMultiViewRecon">
+        <file>info.json</file>
+        <file>images/qMultiViewRecon.svg</file>
+    </qresource>
+</RCC>

@@ -9,7 +9,7 @@
 // with warmups and p50/p95 reporting. The comparison counterpart is the
 // official PaddleOCR pipeline running the same PNG on the same host
 // (core/AICore/scripts/bench_paddle_official.py); the image is decoded
-// through the public aicore_map_anything_load_path_rgb helper so the tool
+// through the public aicore_multi_view_recon_load_path_rgb helper so the tool
 // needs no codec of its own.
 //
 // usage: bench_ocr <image> <det.gguf> <rec.gguf> <device> <threads>
@@ -28,7 +28,7 @@
 #include <string>
 #include <vector>
 
-#include "aicore/map_anything_capi.h"
+#include "aicore/multi_view_recon_capi.h"
 #include "aicore/ocr_capi.h"
 
 namespace {
@@ -73,7 +73,8 @@ int main(int argc, char** argv) {
 
     uint8_t* rgb = nullptr;
     int32_t w = 0, h = 0;
-    if (aicore_map_anything_load_path_rgb(image, &rgb, &w, &h) != 0 || !rgb) {
+    if (aicore_multi_view_recon_load_path_rgb(image, &rgb, &w, &h) != 0 ||
+        !rgb) {
         std::fprintf(stderr, "bench_ocr: failed to decode %s\n", image);
         return 1;
     }
@@ -220,6 +221,6 @@ int main(int argc, char** argv) {
             percentile(postGraphBoundary, 0.50), percentile(timingGap, 0.50),
             warmups, iters);
     aicore_ocr_context_destroy(ctx);
-    aicore_map_anything_free_buffer(rgb);
+    aicore_multi_view_recon_free_buffer(rgb);
     return 0;
 }

@@ -52,8 +52,8 @@ Old batch backports are already superseded in the candidate: pristine 0.27.0
 CPU transpose convolution loops over all batches in `src/ggml-cpu/ops.cpp`,
 and Metal `src/ggml-metal/kernels/conv.metal` derives `batch` from the third
 grid coordinate, offsets the input by that batch, and writes through `nb3`.
-The v0.21 Metal batch-index change in `map_anything_merged` must therefore be
-dropped when rebasing; it is not a remaining correctness fix. The separate
+The v0.21 Metal batch-index change in `multi_view_recon_merged` must therefore
+be dropped when rebasing; it is not a remaining correctness fix. The separate
 Metal input-channel parallel tree reduction in `metal_merged` is still a
 performance change, with a different accumulation order. It is now ported in
 `llama-patches/0007-acv-metal-operators.patch`, but has not been measured

@@ -166,7 +166,7 @@
         "deeplsd",
         "trellis",
         "sam3d",
-        "map_anything",
+        "multi_view_recon",
         "gkd",
         "lightglue",
         "loma",
@@ -183,7 +183,7 @@
       "id": "sacre-coeur-2",
       "tasks": [
         "gaussian",
-        "map_anything",
+        "multi_view_recon",
         "lightglue",
         "loma"
       ],
@@ -6478,8 +6478,8 @@
       "tasks": [
         "querysplat"
       ],
-      "relative_path": "map_anything_models/vggt-omega-1b-512-q8_0.gguf",
-      "url": "https://huggingface.co/Asher-1/map_anything_vggt/resolve/main/vggt-omega-1b-512-q8_0.gguf",
+      "relative_path": "multi_view_recon_models/vggt-omega-1b-512-q8_0.gguf",
+      "url": "https://huggingface.co/Asher-1/multi_view_recon/resolve/main/vggt-omega-1b-512-q8_0.gguf",
       "sha256": "ba2080acca9ddc28f96fe2ba58c08116c34696672d23f4cdab74dc4623f5fc80",
       "size_bytes": 1316485984
     },
@@ -6488,8 +6488,8 @@
       "tasks": [
         "querysplat"
       ],
-      "relative_path": "map_anything_test_data/courtyard.zip",
-      "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/map_anything_vggt_test_data/courtyard.zip",
+      "relative_path": "multi_view_recon_test_data/courtyard.zip",
+      "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/multi_view_recon_test_data/courtyard.zip",
       "sha256": "66c01bfacf64f94ecde41183d8dd6cd6c7793c61791360d2c77f50a8d20a1d27",
       "size_bytes": 757629318,
       "archive": true,
@@ -6551,8 +6551,8 @@
       "tasks": [
         "querysplat"
       ],
-      "relative_path": "map_anything_models/vggt-omega-1b-512-f16.gguf",
-      "url": "https://huggingface.co/Asher-1/map_anything_vggt/resolve/main/vggt-omega-1b-512-f16.gguf",
+      "relative_path": "multi_view_recon_models/vggt-omega-1b-512-f16.gguf",
+      "url": "https://huggingface.co/Asher-1/multi_view_recon/resolve/main/vggt-omega-1b-512-f16.gguf",
       "sha256": "e6b074a823e59bf2902982ec9ad643580e66320be247f85dcfb7cd13e1fe9ea8",
       "size_bytes": 2290343200
     },
@@ -6561,8 +6561,8 @@
       "tasks": [
         "querysplat"
       ],
-      "relative_path": "map_anything_models/vggt-omega-1b-512-f32.gguf",
-      "url": "https://huggingface.co/Asher-1/map_anything_vggt/resolve/main/vggt-omega-1b-512-f32.gguf",
+      "relative_path": "multi_view_recon_models/vggt-omega-1b-512-f32.gguf",
+      "url": "https://huggingface.co/Asher-1/multi_view_recon/resolve/main/vggt-omega-1b-512-f32.gguf",
       "sha256": "e4ea47089fc2765f32b0a728e71b171158dff3c81d7893b95db7c828ac4a8854",
       "size_bytes": 4575356288
     },
@@ -8892,7 +8892,7 @@
       "sha256": "d5c4648e2af4af53523c50c37e7e7d15ba5c7ae11a5a6c9922610537ece03c80",
       "size_bytes": 20394651,
       "archive": true,
-      "description": "qMapAnything pi4 page Use Test Data archive: the seven official Pi4 Space (huggingface.co/spaces/yyfz233/Pi4, revision 37c4217343ca5bbf19cd49716437d0dbee23786e) examples/ catalog clips, byte-identical to the Space LFS objects (catalog.json inside the archive pins the per-example stride / cover frame). Plugin UI demo data only - no AICore probe consumes it, so tasks stays empty and the members are covered by the plugin test row.",
+      "description": "qMultiViewRecon pi4 page Use Test Data archive: the seven official Pi4 Space (huggingface.co/spaces/yyfz233/Pi4, revision 37c4217343ca5bbf19cd49716437d0dbee23786e) examples/ catalog clips, byte-identical to the Space LFS objects (catalog.json inside the archive pins the per-example stride / cover frame). Plugin UI demo data only - no AICore probe consumes it, so tasks stays empty and the members are covered by the plugin test row.",
       "extracted_files": [
         {
           "relative_path": "pi4_examples/catalog.json",
@@ -9293,10 +9293,10 @@
       "default_model": "freesplatter_models/freesplatter-scene-q8_0.gguf"
     },
     {
-      "id": "map_anything",
-      "task": "map_anything",
-      "selector": "map_anything_models/.*\\.gguf",
-      "session": "MapAnythingSession",
+      "id": "multi_view_recon",
+      "task": "multi_view_recon",
+      "selector": "multi_view_recon_models/.*\\.gguf",
+      "session": "MultiViewReconSession",
       "method": "infer",
       "models": {
         "model_path": "{model}"
@@ -9312,7 +9312,7 @@
         }
       ],
       "call": {},
-      "default_model": "map_anything_models/dust3r-q6_K.gguf"
+      "default_model": "multi_view_recon_models/dust3r-q6_K.gguf"
     },
     {
       "id": "gkd",
@@ -9859,7 +9859,7 @@
       "method": "infer",
       "models": {
         "decoder_path": "{model}",
-        "encoder_path": "map_anything_models/vggt-omega-1b-512-{quant}.gguf"
+        "encoder_path": "multi_view_recon_models/vggt-omega-1b-512-{quant}.gguf"
       },
       "inputs": [
         {
@@ -9890,7 +9890,7 @@
       "method": "infer",
       "models": {
         "decoder_path": "{model}",
-        "encoder_path": "map_anything_models/vggt-omega-1b-512-q8_0.gguf",
+        "encoder_path": "multi_view_recon_models/vggt-omega-1b-512-q8_0.gguf",
         "lpips_path": "querysplat_models/lpips-vgg-f32.gguf"
       },
       "inputs": [

@@ -897,6 +897,15 @@ The current official module re-verification receipts are in `build_app/Testing/`
   normally, and `mapanything-consumer-{configure,build}-v1.log` succeeded;
   `automation-l3-schema-formal-green-v1.log` is now all 17 schemas PASS with no
   skips.
+  The three `MAPANYTHING`/`mapanything` spellings above are the pre-rename names
+  of this plugin, kept verbatim because that is what the evidence was recorded
+  under: `PLUGIN_STANDARD_QMAPANYTHING` -> `PLUGIN_STANDARD_QMULTIVIEWRECON`,
+  `QMAPANYTHING_PLUGIN` -> `QMULTIVIEWRECON_PLUGIN`, plugin directory
+  `qMapAnything` -> `qMultiViewRecon` (the 2026-12-06/08 rename work, shipped
+  as one squashed commit on `users/dahailu/v3.9.5`).
+  `mapanything-consumer-{configure,build}-v1.log` were transient
+  build logs and are not tracked, so grep them through the current option name
+  instead.
   It does not replace a cross-platform installer, packaged GUI L4 or independent
   model release evidence.
   The official PA100K archive was verified against independently pre-recorded

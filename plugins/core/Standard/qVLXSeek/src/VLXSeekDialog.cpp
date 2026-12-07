@@ -114,7 +114,7 @@ VLXSeekDialog::VLXSeekDialog(QWidget* parent) : QDialog(parent) {
     // input column so its height is absorbed by the existing rows instead of
     // adding a row of its own. The annotated result is visualized through the
     // DB tree ccImage export instead of a second dialog panel, matching
-    // qMapAnything/qQuerySplat.
+    // qMultiViewRecon/qQuerySplat.
     auto* previewColumn = new QVBoxLayout();
     previewColumn->setContentsMargins(0, 0, 0, 0);
     m_inputPreview = new ecvClickableImageLabel(this);

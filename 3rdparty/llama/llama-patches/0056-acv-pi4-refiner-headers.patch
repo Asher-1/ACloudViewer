@@ -357,7 +357,7 @@ new file mode 100644
 +        const ggml_tensor * rd, void * out_rd, size_t rd_bytes);
 +
 +// ACV 0047 (upstream 0019, lev14 Gap1 S4): the pi4 refiner index FILL on
-+// device — the twin of fill_refiner_indices (Pi4Impl, map_anything_graph.cpp)
++// device — the twin of fill_refiner_indices (Pi4Impl, multi_view_recon_graph.cpp)
 +// AFTER a ggml_vk_refiner_pool_chain call on the same inputs: it turns the
 +// chain's slot coordinates / tables / member indices into every graph-B index
 +// tensor the host used to upload (~47 ms/iter of host work on the Vulkan path).

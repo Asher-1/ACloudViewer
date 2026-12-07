@@ -207,7 +207,7 @@ OpenCV, exceptions, backend handles and ggml types never cross the ABI:
 - `aicore/pipeline_timing.h` — common stage-timing contract reported through `valid_fields`
 - `aicore/runtime_capi.h` — idempotent process-runtime cleanup (`aicore_runtime_shutdown`)
 - `aicore/asset_digests.h`, `aicore/model_catalog_capi.h` — pinned SHA-256 model catalog and cache resolution
-- Per-task C APIs — `yolo_capi.h`, `sam3_capi.h`, `sam3d_capi.h`, `rfdetr_capi.h`, `rmbg_capi.h`, `ocr_capi.h`, `table_capi.h`, `tagging_capi.h`, `relation_capi.h`, `gkd_capi.h`, `vlx_seek_capi.h`, `facedetect_capi.h`, `lightglue_capi.h`, `aliked_capi.h`, `deeplsd_capi.h`, `trellis_capi.h`, `instantmesh_capi.h`, `querysplat_capi.h`, `map_anything_capi.h`, `lingbot_capi.h`, `openpcdet_capi.h`, plus `backend_capi.h` and `inference_log.h`
+- Per-task C APIs — `yolo_capi.h`, `sam3_capi.h`, `sam3d_capi.h`, `rfdetr_capi.h`, `rmbg_capi.h`, `ocr_capi.h`, `table_capi.h`, `tagging_capi.h`, `relation_capi.h`, `gkd_capi.h`, `vlx_seek_capi.h`, `facedetect_capi.h`, `lightglue_capi.h`, `aliked_capi.h`, `deeplsd_capi.h`, `trellis_capi.h`, `instantmesh_capi.h`, `querysplat_capi.h`, `multi_view_recon_capi.h`, `lingbot_capi.h`, `openpcdet_capi.h`, plus `backend_capi.h` and `inference_log.h`
 
 Each context owns its model/session/cache state; physical backend handles may be
 shared through `BackendLease`. Task behavior is configured through options, never
@@ -248,7 +248,7 @@ task-local environment variables.
 | [qInstantMesh](../../guides/plugins/qInstantMesh.html) | Single image → textured 3D mesh | InstantMesh GGUF (14 files) | `PLUGIN_STANDARD_QINSTANTMESH` |
 | [qSAM3D](../../guides/plugins/qSAM3D.html) | Single image → 3D object | SAM 3D Objects GGUF | `PLUGIN_STANDARD_QSAM3D` |
 | [qQuerySplat](../../guides/plugins/qQuerySplat.html) | 2–16 unposed photos → 3DGS scene | QuerySplat + VGGT-Omega GGUF | `PLUGIN_STANDARD_QQUERYSPLAT` |
-| [qMapAnything](../../guides/plugins/qMapAnything.html) | Multi-view metric reconstruction | VGGT-Omega / MapAnything / Pi3 / VGGT-1B / DUSt3R GGUF | `PLUGIN_STANDARD_QMAPANYTHING` |
+| [qMultiViewRecon](../../guides/plugins/qMultiViewRecon.html) | Multi-view metric reconstruction | VGGT-Omega / MapAnything / Pi3 / VGGT-1B / DUSt3R GGUF | `PLUGIN_STANDARD_QMULTIVIEWRECON` |
 | [qLingbotMap](../../guides/plugins/qLingbotMap.html) | Streaming RGB-D reconstruction | LingBot-Map GCT GGUF | `PLUGIN_STANDARD_QLINGBOTMAP` |
 | [qOpenPCDet](../../guides/plugins/qOpenPCDet.html) | LiDAR 3D object detection | OpenPCDet GGUF (54 models) | `PLUGIN_STANDARD_QOPENPCDET` |
 

@@ -33,7 +33,7 @@
 #include "pybind/aicore/lingbot/lingbot.h"
 #include "pybind/aicore/llm/llm.h"
 #include "pybind/aicore/loma/loma.h"
-#include "pybind/aicore/map_anything/map_anything.h"
+#include "pybind/aicore/multi_view_recon/multi_view_recon.h"
 #include "pybind/aicore/ocr/ocr.h"
 #include "pybind/aicore/openpcdet/open_pc_det.h"
 #include "pybind/aicore/querysplat/query_splat.h"
@@ -85,7 +85,7 @@ void pybind_aicore(pybind11::module& m) {
     pybind_aicore_gkd_Gkd(ai);
     pybind_aicore_florence2_VisionLanguage(ai);
     pybind_aicore_grounding_Grounding(ai);
-    pybind_aicore_map_anything_MapAnything(ai);
+    pybind_aicore_multi_view_recon_MultiViewRecon(ai);
     pybind_aicore_querysplat_QuerySplat(ai);
     pybind_aicore_loma_Loma(ai);
     pybind_aicore_relation_Relation(ai);

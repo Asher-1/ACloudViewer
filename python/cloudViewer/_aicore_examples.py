@@ -292,7 +292,7 @@ def _execute(ai, recipe, model_paths, input_paths, device, timings):
                                           ])
             elif kind == "LlmSession":
                 result = method(images=images, **call)
-            elif kind in ("GaussianSession", "MapAnythingSession",
+            elif kind in ("GaussianSession", "MultiViewReconSession",
                           "QuerySplatSession", "LingbotSession",
                           "WeVisOneSession"):
                 tto_steps = int(call.pop(
@@ -393,7 +393,7 @@ def _install(ai):
             paths = custom["input_paths"]
             if paths is not None:
                 kind = recipes[0]["session"]
-                if kind not in ("GaussianSession", "MapAnythingSession",
+                if kind not in ("GaussianSession", "MultiViewReconSession",
                                 "QuerySplatSession", "LingbotSession",
                                 "WeVisOneSession", "LlmSession"):
                     expected = len(recipes[0]["inputs"])

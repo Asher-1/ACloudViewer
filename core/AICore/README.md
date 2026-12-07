@@ -94,7 +94,7 @@ borrowed pixels + width/height + row stride + channel format
 | `lingbot_capi.h` | LingBot-Map (GCT) streaming 3D reconstruction: depth, pose, native sky masking |
 | `llm_capi.h` | Local chat LLM / VLM generation over the pinned libllama + libmtmd (optional mmproj, streaming, cancel, stop sequences); contract in [`docs/llm_vlm_task_design.md`](docs/llm_vlm_task_design.md) |
 | `loma_capi.h` | LoMa feature detection, description, and matching (COLMAP-aligned) |
-| `querysplat_capi.h` | QuerySplat multi-view image-to-3DGS prediction: VGGT-Omega encoder (in-tree map_anything builder), decoder graph, gsplat-semantics CPU rendering, KV-memory TTO, 3DGS PLY / cameras JSON / depth point-cloud exports; accuracy gates in the validation manifest |
+| `querysplat_capi.h` | QuerySplat multi-view image-to-3DGS prediction: VGGT-Omega encoder (in-tree multi_view_recon builder), decoder graph, gsplat-semantics CPU rendering, KV-memory TTO, 3DGS PLY / cameras JSON / depth point-cloud exports; accuracy gates in the validation manifest |
 | `rfdetr_capi.h` | RF-DETR detection and segmentation |
 | `rmbg_capi.h` | RMBG alpha matte and RGBA composition |
 | `sam3_capi.h` | SAM3 segmentation and tracking |

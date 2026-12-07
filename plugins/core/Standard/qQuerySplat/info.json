@@ -30,11 +30,11 @@
     },
     {
       "text": "Encoder models",
-      "url": "https://huggingface.co/Asher-1/map_anything_vggt"
+      "url": "https://huggingface.co/Asher-1/multi_view_recon"
     },
     {
-      "text": "Shared test data (the same multi-view scene bundles the MapAnything plugin consumes; courtyard's first four frames are byte-identical to the official QuerySplat eval inputs)",
-      "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/tag/map_anything_vggt_test_data"
+      "text": "Shared test data (the same multi-view scene bundles the MultiViewRecon plugin consumes; courtyard's first four frames are byte-identical to the official QuerySplat eval inputs)",
+      "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/tag/multi_view_recon_test_data"
     }
   ]
 }

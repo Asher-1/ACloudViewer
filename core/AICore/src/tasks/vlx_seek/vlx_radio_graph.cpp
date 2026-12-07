@@ -99,7 +99,7 @@ struct RadioGraph::Impl {
     ggml_cgraph* graph = nullptr;
     ggml_gallocr* allocr = nullptr;
     // Inputs live in their own context + buffer, allocated BEFORE the graph
-    // pool (map-anything pattern) so gallocr skips them and their addresses
+    // pool (multi-view-recon pattern) so gallocr skips them and their addresses
     // survive across runs.
     ggml_context* ictx = nullptr;
     ggml_backend_buffer* ibuf = nullptr;

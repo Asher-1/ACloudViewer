@@ -488,8 +488,8 @@ aicore_add_capi_test(test_deeplsd_capi_load deeplsd LABELS capi;model)
 aicore_add_capi_test(test_gkd_capi_contract gkd)
 aicore_add_capi_test(test_gkd_capi_load gkd LABELS capi;model)
 aicore_add_capi_test(test_anycalib_capi_contract anycalib)
-aicore_add_capi_test(test_map_anything_capi_contract map_anything)
-aicore_add_capi_test(test_map_anything_capi_load map_anything LABELS capi;model)
+aicore_add_capi_test(test_multi_view_recon_capi_contract multi_view_recon)
+aicore_add_capi_test(test_multi_view_recon_capi_load multi_view_recon LABELS capi;model)
 aicore_add_capi_test(test_querysplat_capi querysplat
     LIBS Qt::Core LABELS capi;model)
 aicore_add_capi_test(test_querysplat_tto_matmul querysplat
@@ -503,9 +503,9 @@ if(TARGET AICore_test)
     # These task sources are not part of the shared white-box library.
     target_sources(test_querysplat_lpips PRIVATE
         ../src/tasks/querysplat/querysplat_lpips_graph.cpp
-        ../src/tasks/map_anything/map_anything_backend.cpp
-        ../src/tasks/map_anything/map_anything_common.cpp
-        ../src/tasks/map_anything/map_anything_gguf_loader.cpp)
+        ../src/tasks/multi_view_recon/multi_view_recon_backend.cpp
+        ../src/tasks/multi_view_recon/multi_view_recon_common.cpp
+        ../src/tasks/multi_view_recon/multi_view_recon_gguf_loader.cpp)
 endif()
 aicore_add_capi_test(test_querysplat_preprocess querysplat LIBS gtest_main)
 target_sources(test_querysplat_preprocess PRIVATE
@@ -521,9 +521,15 @@ target_include_directories(test_querysplat_npz PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 # Candidate half of the upstream cpp_ggml frames parity gate (NOT a ctest: it
 # needs the external vggt-cli reference; driven by the manifest row
-# map_anything-upstream-frames via run_map_anything_upstream_parity.py).
-aicore_add_capi_tool(test_map_anything_upstream_frames
-    map_anything/test_map_anything_upstream_frames.cpp)
+# multi_view_recon-upstream-frames via run_multi_view_recon_upstream_parity.py).
+aicore_add_capi_tool(test_multi_view_recon_upstream_frames
+    multi_view_recon/test_multi_view_recon_upstream_frames.cpp)
+# Candidate half of the images parity gate: both programs decode and resample
+# the same lossless files (run_images / cpp_ggml --images), so this one needs no
+# frames.bin hand-off. Same external-reference contract as above; driven by
+# run_multi_view_recon_upstream_parity.py --input-mode images.
+aicore_add_capi_tool(test_multi_view_recon_upstream_images
+    multi_view_recon/test_multi_view_recon_upstream_images.cpp)
 
 aicore_add_capi_test(test_lingbot_capi_contract lingbot)
 aicore_add_capi_test(test_lingbot_capi_load lingbot LABELS capi;model)
@@ -1436,7 +1442,7 @@ function(aicore_configure_model_test_assets)
             test_facedetect_contexts_capi
             test_rmbg_capi_performance
             test_gkd_capi_load
-            test_map_anything_capi_load
+            test_multi_view_recon_capi_load
             test_table_capi_e2e
             test_ocr_capi_e2e
             test_attribute_capi_e2e)
@@ -1696,8 +1702,9 @@ if(Python3_EXECUTABLE AND NOT CMAKE_CROSSCOMPILING)
         test_rmbg_capi_performance
         bench_sam3_backend_acceptance
         test_gkd_capi_load
-        test_map_anything_capi_load
-        test_map_anything_upstream_frames
+        test_multi_view_recon_capi_load
+        test_multi_view_recon_upstream_frames
+test_multi_view_recon_upstream_images
         test_lingbot_capi_load
         test_reid_capi_load
         test_yolo_capi_performance
@@ -1863,10 +1870,10 @@ set_tests_properties(test_instantmesh_synth_reference_contract PROPERTIES
                 --root ${CMAKE_SOURCE_DIR})
     set_tests_properties(test_relation_dependency_closure PROPERTIES
         LABELS "fast;validation")
-    aicore_add_registered_test(NAME test_map_anything_upstream_parity_runner
+    aicore_add_registered_test(NAME test_multi_view_recon_upstream_parity_runner
         COMMAND ${Python3_EXECUTABLE}
-                ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/test_run_map_anything_upstream_parity.py)
-    set_tests_properties(test_map_anything_upstream_parity_runner PROPERTIES
+                ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/test_run_multi_view_recon_upstream_parity.py)
+    set_tests_properties(test_multi_view_recon_upstream_parity_runner PROPERTIES
         LABELS "fast;validation" SKIP_RETURN_CODE 77)
 
     aicore_add_registered_test(NAME test_querysplat_comparator_contract
