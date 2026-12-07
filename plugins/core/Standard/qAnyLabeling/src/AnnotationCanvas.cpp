@@ -368,6 +368,7 @@ void drawAnnotationAttributes(QPainter& painter,
     painter.setFont(
             QFont(QStringLiteral("Arial"), fontSize > 0 ? fontSize : 8));
     const QFontMetrics metrics(painter.font());
+    const auto verticalMetrics = qtCompatFontHeightMetrics(painter.font());
     QStringList lines;
     for (auto it = attributes.constBegin(); it != attributes.constEnd(); ++it) {
         QString value = it.value().toVariant().toString();
@@ -382,7 +383,7 @@ void drawAnnotationAttributes(QPainter& painter,
     for (const QString& line : lines)
         width = std::max(width, QTCOMPAT_FONTMETRICS_WIDTH(metrics, line));
     width += 2 * paddingX;
-    const int height = lines.size() * metrics.height() + 2 * paddingY;
+    const int height = lines.size() * verticalMetrics.height + 2 * paddingY;
     const QRectF bbox = attributeTransform.mapRect(shapeBounds(shape));
     double left = bbox.right() + 6;
     if (left + width > bounds.right() + 1) left = bbox.left() - 6 - width;
@@ -399,10 +400,10 @@ void drawAnnotationAttributes(QPainter& painter,
     painter.drawRoundedRect(box, 4.0, 4.0);
     painter.setPen(annotationConfig::color("canvas/attributes/text_color"));
     for (int i = 0; i < lines.size(); ++i)
-        painter.drawText(
-                QPointF(left + paddingX, top + paddingY + metrics.ascent() +
-                                                 i * metrics.height()),
-                lines[i]);
+        painter.drawText(QPointF(left + paddingX,
+                                 top + paddingY + verticalMetrics.ascent +
+                                         i * verticalMetrics.height),
+                         lines[i]);
     painter.restore();
 }
 

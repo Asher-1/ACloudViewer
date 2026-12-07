@@ -31,8 +31,10 @@ public:
                 const std::vector<std::string>& classes = {},
                 const std::vector<std::array<float, 4>>& visual_prompts = {},
                 bool letterbox_auto = true,
-                int mask_policy = 0);
+                int mask_policy = 0,
+                const std::string& attention_accumulation = "upstream");
     ~YoloSession();
+    std::string GetAttentionAccumulation() const;
     YoloResult Detect(const aicore_image_view& image);
     SegmentationResult Segment(const aicore_image_view& image);
     PoseResult Pose(const aicore_image_view& image);

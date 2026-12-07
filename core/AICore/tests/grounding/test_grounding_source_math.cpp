@@ -82,6 +82,17 @@ TEST(GroundingSourceMath, DecoderLogisticPacket) {
     float output[16];
     source_math::logistic(input, output, 16);
     for (int i = 0; i < 16; ++i) EXPECT_EQ(bits(output[i]), expected[i]) << i;
+
+    // Independent ONNX Runtime 1.28.0 Sigmoid outputs. Saturated scores tie
+    // at zero, which makes SAM2's first-mask selection observable.
+    float saturated[] = {-80.f, -25.f, -20.f, -18.f, -17.f,
+                         -16.f, -15.f, -14.f, -13.f, -10.f};
+    const uint32_t saturated_expected[] = {
+            0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x33c00000u,
+            0x33800000u, 0x34c00000u, 0x35500000u, 0x36160000u, 0x383e6000u};
+    source_math::logistic(saturated, saturated, 10);
+    for (int i = 0; i < 10; ++i)
+        EXPECT_EQ(bits(saturated[i]), saturated_expected[i]) << i;
 }
 
 TEST(GroundingSourceMath, ProposalLogPacketBoundaries) {

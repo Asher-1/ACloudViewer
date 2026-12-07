@@ -1342,21 +1342,32 @@ def main():
         reference, canvas, provenance = xanylabeling_reference(args, rgb)
         identity.update(provenance)
     else:
+        import torch
         from ultralytics import YOLO
         import ultralytics
         if not Path(ultralytics.__file__).resolve().is_relative_to(
                 args.source.resolve()):
             raise RuntimeError("wrong ultralytics module loaded")
+        torch.set_num_threads(args.threads)
+        torch.set_num_interop_threads(1)
         # Original checkpoint inference uses stride-reduced rectangular padding.
         model = YOLO(str(args.checkpoint))
-        official = model.predict(source=rgb[:, :, ::-1].copy(),
-                                 imgsz=args.size,
-                                 rect=True,
-                                 conf=args.confidence,
-                                 iou=args.iou,
-                                 max_det=300,
-                                 device="cpu",
-                                 verbose=False)[0]
+        official = model.predict(
+            source=rgb[:, :, ::-1].copy(),
+            imgsz=args.size,
+            rect=True,
+            conf=args.confidence,
+            iou=args.iou,
+            max_det=300,
+            # A resolved device preserves the requested
+            # thread budget in upstream select_device.
+            device=torch.device("cpu"),
+            verbose=False)[0]
+        identity["reference_intra_op_threads"] = torch.get_num_threads()
+        identity["reference_inter_op_threads"] = torch.get_num_interop_threads()
+        if (torch.get_num_threads() != args.threads or
+                torch.get_num_interop_threads() != 1):
+            raise RuntimeError("official reference changed its thread budget")
         reference = official.boxes.data.cpu().numpy().astype(float).tolist()
         canvas = list(
             model.predictor.pre_transform([rgb[:, :, ::-1]])[0].shape[:2])

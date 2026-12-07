@@ -105,13 +105,48 @@ bool quantize_gguf(const std::string& input_gguf,
     }
 
     const int64_t n_tensors = gguf_get_n_tensors(src);
+    int64_t arch_key = gguf_find_key(src, "general.architecture");
+    if (arch_key < 0) arch_key = gguf_find_key(src, "sam3.arch");
+    const bool sam2_q8 =
+            qtype == GGML_TYPE_Q8_0 && arch_key >= 0 &&
+            gguf_get_kv_type(src, arch_key) == GGUF_TYPE_STRING &&
+            std::strcmp(gguf_get_val_str(src, arch_key), "sam2") == 0;
+    int final_stage_block = 0;
+    if (sam2_q8) {
+        const int64_t stages = gguf_find_key(src, "sam3.hparams.hiera_stages");
+        if (stages < 0 || gguf_get_kv_type(src, stages) != GGUF_TYPE_ARRAY ||
+            gguf_get_arr_type(src, stages) != GGUF_TYPE_INT32 ||
+            gguf_get_arr_n(src, stages) != 4) {
+            AICORE_LOG_ERROR("[sam3] ",
+                             "quantize: SAM2 Q8 requires four Hiera stages\n");
+            gguf_free(src);
+            ggml_free(meta_ctx);
+            return false;
+        }
+        const auto* depths =
+                static_cast<const int32_t*>(gguf_get_arr_data(src, stages));
+        for (int i = 0; i < 4; ++i) {
+            if (depths[i] <= 0 || depths[i] > 256) {
+                AICORE_LOG_ERROR("[sam3] ",
+                                 "quantize: invalid SAM2 Hiera stage depth\n");
+                gguf_free(src);
+                ggml_free(meta_ctx);
+                return false;
+            }
+            if (i < 3) final_stage_block += depths[i];
+        }
+    }
     AICORE_LOG_PRINT("[sam3] ", "quantize: %lld tensors -> %s\n",
                      (long long)n_tensors, ggml_type_name(qtype));
 
     // ── Output GGUF: copy all metadata, set the weight-type KV ──────────
     gguf_context* out = gguf_init_empty();
     gguf_set_kv(out, src);
+    gguf_remove_key(out, "sam3.quantization_policy");
     gguf_set_val_i32(out, "sam3.ftype", (int32_t)qtype);
+    if (sam2_q8)
+        gguf_set_val_str(out, "sam3.quantization_policy",
+                         "sam2-q8-high-resolution-float-v1");
 
     const int blk_size = ggml_blck_size(qtype);
 
@@ -158,7 +193,25 @@ bool quantize_gguf(const std::string& input_gguf,
         ggml_type out_type = src_t->type;
         std::vector<uint8_t> bytes;
 
-        const bool quant = should_quantize(name, src_t->type) &&
+        // Preserve the high-resolution feature stages and prompt decoder:
+        // rounding there changes near-zero negative-point mask boundaries.
+        // The final Hiera stage and tracking weights still use Q8 storage.
+        int block = -1;
+        const bool sensitive =
+                sam2_q8 &&
+                (std::strncmp(name, "sam_dec.", 8) == 0 ||
+                 (std::sscanf(name, "hiera.blocks.%d.", &block) == 1 &&
+                  block < final_stage_block));
+        if (sensitive && ggml_is_quantized(src_t->type)) {
+            AICORE_LOG_ERROR(
+                    "[sam3] ",
+                    "quantize: regenerate SAM2 Q8 from floating weights; "
+                    "'%s' has already lost precision\n",
+                    name);
+            failed = true;
+            break;
+        }
+        const bool quant = !sensitive && should_quantize(name, src_t->type) &&
                            ggml_n_dims(src_t) == 2 && nrows > 0 &&
                            src_t->ne[0] % blk_size == 0;
 

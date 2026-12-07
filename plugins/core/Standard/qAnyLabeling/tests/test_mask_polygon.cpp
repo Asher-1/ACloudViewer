@@ -113,6 +113,21 @@ TEST(MaskPolygon, RejectsInvalidMaskViews) {
     EXPECT_TRUE(externalMaskContours(mask.data(), width, height, 2).isEmpty());
 }
 
+TEST(MaskPolygon, AutomaticMasksFilterContourAreaBeforeApproximation) {
+    constexpr int width = 12, height = 10, stride = 16;
+    std::vector<uint8_t> mask(stride * height);
+    for (int y = 1; y <= 4; ++y)
+        for (int x = 1; x <= 4; ++x) mask[y * stride + x] = 255;
+    mask[8 * stride + 10] = 255;
+    EXPECT_EQ(externalMaskContours(mask.data(), width, height, stride).size(),
+              2);
+    EXPECT_EQ(
+            externalMaskContours(mask.data(), width, height, stride, 9).size(),
+            1);
+    EXPECT_TRUE(externalMaskContours(mask.data(), width, height, stride, 10)
+                        .isEmpty());
+}
+
 TEST(MaskPolygon, ExternalContoursKeepDiagonalConnectivityAndDiscoveryOrder) {
     constexpr int width = 6, height = 5, stride = 8;
     std::vector<uint8_t> mask(stride * height);

@@ -3032,3 +3032,167 @@ commands, input digest and per-criterion evidence are in
 `build_app/Testing/qany-upstream-alignment-20261206/continuation-08/`.
 Wheel work stays with its separate workspace; qAny status remains
 `PARTIAL_QANY_ONLY`.
+
+
+#### qAny-only formula/editor and current declaration audit — 2026-12-06
+
+Official baseline was refreshed and remains v4.3.4/main
+`52017c623014d5c8f23bce90761d9f1df9a8a9e1`. This supplement adds no model
+checkpoint or inference qualification. The re-run source inventory matches
+166/204 official configurations after verifying the existing OCR classifier
+alias digest; 38 have no source match. All 204 still lack a qualified inference
+consumer in that inventory output. A metadata match is not model availability,
+composed-workflow correctness or numerical acceptance.
+
+The existing PPOCR document owner now supports validated inline LaTeX editing,
+formula cards and inline math in text cards. The exact official formula suite
+passes 11/11, and 42 renderer comparisons pass in a controlled identical
+Matplotlib/font environment. Current Qt5/Qt6 plugin targets build; four focused
+PPOCR CTests each pass three consecutive runs, including multiline visible
+regions, cancellation, unchanged raw source/metadata persistence and stale-source
+rejection. The final optional-PDF Qt6 document test also passes. This completes
+that tested formula-editor implementation range; it does not qualify Paddle
+recognition accuracy. A vertical splitter and optional available-Python
+Matplotlib/Pillow runtime are documented host adaptations.
+
+The controlled Qt6 canvas comparison now passes 50/50 under both Qt6.4.2 and
+6.9.2 after matching the official fontconfig hinting rules and Arial file,
+without production rendering changes or relaxed gates. The nine retained Qt5
+cross-major render failures remain separate. Current point-cloud test mapping
+is 247 covered / 114 adapted / seven excluded declarations, with zero declared
+gaps; mapping is not execution evidence for all adapted user outcomes.
+
+Commands, source/binary digests, final reports and retained failures are in
+`build_app/Testing/qany-upstream-alignment-20261206/continuation-09/`.
+Complete official checkpoint/workflow numerical acceptance, actual remote
+Paddle service, a full fresh application and native Windows/macOS runs remain
+open. Wheel work is outside this continuation; status: `PARTIAL_QANY_ONLY`.
+
+Current point-cloud Qt5 execution passes all seven CTest entries. The original
+aggregate has 219 inner passes and one optional native-fixture skip; the full
+156-case UI suite then passes three times without skips when given the frozen
+official KITTI fixture and a composited screenshot output. These are host
+workflow results only. The explicit same-fontconfig Qt5 canvas experiment
+still fails nine cross-major cases; it remains separate from the controlled
+50/50 Qt6 result. Logs, fixture/binary hashes and the screenshot are retained
+in continuation-09.
+
+#### qAny-only current Qt canvas/workflow supplement — 2026-12-07
+
+The official baseline remains main/v4.3.4
+`52017c623014d5c8f23bce90761d9f1df9a8a9e1`. This supplement adds no model
+checkpoint qualification. The shared Qt compatibility owner now aligns Qt5
+scalable-font vertical metrics with Qt6; the actual current plugin/probe
+passes all 50 frozen official canvas comparisons on each Qt major without
+changing numeric gates. All 39 selected current CTests pass three repetitions
+on both Qt5.15.2 and Qt6.4.2. The complete 156-case official-KITTI point-cloud
+UI suite also passes three times on each major, without skips.
+
+These results supersede the unresolved Qt5 canvas status above for that tested
+range. They establish current Linux host-workflow/rendering evidence, not
+official inference accuracy, all adapted outcomes or native platform coverage.
+Commands, source/binary identities, final JUnit and retained negative reports
+are in `build_app/Testing/qany-upstream-alignment-20261206/continuation-09/`.
+Status remains `PARTIAL_QANY_ONLY`; wheel work stays in its separate workspace.
+
+
+#### qAny-only SAM2 prompt and operator supplement — 2026-12-07
+
+- Official baseline: `52017c623014d5c8f23bce90761d9f1df9a8a9e1` / v4.3.4.
+  The existing SAM2 plugin route now requests multimasks with the public
+  X-AnyLabeling profile and exports its highest-IoU candidate. Hiera MLP uses
+  official erf-GELU for that profile; NATIVE/CAMERA behavior is unchanged.
+- Actual F32/F16 tiny negative-point CPU masks pass the existing official gate
+  (IoU above 0.9975). Q8 negative-point mask IoU 0.777268094 still fails the
+  0.98 gate. No catalog registration, quantization label or threshold changes
+  convert that failure to a pass.
+- Three existing tiny-F16 official point/box/edge-crop scenarios pass on each
+  of CPU, Vulkan0 and CUDA0 with repeated inference and process stability.
+  Both Qt majors pass the actual Q8 prompt UI and public-contract regression
+  three times. This is scoped execution evidence, not all-model qualification.
+- Commands, digests, original selection/activation failures, current masks,
+  backend reports and cache/runtime diagnostics: `continuation-09` under
+  `build_app/Testing/qany-upstream-alignment-20261206/`. Full checkpoint and
+  composed-workflow coverage remains partial; wheel work is excluded.
+
+- Negative-point backend supplement: the same F16 fixture also passes on
+  CUDA0 (IoU 0.997583374) and Vulkan0 (0.995334620). Q8 remains below the
+  unchanged gate on all three backends: CPU 0.777268094, CUDA0 0.777636917,
+  Vulkan0 0.812376823. The report preserves per-backend masks, scores, model
+  and loaded-library hashes in `sam2-current-negative-acceptance.json`;
+  backend agreement does not replace official numerical accuracy.
+
+
+#### qAny-only SAM2 automatic-mask/crop supplement — 2026-12-07
+
+The official baseline remains main/v4.3.4
+`52017c623014d5c8f23bce90761d9f1df9a8a9e1`. The existing SAM2/SAM3 owner now
+provides public typed AMG and shared crop paths; Grounding and qAnyLabeling
+reuse them. Tiny-F16 automatic masks pass the canonical CPU/Vulkan/CUDA gates
+for 4x4 and official-default 32x32 grids, with exactly 21 ordered default-grid
+masks (minimum IoU 0.999503968, unchanged >=0.98 gate). Independent references
+use the official default batch of 64; batch-1 output equivalence was checked.
+The three prompt scenarios and four direct official crop comparisons per
+backend pass. Qt5/Qt6 current plugin builds and seven focused CTests per major
+pass three repetitions, including registered-Q8 AMG cancellation and save/reopen.
+
+This qualifies the tested tiny-F16 numerical subset and Q8 UI workflow only.
+The existing Q8 negative-point numerical failure remains open. The fresh
+inventory is still 166/204 source matches, 38 unmatched; those are declaration
+counts, not complete model/workflow acceptance. Full checkpoint identity,
+remaining variants/compositions, native platforms and current-candidate remote
+CI remain unqualified. Commands, input/model/reference and actual binary
+digests, retained failures and reports are under `build_app/Testing/qany-upstream-alignment-20261207/continuation-12/`.
+See `UPSTREAM_PARITY_AUDIT.md` at the matching checkpoint for current open work.
+Status remains `PARTIAL_QANY_ONLY`; wheel delivery is outside this workspace.
+
+
+Q8 negative-point attribution for the current binary: the three native backends still fail the >=0.98
+mask-IoU gate (about 0.778). Exact decoded Q8 weights with floating operators
+improve to about 0.901 but remain failing; isolated encoder-only and
+decoder-only quantized-weight experiments also fail. The F16 controls pass.
+All 149 published Q8 tensors re-encode exactly from F16 and the other 322 are
+unchanged, so storage provenance is accounted for without qualifying Q8
+accuracy. See `UPSTREAM_PARITY_AUDIT.md` and the continuation-12
+`negative-attribution-summary.json`; no threshold/default/catalog change.
+
+
+#### qAny-only SAM2 Q8 precision-repair candidate — 2026-12-07
+
+The fresh official baseline remains main/v4.3.4
+`52017c623014d5c8f23bce90761d9f1df9a8a9e1`. The existing SAM3 quantizer and
+loader now support a SAM2 mixed-precision Q8 policy retaining sensitive
+high-resolution stages and the prompt decoder; official source-profile
+matmul also avoids extra activation quantization. A local conversion from
+the pinned F16 source has SHA-256
+`41d254573dd87e7a36e6fdaa3589a40ab180a85622b52b965548d537d3840495`.
+It passes the original negative-point mask-IoU >= 0.98 gate on actual CPU,
+CUDA0 and Vulkan0 (minimum 0.986332208), with unchanged score tolerance.
+All retained floating bytes and quantized blocks have been checked against
+their source values. This qualifies that regenerated tiny candidate and
+prompt, not every SAM2 quantization or checkpoint.
+
+The published Q8 asset remains unchanged and still fails the same gate even
+with the corrected compute path. A verified replacement still needs release
+and catalog registration; local conversion does not establish downloaded-model
+acceptance. Continuation-12 diagnostics requested as `vulkan:0` actually used
+CUDA0; their retained actual-device fields govern attribution. Fresh actual
+Vulkan0 checks are in continuation-13. See the matching audit section and
+`build_app/Testing/qany-upstream-alignment-20261207/continuation-13/` for exact
+model/input/source/binary identities, commands and original failures. Overall
+status remains `PARTIAL_QANY_ONLY`; the other recorded gaps remain open.
+
+
+The continuation-13 local candidate validation is now complete for the 18
+selected CPU/CUDA/Vulkan point/box/crop/AMG rows, including the official
+default 32x32 grid and two independent processes per row. Final-build
+negative gates, F16 controls and unchanged NATIVE-profile controls pass on
+all three backends. The public quantizer reproduces the recorded mixed-Q8
+artifact byte-for-byte. Absolute official error, added quantization error,
+backend consistency and process stability have separate evidence in
+`continuation-13/report.json` and `continuation-13/final/`.
+
+The published legacy Q8 still fails the permanent negative gate; replacement
+publication/catalog registration remain open. Local GGUF import and the
+existing negative-point/output/crop/save/reopen UI pass on Qt5 and Qt6. Full upstream alignment remains `PARTIAL_QANY_ONLY`; this local result
+does not close other variants, workflows, native platforms or remote CI.

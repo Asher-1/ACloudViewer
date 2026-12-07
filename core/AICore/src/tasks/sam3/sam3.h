@@ -207,6 +207,13 @@ struct sam3_pvs_params {
     bool multimask = false;
 };
 
+// The image is already encoded. False means cancellation or decoder failure;
+// result is empty on failure, including cancellation during post-processing.
+SAM3_API bool sam3_generate_masks(sam3_state& state,
+                                  const sam3_model& model,
+                                  const aicore_sam3_amg_options& options,
+                                  sam3_result& result);
+
 struct sam3_video_params {
     std::string text_prompt;
     float score_threshold = 0.5f;

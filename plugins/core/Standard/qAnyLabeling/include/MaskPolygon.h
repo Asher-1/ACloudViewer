@@ -30,7 +30,8 @@ QVector<QVector<QPointF>> maskPolygons(const uint8_t* data,
 QVector<QVector<QPointF>> externalMaskContours(const uint8_t* data,
                                                int width,
                                                int height,
-                                               size_t rowStride);
+                                               size_t rowStride,
+                                               double minimumArea = 0);
 // OpenCV approxPolyDP(closed=true), with epsilon times arcLength.
 QVector<QPointF> approximateMaskContour(const QVector<QPointF>& contour,
                                         double epsilonFactor);

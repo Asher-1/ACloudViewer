@@ -17,10 +17,12 @@ namespace sam3 {
  *
  * Only matmul (2D) weights whose leading dimension is block-aligned and whose
  * name is not an embedding / bias / norm parameter are quantized — the same
- * rule set the upstream sam3-ggml examples/quantize.cpp applies (which mirrors
- * the register_* macros).  All metadata (arch, hparams, tokenizer) is copied
- * through verbatim and the `sam3.ftype` KV is updated so the output loads
- * identically through aicore_sam3_load_opts / sam3_load_model.
+ * rule set the upstream sam3-ggml examples/quantize.cpp applies. SAM2 Q8
+ * retains the high-resolution Hiera stages and prompt decoder in their source
+ * floating type and requires floating source weights for those tensors.
+ * Metadata (arch, hparams, tokenizer) is copied and the quantization policy and
+ * `sam3.ftype` KV are updated so the output loads identically through
+ * aicore_sam3_load_opts / sam3_load_model.
  *
  * Supported types: "q4_0", "q4_1", "q8_0".
  *

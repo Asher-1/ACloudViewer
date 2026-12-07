@@ -64,7 +64,8 @@ EmbeddingResult ReidSession::Embed(
     if (status != 0)
         throw std::runtime_error(
                 nativeError(aicore_reid_last_error(impl_->context.get())));
-    if (result.count < 0 || result.dimension <= 0 || (result.count && !data))
+    if (result.count < 0 || result.dimension < 0 ||
+        (result.count && (!data || result.dimension == 0)))
         throw std::runtime_error("invalid embedding result");
     if (result.count)
         result.embeddings = copyPlane(data, result.dimension, result.count);

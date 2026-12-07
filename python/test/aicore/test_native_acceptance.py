@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -82,25 +83,26 @@ def test_runtime_identity_rejects_changed_backend(tmp_path):
 
 @pytest.mark.skipif(sys.platform != "linux",
                     reason="Linux ELF packaging contract")
-def test_runtime_identity_preserves_kernels_after_packaging(tmp_path):
-    compiler, patcher = shutil.which("cc"), shutil.which("patchelf")
-    if not compiler or not patcher:
-        pytest.skip(
-            "ELF regression fixture needs the build compiler and patchelf")
+def test_runtime_identity_preserves_kernels_after_packaging(tmp_path, ai):
+    patcher = shutil.which("patchelf")
+    if not patcher:
+        pytest.skip("ELF packaging regression needs the packager's patchelf")
+    import cloudViewer as cv
+    libraries = Path(cv.__file__).resolve().parent / "lib"
     installed = tmp_path / "installed"
     candidate = tmp_path / "build/bin"
     installed.mkdir()
     candidate.mkdir(parents=True)
-    source = tmp_path / "kernel.c"
-    source.write_text("int kernel_value(void) { return 1; }\n")
-    kernel = candidate / "libggml-cpu.so"
-    subprocess.run(
-        [compiler, "-shared", "-fPIC",
-         str(source), "-o",
-         str(kernel)],
-        check=True,
-        capture_output=True)
-    shutil.copyfile(kernel, candidate / "libAICore.so")
+    kernel_name = next(libraries.glob("libggml-cpu*.so")).name
+    for name in ("libAICore.so", kernel_name):
+        library = candidate / name
+        shutil.copyfile(libraries / name, library)
+        # Reuse real wheel ELFs; give the build copy a build-only search path.
+        subprocess.run(
+            [patcher, "--set-rpath", "/build-only/aicore/lib",
+             str(library)],
+            check=True,
+            capture_output=True)
     for library in candidate.iterdir():
         copy = installed / library.name
         shutil.copyfile(library, copy)
@@ -108,16 +110,25 @@ def test_runtime_identity_preserves_kernels_after_packaging(tmp_path):
                         str(copy)],
                        check=True,
                        capture_output=True)
+    kernel = candidate / kernel_name
     original = kernel.read_bytes()
     _check_runtime_identity(installed, tmp_path / "build")
     assert kernel.read_bytes() == original
-    source.write_text("int kernel_value(void) { return 2; }\n")
-    subprocess.run(
-        [compiler, "-shared", "-fPIC",
-         str(source), "-o",
-         str(kernel)],
-        check=True,
-        capture_output=True)
+    # Corrupt an executable PT_LOAD byte, rather than metadata or the ELF
+    # signature. Never load this disposable copy into the test process.
+    assert original[:6] == b"\x7fELF\x02\x01", "Expected ELF64 little-endian"
+    offset = struct.unpack_from("<Q", original, 32)[0]
+    entry_size, count = struct.unpack_from("<HH", original, 54)
+    for index in range(count):
+        kind, flags, start, _, _, size = struct.unpack_from(
+            "<IIQQQQ", original, offset + index * entry_size)
+        if kind == 1 and flags & 1 and size:
+            changed = bytearray(original)
+            changed[start] ^= 1
+            kernel.write_bytes(changed)
+            break
+    else:
+        pytest.fail("No executable segment in the installed ggml CPU backend")
     with pytest.raises(pytest.fail.Exception, match="AICore and ggml"):
         _check_runtime_identity(installed, tmp_path / "build")
 

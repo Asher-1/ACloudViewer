@@ -650,16 +650,18 @@ cloudviewer_add_test(NAME test_qanylabeling_run_path COMMAND test_qanylabeling_r
 set_property(TEST test_qanylabeling_run_path APPEND PROPERTY LABELS "model;e2e")
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_run_path)
 set_tests_properties(test_qanylabeling_run_path PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1200)
-cloudviewer_add_test(NAME test_qanylabeling_sam_negative_run_path
-    COMMAND ${_qal_workspace_test_prefix}
-        $<TARGET_FILE:test_qanylabeling_run_path> $<TARGET_FILE:QANYLABELING_PLUGIN> --sam-negative)
-set_property(TEST test_qanylabeling_sam_negative_run_path APPEND PROPERTY LABELS "model;e2e;graphics")
-cloudviewer_set_plugin_test_env(test_qanylabeling_sam_negative_run_path)
-if(QANYLABELING_XVFB_RUN)
-    set_property(TEST test_qanylabeling_sam_negative_run_path APPEND PROPERTY
-        ENVIRONMENT "QT_QPA_PLATFORM=xcb")
-endif()
-set_tests_properties(test_qanylabeling_sam_negative_run_path PROPERTIES TIMEOUT 1200)
+foreach(_qal_sam_mode IN ITEMS negative amg)
+    cloudviewer_add_test(NAME test_qanylabeling_sam_${_qal_sam_mode}_run_path
+        COMMAND ${_qal_workspace_test_prefix}
+            $<TARGET_FILE:test_qanylabeling_run_path> $<TARGET_FILE:QANYLABELING_PLUGIN> --sam-${_qal_sam_mode})
+    set_property(TEST test_qanylabeling_sam_${_qal_sam_mode}_run_path APPEND PROPERTY LABELS "model;e2e;graphics")
+    cloudviewer_set_plugin_test_env(test_qanylabeling_sam_${_qal_sam_mode}_run_path)
+    if(QANYLABELING_XVFB_RUN)
+        set_property(TEST test_qanylabeling_sam_${_qal_sam_mode}_run_path APPEND PROPERTY
+            ENVIRONMENT "QT_QPA_PLATFORM=xcb")
+    endif()
+    set_tests_properties(test_qanylabeling_sam_${_qal_sam_mode}_run_path PROPERTIES TIMEOUT 1200)
+endforeach()
 cloudviewer_add_test(NAME test_qanylabeling_tagged_run_path COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN> --tagged)
 set_property(TEST test_qanylabeling_tagged_run_path APPEND PROPERTY LABELS "model;e2e")
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_tagged_run_path)

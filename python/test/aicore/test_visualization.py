@@ -34,6 +34,33 @@ def test_overlay_uses_original_pixels_without_mutating_results(visual):
     assert not image.any() and mask[30, 30] == 255
 
 
+@pytest.mark.parametrize("typed", [False, True])
+@pytest.mark.parametrize("nested", [False, True])
+def test_detection_labels_follow_instances(visual, typed, nested):
+    from types import SimpleNamespace
+    from image_visualization import overlay_image
+    image = np.zeros((80, 150, 3), dtype=np.uint8)
+    boxes = [
+        dict(x1=10, y1=10, x2=50, y2=35, score=.9, class_id=79),
+        dict(x1=80, y1=40, x2=130, y2=65, score=.8, class_id=0)
+    ]
+    labels = ["bus", "person"]
+    expected = overlay_image(
+        dict(detections=[
+            dict(box, label=label) for box, label in zip(boxes, labels)
+        ]), image)
+    result = dict(detections=boxes, labels=labels)
+    if typed:
+        result = SimpleNamespace(
+            detections=[SimpleNamespace(**b) for b in boxes], labels=labels)
+    if nested:
+        result = SimpleNamespace(detections=result) if typed else dict(
+            detections=result)
+    np.testing.assert_array_equal(overlay_image(result, image), expected)
+    assert not np.array_equal(expected,
+                              overlay_image(dict(detections=boxes), image))
+
+
 def test_rotated_box_and_ocr_polygon_have_pixel_coordinates(visual):
     from image_visualization import overlay_image
     panel = overlay_image(

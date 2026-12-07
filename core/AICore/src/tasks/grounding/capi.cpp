@@ -102,7 +102,6 @@ struct OwnedSegments {
     DetectionResult detection{nullptr, aicore_grounding_result_free};
     std::vector<MaskResult> masks;
     std::vector<aicore_grounding_segment> segments;
-    std::vector<uint8_t> restored_mask;
 };
 
 std::string trim(const std::string& value) {
@@ -519,40 +518,10 @@ int aicore_grounding_segment_image(
                         "segmentation box must be finite with positive area");
         }
         const size_t count = detect ? owner->detection->detection_count : 1;
-        int crop_x = 0, crop_y = 0;
-        int crop_width = rgb.width, crop_height = rgb.height;
         const bool crop = !detect && request->crop_to_box &&
                           request->point_prompt.use_box;
-        std::vector<aicore_sam3_point> positive, negative;
-        if (crop) {
-            const auto crop_start = Clock::now();
-            const auto& box = request->point_prompt.box;
-            // Match the source's integer box and padding before clipping.
-            const double x1 = std::trunc(double(box.x0));
-            const double y1 = std::trunc(double(box.y0));
-            const double x2 = std::trunc(double(box.x1));
-            const double y2 = std::trunc(double(box.y1));
-            const double pad_x =
-                    std::trunc((x2 - x1) * request->crop_padding_ratio);
-            const double pad_y =
-                    std::trunc((y2 - y1) * request->crop_padding_ratio);
-            crop_x = int(std::clamp(x1 - pad_x, 0., double(rgb.width)));
-            crop_y = int(std::clamp(y1 - pad_y, 0., double(rgb.height)));
-            crop_width =
-                    int(std::clamp(x2 + pad_x, 0., double(rgb.width))) - crop_x;
-            crop_height = int(std::clamp(y2 + pad_y, 0., double(rgb.height))) -
-                          crop_y;
-            require(crop_width > 0 && crop_height > 0,
-                    "grounding crop has no image pixels");
-            const auto& prompt = request->point_prompt;
-            for (int index = 0; index < prompt.n_pos_points; ++index)
-                positive.push_back({prompt.pos_points[index].x - crop_x,
-                                    prompt.pos_points[index].y - crop_y});
-            for (int index = 0; index < prompt.n_neg_points; ++index)
-                negative.push_back({prompt.neg_points[index].x - crop_x,
-                                    prompt.neg_points[index].y - crop_y});
-            timings.preprocess_ms += elapsed(crop_start, Clock::now());
-        }
+        const aicore_image_view rgb_view{rgb.data(), rgb.width, rgb.height,
+                                         rgb.stride(), AICORE_IMAGE_RGB8};
         owner->masks.reserve(count);
         owner->segments.reserve(count);
         for (size_t index = 0; index < count; ++index) {
@@ -563,20 +532,13 @@ int aicore_grounding_segment_image(
                 prompt.use_box = 1;
                 const auto& box = owner->detection->detections[index].box;
                 prompt.box = {box.x1, box.y1, box.x2, box.y2};
-            } else if (crop) {
-                prompt.box.x0 -= crop_x;
-                prompt.box.x1 -= crop_x;
-                prompt.box.y0 -= crop_y;
-                prompt.box.y1 -= crop_y;
-                prompt.pos_points = positive.data();
-                prompt.neg_points = negative.data();
             }
             prompt.multimask = 1;
-            MaskResult masks(aicore_sam3_segment_pvs_rgb(
-                                     segmenter, &prompt,
-                                     rgb.data() + crop_y * rgb.stride() +
-                                             size_t(crop_x) * 3,
-                                     crop_width, crop_height, rgb.stride()),
+            MaskResult masks(crop ? aicore_sam3_segment_pvs_crop_image_view(
+                                            segmenter, &prompt, &rgb_view,
+                                            request->crop_padding_ratio)
+                                  : aicore_sam3_segment_pvs_image_view(
+                                            segmenter, &prompt, &rgb_view),
                              aicore_sam3_seg_result_free);
             require(bool(masks), aicore_sam3_last_error(segmenter));
             require(!aicore_cancel_requested(), "cancelled");
@@ -597,8 +559,8 @@ int aicore_grounding_segment_image(
             }
             require(best >= 0, "SAM returned no segmentation candidates");
             auto mask = aicore_sam3_seg_mask_at(masks.get(), best);
-            require(mask.data && mask.width == crop_width &&
-                            mask.height == crop_height &&
+            require(mask.data && mask.width == rgb.width &&
+                            mask.height == rgb.height &&
                             mask.row_stride_bytes >= size_t(mask.width),
                     "invalid SAM source-image mask");
             aicore_grounding_detection detection{"AUTOLABEL_OBJECT", 1.f, {}};
@@ -606,21 +568,7 @@ int aicore_grounding_segment_image(
                 detection = owner->detection->detections[index];
             else {
                 const auto box = aicore_sam3_seg_det_box_at(masks.get(), best);
-                detection.box = {box.x0 + crop_x, box.y0 + crop_y,
-                                 box.x1 + crop_x, box.y1 + crop_y};
-            }
-            if (crop) {
-                owner->restored_mask.resize(
-                        size_t(image->width) * image->height, 0);
-                for (int row = 0; row < mask.height; ++row)
-                    std::memcpy(owner->restored_mask.data() +
-                                        size_t(row + crop_y) * image->width +
-                                        crop_x,
-                                static_cast<const uint8_t*>(mask.data) +
-                                        row * mask.row_stride_bytes,
-                                mask.width);
-                mask = {owner->restored_mask.data(), image->width,
-                        image->height, size_t(image->width)};
+                detection.box = {box.x0, box.y0, box.x1, box.y1};
             }
             owner->segments.push_back(
                     {detection, aicore_sam3_seg_det_iou_at(masks.get(), best),

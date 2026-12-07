@@ -14,11 +14,13 @@
 #include "FileSystem.h"
 
 /* AICore common runtime (shared dynamic-backend discovery) */
+#include "aicore/runtime_capi.h"
 #include "common/ggml_backend_registry.hpp"
 #include "common/ggml_backend_utils.hpp"
 #include "common/ggml_extend.hpp"
 #include "common/gguf_file_io.hpp"
 #include "common/image_utils.hpp"
+#include "common/source_math.hpp"
 
 /* ggml */
 #include "ggml-alloc.h"
@@ -1996,7 +1998,7 @@ static void sam2_precompute_hiera_metadata(sam3_model& model) {
 }
 
 // Register all SAM2 tensors (Hiera backbone + FPN neck + shared)
-static void sam2_register_tensors(sam3_model& model) {
+static void sam2_register_tensors(sam3_model& model, ggml_context* file_ctx) {
     const auto& hp = model.hparams;
     auto& tensors = model.tensors;
     auto ctx = model.ctx;
@@ -2011,7 +2013,15 @@ static void sam2_register_tensors(sam3_model& model) {
     };
     auto T2 = [&](const std::string& name, int64_t d0,
                   int64_t d1) -> ggml_tensor* {
-        const ggml_type type = (d0 % WBLK == 0) ? WTYPE : GGML_TYPE_F32;
+        // Mixed-precision exports retain sensitive weights in floating point.
+        // The file-wide ftype describes the quantization, not every tensor.
+        const auto* source = ggml_get_tensor(file_ctx, name.c_str());
+        const ggml_type type = ggml_is_quantized(WTYPE) && source &&
+                                               (source->type == GGML_TYPE_F16 ||
+                                                source->type == GGML_TYPE_F32)
+                                       ? source->type
+                               : (d0 % WBLK == 0) ? WTYPE
+                                                  : GGML_TYPE_F32;
         auto* t = ggml_new_tensor_2d(ctx, type, d0, d1);
         ggml_set_name(t, name.c_str());
         tensors[name] = t;
@@ -3600,7 +3610,7 @@ std::shared_ptr<sam3_model> sam3_load_model(const sam3_params& params) {
         }
     } else if (is_sam2) {
         sam2_precompute_hiera_metadata(*model);
-        sam2_register_tensors(*model);
+        sam2_register_tensors(*model, gguf_ctx);
     } else {
         sam3_register_tensors(*model);
     }
@@ -4203,7 +4213,8 @@ static ggml_tensor* sam2_conv_2d(ggml_context* ctx,
 
 // Source-framework compatibility is a property of this context's graph, not
 // of the shared backend. F32 accumulation alone still permits F16 operand
-// staging on CUDA/Vulkan. Promote existing F16 operands and use the runtime's
+// staging on CUDA/Vulkan and activation quantization for quantized weights.
+// Promote operands and use the runtime's
 // strict-F32 route; model storage and the native profile remain unchanged.
 static void sam2_source_precision(struct ggml_context* ctx,
                                   struct ggml_cgraph* graph) {
@@ -4215,7 +4226,8 @@ static void sam2_source_precision(struct ggml_context* ctx,
         nodes.push_back(node);
         if (node->op != GGML_OP_MUL_MAT) continue;
         for (int source = 0; source < 2; ++source) {
-            if (node->src[source]->type == GGML_TYPE_F16) {
+            if (node->src[source]->type == GGML_TYPE_F16 ||
+                ggml_is_quantized(node->src[source]->type)) {
                 node->src[source] =
                         ggml_cast(ctx, node->src[source], GGML_TYPE_F32);
             }
@@ -5435,7 +5447,7 @@ static struct ggml_tensor* sam2_hiera_block_forward(
     auto* flat_mlp = ggml_reshape_2d(ctx, normed2, C_out, new_W * new_H * B);
     auto* mlp1 = ggml_mul_mat(ctx, blk.mlp_fc1_w, flat_mlp);
     mlp1 = ggml_add(ctx, mlp1, blk.mlp_fc1_b);
-    mlp1 = profile == AICORE_SAM2_PROFILE_CAMERA ? ggml_gelu_erf(ctx, mlp1)
+    mlp1 = profile != AICORE_SAM2_PROFILE_NATIVE ? ggml_gelu_erf(ctx, mlp1)
                                                  : ggml_gelu(ctx, mlp1);
     auto* mlp2 = ggml_mul_mat(ctx, blk.mlp_fc2_w, mlp1);
     mlp2 = ggml_add(ctx, mlp2, blk.mlp_fc2_b);
@@ -10147,6 +10159,210 @@ static std::vector<float> sam3_bilinear_interpolate(
     return dst;
 }
 
+// Keep automatic-mask candidates compressed until both NMS passes finish.
+// At 32x32 points, retaining three full-size masks per point is unbounded
+// relative to the decoder's working set. Runs use the source's row-major order.
+struct sam3_amg_candidate {
+    std::vector<uint32_t> runs;
+    sam3_box box;
+    float score;
+    float priority;
+};
+
+static sam3_amg_candidate sam3_amg_pack(const std::vector<uint8_t>& mask,
+                                        int width,
+                                        int height,
+                                        float score) {
+    sam3_amg_candidate candidate{
+            {}, {float(width), float(height), -1, -1}, score, score};
+    bool foreground = false;
+    uint32_t run = 0;
+    for (size_t i = 0; i < mask.size(); ++i) {
+        const bool value = mask[i] != 0;
+        if (value != foreground) {
+            candidate.runs.push_back(run);
+            run = 0;
+            foreground = value;
+        }
+        ++run;
+        if (value) {
+            const float x = float(i % width), y = float(i / width);
+            candidate.box.x0 = std::min(candidate.box.x0, x);
+            candidate.box.y0 = std::min(candidate.box.y0, y);
+            candidate.box.x1 = std::max(candidate.box.x1, x);
+            candidate.box.y1 = std::max(candidate.box.y1, y);
+        }
+    }
+    candidate.runs.push_back(run);
+    return candidate;
+}
+
+static std::vector<uint8_t> sam3_amg_unpack(const sam3_amg_candidate& mask) {
+    std::vector<uint8_t> pixels;
+    bool foreground = false;
+    for (uint32_t run : mask.runs) {
+        pixels.insert(pixels.end(), run, foreground ? 255 : 0);
+        foreground = !foreground;
+    }
+    return pixels;
+}
+
+static bool sam3_amg_remove_regions(std::vector<uint8_t>& mask,
+                                    int width,
+                                    int height,
+                                    int area,
+                                    bool holes) {
+    std::vector<int> labels(mask.size(), -1), sizes;
+    std::vector<size_t> queue;
+    for (size_t seed = 0; seed < mask.size(); ++seed) {
+        if (labels[seed] >= 0 || (mask[seed] != 0) == holes) continue;
+        const int label = int(sizes.size());
+        labels[seed] = label;
+        queue.assign(1, seed);
+        for (size_t head = 0; head < queue.size(); ++head) {
+            const int x = int(queue[head] % width);
+            const int y = int(queue[head] / width);
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const int nx = x + dx, ny = y + dy;
+                    if (nx < 0 || nx >= width || ny < 0 || ny >= height)
+                        continue;
+                    const size_t next = size_t(ny) * width + nx;
+                    if (labels[next] < 0 && (mask[next] != 0) != holes) {
+                        labels[next] = label;
+                        queue.push_back(next);
+                    }
+                }
+            }
+        }
+        sizes.push_back(int(queue.size()));
+    }
+    if (sizes.empty() || std::none_of(sizes.begin(), sizes.end(),
+                                      [area](int size) { return size < area; }))
+        return false;
+    const int largest =
+            int(std::max_element(sizes.begin(), sizes.end()) - sizes.begin());
+    const bool all_small = sizes[largest] < area;
+    for (size_t i = 0; i < mask.size(); ++i) {
+        const int label = labels[i];
+        if (label < 0 || sizes[label] >= area) continue;
+        // The source preserves the first largest island if all are small.
+        if (holes || !all_small || label != largest) mask[i] = holes ? 255 : 0;
+    }
+    return true;
+}
+
+static std::vector<sam3_amg_candidate> sam3_amg_nms(
+        std::vector<sam3_amg_candidate> candidates, float threshold) {
+    std::stable_sort(
+            candidates.begin(), candidates.end(),
+            [](const sam3_amg_candidate& a, const sam3_amg_candidate& b) {
+                return a.priority > b.priority;
+            });
+    std::vector<sam3_amg_candidate> kept;
+    // O(K^2) preserves the official greedy, stable score ordering; changing
+    // it to per-point suppression changes which later masks survive.
+    for (auto& candidate : candidates) {
+        if (aicore_cancel_requested()) return {};
+        if (std::none_of(kept.begin(), kept.end(), [&](const auto& other) {
+                return sam3_box_iou(candidate.box, other.box) > threshold;
+            }))
+            kept.push_back(std::move(candidate));
+    }
+    return kept;
+}
+
+static bool sam3_amg_collect(sam3_detection& detection,
+                             int width,
+                             int height,
+                             int mask_size,
+                             const aicore_sam3_amg_options& options,
+                             std::vector<sam3_amg_candidate>& candidates) {
+    if (options.pred_iou_threshold > 0 &&
+        detection.iou_score <= options.pred_iou_threshold)
+        return true;
+    if (detection.mask_logits.size() != size_t(mask_size) * mask_size)
+        return false;
+    const auto logits = sam3_bilinear_interpolate(
+            detection.mask_logits.data(), mask_size, mask_size, width, height);
+    size_t high = 0, low = 0;
+    for (float value : logits) {
+        high += value > options.mask_threshold + options.stability_offset;
+        low += value > options.mask_threshold - options.stability_offset;
+    }
+    const double stability = low ? double(high) / low : 0;
+    if (options.stability_threshold > 0 &&
+        stability < options.stability_threshold)
+        return true;
+    std::vector<uint8_t> mask(logits.size());
+    for (size_t i = 0; i < logits.size(); ++i)
+        mask[i] = logits[i] > options.mask_threshold ? 255 : 0;
+    auto candidate = sam3_amg_pack(mask, width, height, detection.iou_score);
+    if (candidate.box.x1 >= 0) candidates.push_back(std::move(candidate));
+    return true;
+}
+
+bool sam3_generate_masks(sam3_state& state,
+                         const sam3_model& model,
+                         const aicore_sam3_amg_options& options,
+                         sam3_result& result) {
+    result.detections.clear();
+    const int width = state.orig_width, height = state.orig_height;
+    std::vector<sam3_amg_candidate> candidates;
+    for (int y = 0; y < options.points_per_side; ++y) {
+        for (int x = 0; x < options.points_per_side; ++x) {
+            if (aicore_cancel_requested()) return false;
+            sam3_pvs_params prompt;
+            prompt.multimask = true;
+            prompt.pos_points.push_back(
+                    {float((x + .5) / options.points_per_side * width),
+                     float((y + .5) / options.points_per_side * height)});
+            auto decoded = sam3_segment_pvs(state, model, prompt);
+            if (decoded.detections.empty()) return false;
+            for (auto& detection : decoded.detections) {
+                if (!sam3_amg_collect(
+                            detection, width, height,
+                            sam3_eff_feat_size(state, model.hparams) * 4,
+                            options, candidates))
+                    return false;
+            }
+        }
+    }
+    candidates = sam3_amg_nms(std::move(candidates), options.box_nms_threshold);
+    if (options.min_region_area > 0) {
+        for (auto& candidate : candidates) {
+            if (aicore_cancel_requested()) return false;
+            auto mask = sam3_amg_unpack(candidate);
+            const bool holes = sam3_amg_remove_regions(
+                    mask, width, height, options.min_region_area, true);
+            const bool islands = sam3_amg_remove_regions(
+                    mask, width, height, options.min_region_area, false);
+            const float score = candidate.score;
+            candidate = sam3_amg_pack(mask, width, height, score);
+            candidate.priority = holes || islands ? 0.f : 1.f;
+        }
+        candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
+                                        [](const auto& candidate) {
+                                            return candidate.box.x1 < 0;
+                                        }),
+                         candidates.end());
+        candidates =
+                sam3_amg_nms(std::move(candidates), options.box_nms_threshold);
+    }
+    if (aicore_cancel_requested()) return false;
+    for (const auto& candidate : candidates) {
+        sam3_detection detection;
+        detection.box = candidate.box;
+        detection.score = detection.iou_score = candidate.score;
+        detection.mask.width = width;
+        detection.mask.height = height;
+        detection.mask.iou_score = candidate.score;
+        detection.mask.data = sam3_amg_unpack(candidate);
+        result.detections.push_back(std::move(detection));
+    }
+    return true;
+}
+
 // Convert (cx, cy, w, h) in [0,1] to (x0, y0, x1, y1) in pixel coordinates.
 static sam3_box sam3_cxcywh_to_xyxy(
         float cx, float cy, float w, float h, int img_w, int img_h) {
@@ -11199,7 +11415,8 @@ static sam3_dec_result sam3_build_sam_dec_graph(
         struct ggml_tensor* feat_s0,      // [D, H*4, H*4, 1] high-res
         struct ggml_tensor* feat_s1,      // [D, H*2, H*2, 1] mid-res
         int eff_feat_size = 0,
-        bool source_compatibility = false) {
+        bool source_compatibility = false,
+        bool source_iou = false) {
     const auto& dec = model.sam_dec;
     const auto& hp = model.hparams;
     const int D = hp.sam_embed_dim;  // 256
@@ -11434,7 +11651,8 @@ static sam3_dec_result sam3_build_sam_dec_graph(
     // iou_token_out: [D, 1, 1]
     auto* iou_pred = sam3_mlp_forward(
             ctx, iou_token_out, dec.iou_head_w, dec.iou_head_b, 3,
-            /*sigmoid_output=*/!hp.is_sam_vit(), quantized_model);
+            /*sigmoid_output=*/!hp.is_sam_vit() && !source_iou,
+            quantized_model);
     // iou_pred: [4, 1, 1] → reshape to [4, 1]
     iou_pred = ggml_reshape_2d(ctx, iou_pred, num_mask_tokens, 1);
     ggml_set_name(iou_pred, "sam_dec_iou");
@@ -11580,10 +11798,14 @@ sam3_result sam3_segment_pvs(sam3_state& state,
     }
 
     // ── SAM mask decoder graph ───────────────────────────────────────────
+    const bool source_iou =
+            hp.is_sam2() &&
+            state.sam2_profile == AICORE_SAM2_PROFILE_XANYLABELING;
     auto dec_out = sam3_build_sam_dec_graph(
             ctx0, model, image_feats, pe_out.image_pe, pe_out.sparse,
             pe_out.dense, feat_s0, feat_s1, H,
-            hp.is_sam2() && (state.sam2_profile != AICORE_SAM2_PROFILE_NATIVE));
+            hp.is_sam2() && (state.sam2_profile != AICORE_SAM2_PROFILE_NATIVE),
+            source_iou);
 
     // Mark outputs
     ggml_set_output(dec_out.masks);
@@ -11812,6 +12034,12 @@ sam3_result sam3_segment_pvs(sam3_state& state,
         release_graph();
         return result;
     }
+
+    // Match the ONNX score rounding before mask selection. In particular,
+    // saturated zero scores must tie in source order on every backend.
+    if (source_iou)
+        aicore::source_math::logistic(iou_data.data(), iou_data.data(),
+                                      num_mask_tokens);
 
     // SAM output token: [D, 1] — needed for object pointer extraction in
     // tracking

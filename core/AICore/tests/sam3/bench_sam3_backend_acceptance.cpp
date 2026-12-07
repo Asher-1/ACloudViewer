@@ -13,6 +13,9 @@
 //   bench_sam3_backend_acceptance --video-reference <model> <model-sha256>
 //       <capture> <capture-sha256> <backend> <warmups> <runs> <threads>
 //
+//   bench_sam3_backend_acceptance --amg-reference <model> <model-sha256>
+//       <image> <capture> <capture-sha256> <backend> <warmups> <runs> <threads>
+//
 // The probe uses a fixed box prompt and requires every run to return a finite,
 // non-empty PVS mask. It executes load -> encode -> PVS -> tracker setup /
 // propagation per run, records stage latency, and compares Vulkan to the CPU
@@ -364,27 +367,224 @@ void print_report(const char *device, const Timings &t) {
     std::printf("}");
 }
 
+void require(bool condition, const char *message) {
+    if (!condition) throw std::runtime_error(message);
+}
+QString file_hash(const QString &path) {
+    QFile file(path);
+    require(file.open(QIODevice::ReadOnly), "cannot open pinned asset");
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    require(hash.addData(&file), "cannot hash pinned asset");
+    return QString::fromLatin1(hash.result().toHex());
+}
+QString bytes_hash(const std::vector<uint8_t> &bytes) {
+    return QString::fromLatin1(
+            QCryptographicHash::hash(
+                    QByteArray(reinterpret_cast<const char *>(bytes.data()),
+                               static_cast<int>(bytes.size())),
+                    QCryptographicHash::Sha256)
+                    .toHex());
+}
+
+int run_amg_reference(int argc, char **argv) {
+    try {
+        require(argc == 11,
+                "usage: --amg-reference <model> <model-sha256> <image> "
+                "<capture> <capture-sha256> <backend> <warmups> <runs> "
+                "<threads>");
+        const QString model = QString::fromUtf8(argv[2]);
+        const QString image_path = QString::fromUtf8(argv[4]);
+        const QString capture = QString::fromUtf8(argv[5]);
+        const QString device = QString::fromUtf8(argv[7]);
+        require(device == "cpu" || device == "cuda" || device == "vulkan" ||
+                        device == "metal",
+                "an explicit supported backend is required");
+        int counts[3];
+        for (int i = 0; i < 3; ++i) {
+            bool ok = false;
+            counts[i] = QString::fromUtf8(argv[8 + i]).toInt(&ok);
+            require(ok && counts[i] >= (i == 0 ? 0 : 1) &&
+                            counts[i] <= (i == 2 ? 6 : 100),
+                    "invalid warmup, run or thread count");
+        }
+        require(file_hash(model) == QString::fromUtf8(argv[3]),
+                "model SHA-256 mismatch");
+        require(file_hash(capture) == QString::fromUtf8(argv[6]),
+                "AMG capture SHA-256 mismatch");
+        QFile source(capture);
+        require(source.open(QIODevice::ReadOnly), "cannot read AMG capture");
+        const auto document = QJsonDocument::fromJson(source.readAll());
+        const auto reference = document.object();
+        require(!document.isNull() &&
+                        reference["schema"].toString() ==
+                                "aicore.sam2.amg-source.v1" &&
+                        reference["model_sha256"].toString() == argv[3] &&
+                        reference["source_revision"].toString().size() == 40,
+                "invalid AMG capture or checkpoint binding");
+        require(file_hash(image_path) == reference["image_sha256"].toString(),
+                "AMG image SHA-256 mismatch");
+        Image image;
+        require(load_image(argv[4], &image) &&
+                        image.width == reference["width"].toInt() &&
+                        image.height == reference["height"].toInt() &&
+                        bytes_hash(image.rgb) ==
+                                reference["pixels_sha256"].toString(),
+                "AMG pixels differ from the official capture");
+        const auto options_json = reference["options"].toObject();
+        aicore_sam3_amg_options amg{};
+        aicore_sam3_amg_options_default(&amg);
+        amg.points_per_side = options_json["points_per_side"].toInt(0);
+        amg.pred_iou_threshold =
+                options_json["pred_iou_threshold"].toDouble(NAN);
+        amg.stability_threshold =
+                options_json["stability_threshold"].toDouble(NAN);
+        amg.stability_offset = options_json["stability_offset"].toDouble(NAN);
+        amg.box_nms_threshold = options_json["box_nms_threshold"].toDouble(NAN);
+        amg.mask_threshold = options_json["mask_threshold"].toDouble(NAN);
+        amg.min_region_area = options_json["min_region_area"].toInt(-1);
+        std::vector<MaskResult> truth;
+        for (const auto &entry : reference["masks"].toArray()) {
+            const auto object = entry.toObject();
+            MaskResult mask;
+            bool foreground = false;
+            for (const auto &run : object["rle"].toArray()) {
+                const double count = run.toDouble(-1);
+                require(std::isfinite(count) && count >= 0 &&
+                                count == std::floor(count) &&
+                                count <=
+                                        image.rgb.size() / 3 - mask.mask.size(),
+                        "invalid AMG mask RLE");
+                mask.mask.insert(mask.mask.end(), static_cast<size_t>(count),
+                                 foreground ? 255 : 0);
+                foreground = !foreground;
+            }
+            require(mask.mask.size() == image.rgb.size() / 3,
+                    "AMG mask dimensions differ from the image");
+            mask.score = object["score"].toDouble(NAN);
+            mask.valid = std::isfinite(mask.score);
+            require(mask.valid, "nonfinite AMG capture score");
+            truth.push_back(std::move(mask));
+        }
+        require(!truth.empty(), "AMG capture has no masks");
+        using Options = std::unique_ptr<aicore_sam3_options,
+                                        decltype(&aicore_sam3_options_free)>;
+        using Context =
+                std::unique_ptr<aicore_sam3_ctx, decltype(&aicore_sam3_free)>;
+        using Result = std::unique_ptr<aicore_sam3_seg_result,
+                                       decltype(&aicore_sam3_seg_result_free)>;
+        Options options(aicore_sam3_options_new(), aicore_sam3_options_free);
+        require(bool(options), "cannot allocate SAM options");
+        aicore_sam3_options_set_device(options.get(), argv[7]);
+        aicore_sam3_options_set_threads(options.get(), counts[2]);
+        require(aicore_sam3_options_set_sam2_profile(
+                        options.get(), AICORE_SAM2_PROFILE_XANYLABELING) == 0,
+                "cannot select the official SAM2 profile");
+        Context context(aicore_sam3_load_opts(argv[2], options.get()),
+                        aicore_sam3_free);
+        require(bool(context), aicore_sam3_last_load_error());
+        const QString resolved = QString::fromUtf8(
+                aicore_sam3_context_backend_name(context.get()));
+        require(resolved.startsWith(device, Qt::CaseInsensitive) &&
+                        aicore_sam3_context_threads(context.get()) == counts[2],
+                "incorrect AMG backend or compute-thread count");
+        const aicore_image_view view{image.rgb.data(), image.width,
+                                     image.height, size_t(image.width) * 3,
+                                     AICORE_IMAGE_RGB8};
+        QString initial_hash;
+        double minimum_iou = 1, maximum_score_error = 0;
+        std::vector<double> elapsed;
+        for (int run = 0; run < counts[0] + counts[1]; ++run) {
+            Result result(aicore_sam3_generate_masks_image_view(context.get(),
+                                                                &amg, &view),
+                          aicore_sam3_seg_result_free);
+            require(bool(result), aicore_sam3_last_error(context.get()));
+            require(aicore_sam3_seg_det_count(result.get()) ==
+                            int(truth.size()),
+                    "AMG ordered mask count differs from the official capture");
+            QCryptographicHash fingerprint(QCryptographicHash::Sha256);
+            for (int index = 0; index < int(truth.size()); ++index) {
+                const auto plane = aicore_sam3_seg_mask_at(result.get(), index);
+                require(plane.data && plane.width == image.width &&
+                                plane.height == image.height &&
+                                plane.row_stride_bytes >= size_t(image.width),
+                        "invalid AMG mask plane");
+                MaskResult actual;
+                actual.valid = true;
+                for (int y = 0; y < image.height; ++y) {
+                    const auto *row = static_cast<const uint8_t *>(plane.data) +
+                                      size_t(y) * plane.row_stride_bytes;
+                    actual.mask.insert(actual.mask.end(), row,
+                                       row + image.width);
+                }
+                const float score =
+                        aicore_sam3_seg_det_score_at(result.get(), index);
+                require(std::isfinite(score), "nonfinite AMG score");
+                minimum_iou =
+                        std::min(minimum_iou, mask_iou(actual, truth[index]));
+                maximum_score_error =
+                        std::max(maximum_score_error,
+                                 double(std::fabs(score - truth[index].score)));
+                fingerprint.addData(
+                        reinterpret_cast<const char *>(actual.mask.data()),
+                        int(actual.mask.size()));
+                fingerprint.addData(reinterpret_cast<const char *>(&score),
+                                    sizeof(score));
+            }
+            const QString hash =
+                    QString::fromLatin1(fingerprint.result().toHex());
+            require(initial_hash.isEmpty() || hash == initial_hash,
+                    "AMG output changed across repeated forwards");
+            initial_hash = hash;
+            require(bytes_hash(image.rgb) ==
+                            reference["pixels_sha256"].toString(),
+                    "AMG modified borrowed image pixels");
+            if (run >= counts[0]) {
+                aicore_pipeline_timings timings{};
+                require(aicore_sam3_last_pipeline_timings(context.get(),
+                                                          &timings) == 0 &&
+                                std::isfinite(timings.e2e_ms) &&
+                                timings.e2e_ms > 0,
+                        "invalid AMG pipeline timings");
+                elapsed.push_back(timings.e2e_ms);
+            }
+        }
+        require(file_hash(model) == QString::fromUtf8(argv[3]) &&
+                        file_hash(capture) == QString::fromUtf8(argv[6]) &&
+                        file_hash(image_path) ==
+                                reference["image_sha256"].toString(),
+                "AMG pinned inputs changed during inference");
+        const bool passed = minimum_iou >= .98 && maximum_score_error <= .005;
+        const QJsonObject report{
+                {"suite", "sam2-amg-official-reference"},
+                {"backend", resolved},
+                {"source_revision", reference["source_revision"]},
+                {"capture_sha256", QString::fromUtf8(argv[6])},
+                {"model_sha256", QString::fromUtf8(argv[3])},
+                {"image_sha256", reference["image_sha256"]},
+                {"min_source_mask_iou", minimum_iou},
+                {"max_source_score_error", maximum_score_error},
+                {"count_delta", 0},
+                {"masks_compared", int(truth.size())},
+                {"ordered_masks_equal", 1},
+                {"input_unchanged", 1},
+                {"steady", 1},
+                {"output_hash", initial_hash},
+                {"e2e_p50_ms", percentile(elapsed, .5)},
+                {"e2e_p95_ms", percentile(elapsed, .95)},
+                {"pass", passed}};
+        std::printf("%s\n", QJsonDocument(report)
+                                    .toJson(QJsonDocument::Compact)
+                                    .constData());
+        return passed ? 0 : 1;
+    } catch (const std::exception &error) {
+        std::fprintf(stderr, "SAM2 AMG official reference: %s\n", error.what());
+        return 1;
+    }
+}
+
 int run_video_reference(int argc, char **argv) {
     // This mode consumes lossless original-camera captures, never another
     // AICore backend as truth. The image-only parity mode remains separate.
-    auto require = [](bool condition, const char *message) {
-        if (!condition) throw std::runtime_error(message);
-    };
-    auto file_hash = [&](const QString &path) {
-        QFile file(path);
-        require(file.open(QIODevice::ReadOnly), "cannot open pinned asset");
-        QCryptographicHash hash(QCryptographicHash::Sha256);
-        require(hash.addData(&file), "cannot hash pinned asset");
-        return QString::fromLatin1(hash.result().toHex());
-    };
-    auto bytes_hash = [](const std::vector<uint8_t> &bytes) {
-        return QString::fromLatin1(
-                QCryptographicHash::hash(
-                        QByteArray(reinterpret_cast<const char *>(bytes.data()),
-                                   static_cast<int>(bytes.size())),
-                        QCryptographicHash::Sha256)
-                        .toHex());
-    };
     try {
         require(argc == 10,
                 "usage: --video-reference <model> <model-sha256> <capture> "
@@ -711,6 +911,8 @@ int run_video_reference(int argc, char **argv) {
 }  // namespace
 
 int main(int argc, char **argv) {
+    if (argc >= 2 && std::strcmp(argv[1], "--amg-reference") == 0)
+        return run_amg_reference(argc, argv);
     if (argc >= 2 && std::strcmp(argv[1], "--video-reference") == 0)
         return run_video_reference(argc, argv);
     if (argc < 3) {

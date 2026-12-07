@@ -46,6 +46,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMainWindow>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QPluginLoader>
@@ -59,6 +60,7 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QTreeWidget>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <functional>
@@ -1112,6 +1114,104 @@ int runGrounding(QMainWindow* window,
     return 0;
 }
 
+int runSamAutomatic(QMainWindow* window,
+                    const QTemporaryDir& work,
+                    const QStringList& inputs) {
+    if (!check(selectModel(window, "sam2.1_hiera_tiny",
+                           "sam2.1_hiera_tiny_q8_0.gguf"),
+               "Select the SAM2 automatic-mask model"))
+        return 1;
+    for (auto* action : window->findChildren<QAction*>())
+        if (action->property("qAnyToolbarId").toString() == "auto_label")
+            action->setChecked(true);
+    const QString image = work.filePath("automatic.jpg");
+    if (!QFile::copy(inputs[1], image)) return 1;
+    QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
+    auto* button =
+            window->findChild<QPushButton*>("AnnotationSegmentEverything");
+    auto* output = window->findChild<QComboBox*>("AnnotationGroundingOutput");
+    auto* objects = window->findChild<QListWidget*>("AnnotationObjects");
+    if (!check(button && button->isVisible() && output && objects &&
+                       output->currentData() == "polygon" &&
+                       output->findData("contour") >= 0,
+               "SAM2 exposes AMG and the official output modes"))
+        return 1;
+    int confirmations = 0;
+    QTimer responder;
+    QObject::connect(&responder, &QTimer::timeout, window, [&] {
+        auto* dialog =
+                qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        ++confirmations;
+        dialog->button(confirmations == 1 ? QMessageBox::No : QMessageBox::Yes)
+                ->click();
+    });
+    responder.start(10);
+    button->click();
+    if (!check(confirmations == 1 && button->text() == "AMG" &&
+                       objects->count() == 0,
+               "Declining the first-run warning starts no inference"))
+        return 1;
+    button->click();
+    if (!check(confirmations == 2 && button->text() == "Cancel AMG",
+               "Accepting the warning starts cancellable grid inference"))
+        return 1;
+    button->click();
+    if (!check(waitFor([&] { return button->text() == "AMG"; }, 120000) &&
+                       objects->count() == 0,
+               "Cancelling AMG publishes no partial objects"))
+        return 1;
+    output->setCurrentIndex(output->findData("contour"));
+    button->click();
+    if (!check(confirmations == 2 && button->text() == "Cancel AMG",
+               "The warning is confirmed only once per session"))
+        return 1;
+    window->close();
+    if (!check(!window->isVisible() &&
+                       waitFor([&] { return button->text() == "AMG"; },
+                               120000) &&
+                       objects->count() == 0,
+               "Closing the workspace cancels and discards pending AMG"))
+        return 1;
+    window->show();
+    if (!check(button->isEnabled() && objects->count() == 0,
+               "Reopening restores the automatic-mask action"))
+        return 1;
+    // AMG deliberately returns polygons for the rectangle/rotation selectors,
+    // exactly like the source adapter; contour is its only linestrip mode.
+    output->setCurrentIndex(output->findData("rectangle"));
+    QString status;
+    if (!check(runAndWait(window, &status, nullptr,
+                          QStringLiteral("AnnotationSegmentEverything")) &&
+                       objects->count() > 0 && button->text() == "AMG",
+               "The default grid finishes and publishes automatic objects"))
+        return 1;
+    const QString sidecar = work.filePath("automatic.json");
+    const QJsonArray saved = readJson(sidecar)["shapes"].toArray();
+    if (!check(saved.size() == objects->count(),
+               "Automatic masks are saved through the normal document owner"))
+        return 1;
+    for (int i = 0; i < saved.size(); ++i) {
+        const QJsonObject shape = saved[i].toObject();
+        if (!check(shape["shape_type"] == "polygon" &&
+                           shape["label"].toString() ==
+                                   QStringLiteral("object%1").arg(i + 1) &&
+                           shape["points"].toArray().size() >= 3 &&
+                           !shape.contains("source_roi"),
+                   "AMG preserves source polygon types, names and geometry"))
+            return 1;
+    }
+    window->close();
+    window->show();
+    QMetaObject::invokeMethod(window, "openImage", Q_ARG(QString, image));
+    if (!check(objects->count() == saved.size() &&
+                       readJson(sidecar)["shapes"].toArray() == saved,
+               "Reopening retains every saved automatic annotation"))
+        return 1;
+    std::fprintf(stderr, "SAM2 automatic-mask interaction PASS\n");
+    return 0;
+}
+
 int runSamNegative(QMainWindow* window,
                    const QTemporaryDir& work,
                    const QStringList& inputs) {
@@ -1205,6 +1305,94 @@ int runSamNegative(QMainWindow* window,
                         "Box selection cannot change a negative-point mask"))
             return 1;
     }
+    auto* output = window->findChild<QComboBox*>("AnnotationGroundingOutput");
+    auto* crop = window->findChild<QPushButton*>("AnnotationGroundingCrop");
+    if (!check(output && crop && crop->isVisible() && !crop->isChecked(),
+               "Plain SAM2 exposes the official crop toggle"))
+        return 1;
+    crop->setChecked(true);
+    for (const QString& mode :
+         {QStringLiteral("rectangle"), QStringLiteral("rotation"),
+          QStringLiteral("contour")}) {
+        output->setCurrentIndex(output->findData(mode));
+        objects->clearSelection();
+        const QPointF point = canvas->rect().center();
+        QMouseEvent press(QEvent::MouseButtonPress, point,
+                          canvas->mapToGlobal(point.toPoint()), Qt::RightButton,
+                          Qt::RightButton, Qt::NoModifier);
+        QApplication::sendEvent(canvas, &press);
+        QMouseEvent release(QEvent::MouseButtonRelease, point,
+                            canvas->mapToGlobal(point.toPoint()),
+                            Qt::RightButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(canvas, &release);
+        const int before = objects->count();
+        QString status;
+        if (!check(runAndWait(window, &status, nullptr) &&
+                           objects->count() > before,
+                   "SAM2 output mode runs through the shared worker"))
+            return 1;
+        const QJsonArray shapes =
+                readJson(work.filePath("negative-1.json"))["shapes"].toArray();
+        const QJsonObject shape = shapes.at(before).toObject();
+        const QString expected = mode == "contour" ? "linestrip" : mode;
+        if (!check(shape["shape_type"] == expected &&
+                           shape["points"].toArray().size() >=
+                                   (mode == "contour" ? 2 : 4),
+                   "SAM2 preserves rectangle, rotation and contour types"))
+            return 1;
+        if (mode == "rotation") {
+            const QJsonArray points = shape["points"].toArray();
+            const auto first = points[0].toArray();
+            const auto second = points[1].toArray();
+            double direction =
+                    std::atan2(second[1].toDouble() - first[1].toDouble(),
+                               second[0].toDouble() - first[0].toDouble());
+            if (direction < 0) direction += 2 * std::acos(-1.0);
+            if (!check(std::abs(shape["direction"].toDouble() - direction) <
+                               1e-6,
+                       "Rotation direction follows its saved ordered edge"))
+                return 1;
+        }
+    }
+    output->setCurrentIndex(output->findData("rectangle"));
+    for (auto* action : window->findChildren<QAction*>())
+        if (action->data() == "sam_box") action->trigger();
+    const QPointF center = canvas->rect().center();
+    const auto mouse = [&](QEvent::Type type, const QPointF& point,
+                           Qt::MouseButton button, Qt::MouseButtons buttons) {
+        QMouseEvent event(type, point, canvas->mapToGlobal(point.toPoint()),
+                          button, buttons, Qt::NoModifier);
+        QApplication::sendEvent(canvas, &event);
+    };
+    mouse(QEvent::MouseButtonPress, center - QPointF(40, 40), Qt::LeftButton,
+          Qt::LeftButton);
+    mouse(QEvent::MouseMove, center + QPointF(40, 40), Qt::NoButton,
+          Qt::LeftButton);
+    mouse(QEvent::MouseButtonRelease, center + QPointF(40, 40), Qt::LeftButton,
+          Qt::NoButton);
+    const int before = objects->count();
+    QString status;
+    if (!check(runAndWait(window, &status, nullptr) &&
+                       objects->count() == before + 1,
+               "Plain SAM2 crops a drawn box and restores one rectangle"))
+        return 1;
+    const QString sidecar = work.filePath("negative-1.json");
+    const auto cropped = readJson(sidecar)["shapes"].toArray();
+    const auto rectangle = cropped.last().toObject();
+    const auto points = rectangle["points"].toArray();
+    if (!check(rectangle["shape_type"] == "rectangle" && points.size() == 4 &&
+                       points[0].toArray()[0].toDouble() > 0 &&
+                       points[0].toArray()[1].toDouble() > 0,
+               "Cropped geometry remains in the original image coordinates"))
+        return 1;
+    window->close();
+    window->show();
+    QMetaObject::invokeMethod(window, "openImage",
+                              Q_ARG(QString, work.filePath("negative-1.jpg")));
+    if (!check(readJson(sidecar)["shapes"].toArray() == cropped &&
+                       objects->count() == cropped.size(),
+               "Reopening retains cropped SAM2 annotations"))
+        return 1;
     std::fprintf(stderr, "SAM negative-point Run path PASS\n");
     return 0;
 }
@@ -2953,6 +3141,8 @@ int main(int argc, char** argv) {
             argc == 3 && QByteArray(argv[2]) == "--grounding-hq";
     const bool samNegativeOnly =
             argc == 3 && QByteArray(argv[2]) == "--sam-negative";
+    const bool samAutomaticOnly =
+            argc == 3 && QByteArray(argv[2]) == "--sam-amg";
     const bool yolov8Seg = argc >= 3 && QByteArray(argv[2]) == "--yolov8-seg";
     const bool yoloPoseOnly = argc == 5 && QByteArray(argv[2]) == "--yolo-pose";
     const bool yoloFaceCatalogOnly =
@@ -2983,9 +3173,9 @@ int main(int argc, char** argv) {
     const bool explicitMode =
             taggedOnly || classifierOnly || ocrOnly || attributeOnly ||
             wevisoneOnly || florenceOnly || groundingOnly || groundingHQOnly ||
-            samNegativeOnly || dfineSegOnly || rtdetrOnly || scrfdOnly ||
-            rmbgOnly || yoloSegOnly || yoloPoseOnly || yoloFaceOnly ||
-            yoloObbOnly || yoloWorldOnly || yoloDetectOnly;
+            samNegativeOnly || samAutomaticOnly || dfineSegOnly || rtdetrOnly ||
+            scrfdOnly || rmbgOnly || yoloSegOnly || yoloPoseOnly ||
+            yoloFaceOnly || yoloObbOnly || yoloWorldOnly || yoloDetectOnly;
     if (argc >= 3 && !explicitMode) return 2;
     QCoreApplication::setOrganizationName(QStringLiteral("ACloudViewerTests"));
     QCoreApplication::setApplicationName(QStringLiteral("qAnyLabelingRunPath"));
@@ -3057,7 +3247,7 @@ int main(int argc, char** argv) {
                                                     ecvTestDataRepository::Dataset::
                                                             ObjectsDetection,
                                                     QStringLiteral("bus.jpg"))}
-            : samNegativeOnly
+            : samNegativeOnly || samAutomaticOnly
                     ? QStringList{catalogWeight("sam2.1_hiera_tiny_q8_0.gguf",
                                                 aicore_sam3_model_cache_dir,
                                                 aicore_sam3_free_buffer),
@@ -3154,7 +3344,8 @@ int main(int argc, char** argv) {
                                          scrfdOnly || rmbgOnly || yoloSegOnly ||
                                          yoloPoseOnly || yoloFaceOnly ||
                                          yoloObbOnly || yoloWorldOnly ||
-                                         yoloDetectOnly || samNegativeOnly
+                                         yoloDetectOnly || samNegativeOnly ||
+                                         samAutomaticOnly
                                  ? "FAIL"
                                  : "SKIP",
                          needed.toLocal8Bit().constData());
@@ -3163,7 +3354,8 @@ int main(int argc, char** argv) {
                                    scrfdOnly || rmbgOnly || yoloSegOnly ||
                                    yoloPoseOnly || yoloFaceOnly ||
                                    yoloObbOnly || yoloWorldOnly ||
-                                   yoloDetectOnly || samNegativeOnly
+                                   yoloDetectOnly || samNegativeOnly ||
+                                   samAutomaticOnly
                            ? 1
                            : 77;
         }
@@ -3220,6 +3412,7 @@ int main(int argc, char** argv) {
     if (groundingOnly) return runGrounding(window, workDir, required);
     if (groundingHQOnly) return runGroundingHQ(window, workDir, required);
     if (samNegativeOnly) return runSamNegative(window, workDir, required);
+    if (samAutomaticOnly) return runSamAutomatic(window, workDir, required);
     if (yoloFaceOnly)
         return runYoloFace(window, workDir, required,
                            QString::fromLocal8Bit(argv[3]),

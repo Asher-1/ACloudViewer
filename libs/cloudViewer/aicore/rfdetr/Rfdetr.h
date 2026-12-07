@@ -25,8 +25,8 @@ public:
                   int threads = 0);
     ~RfdetrSession();
     SegmentationResult Detect(const aicore_image_view& image,
-                              float threshold = 0,
-                              uint32_t top_k = 0);
+                              float threshold = 0.5f,
+                              uint32_t top_k = 300);
     void Close();
 
 private:

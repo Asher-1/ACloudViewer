@@ -52,8 +52,8 @@ def overlay_image(result, image):
     from PIL import Image, ImageDraw
     canvas = Image.fromarray(color_image(image))
 
-    def visit(node, labels=()):
-        labels = field(node, "labels", labels)
+    def visit(node, instance_label=""):
+        labels = field(node, "labels", ())
         masks = list(field(node, "masks", ()))
         masks += [
             field(node, name)
@@ -125,10 +125,9 @@ def overlay_image(result, image):
                           width=2)
                 anchor = tuple(points[0])
             class_id = field(node, "class_id")
-            label = field(node, "text", field(node, "label", ""))
+            label = field(node, "text", field(node, "label", instance_label))
             if not label and class_id is not None:
-                label = labels[class_id] if 0 <= class_id < len(
-                    labels) else class_id
+                label = class_id
             score = field(node, "score")
             label = str(label) + (f" {score:.3f}" if score is not None else "")
             if label.strip():
@@ -158,8 +157,13 @@ def overlay_image(result, image):
             draw.line(tuple(np.asarray(line).ravel()[:4]), fill="cyan", width=2)
         for name in ("detections", "boxes", "faces", "regions", "items",
                      "tables", "cells"):
-            for child in field(node, name, ()):
-                visit(child, labels)
+            children = field(node, name, ())
+            if field(children, "detections") is not None:
+                visit(children)
+                continue
+            # Result labels follow instance order, not numeric class IDs.
+            for index, child in enumerate(children):
+                visit(child, labels[index] if index < len(labels) else "")
         if field(node, "ocr") is not None:
             visit(field(node, "ocr"))
 

@@ -1090,6 +1090,8 @@ def evaluate_accuracy_gate(gate: dict[str, Any],
             failures.append(f"accuracy metric missing/non-finite: {name}")
             continue
         operator = check["op"]
+        if operator == "finite":
+            continue
         expected = check.get("value")
         passed = {
             "<": value < expected,
@@ -1098,7 +1100,6 @@ def evaluate_accuracy_gate(gate: dict[str, Any],
             ">=": value >= expected,
             "==": value == expected,
             "!=": value != expected,
-            "finite": True,
         }[operator]
         if not passed:
             label = check.get("label", name)

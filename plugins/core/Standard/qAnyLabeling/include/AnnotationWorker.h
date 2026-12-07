@@ -15,6 +15,7 @@
 
 #include "AnnotationCanvas.h"
 #include "WeVisOneLabeling.h"
+#include "aicore/runtime_capi.h"
 
 // Upstream Meta.widgets membership, by plugin task id: the models declaring
 // toggle_preserve_existing_annotations (they return replace=self.replace, so
@@ -103,6 +104,9 @@ class AnnotationWorker final : public QObject {
     Q_OBJECT
 public:
     ~AnnotationWorker() override;
+    // Only these token operations may be called from the UI thread.
+    void resetCancellation() { aicore_cancel_token_reset(m_cancelToken); }
+    void cancel() { aicore_cancel_token_request(m_cancelToken); }
 
 public slots:
     void infer(const QString& modelPath,
@@ -120,6 +124,7 @@ signals:
     void finished(const AnnotationInference& result);
 
 private:
+    aicore_cancel_token* m_cancelToken = aicore_cancel_token_new();
     enum class ModelKind {
         Yolo,
         RFDetr,

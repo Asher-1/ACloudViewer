@@ -147,8 +147,22 @@ The following editors are currently supported:
 | Editor | Trigger Scenario | Description |
 | :--- | :--- | :--- |
 | Rich text editor | Plain text, titles, footers, seals, and other non-table or non-formula content | Supports basic rich text editing and saves the result as Markdown/text content |
-| Formula block editor | `display_formula`, `formula`, `formula_number`, `algorithm` | Opens a multiline text dialog to edit the source. LaTeX rendering, live preview, and syntax validation are not implemented yet; this remains an upstream parity gap |
+| Formula block editor | `display_formula`, `formula`, `formula_number`, `algorithm` | Edits source inline with an asynchronous MathText preview. Invalid or empty source disables Save; Cancel preserves the original source, and Save preserves the raw LaTeX |
 | Table editor | `table` or content recognized as a table structure | Supports cell editing, selection copying, adding and deleting rows or columns, and basic text styling |
+
+Formula cards and `$...$` / `$$...$$` expressions in text cards use the same
+renderer. An available `python3` or `python` on the host PATH must provide
+Matplotlib and Pillow; unavailable dependencies produce a visible preview
+error while cards retain their source. Local model inference continues through
+AICore. The source pane uses a vertical splitter for resizing; this is the host
+adaptation of the official editor's bottom-edge resize gesture. Ctrl+S (Cmd+S on
+macOS) saves only after the current preview succeeds.
+
+The frozen v4.3.4/main baseline is
+`52017c623014d5c8f23bce90761d9f1df9a8a9e1`. Focused Qt5/Qt6 tests and
+same-environment MathText comparisons cover this workflow; they do not establish
+arbitrary LaTeX/font support or complete upstream/model numerical parity. See
+the formula continuation in `UPSTREAM_PARITY_AUDIT.md` for evidence and limits.
 
 > [!NOTE]
 > When the build includes QtPdf, uncached PDFs are rendered locally at 144 DPI into `files/__PDF_<filename>/page_NNN.png`, matching the official page-size rounding. Remote parsing refreshes these pages before submitting them; reopening a document reuses its cache. Without QtPdf, existing cached pages remain usable, while an uncached PDF reports that local rendering is unavailable. Official asynchronous API submission can still upload the original PDF.

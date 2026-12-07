@@ -8,6 +8,11 @@ CMakeLists.txt.user
 tmp/
 *.tmp
 *.swp
+# Local task notes
+TODO.md
+TODO2.md
+TODOS.md
+TODOS2.md
 *.run
 *.zip
 local.properties

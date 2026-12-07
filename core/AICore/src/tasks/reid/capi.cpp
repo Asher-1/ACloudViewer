@@ -24,6 +24,7 @@
 #include "common/capi_utils.hpp"
 #include "tasks/yolo/yolo_gguf_loader.hpp"
 #include "tasks/yolo/yolo_graph.hpp"
+#include "tasks/yolo/yolo_image.hpp"
 
 constexpr int kReidAbiVersion = 1;
 
@@ -43,8 +44,8 @@ struct aicore_reid_options {
 
 namespace {
 
-// Official save_one_box default semantics (utils/ops.py): wh * gain + pad
-// per side, center kept, truncating integer cast, boundary clip. The crop
+// Official save_one_box default semantics (utils/plotting.py): wh * gain + pad
+// in total, center kept, truncating integer cast, boundary clip. The crop
 // is NOT squared — the caller stretches it to the model input afterwards.
 QImage crop_box_save_one_box(const QImage& img, const float* box) {
     constexpr float kGain = 1.02f;
@@ -52,8 +53,8 @@ QImage crop_box_save_one_box(const QImage& img, const float* box) {
     const float w = box[2] - box[0], h = box[3] - box[1];
     const float cx = (box[0] + box[2]) / 2.0f;
     const float cy = (box[1] + box[3]) / 2.0f;
-    const float nw = w * kGain + 2 * kPad;
-    const float nh = h * kGain + 2 * kPad;
+    const float nw = w * kGain + kPad;
+    const float nh = h * kGain + kPad;
     // numpy .long() truncates toward zero.
     int x1 = (int)(cx - nw / 2), y1 = (int)(cy - nh / 2);
     int x2 = (int)(cx + nw / 2), y2 = (int)(cy + nh / 2);
@@ -74,30 +75,25 @@ bool crop_to_chw(const QImage& crop, int imgsz, std::vector<float>& chw) {
     if (rgb.format() != QImage::Format_RGB888) {
         rgb = rgb.convertToFormat(QImage::Format_RGB888);
     }
-    if (rgb.width() != imgsz || rgb.height() != imgsz) {
-        rgb = rgb.scaled(imgsz, imgsz, Qt::IgnoreAspectRatio,
-                         Qt::SmoothTransformation);
-        // QImage::scaled(SmoothTransformation) routes through
-        // ARGB32_Premultiplied and returns an RGB32-family image even when
-        // the source is RGB888. Convert back or the scanline walk below
-        // reads 4-byte pixels with a 3-byte stride (channel-shifted input
-        // with alpha spikes — measured cos 0.36 vs the torch baseline).
-        if (rgb.format() != QImage::Format_RGB888)
-            rgb = rgb.convertToFormat(QImage::Format_RGB888);
-    }
-    if (rgb.isNull() || rgb.width() != imgsz || rgb.height() != imgsz) {
+    if (rgb.isNull() || imgsz <= 0) {
         return false;
     }
-    chw.assign((size_t)3 * imgsz * imgsz, 0.0f);
-    const int plane = imgsz * imgsz;
-    for (int y = 0; y < imgsz; ++y) {
-        const uchar* row = rgb.constScanLine(y);
-        for (int x = 0; x < imgsz; ++x) {
-            const size_t p = (size_t)y * imgsz + x;
-            chw[p] = row[x * 3 + 0] / 255.0f;
-            chw[plane + p] = row[x * 3 + 1] / 255.0f;
-            chw[2 * (size_t)plane + p] = row[x * 3 + 2] / 255.0f;
+    const size_t plane = (size_t)imgsz * imgsz;
+    chw.resize(3 * plane);
+    // Normalize before interpolation, as upstream does. Qt's smooth scaler
+    // antialiases downsampling and rounds to bytes, changing the model input.
+    // One source channel at a time bounds temporary storage to width*height.
+    std::vector<float> channel((size_t)rgb.width() * rgb.height());
+    for (int c = 0; c < 3; ++c) {
+        for (int y = 0; y < rgb.height(); ++y) {
+            const uchar* row = rgb.constScanLine(y);
+            for (int x = 0; x < rgb.width(); ++x) {
+                channel[(size_t)y * rgb.width() + x] = row[x * 3 + c] / 255.0f;
+            }
         }
+        const auto resized = yolo::resize_bilinear_float(
+                channel.data(), rgb.width(), rgb.height(), imgsz, imgsz);
+        std::copy(resized.begin(), resized.end(), chw.begin() + c * plane);
     }
     return true;
 }

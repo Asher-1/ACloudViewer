@@ -8,11 +8,15 @@ import argparse
 import ctypes as C
 import hashlib
 import json
+import math
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from runtime_environment import load_shared_library
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "yolo"))
+from test_yolo_official_reference import compare
 
 
 class View(C.Structure):
@@ -25,6 +29,39 @@ class Detection(C.Structure):
     _fields_ = [("class_id", C.c_uint32), ("class_name", C.c_char_p),
                 ("score", C.c_float), ("x1", C.c_float), ("y1", C.c_float),
                 ("x2", C.c_float), ("y2", C.c_float)]
+
+
+def compare_detections(reference, candidate):
+    """Pair instances by class and geometry before measuring per-box errors."""
+    for row in reference + candidate:
+        if len(row) != 3 or len(row[2]) != 4 or not all(
+                math.isfinite(value) for value in [row[0], row[1], *row[2]]):
+            raise RuntimeError("invalid source detection")
+    correspondence = compare(
+        [list(row[2]) + [row[1], row[0]] for row in reference],
+        [list(row[2]) + [row[1], row[0]] for row in candidate])
+    count_match = int(len(candidate) == len(reference))
+    label_match = int(count_match and
+                      not correspondence["unmatched_reference"] and
+                      not correspondence["unmatched_candidate"])
+    box_delta = max(
+        (abs(a - b)
+         for match in correspondence["per_detection"] if match["matched"]
+         for a, b in zip(reference[match["reference_index"]][2], candidate[
+             match["candidate_index"]][2])),
+        default=0.0)
+    return {
+        "count_match":
+            count_match,
+        "label_match":
+            label_match,
+        "max_score_delta":
+            correspondence["maximum_score_error"] if label_match else 9.99,
+        "max_box_delta_px":
+            box_delta if label_match else 9999.0,
+        "correspondence":
+            correspondence
+    }
 
 
 def main():
@@ -144,7 +181,14 @@ def main():
                     raise RuntimeError("detection read failed")
                 rows.append(
                     (row.class_id, row.score, [row.x1, row.y1, row.x2, row.y2]))
-                if len(outputs) == 3:
+            if len(outputs) == 3:
+                comparison = compare_detections(reference, rows)
+                reference_indices = {
+                    match["candidate_index"]: match["reference_index"]
+                    for match in comparison["correspondence"]["per_detection"]
+                    if match["matched"]
+                }
+                for index in range(len(rows)):
                     mw, mh = C.c_int32(), C.c_int32()
                     length = mask_at(ctx, index, None, 0, C.byref(mw),
                                      C.byref(mh))
@@ -157,47 +201,42 @@ def main():
                         raise RuntimeError("source mask read failed")
                     mask_digests.append(
                         hashlib.sha256(data.tobytes()).hexdigest())
-                    if index < len(reference_masks):
-                        truth = reference_masks[index]
+                    if index in reference_indices:
+                        truth = reference_masks[reference_indices[index]]
                         union = int(np.count_nonzero((data != 0) | truth))
                         intersection = int(np.count_nonzero((data != 0) &
                                                             truth))
                         run_ious.append(intersection / union if union else 1.0)
+                    else:
+                        run_ious.append(0.0)
             if run >= args.warmup:
                 runs.append(rows)
                 mask_runs.append(mask_digests)
                 mask_ious.append(run_ious)
         candidate = runs[0]
-        count_match = int(len(candidate) == len(reference))
-        label_match = int(
-            count_match and
-            all(c[0] == r[0] for c, r in zip(candidate, reference)))
-        score_delta, box_delta = 9.99, 9999.0
-        if label_match:
-            score_delta = max(
-                [abs(c[1] - r[1]) for c, r in zip(candidate, reference)] +
-                [0.0])
-            box_delta = max([
-                abs(a - b)
-                for c, r in zip(candidate, reference)
-                for a, b in zip(c[2], r[2])
-            ] + [0.0])
         report = {
-            "model": Path(args.model).name,
-            "backend": args.backend,
-            "device": device,
-            "count_match": count_match,
-            "label_match": label_match,
-            "max_score_delta": score_delta,
-            "max_box_delta_px": box_delta,
-            "steady": int(all(rows == candidate for rows in runs[1:])),
-            "detections": len(candidate),
-            "reference_detections": len(reference),
-            "threshold": args.threshold,
-            "top_k": args.top_k,
-            "source_sha256": args.onnx_sha256,
-            "candidate": candidate,
-            "reference": reference
+            "model":
+                Path(args.model).name,
+            "backend":
+                args.backend,
+            "device":
+                device,
+            **compare_detections(reference, candidate), "steady":
+                int(all(rows == candidate for rows in runs[1:])),
+            "detections":
+                len(candidate),
+            "reference_detections":
+                len(reference),
+            "threshold":
+                args.threshold,
+            "top_k":
+                args.top_k,
+            "source_sha256":
+                args.onnx_sha256,
+            "candidate":
+                candidate,
+            "reference":
+                reference
         }
         if len(outputs) == 3:
             report.update(mask_geometry_match=1,

@@ -37,9 +37,11 @@ errors, not an invitation to accept local unverified weights.
 `--models default` is the curated low-weight profile: it prefers a quantized
 variant and a small model family when the native catalog provides one. Known
 high-memory diagnostics, VLX Seek's paired 10B vision/LLM models, and
-InstantMesh full generation (estimated at 10,240 MiB for Q8), and numerically
-unqualified variants are excluded from that profile and remain selectable by
-exact recipe/model ID. Weight size does not predict every runtime
+InstantMesh full generation (estimated at 10,240 MiB for Q8) are excluded from
+that profile and remain selectable by exact recipe/model ID. Documented
+precision failures are replaced by qualified small alternatives where available;
+the remaining default recipes still need independent numerical qualification.
+Weight size does not predict every runtime
 allocation, which also depends on input shape, task options and backend. Use
 `--models all` when the full registered model matrix is intended.
 
@@ -54,6 +56,19 @@ ALIKED defaults to its 1.37 MB F16 model, and ALIKED-LightGlue uses that same
 extractor dependency. The fixed 256-pixel original-checkpoint numerical gate
 passes on CPU and Vulkan. Q8 remains available explicitly but fails that gate;
 its smaller weight file alone does not qualify its accuracy or runtime memory.
+
+YOLO detection defaults to YOLO26 nano F32. Its original-checkpoint gate passes
+on CPU and Vulkan; nano Q8 fails the unchanged score-error gate on both, and
+F16 fails on Vulkan with the default accumulation policy. Those precisions
+remain explicit selections. Other YOLO heads and the full default task selection
+are not implied to have passed independent numerical acceptance.
+
+Native ReID nano F32/F16/Q8 passes the original ONNX cosine gate on CPU and
+Vulkan for the public RGB, 224-pixel embedding path, including enlarged,
+non-square and border-clipped boxes. Crops use the upstream padding and float
+bilinear resize. This does not qualify upstream tracker BGR adapters or the
+optional 448-pixel profile. Pass multiple boxes to one reusable `ReidSession`
+to process detections without reloading the model.
 
 `task.py` can run **every registered task** with its original input fixtures or
 your own ordered `--input` group. `--session-options` overrides public session
@@ -93,6 +108,11 @@ local-file behavior. `run_examples()` combines preparation, inference and
 export for a one-call workflow. Its dictionaries are batch receipts; direct
 session methods return typed results. These inference-specific operations are
 extensions to the Open3D-style bindings, rather than upstream Open3D APIs.
+
+`RfdetrSession.detect(image)` uses the native defaults `threshold=0.5` and
+`top_k=300`. A segmentation model creates a full-resolution mask for each
+accepted detection. Set `top_k=0` explicitly only when unlimited detections
+are needed; lowering the threshold can substantially increase output memory.
 
 | Need | Interface | Lifetime and output |
 | --- | --- | --- |
@@ -311,6 +331,25 @@ matrix with columns `l1`, `ssim`, `lpips`; load it with
 `numpy.load(path, allow_pickle=False)`. The reported losses precede each
 optimizer update, while exported Gaussians and renders use the final update.
 
+For an explicit CPU-only, single-view Q8 refinement, give the tool one local
+image and keep the registered learning rate and LPIPS weight:
+
+```bash
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+python -m cloudViewer.examples.aicore.querysplat_reconstruction view.png \
+  --encoder map_anything_models/vggt-omega-1b-512-q8_0.gguf \
+  --decoder querysplat_models/querysplat-paper-q8_0.gguf \
+  --lpips querysplat_models/lpips-vgg-f32.gguf \
+  --steps 2 --device cpu --threads 4 --output-dir ./single-view-tto
+```
+
+This deliberately changes the input group to one view; it is not the registered
+four-view example or evidence for low-memory Vulkan refinement. It can take
+tens of minutes and substantial host RAM. Omit `--visualize` for headless
+execution; inspect the saved float renders and refined Gaussian PLY afterward.
+The scoped public API test and unchanged numerical comparator are documented
+in [the AICore test guide](../../../python/test/aicore/README.md).
+
 Each accepts explicit native model IDs from `model_zoo.py list`; its `--help`
 describes arguments. Select compatible detector/matcher models and a SAM model
 supporting the requested prompt/tracking mode. Unsupported model capabilities
@@ -354,6 +393,11 @@ does not modify saved predictions. These windows require a working graphics
 context; batch execution without `--visualize` remains suitable for headless
 environments. Text arrays and embeddings are visual diagnostics, not accuracy
 metrics; Gaussian center previews do not implement Gaussian splatting.
+
+Detection and oriented-box `labels` contain one name per output instance, in
+the same order as `detections` or `boxes`; they are not indexed by `class_id`.
+The image overlay also handles nested detection results such as Grounding,
+both as live Python objects and as saved JSON/NPZ reports.
 
 Dense face 3D landmarks use the same finite, sampled point-cloud preview in
 their native coordinates; no world calibration is inferred. Depth-only results
@@ -463,6 +507,18 @@ YOLO source-export recipes use the fixed model export canvas
 uses `mask_policy=2` to resize probabilities before thresholding. Direct
 `YoloSession` callers can select these same options; the existing automatic
 rectangle and nearest-mask defaults remain available for other models.
+
+YOLO also exposes the native session option
+`attention_accumulation="upstream"|"f32"`. The default is `"upstream"`;
+`"f32"` requests F32 accumulation for the two PSA matrix products without
+changing weight or activation storage. The read-only
+`session.attention_accumulation` property reports the loaded native request
+and raises `RuntimeError` after close. Pass
+`--session-options '{"threads":4,"attention_accumulation":"f32"}'` to an
+explicit YOLO recipe. On the pinned YOLO26 nano F16 bus-image comparison,
+this option passes the existing Vulkan score-error gate; Q8 still fails on
+CPU and Vulkan. This selected result does not qualify every YOLO head,
+backend or input dataset, and does not change the F32 default model.
 
 Use `--list` for the task's exact methods, options and recipe IDs. An exact
 recipe supports ordered local inputs and JSON option overrides; batch mode

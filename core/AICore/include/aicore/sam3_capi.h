@@ -200,6 +200,34 @@ typedef struct aicore_sam3_pvs_prompt {
 /** Typed segmentation result (detections + masks). */
 typedef struct aicore_sam3_seg_result aicore_sam3_seg_result;
 
+/** SAM2 automatic point-grid mask generation. Initialize with
+ *  aicore_sam3_amg_options_default(). Thresholds follow X-AnyLabeling's SAM2
+ *  generator; min_region_area also supplies the UI contour-area cutoff. */
+typedef struct aicore_sam3_amg_options {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    int32_t points_per_side;
+    float pred_iou_threshold;
+    float stability_threshold;
+    float stability_offset;
+    float box_nms_threshold;
+    float mask_threshold;
+    int32_t min_region_area;
+} aicore_sam3_amg_options;
+
+AICORE_CAPI void aicore_sam3_amg_options_default(
+        aicore_sam3_amg_options* options);
+/** Encode once, decode each grid point, then filter and deduplicate masks.
+ *  The borrowed image must be RGB8. Grid points run serially to bound device
+ *  memory. A bound runtime cancellation token aborts without partial results.
+ *  NULL reports an error through last_error; an empty result is successful.
+ *  Use the XANYLABELING profile for the corresponding official SAM2 workflow.
+ *  Release the result with aicore_sam3_seg_result_free(). */
+AICORE_CAPI aicore_sam3_seg_result* aicore_sam3_generate_masks_image_view(
+        aicore_sam3_ctx* ctx,
+        const aicore_sam3_amg_options* options,
+        const aicore_image_view* image);
+
 /** Run text-prompted segmentation on a borrowed RGB buffer. The image is
  *  encoded if needed (pvs_only=0 so the detector neck runs). Returns NULL on
  *  failure; inspect aicore_sam3_last_error() for the reason. The result is
@@ -230,6 +258,18 @@ AICORE_CAPI aicore_sam3_seg_result* aicore_sam3_segment_pvs_image_view(
         aicore_sam3_ctx* ctx,
         const aicore_sam3_pvs_prompt* prompt,
         const aicore_image_view* image);
+
+/** Crop to the prompt box with fractional padding, translate all prompts,
+ *  and restore every candidate mask and box to the original RGB8 image.
+ *  Crop bounds truncate box coordinates and padding before clipping, matching
+ *  X-AnyLabeling. Without a box this runs ordinary full-image segmentation.
+ *  Padding must be finite and nonnegative; invalid/empty crops return NULL.
+ *  The image and prompt remain borrowed and unchanged. */
+AICORE_CAPI aicore_sam3_seg_result* aicore_sam3_segment_pvs_crop_image_view(
+        aicore_sam3_ctx* ctx,
+        const aicore_sam3_pvs_prompt* prompt,
+        const aicore_image_view* image,
+        double padding_ratio);
 
 /** Number of detections in the segment result. */
 AICORE_CAPI int aicore_sam3_seg_det_count(const aicore_sam3_seg_result* res);
@@ -442,9 +482,11 @@ AICORE_CAPI int aicore_sam3_profile_encoder(
  *
  * Only matmul (2D) weights whose leading dimension is block-aligned and whose
  * name is not an embedding / bias / norm parameter are quantized — the same
- * rule set the upstream sam3-ggml quantize tool applies, mirroring the
- * register_* macros.  All metadata (arch, hparams, tokenizer) is copied
- * through verbatim and the `sam3.ftype` KV is updated so the output loads
+ * rule set the upstream sam3-ggml quantize tool applies. SAM2 Q8 retains the
+ * high-resolution Hiera stages and prompt decoder in their source floating
+ * type; regenerate from F32/F16, since quantized weights cannot recover lost
+ * precision. Metadata (arch, hparams, tokenizer) is copied and the quantization
+ * policy and `sam3.ftype` KV are updated so the output loads
  * identically through aicore_sam3_load_opts.
  *
  * Supported types: "q4_0", "q4_1", "q8_0".

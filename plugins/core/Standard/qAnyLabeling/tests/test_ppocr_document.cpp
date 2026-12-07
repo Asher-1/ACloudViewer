@@ -1013,6 +1013,202 @@ TEST(PpocrDocumentTest, DocumentServiceAndEditors) {
     previewEditor->findChild<QPushButton*>("PpocrRichCancel")->click();
     reopenedRecords->setCurrentRow(-1);
 
+    // Formula blocks use the official validated inline source/preview editor.
+    // Close the old modal input path so this regression also fails unattended.
+    for (const auto& label : {"display_formula", "formula_number", "algorithm",
+                              "formula", " Formula "})
+        REQUIRE(PpocrLatexPreview::isFormula(label));
+    REQUIRE(!PpocrLatexPreview::isFormula("inline_formula"));
+    // A desktop without a renderer gets an explicit error, never a valid edit.
+    {
+        const auto path = qgetenv("PATH");
+        qputenv("PATH", QByteArray());
+        PpocrLatexPreview unavailable;
+        unavailable.setSource("a+b", Qt::black);
+        const bool finished =
+                waitFor([&] { return !unavailable.toolTip().isEmpty(); });
+        qputenv("PATH", path);
+        REQUIRE(finished && !unavailable.valid() &&
+                unavailable.text().contains("requires Matplotlib"));
+    }
+    auto formulaBlock = block;
+    formulaBlock["block_label"] = "display_formula";
+    formulaBlock["block_content"] = QStringLiteral("\\frac{a}{b}");
+    auto formulaPage = page;
+    auto formulaPruned = formulaPage.value("prunedResult").toObject();
+    formulaPruned["parsing_res_list"] = QJsonArray{formulaBlock};
+    formulaPage["prunedResult"] = formulaPruned;
+    auto formulaDocument = original;
+    formulaDocument["layoutParsingResults"] = QJsonArray{formulaPage};
+    REQUIRE(PpocrDocument::save(richPath, formulaDocument, &error));
+    for (int i = 0; i < reopenedRecords->count(); ++i)
+        if (reopenedRecords->item(i)->data(Qt::UserRole).toString() == name)
+            reopenedRecords->setCurrentRow(i);
+    auto* formulaBlocks = reopened->findChild<QListWidget*>("PpocrBlocks");
+    formulaBlocks->setCurrentRow(0);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QTimer::singleShot(0, reopened, [&]() {
+        if (auto* modal =
+                    qobject_cast<QDialog*>(QApplication::activeModalWidget()))
+            modal->reject();
+    });
+    reopened->findChild<QPushButton*>("PpocrEdit")->click();
+    auto* formulaEditor =
+            reopened->findChild<QWidget*>("PPOCRLatexBlockEditor");
+    REQUIRE(formulaEditor);
+    REQUIRE(!formulaEditor->isWindow());
+    REQUIRE(formulaBlocks->itemWidget(formulaBlocks->item(0)) == formulaEditor);
+    auto* formulaSource =
+            formulaEditor->findChild<QTextEdit*>("PpocrLatexSource");
+    auto* formulaPreview =
+            formulaEditor->findChild<PpocrLatexPreview*>("PPOCRLatexPreview");
+    auto* formulaSave =
+            formulaEditor->findChild<QPushButton*>("PpocrLatexSave");
+    REQUIRE(formulaSource && formulaPreview && formulaSave);
+    REQUIRE(!formulaSave->isEnabled());
+    REQUIRE(waitFor(
+            [&] {
+                return formulaPreview->valid() ||
+                       !formulaPreview->toolTip().isEmpty();
+            },
+            30000));
+    if (qEnvironmentVariableIsSet("CLOUDVIEWER_TEST_RUN_HEAVY"))
+        REQUIRE(formulaPreview->valid());
+    if (formulaPreview->valid()) {
+        REQUIRE(formulaSave->isEnabled());
+        formulaSource->setPlainText("\\badcommand");
+        REQUIRE(!formulaSave->isEnabled());
+        REQUIRE(waitFor(
+                [&] { return formulaPreview->text().contains("badcommand"); },
+                10000));
+        REQUIRE(!formulaSave->isEnabled() && !formulaPreview->valid());
+        formulaSource->setPlainText("\\frac{a}{b}\n\n\\badcommand");
+        REQUIRE(waitFor(
+                [&] { return formulaPreview->text().contains("Line 3:"); },
+                10000));
+        const QString multiline = QStringList{"\\frac{a}{b}", "\\frac{c}{d}",
+                                              "\\frac{e}{f}", "\\frac{g}{h}"}
+                                          .join("\n\n");
+        formulaSource->setPlainText(multiline);
+        REQUIRE(waitFor([&] { return formulaPreview->valid(); }, 10000));
+        REQUIRE(formulaPreview->height() > 72 && formulaSave->isEnabled());
+        reopened->show();
+        QCoreApplication::processEvents();
+        const bool visiblePreview = waitFor([&] {
+            const int bottom =
+                    formulaPreview->mapTo(formulaEditor, QPoint()).y() +
+                    formulaPreview->height();
+            return formulaEditor->height() >= bottom &&
+                   formulaBlocks->visualItemRect(formulaBlocks->item(0))
+                                   .height() >= bottom &&
+                   formulaPreview->visibleRegion().boundingRect().height() ==
+                           formulaPreview->height();
+        });
+        REQUIRE(visiblePreview);
+        // Inline formulas share the renderer and escape surrounding user text.
+        const QString inlineSource = "before < & $\\frac{a}{b}$ after \\$9";
+        QTextEdit lightInline, darkInline;
+        lightInline.setPlainText(inlineSource);
+        darkInline.setPlainText(inlineSource);
+        PpocrLatexPreview::setInlineContent(&lightInline, inlineSource,
+                                            QColor("#1d1d1f"));
+        PpocrLatexPreview::setInlineContent(&darkInline, inlineSource,
+                                            QColor("#f5f5f7"));
+        REQUIRE(waitFor(
+                [&] {
+                    return lightInline.toHtml().contains(
+                                   "data:image/png;base64,") &&
+                           darkInline.toHtml().contains(
+                                   "data:image/png;base64,");
+                },
+                10000));
+        REQUIRE(lightInline.toHtml() != darkInline.toHtml());
+        REQUIRE(lightInline.toPlainText().startsWith("before < & ") &&
+                lightInline.toPlainText().endsWith(" after \\$9"));
+        REQUIRE(formulaEditor->height() >=
+                formulaPreview->mapTo(formulaEditor, QPoint()).y() +
+                        formulaPreview->height());
+        if (argc == 2)
+            REQUIRE(reopened->grab().save(QString::fromLocal8Bit(argv[1]) +
+                                          ".inline-latex.png"));
+    } else {
+        REQUIRE(formulaPreview->toolTip().contains("requires Matplotlib"));
+        REQUIRE(!formulaSave->isEnabled());
+    }
+    formulaEditor->findChild<QPushButton*>("PpocrLatexCancel")->click();
+    REQUIRE(formulaBlocks->currentItem()->data(Qt::UserRole + 1).toString() ==
+            QStringLiteral("\\frac{a}{b}"));
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    reopened->findChild<QPushButton*>("PpocrEdit")->click();
+    auto* latex = reopened->findChild<PpocrLatexBlockEditor*>(
+            "PPOCRLatexBlockEditor");
+    REQUIRE(latex);
+    formulaSource = latex->findChild<QTextEdit*>("PpocrLatexSource");
+    formulaPreview = latex->findChild<PpocrLatexPreview*>("PPOCRLatexPreview");
+    formulaSave = latex->findChild<QPushButton*>("PpocrLatexSave");
+    const QString rawSource =
+            "  $$\\frac{x}{y}$$  "
+            "\n\n\\frac{a}{b}\n\n\\frac{c}{d}\n\n\\frac{e}{f}\n";
+    formulaSource->setPlainText(rawSource);
+    REQUIRE(!formulaSave->isEnabled());
+    REQUIRE(waitFor(
+            [&] {
+                return formulaPreview->valid() ||
+                       !formulaPreview->toolTip().isEmpty();
+            },
+            30000));
+    if (formulaPreview->valid()) {
+        formulaSave->click();
+        QFile formulaFile(richPath);
+        REQUIRE(formulaFile.open(QIODevice::ReadOnly));
+        const auto savedFormula =
+                PpocrDocument::parse(formulaFile.readAll(), &error);
+        formulaFile.close();
+        REQUIRE(error.isEmpty());
+        REQUIRE(PpocrDocument::blocks(savedFormula)[0].text == rawSource);
+        REQUIRE(savedFormula.value("future_schema") == "preserved");
+        REQUIRE(savedFormula.value("layoutParsingResults")
+                        .toArray()[0]
+                        .toObject()
+                        .value("prunedResult")
+                        .toObject()
+                        .value("parsing_res_list")
+                        .toArray()[0]
+                        .toObject()
+                        .value("unrecognized_attribute") == 17);
+        // Card previews use the same renderer after saving the untouched
+        // source.
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        auto* cardPreview =
+                reopened->findChild<PpocrLatexPreview*>("PPOCRLatexPreview");
+        REQUIRE(cardPreview &&
+                waitFor([&] { return cardPreview->valid(); }, 10000));
+        REQUIRE(waitFor([&] {
+            auto* card = formulaBlocks->itemWidget(formulaBlocks->item(0));
+            const int bottom = cardPreview->mapTo(card, QPoint()).y() +
+                               cardPreview->height();
+            return card->height() >= bottom &&
+                   cardPreview->visibleRegion().boundingRect().height() ==
+                           cardPreview->height();
+        }));
+        reopened->findChild<QPushButton*>("PpocrEdit")->click();
+        latex = reopened->findChild<PpocrLatexBlockEditor*>(
+                "PPOCRLatexBlockEditor");
+        REQUIRE(latex);
+        QFile before(richPath);
+        REQUIRE(before.open(QIODevice::ReadOnly));
+        const auto bytes = before.readAll();
+        before.close();
+        reopenedRecords->setCurrentRow(-1);
+        REQUIRE(QMetaObject::invokeMethod(
+                latex, "saveRequested", Qt::DirectConnection,
+                Q_ARG(QString, QString("stale formula edit"))));
+        REQUIRE(before.open(QIODevice::ReadOnly) && before.readAll() == bytes);
+    } else {
+        latex->findChild<QPushButton*>("PpocrLatexCancel")->click();
+    }
+    reopenedRecords->setCurrentRow(-1);
+
     // Exercise the real document -> inline table editor -> atomic save path.
     // Unknown block attributes and cancellation must survive that round trip.
     auto tableBlock = block;

@@ -154,9 +154,7 @@ const char* cardLabelStyle(const QString& label) {
                 normalized))
         return "card_label_image";
     if (normalized == "header") return "card_label_header";
-    if (QStringList{"display_formula", "formula_number", "algorithm", "formula"}
-                .contains(normalized))
-        return "card_label_formula";
+    if (PpocrLatexPreview::isFormula(normalized)) return "card_label_formula";
     return "card_label_text";
 }
 
@@ -486,10 +484,20 @@ public:
                 QString("QTextEdit { background: transparent; color: %1; "
                         "border: none; padding: 0px; font-size: 13px; }")
                         .arg(theme.text.name()));
-        if (PpocrTable::isTable(block.label, block.text)) {
+        if (PpocrLatexPreview::isFormula(block.label)) {
+            m_text->hide();
+            auto* preview = new PpocrLatexPreview(content);
+            preview->setAttribute(Qt::WA_TransparentForMouseEvents);
+            connect(preview, &PpocrLatexPreview::geometryChanged, this, [this] {
+                if (geometryChanged) geometryChanged();
+            });
+            contentLayout->addWidget(preview);
+            preview->setSource(block.text, theme.text, true);
+        } else if (PpocrTable::isTable(block.label, block.text)) {
             m_text->setPlainText(block.text);
         } else {
             qtCompatSetMarkdown(*m_text->document(), block.text);
+            PpocrLatexPreview::setInlineContent(m_text, block.text, theme.text);
         }
         m_text->document()->setDocumentMargin(0);
         connect(m_text->document()->documentLayout(),
@@ -1841,15 +1849,6 @@ void PpocrDialog::editBlock(const QString& key) {
                 imagePath = QDir(m_root).filePath(block.imagePath);
             break;
         }
-    if (QStringList{"display_formula", "formula_number", "algorithm", "formula"}
-                .contains(label.trimmed().toLower())) {
-        bool ok = false;
-        const auto text = QInputDialog::getMultiLineText(
-                this, ppocrTr("Correct block"), ppocrTr("Content"), original,
-                &ok);
-        if (ok) commitBlockEdit(key, text);
-        return;
-    }
     // Replace only this block with an inline editor. A refresh or source
     // switch invalidates its callbacks before the old widget is deleted.
     if (m_editor) render();
@@ -1858,14 +1857,22 @@ void PpocrDialog::editBlock(const QString& key) {
         if (m_blocks->item(i)->data(Qt::UserRole).toString() == key)
             item = m_blocks->item(i);
     if (!item) return;
-    auto* table = PpocrTable::isTable(label, original)
+    if (auto* card = dynamic_cast<PpocrBlockCard*>(m_blocks->itemWidget(item)))
+        card->geometryChanged = {};
+    auto* latex =
+            PpocrLatexPreview::isFormula(label)
+                    ? new PpocrLatexBlockEditor(original, m_blocks->viewport())
+                    : nullptr;
+    auto* table = !latex && PpocrTable::isTable(label, original)
                           ? new PpocrTableEditor(original, m_blocks->viewport())
                           : nullptr;
-    auto* rich = table ? nullptr
-                       : new PpocrRichTextEditor(original, m_blocks->viewport(),
-                                                 imagePath);
-    QWidget* editor =
-            table ? static_cast<QWidget*>(table) : static_cast<QWidget*>(rich);
+    auto* rich = (latex || table)
+                         ? nullptr
+                         : new PpocrRichTextEditor(
+                                   original, m_blocks->viewport(), imagePath);
+    QWidget* editor = latex   ? static_cast<QWidget*>(latex)
+                      : table ? static_cast<QWidget*>(table)
+                              : static_cast<QWidget*>(rich);
     m_editor = editor;
     const auto generation = m_renderGeneration;
     const auto source = m_name;
@@ -1886,7 +1893,11 @@ void PpocrDialog::editBlock(const QString& key) {
         const QSize size(0, editor->sizeHint().height());
         if (item->sizeHint() != size) item->setSizeHint(size);
     };
-    if (table) {
+    if (latex) {
+        connect(latex, &PpocrLatexBlockEditor::saveRequested, this, save);
+        connect(latex, &PpocrLatexBlockEditor::cancelRequested, this, cancel);
+        connect(latex, &PpocrLatexBlockEditor::geometryChanged, this, geometry);
+    } else if (table) {
         connect(table, &PpocrTableEditor::saveRequested, this, save);
         connect(table, &PpocrTableEditor::cancelRequested, this, cancel);
         connect(table, &PpocrTableEditor::geometryChanged, this, geometry);

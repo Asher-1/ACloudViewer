@@ -39,7 +39,9 @@ void pybind_aicore_reid_Reid(pybind11::module& ai) {
             "image"_a, "boxes"_a,
             "Embed supplied image regions. image is uint8 gray/RGB/RGBA; "
             "boxes are (x1,y1,x2,y2) pixel rectangles. Return an owned "
-            "EmbeddingResult whose rows correspond to the supplied regions.");
+            "EmbeddingResult with copied float32 rows for the supplied "
+            "regions. An empty box list returns shape (0,0), without running "
+            "inference; the session remains reusable.");
 
     bindSessionLifetime(reid);
 }

@@ -39,6 +39,7 @@
 #include "aicore/relation_capi.h"
 #include "aicore/rfdetr_capi.h"
 #include "aicore/rmbg_capi.h"
+#include "aicore/runtime_raii.h"
 #include "aicore/sam3_capi.h"
 #include "aicore/tagging_capi.h"
 #include "aicore/vision_language_capi.h"
@@ -72,6 +73,33 @@ void applyOrientedBox(AnnotationShape& shape,
           QPointF(-width / 2, -height / 2), QPointF(-width / 2, height / 2)})
         shape.points.append(QPointF(cx + c * p.x() - s * p.y(),
                                     cy + s * p.x() + c * p.y()));
+}
+
+void applyMaskRotation(AnnotationShape& shape,
+                       const QVector<QPointF>& polygon) {
+    auto contour = std::make_unique<int[][2]>(polygon.size());
+    for (int j = 0; j < polygon.size(); ++j) {
+        contour[j][0] = int(polygon[j].x());
+        contour[j][1] = int(polygon[j].y());
+    }
+    float corners[4][2];
+    cloudViewer::PointProjectionTools::minimumAreaRectangle(
+            contour.get(), polygon.size(), corners);
+    float cx = 0, cy = 0;
+    for (const auto& corner : corners) {
+        cx += corner[0];
+        cy += corner[1];
+    }
+    cx *= .25f;
+    cy *= .25f;
+    int order[] = {0, 1, 2, 3};
+    std::stable_sort(order, order + 4, [&](int a, int b) {
+        return std::atan2(corners[a][1] - cy, corners[a][0] - cx) <
+               std::atan2(corners[b][1] - cy, corners[b][0] - cx);
+    });
+    for (int j : order)
+        shape.points.append(
+                QPointF(qint64(corners[j][0]), qint64(corners[j][1])));
 }
 
 QString className(const char* name, int classId) {
@@ -140,6 +168,7 @@ void AnnotationWorker::releaseObjectTagger() {
 }
 
 AnnotationWorker::~AnnotationWorker() {
+    aicore_cancel_token_free(m_cancelToken);
     aicore_sam3_free(static_cast<aicore_sam3_ctx*>(m_groundingSegmenter));
     releaseObjectTagger();
     releaseRelateDetector();
@@ -193,6 +222,7 @@ void AnnotationWorker::infer(const QString& modelPath,
                              double confidence,
                              quint64 promptRevision,
                              const AnnotationPrompt& prompt) {
+    aicore::runtime::CancelScope cancelScope(m_cancelToken);
     AnnotationInference result;
     if (m_objectTagger &&
         (prompt.objectTaggingModelPath != m_objectTaggerPath ||
@@ -204,7 +234,8 @@ void AnnotationWorker::infer(const QString& modelPath,
     result.modelPath = modelPath;
     result.task = task;
     if (task == QStringLiteral("gkd") || task == QStringLiteral("relate") ||
-        (task == QStringLiteral("sam3-pvs") && !prompt.rois.isEmpty())) {
+        (task == QStringLiteral("sam3-pvs") && !prompt.automaticMasks &&
+         !prompt.rois.isEmpty())) {
         result.sourceRois = prompt.rois;
         result.sourceIndices = prompt.roiSourceIndices;
     }
@@ -361,6 +392,8 @@ void AnnotationWorker::infer(const QString& modelPath,
                 return;
             }
             aicore_sam3_options_set_device(options, deviceBytes.constData());
+            aicore_sam3_options_set_sam2_profile(
+                    options, AICORE_SAM2_PROFILE_XANYLABELING);
             m_context = aicore_sam3_load_opts(pathBytes.constData(), options);
             aicore_sam3_options_free(options);
             if (!m_context) {
@@ -875,11 +908,20 @@ void AnnotationWorker::infer(const QString& modelPath,
     }
     if (kind == ModelKind::SAM3) {
         auto* context = static_cast<aicore_sam3_ctx*>(m_context);
+        if (prompt.automaticMasks && !m_cancelToken) {
+            result.error =
+                    tr("Cannot allocate automatic segmentation cancellation");
+            emit finished(result);
+            return;
+        }
+        const bool sam2 = aicore_sam3_context_model_type(context) ==
+                          AICORE_SAM3_MODEL_SAM2;
         const bool textPrompt = task == QStringLiteral("sam3-pcs");
-        if (textPrompt
-                    ? prompt.text.isEmpty()
-                    : (prompt.positive.isEmpty() && prompt.negative.isEmpty() &&
-                       !prompt.useBox && prompt.rois.isEmpty())) {
+        if (!prompt.automaticMasks &&
+            (textPrompt ? prompt.text.isEmpty()
+                        : (prompt.positive.isEmpty() &&
+                           prompt.negative.isEmpty() && !prompt.useBox &&
+                           prompt.rois.isEmpty()))) {
             result.error = tr("Add a point or box prompt");
         } else {
             const QImage rgb = image.convertToFormat(QImage::Format_RGB888);
@@ -891,10 +933,20 @@ void AnnotationWorker::infer(const QString& modelPath,
             for (const QPointF& point : prompt.negative)
                 negative.push_back({float(point.x()), float(point.y())});
             const int promptCount =
-                    prompt.rois.isEmpty() ? 1 : prompt.rois.size();
+                    prompt.automaticMasks || prompt.rois.isEmpty()
+                            ? 1
+                            : prompt.rois.size();
             for (int roi = 0; roi < promptCount; ++roi) {
                 aicore_sam3_seg_result* segment = nullptr;
-                if (textPrompt) {
+                if (prompt.automaticMasks) {
+                    aicore_sam3_amg_options options;
+                    aicore_sam3_amg_options_default(&options);
+                    const aicore_image_view view{
+                            rgb.constBits(), rgb.width(), rgb.height(),
+                            size_t(rgb.bytesPerLine()), AICORE_IMAGE_RGB8};
+                    segment = aicore_sam3_generate_masks_image_view(
+                            context, &options, &view);
+                } else if (textPrompt) {
                     const QByteArray text = prompt.text.toUtf8();
                     aicore_sam3_pcs_prompt request{};
                     request.text = text.constData();
@@ -924,10 +976,15 @@ void AnnotationWorker::infer(const QString& modelPath,
                     if (request.use_box)
                         request.box = {float(box.left()), float(box.top()),
                                        float(box.right()), float(box.bottom())};
-                    request.multimask = 0;
-                    segment = aicore_sam3_segment_pvs_rgb(
-                            context, &request, rgb.constBits(), rgb.width(),
-                            rgb.height(), size_t(rgb.bytesPerLine()));
+                    request.multimask = sam2 ? 1 : 0;
+                    const aicore_image_view view{
+                            rgb.constBits(), rgb.width(), rgb.height(),
+                            size_t(rgb.bytesPerLine()), AICORE_IMAGE_RGB8};
+                    segment = prompt.groundingCrop
+                                      ? aicore_sam3_segment_pvs_crop_image_view(
+                                                context, &request, &view, .2)
+                                      : aicore_sam3_segment_pvs_image_view(
+                                                context, &request, &view);
                 }
                 if (!segment) {
                     result.error =
@@ -937,29 +994,67 @@ void AnnotationWorker::infer(const QString& modelPath,
                     result.shapes.clear();
                     break;
                 }
-                for (int i = 0; i < aicore_sam3_seg_det_count(segment); ++i) {
+                int firstMask = 0;
+                int endMask = aicore_sam3_seg_det_count(segment);
+                if (sam2 && !prompt.automaticMasks && endMask > 0) {
+                    for (int i = 1; i < endMask; ++i)
+                        if (aicore_sam3_seg_det_iou_at(segment, i) >
+                            aicore_sam3_seg_det_iou_at(segment, firstMask))
+                            firstMask = i;
+                    endMask = firstMask + 1;
+                }
+                for (int i = firstMask; i < endMask; ++i) {
                     const aicore_sam3_plane_view mask =
                             aicore_sam3_seg_mask_at(segment, i);
                     const auto* data = static_cast<const uint8_t*>(mask.data);
-                    const bool sam2 = aicore_sam3_context_model_type(context) ==
-                                      AICORE_SAM3_MODEL_SAM2;
-                    const auto polygons =
-                            sam2 ? refinedMaskPolygons(data, mask.width,
-                                                       mask.height,
-                                                       mask.row_stride_bytes,
-                                                       prompt.maskEpsilon)
-                                 : QVector<QVector<QPointF>>{simplifyMaskPolygon(
-                                           largestMaskPolygon(
-                                                   data, mask.width,
-                                                   mask.height,
-                                                   mask.row_stride_bytes),
-                                           prompt.maskEpsilon)};
-                    for (const auto& polygon : polygons) {
-                        if (polygon.size() < 3) continue;
+                    auto polygons =
+                            prompt.automaticMasks
+                                    ? externalMaskContours(
+                                              data, mask.width, mask.height,
+                                              mask.row_stride_bytes, 100)
+                            : sam2 ? refinedMaskPolygons(data, mask.width,
+                                                         mask.height,
+                                                         mask.row_stride_bytes,
+                                                         prompt.maskEpsilon)
+                                   : QVector<QVector<QPointF>>{simplifyMaskPolygon(
+                                             largestMaskPolygon(
+                                                     data, mask.width,
+                                                     mask.height,
+                                                     mask.row_stride_bytes),
+                                             prompt.maskEpsilon)};
+                    const QString output = sam2 ? prompt.groundingOutput
+                                                : QStringLiteral("polygon");
+                    if (sam2 && !prompt.automaticMasks &&
+                        output == QStringLiteral("rectangle")) {
+                        QPolygonF all;
+                        for (const auto& polygon : polygons)
+                            all += QPolygonF(polygon);
+                        const QRectF bounds = all.boundingRect();
+                        polygons = all.isEmpty()
+                                           ? QVector<QVector<QPointF>>{}
+                                           : QVector<QVector<QPointF>>{
+                                                     {bounds.topLeft(),
+                                                      bounds.topRight(),
+                                                      bounds.bottomRight(),
+                                                      bounds.bottomLeft()}};
+                    }
+                    for (auto polygon : polygons) {
+                        if (prompt.automaticMasks)
+                            polygon = approximateMaskContour(
+                                    polygon, prompt.maskEpsilon);
+                        const bool contour =
+                                output == QStringLiteral("contour");
+                        if (polygon.size() < (contour ? 2 : 3)) continue;
                         AnnotationShape shape;
-                        shape.type = QStringLiteral("polygon");
+                        shape.type = contour ? QStringLiteral("linestrip")
+                                     : prompt.automaticMasks
+                                             ? QStringLiteral("polygon")
+                                             : output;
                         shape.label =
-                                textPrompt ? prompt.text
+                                prompt.automaticMasks
+                                        ? QStringLiteral("object%1")
+                                                  .arg(result.shapes.size() + 1)
+                                : textPrompt ? prompt.text
                                 : !prompt.rois.isEmpty() &&
                                                 roi < prompt.roiLabels.size() &&
                                                 !prompt.roiLabels.at(roi)
@@ -968,6 +1063,10 @@ void AnnotationWorker::infer(const QString& modelPath,
                                 : prompt.label.isEmpty() ? tr("object")
                                                          : prompt.label;
                         shape.points = polygon;
+                        if (shape.type == QStringLiteral("rotation")) {
+                            shape.points.clear();
+                            applyMaskRotation(shape, polygon);
+                        }
                         shape.mask = instanceMask(
                                 static_cast<const uint8_t*>(mask.data),
                                 mask.width, mask.height, mask.row_stride_bytes,
@@ -975,10 +1074,13 @@ void AnnotationWorker::infer(const QString& modelPath,
                         shape.extra.insert(QStringLiteral("score"),
                                            double(aicore_sam3_seg_det_score_at(
                                                    segment, i)));
-                        if (!prompt.rois.isEmpty())
+                        if (!prompt.automaticMasks && !prompt.rois.isEmpty())
                             shape.extra.insert(QStringLiteral("source_roi"),
                                                roi);
                         result.shapes.append(shape);
+                        if (!prompt.automaticMasks &&
+                            shape.type == QStringLiteral("rotation"))
+                            break;
                     }
                 }
                 aicore_sam3_seg_result_free(segment);
@@ -986,6 +1088,10 @@ void AnnotationWorker::infer(const QString& modelPath,
         }
         const char* resolved = aicore_sam3_context_backend_name(context);
         result.device = resolved ? QString::fromUtf8(resolved) : device;
+        if (prompt.automaticMasks && aicore_cancel_requested()) {
+            result.shapes.clear();
+            result.error = tr("Automatic segmentation cancelled");
+        }
         emit finished(result);
         return;
     }
@@ -2124,32 +2230,7 @@ void AnnotationWorker::infer(const QString& modelPath,
                                         bounds.bottomRight() + QPointF(1, 1),
                                         bounds.bottomLeft() + QPointF(0, 1)};
                     } else if (shape.type == QStringLiteral("rotation")) {
-                        auto contour =
-                                std::make_unique<int[][2]>(polygon.size());
-                        for (int j = 0; j < polygon.size(); ++j) {
-                            contour[j][0] = int(polygon[j].x());
-                            contour[j][1] = int(polygon[j].y());
-                        }
-                        float corners[4][2];
-                        cloudViewer::PointProjectionTools::minimumAreaRectangle(
-                                contour.get(), polygon.size(), corners);
-                        float cx = 0, cy = 0;
-                        for (const auto& corner : corners) {
-                            cx += corner[0];
-                            cy += corner[1];
-                        }
-                        cx *= .25f;
-                        cy *= .25f;
-                        int order[] = {0, 1, 2, 3};
-                        std::stable_sort(order, order + 4, [&](int a, int b) {
-                            return std::atan2(corners[a][1] - cy,
-                                              corners[a][0] - cx) <
-                                   std::atan2(corners[b][1] - cy,
-                                              corners[b][0] - cx);
-                        });
-                        for (int j : order)
-                            shape.points.append(QPointF(qint64(corners[j][0]),
-                                                        qint64(corners[j][1])));
+                        applyMaskRotation(shape, polygon);
                     } else {
                         shape.type = QStringLiteral("polygon");
                         polygon.append(polygon.first());

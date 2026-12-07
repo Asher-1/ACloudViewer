@@ -8649,6 +8649,60 @@
       "metric_parser": "generic"
     },
     {
+      "id": "reid-native-nano-original-rgb",
+      "task": "reid",
+      "model_glob": "yolo_models/reid-yolo26n-*.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "reid-yolo26n-official-onnx"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/reid/test_reid_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--onnx",
+        "{assets}/framework_references/yolo26n-reid.onnx",
+        "--onnx-sha256",
+        "8529c383197ae4c468eda535d1b165f8b4162cf17bf5fbcff49c7cb6455bc0bb",
+        "--source",
+        "{reference:ultralytics}",
+        "--source-revision",
+        "7c3e610a2a1f05c2be533e63a6f91e547bd17398",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}"
+      ],
+      "accuracy_gate": "Five RGB boxes, including non-square enlarged/downsampled and border-clipped crops: original save_one_box, Torch float bilinear and pinned original ONNX; each cosine >0.99 and exact repeated output.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "ultralytics@7c3e610a2a1f05c2be533e63a6f91e547bd17398:yolo26n-reid.onnx:8529c383197ae4c468eda535d1b165f8b4162cf17bf5fbcff49c7cb6455bc0bb",
+        "checks": [
+          {
+            "metric": "minimum_cosine",
+            "op": ">",
+            "value": 0.99
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic"
+    },
+    {
       "id": "reid-native-models",
       "task": "reid",
       "owned_globs": [
@@ -90811,6 +90865,446 @@
       "vram_estimate_mib": 8192
     },
     {
+      "id": "grounding-sam2-tiny-bus-negative-point-q8-source",
+      "task": "grounding",
+      "local_only": false,
+      "covered_globs": [
+        "grounding_models/groundingdino-swint-source-q8-f32.gguf",
+        "sam3_models/sam2.1_hiera_tiny_q8_0.gguf"
+      ],
+      "executable": "binary:test_grounding_probe",
+      "args": [
+        "--model",
+        "{assets}/grounding_models/groundingdino-swint-source-q8-f32.gguf",
+        "--model-sha256",
+        "e288212da8bdb8e1a83dd96b9e8741b386a6814964994c211c3df270d725405b",
+        "--segmenter",
+        "{assets}/sam3_models/sam2.1_hiera_tiny_q8_0.gguf",
+        "--segmenter-sha256",
+        "601e539ae95ac79753f6f35f9f76783708ffaaa842aa89f35d11431e92ecb839",
+        "--image",
+        "{assets}/objects_detection_data/images/bus.jpg",
+        "--device",
+        "{backend}",
+        "--text",
+        "",
+        "--box-threshold",
+        "0.3",
+        "--text-threshold",
+        "0.25",
+        "--reference",
+        "{reference:grounding_goldens}/sam2-q8/negative.json",
+        "--reference-sha256",
+        "89cb938d123e5be93edc92ff00db6a63e2860974e0319987cb3c38380dc9f6a8",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeat",
+        "{inference_runs}",
+        "--threads",
+        "{threads}",
+        "--output",
+        "{scenario_report}",
+        "--negative-point",
+        "405,540"
+      ],
+      "input_ids": [
+        "objects-detection-samples",
+        "sam2-tiny-source-encoder",
+        "sam2-tiny-source-decoder"
+      ],
+      "accuracy_gate": "Pinned official SAM2.1 Tiny negative-only point (405, 540), highest-score multimask selection, IoU >= 0.98 and score error <= 0.005. The legacy published Q8 fails; keep the failure until a verified replacement is released. Backend parity does not qualify this row.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "89cb938d123e5be93edc92ff00db6a63e2860974e0319987cb3c38380dc9f6a8:sam2-tiny-bus-negative-point-q8",
+        "checks": [
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "ordered_labels_equal",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "min_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "max_mask_score_error",
+            "op": "<=",
+            "value": 0.005
+          }
+        ],
+        "require_metrics": [
+          "count_delta",
+          "ordered_labels_equal",
+          "min_mask_iou",
+          "max_mask_score_error",
+          "max_box_error_px",
+          "max_score_error",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "vram_estimate_mib": 8192
+    },
+    {
+      "id": "grounding-sam2-small-bus-negative-point-f16-source",
+      "task": "grounding",
+      "local_only": false,
+      "covered_globs": [
+        "grounding_models/groundingdino-swint-source-q8-f32.gguf",
+        "sam3_models/sam2.1_hiera_small_f16.gguf"
+      ],
+      "executable": "binary:test_grounding_probe",
+      "args": [
+        "--model",
+        "{assets}/grounding_models/groundingdino-swint-source-q8-f32.gguf",
+        "--model-sha256",
+        "e288212da8bdb8e1a83dd96b9e8741b386a6814964994c211c3df270d725405b",
+        "--segmenter",
+        "{assets}/sam3_models/sam2.1_hiera_small_f16.gguf",
+        "--segmenter-sha256",
+        "e8838b9776dd1862916b5575abd6df4a8327f385ec8b1b8827e2579321dd7597",
+        "--image",
+        "{assets}/objects_detection_data/images/bus.jpg",
+        "--device",
+        "{backend}",
+        "--text",
+        "",
+        "--box-threshold",
+        "0.3",
+        "--text-threshold",
+        "0.25",
+        "--reference",
+        "{reference:grounding_goldens}/sam2-small/negative.json",
+        "--reference-sha256",
+        "401f7af44ae4a08ad66a5a993857652c77818c5889342983c8d321b21f7c7bf5",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeat",
+        "{inference_runs}",
+        "--threads",
+        "{threads}",
+        "--output",
+        "{scenario_report}",
+        "--negative-point",
+        "405,540"
+      ],
+      "input_ids": [
+        "objects-detection-samples",
+        "sam2-small-source-encoder",
+        "sam2-small-source-decoder"
+      ],
+      "accuracy_gate": "Pinned official SAM2.1 Small negative-only point (405, 540), highest-score multimask selection including source score saturation/ties, IoU >= 0.98 and score error <= 0.005.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "401f7af44ae4a08ad66a5a993857652c77818c5889342983c8d321b21f7c7bf5:sam2-small-bus-negative-point-f16",
+        "checks": [
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "ordered_labels_equal",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "min_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "max_mask_score_error",
+            "op": "<=",
+            "value": 0.005
+          }
+        ],
+        "require_metrics": [
+          "count_delta",
+          "ordered_labels_equal",
+          "min_mask_iou",
+          "max_mask_score_error",
+          "max_box_error_px",
+          "max_score_error",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "vram_estimate_mib": 8192
+    },
+    {
+      "id": "grounding-sam2-small-bus-negative-point-q8-source",
+      "task": "grounding",
+      "local_only": false,
+      "covered_globs": [
+        "grounding_models/groundingdino-swint-source-q8-f32.gguf",
+        "sam3_models/sam2.1_hiera_small_q8_0.gguf"
+      ],
+      "executable": "binary:test_grounding_probe",
+      "args": [
+        "--model",
+        "{assets}/grounding_models/groundingdino-swint-source-q8-f32.gguf",
+        "--model-sha256",
+        "e288212da8bdb8e1a83dd96b9e8741b386a6814964994c211c3df270d725405b",
+        "--segmenter",
+        "{assets}/sam3_models/sam2.1_hiera_small_q8_0.gguf",
+        "--segmenter-sha256",
+        "f034fab9d0148f33aa8c9696e243355d4bd96df2a76c1506212d20a9d9065caf",
+        "--image",
+        "{assets}/objects_detection_data/images/bus.jpg",
+        "--device",
+        "{backend}",
+        "--text",
+        "",
+        "--box-threshold",
+        "0.3",
+        "--text-threshold",
+        "0.25",
+        "--reference",
+        "{reference:grounding_goldens}/sam2-small/negative.json",
+        "--reference-sha256",
+        "401f7af44ae4a08ad66a5a993857652c77818c5889342983c8d321b21f7c7bf5",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeat",
+        "{inference_runs}",
+        "--threads",
+        "{threads}",
+        "--output",
+        "{scenario_report}",
+        "--negative-point",
+        "405,540"
+      ],
+      "input_ids": [
+        "objects-detection-samples",
+        "sam2-small-source-encoder",
+        "sam2-small-source-decoder"
+      ],
+      "accuracy_gate": "Pinned official SAM2.1 Small negative-only point (405, 540), highest-score multimask selection including source score saturation/ties, IoU >= 0.98 and score error <= 0.005. The legacy published Q8 remains subject to the same gate; local mixed-precision candidates do not change the catalog.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "401f7af44ae4a08ad66a5a993857652c77818c5889342983c8d321b21f7c7bf5:sam2-small-bus-negative-point-q8",
+        "checks": [
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "ordered_labels_equal",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "min_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "max_mask_score_error",
+            "op": "<=",
+            "value": 0.005
+          }
+        ],
+        "require_metrics": [
+          "count_delta",
+          "ordered_labels_equal",
+          "min_mask_iou",
+          "max_mask_score_error",
+          "max_box_error_px",
+          "max_score_error",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "vram_estimate_mib": 8192
+    },
+    {
+      "id": "grounding-sam2-base-plus-bus-negative-point-f16-source",
+      "task": "grounding",
+      "local_only": false,
+      "covered_globs": [
+        "grounding_models/groundingdino-swint-source-q8-f32.gguf",
+        "sam3_models/sam2.1_hiera_base_plus_f16.gguf"
+      ],
+      "executable": "binary:test_grounding_probe",
+      "args": [
+        "--model",
+        "{assets}/grounding_models/groundingdino-swint-source-q8-f32.gguf",
+        "--model-sha256",
+        "e288212da8bdb8e1a83dd96b9e8741b386a6814964994c211c3df270d725405b",
+        "--segmenter",
+        "{assets}/sam3_models/sam2.1_hiera_base_plus_f16.gguf",
+        "--segmenter-sha256",
+        "d5e49d766e264986df630447750c99827f4a0f3d8428b15f4a5b089141ba737c",
+        "--image",
+        "{assets}/objects_detection_data/images/bus.jpg",
+        "--device",
+        "{backend}",
+        "--text",
+        "",
+        "--box-threshold",
+        "0.3",
+        "--text-threshold",
+        "0.25",
+        "--reference",
+        "{reference:grounding_goldens}/sam2-base-plus/negative.json",
+        "--reference-sha256",
+        "6b1d84093e2c96641388086fcf072f524853253d897d5c8a8d71b8cceaee25de",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeat",
+        "{inference_runs}",
+        "--threads",
+        "{threads}",
+        "--output",
+        "{scenario_report}",
+        "--negative-point",
+        "405,540"
+      ],
+      "input_ids": [
+        "objects-detection-samples",
+        "sam2-base-plus-source-encoder",
+        "sam2-base-plus-source-decoder"
+      ],
+      "accuracy_gate": "Pinned official SAM2.1 Base+ negative-only point (405, 540), highest-score multimask selection including source score saturation/ties, IoU >= 0.98 and score error <= 0.005.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "6b1d84093e2c96641388086fcf072f524853253d897d5c8a8d71b8cceaee25de:sam2-base-plus-bus-negative-point-f16",
+        "checks": [
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "ordered_labels_equal",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "min_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "max_mask_score_error",
+            "op": "<=",
+            "value": 0.005
+          }
+        ],
+        "require_metrics": [
+          "count_delta",
+          "ordered_labels_equal",
+          "min_mask_iou",
+          "max_mask_score_error",
+          "max_box_error_px",
+          "max_score_error",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "vram_estimate_mib": 8192
+    },
+    {
+      "id": "grounding-sam2-base-plus-bus-negative-point-q8-source",
+      "task": "grounding",
+      "local_only": false,
+      "covered_globs": [
+        "grounding_models/groundingdino-swint-source-q8-f32.gguf",
+        "sam3_models/sam2.1_hiera_base_plus_q8_0.gguf"
+      ],
+      "executable": "binary:test_grounding_probe",
+      "args": [
+        "--model",
+        "{assets}/grounding_models/groundingdino-swint-source-q8-f32.gguf",
+        "--model-sha256",
+        "e288212da8bdb8e1a83dd96b9e8741b386a6814964994c211c3df270d725405b",
+        "--segmenter",
+        "{assets}/sam3_models/sam2.1_hiera_base_plus_q8_0.gguf",
+        "--segmenter-sha256",
+        "a636b80e91b2f1c064449f94aca448ff582f3e41b430072513109689115e60d2",
+        "--image",
+        "{assets}/objects_detection_data/images/bus.jpg",
+        "--device",
+        "{backend}",
+        "--text",
+        "",
+        "--box-threshold",
+        "0.3",
+        "--text-threshold",
+        "0.25",
+        "--reference",
+        "{reference:grounding_goldens}/sam2-base-plus/negative.json",
+        "--reference-sha256",
+        "6b1d84093e2c96641388086fcf072f524853253d897d5c8a8d71b8cceaee25de",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeat",
+        "{inference_runs}",
+        "--threads",
+        "{threads}",
+        "--output",
+        "{scenario_report}",
+        "--negative-point",
+        "405,540"
+      ],
+      "input_ids": [
+        "objects-detection-samples",
+        "sam2-base-plus-source-encoder",
+        "sam2-base-plus-source-decoder"
+      ],
+      "accuracy_gate": "Pinned official SAM2.1 Base+ negative-only point (405, 540), highest-score multimask selection including source score saturation/ties, IoU >= 0.98 and score error <= 0.005. The legacy published Q8 remains subject to the same gate; local mixed-precision candidates do not change the catalog.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "6b1d84093e2c96641388086fcf072f524853253d897d5c8a8d71b8cceaee25de:sam2-base-plus-bus-negative-point-q8",
+        "checks": [
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "ordered_labels_equal",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "min_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "max_mask_score_error",
+            "op": "<=",
+            "value": 0.005
+          }
+        ],
+        "require_metrics": [
+          "count_delta",
+          "ordered_labels_equal",
+          "min_mask_iou",
+          "max_mask_score_error",
+          "max_box_error_px",
+          "max_score_error",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "vram_estimate_mib": 8192
+    },
+    {
       "id": "grounding-sam2-small-street-point",
       "task": "grounding",
       "local_only": false,
@@ -107379,7 +107873,7 @@
         "--model",
         "{model}",
         "--image",
-        "{assets}/friends_faces/query/friends1.jpg",
+        "{assets}/anylabeling_reference/demo_face.jpg",
         "--reference-kind",
         "xanylabeling",
         "--source",
@@ -107489,7 +107983,7 @@
         "--model",
         "{model}",
         "--image",
-        "{assets}/anylabeling_reference/demo_face.jpg",
+        "{assets}/friends_faces/query/friends1.jpg",
         "--reference-kind",
         "xanylabeling",
         "--source",
@@ -107629,7 +108123,8 @@
         "--json-out",
         "{scenario_report}",
         "--task",
-        "pose"
+        "pose",
+        "--synthetic-negative"
       ],
       "accuracy_gate": "Pinned original YOLOv6Lite Face F32 source: exact ordered integer boxes, all five named landmarks and groups; original rectangular canvas, source limits and stable typed output.",
       "accuracy": {
@@ -107638,7 +108133,7 @@
         "checks": [
           {
             "metric": "reference_count",
-            "op": ">",
+            "op": "==",
             "value": 0
           },
           {
@@ -107739,8 +108234,7 @@
         "--json-out",
         "{scenario_report}",
         "--task",
-        "pose",
-        "--synthetic-negative"
+        "pose"
       ],
       "accuracy_gate": "Pinned original YOLOv6Lite Face F32 source: exact ordered integer boxes, all five named landmarks and groups; original rectangular canvas, source limits and stable typed output.",
       "accuracy": {
@@ -107749,7 +108243,7 @@
         "checks": [
           {
             "metric": "reference_count",
-            "op": "==",
+            "op": ">",
             "value": 0
           },
           {
@@ -107802,6 +108296,152 @@
       "fingerprint_policy": "exact",
       "metric_parser": "generic",
       "local_only": false
+    },
+    {
+      "id": "sam3-sam2-1-tiny-amg-grid-4-source",
+      "task": "sam3",
+      "covered_globs": [
+        "sam3_models/sam2.1_hiera_tiny_f16.gguf"
+      ],
+      "executable": "binary:bench_sam3_backend_acceptance",
+      "args": [
+        "--amg-reference",
+        "{assets}/sam3_models/sam2.1_hiera_tiny_f16.gguf",
+        "fb48d7a8577a9ae92d476cf4e5129c701db736b1e66f4daa4c897ae4b71ce3be",
+        "{assets}/objects_detection_data/images/bus.jpg",
+        "{reference:sam2_amg_goldens}/grid-4.json",
+        "07fefff9868b51b15b5687edb85a42f8a4a463c0f5c721a656c2c0901f45ca16",
+        "{backend}",
+        "{warmup_runs}",
+        "{inference_runs}",
+        "{threads}"
+      ],
+      "input_ids": [
+        "objects-detection-samples"
+      ],
+      "accuracy_gate": "Official 52017c623014d5c8f23bce90761d9f1df9a8a9e1 ONNX SAM2.1 Tiny AMG, default 64 points per batch, grid 4: ordered mask IoU >= 0.98, score error <= 0.005, exact 1 masks, unchanged pixels and repeated-forward fingerprint. F16 attribution subset; not full SAM2/model parity.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "07fefff9868b51b15b5687edb85a42f8a4a463c0f5c721a656c2c0901f45ca16:grid-4",
+        "checks": [
+          {
+            "metric": "min_source_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "max_source_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "masks_compared",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "input_unchanged",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "steady",
+            "op": "==",
+            "value": 1
+          }
+        ],
+        "require_metrics": [
+          "min_source_mask_iou",
+          "max_source_score_error",
+          "count_delta",
+          "masks_compared",
+          "input_unchanged",
+          "steady",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "fingerprint_policy": "exact",
+      "vram_overhead_mib": 2560
+    },
+    {
+      "id": "sam3-sam2-1-tiny-amg-grid-32-source",
+      "task": "sam3",
+      "covered_globs": [
+        "sam3_models/sam2.1_hiera_tiny_f16.gguf"
+      ],
+      "executable": "binary:bench_sam3_backend_acceptance",
+      "args": [
+        "--amg-reference",
+        "{assets}/sam3_models/sam2.1_hiera_tiny_f16.gguf",
+        "fb48d7a8577a9ae92d476cf4e5129c701db736b1e66f4daa4c897ae4b71ce3be",
+        "{assets}/objects_detection_data/images/bus.jpg",
+        "{reference:sam2_amg_goldens}/grid-32.json",
+        "f41dc74ad896fd798325c9747ea0eb30933e0b189eee0f14af90c36e624e9542",
+        "{backend}",
+        "{warmup_runs}",
+        "{inference_runs}",
+        "{threads}"
+      ],
+      "input_ids": [
+        "objects-detection-samples"
+      ],
+      "accuracy_gate": "Official 52017c623014d5c8f23bce90761d9f1df9a8a9e1 ONNX SAM2.1 Tiny AMG, default 64 points per batch, grid 32: ordered mask IoU >= 0.98, score error <= 0.005, exact 21 masks, unchanged pixels and repeated-forward fingerprint. F16 attribution subset; not full SAM2/model parity.",
+      "accuracy": {
+        "reference": "golden",
+        "reference_id": "f41dc74ad896fd798325c9747ea0eb30933e0b189eee0f14af90c36e624e9542:grid-32",
+        "checks": [
+          {
+            "metric": "min_source_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "max_source_score_error",
+            "op": "<=",
+            "value": 0.005
+          },
+          {
+            "metric": "count_delta",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "masks_compared",
+            "op": "==",
+            "value": 21
+          },
+          {
+            "metric": "input_unchanged",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "steady",
+            "op": "==",
+            "value": 1
+          }
+        ],
+        "require_metrics": [
+          "min_source_mask_iou",
+          "max_source_score_error",
+          "count_delta",
+          "masks_compared",
+          "input_unchanged",
+          "steady",
+          "e2e_p50_ms",
+          "e2e_p95_ms"
+        ]
+      },
+      "metric_parser": "generic",
+      "fingerprint_policy": "exact",
+      "vram_overhead_mib": 2560
     }
   ],
   "input_assets_catalog": "aicore_samples_v1",

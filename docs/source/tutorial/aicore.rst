@@ -83,6 +83,22 @@ independent ONNX gates, and Q8 B128 matching also fails the real-image
 composition gate with an F32 descriptor. These remain explicitly selectable.
 Successful inference does not establish numerical acceptance.
 
+YOLO detection uses the small YOLO26 nano F32 model by default. Its original
+checkpoint gate passes on CPU and Vulkan; Q8 fails the unchanged score-error
+gate on both, and F16 fails on Vulkan with the default accumulation policy.
+These precisions remain explicit choices. Other default recipes still require
+independent numerical qualification; the default profile is not a release
+acceptance verdict.
+
+For an explicitly selected YOLO model, pass
+``session_options={"attention_accumulation": "f32"}`` to a recipe or
+``attention_accumulation="f32"`` to ``YoloSession``. This requests F32
+accumulation in the two PSA matrix products; tensor storage stays unchanged.
+The default is ``"upstream"``. The read-only ``attention_accumulation``
+property reports the loaded request and raises ``RuntimeError`` after close.
+The pinned nano F16 bus-image Vulkan comparison passes with this explicit
+option; Q8 remains outside the numeric gate on both CPU and Vulkan.
+
 Reuse a session with local images
 ---------------------------------
 
@@ -105,6 +121,25 @@ may download weights; constructing the session itself loads a local file:
             result = session.infer(rgb)
             print(path, result.alpha.shape)
     # The result and its owned arrays remain valid after session closure.
+
+ReID accepts several original-image boxes in one call and reuses its loaded
+encoder across images:
+
+.. code-block:: python
+
+    model_path = ai.prepare_model("yolo_models/reid-yolo26n-q8_0.gguf")
+    rgb = np.asarray(cv.io.read_image("photo.jpg"))
+    height, width = rgb.shape[:2]
+    boxes = [[0, 0, width, height],
+             [width / 4, height / 4, 3 * width / 4, 3 * height / 4]]
+    with ai.ReidSession(model_path=model_path, device="cpu", threads=2) as session:
+        embeddings = session.embed(rgb, boxes).embeddings
+    print(embeddings.shape, embeddings.dtype)  # (2, 512), float32
+
+Each row is an owned embedding for one ``[x1, y1, x2, y2]`` box. Native nano
+F32/F16/Q8 passes the original ONNX cosine gate for RGB input at 224 pixels,
+including non-square and border-clipped crops. This scope does not qualify
+tracker BGR adapters or the optional 448-pixel input profile.
 
 The image adapter represents nonempty ``uint8`` RGB/RGBA or grayscale arrays;
 each task retains its native format contract. ``AlikedSession.extract()``,
@@ -184,6 +219,15 @@ sequence. QuerySplat requires ``infer()`` before ``render()``, ``run_tto()`` or
 weights at construction. Earlier returned results remain independent of
 later session updates. All sessions support idempotent ``close()`` and the
 ``with`` statement.
+
+For explicit single-view CPU refinement, the persistent
+``querysplat_reconstruction.py`` tool accepts one local image together with Q8
+encoder/decoder IDs, the LPIPS model, ``--steps 2 --device cpu --threads 4``.
+Its saved Gaussian PLY and float renders reflect the final optimizer update;
+earlier returned predictions retain their original data. This slow host-memory
+scope does not qualify the registered four-view or Vulkan TTO workload. The
+example README includes the full invocation, and the Python test guide explains
+the separate Gaussian Pearson and per-view PSNR checks.
 
 SAM tracking prompts use the same loaded ``SamSession`` and typed
 ``PromptSegmentationResult`` as image segmentation. After ``track(frame)``,

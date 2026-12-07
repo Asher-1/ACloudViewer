@@ -434,6 +434,9 @@ private:
     QPushButton* m_groundingCrop = nullptr;
     QSlider* m_maskFineness = nullptr;
     QLabel* m_maskFinenessLabel = nullptr;
+    QPushButton* m_automaticMasks = nullptr;
+    bool m_automaticMasksRequested = false;
+    bool m_automaticMasksConfirmed = false;
     QPushButton* m_replaceToggle = nullptr;
     QPushButton* m_classesFilterButton = nullptr;
     QStringList m_filterClasses;

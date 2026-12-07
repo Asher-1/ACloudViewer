@@ -83,7 +83,8 @@ void simplifyRdp(const QVector<QPointF>& points,
 QVector<QVector<QPointF>> externalMaskContours(const uint8_t* data,
                                                int width,
                                                int height,
-                                               size_t rowStride) {
+                                               size_t rowStride,
+                                               double minimumArea) {
     if (!data || width <= 0 || height <= 0 || rowStride < size_t(width))
         return {};
     const size_t step = size_t(width) + 2, rows = size_t(height) + 2;
@@ -162,6 +163,12 @@ QVector<QVector<QPointF>> externalMaskContours(const uint8_t* data,
             contours.append(contour);
         }
     std::reverse(contours.begin(), contours.end());
+    contours.erase(std::remove_if(contours.begin(), contours.end(),
+                                  [minimumArea](const auto& contour) {
+                                      return std::abs(signedArea(contour)) <
+                                             minimumArea;
+                                  }),
+                   contours.end());
     return contours;
 }
 

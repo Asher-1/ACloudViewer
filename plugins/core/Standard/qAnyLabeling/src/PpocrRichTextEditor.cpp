@@ -12,16 +12,27 @@
 #include <QAbstractScrollArea>
 #include <QAbstractTextDocumentLayout>
 #include <QAction>
+#include <QBuffer>
+#include <QCache>
+#include <QCoreApplication>
+#include <QFile>
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QProcess>
+#include <QProcessEnvironment>
 #include <QPushButton>
+#include <QQueue>
 #include <QRegularExpression>
 #include <QShortcut>
+#include <QSplitter>
+#include <QStandardPaths>
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextDocumentFragment>
@@ -37,6 +48,157 @@
 #include "QtCompat.h"
 
 namespace {
+class LatexRenderer final : public QObject {
+public:
+    using Callback = std::function<void(const QImage&, const QString&)>;
+    static LatexRenderer* instance() {
+        static QPointer<LatexRenderer> renderer;
+        if (!renderer)
+            renderer = new LatexRenderer(QCoreApplication::instance());
+        return renderer;
+    }
+
+    void request(QObject* owner,
+                 const QString& source,
+                 const QColor& color,
+                 Callback callback) {
+        m_queue.enqueue({owner, source, color.name(), std::move(callback)});
+        QTimer::singleShot(0, this, [this] { next(); });
+    }
+    void cancel(QObject* owner) {
+        for (int i = m_queue.size() - 1; i >= 0; --i)
+            if (m_queue[i].owner == owner) m_queue.removeAt(i);
+    }
+
+    ~LatexRenderer() override {
+        m_process.disconnect(this);
+        if (m_process.state() != QProcess::NotRunning) {
+            m_process.kill();
+            m_process.waitForFinished(1000);
+        }
+    }
+
+private:
+    struct Request {
+        QPointer<QObject> owner;
+        QString source, color;
+        Callback callback;
+        QString key() const { return color + ':' + source; }
+    };
+    explicit LatexRenderer(QObject* parent) : QObject(parent), m_cache(16384) {
+        QFile script(
+                ":/CC/plugin/qAnyLabeling/resources/ppocr/latex_preview.py");
+        if (script.open(QIODevice::ReadOnly)) m_script = script.readAll();
+        m_timeout.setSingleShot(true);
+        connect(&m_timeout, &QTimer::timeout, this, [this] {
+            m_timedOut = true;
+            m_process.kill();
+        });
+        connect(&m_process, &QProcess::errorOccurred, this,
+                [this](QProcess::ProcessError error) {
+                    if (error == QProcess::FailedToStart) {
+                        m_timeout.stop();
+                        ++m_candidate;
+                        start();
+                    }
+                });
+        connect(&m_process,
+                qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
+                [this](int code, QProcess::ExitStatus status) {
+                    m_timeout.stop();
+                    const auto output = m_process.readAllStandardOutput();
+                    const auto error =
+                            QString::fromUtf8(m_process.readAllStandardError())
+                                    .trimmed();
+                    QImage image;
+                    if (status == QProcess::NormalExit && code == 0 &&
+                        image.loadFromData(output, "PNG")) {
+                        m_python = m_candidates[m_candidate];
+                        m_cache.insert(
+                                m_active.key(), new QImage(image),
+                                qMax(1, int(image.sizeInBytes() / 1024)));
+                        finish(image, {});
+                    } else if (m_timedOut || code == 3 || error.isEmpty() ||
+                               status == QProcess::CrashExit) {
+                        ++m_candidate;
+                        start();
+                    } else {
+                        finish({},
+                               error.isEmpty()
+                                       ? tr("Failed to render LaTeX preview.")
+                                       : error);
+                    }
+                });
+    }
+    void next() {
+        if (m_busy) return;
+        while (!m_queue.isEmpty()) {
+            m_active = m_queue.dequeue();
+            if (!m_active.owner) continue;
+            if (const auto* cached = m_cache.object(m_active.key())) {
+                const auto image = *cached;
+                m_active.callback(image, {});
+                continue;
+            }
+            m_busy = true;
+            m_candidates.clear();
+            for (const auto& candidate :
+                 {m_python, QStandardPaths::findExecutable("python3"),
+                  QStandardPaths::findExecutable("python")}) {
+                if (!candidate.isEmpty() && !m_candidates.contains(candidate))
+                    m_candidates.append(candidate);
+            }
+            m_candidate = 0;
+            start();
+            return;
+        }
+    }
+    void start() {
+        if (!m_active.owner) {
+            finish({}, {});
+            return;
+        }
+        if (m_script.isEmpty()) {
+            finish({}, tr("LaTeX preview resource is missing."));
+            return;
+        }
+        if (m_candidate >= m_candidates.size()) {
+            finish({},
+                   tr("LaTeX preview requires Matplotlib in an available "
+                      "Python runtime (renderer unavailable or timed out)."));
+            return;
+        }
+        m_timedOut = false;
+        auto environment = QProcessEnvironment::systemEnvironment();
+        environment.insert("MPLBACKEND", "Agg");
+        m_process.setProcessEnvironment(environment);
+        m_process.start(m_candidates[m_candidate],
+                        {"-c", QString::fromUtf8(m_script)});
+        m_process.write(QJsonDocument(QJsonObject{{"source", m_active.source},
+                                                  {"color", m_active.color}})
+                                .toJson(QJsonDocument::Compact));
+        m_process.closeWriteChannel();
+        m_timeout.start(8000);
+    }
+    void finish(const QImage& image, const QString& error) {
+        auto completed = std::move(m_active);
+        m_active = {};
+        m_busy = false;
+        if (completed.owner) completed.callback(image, error);
+        QTimer::singleShot(0, this, [this] { next(); });
+    }
+    QProcess m_process;
+    QTimer m_timeout;
+    QQueue<Request> m_queue;
+    Request m_active;
+    QCache<QString, QImage> m_cache;
+    QByteArray m_script;
+    QString m_python;
+    QStringList m_candidates;
+    int m_candidate = 0;
+    bool m_busy = false, m_timedOut = false;
+};
+
 struct Heading {
     int points, lineHeight, bottom;
 };
@@ -451,6 +613,210 @@ private:
     }
 };
 }  // namespace
+
+PpocrLatexPreview::PpocrLatexPreview(QWidget* parent)
+    : QLabel(parent), m_timer(new QTimer(this)) {
+    setObjectName("PPOCRLatexPreview");
+    setTextFormat(Qt::PlainText);
+    setWordWrap(true);
+    setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    m_timer->setSingleShot(true);
+    connect(m_timer, &QTimer::timeout, this, [this] {
+        const auto revision = m_revision;
+        LatexRenderer::instance()->request(
+                this, m_source, m_color,
+                [this, revision](const QImage& image, const QString& error) {
+                    if (revision != m_revision) return;
+                    m_image = image;
+                    setToolTip(error);
+                    if (image.isNull())
+                        setText(m_showSourceOnError ? m_source : error);
+                    updatePreview();
+                    emit ready(valid());
+                });
+    });
+    setFixedHeight(72);
+}
+
+bool PpocrLatexPreview::isFormula(const QString& label) {
+    return QStringList{"display_formula", "formula_number", "algorithm",
+                       "formula"}
+            .contains(label.trimmed().toLower());
+}
+
+void PpocrLatexPreview::setSource(const QString& source,
+                                  const QColor& color,
+                                  bool showSourceOnError) {
+    ++m_revision;
+    m_source = source;
+    m_color = color;
+    m_showSourceOnError = showSourceOnError;
+    m_image = {};
+    LatexRenderer::instance()->cancel(this);
+    setText(tr("Rendering preview…"));
+    setToolTip({});
+    updatePreview();
+    m_timer->start(220);
+    emit ready(false);
+}
+
+void PpocrLatexPreview::resizeEvent(QResizeEvent* event) {
+    QLabel::resizeEvent(event);
+    updatePreview();
+}
+
+void PpocrLatexPreview::updatePreview() {
+    int height = 72;
+    if (!m_image.isNull()) {
+        const auto scaled =
+                m_image.width() > qMax(1, width())
+                        ? m_image.scaledToWidth(qMax(1, width()),
+                                                Qt::SmoothTransformation)
+                        : m_image;
+        setPixmap(QPixmap::fromImage(scaled));
+        height = qMax(height, scaled.height());
+    } else {
+        height = qMax(height,
+                      fontMetrics().boundingRect(QRect(0, 0, qMax(1, width()),
+                                                       100000),
+                                                 Qt::TextWordWrap, text())
+                                      .height() +
+                              6);
+    }
+    if (this->height() != height) {
+        setFixedHeight(height);
+        emit geometryChanged();
+    }
+}
+
+void PpocrLatexPreview::setInlineContent(QTextEdit* text,
+                                         const QString& source,
+                                         const QColor& color) {
+    static const QRegularExpression formulas(
+            R"((?<!\\)(\${1,2})(.+?)(?<!\\)\1)",
+            QRegularExpression::DotMatchesEverythingOption);
+    struct Inline {
+        QPointer<QTextEdit> text;
+        QString source;
+        QList<QRegularExpressionMatch> matches;
+        QStringList images;
+    };
+    auto state = std::make_shared<Inline>();
+    state->text = text;
+    state->source = source;
+    auto matches = formulas.globalMatch(source);
+    while (matches.hasNext()) {
+        const auto match = matches.next();
+        if (!match.captured(2).trimmed().isEmpty()) {
+            state->matches.append(match);
+            state->images.append(QString());
+        }
+    }
+    for (int i = 0; i < state->matches.size(); ++i) {
+        LatexRenderer::instance()->request(
+                text, state->matches[i].captured(), color,
+                [state, i](const QImage& image, const QString&) {
+                    if (!state->text || image.isNull()) return;
+                    QByteArray png;
+                    QBuffer buffer(&png);
+                    buffer.open(QIODevice::WriteOnly);
+                    image.save(&buffer, "PNG");
+                    state->images[i] =
+                            QString("<img src=\"data:image/png;base64,%1\" "
+                                    "style=\"vertical-align: middle;\"/>")
+                                    .arg(QString::fromLatin1(png.toBase64()));
+                    QString html;
+                    int offset = 0;
+                    for (int j = 0; j < state->matches.size(); ++j) {
+                        const auto& match = state->matches[j];
+                        html += state->source
+                                        .mid(offset,
+                                             match.capturedStart() - offset)
+                                        .toHtmlEscaped();
+                        html += state->images[j].isEmpty()
+                                        ? match.captured().toHtmlEscaped()
+                                        : state->images[j];
+                        offset = match.capturedEnd();
+                    }
+                    html += state->source.mid(offset).toHtmlEscaped();
+                    state->text->setHtml(html.replace('\n', "<br/>"));
+                });
+    }
+}
+
+PpocrLatexBlockEditor::PpocrLatexBlockEditor(const QString& content,
+                                             QWidget* parent)
+    : QFrame(parent) {
+    setObjectName("PPOCRLatexBlockEditor");
+    if (parent) setPalette(parent->palette());
+    const bool dark = palette().color(QPalette::Window).lightness() < 128;
+    setStyleSheet(
+            QString("QFrame#PPOCRLatexBlockEditor { background: %1; border: "
+                    "1px solid %2; "
+                    "border-radius: 10px; } QLabel { color: %3; background: "
+                    "transparent; } "
+                    "QTextEdit { border: none; background: %1; color: %3; }")
+                    .arg(dark ? "#1c1c1e" : "#ffffff",
+                         dark ? "#3a3a3c" : "#e5e5e5",
+                         dark ? "#f5f5f7" : "#1d1d1f"));
+    auto* layout = new QVBoxLayout(this);
+    auto* toolbar = new QHBoxLayout;
+    toolbar->addWidget(new QLabel(tr("LaTeX source"), this));
+    toolbar->addStretch();
+    auto* cancel = new QPushButton(tr("Cancel"), this);
+    cancel->setObjectName("PpocrLatexCancel");
+    m_save = new QPushButton(tr("Save"), this);
+    m_save->setObjectName("PpocrLatexSave");
+    m_save->setEnabled(false);
+    toolbar->addWidget(cancel);
+    toolbar->addWidget(m_save);
+    layout->addLayout(toolbar);
+    m_text = new QTextEdit(this);
+    m_text->setObjectName("PpocrLatexSource");
+    m_text->setAcceptRichText(false);
+    m_text->setPlainText(content);
+    m_text->setMinimumHeight(132);
+    m_text->setMaximumHeight(360);
+    auto* splitter = new QSplitter(Qt::Vertical, this);
+    splitter->setObjectName("PpocrLatexSplit");
+    splitter->setChildrenCollapsible(false);
+    splitter->addWidget(m_text);
+    auto* previewPanel = new QWidget(splitter);
+    auto* previewLayout = new QVBoxLayout(previewPanel);
+    previewLayout->setContentsMargins(0, 6, 0, 0);
+    previewLayout->addWidget(new QLabel(tr("Preview"), previewPanel));
+    m_preview = new PpocrLatexPreview(previewPanel);
+    previewLayout->addWidget(m_preview);
+    splitter->addWidget(previewPanel);
+    splitter->setSizes({132, 100});
+    layout->addWidget(splitter);
+    connect(m_preview, &PpocrLatexPreview::ready, m_save,
+            &QPushButton::setEnabled);
+    connect(splitter, &QSplitter::splitterMoved, this,
+            &PpocrLatexBlockEditor::geometryChanged);
+    connect(m_text, &QTextEdit::textChanged, this, [this] {
+        m_preview->setSource(m_text->toPlainText(),
+                             palette().color(QPalette::Text));
+    });
+    connect(cancel, &QPushButton::clicked, this,
+            &PpocrLatexBlockEditor::cancelRequested);
+    const auto save = [this] {
+        if (m_preview->valid()) emit saveRequested(m_text->toPlainText());
+    };
+    connect(m_save, &QPushButton::clicked, this, save);
+    auto* shortcut = new QShortcut(QKeySequence::Save, this);
+    shortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(shortcut, &QShortcut::activated, this, save);
+    m_preview->setSource(content, palette().color(QPalette::Text));
+    m_text->setFocus();
+}
+
+bool PpocrLatexBlockEditor::event(QEvent* event) {
+    const bool handled = QFrame::event(event);
+    if (event->type() == QEvent::LayoutRequest) emit geometryChanged();
+    return handled;
+}
 
 PpocrRichTextEditor::PpocrRichTextEditor(const QString& text,
                                          QWidget* parent,

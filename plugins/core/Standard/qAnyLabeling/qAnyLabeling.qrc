@@ -6,6 +6,7 @@
         <file>resources/theme/dark.qss</file>
         <file>resources/theme/panels.json</file>
         <file>resources/training/worker.py</file>
+        <file>resources/ppocr/latex_preview.py</file>
         <file>images/panel-left.svg</file>
         <file>images/panel-right.svg</file>
         <file>images/panel-down.svg</file>

@@ -1081,12 +1081,15 @@ AnnotationWindow::AnnotationWindow(QWidget* parent) : QMainWindow(parent) {
                     !m_image.isNull()) {
                     m_runAfterDownload = false;
                     runDetection();
+                    if (!m_inferenceRunning && !m_downloader->isBusy())
+                        m_automaticMasksRequested = false;
                     if (m_batchRunning && !m_inferenceRunning &&
                         !m_downloader->isBusy())
                         finishBatch(m_status->text());
                     return;
                 }
                 m_runAfterDownload = false;
+                m_automaticMasksRequested = false;
                 if (m_batchRunning && !m_inferenceRunning)
                     finishBatch(m_status->text());
             });
@@ -1110,6 +1113,7 @@ AnnotationWindow::~AnnotationWindow() {
     m_runAfterDownload = false;
     if (m_downloader && m_downloader->isBusy()) m_downloader->cancel();
     if (m_thread) {
+        if (m_worker) m_worker->cancel();
         m_thread->quit();
         m_thread->wait();
     }
@@ -2650,6 +2654,35 @@ void AnnotationWindow::createUi() {
                         QString::number(maskEpsilon(), 'f', 4));
             });
     m_maskFinenessLabel->setText(QString::number(maskEpsilon(), 'f', 4));
+    m_automaticMasks = new QPushButton(tr("AMG"), modelPanel);
+    m_automaticMasks->setObjectName(
+            QStringLiteral("AnnotationSegmentEverything"));
+    m_automaticMasks->setToolTip(
+            tr("Segment everything with a 32 x 32 point grid"));
+    m_automaticMasks->setVisible(false);
+    connect(m_automaticMasks, &QPushButton::clicked, this, [this] {
+        if (m_inferenceRunning) {
+            m_worker->cancel();
+            m_status->setText(tr("Cancelling automatic segmentation..."));
+            return;
+        }
+        if (m_image.isNull() || m_batchRunning || m_downloader->isBusy())
+            return;
+        if (!m_automaticMasksConfirmed) {
+            if (QMessageBox::warning(
+                        this, tr("AMG"),
+                        tr("AMG may take a long time to process the current "
+                           "image. Do you want to continue?"),
+                        QMessageBox::Yes | QMessageBox::No,
+                        QMessageBox::No) != QMessageBox::Yes)
+                return;
+            m_automaticMasksConfirmed = true;
+        }
+        m_automaticMasksRequested = true;
+        runDetection();
+        if (!m_inferenceRunning && !m_downloader->isBusy())
+            m_automaticMasksRequested = false;
+    });
     m_groundingCrop = new QPushButton(tr("Cropping"), modelPanel);
     m_groundingCrop->setObjectName(QStringLiteral("AnnotationGroundingCrop"));
     m_groundingCrop->setCheckable(true);
@@ -2842,6 +2875,7 @@ void AnnotationWindow::createUi() {
     promptRow->addWidget(m_iou);
     promptRow->addWidget(m_maskFineness);
     promptRow->addWidget(m_maskFinenessLabel);
+    promptRow->addWidget(m_automaticMasks);
     promptRow->addWidget(m_replaceToggle);
     promptRow->addWidget(m_classesFilterButton);
     promptRow->addWidget(m_slicedDetection);
@@ -8865,18 +8899,28 @@ void AnnotationWindow::refreshQuantizations() {
              selected->task == QStringLiteral("grounding-sam"));
     const bool dfineSeg = selected != m_models.cend() &&
                           selected->task == QStringLiteral("dfine-segment");
-    m_groundingOutput->setVisible(openvision || groundingSam || dfineSeg);
+    const bool sam2 = selected != m_models.cend() &&
+                      selected->task == QStringLiteral("sam3-pvs") &&
+                      selected->filename.startsWith(QStringLiteral("sam2"));
+    m_groundingOutput->setVisible(openvision || groundingSam || dfineSeg ||
+                                  sam2);
+    const int contour = m_groundingOutput->findData(QStringLiteral("contour"));
+    if (sam2 && contour < 0)
+        m_groundingOutput->addItem(tr("Contour"), QStringLiteral("contour"));
+    else if (!sam2 && contour >= 0)
+        m_groundingOutput->removeItem(contour);
     const int rotation =
             m_groundingOutput->findData(QStringLiteral("rotation"));
     if (dfineSeg && rotation >= 0)
         m_groundingOutput->removeItem(rotation);
     else if (!dfineSeg && rotation < 0)
         m_groundingOutput->addItem(tr("Rotation"), QStringLiteral("rotation"));
-    if (openvision || groundingSam || dfineSeg)
-        m_groundingOutput->setCurrentIndex(
-                m_groundingOutput->findData(selected->groundingOutputDefault));
+    if (openvision || groundingSam || dfineSeg || sam2)
+        m_groundingOutput->setCurrentIndex(m_groundingOutput->findData(
+                sam2 ? QStringLiteral("polygon")
+                     : selected->groundingOutputDefault));
     m_groundingKeywords->setVisible(openvision);
-    m_groundingCrop->setVisible(groundingSam);
+    m_groundingCrop->setVisible(groundingSam || sam2);
     m_groundingCrop->setChecked(false);
     m_iou->setToolTip(grounding || groundingSam ? tr("Text token threshold")
                                                 : tr("IoU threshold"));
@@ -8991,6 +9035,9 @@ void AnnotationWindow::refreshQuantizations() {
     const bool fineness = hasModel && annotationHasMaskFineness(selected->task);
     m_maskFineness->setVisible(fineness);
     m_maskFinenessLabel->setVisible(fineness);
+    m_automaticMasks->setVisible(
+            hasModel && selected->task == QStringLiteral("sam3-pvs") &&
+            selected->filename.startsWith(QStringLiteral("sam2")));
     int recommended = 0;
     for (const Model& model : m_models) {
         if (model.family != family) continue;
@@ -13990,12 +14037,13 @@ void AnnotationWindow::runDetection() {
     const bool aliked = found->task == QStringLiteral("aliked");
     const bool textPrompt = sam && found->supportsText &&
                             !m_samText->text().trimmed().isEmpty();
-    const bool samSelectedBoxes = sam && !m_batchRunning && !textPrompt &&
+    const bool samSelectedBoxes = sam && !m_automaticMasksRequested &&
+                                  !m_batchRunning && !textPrompt &&
                                   m_canvas->prompt().positive.isEmpty() &&
                                   m_canvas->prompt().negative.isEmpty() &&
                                   !m_canvas->prompt().useBox &&
                                   !m_canvas->selectedIndices().isEmpty();
-    if (sam && !textPrompt && !samSelectedBoxes &&
+    if (sam && !m_automaticMasksRequested && !textPrompt && !samSelectedBoxes &&
         m_canvas->prompt().positive.isEmpty() &&
         m_canvas->prompt().negative.isEmpty() && !m_canvas->prompt().useBox) {
         m_status->setText(
@@ -14432,13 +14480,15 @@ void AnnotationWindow::startInference(const QString& modelPath) {
                             model->supportsText &&
                             !m_samText->text().trimmed().isEmpty();
     const bool samSelectedBoxes = model->task == QStringLiteral("sam3-pvs") &&
+                                  !m_automaticMasksRequested &&
                                   !m_batchRunning && !textPrompt &&
                                   m_canvas->prompt().positive.isEmpty() &&
                                   m_canvas->prompt().negative.isEmpty() &&
                                   !m_canvas->prompt().useBox &&
                                   !m_canvas->selectedIndices().isEmpty();
-    if (model->task == QStringLiteral("sam3-pvs") && !textPrompt &&
-        !samSelectedBoxes && m_canvas->prompt().positive.isEmpty() &&
+    if (model->task == QStringLiteral("sam3-pvs") &&
+        !m_automaticMasksRequested && !textPrompt && !samSelectedBoxes &&
+        m_canvas->prompt().positive.isEmpty() &&
         m_canvas->prompt().negative.isEmpty() && !m_canvas->prompt().useBox) {
         m_status->setText(
                 tr("Add a SAM point or box, or select detection boxes"));
@@ -14472,6 +14522,22 @@ void AnnotationWindow::startInference(const QString& modelPath) {
     }
     const QString directory = modelCacheDirectory(model->task);
     AnnotationPrompt prompt = m_canvas->prompt();
+    prompt.automaticMasks = m_automaticMasksRequested;
+    m_automaticMasksRequested = false;
+    if (prompt.automaticMasks) {
+        prompt.positive.clear();
+        prompt.negative.clear();
+        prompt.useBox = false;
+        prompt.rois.clear();
+        prompt.roiSourceIndices.clear();
+        prompt.roiLabels.clear();
+        prompt.text.clear();
+    }
+    if (model->task == QStringLiteral("sam3-pvs") &&
+        filename.startsWith(QStringLiteral("sam2"))) {
+        prompt.groundingOutput = m_groundingOutput->currentData().toString();
+        prompt.groundingCrop = m_groundingCrop->isChecked();
+    }
     prompt.catalogModelFilename = filename;
     if (!m_classesFilterButton->isHidden())
         prompt.filterClasses = m_filterClasses;
@@ -14784,7 +14850,7 @@ void AnnotationWindow::startInference(const QString& modelPath) {
                         .filePath(m_objectTagger->currentData().toString());
     }
     const QString task =
-            textPrompt ? QStringLiteral("sam3-pcs")
+            textPrompt && !prompt.automaticMasks ? QStringLiteral("sam3-pcs")
             : model->task == QStringLiteral("facedetect") &&
                             !m_faceLandmark->currentData().toString().isEmpty()
                     ? QStringLiteral("facedetect-dense")
@@ -14831,6 +14897,10 @@ void AnnotationWindow::startInference(const QString& modelPath) {
     prompt.iouThreshold = m_iou->value();
     const QString device = m_backend->currentData().toString();
     m_inferenceRunning = true;
+    m_worker->resetCancellation();
+    m_automaticMasks->setText(prompt.automaticMasks ? tr("Cancel AMG")
+                                                    : tr("AMG"));
+    m_automaticMasks->setEnabled(prompt.automaticMasks);
     m_status->setText(tr("Running %1...").arg(task));
     emit inferenceRequested(modelPath, metricModelPath, device, task,
                             m_imagePath, m_image, m_generation,
@@ -14839,6 +14909,8 @@ void AnnotationWindow::startInference(const QString& modelPath) {
 
 void AnnotationWindow::onInference(const AnnotationInference& result) {
     m_inferenceRunning = false;
+    m_automaticMasks->setText(tr("AMG"));
+    m_automaticMasks->setEnabled(true);
     if (m_batchCancelRequested) {
         finishBatch(tr("Auto Run cancelled (%1 images completed)")
                             .arg(m_batchIndex));
@@ -15196,6 +15268,10 @@ void AnnotationWindow::closeEvent(QCloseEvent* event) {
 
 void AnnotationWindow::hideEvent(QHideEvent* event) {
     // Shared preparation may continue, but a hidden consumer must not refill.
+    ++m_generation;
+    m_runAfterDownload = false;
+    m_automaticMasksRequested = false;
+    if (m_worker) m_worker->cancel();
     m_testDataPreparation = false;
     m_testDataAction->setEnabled(true);
     m_testDataButton->setEnabled(true);

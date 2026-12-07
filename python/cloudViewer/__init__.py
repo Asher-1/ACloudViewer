@@ -656,28 +656,20 @@ if __DEVICE_API__ == 'cpu':
         except Exception as e:
             warnings.warn(str(e))
 
-    try:
-        from cloudViewer.cpu.pybind import (
-            core,
-            camera,
-            data,
-            geometry,
-            io,
-            pipelines,
-            utility,
-            t,
-        )
-        from cloudViewer.cpu import pybind
+    from cloudViewer.cpu.pybind import (
+        core,
+        camera,
+        data,
+        geometry,
+        io,
+        pipelines,
+        utility,
+        t,
+    )
+    from cloudViewer.cpu import pybind
 
-        if _build_config["BUILD_RECONSTRUCTION"]:
-            from cloudViewer.cpu.pybind import reconstruction
-    except OSError as os_error:
-        warnings.warn(
-            f"cloudViewer was built with CPU support. Reported os error: {os_error}.",
-            ImportWarning,
-        )
-    except Exception as e:
-        warnings.warn(str(e))
+    if _build_config["BUILD_RECONSTRUCTION"]:
+        from cloudViewer.cpu.pybind import reconstruction
 
 # AICore belongs to the selected CPU/CUDA extension; importing it performs no
 # model or sample preparation. AICore-free builds omit the submodule.

@@ -267,23 +267,13 @@ elseif (UNIX)
                         WORKING_DIRECTORY ${PYTHON_PACKAGE_DST_DIR})
     endif()
 
-    set(QXCB_LIB_PATH "${PYTHON_INSTALL_LIB_DESTINATION}/platforms/libqxcb.so")
-    if(EXISTS ${QXCB_LIB_PATH})
+    # Resolve plugins at their source location: after copying, their $ORIGIN
+    # paths can select an older system Qt and overwrite the build's Qt runtime.
+    foreach(qt_plugins_folder ${QT_PLUGINS_PATH_LIST})
         execute_process(COMMAND bash ${PACKAGE_TOOL}
-                        ${QXCB_LIB_PATH} ${PYTHON_INSTALL_LIB_DESTINATION}
+                        "${qt_plugins_folder}" ${PYTHON_INSTALL_LIB_DESTINATION}
                         WORKING_DIRECTORY ${PYTHON_PACKAGE_DST_DIR})
-    else()
-        message(WARNING "File ${QXCB_LIB_PATH} does not exist.")
-    endif()
-
-    set(SVGICON_LIB_PATH "${PYTHON_INSTALL_LIB_DESTINATION}/iconengines/libqsvgicon.so")
-    if(EXISTS "${SVGICON_LIB_PATH}")
-        execute_process(COMMAND bash ${PACKAGE_TOOL}
-                        ${SVGICON_LIB_PATH} ${PYTHON_INSTALL_LIB_DESTINATION}
-                        WORKING_DIRECTORY ${PYTHON_PACKAGE_DST_DIR})
-    else()
-        message(WARNING "File ${SVGICON_LIB_PATH} does not exist.")
-    endif()
+    endforeach()
 
     execute_process(COMMAND bash ${PACKAGE_TOOL}
                     ${PYTHON_INSTALL_LIB_DESTINATION} ${PYTHON_INSTALL_LIB_DESTINATION}

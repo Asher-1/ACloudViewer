@@ -36,11 +36,12 @@ void pybind_aicore_rfdetr_Rfdetr(pybind11::module& ai) {
                 py::gil_scoped_release release;
                 return session.Detect(input.view(), threshold, top_k);
             },
-            "image"_a, "threshold"_a = 0, "top_k"_a = 0,
+            "image"_a, "threshold"_a = 0.5f, "top_k"_a = 300,
             "Infer from a uint8 gray/RGB/RGBA image. Return an owned "
             "SegmentationResult with original-image pixel boxes and masks "
-            "when the model supports them. threshold<=0 selects the model "
-            "default; top_k=0 retains all accepted detections.");
+            "when the model supports them. The defaults match the native "
+            "inference options: threshold=0.5 and top_k=300. Set top_k=0 "
+            "explicitly to retain all accepted detections.");
 
     bindSessionLifetime(rfdetr);
 }

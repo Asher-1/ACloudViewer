@@ -1914,6 +1914,31 @@ class ValidateAllTests(unittest.TestCase):
             VALIDATE_ALL.evaluate_accuracy_gate(gate,
                                                 {"json0/kpt_median_px": 0.001}))
 
+    def test_finite_accuracy_check_has_no_numeric_threshold(self):
+        gate = VALIDATE_ALL.normalize_accuracy_gate({
+            "id": "finite-only",
+            "accuracy": {
+                "reference": "probe_invariant",
+                "reference_id": "finite-contract",
+                "checks": [{
+                    "metric": "score",
+                    "op": "finite"
+                }]
+            }
+        })
+        for value in (-1.0, 0.0, 1.0):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    VALIDATE_ALL.evaluate_accuracy_gate(gate,
+                                                        {"json0/score": value}),
+                    [])
+        for value in (None, float("nan"), float("inf"), -float("inf")):
+            metrics = {} if value is None else {"score": value}
+            with self.subTest(value=value):
+                self.assertEqual(
+                    VALIDATE_ALL.evaluate_accuracy_gate(gate, metrics),
+                    ["accuracy metric missing/non-finite: score"])
+
     def test_legacy_accuracy_gate_is_explicitly_probe_owned(self):
         scenario = {"id": "demo", "accuracy_gate": "finite output"}
         normalized = VALIDATE_ALL.normalize_accuracy_gate(scenario)
@@ -4896,6 +4921,27 @@ class NativeModelPortManifestTests(unittest.TestCase):
         self.rows = VALIDATE_ALL.load_manifest(
             VALIDATE_ALL.DEFAULT_MANIFEST)["scenarios"]
 
+    def test_reid_nano_requires_pinned_original_rgb_numeric_truth(self):
+        manifest = VALIDATE_ALL.load_manifest(VALIDATE_ALL.DEFAULT_MANIFEST)
+        row = next(row for row in self.rows
+                   if row["id"] == "reid-native-nano-original-rgb")
+        source = next(asset for asset in manifest["input_assets"]
+                      if asset["id"] == "reid-yolo26n-official-onnx")
+        self.assertTrue(row["for_each_model"])
+        self.assertEqual(row["model_glob"], "yolo_models/reid-yolo26n-*.gguf")
+        self.assertFalse(row.get("local_only"))
+        self.assertEqual(row["args"][row["args"].index("--onnx-sha256") + 1],
+                         source["sha256"])
+        self.assertEqual(row["accuracy"]["reference"], "upstream")
+        gate = VALIDATE_ALL.normalize_accuracy_gate(row)
+        good = dict(minimum_cosine=.995, stable=1)
+        self.assertEqual(VALIDATE_ALL.evaluate_accuracy_gate(gate, good), [])
+        for bad in ({}, dict(good, minimum_cosine=.99),
+                    dict(good, minimum_cosine=float("nan")), dict(good,
+                                                                  stable=0)):
+            with self.subTest(metrics=bad):
+                self.assertTrue(VALIDATE_ALL.evaluate_accuracy_gate(gate, bad))
+
     def test_dfine_variants_cannot_reuse_the_small_model_oracle(self):
         manifest = VALIDATE_ALL.load_manifest(
             MODULE_PATH.with_name("validation_manifest.json"))
@@ -4995,6 +5041,54 @@ class NativeModelPortManifestTests(unittest.TestCase):
             self.assertEqual(low["args"][low["args"].index("--top-k") + 1],
                              "300")
 
+    def test_rfdetr_source_gate_pairs_instances_without_weakening_errors(self):
+        source = MODULE_PATH.parents[1] / "tests/rfdetr/probe_rfdetr_source.py"
+        spec = importlib.util.spec_from_file_location("rfdetr_reference",
+                                                      source)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        row = next(row for row in self.rows
+                   if row["id"] == "rfdetr-nano-source-bus-low-threshold")
+        gate = VALIDATE_ALL.normalize_accuracy_gate(row)
+        # Near-equal scores can exchange rank across backends. Include two
+        # instances of one class so correspondence must preserve geometry too.
+        reference = [(27, .033412, [88., 466., 190., 706.]),
+                     (31, .033417, [288., 488., 312., 626.]),
+                     (27, .032, [400., 200., 500., 300.])]
+        reordered = [reference[2], reference[1], reference[0]]
+        cases = [(reordered, True),
+                 ([reordered[0], (30, *reordered[1][1:]), reordered[2]], False),
+                 (reordered[:-1], False), (reordered + [reordered[0]], False),
+                 ([reordered[0], reordered[1], reordered[0]], False),
+                 ([*reordered[:2], (27, .033412, [90., 466., 192.,
+                                                  706.])], False),
+                 ([*reordered[:2], (27, .043412, reference[0][2])], False)]
+        for candidate, passed in cases:
+            with self.subTest(candidate=candidate):
+                payload = module.compare_detections(reference, candidate)
+                payload.update(steady=1, detections=len(candidate))
+                with tempfile.TemporaryDirectory() as temp:
+                    report = Path(temp) / "report.json"
+                    report.write_text(json.dumps(payload))
+                    metrics, _ = VALIDATE_ALL.parse_output(
+                        "", "generic", report,
+                        VALIDATE_ALL.gate_metric_names(gate))
+                failures = VALIDATE_ALL.evaluate_accuracy_gate(gate, metrics)
+                self.assertEqual(not failures, passed, failures)
+                if passed:
+                    self.assertEqual([
+                        pair["candidate_index"]
+                        for pair in payload["correspondence"]["per_detection"]
+                    ], [2, 1, 0])
+        for value in (float("nan"), float("inf")):
+            for corrupt in ((27, value, reference[0][2]),
+                            (27, .033412, [value, 466., 190., 706.])):
+                with self.subTest(corrupt=corrupt):
+                    with self.assertRaisesRegex(RuntimeError,
+                                                "invalid source detection"):
+                        module.compare_detections(reference,
+                                                  [*reordered[:2], corrupt])
+
     def test_florence_storage_image_task_matrix_and_external_reference(self):
         rows = [row for row in self.rows if row["task"] == "florence2"]
         self.assertEqual(len(rows), 56)
@@ -5052,7 +5146,7 @@ class NativeModelPortManifestTests(unittest.TestCase):
             row for row in self.rows
             if row["task"] == "grounding" and "--segmenter" in row["args"]
         ]
-        self.assertEqual(len(rows), 24)
+        self.assertEqual(len(rows), 29)
         self.assertEqual(sum("groundingsam-hq" in row["id"] for row in rows), 1)
         sam2_rows = [
             row for row in rows
@@ -5062,13 +5156,18 @@ class NativeModelPortManifestTests(unittest.TestCase):
             "grounding-sam2-street-point", "grounding-sam2-street-center",
             "grounding-sam2-street-box", "grounding-sam2-bus-crop-inner",
             "grounding-sam2-bus-crop-edge", "grounding-groundingsam2-bus",
-            "grounding-openvision-sam2-exemplar-bus"
+            "grounding-openvision-sam2-exemplar-bus",
+            "grounding-sam2-tiny-bus-negative-point-q8-source"
         }
         for variant in ("tiny", "small", "base-plus"):
             expected_sam2_ids.update(f"grounding-sam2-{variant}-{prompt}"
                                      for prompt in ("street-point",
                                                     "street-box",
                                                     "bus-crop-edge"))
+        for variant in ("small", "base-plus"):
+            expected_sam2_ids.update(
+                f"grounding-sam2-{variant}-bus-negative-point-{quant}-source"
+                for quant in ("f16", "q8"))
         self.assertEqual({row["id"] for row in sam2_rows}, expected_sam2_ids)
         detector_models = {
             row["args"][row["args"].index("--model") + 1]
@@ -5085,9 +5184,10 @@ class NativeModelPortManifestTests(unittest.TestCase):
                 (variant for variant in ("tiny", "small", "base-plus")
                  if row["id"].startswith(f"grounding-sam2-{variant}-")),
                 "large")
-            segmenter = (f"sam2.1_hiera_{variant.replace('-', '_')}_f16.gguf"
-                         if row in sam2_rows else
-                         "sam-hq-vit-l-source-q8-f32.gguf")
+            quant = "q8_0" if row["id"].endswith("-q8-source") else "f16"
+            segmenter = (
+                f"sam2.1_hiera_{variant.replace('-', '_')}_{quant}.gguf"
+                if row in sam2_rows else "sam-hq-vit-l-source-q8-f32.gguf")
             self.assertIn(segmenter, args[args.index("--segmenter") + 1])
             if row in sam2_rows:
                 for role in ("encoder", "decoder"):

@@ -1779,6 +1779,11 @@ test_multi_view_recon_upstream_images
                 ${CMAKE_SOURCE_DIR}/agent-integration/tests/test_bundle_cuda_runtime.py)
         set_tests_properties(test_aicore_linux_cuda_bundle PROPERTIES
             LABELS "fast;validation;packaging" TIMEOUT 120)
+        aicore_add_registered_test(NAME test_aicore_linux_wheel_bundle
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_SOURCE_DIR}/scripts/platforms/linux/test_pack_ubuntu.py)
+        set_tests_properties(test_aicore_linux_wheel_bundle PROPERTIES
+            LABELS "fast;validation;packaging" TIMEOUT 120)
     endif()
 
     aicore_add_registered_test(NAME test_aicore_validation_runner

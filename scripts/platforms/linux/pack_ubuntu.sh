@@ -151,7 +151,7 @@ process_target() {
     # Keep one dependency per line: whitespace is valid in toolkit, Torch,
     # build and install paths. Strip only ldd's trailing load address.
     local -a lib_array
-    mapfile -t lib_array < <(ldd "$Target" 2>/dev/null | sed -n -E \
+    mapfile -t lib_array < <(LD_LIBRARY_PATH="$LibDir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$Target" 2>/dev/null | sed -n -E \
         -e 's/[[:space:]]+\(0x[[:xdigit:]]+\)[[:space:]]*$//' \
         -e 's/^[[:space:]]*([A-Za-z0-9._+-]+\.so[^ ]*)[[:space:]]*=>[[:space:]]*(\/.*)$/\2/p' \
         -e 's/^[[:space:]]*([A-Za-z0-9._+-]+\.so[^ ]*)[[:space:]]*=>[[:space:]]*not found[[:space:]]*$/\1/p')
@@ -171,6 +171,7 @@ process_target() {
         fi
 
         local copied_lib=""
+        local resolve_fallback=false
         
         if [ -L "$Variable" ]; then
             echo "Add soft dependence: $Variable to $LibDir"
@@ -193,14 +194,19 @@ process_target() {
                     cp -f "$found_lib" "$LibDir"
                 fi
                 copied_lib="$LibDir/$base_name"
+                Variable="$found_lib"
+                resolve_fallback=true
             else
                 echo "Warning: $Variable not found in any search paths."
             fi
         fi
         
-        # Recursively process the copied library's dependencies
-        if [ -n "$copied_lib" ] && [ -f "$copied_lib" ] && [ "$Recursive" = "true" ]; then
-            process_target "$copied_lib" "$LibDir" true
+        # ldd already resolves the complete closure in the root ELF's context.
+        # Only an unresolved dependency found through our extra paths needs a
+        # new lookup, from its source ELF so $ORIGIN retains its meaning.
+        if [ "$resolve_fallback" = "true" ] && [ "$Recursive" = "true" ] &&
+           [ -n "$copied_lib" ] && [ -f "$copied_lib" ]; then
+            process_target "$Variable" "$LibDir" true
         fi
     done
 }

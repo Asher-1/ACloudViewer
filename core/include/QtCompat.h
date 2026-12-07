@@ -173,6 +173,11 @@
 //    - QPdfDocument::pageSize() (Qt5) / pagePointSize() (Qt6)
 //    - Function: qtCompatPdfPagePointSize() (template; no QtPdf dependency)
 //
+// 32. OpenType Vertical Font Metrics:
+//    - Qt5 FreeType rounds face metrics before layout; Qt6 uses OpenType
+//      design metrics for scalable fonts without embedded bitmaps
+//    - Function: qtCompatFontHeightMetrics()
+//
 // Module boundary: this header only includes QtCore/QtWidgets headers, which
 // every consumer already links. Helpers needing another Qt module (e.g. Svg)
 // belong to the consuming library's own compatibility surface, not here.
@@ -452,6 +457,52 @@ inline QStringList qtCompatSplitRegex(
 // Qt5: QFontMetrics::width() (deprecated in Qt5.11+)
 // Qt6: QFontMetrics::horizontalAdvance() (width() removed)
 // ----------------------------------------------------------------------------
+
+#include <QFontMetrics>
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+#include <QRawFont>
+#include <QtEndian>
+#endif
+
+struct QtCompatFontHeightMetrics {
+    int ascent;
+    int height;
+};
+
+inline QtCompatFontHeightMetrics qtCompatFontHeightMetrics(const QFont& font) {
+    const QFontMetrics metrics(font);
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    const QRawFont raw = QRawFont::fromFont(font);
+    // Match Qt6 QFontEngine::initializeHeightMetrics(). Keep the native
+    // metrics for bitmap fonts, which can have strike-specific line heights.
+    if (raw.isValid() && raw.unitsPerEm() > 0 &&
+        raw.fontTable("EBLC").isEmpty() && raw.fontTable("CBLC").isEmpty() &&
+        raw.fontTable("bdat").isEmpty()) {
+        const QByteArray os2 = raw.fontTable("OS/2");
+        const QByteArray hhea = raw.fontTable("hhea");
+        int ascent = 0;
+        int descent = 0;
+        if (os2.size() >= 78) {
+            const char* data = os2.constData();
+            const bool typo = qFromBigEndian<quint16>(data + 62) & 0x80;
+            ascent = typo ? qFromBigEndian<qint16>(data + 68)
+                          : qFromBigEndian<quint16>(data + 74);
+            descent = typo ? -qFromBigEndian<qint16>(data + 70)
+                           : qFromBigEndian<quint16>(data + 76);
+        }
+        if (ascent == 0 && descent == 0 && hhea.size() >= 10) {
+            ascent = qFromBigEndian<qint16>(hhea.constData() + 4);
+            descent = -qFromBigEndian<qint16>(hhea.constData() + 6);
+        }
+        if (ascent != 0 || descent != 0) {
+            const qreal scale = raw.pixelSize() / raw.unitsPerEm();
+            const int a = qRound(ascent * scale);
+            return {a, a + qRound(descent * scale)};
+        }
+    }
+#endif
+    return {metrics.ascent(), metrics.height()};
+}
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 // Qt6: Only horizontalAdvance() exists

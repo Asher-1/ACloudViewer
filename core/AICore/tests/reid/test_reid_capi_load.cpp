@@ -176,6 +176,7 @@ int main(int argc, char** argv) {
     opts = aicore_reid_options_new();
     AICORE_CHECK(opts != nullptr);
     aicore_reid_options_set_device(opts, device);
+    aicore_reid_options_set_threads(opts, threads);
     aicore_reid_ctx* ctx2 = aicore_reid_load_opts(gguf, opts);
     aicore_reid_options_free(opts);
     AICORE_CHECK(ctx2 != nullptr && aicore_reid_is_ready(ctx2) == 1);

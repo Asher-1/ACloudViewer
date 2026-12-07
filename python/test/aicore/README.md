@@ -49,8 +49,39 @@ python -m pytest python/test/aicore --aicore-acceptance \
 Default collection uses curated low-weight recipes from registered families,
 preferring quantized models and smaller model families where available.
 QuerySplat TTO, VLX Seek's paired 10B vision/LLM models, high-memory
-diagnostics and numerically unqualified variants remain available by explicit
-ID but are excluded from that profile.
+diagnostics and documented failing variants with qualified small replacements
+remain available by explicit ID but are excluded from that profile. Other
+default recipes still need independent numerical qualification; membership in
+the profile does not establish an accuracy pass or a runtime memory bound.
+
+For a CPU-only single-view QuerySplat TTO check, select its explicit recipe
+and the existing render/lifetime test. This uses the first registered input,
+Q8 encoder/decoder and two refinement steps, while leaving the default profile
+unchanged:
+
+```bash
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+python -m pytest python/test/aicore/test_querysplat.py -q \
+  -k test_single_view_render --aicore-run-models --aicore-require-assets \
+  --aicore-tasks=querysplat \
+  --aicore-models=querysplat-tto/querysplat-paper-q8_0.gguf \
+  --aicore-device=cpu --aicore-threads=4 \
+  --aicore-data-root="$HOME/cloudViewer_data" \
+  --basetemp=/tmp/querysplat-single-view-tto \
+  --aicore-report=querysplat-single-view-tto.json
+```
+
+The test checks finite, decreasing native loss, owned result arrays, retained
+results after session closure, rendering and PLY export from refined state.
+Its temporary case directory retains `tto-gaussians.bin`, `tto-renders.bin`
+and `tto.json` with the actual single-call timing and loss values. Pass those
+raw outputs and separately qualified reference bins to the existing
+`core/AICore/tests/querysplat/compare_upstream_bins.py` for the unchanged
+Pearson >= 0.9995 and per-view PSNR >= 20 dB gates. The functional test alone
+does not establish numerical accuracy, release sampling or performance.
+This CPU case is slow and consumes substantial host RAM; it does not qualify
+GPU TTO or establish a low-VRAM bound for the four-view recipe.
+
 The numeric bridge expands `--aicore-models=default` to the selected recipes'
 exact native model IDs before invoking the existing validator. Tasks/models are
 explicit comma-separated filters; exact recipe IDs select composed recipes,
@@ -91,6 +122,26 @@ values, thresholds or scenario matrices are duplicated here. Preserve pytest's
 temporary native reports/logs with `--basetemp=<new-directory>` when collecting
 evidence.
 
+The Linux packaging identity regression reuses the installed wheel's AICore
+and CPU-backend ELF files; it does not compile a synthetic library. It applies
+the packager's `--set-rpath` operation to disposable copies, verifies their
+complete-file identity and rejects a changed executable backend byte. Ordinary
+inference cannot establish that a separately built numeric probe contains the
+same kernels. Run this check with the existing packaging tool on `PATH`:
+
+```bash
+python -m pytest python/test/aicore/test_native_acceptance.py -q \
+  -k runtime_identity
+```
+
+`patchelf` is a Linux wheel assembly tool and is also used by this regression;
+it is not a dependency needed to import or use an installed wheel. If the tool
+is unavailable, this regression reports a skip; do not count that as a pass or
+install tools merely to change the report. The native identity check still
+fails when mismatching ELF files cannot be verified. Record the wheel hash,
+installed library hashes and source snapshot with every acceptance report;
+source edits after a build do not inherit an earlier artifact's results.
+
 Direct `validate_all.py` runs also default to four threads and require a positive
 `--threads` value, as both native and framework reference probes need an explicit
 budget. The runner forwards it to legacy native probes through the existing
@@ -130,6 +181,29 @@ remains a separate gate. Reference source and checkpoints use the existing
 asset service. PyTorch, Pillow and OpenCV are reference-environment tools, not
 new wheel dependencies. A functional example or synthetic self-match does not
 qualify matcher accuracy. Failed quantized variants remain failures.
+
+The native `reid-native-nano-original-rgb` scenario compares F32/F16/Q8 with
+the pinned original YOLO26 nano ONNX encoder. Five RGB boxes cover interior,
+non-square, downsampled and border-clipped inputs. It requires cosine strictly
+greater than 0.99 for every box and exact repeated outputs. The original ONNX
+asset is prepared by the existing AICore service; the pinned Ultralytics source
+is supplied with `--reference ultralytics=/path/to/source`. This gate covers
+224-pixel RGB embeddings, not tracker BGR adapters or the 448-pixel profile.
+The public ReID tests separately check empty batches, input errors, NumPy
+ownership, repeat calls and use after session closure.
+
+The `rfdetr-nano-source-*` scenarios use the pinned original Nano ONNX export
+for a positive image, an empty image and 300 low-threshold detections. The
+comparator pairs detections one-to-one by class and geometry before applying
+the unchanged 0.005 score and 1.5-pixel corner thresholds. A close-score rank
+swap cannot pair unrelated boxes; missing, duplicated or wrong-class instances
+still fail. Segmentation scenarios use the same correspondence for masks and
+retain the minimum 0.99 IoU requirement. These source F32 scenarios do not
+qualify the distinct native quantized RF-DETR weights.
+The public RF-DETR inference test additionally checks a read-only padded image,
+invalid dtype/channels/top-k, typed detections and owned NumPy masks after
+closing the session. Select the source Nano and Seg-Preview GGUF filenames
+with `--aicore-models` to cover detection and segmentation independently.
 
 The default ALIKED/SIFT matchers use F32, with the shared F16 ALIKED detector.
 F32 passes the original matcher gates on CPU and Vulkan for this fixture;
@@ -191,6 +265,24 @@ The PLY check reads the written vertex count and binary coordinates, rather
 than merely checking that a file appeared. QuerySplat TTO accuracy remains a
 separate native numerical gate.
 
+`test_querysplat.py::test_single_view_render` separately exercises one real
+input view, copied CHW render buffers, PLY coordinates, render bounds and
+closed-session errors. With the non-TTO recipe, it checks TTO errors before
+inference without running refinement. Select that exact recipe to keep this
+interface check independent of the multiview/TTO workload:
+
+```bash
+python -m pytest python/test/aicore/test_querysplat.py -q \
+  -k single_view_render --aicore-tasks=querysplat \
+  --aicore-models=querysplat/querysplat-paper-q8_0.gguf \
+  --aicore-run-models --aicore-require-assets \
+  --aicore-device=cpu --aicore-threads=4
+```
+
+This is an explicit single-view interface test, not proof of multiview or TTO
+accuracy. Quantized encoder/decoder files still require substantial host
+memory for their computation graphs.
+
 The SAM real-model case also covers `segment_tracked_frame()`,
 `add_instance_from_mask()`, `refine_instance()` and `tracker_frame_index`,
 including padded mask rows, invalid dtype, calls before tracking and calls
@@ -218,6 +310,24 @@ failures remain blockers until these tests and their native oracles pass;
 they are not xfailed, skipped in acceptance mode or replaced with synthetic
 expected values. New models enter parametrization through the native catalog
 and recipes without adding a second Python inventory.
+
+`test_yolo.py` checks invalid `attention_accumulation` values without loading
+a model. Its real YOLO recipe cases check the default `"upstream"` request,
+explicit `"f32"`, the read-only loaded-session property and errors after
+closure. ReID recipes keep their own session type. Run both small families
+through the installed wheel:
+
+```bash
+python -m pytest python/test/aicore/test_yolo.py -q \
+  --aicore-tasks=yolo \
+  --aicore-models=yolo26n-f16.gguf,reid-yolo26n-q8_0.gguf \
+  --aicore-run-models --aicore-device=cpu --aicore-threads=2
+# Repeat with --aicore-device=vulkan for its separate device scope.
+```
+
+These are functional checks. The existing independent YOLO score/box gate
+still applies separately; changing the accumulation request does not qualify
+every quantized model or backend.
 
 ## Task source layout
 

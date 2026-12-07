@@ -146,8 +146,20 @@ PaddleOCR 面板由三部分组成：
 | 编辑器 | 触发场景 | 说明 |
 | :--- | :--- | :--- |
 | 富文本编辑器 | 普通文本、标题、页脚、印章等非表格/公式内容 | 支持基础富文本编辑，并保存为 Markdown/文本内容 |
-| 公式块编辑器 | `display_formula`, `formula`, `formula_number`, `algorithm` | 使用多行文本对话框编辑源码；尚未实现 LaTeX 渲染、实时预览和语法校验，这是当前上游对齐差距 |
+| 公式块编辑器 | `display_formula`, `formula`, `formula_number`, `algorithm` | Inline source editing with asynchronous MathText preview. Invalid or empty source disables Save; Cancel preserves the original, and Save preserves the raw LaTeX |
 | 表格编辑器 | `table` 或被识别为表格结构的内容 | 支持单元格编辑、选择复制、增删行列、基础文本样式 |
+
+Formula cards and `$...$` / `$$...$$` expressions in text cards share a renderer.
+An available `python3` or `python` on the host PATH must provide Matplotlib and
+Pillow. Missing dependencies display an error while cards retain their source;
+local model inference remains in AICore. Drag the vertical splitter to resize
+the source pane. Ctrl+S (Cmd+S on macOS) saves after a valid current preview.
+This splitter adapts the official editor's bottom-edge resize gesture.
+
+Baseline: v4.3.4/main `52017c623014d5c8f23bce90761d9f1df9a8a9e1`.
+Focused Qt5/Qt6 and same-environment MathText checks cover this workflow, not
+arbitrary LaTeX/fonts or complete model numerical parity. Evidence and remaining
+gates are in the formula continuation of `UPSTREAM_PARITY_AUDIT.md`.
 
 > [!NOTE]
 > When the build includes QtPdf, uncached PDFs are rendered locally at 144 DPI into `files/__PDF_<filename>/page_NNN.png`, matching the official page-size rounding. Remote parsing refreshes these pages before submitting them; reopening a document reuses its cache. Without QtPdf, existing cached pages remain usable, while an uncached PDF reports that local rendering is unavailable. Official asynchronous API submission can still upload the original PDF.

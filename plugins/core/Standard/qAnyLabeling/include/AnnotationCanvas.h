@@ -88,6 +88,7 @@ struct AnnotationPrompt {
     // Upstream "mask fineness": a mask contour is simplified with a
     // Douglas-Peucker tolerance of this factor times its perimeter.
     double maskEpsilon = 0.001;
+    bool automaticMasks = false;
     // Upstream toggle_preserve_existing_annotations checked (Replace (Off)):
     // the models declaring the toggle append instead of overwriting.
     bool preserveShapes = false;

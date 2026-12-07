@@ -31,6 +31,11 @@ struct Image {
     bool bgr = false;
 };
 
+// Single-channel float bilinear resize with half-pixel coordinates and border
+// replication (Torch interpolate, align_corners=false, antialias=false).
+std::vector<float> resize_bilinear_float(
+        const float* src, int sw, int sh, int dw, int dh);
+
 // LetterBox(stride=32): resize keeping aspect, then pad to a stride-multiple
 // rectangle (auto_pad=true) or the full target_w x target_h export canvas.
 // Bilinear resampling matches cv2.INTER_LINEAR bit-for-bit. `out` receives

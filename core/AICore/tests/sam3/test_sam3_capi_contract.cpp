@@ -107,6 +107,9 @@ TEST(Sam3CApiContract, NullImageEncodingAndSegmentationFail) {
     EXPECT_EQ(aicore_sam3_segment_pvs_rgb(nullptr, &pvs, kRgb, 2, 2,
                                           sizeof(kRgb)),
               nullptr);
+    EXPECT_EQ(
+            aicore_sam3_segment_pvs_crop_image_view(nullptr, &pvs, nullptr, .2),
+            nullptr);
 }
 
 TEST(Sam3CApiContract, NullSegmentationResultDefaults) {
@@ -119,6 +122,25 @@ TEST(Sam3CApiContract, NullSegmentationResultDefaults) {
     EXPECT_EQ(aicore_sam3_seg_det_instance_id_at(nullptr, 0), -1);
     const aicore_sam3_plane_view mask = aicore_sam3_seg_mask_at(nullptr, 0);
     EXPECT_TRUE(mask.data == nullptr && mask.width == 0);
+}
+
+TEST(Sam3CApiContract, AutomaticMaskDefaultsAndNullContext) {
+    aicore_sam3_amg_options_default(nullptr);
+    aicore_sam3_amg_options options{};
+    aicore_sam3_amg_options_default(&options);
+    EXPECT_EQ(options.struct_size, sizeof(options));
+    EXPECT_EQ(options.abi_version, 1u);
+    EXPECT_EQ(options.points_per_side, 32);
+    EXPECT_FLOAT_EQ(options.pred_iou_threshold, .8f);
+    EXPECT_FLOAT_EQ(options.stability_threshold, .95f);
+    EXPECT_FLOAT_EQ(options.stability_offset, 1.f);
+    EXPECT_FLOAT_EQ(options.box_nms_threshold, .7f);
+    EXPECT_FLOAT_EQ(options.mask_threshold, 0.f);
+    EXPECT_EQ(options.min_region_area, 100);
+    EXPECT_EQ(aicore_sam3_generate_masks_image_view(nullptr, nullptr, nullptr),
+              nullptr);
+    EXPECT_EQ(aicore_sam3_generate_masks_image_view(nullptr, &options, nullptr),
+              nullptr);
 }
 
 TEST(Sam3CApiContract, NullQuantizationFails) {
