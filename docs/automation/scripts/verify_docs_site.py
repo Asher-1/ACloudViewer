@@ -27,6 +27,7 @@ import tempfile
 import threading
 from pathlib import Path
 
+import yaml
 from playwright.sync_api import sync_playwright
 
 HERE = Path(__file__).resolve().parent
@@ -152,7 +153,8 @@ def build_tree(root: Path) -> None:
     shutil.copy(DOCS / ".." / "404.html", root / "website-deploy" / "404.html")
 
     dev = root / "docs-output"
-    write_page(dev, "index.html", "dev home")
+    write_page(dev, "index.html", "dev documentation home")
+    write_page(dev, "cpp_api.html", "dev C++ API")
     write_page(dev, DEEP, "dev python api")
     (dev / "_static").mkdir(parents=True, exist_ok=True)
     shutil.copy(DOCS / "_static" / "version_switch.js",
@@ -403,6 +405,42 @@ def verify_download_availability(context, base, rec):
         page.close()
 
 
+def verify_live_smoke(root: Path, base: str, rec: Recorder) -> None:
+    """Run the actual workflow shell against healthy and broken HTTP pages."""
+    workflow = yaml.safe_load((REPO / ".github/workflows/documentation.yml").read_text())
+    command = next(step["run"] for step in workflow["jobs"]["deploy-docs"]["steps"]
+                   if step.get("name") == "Verify live deployment")
+    command = command.replace('SITE="https://asher-1.github.io/ACloudViewer"',
+                              f'SITE="{base}"')
+    assert f'SITE="{base}"' in command
+    handler = root / "unified-deploy/404.html"
+    original = handler.read_text()
+    # Put both matches before a body larger than a pipe buffer. Early-exiting
+    # grep used to close curl's output and reject this healthy page with 23.
+    large = "var version = 'v3.9.4'; /documentation/\n" + " " * 524288
+    cases = [
+        ("deployed 404 handler", original, command, 0),
+        ("large 404 handler", large, command, 0),
+        ("dev-only handler", large.replace("v3.9.4", "dev"), command, 0),
+        ("uncalibrated handler", "/documentation/", command, 1),
+        ("missing redirect", "var version = 'v3.9.4';", command, 1),
+        ("404 response with valid handler body", large.splitlines()[0],
+         command.replace('$SITE/404.html', '$SITE/absent-handler.html'), 1),
+        ("handler transport failure", large,
+         command.replace('$SITE/404.html', 'http://127.0.0.1:0/404.html'), 1),
+    ]
+    try:
+        for name, body, shell, expected in cases:
+            handler.write_text(body)
+            result = subprocess.run(["bash", "-euo", "pipefail", "-c", shell],
+                                    cwd=root, capture_output=True, text=True,
+                                    timeout=30)
+            rec.check("live smoke: " + name, result.returncode == expected,
+                      result.stdout + result.stderr)
+    finally:
+        handler.write_text(original)
+
+
 def main() -> int:
     root = Path(tempfile.mkdtemp())
     try:
@@ -427,6 +465,8 @@ def main() -> int:
 
         httpd, base = serve(deploy)
         try:
+            print("═══ live workflow smoke contract ═══")
+            verify_live_smoke(root, base, rec)
             with sync_playwright() as p:
                 browser = p.chromium.launch()
                 ctx = browser.new_context()

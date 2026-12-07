@@ -765,17 +765,20 @@ jobs:
 
           # The 404 handler must carry a calibrated version, otherwise legacy
           # deep links fall through to a bare 404 page.
-          V404=$(curl -sS --max-time 30 "$SITE/404.html" 2>/dev/null | grep -oE "var version = '[^']*'" | head -1)
-          if printf '%s' "$V404" | grep -qE "v[0-9]+\.[0-9]+\.[0-9]+|dev"; then
-            echo "  OK   404 handler calibrated ($V404)"
+          # Read the complete response once: grep -q/head can close curl's
+          # pipe early and turn a successful match into a transport failure.
+          HANDLER=$(curl -fsS --max-time 30 "$SITE/404.html") || HANDLER=""
+          VERSION_PATTERN="var version = '(v[0-9]+\.[0-9]+\.[0-9]+|dev)'"
+          if [[ "$HANDLER" =~ $VERSION_PATTERN ]]; then
+            echo "  OK   404 handler calibrated (${BASH_REMATCH[0]})"
           else
-            echo "  FAIL 404 handler not calibrated ($V404)"
+            echo "  FAIL 404 handler not calibrated"
             FAILED=1
           fi
 
           # A legacy flat deep link must be rewritable, i.e. the handler must
           # exist at the site root and reference the documentation tree.
-          if curl -sS --max-time 30 "$SITE/404.html" | grep -q '/documentation/'; then
+          if case "$HANDLER" in *'/documentation/'*) true ;; *) false ;; esac; then
             echo "  OK   404 handler knows the documentation tree"
           else
             echo "  FAIL 404 handler has no documentation redirect logic"
