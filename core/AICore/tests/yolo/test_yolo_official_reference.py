@@ -293,7 +293,7 @@ def xanylabeling_reference(args, rgb):
     allowed = {
         "detect": ("yolov8", "yolo11", "yolo26", "yolow", "yolov10", "yolov9",
                    "yolo12", "yolov5", "yolov6", "yolov7", "gold_yolo",
-                   "doclayout_yolo", "yolov5_ram", "yolow_ram"),
+                   "doclayout_yolo", "yolov5_ram", "yolow_ram", "yolov8_sam2"),
         "classify": (
             "yolov5_cls",
             "yolov8_cls",
@@ -577,6 +577,9 @@ def xanylabeling_reference(args, rgb):
             config["name"],
         "checkpoint_url":
             config["model_path"],
+        **({"component_scope": "detector_before_sam2",
+            "segmentation_acceptance": False}
+           if config["type"] == "yolov8_sam2" else {}),
         "reference_runtime":
             ort.__version__,
         # The pinned constructor ignores historical threshold aliases.

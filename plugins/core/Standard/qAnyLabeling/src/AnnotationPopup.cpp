@@ -15,7 +15,8 @@
 #include <QPainterPath>
 #include <QTimer>
 
-AnnotationPopup::AnnotationPopup(QWidget* parent) : QWidget(parent) {
+AnnotationPopup::AnnotationPopup(QWidget* parent, bool showIcon)
+    : QWidget(parent) {
     // Match the source Popup flags: frameless, above everything, and never
     // focus-activating or input-accepting so the canvas keeps all events.
     // Qt::ToolTip is the window type those hints imply: without a type bit
@@ -38,6 +39,7 @@ AnnotationPopup::AnnotationPopup(QWidget* parent) : QWidget(parent) {
                                            "images/copy-green.svg"))
                               .pixmap(16, 16));
     m_icon->setFixedSize(16, 16);
+    m_icon->setVisible(showIcon);
     m_text = new QLabel(this);
     m_text->setTextFormat(Qt::PlainText);
     m_text->setAlignment(Qt::AlignVCenter | Qt::AlignLeft);
@@ -54,16 +56,17 @@ AnnotationPopup::AnnotationPopup(QWidget* parent) : QWidget(parent) {
     hide();
 }
 
-void AnnotationPopup::showMessage(const QString& text, int msec) {
+void AnnotationPopup::showMessage(const QString& text, int msec, bool center) {
     m_msec = msec;
     m_text->setText(text);
     adjustSize();
     const QWidget* host = parentWidget() ? parentWidget() : window();
-    const QRect hostRect = host->geometry();
+    const QPoint origin = host->mapToGlobal(QPoint());
     const int width = sizeHint().width();
     const int height = qMax(sizeHint().height(), 36);
-    const QPoint position(hostRect.x() + (hostRect.width() - width) / 2,
-                          hostRect.y() + 100);
+    const QPoint position(
+            origin.x() + (host->width() - width) / 2,
+            origin.y() + (center ? (host->height() - height) / 2 : 100));
     setGeometry(QRect(position, QSize(width, height)));
     show();
     raise();
@@ -74,17 +77,12 @@ void AnnotationPopup::paintEvent(QPaintEvent* event) {
     Q_UNUSED(event);
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
-    const QPalette& palette = this->palette();
-    const QColor background =
-            palette.color(QPalette::ColorGroup::Active, QPalette::ToolTipBase);
-    QColor text =
-            palette.color(QPalette::ColorGroup::Active, QPalette::ToolTipText);
-    if (!background.isValid() || !text.isValid()) {
-        // Offscreen palettes may omit tooltip roles; fall back to theme
-        // colors that stay readable on both light and dark surfaces.
-        painter.fillPath(QPainterPath(), Qt::gray);
-        return;
-    }
+    // Source Popup uses theme surface_hover/text, independently of tooltips.
+    const auto* owner = parentWidget() ? parentWidget() : this;
+    const bool dark =
+            owner->palette().color(QPalette::Window).lightness() < 128;
+    const QColor background(dark ? "#3a3a3c" : "#e5e5e5");
+    const QColor text(dark ? "#f5f5f7" : "#1d1d1f");
     m_text->setStyleSheet(QStringLiteral("background: transparent; color: %1")
                                   .arg(text.name()));
     QPainterPath path;

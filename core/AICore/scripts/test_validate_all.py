@@ -5146,7 +5146,7 @@ class NativeModelPortManifestTests(unittest.TestCase):
             row for row in self.rows
             if row["task"] == "grounding" and "--segmenter" in row["args"]
         ]
-        self.assertEqual(len(rows), 29)
+        self.assertEqual(len(rows), 31)
         self.assertEqual(sum("groundingsam-hq" in row["id"] for row in rows), 1)
         sam2_rows = [
             row for row in rows
@@ -5164,7 +5164,7 @@ class NativeModelPortManifestTests(unittest.TestCase):
                                      for prompt in ("street-point",
                                                     "street-box",
                                                     "bus-crop-edge"))
-        for variant in ("small", "base-plus"):
+        for variant in ("small", "base-plus", "large"):
             expected_sam2_ids.update(
                 f"grounding-sam2-{variant}-bus-negative-point-{quant}-source"
                 for quant in ("f16", "q8"))

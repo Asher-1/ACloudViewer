@@ -41,6 +41,9 @@ InstantMesh full generation (estimated at 10,240 MiB for Q8) are excluded from
 that profile and remain selectable by exact recipe/model ID. Documented
 precision failures are replaced by qualified small alternatives where available;
 the remaining default recipes still need independent numerical qualification.
+The WeVisOne mask-decoder recipe is also explicit-only: an installed-wheel CPU
+run reached about 30.5 GiB process RSS. This is host-memory evidence, not a
+Vulkan VRAM measurement; inspect the exact recipe before opting into it.
 Weight size does not predict every runtime
 allocation, which also depends on input shape, task options and backend. Use
 `--models all` when the full registered model matrix is intended.
@@ -161,6 +164,23 @@ CloudViewer wheel does not imply a ggml CUDA backend; query
 `cv.aicore.is_device_available("cuda")` before selecting it. `device="auto"`
 allows native fallback, while an explicitly unavailable backend raises an
 error. CPU and Vulkan are separate acceptance scopes.
+
+On Linux systems where the NVIDIA Vulkan driver crashes during process
+teardown, an inference can write its result files and still exit with signal
+11. Treat that nonzero exit as a failed run; do not hide it because outputs
+exist. The local driver 550.144.03 reproduced this in ggml's Vulkan path, while
+the same wheel and models exited cleanly with `--device cpu`. See the upstream
+[ggml Vulkan cleanup report](https://github.com/ggml-org/llama.cpp/issues/10528).
+Use CPU for clean example runs on affected drivers and validate Vulkan on a
+driver without that teardown failure.
+
+Builds including the ordered `0058-acv-vulkan-exit-cleanup.patch` release idle
+ggml Vulkan devices before the driver's exit handlers, including device-owned
+staging/context reference cycles. Validate the installed candidate with
+`test_rmbg.py::test_example_process_exit` (see
+[wheel test instructions](../../../python/test/aicore/README.md)); it checks
+three sequential example processes, saved outputs and successful exits.
+An output file alone is not sufficient evidence of a successful example run.
 
 ### Direct sessions and array contracts
 

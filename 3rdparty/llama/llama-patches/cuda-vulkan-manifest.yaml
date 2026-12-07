@@ -113,3 +113,6 @@ patches:
 
   - file: 0057-acv-aliked-sddh-patch-origin.patch
     note: "Match original ALIKED SDDH integer truncation and patch bounds; backend self-parity hid descriptor drift. Require unchanged original-checkpoint keypoint/descriptor gates on CPU and Vulkan; CUDA kernel uses the same owner rule."
+
+  - file: 0058-acv-vulkan-exit-cleanup.patch
+    note: "Destroy unused cached Vulkan devices and their instance before driver exit handlers unload EGL code. Break internal staging/buffer-type ownership cycles; retain live backend/imported-memory protection. No kernels, precision policy or public ABI change. Require real installed-wheel subprocess exit and model-output regression."

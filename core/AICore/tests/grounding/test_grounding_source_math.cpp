@@ -65,6 +65,40 @@ TEST(GroundingSourceMath, QuantizedSourceLayerNormReduction) {
     }
 }
 
+TEST(GroundingSourceMath, FusedAffineLayerNormReduction) {
+    // Independent CPU ONNX Runtime 1.32.0 LayerNormalization outputs,
+    // optimization disabled, with non-unit scale and nonzero bias. These
+    // widths/epsilons cover the original RMBG and ViT-H source encoders.
+    struct Case {
+        int columns;
+        float epsilon;
+        uint64_t hash;
+    };
+    const Case cases[] = {{64, 1e-5f, 0xa4d4d3de1a3cb76dull},
+                          {1024, 1e-5f, 0x9f9cafae25e8b479ull},
+                          {1280, 1e-6f, 0xcf9d7a9b64adf6b9ull}};
+    for (const auto& item : cases) {
+        std::vector<float> input(item.columns * 2), output(input.size()),
+                scale(item.columns), bias(item.columns);
+        uint32_t state = 139;
+        for (auto* values : {&input, &scale, &bias})
+            for (float& value : *values) {
+                state = 1664525u * state + 1013904223u;
+                const uint32_t raw = (state & 0x807fffffu) | 0x3f000000u;
+                std::memcpy(&value, &raw, sizeof(value));
+            }
+        for (int row = 0; row < 2; ++row)
+            source_math::affine_normalize(input.data() + row * item.columns,
+                                          output.data() + row * item.columns,
+                                          scale.data(), bias.data(),
+                                          item.columns, item.epsilon);
+        uint64_t hash = 14695981039346656037ull;
+        for (float value : output)
+            hash = (hash ^ bits(value)) * 1099511628211ull;
+        EXPECT_EQ(hash, item.hash) << item.columns;
+    }
+}
+
 TEST(GroundingSourceMath, DecoderLogisticPacket) {
     const float input[] = {-0x1.1b02b60000000p+0f, -0x1.b4a00a0000000p+0f,
                            -0x1.41213a0000000p+1f, -0x1.2e34040000000p+1f,

@@ -125,6 +125,21 @@ def test_selection_default_uses_native_defaults_and_all_keeps_full_matrix():
     assert missing == [("unused", "unused-model.gguf")]
 
 
+def test_wevisone_mask_recipe_is_explicit_only(ai):
+    from cloudViewer._aicore_examples import _selection
+
+    recipes = ai.example_catalog()
+    mask_recipes = [
+        row for row in recipes if row["id"].startswith("wevisone-mask/")
+    ]
+    assert mask_recipes
+    assert not any(row["default"] for row in mask_recipes)
+
+    selected, missing = _selection(ai, "wevisone", mask_recipes[0]["id"])
+    assert [row["id"] for row in selected] == [mask_recipes[0]["id"]]
+    assert missing == []
+
+
 def test_local_task_passes_ordered_inputs_and_options(monkeypatch):
     calls = []
 

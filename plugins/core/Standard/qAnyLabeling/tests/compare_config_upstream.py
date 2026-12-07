@@ -100,7 +100,7 @@ def main():
     # Qt's stylesheet engine resolves palette roles on each widget. Compare
     # that effective palette with the source application's actual setup.
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from PyQt6.QtWidgets import QApplication, QMainWindow
+    from PyQt6.QtWidgets import QApplication, QMainWindow, QDialog, QPushButton
     qt_app = QApplication.instance() or QApplication([])
     qt_app.setPalette(theme.get_dark_palette())
     qt_app.setStyleSheet(theme.get_app_stylesheet())
@@ -147,6 +147,55 @@ def main():
             errors.append(f"classifier prompt differs: {row['labels']}/{row['single_label']}")
     sys.path.insert(0, str(args.upstream.resolve()))
     from anylabeling.views.labeling.utils import theme as panel_theme, style
+    widget_source = args.upstream / "anylabeling/views/labeling/label_widget.py"
+    theme_method = next(node for node in ast.walk(ast.parse(widget_source.read_text()))
+                        if isinstance(node, ast.FunctionDef) and node.name == "_on_theme_changed")
+    def theme_arguments(owner, method):
+        call = next(node for node in ast.walk(theme_method)
+                    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and ast.unparse(node.func.value) == owner and node.func.attr == method)
+        return [ast.literal_eval(value) for value in call.args]
+    theme_label = next(node.value for node in ast.walk(theme_method)
+                       if isinstance(node, ast.Constant) and isinstance(node.value, str)
+                       and "The new theme will take effect" in node.value)
+    theme_choice_checks = []
+    for index, row in enumerate(actual["theme_choices"]):
+        panel_theme._active_mode = row["mode"]
+        panel_theme._active_theme = getattr(panel_theme, row["mode"].upper())
+        reference_dialog = QDialog()
+        reference_dialog.setStyleSheet(style.get_dialog_style())
+        reference_buttons = []
+        for owner, title, button_style in (
+                ("cancel_btn", "Cancel", style.get_cancel_btn_style()),
+                ("ok_btn", "OK", style.get_ok_btn_style())):
+            button = QPushButton(title, reference_dialog)
+            button.setFixedWidth(theme_arguments(owner, "setFixedWidth")[0])
+            button.setStyleSheet(button_style)
+            button.ensurePolished()
+            reference_buttons.append(button.width())
+        expected_choice = {
+            "width": theme_arguments("dialog", "setFixedWidth")[0],
+            "spacing": theme_arguments("layout", "setSpacing")[0],
+            "margins": theme_arguments("layout", "setContentsMargins"),
+            "button_widths": reference_buttons,
+            "label": theme_label,
+            "dialog_style": style.get_dialog_style(),
+            "cancel_style": style.get_cancel_btn_style(),
+            "ok_style": style.get_ok_btn_style(),
+        }
+        for key, wanted in expected_choice.items():
+            if key.endswith("_style"):
+                # The embedding removes whitespace-only lines and relocates
+                # resource URLs. Every selector, declaration and value remains.
+                wanted = "\n".join("" if not line.strip(" \t\r") else line
+                                   for line in wanted.split("\n")).replace(
+                                       ":/images/images/", ":/CC/plugin/qAnyLabeling/images/")
+            if row[key] != wanted:
+                errors.append(f"Theme confirmation {index}/{key} differs from source")
+            theme_choice_checks.append(f"{index}/{key}")
+        reference_dialog.close()
+    if [row["accepted"] for row in actual["theme_choices"]] != [False, True, True]:
+        errors.append("Missing theme cancellation/acceptance/restart sequence")
     panel_checks = []
     for mode in ("dark", "light"):
         panel_theme._active_mode = mode
@@ -167,6 +216,8 @@ def main():
             errors.append(f"{mode} canvas background differs from source")
     report = {
         "remote_server_settings": remote_settings,
+        "theme_choice_checks": theme_choice_checks,
+        "theme_method_sha256": hashlib.sha256(ast.unparse(theme_method).encode()).hexdigest(),
         "remote_server_source_sha256": hashlib.sha256(remote_source.read_bytes()).hexdigest(),
         "classifier_prompt_checks": len(prompt_checks),
         "panel_style_checks": panel_checks,

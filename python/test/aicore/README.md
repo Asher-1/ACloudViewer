@@ -142,6 +142,20 @@ fails when mismatching ELF files cannot be verified. Record the wheel hash,
 installed library hashes and source snapshot with every acceptance report;
 source edits after a build do not inherit an earlier artifact's results.
 
+The RMBG process-exit regression runs the installed example in three sequential
+isolated subprocesses, verifies successful exits and checks saved reports and
+outputs. This covers Vulkan-driver teardown after inference, which an assertion
+inside a still-running pytest process cannot observe. It strips host library
+search overrides and needs neither a compiler nor a packaging tool:
+
+```bash
+OMP_NUM_THREADS=1 OMP_THREAD_LIMIT=6 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+python -m pytest python/test/aicore/test_rmbg.py -q \
+  -k test_example_process_exit --aicore-run-models --aicore-tasks=rmbg \
+  --aicore-models=default --aicore-device=vulkan --aicore-threads=4 \
+  --aicore-report=rmbg-vulkan-exit.json
+```
+
 Direct `validate_all.py` runs also default to four threads and require a positive
 `--threads` value, as both native and framework reference probes need an explicit
 budget. The runner forwards it to legacy native probes through the existing

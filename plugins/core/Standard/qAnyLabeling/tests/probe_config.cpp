@@ -18,12 +18,15 @@
 #include <QDialog>
 #include <QDockWidget>
 #include <QDoubleSpinBox>
+#include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QFrame>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QLabel>
 #include <QMainWindow>
 #include <QPlainTextEdit>
 #include <QPluginLoader>
@@ -32,6 +35,7 @@
 #include <QSpinBox>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QVBoxLayout>
 #include <cstdio>
 
 #include "AnnotationClassifierPrompt.h"
@@ -123,6 +127,13 @@ TEST(AnnotationConfigContractTest, PluginDefaultsAndAppearance) {
     auto* iou =
             window->findChild<QDoubleSpinBox*>(QStringLiteral("AnnotationIou"));
     if (!model || !confidence || !iou) FAIL();
+    // The workspace defers model/backend discovery until the first event-loop
+    // tick. A single processEvents() call need not deliver that queued timer.
+    QElapsedTimer startup;
+    startup.start();
+    while (model->count() == 0 && startup.elapsed() < 30000)
+        QApplication::processEvents(QEventLoop::AllEvents, 10);
+    ASSERT_GT(model->count(), 0);
     QJsonObject models;
     for (int i = 0; i < model->count(); ++i) {
         model->setCurrentIndex(i);
@@ -174,6 +185,106 @@ TEST(AnnotationConfigContractTest, PluginDefaultsAndAppearance) {
     auto* light = window->findChild<QAction*>(
             QStringLiteral("AnnotationTheme_light"));
     if (!dark || !light) FAIL();
+    const auto initialPalette = window->palette();
+    const auto initialStyle = window->styleSheet();
+    QJsonArray themeChoices;
+    const auto chooseTheme = [&](QAction* action, bool accept) {
+        bool matched = false;
+        QTimer drive;
+        drive.setSingleShot(true);
+        QObject::connect(&drive, &QTimer::timeout, window, [&]() {
+            auto* dialog =
+                    qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            auto* layout = qobject_cast<QVBoxLayout*>(dialog->layout());
+            const auto labels = dialog->findChildren<QLabel*>();
+            const auto buttons = dialog->findChildren<QPushButton*>();
+            std::fprintf(stderr,
+                         "Theme dialog: %s width=%d help=%d layout=%d "
+                         "labels=%d buttons=%d cancel_width=%d ok_width=%d\n",
+                         qPrintable(dialog->objectName()), dialog->width(),
+                         bool(dialog->windowFlags() &
+                              Qt::WindowContextHelpButtonHint),
+                         layout ? layout->spacing() : -1, int(labels.size()),
+                         int(buttons.size()),
+                         buttons.isEmpty() ? -1 : buttons[0]->width(),
+                         buttons.size() < 2 ? -1 : buttons[1]->width());
+            matched = dialog->objectName() == "AnnotationThemeDialog" &&
+                      dialog->windowTitle() == "Theme" &&
+                      dialog->width() == 360 &&
+                      !(dialog->windowFlags() &
+                        Qt::WindowContextHelpButtonHint) &&
+                      layout && layout->spacing() == 16 &&
+                      layout->contentsMargins() == QMargins(20, 20, 20, 20) &&
+                      labels.size() == 1 && labels[0]->wordWrap() &&
+                      labels[0]->text().contains("after restarting") &&
+                      buttons.size() == 2 && buttons[0]->text() == "Cancel" &&
+                      buttons[1]->text() == "OK";
+            if (matched)
+                themeChoices.append(QJsonObject{
+                        {"mode",
+                         window->palette().color(QPalette::Window).lightness() <
+                                         128
+                                 ? "dark"
+                                 : "light"},
+                        {"accepted", accept},
+                        {"width", dialog->width()},
+                        {"spacing", layout->spacing()},
+                        {"margins",
+                         QJsonArray{layout->contentsMargins().left(),
+                                    layout->contentsMargins().top(),
+                                    layout->contentsMargins().right(),
+                                    layout->contentsMargins().bottom()}},
+                        {"label", labels[0]->text()},
+                        {"dialog_style", dialog->styleSheet()},
+                        {"cancel_style", buttons[0]->styleSheet()},
+                        {"ok_style", buttons[1]->styleSheet()},
+                        {"button_widths", QJsonArray{buttons[0]->width(),
+                                                     buttons[1]->width()}}});
+            if (argc >= 3)
+                dialog->grab().save(
+                        QString::fromLocal8Bit(argv[2]) +
+                        (accept ? ".theme-accept.png" : ".theme-cancel.png"));
+            if (buttons.size() == 2)
+                buttons[accept ? 1 : 0]->click();
+            else
+                dialog->reject();
+        });
+        drive.start(0);
+        action->trigger();
+        return matched;
+    };
+    ASSERT_TRUE(chooseTheme(dark, false));
+    ASSERT_FALSE(QSettings().contains("qAnyLabeling/theme"));
+    ASSERT_TRUE(
+            window->findChild<QAction*>("AnnotationTheme_auto")->isChecked());
+    ASSERT_EQ(window->palette(), initialPalette);
+    ASSERT_EQ(window->styleSheet(), initialStyle);
+    ASSERT_TRUE(chooseTheme(dark, true));
+    ASSERT_EQ(QSettings().value("qAnyLabeling/theme").toString(), "dark");
+    ASSERT_TRUE(dark->isChecked());
+    ASSERT_EQ(window->palette(), initialPalette);
+    ASSERT_EQ(window->styleSheet(), initialStyle);
+    auto* popup = window->findChild<QWidget*>("AnnotationThemePopup");
+    ASSERT_TRUE(popup && popup->isVisible());
+    ASSERT_EQ(popup->mapToGlobal(QPoint()),
+              window->mapToGlobal(
+                      QPoint((window->width() - popup->width()) / 2,
+                             (window->height() - popup->height()) / 2)));
+    const auto restart = [&]() {
+        // A process restart constructs a fresh workspace from the saved theme.
+        delete window;
+        window = nullptr;
+        plugin->getActions().first()->trigger();
+        QApplication::processEvents();
+        for (auto* widget : QApplication::topLevelWidgets())
+            if (widget->objectName() == "qAnyLabelingWorkspace")
+                window = qobject_cast<QMainWindow*>(widget);
+    };
+    restart();
+    ASSERT_NE(window, nullptr);
+    model = window->findChild<QComboBox*>("AnnotationModelFamily");
+    ASSERT_NE(model, nullptr);
     auto panelStyles = [&]() {
         QJsonObject styles;
         auto* dock =
@@ -199,7 +310,6 @@ TEST(AnnotationConfigContractTest, PluginDefaultsAndAppearance) {
                               .name());
         return styles;
     };
-    dark->trigger();
     const auto darkPanels = panelStyles();
     if (argc == 4) {
         model->setCurrentIndex(0);
@@ -240,17 +350,30 @@ TEST(AnnotationConfigContractTest, PluginDefaultsAndAppearance) {
                                               window->styleSheet().toUtf8(),
                                               QCryptographicHash::Sha256)
                                               .toHex()));
-    light->trigger();
+    light = window->findChild<QAction*>("AnnotationTheme_light");
+    ASSERT_NE(light, nullptr);
+    ASSERT_TRUE(chooseTheme(light, true));
+    ASSERT_EQ(window->palette(), palette);
+    restart();
+    ASSERT_NE(window, nullptr);
+    model = window->findChild<QComboBox*>("AnnotationModelFamily");
+    ASSERT_NE(model, nullptr);
     report.insert(QStringLiteral("panel_styles"),
                   QJsonObject{{"dark", darkPanels}, {"light", panelStyles()}});
     report.insert(QStringLiteral("light_stylesheet_empty"),
                   window->styleSheet().isEmpty());
+    report.insert(QStringLiteral("theme_choices"), themeChoices);
     if (shortcuts.size() < 80 || models.isEmpty() ||
         !checks.value(QStringLiteral("auto_save")).toBool() ||
         checks.value(QStringLiteral("store_data")).toBool() ||
         !checks.value(QStringLiteral("show_labels")).toBool()) {
         std::fprintf(stderr,
-                     "Cold-start workspace configuration is incomplete\n");
+                     "Cold-start workspace configuration is incomplete: "
+                     "shortcuts=%d models=%d checks=%s\n",
+                     shortcuts.size(), models.size(),
+                     QJsonDocument(checks)
+                             .toJson(QJsonDocument::Compact)
+                             .constData());
         FAIL();
     }
     // Reach settings through the same model/run controls as a user. The

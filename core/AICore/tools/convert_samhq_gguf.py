@@ -42,8 +42,7 @@ SAM_SOURCE_PAIRS = {
 }
 
 
-def weights(path, encoder, family="sam-hq"):
-    model = onnx.load(str(path))
+def weights(model, encoder, family="sam-hq"):
     values = {
         value.name: numpy_helper.to_array(value)
         for value in model.graph.initializer
@@ -198,12 +197,51 @@ def weights(path, encoder, family="sam-hq"):
             if name.endswith(
                 (".bias", ".weight", ".pos_embed")) or (not count and
                                                         "rel_pos_" in name):
+                if (name.endswith(".pos_embed") and
+                        value.shape == (1, patch.size, 64, 64)):
+                    value = value.transpose(0, 2, 3, 1)
                 yield name.removeprefix("model."), value
             elif "rel_pos_" in name and name.endswith("_quantized"):
                 base = name.removesuffix("_quantized")
                 yield base.removeprefix("model."), (value.astype(
                     np.int32) - values[base + "_zero_point"]).astype(
                         np.float32) * values[base + "_scale"]
+        # Optimized source encoders fold relative-position gathers into
+        # [query, key, channel] constants. Recover their original lookup table
+        # only when every repeated offset has the same source value.
+        for node in model.graph.node:
+            if node.op_type != "Einsum" or node.input[1] not in values:
+                continue
+            equation = next(
+                attr.s for attr in node.attribute if attr.name == "equation")
+            axis = {
+                b"bhwc,hkc->bhwk": "h",
+                b"bhwc,wkc->bhwk": "w"
+            }.get(equation)
+            if axis is None:
+                continue
+            base = node.name.removeprefix("/").rsplit("/",
+                                                      1)[0].replace("/", ".")
+            if not base.startswith("image_encoder.blocks."):
+                raise ValueError("unexpected folded relative-position owner")
+            table = values[node.input[1]]
+            if (table.ndim != 3 or table.shape[0] != table.shape[1] or
+                    table.shape[2] != patch.size // {
+                        768: 12,
+                        1024: 16,
+                        1280: 16
+                    }[patch.size]):
+                raise ValueError("unexpected folded relative-position shape")
+            size = table.shape[0]
+            lookup = np.stack([
+                table[max(offset, 0), max(-offset, 0)]
+                for offset in range(1 - size, size)
+            ])
+            indices = (np.arange(size)[:, None] - np.arange(size)[None, :] +
+                       size - 1)
+            if not np.array_equal(table, lookup[indices]):
+                raise ValueError("inconsistent folded relative-position values")
+            yield base + ".rel_pos_" + axis, lookup
         for layer in (1, 3):
             kernel = f"{source_prefix}image_encoder.neck.{layer - 1}.weight"
             if count:
@@ -328,7 +366,13 @@ def main():
     tensors = []
     quantized = False
     for path, encoder in ((args.encoder, True), (args.decoder, False)):
-        for name, value in weights(path, encoder, args.family):
+        model = onnx.load(str(path))
+        if encoder and any(node.op_type == "LayerNormalization" and any(
+                name.endswith("image_encoder.blocks.0.norm1.weight")
+                for name in node.input)
+                           for node in model.graph.node):
+            writer.add_bool(prefix + ".encoder_fused_norm", True)
+        for name, value in weights(model, encoder, args.family):
             if name in names:
                 raise ValueError("duplicate converted tensor: " + name)
             names.add(name)

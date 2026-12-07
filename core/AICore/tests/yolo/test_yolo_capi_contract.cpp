@@ -72,12 +72,33 @@ TEST(YoloCApiContract, AbiAndNullReleaseQueries) {
 
     EXPECT_EQ(aicore_yolo_load_opts(nullptr, nullptr), nullptr);
     EXPECT_EQ(aicore_yolo_is_ready(nullptr), 0);
+    EXPECT_EQ(aicore_yolo_sam2_segment_image(nullptr, nullptr, nullptr),
+              nullptr);
     EXPECT_EQ(aicore_yolo_set_class_filter(nullptr, nullptr, 0), -1);
     EXPECT_EQ(aicore_yolo_last_error(nullptr), nullptr);
     aicore_yolo_obb_polygon polygon{{1, 2, 3, 4, 5, 6, 7, 8}};
     EXPECT_EQ(aicore_yolo_obb_polygon_at(nullptr, 0, &polygon), -1);
     for (double coordinate : polygon.xy) EXPECT_DOUBLE_EQ(coordinate, 0);
     EXPECT_EQ(aicore_yolo_obb_polygon_at(nullptr, -1, nullptr), -1);
+}
+
+TEST(YoloCApiContract, Sam2PipelinesReferenceExistingModelCatalogs) {
+    ASSERT_EQ(aicore_yolo_sam2_pipeline_count(), 2);
+    EXPECT_EQ(aicore_yolo_sam2_pipeline_at(-1), nullptr);
+    EXPECT_EQ(aicore_yolo_sam2_pipeline_at(2), nullptr);
+    EXPECT_EQ(aicore_yolo_sam2_pipeline_by_id(nullptr), nullptr);
+    EXPECT_EQ(aicore_yolo_sam2_pipeline_by_id("unknown"), nullptr);
+    for (int i = 0; i < aicore_yolo_sam2_pipeline_count(); ++i) {
+        const auto* recipe = aicore_yolo_sam2_pipeline_at(i);
+        ASSERT_NE(recipe, nullptr);
+        EXPECT_EQ(aicore_yolo_sam2_pipeline_by_id(recipe->id), recipe);
+        EXPECT_NE(aicore_yolo_model_by_filename(recipe->detector_filename),
+                  nullptr);
+        EXPECT_NE(aicore_sam3_model_by_filename(recipe->segmenter_filename),
+                  nullptr);
+        EXPECT_FLOAT_EQ(recipe->confidence_threshold, .25f);
+        EXPECT_FLOAT_EQ(recipe->iou_threshold, .45f);
+    }
 }
 
 TEST(YoloCApiContract, AttentionAccumulationValidatesModes) {

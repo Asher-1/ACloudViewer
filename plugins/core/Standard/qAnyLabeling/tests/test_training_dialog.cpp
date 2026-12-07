@@ -14,25 +14,27 @@
 //     export_stopped resets a dialog that is still waiting on the stop.
 // The real plugin is loaded through QPluginLoader; the dialog's private
 // handlers are reached through the worker eventReceived signals and the
-// real UI controls only. Worker events are injected by emitting that
-// signal by name, so no training process is ever launched: the configured
-// interpreter does not exist, which keeps every worker start() failing
-// before a child process can spawn.
+// real UI controls only. The first scenario injects worker events with a
+// nonexistent interpreter. The opt-in scenario below runs real training
+// and export with caller-supplied local assets and an external interpreter.
 
 #include <ecvStdPluginInterface.h>
 #include <ecvTestDataRepository.h>
 #include <gtest/gtest.h>
 
 #include <QApplication>
+#include <QComboBox>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QJsonDocument>
 #include <QLineEdit>
 #include <QMainWindow>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPluginLoader>
+#include <QProcess>
 #include <QPushButton>
 #include <QSettings>
 #include <QTabWidget>
@@ -310,6 +312,190 @@ TEST(TrainingDialogTest, ProjectDirectoryRetentionAndExportStopRecovery) {
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     REQUIRE(!formatButtons());
 
+    dialog->close();
+    window->close();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+}
+
+// Opt in with --gtest_also_run_disabled_tests and this test's exact filter.
+// Positional arguments: plugin, saved training settings JSON, evidence folder.
+// The caller supplies real local weights, a prepared dataset and interpreter;
+// no worker events are injected. --stop-after-checkpoint exercises the real
+// Stop Training confirmation before a separate invocation resumes last.pt.
+TEST(TrainingDialogTest, DISABLED_RealTrainingAndExport) {
+    REQUIRE(probeArgc >= 4);
+    bool stopAfterCheckpoint = false;
+    for (int i = 4; i < probeArgc; ++i)
+        if (QString::fromLocal8Bit(probeArgv[i]) == "--stop-after-checkpoint")
+            stopAfterCheckpoint = true;
+    const QString evidence = QString::fromLocal8Bit(probeArgv[3]);
+    REQUIRE(!QFileInfo::exists(evidence));
+    REQUIRE(QDir().mkpath(evidence));
+    QFile configFile(QString::fromLocal8Bit(probeArgv[2]));
+    REQUIRE(configFile.open(QIODevice::ReadOnly));
+    const QByteArray configBytes = configFile.readAll();
+    const QJsonObject config = QJsonDocument::fromJson(configBytes).object();
+    const QJsonObject basic = config.value("basic").toObject();
+    REQUIRE(QFileInfo::exists(basic.value("env").toString()));
+    REQUIRE(QFileInfo::exists(basic.value("model").toString()));
+    REQUIRE(QFileInfo::exists(basic.value("data").toString()));
+    const QString run = QDir(basic.value("project").toString())
+                                .filePath(basic.value("name").toString());
+    REQUIRE(config.value("checkpoint").toObject().value("resume").toBool() ||
+            !QFileInfo::exists(run));
+    const QString work = QDir(evidence).filePath("work");
+    const QString trainer =
+            QDir(work).filePath("xanylabeling_data/trainer/ultralytics");
+    REQUIRE(QDir().mkpath(trainer));
+    QFile settings(QDir(trainer).filePath("settings.json"));
+    REQUIRE(settings.open(QIODevice::WriteOnly));
+    REQUIRE(settings.write(configBytes) == configBytes.size());
+    settings.close();
+    QCoreApplication::setOrganizationName("ACloudViewerTests");
+    QCoreApplication::setApplicationName("qAnyLabelingRealTraining");
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, evidence);
+    QSettings startup;
+    startup.setValue("qAnyLabeling/workDirectory", work);
+    startup.sync();
+    QPluginLoader loader(QString::fromLocal8Bit(probeArgv[1]));
+    auto* plugin = qobject_cast<ccStdPluginInterface*>(loader.instance());
+    REQUIRE(plugin);
+    plugin->getActions().first()->trigger();
+    QMainWindow* window = nullptr;
+    for (auto* widget : QApplication::topLevelWidgets())
+        if (widget->objectName() == "qAnyLabelingWorkspace")
+            window = qobject_cast<QMainWindow*>(widget);
+    REQUIRE(window);
+    QFile maps(QStringLiteral("/proc/self/maps"));
+    if (maps.open(QIODevice::ReadOnly)) {
+        QFile loaded(QDir(evidence).filePath("loaded-libraries.txt"));
+        REQUIRE(loaded.open(QIODevice::WriteOnly));
+        loaded.write(maps.readAll());
+    }
+    QMenu* menu = nullptr;
+    for (QAction* action : window->menuBar()->actions())
+        if (action->text() == QStringLiteral("Train")) menu = action->menu();
+    REQUIRE(menu && !menu->actions().isEmpty());
+    menu->actions().first()->trigger();
+    QDialog* dialog = trainDialog(window);
+    REQUIRE(dialog && dialog->isVisible());
+    auto* tabs = dialog->findChild<QTabWidget*>();
+    REQUIRE(tabs);
+    auto* detect = tabButton(tabs, 0, QStringLiteral("Detect"));
+    REQUIRE(detect);
+    if (!detect->isChecked()) detect->click();
+    auto* next = tabButton(tabs, 0, QStringLiteral("Next"));
+    REQUIRE(next);
+    next->click();
+    REQUIRE(tabs->currentIndex() == 1);
+    auto* start = tabButton(tabs, 2, QStringLiteral("Start Training"));
+    REQUIRE(start && waitFor([&]() { return start->isEnabled(); }, 30000));
+    next = tabButton(tabs, 1, QStringLiteral("Next"));
+    REQUIRE(next);
+    {
+        // An unexpected overwrite prompt must never delete a resume checkpoint.
+        QuestionAnswerer answer(QMessageBox::No);
+        next->click();
+    }
+    REQUIRE(tabs->currentIndex() == 2);
+    {
+        QuestionAnswerer answer(QMessageBox::No);
+        start->click();
+    }
+    auto* exportButton = tabButton(tabs, 2, QStringLiteral("Export"));
+    REQUIRE(exportButton);
+    const auto saveLog = [&]() {
+        QFile log(QDir(evidence).filePath("training-ui.log"));
+        if (log.open(QIODevice::WriteOnly))
+            for (auto* edit : dialog->findChildren<QTextEdit*>())
+                log.write(edit->toPlainText().toUtf8());
+    };
+    const auto stoppedProcesses = [&]() {
+        for (auto* process : dialog->findChildren<QProcess*>())
+            if (process->state() != QProcess::NotRunning) return false;
+        return true;
+    };
+    if (stopAfterCheckpoint) {
+        auto* stop = tabButton(tabs, 2, QStringLiteral("Stop Training"));
+        REQUIRE(stop);
+        const bool checkpointReady = waitFor(
+                [&]() {
+                    return stop->isVisible() &&
+                           QFileInfo(QDir(run).filePath("weights/epoch0.pt"))
+                                           .size() > 0;
+                },
+                300000);
+        saveLog();
+        REQUIRE(checkpointReady);
+        {
+            QuestionAnswerer answer(QMessageBox::Yes);
+            stop->click();
+            REQUIRE(answer.answered() == 1);
+        }
+        REQUIRE(waitFor(
+                [&]() { return !stop->isVisible() && stoppedProcesses(); },
+                30000));
+        saveLog();
+        REQUIRE(!exportButton->isVisible());
+        REQUIRE(QFileInfo(QDir(run).filePath("weights/last.pt")).size() > 0);
+        REQUIRE(dialog->grab().save(
+                QDir(evidence).filePath("training-ui.png")));
+        dialog->close();
+        window->close();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        return;
+    }
+    const bool completed =
+            waitFor([&]() { return exportButton->isVisible(); }, 300000);
+    saveLog();
+    REQUIRE(completed);
+    const QString best = QDir(run).filePath("weights/best.pt");
+    REQUIRE(QFileInfo(best).size() > 0);
+    bool requested = false;
+    QTimer selectFormat;
+    QObject::connect(&selectFormat, &QTimer::timeout, &selectFormat, [&]() {
+        for (auto* child : dialog->findChildren<QDialog*>()) {
+            if (qstrcmp(child->metaObject()->className(),
+                        "ExportFormatDialog") != 0 ||
+                !child->isVisible() || requested)
+                continue;
+            auto* formats = child->findChild<QComboBox*>();
+            if (!formats) continue;
+            const int index = formats->findData(QStringLiteral("torchscript"));
+            if (index < 0) continue;
+            formats->setCurrentIndex(index);
+            for (auto* button : child->findChildren<QPushButton*>())
+                if (button->text() == QStringLiteral("Export")) {
+                    requested = true;
+                    button->click();
+                    return;
+                }
+        }
+    });
+    selectFormat.start(10);
+    bool exportTimedOut = false;
+    QTimer deadline;
+    deadline.setSingleShot(true);
+    QObject::connect(&deadline, &QTimer::timeout, &deadline, [&]() {
+        exportTimedOut = true;
+        for (auto* child : dialog->findChildren<QDialog*>())
+            if (child->isVisible()) child->done(QDialog::Rejected);
+    });
+    deadline.start(150000);
+    {
+        QuestionAnswerer answer(QMessageBox::Ok);
+        exportButton->click();
+    }
+    deadline.stop();
+    selectFormat.stop();
+    saveLog();
+    REQUIRE(!exportTimedOut);
+    REQUIRE(requested);
+    REQUIRE(QFileInfo(QDir(run).filePath("weights/best.torchscript")).size() >
+            0);
+    REQUIRE(waitFor(stoppedProcesses));
+    REQUIRE(dialog->grab().save(QDir(evidence).filePath("training-ui.png")));
     dialog->close();
     window->close();
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);

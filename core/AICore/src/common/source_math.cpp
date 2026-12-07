@@ -41,6 +41,31 @@ void centered_normalize(const float* x, float* y, int columns, float epsilon) {
     for (int col = 0; col < columns; ++col) y[col] /= denominator;
 }
 
+void affine_normalize(const float* input,
+                      float* output,
+                      const float* scale,
+                      const float* bias,
+                      int columns,
+                      float epsilon) {
+    // Source fused LayerNorm: double mean, eight-lane FMA variance and
+    // fused affine transform. Keep this distinct from ReduceMean/RMSNorm
+    // and the older standalone Welford kernel above.
+    double sum = 0.;
+    for (int col = 0; col < columns; ++col) sum += input[col];
+    const float mean = float(sum / columns);
+    float square[8] = {};
+    for (int col = 0; col < columns; ++col) {
+        const float value = input[col] - mean;
+        square[col % 8] = std::fma(value, value, square[col % 8]);
+    }
+    const float variance = ((square[0] + square[4]) + (square[2] + square[6])) +
+                           ((square[1] + square[5]) + (square[3] + square[7]));
+    const float inverse = 1.f / std::sqrt(variance / columns + epsilon);
+    for (int col = 0; col < columns; ++col)
+        output[col] =
+                std::fma((input[col] - mean) * inverse, scale[col], bias[col]);
+}
+
 void residual_normalize(const float* x, float* y, int columns, float epsilon) {
     // Fused residual LayerNorm uses E[x^2] - E[x]^2, unlike the standalone
     // Welford kernel. Preserve scalar accumulation and final division.

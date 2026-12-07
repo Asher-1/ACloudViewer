@@ -269,12 +269,22 @@ for path in pointcloud_sources:
                 pointcloud_module)
 # The lifted theme helpers read module state; the explicit hook wins.
 pointcloud_module["get_theme"] = lambda: pointcloud_module["THEME"]
+for name in ("dialog", "ok_btn", "cancel_btn"):
+    values = []
+    for mode in ("LIGHT", "DARK"):
+        pointcloud_module["THEME"] = constants[mode]
+        pointcloud_module["_active_mode"] = mode.lower()
+        values.append(emit_style_text(
+            pointcloud_module["get_" + name + "_style"]().replace(
+                ":/images/images/", ":/CC/plugin/qAnyLabeling/images/")))
+    style_rows.append('{"workspace_%s", %s, %s},' % (name, *values))
 for path in pointcloud_sources:
     lines.append("// %s SHA-256 %s" % (path.relative_to(
         args.upstream), hashlib.sha256(path.read_bytes()).hexdigest()))
 values = []
 for mode in ("LIGHT", "DARK"):
     pointcloud_module["THEME"] = constants[mode]
+    pointcloud_module["_active_mode"] = mode.lower()
     value = pointcloud_module["get_pointcloud_style"]()
     assert ")chatstyle\"" not in value
     value = value.replace(":/images/images/",

@@ -98,6 +98,7 @@
 #include <functional>
 #include <limits>
 
+#include "AnnotationChatConfig.h"
 #include "AnnotationConfig.h"
 #include "AnnotationDocument.h"
 #include "AnnotationImageTags.h"
@@ -6082,11 +6083,62 @@ void AnnotationWindow::createActions() {
         action->setCheckable(true);
         action->setChecked(savedTheme == id);
         themeGroup->addAction(action);
-        connect(action, &QAction::triggered, this, [this, id]() {
+        connect(action, &QAction::triggered, this, [this, id, themeGroup]() {
             QSettings settings;
-            settings.setValue(QStringLiteral("qAnyLabeling/theme"), id);
-            applyTheme(id);
-            m_status->setText(tr("Theme applied: %1").arg(id));
+            const QString previous =
+                    settings.value(QStringLiteral("qAnyLabeling/theme"),
+                                   annotationConfig::value("theme"))
+                            .toString();
+            if (previous == id) return;
+            const bool dark =
+                    palette().color(QPalette::Window).lightness() < 128;
+            QDialog dialog(this);
+            dialog.setObjectName(QStringLiteral("AnnotationThemeDialog"));
+            dialog.setWindowTitle(tr("Theme"));
+            dialog.setFixedWidth(360);
+            dialog.setWindowFlag(Qt::WindowContextHelpButtonHint, false);
+            dialog.setStyleSheet(chatStyle("workspace_dialog", dark));
+            auto* layout = new QVBoxLayout(&dialog);
+            layout->setContentsMargins(20, 20, 20, 20);
+            layout->setSpacing(16);
+            auto* label = new QLabel(
+                    tr("The new theme will take effect after restarting the "
+                       "application. Apply this setting now?"),
+                    &dialog);
+            label->setWordWrap(true);
+            layout->addWidget(label);
+            auto* buttons = new QHBoxLayout;
+            buttons->setSpacing(8);
+            buttons->addStretch();
+            auto* cancel = new QPushButton(tr("Cancel"), &dialog);
+            auto* ok = new QPushButton(tr("OK"), &dialog);
+            cancel->setFixedWidth(100);
+            ok->setFixedWidth(100);
+            cancel->setStyleSheet(chatStyle("workspace_cancel_btn", dark));
+            ok->setStyleSheet(chatStyle("workspace_ok_btn", dark));
+            buttons->addWidget(cancel);
+            buttons->addWidget(ok);
+            layout->addLayout(buttons);
+            connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
+            connect(ok, &QPushButton::clicked, &dialog, &QDialog::accept);
+            if (dialog.exec() == QDialog::Accepted) {
+                settings.setValue(QStringLiteral("qAnyLabeling/theme"), id);
+                auto* popup = findChild<AnnotationPopup*>(
+                        QStringLiteral("AnnotationThemePopup"));
+                if (!popup) {
+                    popup = new AnnotationPopup(this, false);
+                    popup->setObjectName(
+                            QStringLiteral("AnnotationThemePopup"));
+                }
+                popup->showMessage(
+                        tr("Please restart the application to apply changes."),
+                        3000, true);
+            } else {
+                for (auto* item : themeGroup->actions())
+                    if (item->objectName() ==
+                        QStringLiteral("AnnotationTheme_") + previous)
+                        item->setChecked(true);
+            }
         });
     };
     addTheme(QStringLiteral("auto"), tr("Auto"));
@@ -8722,6 +8774,26 @@ void AnnotationWindow::populateModels() {
         m_models.append(model);
         m_model->addItem(model.family);
     }
+    for (int index = 0; index < aicore_yolo_sam2_pipeline_count(); ++index) {
+        const auto* pipeline = aicore_yolo_sam2_pipeline_at(index);
+        const auto detector = std::find_if(
+                m_models.cbegin(), m_models.cend(),
+                [pipeline](const Model& model) {
+                    return model.filename ==
+                           QString::fromUtf8(pipeline->detector_filename);
+                });
+        if (detector == m_models.cend()) continue;
+        Model model = *detector;
+        model.family = QString::fromUtf8(pipeline->display_name);
+        model.task = QString::fromUtf8(pipeline->id);
+        model.segmenterFilename =
+                QString::fromUtf8(pipeline->segmenter_filename);
+        model.groundingOutputDefault = QStringLiteral("polygon");
+        model.confDefault = pipeline->confidence_threshold;
+        model.iouDefault = pipeline->iou_threshold;
+        m_models.append(model);
+        if (m_model->findText(model.family) < 0) m_model->addItem(model.family);
+    }
     // Converted local recipes are useful before weights are published. They
     // never invent a URL; runDetection names the exact missing local file.
     for (int i = 0; i < aicore_ocr_preset_count(); ++i) {
@@ -8897,13 +8969,16 @@ void AnnotationWindow::refreshQuantizations() {
             selected != m_models.cend() &&
             (selected->task == QStringLiteral("grounding-sam2") ||
              selected->task == QStringLiteral("grounding-sam"));
+    const bool yoloSam2 =
+            selected != m_models.cend() &&
+            selected->task.startsWith(QStringLiteral("yolov8-sam2-"));
     const bool dfineSeg = selected != m_models.cend() &&
                           selected->task == QStringLiteral("dfine-segment");
     const bool sam2 = selected != m_models.cend() &&
                       selected->task == QStringLiteral("sam3-pvs") &&
                       selected->filename.startsWith(QStringLiteral("sam2"));
     m_groundingOutput->setVisible(openvision || groundingSam || dfineSeg ||
-                                  sam2);
+                                  yoloSam2 || sam2);
     const int contour = m_groundingOutput->findData(QStringLiteral("contour"));
     if (sam2 && contour < 0)
         m_groundingOutput->addItem(tr("Contour"), QStringLiteral("contour"));
@@ -8915,7 +8990,7 @@ void AnnotationWindow::refreshQuantizations() {
         m_groundingOutput->removeItem(rotation);
     else if (!dfineSeg && rotation < 0)
         m_groundingOutput->addItem(tr("Rotation"), QStringLiteral("rotation"));
-    if (openvision || groundingSam || dfineSeg || sam2)
+    if (openvision || groundingSam || dfineSeg || yoloSam2 || sam2)
         m_groundingOutput->setCurrentIndex(m_groundingOutput->findData(
                 sam2 ? QStringLiteral("polygon")
                      : selected->groundingOutputDefault));
@@ -14738,7 +14813,8 @@ void AnnotationWindow::startInference(const QString& modelPath) {
         prompt.sliceMergeThreshold = m_sliceMergeThreshold->value();
     }
     const bool openvision = model->task == QStringLiteral("openvision");
-    if (model->task == QStringLiteral("dfine-segment"))
+    if (model->task == QStringLiteral("dfine-segment") ||
+        model->task.startsWith(QStringLiteral("yolov8-sam2-")))
         prompt.groundingOutput = m_groundingOutput->currentData().toString();
     const bool groundingSam =
             (model->task == QStringLiteral("grounding-sam2") ||

@@ -7647,3 +7647,204 @@ versioned artifact. Local GGUF import is verified; the default download path
 still delivers the unchanged legacy Q8. The other SAM2 variants, video/tracking, composed workflows and the
 remaining official workflow/platform/CI gaps stay open. No native
 Windows/macOS/Metal or complete fresh-application result is claimed.
+
+#### SAM2 Small score selection and variant qualification — 2026-12-07
+
+The refreshed official main and v4.3.4 still resolve to
+`52017c623014d5c8f23bce90761d9f1df9a8a9e1`. Continuation-14 preserves the
+Git reference receipt, current source/binary identities and fresh official
+Small/Base+ negative-point captures separately from previous passing models.
+
+Small exposed a second, independent failure: both the F16 source and the
+regenerated mixed-Q8 candidate selected the wrong mask at IoU about 0.0078.
+The official ONNX sigmoid rounds all three saturated scores to zero and
+selects the first mask, whereas the native sigmoid retained differences near
+1e-9 and selected the second mask. Evaluating the existing
+`source_math::logistic` matches the independent ONNX single-operator output
+bit-for-bit for all 24 sampled inputs. SAM2 XANYLABELING now applies that
+existing operation before mask selection; NATIVE/CAMERA and tracking keep
+their existing scoring path. No score cutoff, prompt special case or mask
+post-correction was introduced.
+
+On the current CPU library, the Small F16 and mixed-Q8 negative-point outputs
+both pass the unchanged IoU >= 0.98 and score-error <= 0.005 gates at IoU
+0.987288136 and zero score error. The published Small Q8 still fails at
+0.9625, demonstrating that score selection and quantized weight error are
+separate issues. The 14 selected Tiny/Small/Base+ CPU positive, negative,
+box, crop and F16-control rows pass two independent processes, one warmup and
+two forwards per process. These results are a scoped prompt regression, not
+complete model or release qualification.
+
+The permanent manifest now also contains Small and Base+ F16/Q8 negative
+scenarios. They pin the published weights and fresh official reference
+digests. Local mixed-Q8 testing uses explicit isolated candidate assets;
+neither the catalog nor the shared cached model was replaced. The first
+AMG preflight correctly rejected unrelated candidate bindings; its failed
+report is retained, and the task-specific retry supplies only its Tiny model.
+Further backend, AMG, Large and UI outcomes are recorded below when verified.
+
+Evidence: `build_app/Testing/qany-upstream-alignment-20261207/continuation-14/`,
+including `small/all-masks-before/report.json`, `logistic-comparison.json`,
+`score-fix/results.json`, `grounding-cpu-gate/report.json`, the contract JUnit,
+`upstream-inventory.json` and execution logs. The declaration audit remains
+166/204 with 38 unmatched configurations; declarations do not establish
+workflow or numerical acceptance. A concurrent workspace commit changed
+HEAD without changing the recorded inference source or library digests;
+`shared-head-transition.json` records that transition. This work performed no
+Git staging/commit/push and excludes wheel delivery.
+
+#### Current implementation evidence: theme, training resume and original SAM
+
+The implementation checkpoint is retained under
+`build_app/Testing/qany-upstream-alignment-20261207/implementation-current/`.
+`archive-index.json` binds each copied receipt to its original path and
+SHA-256. Failed attempts are retained alongside successful retries. The
+reference remains `52017c623014d5c8f23bce90761d9f1df9a8a9e1`; the starting
+host HEAD and pre-existing staged/unstaged work are recorded in
+`host/baseline.json`, `host/baseline-status.txt` and `host/baseline.patch`.
+These receipts establish scoped behavior only. Overall status remains
+`PARTIAL_QANY_ONLY`.
+
+- Theme selection now follows the upstream choice dialog, persisted setting,
+  restart notification and startup application semantics. Cancel does not
+  change the setting; accepting a different choice does not restyle the open
+  workspace. The generated shared styles include the upstream theme dialog,
+  popup and nested active-mode checkbox rules. The independent comparison
+  extracts the frozen Python handler and Qt button geometry rather than
+  accepting the C++ implementation as its own oracle. Config, Chat and plugin
+  GUI probes each pass three times on Qt 5.15.2 and Qt 6.4.2. The retained
+  comparisons also check all 98 shortcut mappings and 240 model declarations;
+  those declaration checks are not inference acceptance. See
+  `host/theme-comparison-qt5-v6.json`, `qt6/theme-comparison/current-v4.json`,
+  `host/theme-qt5-current-v5/` and `qt6/theme-qt6-current-v5/`.
+- The eight point-cloud GUI CTests pass three times on each Qt major using
+  Xvfb, xcb and real GL. The Qt6 run uses the actual workspace UID 1001.
+  Running its permission-denied save test as container root cannot exercise
+  the intended filesystem failure; that failed attempt is retained instead
+  of weakening the assertion. See `host/theme-pointcloud-qt5.xml` and
+  `qt6/theme-pointcloud-qt6-uid1001.xml`. This is a test identity issue, not a
+  Qt compatibility exception.
+- Real training exposed destructive resume behavior: the output-directory
+  confirmation deleted the checkpoint before the Python worker could resume.
+  The existing configuration owner now preserves an existing output directory
+  when `checkpoint.resume` is enabled. The frozen upstream has the same
+  destructive branch; this intentional bug repair fulfills usable resume
+  semantics rather than reproducing data loss. The existing worker still
+  validates and owns checkpoint restoration. The new opt-in mode of the
+  existing GUI test starts the real external Python worker, stops after an
+  actual epoch checkpoint, checks that the checkpoint survives, resumes it
+  and waits for a real TorchScript export. Three stop/resume/export cycles
+  pass on each Qt major, with loaded plugin/runtime maps, worker logs and
+  screenshots retained. The fixture uses CPU training, four epochs and
+  64-pixel images; it establishes lifecycle behavior, not trained-model
+  quality. The two normal training-dialog contracts pass on each major.
+  See `host/training-stop-resume-qt5-baseline/`,
+  `host/training-stop-resume-qt5-fixed-v1/` and
+  `qt6/training-stop-resume-fixed-v1/`. All exposed training/export formats,
+  remote services and GPU training remain open.
+- Small and Large local SAM2 candidates pass the existing GGUF-import,
+  negative-point, selected-box, output-mode, crop and save/reopen GUI path
+  three times on both Qt majors. Candidate model digests and real loaded
+  libraries are recorded in `host/qt5-small-current/`,
+  `host/qt5-large-current/`, `host/qt6-small/` and
+  `host/qt6-large-current/`. This does not qualify the unchanged published
+  legacy Q8 weights or replace their catalog entries.
+
+The original SAM decoder restores masks through the source's 683-row crop
+and 684-row resize before the source-image affine transform. Restoring a
+684-row crop directly fails MobileSAM's negative-point gate at IoU about
+0.9258 even when its low-resolution ONNX logits are used. The isolated
+restoration experiment and native corrected runs retain that causal
+distinction. The four selected MobileSAM prompt scenarios pass two processes
+each on Qt5 CPU, CUDA and Vulkan, and Qt6 CPU; mask IoU is 1 in all those
+rows. The first CUDA attempt loaded a mismatched CUDA runtime and failed;
+the successful retry records the explicit CUDA 11.8 library path. See
+`host/mobile-sam-current/`, `host/mobile-cuda-current-runtime/`,
+`host/sam-current-diagnostics/` and `qt6/mobile-sam-restore/`.
+
+Original SAM B/L quantized ONNX exports also fold their relative-position
+gathers into constants and store positional embeddings in NCHW. The existing
+offline converter now recovers the lookup table only after checking every
+repeated offset for exact equality, and restores the positional-embedding
+layout. All 380/572 existing tensors are unchanged apart from that exact
+layout transpose; all 24/48 recovered position tables reproduce the source
+constants exactly. See `host/original-sam-folded-mapping-v2/`. Exact
+conversion identity alone does not establish numerical inference acceptance.
+
+The retained original SAM B/L floating variants pass the four selected CPU
+prompt scenarios in the retained Qt6 run. Original H quantized negative
+points and SAM-HQ H fail their pre-repair numerical gates. That matrix's
+14/16 Vulkan rows pass; H point/negative rows fail, and the CPU control
+reproduces both failures. Layer traces and isolated operators identify a
+source normalization arithmetic mismatch without attributing it to a GPU
+backend. The source trace verifies that exposing intermediates leaves all
+five original encoder outputs bit-exact. Diagnostic input tensors whose
+graph storage was reused are not valid preprocessing evidence. No failing
+row, missing model, converter receipt or standalone operator match closes
+the full variant/backend matrix. Subsequent corrections require fresh
+model and runtime identities, final-mask gates and the affected contracts.
+
+The subsequent isolated ViT-H candidate reproduces every one of the source
+encoder's 32 block outputs bit-exactly. Its fused LayerNorm uses a double
+mean, eight-lane FMA variance and fused affine transform. The arithmetic is
+now extracted from the existing RMBG implementation into private
+`source_math::affine_normalize`; it is not a second backend or inference
+path. The extracted helper reproduces the original H normalization packet
+and all 65,536 rows of the existing RMBG packet bit-exactly. Independent
+ONNX Runtime 1.32.0 operator captures also pass the newly extended source
+math regression; the older standalone Welford checks remain unchanged.
+The initial synthetic capture accidentally used host ONNX Runtime 1.28.0;
+its failed receipt is retained separately and is not the current source
+oracle. See `host/samhq-h-vector-trace/` and
+`host/affine-normalization-132/`. Final-mask and current-build backend
+qualification remain separate gates.
+
+The inventory still reports 204 configurations, 166 declaration matches and
+38 unmatched declarations. Complete composed workflows, public replacement
+asset delivery, full model/quantization/backend coverage, and installed
+Linux/Windows/macOS acceptance remain unfinished. No performance improvement
+is claimed: a foreign GPU compute process was present during this checkpoint.
+
+#### Original SAM quantized decoder follow-up — 2026-12-07
+
+The original SAM ViT-B quantized decoder's isolated source pair identifies two
+additional causes beyond weight conversion: source attention accumulation
+and fused LayerNorm reduction must precede its next dynamic quantizer in the
+same order. The unchanged source projections and the nine resulting
+normalization inputs/outputs were compared directly; with the source attention
+reduction and affine normalization, all nine match bit-for-bit. The isolated
+negative-point mask then matches the original logits to below 1e-5 and has
+IoU 1. The production path applies these source operators only to the
+original quantized SAM decoder. It leaves the existing shared NATIVE profile
+and SAM2 decoder paths in place.
+
+The original SAM mixed-prompt input exposed a separate source contract:
+original SAM appends user points before the two box corners, while SAM2
+places corners first. An isolated source ONNX comparison changes the
+mixed-prompt score error from 0.00896 to zero and final-mask IoU from 0.9954
+to 1 when original-SAM ordering is restored. Qt5 and Qt6 four-scenario
+production checks are running; their receipts, including the failing
+pre-ordering result, live under `implementation-current/`. No complete
+model/backend matrix or release claim follows from the isolated comparison.
+
+The host training worker and export dialog were exercised with the original
+sample checkpoint. TorchScript, OpenVINO and MNN exports produced real
+artifacts; ONNX initially lacked `onnxslim`, NCNN lacked `pnnx`, and CoreML
+conversion failed in its converter. The real GUI stop/resume/TorchScript
+scenario and an independent TorchScript/ONNX output comparison pass, but
+remaining upstream export targets and applying a trained export through the
+host model runtime remain open.
+
+#### Original SAM decoder current-source matrix — 2026-12-07
+
+The current `sam3.cpp` SHA-256 is
+`30c4b32cb95c546daa271915dede7bc960c1bc4785adf1e70e22194c11c6463e`.
+Both Qt5 and Qt6 rebuilt their AICore runtime from this source and passed the
+same nine focused public-contract and plugin-boundary tests with no failures
+or skips. In the full CPU matrix, the four original ViT-B quantized prompt
+scenarios (point, box, mixed and negative point) each completed two candidate
+runs on both Qt majors; all stayed at mask IoU 1 and score error 0 against the
+source reference. The original ViT-B float point and box scenarios also
+completed on both Qt majors. The 40-scenario CPU matrix is still running; no
+claim is made here for the uncompleted scenarios, CUDA/Vulkan, other model
+families, or cross-platform delivery.

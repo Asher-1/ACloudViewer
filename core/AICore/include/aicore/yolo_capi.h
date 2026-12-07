@@ -26,6 +26,7 @@
 #include "aicore/export.h"
 #include "aicore/image_view.h"
 #include "aicore/pipeline_timing.h"
+#include "aicore/sam3_capi.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -550,6 +551,35 @@ AICORE_CAPI aicore_yolo_segment_result* aicore_yolo_seg_rgb(
 /** Stride-aware equivalent; accepts RGB/RGBA/GRAY/BGR/BGRA borrowed views. */
 AICORE_CAPI aicore_yolo_segment_result* aicore_yolo_seg_image(
         aicore_yolo_ctx* ctx, const aicore_image_view* image);
+
+/** Detect, then prompt SAM2 with each integer-truncated source-image box.
+ * Both contexts are borrowed and calls must be serialized. SAM2 must use the
+ * X-AnyLabeling profile. Its image encoding is reused across all boxes. The
+ * highest-score mask is retained (first index on ties), in detection order.
+ * Uses the existing segment result/accessors; owns masks and labels even after
+ * both contexts are freed. Returns NULL on error or cooperative cancellation,
+ * discarding partial output; inspect aicore_yolo_last_error. The YOLO timing
+ * accessor reports the complete composition, excluding model loading. */
+AICORE_CAPI aicore_yolo_segment_result* aicore_yolo_sam2_segment_image(
+        aicore_yolo_ctx* ctx,
+        aicore_sam3_ctx* segmenter,
+        const aicore_image_view* image);
+
+/** Task-owned recipes referencing existing YOLO and SAM model catalogs.
+ * Strings have process lifetime; no model URL or digest is duplicated. */
+typedef struct aicore_yolo_sam2_pipeline_entry {
+    const char* id;
+    const char* display_name;
+    const char* detector_filename;
+    const char* segmenter_filename;
+    float confidence_threshold;
+    float iou_threshold;
+} aicore_yolo_sam2_pipeline_entry;
+AICORE_CAPI int aicore_yolo_sam2_pipeline_count(void);
+AICORE_CAPI const aicore_yolo_sam2_pipeline_entry* aicore_yolo_sam2_pipeline_at(
+        int index);
+AICORE_CAPI const aicore_yolo_sam2_pipeline_entry*
+aicore_yolo_sam2_pipeline_by_id(const char* id);
 
 /** Number of detections in the segment result. */
 AICORE_CAPI int aicore_yolo_seg_det_count(

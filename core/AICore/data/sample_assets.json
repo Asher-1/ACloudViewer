@@ -10587,7 +10587,8 @@
         "task": "segmentation",
         "query": "sofa\npillow\nlamp"
       },
-      "default_model": "wevisone_models/wevisone-mask-decoder-2b-f16.gguf"
+      "default_model": "wevisone_models/wevisone-mask-decoder-2b-f16.gguf",
+      "default_enabled": false
     },
     {
       "id": "instantmesh-f32-diffusion",

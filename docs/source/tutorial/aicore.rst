@@ -75,6 +75,24 @@ vision/LLM models; both are excluded from this profile. InstantMesh full Q8
 generation is estimated at 10,240 MiB and is also excluded. Select these exact
 recipes only when the device has enough memory. Weight size does not predict
 every runtime allocation, which also depends on input shape and task options.
+The WeVisOne mask-decoder recipe is explicit-only after an installed-wheel CPU
+run reached about 30.5 GiB process RSS; that observation measures host memory,
+not Vulkan VRAM.
+
+On Linux systems where the NVIDIA Vulkan driver crashes during process
+teardown, inference may save its outputs and then exit with signal 11. Treat
+that nonzero exit as a failed run; do not infer success from saved files. The
+local driver 550.144.03 reproduced the ggml Vulkan cleanup failure, while the
+same installed wheel and models exited cleanly with ``device="cpu"``. Use CPU
+for examples on affected drivers and validate Vulkan on a driver without that
+teardown failure; see `ggml issue #10528
+<https://github.com/ggml-org/llama.cpp/issues/10528>`_.
+
+Builds including ``0058-acv-vulkan-exit-cleanup.patch`` release idle ggml
+Vulkan devices and their internal reference cycles before driver exit handlers.
+The installed-wheel ``test_rmbg.py::test_example_process_exit`` regression
+runs three sequential examples and checks both saved outputs and process exits.
+Run it on the installed candidate before qualifying Vulkan on an affected host.
 
 DeepLSD currently defaults to wireframe F16 because the published Q8 weights
 fail the dense-field accuracy gate. LoMa uses the F32 B128 matcher, DaD

@@ -1214,10 +1214,16 @@ int runSamAutomatic(QMainWindow* window,
 
 int runSamNegative(QMainWindow* window,
                    const QTemporaryDir& work,
-                   const QStringList& inputs) {
-    const QString filename = QStringLiteral("sam2.1_hiera_tiny_q8_0.gguf");
-    if (!check(selectModel(window, "sam2.1_hiera_tiny", filename),
+                   const QStringList& inputs,
+                   const QString& family,
+                   bool customModel) {
+    const QString filename = family + QStringLiteral("_q8_0.gguf");
+    if (!check(selectModel(window, family.toUtf8().constData(), filename),
                "Select the existing SAM2 catalog entry"))
+        return 1;
+    if (customModel &&
+        !check(importCustomModel(window, filename, inputs[0]),
+               "Import the explicit SAM2 candidate through the model dialog"))
         return 1;
     for (auto* action : window->findChildren<QAction*>())
         if (action->property("qAnyToolbarId").toString() == "auto_label")
@@ -3118,6 +3124,7 @@ int main(int argc, char** argv) {
          QByteArray(argv[2]) != "--yolo-world" &&
          QByteArray(argv[2]) != "--yolo-detect" &&
          QByteArray(argv[2]) != "--rtdetrv2" &&
+         QByteArray(argv[2]) != "--sam-negative" &&
          QByteArray(argv[2]) != "--classifier"))
         return 2;
     const bool taggedV5 = argc >= 3 && QByteArray(argv[2]) == "--tagged-v5";
@@ -3140,7 +3147,10 @@ int main(int argc, char** argv) {
     const bool groundingHQOnly =
             argc == 3 && QByteArray(argv[2]) == "--grounding-hq";
     const bool samNegativeOnly =
-            argc == 3 && QByteArray(argv[2]) == "--sam-negative";
+            (argc == 3 || argc == 5) && QByteArray(argv[2]) == "--sam-negative";
+    const QString samFamily = samNegativeOnly && argc == 5
+                                      ? QString::fromLocal8Bit(argv[4])
+                                      : QStringLiteral("sam2.1_hiera_tiny");
     const bool samAutomaticOnly =
             argc == 3 && QByteArray(argv[2]) == "--sam-amg";
     const bool yolov8Seg = argc >= 3 && QByteArray(argv[2]) == "--yolov8-seg";
@@ -3248,9 +3258,13 @@ int main(int argc, char** argv) {
                                                             ObjectsDetection,
                                                     QStringLiteral("bus.jpg"))}
             : samNegativeOnly || samAutomaticOnly
-                    ? QStringList{catalogWeight("sam2.1_hiera_tiny_q8_0.gguf",
-                                                aicore_sam3_model_cache_dir,
-                                                aicore_sam3_free_buffer),
+                    ? QStringList{samNegativeOnly && argc == 5
+                                          ? QString::fromLocal8Bit(argv[3])
+                                          : catalogWeight(
+                                                    "sam2.1_hiera_tiny_q8_0."
+                                                    "gguf",
+                                                    aicore_sam3_model_cache_dir,
+                                                    aicore_sam3_free_buffer),
                                   root + "objects_detection_data/images/"
                                          "bus.jpg"}
             : groundingHQOnly
@@ -3411,7 +3425,8 @@ int main(int argc, char** argv) {
         return runFlorence(window, workDir, required[0], required[1]);
     if (groundingOnly) return runGrounding(window, workDir, required);
     if (groundingHQOnly) return runGroundingHQ(window, workDir, required);
-    if (samNegativeOnly) return runSamNegative(window, workDir, required);
+    if (samNegativeOnly)
+        return runSamNegative(window, workDir, required, samFamily, argc == 5);
     if (samAutomaticOnly) return runSamAutomatic(window, workDir, required);
     if (yoloFaceOnly)
         return runYoloFace(window, workDir, required,

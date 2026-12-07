@@ -243,6 +243,7 @@ void AnnotationWorker::infer(const QString& modelPath,
     const bool dfine = task.startsWith(QStringLiteral("dfine-"));
     const bool world = task == QStringLiteral("world");
     const bool yoloe = task == QStringLiteral("yoloe");
+    const bool yoloSam2 = task.startsWith(QStringLiteral("yolov8-sam2-"));
     result.replaceShapes =
             !prompt.preserveShapes &&
             annotationHasReplaceToggle(task, prompt.catalogModelFilename);
@@ -903,9 +904,29 @@ void AnnotationWorker::infer(const QString& modelPath,
             m_vocabText = prompt.text;
             m_promptCount = vocabulary.size();
             m_visualPrompts = prompt.visualPrompts;
+            m_metricModelPath = metricModelPath;
         }
         m_catalogModelFilename = prompt.catalogModelFilename;
     }
+    auto ensureSegmenter = [&]() {
+        if (m_groundingSegmenter) return true;
+        auto* options = aicore_sam3_options_new();
+        if (!options) {
+            result.error = tr("Cannot allocate SAM options");
+            return false;
+        }
+        const QByteArray model = metricModelPath.toUtf8();
+        const QByteArray selectedDevice = device.toUtf8();
+        aicore_sam3_options_set_device(options, selectedDevice.constData());
+        aicore_sam3_options_set_sam2_profile(options,
+                                             AICORE_SAM2_PROFILE_XANYLABELING);
+        m_groundingSegmenter =
+                aicore_sam3_load_opts(model.constData(), options);
+        aicore_sam3_options_free(options);
+        if (!m_groundingSegmenter)
+            result.error = QString::fromUtf8(aicore_sam3_last_load_error());
+        return m_groundingSegmenter != nullptr;
+    };
     if (kind == ModelKind::SAM3) {
         auto* context = static_cast<aicore_sam3_ctx*>(m_context);
         if (prompt.automaticMasks && !m_cancelToken) {
@@ -2114,28 +2135,9 @@ void AnnotationWorker::infer(const QString& modelPath,
                 result.shapes.append(shape);
             }
         } else {
-            if (!m_groundingSegmenter) {
-                auto* options = aicore_sam3_options_new();
-                if (!options) {
-                    result.error = tr("Cannot allocate SAM options");
-                    emit finished(result);
-                    return;
-                }
-                const QByteArray model = metricModelPath.toUtf8();
-                const QByteArray selectedDevice = device.toUtf8();
-                aicore_sam3_options_set_device(options,
-                                               selectedDevice.constData());
-                aicore_sam3_options_set_sam2_profile(
-                        options, AICORE_SAM2_PROFILE_XANYLABELING);
-                m_groundingSegmenter =
-                        aicore_sam3_load_opts(model.constData(), options);
-                aicore_sam3_options_free(options);
-                if (!m_groundingSegmenter) {
-                    result.error =
-                            QString::fromUtf8(aicore_sam3_last_load_error());
-                    emit finished(result);
-                    return;
-                }
+            if (!ensureSegmenter()) {
+                emit finished(result);
+                return;
             }
             auto* segmenter =
                     static_cast<aicore_sam3_ctx*>(m_groundingSegmenter);
@@ -2581,7 +2583,7 @@ void AnnotationWorker::infer(const QString& modelPath,
     auto* context = static_cast<aicore_yolo_ctx*>(m_context);
     aicore_yolo_set_detect_thresholds(context, float(confidence),
                                       float(prompt.iouThreshold), 0);
-    if ((task == QStringLiteral("detect") ||
+    if ((task == QStringLiteral("detect") || yoloSam2 ||
          task == QStringLiteral("segment")) &&
         !world) {
         std::vector<QByteArray> names;
@@ -2597,7 +2599,74 @@ void AnnotationWorker::infer(const QString& modelPath,
             return;
         }
     }
-    if (task == QStringLiteral("detect") || world) {
+    if (yoloSam2) {
+        if (prompt.groundingOutput != QLatin1String("polygon") &&
+            prompt.groundingOutput != QLatin1String("rectangle") &&
+            prompt.groundingOutput != QLatin1String("rotation")) {
+            result.error = tr("Unsupported YOLO/SAM2 output mode");
+            result.replaceShapes = false;
+            emit finished(result);
+            return;
+        }
+        if (!ensureSegmenter()) {
+            result.replaceShapes = false;
+            emit finished(result);
+            return;
+        }
+        std::unique_ptr<aicore_yolo_segment_result,
+                        decltype(&aicore_yolo_seg_result_free)>
+                output(aicore_yolo_sam2_segment_image(
+                               context,
+                               static_cast<aicore_sam3_ctx*>(
+                                       m_groundingSegmenter),
+                               &view),
+                       aicore_yolo_seg_result_free);
+        if (!output) {
+            result.error = QString::fromUtf8(aicore_yolo_last_error(context));
+        } else {
+            for (int i = 0; i < aicore_yolo_seg_det_count(output.get()); ++i) {
+                const auto mask = aicore_yolo_seg_mask_at(output.get(), i);
+                const auto contours = refinedMaskPolygons(
+                        static_cast<const uint8_t*>(mask.data), mask.width,
+                        mask.height, mask.row_stride_bytes, .001);
+                auto contour = std::find_if(
+                        contours.cbegin(), contours.cend(),
+                        [&](const QVector<QPointF>& polygon) {
+                            return prompt.groundingOutput !=
+                                           QLatin1String("polygon") ||
+                                   polygon.size() >= 3;
+                        });
+                if (contour == contours.cend()) {
+                    result.error = tr("SAM2 returned no annotation contour");
+                    result.shapes.clear();
+                    break;
+                }
+                const auto box = aicore_yolo_seg_det_at(output.get(), i);
+                AnnotationShape shape;
+                shape.label = className(
+                        aicore_yolo_seg_det_class_name(output.get(), i),
+                        box.class_id);
+                shape.type = prompt.groundingOutput;
+                if (shape.type == QLatin1String("rectangle")) {
+                    const QRectF bounds = QPolygonF(*contour).boundingRect();
+                    shape.points = {bounds.topLeft(),
+                                    bounds.topRight() + QPointF(1, 0),
+                                    bounds.bottomRight() + QPointF(1, 1),
+                                    bounds.bottomLeft() + QPointF(0, 1)};
+                } else if (shape.type == QLatin1String("rotation")) {
+                    applyMaskRotation(shape, *contour);
+                } else {
+                    shape.points = *contour;
+                    shape.points.append(shape.points.first());
+                }
+                shape.mask = instanceMask(
+                        static_cast<const uint8_t*>(mask.data), mask.width,
+                        mask.height, mask.row_stride_bytes, pixels.size());
+                result.shapes.append(std::move(shape));
+            }
+        }
+        if (!result.error.isEmpty()) result.replaceShapes = false;
+    } else if (task == QStringLiteral("detect") || world) {
         std::vector<QByteArray> names;
         std::vector<const char*> classPointers;
         if (world) {

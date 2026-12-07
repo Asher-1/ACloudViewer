@@ -529,6 +529,34 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
     for (auto* widget : QApplication::topLevelWidgets())
         if (widget->objectName() == "qAnyLabelingWorkspace")
             window = qobject_cast<QMainWindow*>(widget);
+    REQUIRE(window);
+    // Capture both real startup themes. The Theme menu now persists a choice
+    // for restart; these palette/style cycles independently keep the child
+    // dialogs' propagation and pixel checks covered without accepting a menu
+    // change as an immediate application of the saved theme.
+    QMap<QString, QPair<QPalette, QString>> startupThemes;
+    for (const auto& mode : {QStringLiteral("dark"), QStringLiteral("light")}) {
+        delete window;
+        window = nullptr;
+        QSettings().setValue("qAnyLabeling/theme", mode);
+        plugin->getActions().first()->trigger();
+        for (auto* widget : QApplication::topLevelWidgets())
+            if (widget->objectName() == "qAnyLabelingWorkspace")
+                window = qobject_cast<QMainWindow*>(widget);
+        REQUIRE(window);
+        startupThemes.insert(mode, {window->palette(), window->styleSheet()});
+    }
+    const auto previewTheme = [&](const QString& mode) {
+        const auto theme = startupThemes.value(mode);
+        window->setStyleSheet({});
+        window->setPalette(theme.first);
+        window->setStyleSheet(theme.second);
+        for (auto* dialog : window->findChildren<QDialog*>()) {
+            dialog->setStyleSheet({});
+            dialog->setPalette(theme.first);
+            dialog->setStyleSheet(theme.second);
+        }
+    };
     REQUIRE(window &&
             QMetaObject::invokeMethod(window, "openImage", Qt::DirectConnection,
                                       Q_ARG(QString, imagePath)));
@@ -788,22 +816,7 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
             !vqaRefreshRight->isVisible());
     QJsonArray vqaThemes;
     for (const auto& mode : {QStringLiteral("dark"), QStringLiteral("light")}) {
-        auto* action = window->findChild<QAction*>("AnnotationTheme_" + mode);
-        REQUIRE(action);
-        auto* modal = QApplication::activeModalWidget();
-        std::fprintf(stderr,
-                     "VQA theme action %s: enabled=%d checked=%d modal=%s "
-                     "workspace_enabled=%d\n",
-                     qPrintable(mode), action->isEnabled(), action->isChecked(),
-                     modal ? qPrintable(modal->objectName()) : "none",
-                     window->isEnabled());
-        bool themeTriggered = false;
-        const auto themeConnection = QObject::connect(
-                action, &QAction::triggered, action,
-                [&themeTriggered]() { themeTriggered = true; });
-        action->trigger();
-        QObject::disconnect(themeConnection);
-        REQUIRE(themeTriggered);
+        previewTheme(mode);
         QCoreApplication::processEvents();
         auto* imageContainer = vqa->findChild<QWidget*>("VQAImageContainer");
         auto* filename = vqa->findChild<QLabel*>("VQAFilename");
@@ -1553,13 +1566,11 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
     REQUIRE(chatKey->echoMode() == QLineEdit::Normal);
     visibility->click();
     REQUIRE(chatKey->echoMode() == QLineEdit::Password);
-    // Exercise the actual workspace theme actions while the child window is
-    // open, including the workspace's subsequent inherited stylesheet update.
+    // Keep both startup themes covered while the child window is open,
+    // including the subsequent inherited stylesheet update.
     QJsonArray themeSamples;
     for (const auto& mode : {QStringLiteral("dark"), QStringLiteral("light")}) {
-        auto* action = window->findChild<QAction*>("AnnotationTheme_" + mode);
-        REQUIRE(action);
-        action->trigger();
+        previewTheme(mode);
         QCoreApplication::processEvents();
         const auto providerColor =
                 providersPanel->grab().toImage().pixelColor(5, 5);
@@ -1776,7 +1787,7 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
     REQUIRE(chatModel->currentText() == settings.model && !popup->isVisible());
     QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     REQUIRE(popupGuard.isNull());
-    window->findChild<QAction*>("AnnotationTheme_dark")->trigger();
+    previewTheme(QStringLiteral("dark"));
     QCoreApplication::processEvents();
     browseModels->click();
     auto* darkPopup = chat->findChild<QWidget*>("ChatModelPopup");
@@ -1794,7 +1805,7 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
                                       .filePath("chat-model-popup-dark.png")));
     darkPopup->close();
     QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-    window->findChild<QAction*>("AnnotationTheme_light")->trigger();
+    previewTheme(QStringLiteral("light"));
     QCoreApplication::processEvents();
     REQUIRE(readJson(modelsConfig) == beforeFavorite);
     if (argc == 3) {
@@ -1983,7 +1994,7 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
                             ->property("provider") == "ollama");
     QJsonArray messageThemes;
     for (const auto& mode : {QStringLiteral("dark"), QStringLiteral("light")}) {
-        window->findChild<QAction*>("AnnotationTheme_" + mode)->trigger();
+        previewTheme(mode);
         QCoreApplication::processEvents();
         auto* userBubble =
                 messageWidgets()[0]->findChild<QWidget*>("messageBubble");

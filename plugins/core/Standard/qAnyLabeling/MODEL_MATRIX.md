@@ -3196,3 +3196,42 @@ The published legacy Q8 still fails the permanent negative gate; replacement
 publication/catalog registration remain open. Local GGUF import and the
 existing negative-point/output/crop/save/reopen UI pass on Qt5 and Qt6. Full upstream alignment remains `PARTIAL_QANY_ONLY`; this local result
 does not close other variants, workflows, native platforms or remote CI.
+
+#### SAM2 Small score-rounding supplement — 2026-12-07
+
+Continuation-14 rechecks official main/v4.3.4 at
+`52017c623014d5c8f23bce90761d9f1df9a8a9e1`. Small F16 and mixed-Q8 exposed
+an independent saturated-score selection mismatch. The existing ONNX
+`source_math::logistic` now supplies scores for the SAM2 XANYLABELING path;
+the direct 24-value operator comparison is bit-exact. Both Small candidates
+pass the official negative-point CPU gate at IoU 0.987288136 and zero score
+error. The published Small Q8 still fails at IoU 0.9625. Four permanent
+Small/Base+ F16/Q8 negative scenarios pin the real published weights and
+official references; local replacement artifacts remain explicit candidate
+overrides. The 14 selected Tiny/Small/Base+ CPU prompt/control rows pass, but
+these observations do not qualify all quantizations, video or release delivery.
+See the matching audit section and `continuation-14/` for identities,
+unmodified failures and subsequent backend/UI results.
+
+#### Current original-SAM conversion and workflow checkpoint
+
+`implementation-current/` under the same evidence root retains current
+identities, raw logs, independent comparisons and unsuccessful attempts;
+see the matching `UPSTREAM_PARITY_AUDIT.md` section. Overall alignment
+remains `PARTIAL_QANY_ONLY`.
+
+| Surface | Checked result | Remaining acceptance |
+| --- | --- | --- |
+| Theme selection and restart behavior | Frozen-handler geometry/styles and real config/Chat/plugin probes pass three times on Qt5 and Qt6 | All other UI/workflow surfaces and installed-platform checks |
+| Training checkpoint resume | Real stop, retained checkpoint, restore and TorchScript export pass three times on each Qt major | Complete exposed format matrix, services and GPU training |
+| SAM2 Small/Large local candidates | Real GGUF import and the existing negative/crop/output/save/reopen GUI path pass three times per Qt major | Public candidate publication/catalog replacement and full variants/backends |
+| MobileSAM original source | Correct source crop/resize gives IoU 1 for four selected prompts, two processes each on Qt5 CPU/CUDA/Vulkan and Qt6 CPU | Complete input, workflow and delivery coverage |
+| Original SAM B/L floating | Four selected prompt scenarios pass on Qt6 CPU | Complete backend, input and delivery coverage |
+| Original SAM B/L quantized conversion | All existing weights retain exact source values, with positional-layout restoration; all 24/48 folded position tables are exact | Fresh complete inference gates; conversion identity is not accuracy |
+| Original SAM H quantized | Point/box/mixed selected CPU rows pass; negative-point IoU about 0.803 fails | Numerical correction and complete qualification |
+| SAM-HQ H | Current point/negative gates fail on CPU and Vulkan; independent source-layer attribution retained | Numerical correction and complete qualification |
+
+The published legacy SAM2 Q8 artifacts remain unchanged. None of these local
+conversion or import receipts substitutes for a qualified public catalog
+entry. Missing assets, unsupported workflows and platform delivery remain
+explicit gaps.

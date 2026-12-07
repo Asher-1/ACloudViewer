@@ -4,10 +4,10 @@
 #include <cstdint>
 
 namespace aicore::source_math {
-// Private source arithmetic shared by GroundingDINO and SAM-HQ. Array
+// Private source arithmetic shared by GroundingDINO, SAM and RMBG. Array
 // layout is contiguous; grid coordinates use align_corners=false and zeros.
 // Dynamic-quantized source graphs require these distinct reduction orders.
-// Keep their unfused arithmetic in this translation unit, not shared SAM code.
+// Keep their exact fused or unfused arithmetic in this translation unit.
 void welford_normalize(const float* input,
                        float* output,
                        int columns,
@@ -16,6 +16,12 @@ void centered_normalize(const float* input,
                         float* output,
                         int columns,
                         float epsilon);
+void affine_normalize(const float* input,
+                      float* output,
+                      const float* scale,
+                      const float* bias,
+                      int columns,
+                      float epsilon);
 void residual_normalize(const float* input,
                         float* output,
                         int columns,

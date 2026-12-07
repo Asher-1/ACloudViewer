@@ -287,3 +287,12 @@ profile by default. SAM-HQ has separate model parameters and still-image
 capabilities within the same SAM task; it is excluded from video tracking.
 Research, exact model identities and current acceptance evidence are recorded
 in [TODOS2.md](../../../../TODOS2.md).
+
+SAM2 numerical update (2026-12-07): the X-AnyLabeling profile also uses the
+existing source-compatible score rounding before selecting a multimask.
+This fixes the demonstrated Small F16/mixed-Q8 negative-point selection
+error. Local mixed-Q8 candidates and published legacy Q8 files remain
+distinct; a model's presence in the browser is not an accuracy certificate.
+Current model/prompt/backend evidence and remaining publication/workflow
+gaps are recorded in [MODEL_MATRIX.md](MODEL_MATRIX.md) and the
+[parity audit](UPSTREAM_PARITY_AUDIT.md).
