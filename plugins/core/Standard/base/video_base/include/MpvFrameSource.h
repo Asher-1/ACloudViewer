@@ -37,6 +37,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <future>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -78,7 +79,7 @@ private:
     // ready to be rendered.
     static void onRenderUpdate(void* ctx);
 
-    void mpvThreadMain();
+    void mpvThreadMain(std::promise<void> initialized);
     void onMpvEvent(mpv_event* ev);
     void renderFrame();  // mpv thread only (render context lives there)
     void updateMetadata();

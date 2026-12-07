@@ -5,6 +5,7 @@ import io
 import itertools
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -318,6 +319,45 @@ if args[:2]==['release','delete-asset']:
                              '-docs.tar.gz')
             self.assertNotEqual(*names)
             self.assertEqual((root / 'uploads').read_text().splitlines(), names)
+
+    def test_deploy_sparse_checkout_supplies_archived_api_styles(self):
+        workflow = yaml.safe_load(
+            WORKFLOW.with_name('documentation.yml').read_text())
+        steps = workflow['jobs']['deploy-docs']['steps']
+        checkout = next(s for s in steps
+                        if s.get('uses', '').startswith('actions/checkout@'))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'source'
+            for entry in checkout['with']['sparse-checkout'].splitlines():
+                path = HERE.parents[2] / entry
+                destination = source / entry
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                if path.is_dir():
+                    shutil.copytree(path, destination)
+                else:
+                    shutil.copyfile(path, destination)
+            for version in ['docs-output',
+                            'preserved-versions/documentation/v3.9.4']:
+                tree = root / version
+                (tree / 'cpp_api/api').mkdir(parents=True)
+                (tree / 'index.html').write_text('<html>fixture</html>')
+                (tree / 'cpp_api/api/doxygen.css').write_text('/* theme */')
+            (root / 'website-deploy').mkdir()
+            (root / 'website-deploy/index.html').write_text('<html>site</html>')
+            result = subprocess.run(
+                ['bash', str(source / 'docs/automation/scripts/deploy_unified_docs.sh')],
+                cwd=root,
+                env={**os.environ, 'IS_RELEASE': 'false',
+                     'RELEASE_VERSION': '', 'DOC_VERSION': ''},
+                capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            css = HERE.parents[1] / 'source/_static/css/doxygen_overrides.css'
+            for version in ['dev', 'v3.9.4']:
+                api = root / 'unified-deploy/documentation' / version / 'cpp_api/api'
+                self.assertEqual((api / css.name).read_bytes(), css.read_bytes())
+                self.assertIn('@import url("doxygen_overrides.css");',
+                              (api / 'doxygen.css').read_text())
 
     def test_pages_artifact_name_is_unique_for_each_workflow_attempt(self):
         workflow = yaml.safe_load(

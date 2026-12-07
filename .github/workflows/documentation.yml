@@ -523,11 +523,11 @@ jobs:
       - name: Checkout (for gh CLI and deploy scripts)
         uses: actions/checkout@v4
         with:
-          # docs/automation must be present: the merge step runs
-          # docs/automation/scripts/deploy_unified_docs.sh from this checkout.
+          # The merge script also overlays this stylesheet on archived APIs.
           sparse-checkout: |
             .github
             docs/automation
+            docs/source/_static/css/doxygen_overrides.css
           sparse-checkout-cone-mode: false
       
       - name: Download docs-output artifact

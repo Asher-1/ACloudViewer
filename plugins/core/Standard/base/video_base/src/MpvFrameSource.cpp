@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstring>
 #include <opencv2/imgproc.hpp>
+#include <utility>
 
 namespace {
 constexpr bool kHasSwRender = true;
@@ -42,7 +43,13 @@ MpvFrameSource::MpvFrameSource() {
         m_mpv = nullptr;
         return;
     }
-    m_thread = std::thread(&MpvFrameSource::mpvThreadMain, this);
+    // libmpv must have a render context before loadfile selects its video
+    // output; otherwise it can choose a native VO and leave our buffer empty.
+    std::promise<void> initialized;
+    auto ready = initialized.get_future();
+    m_thread = std::thread(&MpvFrameSource::mpvThreadMain, this,
+                           std::move(initialized));
+    ready.wait();
 }
 
 MpvFrameSource::~MpvFrameSource() {
@@ -65,7 +72,7 @@ bool MpvFrameSource::isOpened() const {
 
 bool MpvFrameSource::openVideo(const std::string& path, int /*backendHint*/) {
     release();
-    if (!m_mpv || !kHasSwRender) return false;
+    if (!m_mpv || !m_renderCtx) return false;
 
     {
         std::lock_guard<std::mutex> lock(m_stateMutex);
@@ -191,7 +198,7 @@ void MpvFrameSource::onRenderUpdate(void* ctx) {
     self->m_renderPending.store(true, std::memory_order_release);
 }
 
-void MpvFrameSource::mpvThreadMain() {
+void MpvFrameSource::mpvThreadMain(std::promise<void> initialized) {
     // The render context must be created, rendered and freed on this same
     // thread (libmpv constraint for the render API).
     mpv_render_param initParams[] = {
@@ -205,6 +212,10 @@ void MpvFrameSource::mpvThreadMain() {
         mpv_render_context_set_update_callback(m_renderCtx, onRenderUpdate,
                                                this);
     }
+
+    // Publish both success and failure so openVideo can use the software
+    // renderer or let VideoFrameReader fall back to OpenCV.
+    initialized.set_value();
 
     while (!m_shutdown.load(std::memory_order_acquire)) {
         mpv_event* ev = mpv_wait_event(m_mpv, 0.005);

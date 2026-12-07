@@ -179,7 +179,9 @@ jobs:
       # GPU-less runner. Zero dependencies — plain node, no npm install.
       - name: Bootstrap unit tests
         working-directory: npm
-        run: npm test
+        run: |
+          npm test
+          node test/test-publish-version.js
 
       # OIDC dist-tag management (the tagback path: `npm dist-tag add/rm`
       # under trusted publishing) needs npm >= 11.21.0. Node 24 currently
@@ -218,6 +220,10 @@ jobs:
             fi
           }
 
+          release_app_version() {
+            jq -r '[.assets[].name | capture("^ACloudViewer-(?<version>[0-9]+\\.[0-9]+\\.[0-9]+)") | .version][0] // empty'
+          }
+
           if [ "${GITHUB_REF_TYPE:-branch}" = "tag" ]; then
             # ── Emergency mode: explicit tag. The tag must equal the app
             # version from main-devel — the same invariant reconcile enforces;
@@ -226,8 +232,7 @@ jobs:
             tag="${GITHUB_REF#refs/tags/npm-v}"
             app_ver=$(curl -sSf -H "Authorization: token $GH_TOKEN" \
               https://api.github.com/repos/Asher-1/ACloudViewer/releases/tags/main-devel \
-              | grep -oE '"name": *"ACloudViewer-[0-9]+\.[0-9]+\.[0-9]+' \
-              | head -n1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || true)
+              | release_app_version)
             if [ -z "${app_ver:-}" ] || [ "$tag" != "$app_ver" ]; then
               echo "::error::tag npm-v$tag does not match the main-devel app version ${app_ver:-<none>}"
               exit 1
@@ -279,8 +284,7 @@ jobs:
             rel_json=$(curl -sSf -H "Authorization: token $GH_TOKEN" \
               https://api.github.com/repos/Asher-1/ACloudViewer/releases/tags/main-devel)
             app_ver=$(printf '%s' "$rel_json" \
-              | grep -oE '"name": *"ACloudViewer-[0-9]+\.[0-9]+\.[0-9]+' \
-              | head -n1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || true)
+              | release_app_version)
             if [ -z "${app_ver:-}" ]; then
               echo "::warning::main-devel has no installer assets; nothing to reconcile with. Skipping."
               echo "SKIP=true" >> "$GITHUB_ENV"
@@ -329,14 +333,10 @@ jobs:
             # last one publishes. The stamp derives from the release
             # updated_at, so same-wave events converge to one version
             # (E409-idempotent) and unchanged assets are a no-op.
-            names=$(printf '%s' "$rel_json" | grep -oE '"name": *"[^"]+"' | sed 's/"name": *"//;s/"$//')
             dev_version=""
-            if printf '%s\n' "$names" | grep -q '\.run$' \
-              && printf '%s\n' "$names" | grep -q '\.exe$' \
-              && printf '%s\n' "$names" | grep -q '\.dmg$'; then
-              stamp=$(printf '%s' "$rel_json" | grep -oE '"updated_at": *"[^"]+"' | head -n1 \
-                | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}' \
-                | grep -oE '[0-9]+' | tr -d '\n')
+            if jq -e '[.assets[].name] | any(endswith(".run")) and any(endswith(".exe")) and any(endswith(".dmg"))' \
+              <<< "$rel_json" >/dev/null; then
+              stamp=$(jq -er '.updated_at | strptime("%Y-%m-%dT%H:%M:%SZ") | strftime("%Y%m%d%H%M%S")' <<< "$rel_json")
               dev_version="$app_ver-dev.$stamp"
               cur_next=$(npm view "@asher-1/acloudviewer@next" version 2>/dev/null || true)
               if [ "$cur_next" = "$dev_version" ]; then
