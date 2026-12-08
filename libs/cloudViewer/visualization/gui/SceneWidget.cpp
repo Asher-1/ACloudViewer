@@ -13,6 +13,7 @@
 
 #include <Eigen/Geometry>
 #include <algorithm>
+#include <cmath>
 #include <set>
 #include <unordered_set>
 
@@ -1148,7 +1149,7 @@ Widget::DrawResult SceneWidget::Draw(const DrawContext& context) {
                 std::abs(clip.z()) > clip.w()) {
                 continue;
             }
-            auto ndc = GetCamera()->GetNDC(l->GetPosition());
+            Eigen::Vector2f ndc = clip.head<2>() / clip.w();
             ndc += Eigen::Vector2f::Ones();
             ndc *= 0.5f;
             ndc.x() *= f.width;

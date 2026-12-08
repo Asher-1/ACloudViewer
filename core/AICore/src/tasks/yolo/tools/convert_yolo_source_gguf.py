@@ -71,6 +71,16 @@ CLASSIFY_PINS = {
 }
 
 NATIVE_CLASSIFY_PINS = {
+    "resnet50-cls": {
+        "source":
+            "0892020811f9ff566426b4a3e1e77b83619147e6cdaedfdf8d9fd064474e17d0",
+        "config":
+            "b984bdc08c512c83e5e1cca1b1e423234fb3e40a88824c98801294e2d38fbb89",
+        "converter":
+            PINS["converter"],
+        "config_name":
+            "yolov5s_resnet50",
+    },
     "yolov5s-cls": {
         "source":
             "81bb37dc4158b1acd201e96a3c74ad7ffaa59b7a9db96e6e18ed486d38d8abc3",
@@ -1240,7 +1250,9 @@ def build_selected_source_graph(converter,
     import yaml
 
     config = yaml.safe_load(config_path.read_text())
-    classify = config["type"] == "yolov5_cls"
+    resnet = config["type"] == "yolov5_resnet"
+    classify = config["type"] == "yolov5_cls" or resnet
+    classes = config["cls_classes"] if resnet else config["classes"]
     segment = config["type"] == "yolov5_seg" or (hyper and
                                                  config["type"] == "yolov8_seg")
     face = config["type"] == "yolov6_face"
@@ -1249,7 +1261,7 @@ def build_selected_source_graph(converter,
         raise ValueError("CSL source requires its anchor head")
     if segment and not (anchor_based or hyper):
         raise ValueError("source segmentation requires the anchor head")
-    nc = len(config["classes"])
+    nc = len(classes)
     original = onnx.load(source)
     model = onnx.ModelProto()
     model.CopyFrom(original)
@@ -1296,8 +1308,8 @@ def build_selected_source_graph(converter,
             ancestors.add(node.name)
             pending.extend(node.input)
     if classify:
-        if (config["type"] != "yolov5_cls" or input_dims != [1, 3, 224, 224] or
-                nc != 1000 or len(model.graph.output) != 1):
+        if (input_dims != [1, 3, 224, 224] or nc != 1000 or
+                len(model.graph.output) != 1):
             raise ValueError("pinned classifier input/output contract differs")
         targets = [model.graph.output[0].name]
         dfl_nodes = []
@@ -2014,7 +2026,7 @@ def build_selected_source_graph(converter,
         elif node.op_type == 'Relu':
             index = ins[0]
             assert len(users[node.input[0]]) == 1
-            assert builder.ops[index].type == 'conv'
+            assert builder.ops[index].type in ('conv', 'add')
             for target in activation_targets.get(index, [index]):
                 builder.ops[target].params['act'] = 'relu'
             values[node.output[0]], shapes[node.output[0]] = index, shape
@@ -2232,7 +2244,9 @@ def build_selected_source_graph(converter,
             graph.output) == 1 and shapes[graph.output[0].name] == [1, nc]
         head = converter.Op("classify", [values[graph.output[0].name]],
                             nc=nc,
-                            crop_first=1)
+                            crop_first=0 if resnet else 1)
+        if resnet:
+            head.params["preprocess"] = "resize_imagenet"
         dfl_name = None
     elif distance_based:
         heads = []
@@ -2336,7 +2350,8 @@ def build_selected_source_graph(converter,
         strides=[1.] if classify else
         [float(input_h // shapes[reg.name][2]) for reg in graph.output[::2]]
         if distance_based else [8., 16., 32.],
-        names=dict(enumerate(config["classes"])))
+        names=classes
+        if isinstance(classes, dict) else dict(enumerate(classes)))
     if face:
         keypoints = list(config["classes"].values())[0]
         if len(keypoints) != 5 or len(set(keypoints)) != 5:
@@ -2648,7 +2663,8 @@ def main():
     if classify or world or "-oiv7" in args.variant:
         import yaml
         metadata["names"] = yaml.safe_load(
-            inputs["config"].read_text())["classes"]
+            inputs["config"].read_text())["cls_classes" if args.variant ==
+                                          "resnet50-cls" else "classes"]
     if isinstance(metadata["names"], list):
         metadata["names"] = dict(enumerate(metadata["names"]))
     protected = set()
