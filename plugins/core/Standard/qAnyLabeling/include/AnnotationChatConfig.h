@@ -477,7 +477,7 @@ inline bool write(const QString& filename,
         additions += "}}}";
     }
     QSaveFile file(target);
-    const auto bytes =
+    const QByteArray bytes =
             AnnotationOrderedJson::update(object, raw, additions) + '\n';
     if (!file.open(QIODevice::WriteOnly) ||
         !file.setPermissions(QFileDevice::ReadOwner |

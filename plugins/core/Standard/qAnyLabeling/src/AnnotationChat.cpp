@@ -1200,7 +1200,14 @@ public:
                                         .toObject()
                                         .value(provider->currentText())
                                         .toObject());
-                    loadProvider();
+                    model->clear();
+                    const auto cached = m_models.value("models_data")
+                                                .toObject()
+                                                .value(provider->currentText())
+                                                .toObject();
+                    for (const auto& id : AnnotationChatConfig::modelOrder(
+                                 provider->currentText(), cached))
+                        model->addItem(id);
                     model->setCurrentText(selected);
                     status->setText(chatTr("%1 models").arg(models.size()));
                 });

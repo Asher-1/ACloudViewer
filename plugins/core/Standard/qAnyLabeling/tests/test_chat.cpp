@@ -101,7 +101,7 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
     // Keep source insertion order across edits, removals and discovery. This
     // affects the visible model/favorite rows after closing and reopening.
     QSettings().setValue("qAnyLabeling/workDirectory",
-                         temp.path() + "/ordered");
+                         QString(temp.path() + "/ordered"));
     const QByteArray orderedConfig = R"json({
       "settings":{"provider":"ollama","model_id":null,"temperature":10,"max_length":null},
       "models_data":{"ollama":{"z-last":{"favorite":true},"a-first":{},"remove":{}}},
@@ -1711,12 +1711,19 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
     REQUIRE(refreshModels);
     const int beforeRefresh = modelRequests;
     refreshModels->click();
+    // Model discovery must preserve edits made while the reply is pending.
+    chatAddress->setText("https://draft.example/v1");
+    chatKey->setText("pending-draft-key");
     REQUIRE(waitFor([&]() {
         return modelRequests > beforeRefresh &&
                chat->findChild<QLabel*>("ChatStatus")
                        ->text()
                        .contains("1 models");
     }));
+    REQUIRE(chatAddress->text() == "https://draft.example/v1" &&
+            chatKey->text() == "pending-draft-key");
+    chatAddress->setText(settings.baseUrl.toString());
+    chatKey->setText("json-secret");
     const auto cachedModels = readJson(modelsConfig)
                                       .value("models_data")
                                       .toObject()
