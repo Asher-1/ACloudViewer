@@ -382,7 +382,7 @@ image and keep the registered learning rate and LPIPS weight:
 ```bash
 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
 python -m cloudViewer.examples.aicore.querysplat_reconstruction view.png \
-  --encoder map_anything_models/vggt-omega-1b-512-q8_0.gguf \
+  --encoder multi_view_recon_models/vggt-omega-1b-512-q8_0.gguf \
   --decoder querysplat_models/querysplat-paper-q8_0.gguf \
   --lpips querysplat_models/lpips-vgg-f32.gguf \
   --steps 2 --device cpu --threads 4 --output-dir ./single-view-tto
@@ -669,7 +669,7 @@ python examples/Python/aicore/llm_inference.py \
   --messages '[["user","Say hello in one short sentence."]]' \
   --max-tokens 32 --device cpu --threads 4 --output-dir ./text
 # Multi-view geometry, or interactive FreeSplatter center preview.
-python examples/Python/aicore/map_anything_inference.py --device vulkan --save-preview
+python examples/Python/aicore/multi_view_recon_inference.py --device vulkan --save-preview
 python examples/Python/aicore/gaussian_inference.py --device vulkan --visualize
 # One selected matrix including image, point and text tasks.
 python examples/Python/aicore/batch_task.py run --tasks gaussian,openpcdet,llm \

@@ -305,12 +305,6 @@ struct CatalogBuilder {
                           e->download_url,
                           static_cast<long long>(e->size_bytes));
         }
-        emitAsset("querysplat", "multi_view_recon_models",
-                  "vggt-omega-1b-512-f32.gguf",
-                  "https://huggingface.co/Asher-1/multi_view_recon/resolve/"
-                  "a54f959a7eea99d0030a7ad0787781e3674c16e8/"
-                  "vggt-omega-1b-512-f32.gguf",
-                  4575356288LL);
     }
 };
 

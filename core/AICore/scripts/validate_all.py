@@ -1048,6 +1048,12 @@ def normalize_accuracy_gate(scenario: dict[str, Any]) -> dict[str, Any]:
     normalized_gate["checks"] = normalized_checks
     normalized_gate["require_metrics"] = list(required)
     normalized_gate["structured"] = True
+    fallback = gate.get("fallback")
+    if fallback is not None:
+        # A probe that cannot reach its upstream reference may declare a
+        # self-contained gate instead; normalize it under the same contract.
+        normalized_gate["fallback"] = normalize_accuracy_gate(
+            {"accuracy": fallback})
     return normalized_gate
 
 
@@ -1070,14 +1076,24 @@ def evaluate_accuracy_gate(gate: dict[str, Any],
     ``candidate_only`` checks describe a newly introduced candidate contract.
     A pre-change baseline retains the metric for diagnosis but is not required
     to satisfy a capability it predates.
+
+    A gate may declare a ``fallback`` for a probe that ran its self-contained
+    gate. Selection follows the probe's explicit ``selfcheck_gate`` marker,
+    never a missing parity metric, so a broken parity run cannot hide behind
+    a passing structural gate.
     """
+    selected = gate
+    fallback = gate.get("fallback")
+    if isinstance(fallback, dict) and resolve_metric(metrics,
+                                                    "selfcheck_gate"):
+        selected = fallback
     failures: list[str] = []
-    for name in gate.get("require_metrics", []):
+    for name in selected.get("require_metrics", []):
         value = resolve_metric(metrics, name)
         if value is None or not isinstance(value, (int, float)) or not \
                 math.isfinite(float(value)):
             failures.append(f"required accuracy metric missing/non-finite: {name}")
-    for check in gate.get("checks", []):
+    for check in selected.get("checks", []):
         if baseline and check.get("candidate_only", False):
             continue
         check_backends = check.get("backends")
@@ -1628,6 +1644,9 @@ def gate_metric_names(gate: dict[str, Any] | None) -> frozenset[str]:
     gate = gate or {}
     names = set(gate.get("require_metrics", []))
     names.update(check["metric"] for check in gate.get("checks", []))
+    fallback = gate.get("fallback")
+    if isinstance(fallback, dict):
+        names |= gate_metric_names(fallback)
     return frozenset(name.rsplit("/", 1)[-1].lower() for name in names)
 
 

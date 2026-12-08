@@ -41,9 +41,8 @@ Everything runs locally through `libAICore` — no Python at runtime.
 |---|---|---|
 | `querysplat-paper-q8_0.gguf` | decoder, recommended | 1.31 GB |
 | `querysplat-paper-f16.gguf` | decoder, staged as f32 | 2.30 GB |
-| `querysplat-paper-f32.gguf` | decoder, parity reference | 4.47 GB |
 | `lpips-vgg-f32.gguf` | LPIPS metric (TTO only) | 59 MB |
-| `vggt-omega-1b-512-{q8_0,f16,f32}.gguf` | encoder (shared with qMultiViewRecon) | 1.3-4.6 GB |
+| `vggt-omega-1b-512-{q8_0,f16}.gguf` | encoder (shared with qMultiViewRecon) | 1.3-2.3 GB |
 
 Published at <https://huggingface.co/Asher-1/querysplat_vggto> (decoder +
 LPIPS) and <https://huggingface.co/Asher-1/multi_view_recon> (encoder);

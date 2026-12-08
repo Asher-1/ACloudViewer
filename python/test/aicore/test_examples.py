@@ -708,7 +708,7 @@ def test_direct_example_execution(recipe, data_root, model_execution, request,
     if recipe["task"] in ("gaussian", "querysplat"):
         ply = list((tmp_path / "results").rglob("gaussians.ply"))
         assert len(ply) == 1 and ply[0].stat().st_size > 256
-    if recipe["task"] in ("gaussian", "openpcdet", "map_anything"):
+    if recipe["task"] in ("gaussian", "openpcdet", "multi_view_recon"):
         assert list((tmp_path / "results").rglob("preview/*.ply"))
     if recipe["task"] == "sam3" and "sam2" in recipe["id"]:
         # The direct tracker example must pass prompts after refinement.

@@ -2164,13 +2164,12 @@ OCR asset repin (`ppocr-rec-en-q8_0.gguf`, gaps #2 / #4 / #4a):
 - `test_catalog_remote_assets` is 677/690; the 13 failures were all
   qMultiViewRecon HuggingFace 404s, outside this pass and
   unrelated to the OCR change. **Closed** (re-checked 2026-12-07): the catalog
-  dump emits 26 `Asher-1/multi_view_recon` URLs; all 26 answer `200` to a HEAD
+  dump emits 25 `Asher-1/multi_view_recon` URLs; all 25 answer `200` to a HEAD
   request that follows redirects, so this line's 13-row gap is no longer
-  reproducible on this tree. The 26 are 25 `multi_view_recon` task-catalog rows
-  (9 variants, 2-3 published quantizations each) plus QuerySplat's shared
-  `vggt-omega-1b-512-f32` encoder row in `src/common/assets_catalog.cpp`, which
-  is served from the same repository. The `mapanything-*.gguf` file names in
-  those rows keep the model-family spelling and are not rename residues.
+  reproducible on this tree. The 25 are the `multi_view_recon` task-catalog
+  rows (9 variants, 2-3 published quantizations each). The `mapanything-*.gguf`
+  file names in those rows keep the model-family spelling and are not rename
+  residues.
 
 Four missing local families, verified upstream form (gap #9 and the
 MODEL_MATRIX missing list):

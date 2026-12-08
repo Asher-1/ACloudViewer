@@ -6583,16 +6583,6 @@
       "size_bytes": 2302209056
     },
     {
-      "id": "querysplat-paper-f32",
-      "tasks": [
-        "querysplat"
-      ],
-      "relative_path": "querysplat_models/querysplat-paper-f32.gguf",
-      "url": "https://huggingface.co/Asher-1/querysplat_vggto/resolve/main/querysplat-paper-f32.gguf",
-      "sha256": "e59558d4cda480b743788a56eb5bb27d07fadb42be87e852ff9868002c07e188",
-      "size_bytes": 4467002400
-    },
-    {
       "id": "querysplat-encoder-vggt-omega-1b-512-f16",
       "tasks": [
         "querysplat"
@@ -6601,16 +6591,6 @@
       "url": "https://huggingface.co/Asher-1/multi_view_recon/resolve/main/vggt-omega-1b-512-f16.gguf",
       "sha256": "e6b074a823e59bf2902982ec9ad643580e66320be247f85dcfb7cd13e1fe9ea8",
       "size_bytes": 2290343200
-    },
-    {
-      "id": "querysplat-encoder-vggt-omega-1b-512-f32",
-      "tasks": [
-        "querysplat"
-      ],
-      "relative_path": "multi_view_recon_models/vggt-omega-1b-512-f32.gguf",
-      "url": "https://huggingface.co/Asher-1/multi_view_recon/resolve/main/vggt-omega-1b-512-f32.gguf",
-      "sha256": "e4ea47089fc2765f32b0a728e71b171158dff3c81d7893b95db7c828ac4a8854",
-      "size_bytes": 4575356288
     },
     {
       "id": "anylabeling-test-data",
@@ -9253,7 +9233,7 @@
       "tasks": [
         "gaussian",
         "depth",
-        "map_anything"
+        "multi_view_recon"
       ],
       "relative_path": "freesplatter_examples/views_to_scene/scannetpp_1/001.jpg",
       "url": "https://huggingface.co/spaces/TencentARC/FreeSplatter/resolve/019515b669dfe1b9d42ff38cb3568e4b7c2e84a9/examples/views_to_scene/scannetpp_1/001.jpg",
@@ -9266,7 +9246,7 @@
       "tasks": [
         "gaussian",
         "depth",
-        "map_anything"
+        "multi_view_recon"
       ],
       "relative_path": "freesplatter_examples/views_to_scene/scannetpp_1/002.jpg",
       "url": "https://huggingface.co/spaces/TencentARC/FreeSplatter/resolve/019515b669dfe1b9d42ff38cb3568e4b7c2e84a9/examples/views_to_scene/scannetpp_1/002.jpg",
@@ -9279,7 +9259,7 @@
       "tasks": [
         "gaussian",
         "depth",
-        "map_anything"
+        "multi_view_recon"
       ],
       "relative_path": "freesplatter_examples/views_to_3d/GSO_CASTLE_BLOCKS/002.png",
       "url": "https://huggingface.co/spaces/TencentARC/FreeSplatter/resolve/019515b669dfe1b9d42ff38cb3568e4b7c2e84a9/examples/views_to_3d/GSO_CASTLE_BLOCKS/002.png",
@@ -9292,7 +9272,7 @@
       "tasks": [
         "gaussian",
         "depth",
-        "map_anything"
+        "multi_view_recon"
       ],
       "relative_path": "freesplatter_examples/views_to_3d/GSO_CASTLE_BLOCKS/007.png",
       "url": "https://huggingface.co/spaces/TencentARC/FreeSplatter/resolve/019515b669dfe1b9d42ff38cb3568e4b7c2e84a9/examples/views_to_3d/GSO_CASTLE_BLOCKS/007.png",
@@ -9305,7 +9285,7 @@
       "tasks": [
         "gaussian",
         "depth",
-        "map_anything"
+        "multi_view_recon"
       ],
       "relative_path": "freesplatter_examples/views_to_3d/GSO_CASTLE_BLOCKS/012.png",
       "url": "https://huggingface.co/spaces/TencentARC/FreeSplatter/resolve/019515b669dfe1b9d42ff38cb3568e4b7c2e84a9/examples/views_to_3d/GSO_CASTLE_BLOCKS/012.png",
@@ -9318,7 +9298,7 @@
       "tasks": [
         "gaussian",
         "depth",
-        "map_anything"
+        "multi_view_recon"
       ],
       "relative_path": "freesplatter_examples/views_to_3d/GSO_CASTLE_BLOCKS/018.png",
       "url": "https://huggingface.co/spaces/TencentARC/FreeSplatter/resolve/019515b669dfe1b9d42ff38cb3568e4b7c2e84a9/examples/views_to_3d/GSO_CASTLE_BLOCKS/018.png",

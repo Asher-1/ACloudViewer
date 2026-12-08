@@ -19,6 +19,14 @@ class QuerySplatComparison(unittest.TestCase):
             Path(__file__).with_name("compare_upstream_bins.py"))
         cls.comparator = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.comparator)
+        # A buffer that satisfies every selfcheck invariant, so each negative
+        # case only has to introduce the single violation it asserts.
+        cls.base_gaussians = np.zeros(
+            (cls.comparator.REGISTERED_GAUSSIAN_COUNT, 14), dtype="<f4")
+        cls.base_gaussians[:, 0:3] = 0.5
+        cls.base_gaussians[:, 3] = 0.5
+        cls.base_gaussians[:, 4:7] = 0.1
+        cls.base_gaussians[:, 7:14] = 0.5
 
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -106,13 +114,62 @@ class QuerySplatComparison(unittest.TestCase):
         self.assertNotIn("gaussian_pearson", report)
         self.assertEqual(report["render_min_psnr_db"], 99.0)
 
-    def test_missing_independent_reference_never_returns_pass(self):
-        self.assertIsNone(
+    def self_check(self, gaussians, renders=None, views=4):
+        path_g = Path(self.directory.name) / "selfcheck-g"
+        path_r = Path(self.directory.name) / "selfcheck-r"
+        gaussians.tofile(path_g)
+        (self.renders if renders is None else renders).tofile(path_r)
+        return self.comparator.self_check(path_g, path_r, views)
+
+    def test_self_check_passes_the_registered_structural_invariants(self):
+        report = self.self_check(self.base_gaussians)
+        self.assertEqual(report["verdict"], "PASS")
+        self.assertEqual(report["gaussians"]["count"],
+                         self.comparator.REGISTERED_GAUSSIAN_COUNT)
+        self.assertEqual(report["renders"]["views"], 4)
+
+    def test_self_check_rejects_each_structural_violation(self):
+        cases = {}
+        opacity = self.base_gaussians.copy()
+        opacity[0, 3] = 1.5
+        cases["opacity_out_of_range"] = opacity
+        scale = self.base_gaussians.copy()
+        scale[0, 4] = 0.0
+        cases["scale_not_positive"] = scale
+        position = self.base_gaussians.copy()
+        position[0, 0] = np.nan
+        cases["non_finite_gaussian_positions"] = position
+        for failure, gaussians in cases.items():
+            with self.subTest(failure=failure):
+                report = self.self_check(gaussians)
+                self.assertEqual(report["verdict"], "FAIL")
+                self.assertIn(failure, report["failures"])
+
+    def test_self_check_rejects_a_foreign_gaussian_count(self):
+        report = self.self_check(self.base_gaussians[:16])
+        self.assertEqual(report["verdict"], "FAIL")
+        self.assertIn("gaussian_count_mismatch", report["failures"])
+
+    def test_self_check_rejects_non_finite_and_missing_render_views(self):
+        renders = self.renders.copy()
+        renders[0, 0, 0, 0] = np.nan
+        report = self.self_check(self.base_gaussians, renders=renders)
+        self.assertEqual(report["verdict"], "FAIL")
+        self.assertIn("non_finite_render_values", report["failures"])
+        report = self.self_check(self.base_gaussians, views=3)
+        self.assertEqual(report["verdict"], "FAIL")
+        self.assertIn("render_view_count_mismatch", report["failures"])
+
+    def test_missing_independent_reference_uses_the_self_contained_gate(self):
+        with self.assertRaisesRegex(ValueError, "models and four pinned images"):
             self.comparator.run_probe(
                 SimpleNamespace(reference_root="",
                                 reference_binary="",
                                 tto_steps=0,
-                                views=4)))
+                                views=4,
+                                encoder="",
+                                decoder="",
+                                images=[]))
 
     def test_cli_rejects_missing_declared_render_views(self):
         for path, value in zip(self.paths,
@@ -143,11 +200,10 @@ class QuerySplatComparison(unittest.TestCase):
 
     def test_preflight_failures_replace_stale_success_receipts(self):
         output = Path(self.directory.name) / "report.json"
-        for extra, code, verdict in ((["--probe",
-                                       "missing-probe"], 77, "INCOMPLETE"), ([
-                                           "--probe", "missing-probe",
-                                           "--tto-steps", "2"
-                                       ], 1, "FAIL"), ([], 1, "FAIL")):
+        for extra, code, verdict in ((["--probe", "missing-probe"], 1,
+                                      "FAIL"), (["--probe", "missing-probe",
+                                                 "--tto-steps", "2"], 1,
+                                                "FAIL"), ([], 1, "FAIL")):
             with self.subTest(extra=extra):
                 output.write_text('{"verdict":"PASS"}')
                 with patch.object(self.comparator.sys, "argv", [

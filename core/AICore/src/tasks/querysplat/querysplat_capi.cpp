@@ -1182,11 +1182,6 @@ constexpr QuerySplatModelRow kQuerySplatModels[] = {
          "QuerySplat Apache-2.0; VGGT-Omega lineage: verify the upstream "
          "VGGT license before commercial use",
          "paper", 2302209056},
-        {"querysplat-paper-f32.gguf", "QuerySplat paper decoder", "decoder",
-         "F32 - parity reference",
-         "QuerySplat Apache-2.0; VGGT-Omega lineage: verify the upstream "
-         "VGGT license before commercial use",
-         "paper", 4467002400},
         {"lpips-vgg-f32.gguf", "LPIPS-VGG metric (TTO)", "lpips",
          "F32 - metric graph", "LPIPS VGG: see the upstream license notes",
          "lpips", 58866656},

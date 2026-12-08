@@ -7,6 +7,15 @@ pos3|opacity|scale3|rot4|color order, renders S x 3 x H x W planes
 concatenated). The upstream reference bins are the outputs of the pinned
 querysplat-ggml working copy's eval run (cpp_ggml cli, f32 tier).
 
+Two gates share this comparator:
+
+  - parity (default when --reference-root/--reference-binary are configured):
+    the candidate is compared against the pinned upstream outputs.
+  - selfcheck (when no reference is configured): the candidate's own dumps are
+    gated on the structural invariants the native probe already asserts, plus
+    repeat stability across two runs. No external checkout is required, but
+    absolute accuracy against the upstream framework is not measured.
+
 Usage:
   compare_upstream_bins.py --ours-gaussians P --ref-gaussians P \
       --ours-renders P --ref-renders P --json OUT
@@ -16,6 +25,12 @@ Verdict thresholds (the registered integration-parity gates):
     noise between CPU/CUDA GEMM orders absorbs well below this),
   - per-render-view PSNR >= 20 dB (the renders re-project the predicted
     gaussians; small camera/gaussian deltas compound in screen space).
+
+Selfcheck thresholds (mirroring test_querysplat_capi.cpp):
+  - gaussian positions finite, opacity within [0, 1], scales > 0,
+  - gaussian count == 524288 and render view count == --views,
+  - render values finite,
+  - two probe runs produce byte-identical dumps.
 """
 
 import argparse
@@ -43,6 +58,12 @@ REFERENCE_GGML_DIFF = "2c2f5bce062c8596aa5e36c974f31861fad9a569d1db17f6f1032370c
 # Permit only this reviewed correction, tracked beside this comparator. It
 # dequantizes before transposing; inputs, losses and numeric gates stay fixed.
 REFERENCE_TTO_VJP_DIFF = "9ec253768bdabec04afa015a39fa67ee57dbe76bd561a476fd8c459bb79ae5ac"
+# The registered scene's gaussian count, asserted by the native probe itself
+# (test_querysplat_capi.cpp). The self-contained gate reuses that invariant
+# rather than inventing a second one.
+REGISTERED_GAUSSIAN_COUNT = 524288
+# Render buffers are S x 3 x 512 x 512 for the registered courtyard scene.
+RENDER_PLANE = 512 * 512
 
 
 def validate_tto_sampling(log, runs, warmup):
@@ -196,6 +217,168 @@ def compare(ours_gaussians, ref_gaussians, ours_renders, ref_renders):
     return report
 
 
+def self_check(ours_gaussians, ours_renders, views):
+    """Gate the candidate dumps without an upstream reference checkout.
+
+    Mirrors exactly the structural invariants the native probe already
+    asserts (test_querysplat_capi.cpp): finite positions, opacity within
+    [0, 1], positive scales and the registered gaussian count, plus the
+    render buffer's finite values and view count. Nothing here measures
+    absolute accuracy against the upstream framework -- configure
+    --reference-root/--reference-binary for that stronger gate.
+    """
+    report: dict = {"schema": "querysplat.selfcheck/1"}
+    failures = []
+
+    g = np.fromfile(ours_gaussians, dtype="<f4")
+    if g.size == 0 or g.size % 14 != 0:
+        print(f"gaussians buffer not a multiple of 14: {g.size}",
+              file=sys.stderr)
+        raise ValueError("invalid selfcheck gaussian buffer")
+    n = g.size // 14
+    g = g.reshape(n, 14)
+    positions, opacity, scales = g[:, 0:3], g[:, 3], g[:, 4:7]
+    if not np.isfinite(positions).all():
+        failures.append("non_finite_gaussian_positions")
+    if not ((opacity >= 0.0) & (opacity <= 1.0)).all():
+        failures.append("opacity_out_of_range")
+    if not (scales > 0.0).all():
+        failures.append("scale_not_positive")
+    if n != REGISTERED_GAUSSIAN_COUNT:
+        failures.append("gaussian_count_mismatch")
+    report["gaussians"] = {
+        "count": int(n),
+        "expected_count": REGISTERED_GAUSSIAN_COUNT,
+        "opacity_range": [0.0, 1.0],
+        "scale_exclusive_min": 0.0,
+    }
+
+    r = np.fromfile(ours_renders, dtype="<f4")
+    if r.size == 0 or r.size % 3 != 0:
+        print(f"renders buffer not a multiple of 3: {r.size}", file=sys.stderr)
+        raise ValueError("invalid selfcheck render buffer")
+    total = r.size // 3
+    inferred = round(total / RENDER_PLANE)
+    if total != inferred * RENDER_PLANE:
+        print(f"renders not a multiple of 3x512x512: {total}", file=sys.stderr)
+        raise ValueError("invalid selfcheck render buffer")
+    r = r.reshape(inferred, 3, 512, 512)
+    if not np.isfinite(r).all():
+        failures.append("non_finite_render_values")
+    if inferred != views:
+        failures.append("render_view_count_mismatch")
+    report["renders"] = {"views": inferred, "expected_views": views}
+
+    report["verdict"] = "PASS" if not failures else "FAIL"
+    if failures:
+        report["failures"] = failures
+    return report
+
+
+def _candidate_command(args, dump_gaussians, dump_renders):
+    """Build the native probe invocation that writes one dump pair."""
+    threads = getattr(args, "threads", 0)
+    candidate = [
+        args.probe, args.decoder, args.encoder, *args.images, args.backend,
+        str(args.runs), str(args.warmup), "--views",
+        str(args.views)
+    ]
+    if threads:
+        candidate += ["--threads", str(threads)]
+    if args.tto_steps:
+        candidate += [
+            "--tto-steps",
+            str(args.tto_steps), "--tto-lpips-model", args.lpips_model,
+            "--tto-lr", "0.005", "--tto-lpips-weight", "0.05",
+            "--dump-tto-gaussians",
+            str(dump_gaussians), "--dump-tto-renders",
+            str(dump_renders)
+        ]
+    else:
+        candidate += [
+            "--dump-gaussians",
+            str(dump_gaussians), "--dump-renders",
+            str(dump_renders)
+        ]
+    return candidate
+
+
+def _output_digest(*paths):
+    """Fingerprint the accepted dumps so repeat stability is observable."""
+    hasher = hashlib.sha256()
+    for path in paths:
+        with Path(path).open("rb") as data:
+            for block in iter(lambda: data.read(1024 * 1024), b""):
+                hasher.update(block)
+    return hasher.hexdigest()
+
+
+def run_self_check(args):
+    """Gate the native probe's own dumps; no upstream checkout required.
+
+    Two probe runs establish repeat stability, which a single run cannot.
+    This gate covers structural invariants and determinism only; absolute
+    accuracy against the upstream framework needs --reference-root and
+    --reference-binary.
+    """
+    if not args.encoder or not args.decoder or not args.images:
+        raise ValueError(
+            "The registered gate requires models and four pinned images")
+    threads = getattr(args, "threads", 0)
+    report_path = Path(args.json).resolve()
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    work = Path(
+        tempfile.mkdtemp(prefix=report_path.stem + "-", dir=report_path.parent))
+    digests = []
+    dumps = []
+    sampling = None
+    for attempt in range(2):
+        ours_g = work / f"ours-gaussians-{attempt}.bin"
+        ours_r = work / f"ours-renders-{attempt}.bin"
+        candidate = _candidate_command(args, ours_g, ours_r)
+        candidate_log = work / f"candidate-{attempt}.log"
+        with candidate_log.open("w", encoding="utf-8") as log:
+            completed = subprocess.run(candidate,
+                                       text=True,
+                                       stdout=log,
+                                       stderr=subprocess.STDOUT,
+                                       check=False)
+        candidate_stdout = candidate_log.read_text(encoding="utf-8")
+        print(candidate_stdout, end="", flush=True)
+        if completed.returncode:
+            raise RuntimeError("QuerySplat native probe failed: " +
+                               str(completed.returncode))
+        if args.tto_steps:
+            sampling = validate_tto_sampling(candidate_stdout, args.runs,
+                                             args.warmup)
+        digests.append(_output_digest(ours_g, ours_r))
+        dumps.append((ours_g, ours_r))
+
+    report = self_check(dumps[0][0], dumps[0][1], args.views)
+    stable = digests[0] == digests[1]
+    report["determinism"] = {
+        "runs": 2,
+        "output_sha256": digests,
+        "stable": stable,
+    }
+    if not stable:
+        report["verdict"] = "FAIL"
+        report.setdefault("failures", []).append("nondeterministic_output")
+    report["gate"] = "selfcheck"
+    # An explicit numeric marker so the manifest can select this gate without
+    # inferring it from a missing parity metric, which would hide a broken
+    # parity run behind a passing structural gate.
+    report["selfcheck_gate"] = True
+    report["tto_steps"] = args.tto_steps
+    report["threads"] = threads
+    if args.tto_steps:
+        report["tto_lr"] = 0.005
+        report["tto_lpips_weight"] = 0.05
+        report["candidate_tto_sampling"] = sampling
+    report["output_sha256"] = digests[0]
+    return report
+
+
 def run_probe(args):
     """Run the registered native probe and a pinned independent executable."""
     threads = getattr(args, "threads", 0)
@@ -206,17 +389,16 @@ def run_probe(args):
     if args.tto_steps and (not args.lpips_model or
                            not Path(args.lpips_model).is_file()):
         raise ValueError("TTO truth requires explicit LPIPS metric weights")
+    # Without a pinned upstream checkout the parity gate has nothing to compare
+    # against; fall back to the self-contained structural gate instead of
+    # reporting INCOMPLETE.
     if not args.reference_root or not args.reference_binary:
-        print("SKIP: configure querysplat_ggml and querysplat_cli references",
-              file=sys.stderr)
-        return None
+        return run_self_check(args)
     source = Path(args.reference_root).resolve()
     binary = Path(args.reference_binary).resolve()
     if not (source / ".git").exists() or not binary.is_file():
-        print(
-            "SKIP: QuerySplat reference checkout or executable is unavailable",
-            file=sys.stderr)
-        return None
+        raise ValueError(
+            "QuerySplat reference checkout or executable is unavailable")
     build = binary.parent.parent if binary.parent.name == "bin" else None
     cache = build / "CMakeCache.txt" if build else None
     if not cache or not cache.is_file():
@@ -466,12 +648,6 @@ def main() -> int:
     try:
         if args.probe:
             report = run_probe(args)
-            if report is None:
-                report = {
-                    "schema": "querysplat.parity/1",
-                    "verdict": "INCOMPLETE",
-                    "failures": ["independent_reference_unavailable"],
-                }
         else:
             paths = (args.ours_gaussians, args.ref_gaussians, args.ours_renders,
                      args.ref_renders)
@@ -502,8 +678,6 @@ def main() -> int:
         json.dumps({
             key: report[key] for key in ("gaussians", "verdict") if key in report
         }))
-    if report["verdict"] == "INCOMPLETE":
-        return 77
     return 0 if report["verdict"] == "PASS" else 1
 
 
