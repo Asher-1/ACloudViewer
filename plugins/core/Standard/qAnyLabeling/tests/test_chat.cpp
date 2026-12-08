@@ -98,6 +98,52 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
     QCoreApplication::setApplicationName("qAnyLabelingChat");
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, temp.path());
+    // Keep source insertion order across edits, removals and discovery. This
+    // affects the visible model/favorite rows after closing and reopening.
+    QSettings().setValue("qAnyLabeling/workDirectory",
+                         temp.path() + "/ordered");
+    const QByteArray orderedConfig = R"json({
+      "settings":{"provider":"ollama","model_id":null,"temperature":10,"max_length":null},
+      "models_data":{"ollama":{"z-last":{"favorite":true},"a-first":{},"remove":{}}},
+      "vendor":{"z":1,"a":2}
+    })json";
+    QFile orderedFile(AnnotationChatConfig::path("models.json"));
+    REQUIRE(QDir().mkpath(QFileInfo(orderedFile).absolutePath()) &&
+            orderedFile.open(QIODevice::WriteOnly));
+    REQUIRE(orderedFile.write(orderedConfig) == orderedConfig.size());
+    orderedFile.close();
+    QString orderError;
+    auto orderedDocument =
+            AnnotationChatConfig::read("models.json", &orderError);
+    REQUIRE(orderError.isEmpty());
+    auto orderedProviders = orderedDocument.value("models_data").toObject();
+    auto orderedModels = orderedProviders.value("ollama").toObject();
+    REQUIRE(AnnotationChatConfig::modelOrder("ollama", orderedModels) ==
+            (QStringList{"z-last", "a-first", "remove"}));
+    orderedModels.remove("remove");
+    orderedModels.insert("new-z", QJsonObject{});
+    orderedModels.insert("new-a", QJsonObject{});
+    orderedProviders.insert("ollama", orderedModels);
+    orderedDocument.insert("models_data", orderedProviders);
+    REQUIRE(AnnotationChatConfig::write("models.json", orderedDocument,
+                                        &orderError, "ollama",
+                                        {"new-z", "new-a", "new-z"}));
+    REQUIRE(AnnotationChatConfig::modelOrder("ollama", orderedModels) ==
+            (QStringList{"z-last", "a-first", "new-z", "new-a"}));
+    REQUIRE(orderedFile.open(QIODevice::ReadOnly));
+    const auto orderedBytes = orderedFile.readAll();
+    orderedFile.close();
+    REQUIRE(orderedBytes.contains("\"vendor\":{\"z\":1,\"a\":2}") &&
+            QJsonDocument::fromJson(orderedBytes).object() == orderedDocument);
+    REQUIRE(orderedFile.open(QIODevice::WriteOnly));
+    orderedFile.write("broken concurrent configuration");
+    orderedFile.close();
+    REQUIRE(!AnnotationChatConfig::write("models.json", orderedDocument,
+                                         &orderError));
+    REQUIRE(orderedFile.open(QIODevice::ReadOnly) &&
+            orderedFile.readAll() == "broken concurrent configuration");
+    orderedFile.close();
+    QSettings().remove("qAnyLabeling/workDirectory");
     AnnotationChatConfig::ModelRefreshTracker refreshTracker;
     QJsonArray refreshCases;
     const auto refreshCase = [&](const QString& provider, bool cached,
@@ -1803,6 +1849,16 @@ TEST(ChatTest, ProviderAndWorkspaceWorkflows) {
     if (argc == 3)
         REQUIRE(darkShot.save(QDir(QString::fromLocal8Bit(argv[2]))
                                       .filePath("chat-model-popup-dark.png")));
+    auto* darkSearch = darkPopup->findChild<QLineEdit*>("ChatModelSearch");
+    auto* darkEmpty = darkPopup->findChild<QLabel*>("ChatModelEmpty");
+    REQUIRE(darkSearch && darkEmpty);
+    darkSearch->setText("zzzzzzzzzzzzzzzzzz");
+    QCoreApplication::processEvents();
+    REQUIRE(darkEmpty->isVisible() &&
+            darkEmpty->palette().color(QPalette::WindowText) ==
+                    QColor("#aeaeb2"));
+    darkSearch->clear();
+    REQUIRE(darkEmpty->isHidden());
     darkPopup->close();
     QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     previewTheme(QStringLiteral("light"));

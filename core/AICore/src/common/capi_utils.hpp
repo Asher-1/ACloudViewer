@@ -31,12 +31,19 @@
 #include <vector>
 
 #include "aicore/image_view.h"
+#include "aicore/model_catalog_capi.h"
 #include "aicore/pipeline_timing.h"
 
 class QImage;
 
 namespace aicore {
 namespace capi {
+
+/** Header-only vocabulary reader shared by task-scoped public entry points. */
+int model_class_names(const char* path,
+                      const char* key,
+                      aicore_model_class_name_fn receive,
+                      void* user);
 
 using PipelineClock = std::chrono::steady_clock;
 

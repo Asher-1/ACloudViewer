@@ -92,7 +92,9 @@
     },
     {
       "id": "deeplsd-source-model",
-      "tasks": ["deeplsd"],
+      "tasks": [
+        "deeplsd"
+      ],
       "relative_path": "deeplsd_reference_models/deeplsd.py",
       "url": "https://raw.githubusercontent.com/cvg/DeepLSD/f7d9d6258c0cd25d4f6eea882853565403d289be/deeplsd/models/deeplsd.py",
       "sha256": "00e71f0aa9c5ad1216364f91798f5a5012c8d5dd0c803e2bd726724a5ef55c94",
@@ -101,7 +103,9 @@
     },
     {
       "id": "deeplsd-source-backbone",
-      "tasks": ["deeplsd"],
+      "tasks": [
+        "deeplsd"
+      ],
       "relative_path": "deeplsd_reference_models/vgg_unet.py",
       "url": "https://raw.githubusercontent.com/cvg/DeepLSD/f7d9d6258c0cd25d4f6eea882853565403d289be/deeplsd/models/backbones/vgg_unet.py",
       "sha256": "5fa2c31284ad8effbd50c8e872a9388103aab9245b91ebf9d525e8bed36b5094",
@@ -110,7 +114,9 @@
     },
     {
       "id": "deeplsd-source-license",
-      "tasks": ["deeplsd"],
+      "tasks": [
+        "deeplsd"
+      ],
       "relative_path": "deeplsd_reference_models/LICENSE",
       "url": "https://raw.githubusercontent.com/cvg/DeepLSD/f7d9d6258c0cd25d4f6eea882853565403d289be/LICENSE",
       "sha256": "a4c9a412881d1c14d94239776960572ba0d922a6567a33f97315820ebf4b8ae6",
@@ -118,7 +124,9 @@
     },
     {
       "id": "deeplsd-source-wireframe",
-      "tasks": ["deeplsd"],
+      "tasks": [
+        "deeplsd"
+      ],
       "relative_path": "deeplsd_reference_models/deeplsd_wireframe.tar",
       "url": "https://cvg-data.inf.ethz.ch/DeepLSD/deeplsd_wireframe.tar",
       "sha256": "6d0c1bc78f79eb9e564404e4fef797d12ab18f30ba596208cca16116c2429406",
@@ -127,7 +135,9 @@
     },
     {
       "id": "deeplsd-source-md",
-      "tasks": ["deeplsd"],
+      "tasks": [
+        "deeplsd"
+      ],
       "relative_path": "deeplsd_reference_models/deeplsd_md.tar",
       "url": "https://cvg-data.inf.ethz.ch/DeepLSD/deeplsd_md.tar",
       "sha256": "56e9bae263977caa289ae49802987a67d4f00f376ae7e542176c8ae0a6cc2083",
@@ -137,7 +147,9 @@
     {
       "id": "image2mesh-samples",
       "tasks": [
-        "instantmesh"
+        "instantmesh",
+        "trellis",
+        "sam3d"
       ],
       "relative_path": "image_to_mesh_data.zip",
       "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/Image2MeshData/image_to_mesh_data.zip",
@@ -378,7 +390,8 @@
     {
       "id": "gkd-official-demos",
       "tasks": [
-        "gkd"
+        "gkd",
+        "rmbg"
       ],
       "relative_path": "general_keypoint_detection_data.zip",
       "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/general_keypoint_detection_data/general_keypoint_detection_data.zip",
@@ -2795,6 +2808,28 @@
       "sha256": "821797e052c74eed8add29893b878cca77d3fb3791c058d041c96e09edc18ed2",
       "size_bytes": 16525530,
       "description": "Independent source model published as a CVHub520/X-AnyLabeling release asset (URL and SHA-256 above); URL and digest read from the upstream auto-labeling config at X-AnyLabeling-GGML 4601c0e0 and verified unchanged at 52017c62"
+    },
+    {
+      "id": "ppocrv6-tiny-dictionary",
+      "tasks": [
+        "ocr"
+      ],
+      "relative_path": "ocr_dictionaries/ppocrv6_tiny_dict.txt",
+      "url": "https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/anylabeling/services/auto_labeling/configs/ppocr/ppocrv6_tiny_dict.txt",
+      "sha256": "c5cbe34ef40c29c4df07ed012bf96569cb69a2d2a01a07027e9f13cb832bd9cd",
+      "size_bytes": 27156,
+      "description": "Original PPOCRv6 recognizer dictionary at the pinned X-AnyLabeling revision; used by original-reference decoding and verified before inference."
+    },
+    {
+      "id": "ppocrv6-dictionary",
+      "tasks": [
+        "ocr"
+      ],
+      "relative_path": "ocr_dictionaries/ppocrv6_dict.txt",
+      "url": "https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/52017c623014d5c8f23bce90761d9f1df9a8a9e1/anylabeling/services/auto_labeling/configs/ppocr/ppocrv6_dict.txt",
+      "sha256": "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
+      "size_bytes": 74947,
+      "description": "Original PPOCRv6 recognizer dictionary at the pinned X-AnyLabeling revision; used by original-reference decoding and verified before inference."
     },
     {
       "id": "ocr-onnx-ppocrv6-medium-det",
@@ -6579,7 +6614,11 @@
     },
     {
       "id": "anylabeling-test-data",
-      "tasks": [],
+      "tasks": [
+        "attribute",
+        "reid",
+        "yolo"
+      ],
       "relative_path": "anylabeling_test_data_v2.zip",
       "url": "https://github.com/Asher-1/cloudViewer_downloads/releases/download/anylabeling-test-data-v2/anylabeling_test_data_v2.zip",
       "sha256": "149c78989e43c64333d51f221b87ca267d48c6f501601e651cf6eaa396f6efc4",
@@ -8566,7 +8605,8 @@
     {
       "id": "sam2-base-plus-source-encoder",
       "tasks": [
-        "grounding"
+        "grounding",
+        "yolo"
       ],
       "relative_path": "framework_references/sam2.1_hiera_base_plus.encoder.onnx",
       "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.5.0/sam2.1_hiera_base_plus.encoder.onnx",
@@ -8577,7 +8617,8 @@
     {
       "id": "sam2-base-plus-source-decoder",
       "tasks": [
-        "grounding"
+        "grounding",
+        "yolo"
       ],
       "relative_path": "framework_references/sam2.1_hiera_base_plus.decoder.onnx",
       "url": "https://github.com/CVHub520/X-AnyLabeling/releases/download/v2.5.0/sam2.1_hiera_base_plus.decoder.onnx",
@@ -9206,6 +9247,84 @@
       "url": "https://raw.githubusercontent.com/Asher-1/X-AnyLabeling-GGML/52017c623014d5c8f23bce90761d9f1df9a8a9e1/assets/demo/demo_face.jpg",
       "sha256": "32e6d73bc846b91bdca5c65c88e35e46365518086024c280dd990a1998c90ce0",
       "size_bytes": 221415
+    },
+    {
+      "id": "freesplatter-scannetpp_1-001",
+      "tasks": [
+        "gaussian",
+        "depth",
+        "map_anything"
+      ],
+      "relative_path": "freesplatter_examples/views_to_scene/scannetpp_1/001.jpg",
+      "url": "https://huggingface.co/spaces/TencentARC/FreeSplatter/resolve/019515b669dfe1b9d42ff38cb3568e4b7c2e84a9/examples/views_to_scene/scannetpp_1/001.jpg",
+      "sha256": "3134f13aec3b09b17950bbdfde5ca3d742404d8101682d26d888b5b8a193a7ed",
+      "size_bytes": 41355,
+      "description": "Official FreeSplatter demo at pinned revision 019515b669dfe1b9d42ff38cb3568e4b7c2e84a9."
+    },
+    {
+      "id": "freesplatter-scannetpp_1-002",
+      "tasks": [
+        "gaussian",
+        "depth",
+        "map_anything"
+      ],
+      "relative_path": "freesplatter_examples/views_to_scene/scannetpp_1/002.jpg",
+      "url": "https://huggingface.co/spaces/TencentARC/FreeSplatter/resolve/019515b669dfe1b9d42ff38cb3568e4b7c2e84a9/examples/views_to_scene/scannetpp_1/002.jpg",
+      "sha256": "dea56ce643b0ef24dbd4c96b491cdfc9221f6bb143f7e1e5c329c751b8af615d",
+      "size_bytes": 37654,
+      "description": "Official FreeSplatter demo at pinned revision 019515b669dfe1b9d42ff38cb3568e4b7c2e84a9."
+    },
+    {
+      "id": "freesplatter-GSO_CASTLE_BLOCKS-002",
+      "tasks": [
+        "gaussian",
+        "depth",
+        "map_anything"
+      ],
+      "relative_path": "freesplatter_examples/views_to_3d/GSO_CASTLE_BLOCKS/002.png",
+      "url": "https://huggingface.co/spaces/TencentARC/FreeSplatter/resolve/019515b669dfe1b9d42ff38cb3568e4b7c2e84a9/examples/views_to_3d/GSO_CASTLE_BLOCKS/002.png",
+      "sha256": "dce2835223406720edbb63c4fce440b15b66f1bf8be43fab7c56b137ec07eeef",
+      "size_bytes": 274853,
+      "description": "Official FreeSplatter demo at pinned revision 019515b669dfe1b9d42ff38cb3568e4b7c2e84a9."
+    },
+    {
+      "id": "freesplatter-GSO_CASTLE_BLOCKS-007",
+      "tasks": [
+        "gaussian",
+        "depth",
+        "map_anything"
+      ],
+      "relative_path": "freesplatter_examples/views_to_3d/GSO_CASTLE_BLOCKS/007.png",
+      "url": "https://huggingface.co/spaces/TencentARC/FreeSplatter/resolve/019515b669dfe1b9d42ff38cb3568e4b7c2e84a9/examples/views_to_3d/GSO_CASTLE_BLOCKS/007.png",
+      "sha256": "b8c334e0dd83ae256acbe1bf15d197eaef440b26c10f142f602898e1013305ed",
+      "size_bytes": 274080,
+      "description": "Official FreeSplatter demo at pinned revision 019515b669dfe1b9d42ff38cb3568e4b7c2e84a9."
+    },
+    {
+      "id": "freesplatter-GSO_CASTLE_BLOCKS-012",
+      "tasks": [
+        "gaussian",
+        "depth",
+        "map_anything"
+      ],
+      "relative_path": "freesplatter_examples/views_to_3d/GSO_CASTLE_BLOCKS/012.png",
+      "url": "https://huggingface.co/spaces/TencentARC/FreeSplatter/resolve/019515b669dfe1b9d42ff38cb3568e4b7c2e84a9/examples/views_to_3d/GSO_CASTLE_BLOCKS/012.png",
+      "sha256": "6714b86913e71f1dd0eb2f84f636ac82a2f2e552b968b3cedcf07dc7fb94cdb1",
+      "size_bytes": 298724,
+      "description": "Official FreeSplatter demo at pinned revision 019515b669dfe1b9d42ff38cb3568e4b7c2e84a9."
+    },
+    {
+      "id": "freesplatter-GSO_CASTLE_BLOCKS-018",
+      "tasks": [
+        "gaussian",
+        "depth",
+        "map_anything"
+      ],
+      "relative_path": "freesplatter_examples/views_to_3d/GSO_CASTLE_BLOCKS/018.png",
+      "url": "https://huggingface.co/spaces/TencentARC/FreeSplatter/resolve/019515b669dfe1b9d42ff38cb3568e4b7c2e84a9/examples/views_to_3d/GSO_CASTLE_BLOCKS/018.png",
+      "sha256": "211ab884980c47e5e2c6e54ec018524e92190b4a5110ab92aba5282be3aa47db",
+      "size_bytes": 238864,
+      "description": "Official FreeSplatter demo at pinned revision 019515b669dfe1b9d42ff38cb3568e4b7c2e84a9."
     }
   ],
   "examples": [
@@ -9220,8 +9339,8 @@
       },
       "inputs": [
         {
-          "asset": "sacre-coeur-1",
-          "path": "lightglue_test_images/sacre_coeur1.jpg"
+          "asset": "freesplatter-scannetpp_1-001",
+          "path": "freesplatter_examples/views_to_scene/scannetpp_1/001.jpg"
         }
       ],
       "call": {},
@@ -9238,8 +9357,8 @@
       },
       "inputs": [
         {
-          "asset": "sacre-coeur-1",
-          "path": "lightglue_test_images/sacre_coeur1.jpg"
+          "asset": "gkd-official-demos",
+          "path": "general_keypoint_detection_data/2007_007524.jpg"
         }
       ],
       "call": {},
@@ -9284,7 +9403,7 @@
     {
       "id": "gaussian",
       "task": "gaussian",
-      "selector": "freesplatter_models/.*\\.gguf",
+      "selector": "freesplatter_models/freesplatter-scene-.*\\.gguf",
       "session": "GaussianSession",
       "method": "infer",
       "models": {
@@ -9292,16 +9411,47 @@
       },
       "inputs": [
         {
-          "asset": "sacre-coeur-1",
-          "path": "lightglue_test_images/sacre_coeur1.jpg"
+          "asset": "freesplatter-scannetpp_1-001",
+          "path": "freesplatter_examples/views_to_scene/scannetpp_1/001.jpg"
         },
         {
-          "asset": "sacre-coeur-2",
-          "path": "lightglue_test_images/sacre_coeur2.jpg"
+          "asset": "freesplatter-scannetpp_1-002",
+          "path": "freesplatter_examples/views_to_scene/scannetpp_1/002.jpg"
         }
       ],
       "call": {},
-      "default_model": "freesplatter_models/freesplatter-scene-q8_0.gguf"
+      "default_model": "freesplatter_models/freesplatter-scene-q8_0.gguf",
+      "default_enabled": false
+    },
+    {
+      "id": "gaussian",
+      "task": "gaussian",
+      "selector": "freesplatter_models/freesplatter-object(?:-2dgs)?-.*\\.gguf",
+      "session": "GaussianSession",
+      "method": "infer",
+      "models": {
+        "model_path": "{model}"
+      },
+      "inputs": [
+        {
+          "asset": "freesplatter-GSO_CASTLE_BLOCKS-002",
+          "path": "freesplatter_examples/views_to_3d/GSO_CASTLE_BLOCKS/002.png"
+        },
+        {
+          "asset": "freesplatter-GSO_CASTLE_BLOCKS-007",
+          "path": "freesplatter_examples/views_to_3d/GSO_CASTLE_BLOCKS/007.png"
+        },
+        {
+          "asset": "freesplatter-GSO_CASTLE_BLOCKS-012",
+          "path": "freesplatter_examples/views_to_3d/GSO_CASTLE_BLOCKS/012.png"
+        },
+        {
+          "asset": "freesplatter-GSO_CASTLE_BLOCKS-018",
+          "path": "freesplatter_examples/views_to_3d/GSO_CASTLE_BLOCKS/018.png"
+        }
+      ],
+      "call": {},
+      "default_model": "freesplatter_models/freesplatter-object-2dgs-q8_0.gguf"
     },
     {
       "id": "multi_view_recon",
@@ -9314,12 +9464,12 @@
       },
       "inputs": [
         {
-          "asset": "sacre-coeur-1",
-          "path": "lightglue_test_images/sacre_coeur1.jpg"
+          "asset": "freesplatter-scannetpp_1-001",
+          "path": "freesplatter_examples/views_to_scene/scannetpp_1/001.jpg"
         },
         {
-          "asset": "sacre-coeur-2",
-          "path": "lightglue_test_images/sacre_coeur2.jpg"
+          "asset": "freesplatter-scannetpp_1-002",
+          "path": "freesplatter_examples/views_to_scene/scannetpp_1/002.jpg"
         }
       ],
       "call": {},
@@ -9336,14 +9486,15 @@
       },
       "inputs": [
         {
-          "asset": "sacre-coeur-1",
-          "path": "lightglue_test_images/sacre_coeur1.jpg"
+          "asset": "gkd-official-demos",
+          "path": "general_keypoint_detection_data/2007_007524.jpg"
         }
       ],
       "call": {
         "prompts": [
-          "top",
-          "bottom"
+          "left eye",
+          "right eye",
+          "nose"
         ]
       },
       "default_model": "gkd_models/gkd_fullset-q4_K.gguf"
@@ -9351,7 +9502,7 @@
     {
       "id": "attribute",
       "task": "attribute",
-      "selector": "attribute_models/.*\\.gguf",
+      "selector": "attribute_models/pulc-person-.*\\.gguf",
       "session": "AttributeSession",
       "method": "infer",
       "models": {
@@ -9359,12 +9510,31 @@
       },
       "inputs": [
         {
-          "asset": "objects-detection-samples",
-          "path": "objects_detection_data/images/bus.jpg"
+          "asset": "anylabeling-test-data",
+          "path": "anylabeling_test_data_v2/image_modes/24_attribute_person.jpg"
         }
       ],
       "call": {},
       "default_model": "attribute_models/pulc-person-f32.gguf"
+    },
+    {
+      "id": "attribute",
+      "task": "attribute",
+      "selector": "attribute_models/pulc-vehicle-.*\\.gguf",
+      "session": "AttributeSession",
+      "method": "infer",
+      "models": {
+        "model_path": "{model}"
+      },
+      "inputs": [
+        {
+          "asset": "anylabeling-test-data",
+          "path": "anylabeling_test_data_v2/image_modes/25_attribute_vehicle.jpg"
+        }
+      ],
+      "call": {},
+      "default_model": "attribute_models/pulc-vehicle-f32.gguf",
+      "default_enabled": false
     },
     {
       "id": "tagging",
@@ -9377,8 +9547,8 @@
       },
       "inputs": [
         {
-          "asset": "sacre-coeur-1",
-          "path": "lightglue_test_images/sacre_coeur1.jpg"
+          "asset": "ram-official-dataset",
+          "path": "ram_datasets/demo/demo4.jpg"
         }
       ],
       "call": {},
@@ -9497,7 +9667,7 @@
           0.8
         ]
       },
-      "default_model": "sam3_models/sam3-q4_0.gguf"
+      "default_model": "sam3_models/sam2.1_hiera_tiny_q8_0.gguf"
     },
     {
       "id": "lingbot",
@@ -9648,7 +9818,8 @@
         }
       ],
       "call": {},
-      "default_model": "openpcdet_models/kitti_pointpillar.q8_0.gguf"
+      "default_model": "openpcdet_models/kitti_pointpillar.q8_0.gguf",
+      "label_set": "kitti"
     },
     {
       "id": "reid",
@@ -9661,8 +9832,8 @@
       },
       "inputs": [
         {
-          "asset": "objects-detection-samples",
-          "path": "objects_detection_data/images/bus.jpg"
+          "asset": "anylabeling-test-data",
+          "path": "anylabeling_test_data_v2/image_modes/24_attribute_person.jpg"
         }
       ],
       "call": {
@@ -9673,7 +9844,7 @@
           1.0
         ]
       },
-      "default_model": "yolo_models/yolo26n-cls-q8_0.gguf"
+      "default_model": "yolo_models/reid-yolo26n-q8_0.gguf"
     },
     {
       "id": "lightglue",
@@ -9799,7 +9970,7 @@
     {
       "id": "ocr",
       "task": "ocr",
-      "selector": "ocr_models/.*rec.*\\.gguf",
+      "selector": "ocr_models/(?!ppocr-rec-en-|ppocrv3-japan-rec-).*rec.*\\.gguf",
       "session": "OcrSession",
       "method": "infer",
       "models": {
@@ -9818,6 +9989,52 @@
         "limit_type": 1
       },
       "default_model": "ocr_models/ppocr-rec-ch-q8_0.gguf"
+    },
+    {
+      "id": "ocr",
+      "task": "ocr",
+      "selector": "ocr_models/ppocr-rec-en-.*\\.gguf",
+      "session": "OcrSession",
+      "method": "infer",
+      "models": {
+        "recognizer_path": "{model}",
+        "detector_path": "ocr_models/ppocrv5-mobile-det-q8_0.gguf"
+      },
+      "inputs": [
+        {
+          "asset": "ocr-sroie-receipt-000-image",
+          "path": "ocr_sroie_50/27be4271b251c256f695acbade9a801bffe85994/img/000.jpg"
+        }
+      ],
+      "call": {},
+      "options": {
+        "maximum_side": 960,
+        "limit_type": 1
+      },
+      "default_enabled": false
+    },
+    {
+      "id": "ocr",
+      "task": "ocr",
+      "selector": "ocr_models/ppocrv3-japan-rec-.*\\.gguf",
+      "session": "OcrSession",
+      "method": "infer",
+      "models": {
+        "recognizer_path": "{model}",
+        "detector_path": "ocr_models/ppocrv5-mobile-det-q8_0.gguf"
+      },
+      "inputs": [
+        {
+          "asset": "ocr-xfund-ja-zip",
+          "path": "ja_val_0.jpg"
+        }
+      ],
+      "call": {},
+      "options": {
+        "maximum_side": 960,
+        "limit_type": 1
+      },
+      "default_enabled": false
     },
     {
       "id": "ocr-detectors",
@@ -9951,7 +10168,7 @@
         "text": "person riding electric bike"
       },
       "default_model": "vlx_seek_models/vlx-vision-10b-q8_0.gguf",
-      "default_enabled": false
+      "default_enabled": true
     },
     {
       "id": "wevisone",
@@ -9991,8 +10208,8 @@
       },
       "inputs": [
         {
-          "asset": "sacre-coeur-1",
-          "path": "lightglue_test_images/sacre_coeur1.jpg"
+          "asset": "image2mesh-samples",
+          "path": "image_to_mesh_data/examples_images/T.png"
         }
       ],
       "call": {
@@ -10017,8 +10234,8 @@
       },
       "inputs": [
         {
-          "asset": "sacre-coeur-1",
-          "path": "lightglue_test_images/sacre_coeur1.jpg"
+          "asset": "image2mesh-samples",
+          "path": "image_to_mesh_data/examples_images/T.png"
         }
       ],
       "call": {
@@ -10050,7 +10267,7 @@
       ],
       "call": {},
       "default_model": "instantmesh_models/dino_q8.gguf",
-      "default_enabled": false
+      "default_enabled": true
     },
     {
       "id": "sam3d",
@@ -10070,8 +10287,8 @@
       },
       "inputs": [
         {
-          "asset": "sacre-coeur-1",
-          "path": "lightglue_test_images/sacre_coeur1.jpg"
+          "asset": "image2mesh-samples",
+          "path": "image_to_mesh_data/examples_images/T.png"
         }
       ],
       "call": {},
@@ -10093,31 +10310,31 @@
       },
       "inputs": [
         {
-          "asset": "objects-detection-samples",
-          "path": "objects_detection_data/images/bus.jpg"
+          "asset": "relate-datasets",
+          "path": "relate_datasets/demo_images/catlaptop.jpg"
         }
       ],
       "call": {
         "relative_boxes": [
           [
-            0.05,
-            0.1,
-            0.6,
-            0.9
+            0.37,
+            0.03,
+            0.98,
+            0.88
           ],
           [
-            0.3,
-            0.2,
-            0.95,
-            0.9
+            0.23,
+            0.43,
+            0.77,
+            0.97
           ]
         ]
       },
       "options": {
         "predicates": [
+          "sitting on",
           "next to",
-          "above",
-          "below"
+          "above"
         ]
       },
       "default_model": "relation_models/relsgg-vits16-q8_0.gguf"
@@ -10187,8 +10404,8 @@
       },
       "inputs": [
         {
-          "asset": "objects-detection-samples",
-          "path": "objects_detection_data/images/bus.jpg"
+          "asset": "xanylabeling-obb-harbor-image",
+          "path": "framework_references/xanylabeling/demo_obb.png"
         }
       ],
       "call": {},
@@ -10305,8 +10522,8 @@
       },
       "inputs": [
         {
-          "asset": "objects-detection-samples",
-          "path": "objects_detection_data/images/bus.jpg"
+          "asset": "anylabeling-test-data",
+          "path": "anylabeling_test_data_v2/image_modes/24_attribute_person.jpg"
         }
       ],
       "call": {
@@ -10513,31 +10730,31 @@
       },
       "inputs": [
         {
-          "asset": "objects-detection-samples",
-          "path": "objects_detection_data/images/bus.jpg"
+          "asset": "relate-datasets",
+          "path": "relate_datasets/demo_images/catlaptop.jpg"
         }
       ],
       "call": {
         "relative_boxes": [
           [
-            0.05,
-            0.1,
-            0.6,
-            0.9
+            0.37,
+            0.03,
+            0.98,
+            0.88
           ],
           [
-            0.3,
-            0.2,
-            0.95,
-            0.9
+            0.23,
+            0.43,
+            0.77,
+            0.97
           ]
         ]
       },
       "options": {
         "predicates": [
+          "sitting on",
           "next to",
-          "above",
-          "below"
+          "above"
         ]
       },
       "default_model": "relation_models/relsgg-convnext-tiny-q8_0.gguf"
@@ -10633,8 +10850,8 @@
       },
       "inputs": [
         {
-          "asset": "sacre-coeur-1",
-          "path": "lightglue_test_images/sacre_coeur1.jpg"
+          "asset": "image2mesh-samples",
+          "path": "image_to_mesh_data/examples_images/T.png"
         }
       ],
       "call": {
@@ -10661,8 +10878,8 @@
       },
       "inputs": [
         {
-          "asset": "sacre-coeur-1",
-          "path": "lightglue_test_images/sacre_coeur1.jpg"
+          "asset": "image2mesh-samples",
+          "path": "image_to_mesh_data/examples_images/T.png"
         }
       ],
       "call": {
@@ -10691,8 +10908,8 @@
       },
       "inputs": [
         {
-          "asset": "sacre-coeur-1",
-          "path": "lightglue_test_images/sacre_coeur1.jpg"
+          "asset": "image2mesh-samples",
+          "path": "image_to_mesh_data/examples_images/T.png"
         }
       ],
       "call": {
@@ -10722,8 +10939,8 @@
       },
       "inputs": [
         {
-          "asset": "sacre-coeur-1",
-          "path": "lightglue_test_images/sacre_coeur1.jpg"
+          "asset": "image2mesh-samples",
+          "path": "image_to_mesh_data/examples_images/T.png"
         }
       ],
       "call": {
@@ -10750,7 +10967,8 @@
       "call": {
         "point_dimension": 5
       },
-      "default_model": "openpcdet_models/nuscenes_pointpillar_multihead.q8_0.gguf"
+      "default_model": "openpcdet_models/nuscenes_pointpillar_multihead.q8_0.gguf",
+      "label_set": "nuscenes"
     },
     {
       "id": "openpcdet-pointrcnn",
@@ -10768,7 +10986,8 @@
         }
       ],
       "call": {},
-      "default_model": "openpcdet_models/kitti_pointrcnn.q8_0.gguf"
+      "default_model": "openpcdet_models/kitti_pointrcnn.q8_0.gguf",
+      "label_set": "kitti"
     },
     {
       "id": "openpcdet-caddn",
@@ -10792,7 +11011,8 @@
       "call": {
         "point_dimension": 4
       },
-      "default_model": "openpcdet_models/kitti_caddn.q8_0.gguf"
+      "default_model": "openpcdet_models/kitti_caddn.q8_0.gguf",
+      "label_set": "kitti"
     },
     {
       "id": "openpcdet-bevfusion",
@@ -10816,7 +11036,8 @@
       "call": {
         "point_dimension": 5
       },
-      "default_model": "openpcdet_models/nuscenes_bevfusion.q8_0.gguf"
+      "default_model": "openpcdet_models/nuscenes_bevfusion.q8_0.gguf",
+      "label_set": "nuscenes"
     },
     {
       "id": "lightglue-sift",
@@ -10916,8 +11137,8 @@
       },
       "inputs": [
         {
-          "asset": "objects-detection-samples",
-          "path": "objects_detection_data/images/bus.jpg"
+          "asset": "xanylabeling-obb-harbor-image",
+          "path": "framework_references/xanylabeling/demo_obb.png"
         }
       ],
       "call": {},
@@ -10965,5 +11186,24 @@
       },
       "default_model": "yolo_models/doclayout_yolo-source-f32.gguf"
     }
-  ]
+  ],
+  "label_sets": {
+    "kitti": {
+      "1": "Car",
+      "2": "Pedestrian",
+      "3": "Cyclist"
+    },
+    "nuscenes": {
+      "1": "car",
+      "2": "truck",
+      "3": "construction_vehicle",
+      "4": "bus",
+      "5": "trailer",
+      "6": "barrier",
+      "7": "motorcycle",
+      "8": "bicycle",
+      "9": "pedestrian",
+      "10": "traffic_cone"
+    }
+  }
 }

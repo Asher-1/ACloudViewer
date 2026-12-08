@@ -4,20 +4,40 @@
 # Copyright (c) 2018-2024 www.cloudViewer.org
 # SPDX-License-Identifier: MIT
 # ----------------------------------------------------------------------------
-"""Run depth recipes, local inputs or batches through the public API."""
+"""Estimate depth; optionally combine a second metric-depth model. Check result.metric."""
 
-from pathlib import Path
-import sys
+import cloudViewer as cv
 
 if __package__ in (None, ""):
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from task import task_main
+    from _common import parser_for, select_recipe, input_paths, read_image, show_result
 else:
-    from .task import task_main
+    from ._common import parser_for, select_recipe, input_paths, read_image, show_result
 
 
 def main(argv=None):
-    return task_main("depth", argv)
+    parser = parser_for("depth", __doc__)
+    parser.add_argument("--metric-model",
+                        help="Optional native metric model asset ID")
+    args = parser.parse_args(argv)
+    recipe = select_recipe(parser, args, "depth")
+    if recipe is None:
+        return 0
+    model_path = cv.aicore.prepare_model(recipe["models"]["model_path"],
+                                         args.data_root)
+    paths = input_paths(args, recipe)
+    metric_id = args.metric_model or recipe["models"].get("metric_model_path")
+    metric_path = cv.aicore.prepare_model(metric_id,
+                                          args.data_root) if metric_id else ""
+    with cv.aicore.DepthSession(model_path,
+                                device=args.device,
+                                threads=args.threads,
+                                metric_model_path=metric_path) as session:
+        for path in paths:
+            image = read_image(path)
+            result = session.infer(image)
+            show_result(args, recipe, result, [path], [image])
+            print("depth:", result.depth.shape, "metric:", result.metric)
+    return 0
 
 
 if __name__ == "__main__":

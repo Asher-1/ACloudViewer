@@ -1137,9 +1137,19 @@ Widget::DrawResult SceneWidget::Draw(const DrawContext& context) {
             ndc *= 0.5f;
             ndc.x() *= f.width;
             ndc.y() *= f.height;
-            ImGui::SetCursorScreenPos(
-                    ImVec2(ndc.x() - f.x, f.height - ndc.y() - f.y));
+            const ImVec2 pos(f.x + ndc.x(), f.y + f.height - ndc.y());
+            ImGui::SetCursorScreenPos(pos);
             auto color = l->GetTextColor();
+            const auto size = ImGui::CalcTextSize(l->GetText());
+            const float luminance = 0.2126f * color.GetRed() +
+                                    0.7152f * color.GetGreen() +
+                                    0.0722f * color.GetBlue();
+            ImGui::GetWindowDrawList()->AddRectFilled(
+                    ImVec2(pos.x - 2, pos.y - 1),
+                    ImVec2(pos.x + size.x + 2, pos.y + size.y + 1),
+                    luminance > 0.5f ? IM_COL32(0, 0, 0, 190)
+                                     : IM_COL32(255, 255, 255, 190),
+                    2.0f);
             ImGui::TextColored({color.GetRed(), color.GetGreen(),
                                 color.GetBlue(), color.GetAlpha()},
                                "%s", l->GetText());

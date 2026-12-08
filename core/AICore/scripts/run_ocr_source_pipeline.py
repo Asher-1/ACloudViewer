@@ -278,6 +278,8 @@ def main():
                         "F16 rounding shifts DB decision-boundary pixels, so "
                         "mixed-quantity rows run the F32 detector graph")
     parser.add_argument("--models-dir", type=Path)
+    parser.add_argument("--dictionary", type=Path,
+                        help="shared cached dictionary; verified against the original recognizer pin")
     parser.add_argument("--ground-truth", type=Path)
     parser.add_argument("--ground-truth-sha256")
     parser.add_argument("--image-root", type=Path)
@@ -326,6 +328,14 @@ def main():
     for path in source_paths:
         if sha256(path) != pins[path.name]:
             raise ValueError(f"source model digest mismatch: {path.name}")
+    dictionary_pin = next(row["dictionary"] for row in sources["assets"]
+                          if row["name"] == source_paths[1].name)
+    dictionary = args.dictionary or upstream / dictionary_pin["path"]
+    if (sha256(dictionary) != dictionary_pin["sha256"] or
+            dictionary.stat().st_size != dictionary_pin["bytes"]):
+        raise ValueError("source recognizer dictionary identity mismatch")
+    dictionary_identity = {"path": str(dictionary), "sha256": dictionary_pin["sha256"],
+                           "bytes": dictionary_pin["bytes"]}
     package = types.ModuleType("validation_source_ppocr")
     package.__path__ = [str(upstream / scoped / "utils/ppocr_utils")]
     sys.modules[package.__name__] = package
@@ -341,13 +351,9 @@ def main():
     suffix = "v5" if "v5" in args.stem else "v6_" + args.stem.rsplit("-", 1)[1]
     config_name = ("japan_ppocr" if "japan" in args.stem else "ch_ppocr_v4") if exact_v4 else "ch_chinese_cht_en_japan_ppocr_" + suffix
     config = yaml.safe_load((upstream / f"anylabeling/configs/auto_labeling/{config_name}.yaml").read_text())
-    dictionary = ("japan_dict.txt" if "japan" in args.stem else
-                  "ppocr_keys_v1.txt" if exact_v4 else
-                  "ppocrv5_dict.txt" if "v5" in args.stem else
-                  "ppocrv6_tiny_dict.txt" if "tiny" in args.stem else "ppocrv6_dict.txt")
     fake = SimpleNamespace(det_net=sessions[0], rec_net=sessions[1], cls_net=sessions[2],
                            drop_score=config.get("drop_score", .5), use_angle_cls=config["use_angle_cls"],
-                           rec_char_dict_path=str(upstream / scoped / "configs/ppocr" / dictionary), current_dir=".")
+                           rec_char_dict_path=str(dictionary), current_dir=".")
     source_args = scope["parse_args"](fake)
     for key in ("det_db_thresh", "det_db_box_thresh", "det_db_unclip_ratio", "det_db_max_candidates"):
         if key in config: setattr(source_args, key, config[key])
@@ -443,6 +449,7 @@ def main():
                 "preset_id": preset.id.decode(), "preset_defaults_match": True,
                 "source_defaults": source_defaults,
                 "source_models": {p.name: sha256(p) for p in source_paths},
+                "source_dictionary": dictionary_identity,
                 "models": {p.name: sha256(p) for p in models},
                 "library_sha256": sha256(library_path),
                 "probe_sha256": sha256(Path(__file__)),
@@ -512,6 +519,7 @@ def main():
                "text_mismatches": max(sum(not row["same_text"] for row in a["rows"]) for a in attempts),
                "quad_error": max(row["quad_error"] for a in attempts for row in a["rows"])}
     report = {**metrics, "attempts": attempts, "backend": args.backend, "source_revision": revision,
+              "source_dictionary": dictionary_identity,
               "threads": args.threads,
               "source_provider": sessions[0].get_providers()[0],
               "source_provider_options": [v.get_provider_options() for v in sessions],

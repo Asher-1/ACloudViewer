@@ -25,6 +25,7 @@
 
 #include "aicore/export.h"
 #include "aicore/image_view.h"
+#include "aicore/model_catalog_capi.h"
 #include "aicore/pipeline_timing.h"
 #include "aicore/sam3_capi.h"
 
@@ -363,6 +364,13 @@ AICORE_CAPI int aicore_yolo_last_depth_stats(
 AICORE_CAPI char* aicore_yolo_last_depth_json(aicore_yolo_ctx* ctx);
 
 /** Model introspection. */
+/** Visit a UTF-8 GGUF path's yolo.class_names without loading weights or
+ * creating a backend/session. Returns the class count, or -1 for invalid
+ * arguments, unreadable metadata or a missing/non-string-array vocabulary.
+ * No callbacks occur on metadata failure. No cancellation/shutdown is needed:
+ * the header and borrowed strings are released before this call returns. */
+AICORE_CAPI int aicore_yolo_model_class_names(
+        const char* path, aicore_model_class_name_fn receive, void* user);
 /** Task of the loaded model: "detect", "segment", "depth", "pose", "obb",
  *  "semantic" or "classify" ("" when not ready). */
 AICORE_CAPI const char* aicore_yolo_context_task(aicore_yolo_ctx* ctx);

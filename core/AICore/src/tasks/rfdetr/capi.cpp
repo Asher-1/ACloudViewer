@@ -503,6 +503,12 @@ AICORE_CAPI const char* const* aicore_rfdetr_context_class_names(
     return rfdetr_context_class_names(ctx->engine, out_count);
 }
 
+AICORE_CAPI int aicore_rfdetr_model_class_names(
+        const char* path, aicore_model_class_name_fn receive, void* user) {
+    return aicore::capi::model_class_names(path, "rfdetr.class_names", receive,
+                                           user);
+}
+
 AICORE_CAPI char* aicore_rfdetr_info_json(aicore_rfdetr_ctx* ctx) {
     if (ctx == nullptr || ctx->engine == nullptr) return nullptr;
     std::ostringstream o;

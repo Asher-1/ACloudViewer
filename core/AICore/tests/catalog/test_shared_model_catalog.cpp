@@ -206,11 +206,22 @@ TEST(AICoreAssetsCAPI,
                               .toString(),
                       QStringLiteral("loma_models/loma_detector.f32.gguf"));
         }
+        if (recipe.value("task").toString() == QStringLiteral("openpcdet")) {
+            const auto names = recipe.value("class_names").toObject();
+            ASSERT_FALSE(names.isEmpty()) << id.toStdString();
+            EXPECT_FALSE(names.value("1").toString().isEmpty());
+            for (auto entry = names.begin(); entry != names.end(); ++entry) {
+                EXPECT_GT(entry.key().toInt(), 0);
+                EXPECT_FALSE(entry.value().toString().isEmpty());
+            }
+        }
         if (id.startsWith(QStringLiteral("vlx_seek/"))) {
-            EXPECT_FALSE(recipe.value("default").toBool());
+            EXPECT_EQ(recipe.value("default").toBool(),
+                      id.endsWith(QStringLiteral("vlx-vision-10b-q8_0.gguf")));
         }
         if (id.startsWith(QStringLiteral("instantmesh/"))) {
-            EXPECT_FALSE(recipe.value("default").toBool());
+            EXPECT_EQ(recipe.value("default").toBool(),
+                      id.endsWith(QStringLiteral("dino_q8.gguf")));
         }
         if (id == QStringLiteral("loma-b128/loma_matcher_B128.f16.gguf") ||
             id.startsWith(QStringLiteral("loma-b128-q8/")) ||

@@ -10,7 +10,9 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QPair>
+#include <QSet>
 #include <QString>
 #include <QVector>
 
@@ -78,6 +80,41 @@ inline QVector<QPair<QString, QByteArray>> members(const QByteArray& raw) {
         }
     }
     return members;
+}
+
+// Update values without changing existing member order. New members follow
+// their source order, then any keys without an ordered source are appended.
+inline QByteArray update(const QJsonValue& value,
+                         const QByteArray& previous,
+                         const QByteArray& additions = {}) {
+    if (!value.isObject()) {
+        const auto bytes =
+                QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact);
+        return bytes.mid(1, bytes.size() - 2);
+    }
+    const auto object = value.toObject();
+    QHash<QString, QByteArray> oldValues, newValues;
+    QStringList keys;
+    for (const auto& member : members(previous)) {
+        oldValues.insert(member.first, member.second);
+        keys.append(member.first);
+    }
+    for (const auto& member : members(additions)) {
+        newValues.insert(member.first, member.second);
+        keys.append(member.first);
+    }
+    keys.append(object.keys());
+    QSet<QString> written;
+    QByteArray bytes("{");
+    for (const auto& key : keys) {
+        if (!object.contains(key) || written.contains(key)) continue;
+        if (!written.isEmpty()) bytes += ',';
+        written.insert(key);
+        bytes += update(key, {}) + ':' +
+                 update(object.value(key), oldValues.value(key),
+                        newValues.value(key));
+    }
+    return bytes + '}';
 }
 
 }  // namespace AnnotationOrderedJson

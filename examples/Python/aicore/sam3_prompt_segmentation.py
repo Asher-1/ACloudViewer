@@ -10,10 +10,20 @@ import argparse
 import json
 from pathlib import Path
 
+import cloudViewer as cv
+import numpy as np
+
+if __package__ in (None, ""):
+    from _common import input_paths
+    from visualize_results import show_result
+else:
+    from ._common import input_paths
+    from .visualize_results import show_result
+
 
 def segment_frames(images,
                    model,
-                   output_dir,
+                   output_dir=None,
                    text="",
                    points=(),
                    boxes=(),
@@ -21,10 +31,8 @@ def segment_frames(images,
                    device="auto",
                    data_root="",
                    threads=0,
-                   visualize=False,
+                   visualize=None,
                    sam2_profile=0):
-    import cloudViewer as cv
-    import numpy as np
     if not cv.aicore.is_device_available(device):
         raise ValueError("Unavailable AICore device: " + device)
     if not images or any(not Path(p).is_file() for p in images):
@@ -34,8 +42,11 @@ def segment_frames(images,
     if track and len(boxes) > 1:
         raise ValueError("Tracking initialization accepts one xyxy box")
     weights = cv.aicore.prepare_model(model, data_root)
-    root = Path(output_dir)
-    root.mkdir(parents=True, exist_ok=False)
+    root = Path(output_dir) if output_dir is not None else None
+    if root is not None:
+        root.mkdir(parents=True, exist_ok=False)
+    if visualize is None:
+        visualize = root is None
     outputs = []
     with cv.aicore.SamSession(weights,
                               device=device,
@@ -62,23 +73,22 @@ def segment_frames(images,
                                          text=text,
                                          positive_points=points,
                                          boxes=boxes)
-            target = root / f"{index:06d}.npz"
-            ids = result.instance_ids if instance is None else [instance] * len(
-                result.masks)
-            np.savez_compressed(target,
-                                boxes=np.asarray(result.boxes),
-                                scores=np.asarray(result.scores),
-                                instance_ids=np.asarray(ids, dtype=np.int32),
-                                **{
-                                    f"mask_{i}": mask.alpha
-                                    for i, mask in enumerate(result.masks)
-                                })
-            outputs.append(str(target))
+            if root is not None:
+                target = root / f"{index:06d}.npz"
+                ids = result.instance_ids if instance is None else [
+                    instance
+                ] * len(result.masks)
+                np.savez_compressed(target,
+                                    boxes=np.asarray(result.boxes),
+                                    scores=np.asarray(result.scores),
+                                    instance_ids=np.asarray(ids,
+                                                            dtype=np.int32),
+                                    **{
+                                        f"mask_{i}": mask.alpha
+                                        for i, mask in enumerate(result.masks)
+                                    })
+                outputs.append(str(target))
             if visualize:
-                if __package__ in (None, ""):
-                    from visualize_results import show_result
-                else:
-                    from .visualize_results import show_result
                 show_result(result, [image], title=str(path))
         if track:
             session.reset_tracker()
@@ -87,13 +97,13 @@ def segment_frames(images,
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("images", nargs="+")
-    parser.add_argument("--model", required=True)
+    parser.add_argument("images", nargs="*")
+    parser.add_argument("--model")
     parser.add_argument("--text", default="")
     parser.add_argument("--points", type=json.loads, default=[])
     parser.add_argument("--boxes", type=json.loads, default=[])
     parser.add_argument("--track", action="store_true")
-    parser.add_argument("--output-dir", required=True)
+    parser.add_argument("--output-dir")
     parser.add_argument("--device", default="auto")
     parser.add_argument("--data-root", default="")
     parser.add_argument("--threads", type=int, default=0)
@@ -101,13 +111,26 @@ def main(argv=None):
                         type=int,
                         choices=(0, 1, 2),
                         default=0)
-    parser.add_argument("--visualize", action="store_true")
+    display = parser.add_mutually_exclusive_group()
+    display.add_argument("--visualize", action="store_true", default=None)
+    display.add_argument("--no-visualize",
+                         dest="visualize",
+                         action="store_false")
     args = parser.parse_args(argv)
+    recipe = next(r for r in cv.aicore.example_catalog()
+                  if r["task"] == "sam3" and r["default"])
+    args.inputs = args.images or None
+    paths = input_paths(args, recipe)
+    if not (args.text or args.points or args.boxes):
+        image = np.asarray(cv.io.read_image(paths[0]))
+        h, w = image.shape[:2]
+        box = recipe["call"]["relative_box"]
+        args.boxes = [[box[0] * w, box[1] * h, box[2] * w, box[3] * h]]
     print("\n".join(
-        segment_frames(args.images, args.model, args.output_dir, args.text,
-                       args.points, args.boxes, args.track, args.device,
-                       args.data_root, args.threads, args.visualize,
-                       args.sam2_profile)))
+        segment_frames(paths, args.model or recipe["models"]["model_path"],
+                       args.output_dir, args.text, args.points, args.boxes,
+                       args.track, args.device, args.data_root, args.threads,
+                       args.visualize, args.sam2_profile)))
 
 
 if __name__ == "__main__":

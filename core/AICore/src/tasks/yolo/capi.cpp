@@ -1992,11 +1992,14 @@ AICORE_CAPI aicore_yolo_segment_result* aicore_yolo_sam2_segment_image(
             owned.w = mask.width;
             owned.h = mask.height;
             owned.bits.resize(size_t(mask.width) * mask.height);
-            for (int row = 0; row < mask.height; ++row)
-                std::memcpy(owned.bits.data() + size_t(row) * mask.width,
-                            static_cast<const uint8_t*>(mask.data) +
-                                    size_t(row) * mask.row_stride_bytes,
-                            size_t(mask.width));
+            for (int row = 0; row < mask.height; ++row) {
+                const auto* source = static_cast<const uint8_t*>(mask.data) +
+                                     size_t(row) * mask.row_stride_bytes;
+                std::transform(
+                        source, source + mask.width,
+                        owned.bits.data() + size_t(row) * mask.width,
+                        [](uint8_t value) { return uint8_t(value != 0); });
+            }
             result->masks.push_back(std::move(owned));
         }
         timing.e2e_ms = yolo::ms_since(start);
@@ -2457,6 +2460,12 @@ AICORE_CAPI int aicore_yolo_context_has_text_input(const aicore_yolo_ctx* ctx) {
             ctx->engine->model.has_text_input)
                    ? 1
                    : 0;
+}
+
+AICORE_CAPI int aicore_yolo_model_class_names(
+        const char* path, aicore_model_class_name_fn receive, void* user) {
+    return aicore::capi::model_class_names(path, "yolo.class_names", receive,
+                                           user);
 }
 
 AICORE_CAPI const char* aicore_yolo_context_model_name(aicore_yolo_ctx* ctx) {

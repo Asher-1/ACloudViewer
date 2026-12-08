@@ -32,6 +32,11 @@ QVector<QVector<QPointF>> externalMaskContours(const uint8_t* data,
                                                int height,
                                                size_t rowStride,
                                                double minimumArea = 0);
+// SAM3 selects the largest unapproximated OpenCV contour before refinement.
+QVector<QPointF> largestExternalMaskContour(const uint8_t* data,
+                                            int width,
+                                            int height,
+                                            size_t rowStride);
 // OpenCV approxPolyDP(closed=true), with epsilon times arcLength.
 QVector<QPointF> approximateMaskContour(const QVector<QPointF>& contour,
                                         double epsilonFactor);

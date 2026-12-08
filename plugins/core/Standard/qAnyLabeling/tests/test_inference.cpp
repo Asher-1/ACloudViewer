@@ -118,6 +118,7 @@ int main(int argc, char** argv) {
         }
     }
     if (task == QStringLiteral("sam3-pvs")) {
+        prompt.groundingOutput = QStringLiteral("polygon");
         if (promptMode == QStringLiteral("boxes")) {
             prompt.rois = {QRectF(image.width() * 0.05, image.height() * 0.05,
                                   image.width() * 0.35, image.height() * 0.35),
@@ -141,6 +142,7 @@ int main(int argc, char** argv) {
         }
     } else if (task == QStringLiteral("sam3-pcs")) {
         prompt.text = QStringLiteral("bus");
+        prompt.groundingOutput = QStringLiteral("polygon");
     } else if (task == QStringLiteral("gkd")) {
         if (promptMode != QStringLiteral("visual"))
             prompt.text = QStringLiteral("nose, left eye");

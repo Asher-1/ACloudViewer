@@ -21,9 +21,11 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMouseEvent>
 #include <QPageSize>
 #include <QPainter>
 #include <QPdfWriter>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QTcpServer>
@@ -32,6 +34,7 @@
 #include <QTextEdit>
 #include <QTimer>
 #include <QToolButton>
+#include <QVBoxLayout>
 #include <cstdio>
 #include <functional>
 
@@ -1059,12 +1062,47 @@ TEST(PpocrDocumentTest, DocumentServiceAndEditors) {
     REQUIRE(!formulaEditor->isWindow());
     REQUIRE(formulaBlocks->itemWidget(formulaBlocks->item(0)) == formulaEditor);
     auto* formulaSource =
-            formulaEditor->findChild<QTextEdit*>("PpocrLatexSource");
+            formulaEditor->findChild<QPlainTextEdit*>("PpocrLatexSource");
     auto* formulaPreview =
             formulaEditor->findChild<PpocrLatexPreview*>("PPOCRLatexPreview");
     auto* formulaSave =
             formulaEditor->findChild<QPushButton*>("PpocrLatexSave");
     REQUIRE(formulaSource && formulaPreview && formulaSave);
+    reopened->show();
+    QCoreApplication::processEvents();
+    REQUIRE(formulaSource->height() == 132);
+    auto* resizeHandle =
+            formulaSource->findChild<QWidget*>("PpocrLatexResizeHandle");
+    REQUIRE(resizeHandle && resizeHandle->isVisible());
+    REQUIRE(resizeHandle->size() == QSize(14, 14));
+    REQUIRE(resizeHandle->cursor().shape() == Qt::SizeVerCursor);
+    const auto dragSource = [&](int delta) {
+        const QPoint origin =
+                resizeHandle->mapToGlobal(resizeHandle->rect().center());
+        const auto send = [&](QEvent::Type type, const QPoint& position,
+                              Qt::MouseButton button,
+                              Qt::MouseButtons buttons) {
+            QMouseEvent event(type, resizeHandle->mapFromGlobal(position),
+                              position, button, buttons, Qt::NoModifier);
+            QApplication::sendEvent(resizeHandle, &event);
+        };
+        send(QEvent::MouseButtonPress, origin, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseMove, origin + QPoint(0, delta), Qt::NoButton,
+             Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, origin + QPoint(0, delta),
+             Qt::LeftButton, Qt::NoButton);
+        QCoreApplication::processEvents();
+    };
+    dragSource(80);
+    REQUIRE(formulaSource->height() == 212);
+    formulaSource->setPlainText("x");
+    QCoreApplication::processEvents();
+    REQUIRE(formulaSource->height() == 212);
+    dragSource(1000);
+    REQUIRE(formulaSource->height() == 360);
+    dragSource(-1000);
+    REQUIRE(formulaSource->height() == 132);
+    formulaSource->setPlainText("\\frac{a}{b}");
     REQUIRE(!formulaSave->isEnabled());
     REQUIRE(waitFor(
             [&] {
@@ -1076,12 +1114,90 @@ TEST(PpocrDocumentTest, DocumentServiceAndEditors) {
         REQUIRE(formulaPreview->valid());
     if (formulaPreview->valid()) {
         REQUIRE(formulaSave->isEnabled());
+        if (argc == 2) {
+            const QString prefix = QString::fromLocal8Bit(argv[1]) + ".latex";
+            REQUIRE(formulaEditor->grab().save(prefix + ".png"));
+            QJsonObject geometry;
+            const auto record = [&](const QString& name, QWidget* widget) {
+                const QPoint position = widget->mapTo(formulaEditor, QPoint());
+                geometry[name] = QJsonArray{position.x(), position.y(),
+                                            widget->width(), widget->height()};
+            };
+            record("editor", formulaEditor);
+            record("source", formulaSource);
+            record("viewport", formulaSource->viewport());
+            record("handle", resizeHandle);
+            record("preview", formulaPreview);
+            record("preview_title",
+                   formulaEditor->findChild<QLabel*>("PPOCRLatexPreviewTitle"));
+            record("save", formulaSave);
+            record("cancel",
+                   formulaEditor->findChild<QPushButton*>("PpocrLatexCancel"));
+            QFile output(prefix + ".json");
+            REQUIRE(output.open(QIODevice::WriteOnly));
+            REQUIRE(output.write(QJsonDocument(geometry).toJson()) > 0);
+            QWidget darkParent;
+            auto darkPalette = darkParent.palette();
+            darkPalette.setColor(QPalette::Window, QColor("#1c1c1e"));
+            darkPalette.setColor(QPalette::Text, QColor("#f5f5f7"));
+            darkParent.setPalette(darkPalette);
+            PpocrLatexBlockEditor darkEditor("\\frac{a}{b}", &darkParent);
+            auto* darkLayout = new QVBoxLayout(&darkParent);
+            darkLayout->setContentsMargins(0, 0, 0, 0);
+            darkLayout->addWidget(&darkEditor);
+            darkEditor.resize(formulaEditor->size());
+            darkParent.resize(darkEditor.size());
+            darkParent.show();
+            darkEditor.show();
+            REQUIRE(waitFor(
+                    [&] {
+                        return darkEditor
+                                .findChild<PpocrLatexPreview*>(
+                                        "PPOCRLatexPreview")
+                                ->valid();
+                    },
+                    30000));
+            REQUIRE(darkEditor.grab().save(prefix + ".dark.png"));
+            const auto captureStates = [&](QWidget* editor,
+                                           const QString& suffix) {
+                auto* source =
+                        editor->findChild<QPlainTextEdit*>("PpocrLatexSource");
+                auto* preview = editor->findChild<PpocrLatexPreview*>(
+                        "PPOCRLatexPreview");
+                source->setPlainText("\\badcommand");
+                REQUIRE(preview->text() == "Rendering preview...");
+                REQUIRE(editor->grab().save(prefix + suffix + ".pending.png"));
+                REQUIRE(waitFor(
+                        [&] { return preview->text().contains("badcommand"); },
+                        10000));
+                REQUIRE(editor->grab().save(prefix + suffix + ".error.png"));
+                source->setPlainText(
+                        "\\frac{a}{b}\n\n\\frac{c}{d}\n\n"
+                        "\\frac{e}{f}\n\n\\frac{g}{h}");
+                REQUIRE(waitFor([&] { return preview->valid(); }, 10000));
+                REQUIRE(waitFor([&] {
+                    return editor->height() >=
+                                   preview->mapTo(editor, QPoint()).y() +
+                                           preview->height() &&
+                           preview->visibleRegion().boundingRect().height() ==
+                                   preview->height();
+                }));
+                REQUIRE(editor->grab().save(prefix + suffix +
+                                            ".multiline.png"));
+            };
+            captureStates(&darkEditor, ".dark");
+            captureStates(formulaEditor, "");
+        }
         formulaSource->setPlainText("\\badcommand");
         REQUIRE(!formulaSave->isEnabled());
+        REQUIRE(formulaPreview->text() == "Rendering preview...");
+        REQUIRE(formulaPreview->font().pixelSize() == 13);
         REQUIRE(waitFor(
                 [&] { return formulaPreview->text().contains("badcommand"); },
                 10000));
         REQUIRE(!formulaSave->isEnabled() && !formulaPreview->valid());
+        REQUIRE(formulaPreview->palette().color(QPalette::WindowText) ==
+                QColor(255, 77, 79));
         formulaSource->setPlainText("\\frac{a}{b}\n\n\\badcommand");
         REQUIRE(waitFor(
                 [&] { return formulaPreview->text().contains("Line 3:"); },
@@ -1143,7 +1259,7 @@ TEST(PpocrDocumentTest, DocumentServiceAndEditors) {
     auto* latex = reopened->findChild<PpocrLatexBlockEditor*>(
             "PPOCRLatexBlockEditor");
     REQUIRE(latex);
-    formulaSource = latex->findChild<QTextEdit*>("PpocrLatexSource");
+    formulaSource = latex->findChild<QPlainTextEdit*>("PpocrLatexSource");
     formulaPreview = latex->findChild<PpocrLatexPreview*>("PPOCRLatexPreview");
     formulaSave = latex->findChild<QPushButton*>("PpocrLatexSave");
     const QString rawSource =

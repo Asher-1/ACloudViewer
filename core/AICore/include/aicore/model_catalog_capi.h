@@ -11,11 +11,20 @@
 
 #pragma once
 
+#include <stdint.h>
+
 #include "aicore/export.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/** Receives one checkpoint class at its original class_id, including empty
+ * sparse slots. The UTF-8 name is borrowed only during this synchronous
+ * callback; copy it to retain it. Callbacks must not throw across the C ABI. */
+typedef void (*aicore_model_class_name_fn)(void* user,
+                                           int32_t index,
+                                           const char* name);
 
 typedef enum aicore_model_family {
     AICORE_MODEL_FAMILY_DEPTH = 0,

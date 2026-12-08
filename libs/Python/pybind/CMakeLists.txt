@@ -151,6 +151,10 @@ set_target_properties(pybind PROPERTIES
 # eg: libc++.so and libc++abi.so (needed by filament) for Linux.
 # libc++.so is a linker script including libc++.so.1 and libc++abi.so, so append 1 to libc++.so
 set(PYTHON_EXTRA_LIBRARIES $<TARGET_FILE:TBB::tbb>)
+if(AICore_ENABLED AND TARGET AICore)
+    # Both pybind variants must use this build's task catalog and runtime.
+    list(APPEND PYTHON_EXTRA_LIBRARIES $<TARGET_FILE:AICore>)
+endif()
 if (BUILD_GUI AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     list(APPEND PYTHON_EXTRA_LIBRARIES ${CPP_LIBRARY}.1 ${CPPABI_LIBRARY})
     # LLVM >= 12 libc++abi NEEDs libunwind.so.1; ship it alongside so the
@@ -301,6 +305,9 @@ add_custom_target(python-package
         -DCLOUDVIEWER_ML_ROOT=${CLOUDVIEWER_ML_ROOT}
         -DBUILD_CUDA_MODULE=${BUILD_CUDA_MODULE}
         -DAICore_ENABLED=${AICore_ENABLED}
+        -DAICore_CUDA_ENABLED=${AICore_CUDA_ENABLED}
+        -DAICore_BUNDLE_CUDA_RUNTIME=${AICore_BUNDLE_CUDA_RUNTIME}
+        "-DCUDAToolkit_LIBRARY_DIR=${CUDAToolkit_LIBRARY_DIR}"
         -DGGML_DYNAMIC_BACKENDS=${GGML_DYNAMIC_BACKENDS}
         "-DGGML_RUNTIME_LIB_DIR=${GGML_RUNTIME_LIB_DIR}"
         "-DGGML_BACKEND_DIR=${GGML_BACKEND_DIR}"

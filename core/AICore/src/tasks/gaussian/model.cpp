@@ -240,7 +240,17 @@ bool model::forward(const float *images,
     // The historical FREE_SPLATTER_PROFILE timing hook was development
     // scaffolding and is removed.
 
-    const size_t graph_nodes = 8192;
+    const char *backend_name = ggml_backend_reg_name(
+            ggml_backend_dev_backend_reg(ggml_backend_get_device(be.be)));
+    const bool cuda_f32_attention =
+            ggml_common::registry_backend_id(backend_name) == "cuda" &&
+            layers.front().wk->type != GGML_TYPE_F16;
+    constexpr int64_t query_chunk = 512;
+    const size_t graph_nodes =
+            8192 + (cuda_f32_attention
+                            ? layers.size() *
+                                      ((S + query_chunk - 1) / query_chunk) * 12
+                            : 0);
     ggml_init_params gp = {
             ggml_tensor_overhead() * graph_nodes +
                     ggml_graph_overhead_custom(graph_nodes, false),
@@ -266,6 +276,10 @@ bool model::forward(const float *images,
     auto layernorm = [&](ggml_tensor *x, ggml_tensor *w) {
         return ggml_mul(ctx, ggml_norm(ctx, x, eps), w);
     };
+    auto linear = [&](ggml_tensor *w, ggml_tensor *x) {
+        // Preserve F32 operands; GPU accumulation alone permits F16 staging.
+        return ggml_common::mul_mat(ctx, w, x, w->type == GGML_TYPE_F32);
+    };
 
     // input image, view-major NCHW -> ne=[W,H,C,N] (w fastest), data set after
     // alloc
@@ -278,7 +292,7 @@ bool model::forward(const float *images,
     ggml_tensor *cols = ggml_im2col(ctx, patch_embed, img, P, P, 0, 0, 1, 1,
                                     true, GGML_TYPE_F32);
     ggml_tensor *wflat = ggml_reshape_2d(ctx, patch_embed, C * P * P, D);
-    ggml_tensor *conv = ggml_mul_mat(ctx, wflat, cols);  // [D, OW, OH, N]
+    ggml_tensor *conv = linear(wflat, cols);  // [D, OW, OH, N]
     ggml_tensor *toks =
             ggml_reshape_3d(ctx, conv, D, TPV, N);  // [D, t=oh*G+ow, N]
     tap(ggml_reshape_2d(ctx, toks, D, S), "patch_embed");
@@ -306,9 +320,9 @@ bool model::forward(const float *images,
         const std::string L = "l" + std::to_string(il);
 
         ggml_tensor *an = tap(layernorm(x, l.attn_norm), L + ".attn_norm");
-        ggml_tensor *q = tap(ggml_mul_mat(ctx, l.wq, an), L + ".q");  // [D, S]
-        ggml_tensor *k = tap(ggml_mul_mat(ctx, l.wk, an), L + ".k");
-        ggml_tensor *v = tap(ggml_mul_mat(ctx, l.wv, an), L + ".v");
+        ggml_tensor *q = tap(linear(l.wq, an), L + ".q");  // [D, S]
+        ggml_tensor *k = tap(linear(l.wk, an), L + ".k");
+        ggml_tensor *v = tap(linear(l.wv, an), L + ".v");
 
         // self-attention (global, no mask). Flash attn keeps memory O(S) — the
         // explicit [S,S] scores would be ~4GB at S=8192.
@@ -320,35 +334,49 @@ bool model::forward(const float *images,
                              3);  // [dh, S, nh] (f32 query, required by FA)
         ggml_tensor *kp = ggml_permute(ctx, k3, 0, 2, 1, 3);
         ggml_tensor *vp = ggml_permute(ctx, v3, 0, 2, 1, 3);
-        // On GPU, cast K/V to f16 so the Vulkan coopmat2 (tensor-core)
-        // flash-attn path is selected — the f32 K/V the projections produce
-        // falls off it
-        // (~4x slower FA). softmax still accumulates in f32 (GGML_PREC_F32
-        // below): this is f16 *inputs*, not an f16 softmax. CPU has no tensor
-        // cores and its tiled FA handles f32 fine, so CPU keeps f32 K/V —
-        // leaving the CPU-f32 strict gate and the CPU-f16 head check
-        // byte-for-byte unchanged; only the (already --scale-widened) GPU path
-        // moves.
-        if (!be.is_cpu() && l.wk->type == GGML_TYPE_F16) {
-            kp = ggml_cast(ctx, kp, GGML_TYPE_F16);
-            vp = ggml_cast(ctx, vp, GGML_TYPE_F16);
+        ggml_tensor *attn = nullptr;
+        if (cuda_f32_attention) {
+            // CUDA flash attention converts F32 K/V to F16 internally.
+            // Bound the score buffer while retaining F32 operands throughout.
+            ggml_tensor *vt = ggml_cont(ctx, ggml_transpose(ctx, vp));
+            for (int64_t start = 0; start < S; start += query_chunk) {
+                const int64_t count = std::min(query_chunk, S - start);
+                ggml_tensor *queries =
+                        ggml_view_3d(ctx, qp, dh, count, nh, qp->nb[1],
+                                     qp->nb[2], start * qp->nb[1]);
+                ggml_tensor *scores =
+                        ggml_common::mul_mat(ctx, kp, queries, true);
+                ggml_tensor *probabilities =
+                        ggml_soft_max_ext(ctx, scores, nullptr, scale, 0.0f);
+                ggml_tensor *chunk =
+                        ggml_common::mul_mat(ctx, vt, probabilities, true);
+                attn = attn ? ggml_concat(ctx, attn, chunk, 1) : chunk;
+            }
+            attn = ggml_cont(ctx, ggml_permute(ctx, attn, 0, 2, 1, 3));
+            attn = ggml_reshape_2d(ctx, attn, nh * dh, S);
         } else {
-            vp = ggml_cont(ctx, vp);  // FA requires V contiguous
+            // Preserve F32 K/V unless the model itself uses F16 weights.
+            // The latter can use GPU tensor cores with F32 accumulation.
+            if (!be.is_cpu() && l.wk->type == GGML_TYPE_F16) {
+                kp = ggml_cast(ctx, kp, GGML_TYPE_F16);
+                vp = ggml_cast(ctx, vp, GGML_TYPE_F16);
+            } else {
+                vp = ggml_cont(ctx, vp);  // FA requires V contiguous
+            }
+            ggml_tensor *fa = ggml_flash_attn_ext(ctx, qp, kp, vp, nullptr,
+                                                  scale, 0.0f, 0.0f);
+            ggml_flash_attn_ext_set_prec(fa, GGML_PREC_F32);
+            attn = ggml_reshape_2d(ctx, fa, nh * dh, S);  // [D, S]
         }
-        ggml_tensor *fa = ggml_flash_attn_ext(ctx, qp, kp, vp, nullptr, scale,
-                                              0.0f, 0.0f);
-        ggml_flash_attn_ext_set_prec(fa, GGML_PREC_F32);
-        ggml_tensor *attn = ggml_reshape_2d(ctx, fa, nh * dh, S);  // [D, S]
 
-        ggml_tensor *ao = tap(ggml_mul_mat(ctx, l.wo, attn), L + ".attn_out");
+        ggml_tensor *ao = tap(linear(l.wo, attn), L + ".attn_out");
         x = tap(ggml_add(ctx, x, ao), L + ".attn_resid");
 
         ggml_tensor *fn = tap(layernorm(x, l.ffn_norm), L + ".ffn_norm");
-        ggml_tensor *up =
-                tap(ggml_mul_mat(ctx, l.ffn_up, fn), L + ".ffn_up");  // [4D, S]
+        ggml_tensor *up = tap(linear(l.ffn_up, fn), L + ".ffn_up");  // [4D, S]
         ggml_tensor *ge = tap(ggml_gelu_erf(ctx, up), L + ".gelu");
-        ggml_tensor *dn = tap(ggml_mul_mat(ctx, l.ffn_down, ge),
-                              L + ".ffn_down");  // [D, S]
+        ggml_tensor *dn =
+                tap(linear(l.ffn_down, ge), L + ".ffn_down");  // [D, S]
         x = tap(ggml_add(ctx, x, dn), L + ".l_out");
     }
 
@@ -360,9 +388,8 @@ bool model::forward(const float *images,
     // primitive for the 6-D reshuffle; the rasterizer is downstream anyway).
     const int64_t Gc = h.gaussian_channels;  // 23
     const int64_t U = P * P * Gc;            // 1472
-    ggml_tensor *logits =
-            tap(ggml_add(ctx, ggml_mul_mat(ctx, unpatch_w, rn), unpatch_b),
-                "head_logits");  // [U,S]
+    ggml_tensor *logits = tap(ggml_add(ctx, linear(unpatch_w, rn), unpatch_b),
+                              "head_logits");  // [U,S]
     ggml_set_output(logits);
 
     ggml_cgraph *gf = ggml_new_graph_custom(ctx, graph_nodes, false);

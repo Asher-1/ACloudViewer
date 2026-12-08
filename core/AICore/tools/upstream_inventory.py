@@ -135,13 +135,25 @@ def extract_anylabeling(read):
         module_path = "anylabeling/services/auto_labeling/" + loader["module"].replace(".", "/") + ".py"
         module = read(module_path)
         assets = {key: value for key, value in config.items() if key.endswith("_path")}
+        bundled_assets = {}
+        dictionary = assets.get("rec_char_dict_path")
+        # PPOCRv6 falls back to this package file for its registered configs.
+        # Custom paths remain unresolved; never infer their identity by basename.
+        if (config["type"] == "ppocr_v6" and isinstance(dictionary, str)
+                and dictionary not in ("", ".", "..")
+                and PurePosixPath(dictionary).name == dictionary):
+            path = "anylabeling/services/auto_labeling/configs/ppocr/" + dictionary
+            bundled_assets["rec_char_dict_path"] = {
+                "path": path, "sha256": _digest(read(path)),
+                "url": "https://raw.githubusercontent.com/CVHub520/X-AnyLabeling/" +
+                       ANYLABELING_REVISION + "/" + path}
         identity_keys = {"type", "name", "provider", "display_name", "license"}
         models.append({
             "id": "anylabeling/" + name, "family": config["type"],
             "config_name": config.get("name"), "config_file": config_path,
             "config_sha256": _digest(config_text), "loader": loader,
             "module_file": module_path, "module_sha256": _digest(module),
-            "assets": assets,
+            "assets": assets, "bundled_assets": bundled_assets,
             "defaults": {key: value for key, value in config.items()
                          if key not in identity_keys and key not in assets},
             "task_tokens": _literal_maps(module).get("TASK_MAPPING", {}),
@@ -341,13 +353,20 @@ def derive_manifest_coverage(expected, manifest, aliases=()):
                 roles[role] = snapshot["files"][snapshot["model_file"]]
                 snapshot_inputs.update(snapshot["files"].values())
                 source_snapshots[role] = snapshot
+            elif role in row.get("bundled_assets", {}):
+                source = row["bundled_assets"][role]
+                pin = pins.get(source["url"])
+                if pin and pin[1] == source["sha256"]:
+                    roles[role] = pin[0]
+                else:
+                    local.append(role)
             else:
                 local.append(role)
         wanted = set(roles.values()) | snapshot_inputs
         complete, partial = [], []
         for scenario in manifest["scenarios"]:
             inputs = set(scenario.get("input_ids", []))
-            if roles and None not in wanted and wanted <= inputs:
+            if roles and not local and None not in wanted and wanted <= inputs:
                 complete.append(scenario["id"])
             elif inputs & (wanted - {None}):
                 partial.append(scenario["id"])

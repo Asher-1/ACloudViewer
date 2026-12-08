@@ -979,6 +979,48 @@ TEST_F(AnnotationCanvasTest, SamPromptsAreTransientAndResetWithImages) {
             << "Changing images must clear SAM prompts";
 }
 
+TEST_F(AnnotationCanvasTest, PromptMarksRetainOrderPolarityAndEveryRemoteBox) {
+    editor.setTool(QStringLiteral("sam_negative_point"));
+    mouse(editor, QEvent::MouseButtonPress, screen(20.5, 30.25));
+    editor.setTool(QStringLiteral("sam_positive_boxes"));
+    drag(editor, screen(60, 64), screen(10, 12));
+    editor.setTool(QStringLiteral("sam_point"));
+    mouse(editor, QEvent::MouseButtonPress, screen(70, 80));
+    editor.setTool(QStringLiteral("sam_negative_boxes"));
+    drag(editor, screen(22, 24), screen(44, 46));
+    editor.setTool(QStringLiteral("sam_positive_boxes"));
+    drag(editor, screen(40, 50), screen(80, 90));
+    const auto marks = editor.promptMarks();
+    ASSERT_EQ(marks.size(), 5);
+    EXPECT_EQ(marks[0].type, QStringLiteral("point"));
+    EXPECT_EQ(marks[0].label, QStringLiteral("AUTOLABEL_REMOVE"));
+    EXPECT_EQ(marks[0].points[0], QPointF(20.5, 30.25));
+    EXPECT_EQ(marks[1].points[0], QPointF(10, 12));
+    EXPECT_EQ(marks[1].points[2], QPointF(60, 64));
+    EXPECT_EQ(marks[2].type, QStringLiteral("point"));
+    EXPECT_EQ(marks[2].label, QStringLiteral("AUTOLABEL_ADD"));
+    EXPECT_EQ(marks[3].type, QStringLiteral("rectangle"));
+    EXPECT_EQ(marks[3].label, QStringLiteral("AUTOLABEL_REMOVE"));
+    EXPECT_EQ(marks[4].points[0], QPointF(40, 50));
+    EXPECT_EQ(editor.prompt().positive, QVector<QPointF>{QPointF(70, 80)});
+    EXPECT_EQ(editor.prompt().negative, QVector<QPointF>{QPointF(20.5, 30.25)});
+    EXPECT_EQ(editor.prompt().box, QRectF(QPointF(40, 50), QPointF(80, 90)));
+    EXPECT_TRUE(editor.shapes().isEmpty());
+    editor.removeLastPromptPoint(true);
+    EXPECT_EQ(editor.promptMarks().size(), 4);
+    EXPECT_TRUE(editor.prompt().negative.isEmpty());
+    editor.setTool(QStringLiteral("sam_box"));
+    drag(editor, screen(30, 32), screen(70, 74));
+    ASSERT_EQ(editor.promptMarks().size(), 3);
+    EXPECT_EQ(editor.promptMarks()[0].type, QStringLiteral("point"));
+    EXPECT_EQ(editor.promptMarks()[1].label,
+              QStringLiteral("AUTOLABEL_REMOVE"));
+    EXPECT_EQ(editor.prompt().box, QRectF(QPointF(30, 32), QPointF(70, 74)));
+    editor.clearPrompt();
+    EXPECT_TRUE(editor.promptMarks().isEmpty());
+    EXPECT_TRUE(editor.prompt().isEmpty());
+}
+
 TEST_F(AnnotationCanvasTest,
        MultiSelectionMovesTogetherAndClampsToImageBounds) {
     AnnotationShape second = rectangle;

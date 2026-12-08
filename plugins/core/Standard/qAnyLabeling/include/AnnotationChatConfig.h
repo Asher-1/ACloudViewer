@@ -21,9 +21,16 @@
 #include <optional>
 #include <tuple>
 
+#include "AnnotationOrderedJson.h"
+
+class QIcon;
+
 // Generated light/dark style sheet of an upstream style module
 // (AnnotationChatStyles.inc). An unknown name yields a null string.
 QString chatStyle(const char* name, bool dark);
+
+// Source new_icon(): theme-tinted SVG at 96x96, with a raster fallback.
+QIcon annotationIcon(const QString& name, bool dark);
 
 namespace AnnotationChatConfig {
 // Process-local call tracking only; models.json remains the model-list owner.
@@ -104,10 +111,12 @@ inline double modelNameSimilarity(const QString& query, const QString& name) {
     return 2.0 * matched / (a.size() + b.size());
 }
 
-inline bool modelNameMatches(const QString& query, const QString& name) {
+inline bool modelNameMatches(const QString& query,
+                             const QString& name,
+                             double threshold = 0.4) {
     const auto search = query.toLower(), candidate = name.toLower();
     return search.isEmpty() || candidate.contains(search) ||
-           modelNameSimilarity(search, candidate) >= 0.4;
+           modelNameSimilarity(search, candidate) >= threshold;
 }
 
 inline QString path(const QString& filename) {
@@ -409,16 +418,67 @@ inline QJsonObject read(const QString& filename, QString* error) {
     }
     return object;
 }
+inline QStringList modelOrder(const QString& provider,
+                              const QJsonObject& models) {
+    QFile file(path("models.json"));
+    QStringList keys;
+    QSet<QString> added;
+    if (file.open(QIODevice::ReadOnly))
+        for (const auto& root :
+             AnnotationOrderedJson::members(file.readAll().trimmed()))
+            if (root.first == "models_data")
+                for (const auto& group :
+                     AnnotationOrderedJson::members(root.second))
+                    if (group.first == provider)
+                        for (const auto& model :
+                             AnnotationOrderedJson::members(group.second))
+                            if (models.contains(model.first)) {
+                                keys.append(model.first);
+                                added.insert(model.first);
+                            }
+    for (const auto& key : models.keys())
+        if (!added.contains(key)) keys.append(key);
+    return keys;
+}
+
 inline bool write(const QString& filename,
                   const QJsonObject& object,
-                  QString* error) {
+                  QString* error,
+                  const QString& discoveredProvider = {},
+                  const QStringList& discoveredIds = {}) {
     const auto target = path(filename);
     if (!QDir().mkpath(QFileInfo(target).absolutePath())) {
         *error = "Cannot create chatbot configuration directory: " + target;
         return false;
     }
+    QFile previous(target);
+    QByteArray raw;
+    if (previous.open(QIODevice::ReadOnly)) {
+        raw = previous.readAll().trimmed();
+        previous.close();
+        QJsonParseError parse;
+        const auto json = QJsonDocument::fromJson(raw, &parse);
+        if (parse.error != QJsonParseError::NoError || !json.isObject()) {
+            *error =
+                    "Invalid chatbot configuration; original file preserved: " +
+                    target;
+            return false;
+        }
+    }
+    QByteArray additions;
+    if (!discoveredProvider.isEmpty()) {
+        additions = "{\"models_data\":{" +
+                    AnnotationOrderedJson::update(discoveredProvider, {}) +
+                    ":{";
+        for (const auto& id : discoveredIds) {
+            if (!additions.endsWith('{')) additions += ',';
+            additions += AnnotationOrderedJson::update(id, {}) + ":null";
+        }
+        additions += "}}}";
+    }
     QSaveFile file(target);
-    const auto bytes = QJsonDocument(object).toJson();
+    const auto bytes =
+            AnnotationOrderedJson::update(object, raw, additions) + '\n';
     if (!file.open(QIODevice::WriteOnly) ||
         !file.setPermissions(QFileDevice::ReadOwner |
                              QFileDevice::WriteOwner) ||

@@ -25,13 +25,13 @@
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPlainTextEdit>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QPushButton>
 #include <QQueue>
 #include <QRegularExpression>
 #include <QShortcut>
-#include <QSplitter>
 #include <QStandardPaths>
 #include <QTextBlock>
 #include <QTextCursor>
@@ -48,6 +48,117 @@
 #include "QtCompat.h"
 
 namespace {
+void styleEditorButtons(QPushButton* cancel,
+                        QPushButton* save,
+                        const QString& background,
+                        const QString& textColor,
+                        const QString& border,
+                        const QString& secondary) {
+    cancel->setAutoDefault(false);
+    save->setAutoDefault(false);
+    cancel->setStyleSheet(
+            QString("QPushButton { background: %1; color: %2; border: 1px "
+                    "solid %3; "
+                    "border-radius: 8px; padding: 8px 16px; font-weight: 600; }"
+                    "QPushButton:hover { color: rgb(70, 88, 255); "
+                    "border-color: "
+                    "rgb(70, 88, 255); } QPushButton:disabled { color: %4; }")
+                    .arg(background, textColor, border, secondary));
+    save->setStyleSheet(
+            "QPushButton { background: rgb(70, 88, 255); color: white; border: "
+            "none; border-radius: 8px; padding: 8px 16px; font-weight: 600; }"
+            "QPushButton:hover { background: rgb(53, 71, 235); }"
+            "QPushButton:disabled { background: rgb(180, 186, 220); }");
+}
+
+class LatexSourceEdit final : public QPlainTextEdit {
+public:
+    explicit LatexSourceEdit(QWidget* parent) : QPlainTextEdit(parent) {
+        m_handle = new QWidget(viewport());
+        m_handle->setObjectName("PpocrLatexResizeHandle");
+        m_handle->setFixedSize(14, 14);
+        m_handle->setCursor(Qt::SizeVerCursor);
+        m_handle->installEventFilter(this);
+        connect(document()->documentLayout(),
+                &QAbstractTextDocumentLayout::documentSizeChanged, this,
+                [this] { syncHeight(); });
+        connect(this, &QPlainTextEdit::textChanged, this,
+                [this] { syncHeight(); });
+        syncHeight();
+    }
+
+protected:
+    void showEvent(QShowEvent* event) override {
+        QPlainTextEdit::showEvent(event);
+        QTimer::singleShot(0, this, [this] { syncHeight(); });
+    }
+    void resizeEvent(QResizeEvent* event) override {
+        QPlainTextEdit::resizeEvent(event);
+        positionHandle();
+        QTimer::singleShot(0, this, [this] { syncHeight(); });
+    }
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (watched != m_handle)
+            return QPlainTextEdit::eventFilter(watched, event);
+        if (event->type() == QEvent::Paint) {
+            QPainter painter(m_handle);
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.setPen(QPen(QColor("#c6cad6"), 1));
+            for (int offset : {0, 4, 8})
+                painter.drawLine(m_handle->width() - 8 - offset,
+                                 m_handle->height() - 2, m_handle->width() - 2,
+                                 m_handle->height() - 8 - offset);
+            return true;
+        }
+        if (event->type() == QEvent::MouseButtonPress ||
+            event->type() == QEvent::MouseMove ||
+            event->type() == QEvent::MouseButtonRelease) {
+            const auto* mouse = static_cast<QMouseEvent*>(event);
+            const int y = qtCompatMouseEventGlobalPosInt(mouse).y();
+            if (event->type() == QEvent::MouseButtonPress &&
+                mouse->button() == Qt::LeftButton) {
+                m_dragging = true;
+                m_originY = y;
+                m_originHeight = height();
+            } else if (event->type() == QEvent::MouseMove &&
+                       (mouse->buttons() & Qt::LeftButton)) {
+                if (m_dragging) {
+                    m_manualHeight =
+                            qBound(132, m_originHeight + y - m_originY, 360);
+                    setFixedHeight(m_manualHeight);
+                    positionHandle();
+                }
+            } else if (event->type() == QEvent::MouseButtonRelease &&
+                       mouse->button() == Qt::LeftButton) {
+                m_dragging = false;
+            } else {
+                return QPlainTextEdit::eventFilter(watched, event);
+            }
+            event->accept();
+            return true;
+        }
+        return QPlainTextEdit::eventFilter(watched, event);
+    }
+
+private:
+    void syncHeight() {
+        if (m_dragging) return;
+        const int height =
+                qMax(m_manualHeight,
+                     qBound(132, int(document()->size().height()) + 30, 360));
+        if (this->height() != height) setFixedHeight(height);
+        positionHandle();
+    }
+    void positionHandle() {
+        m_handle->move(qMax(4, viewport()->width() - 18),
+                       qMax(4, viewport()->height() - 18));
+        m_handle->raise();
+    }
+    QWidget* m_handle;
+    bool m_dragging = false;
+    int m_originY = 0, m_originHeight = 0, m_manualHeight = 0;
+};
+
 class LatexRenderer final : public QObject {
 public:
     using Callback = std::function<void(const QImage&, const QString&)>;
@@ -108,8 +219,7 @@ private:
                     m_timeout.stop();
                     const auto output = m_process.readAllStandardOutput();
                     const auto error =
-                            QString::fromUtf8(m_process.readAllStandardError())
-                                    .trimmed();
+                            QString::fromUtf8(m_process.readAllStandardError());
                     QImage image;
                     if (status == QProcess::NormalExit && code == 0 &&
                         image.loadFromData(output, "PNG")) {
@@ -654,7 +764,7 @@ void PpocrLatexPreview::setSource(const QString& source,
     m_showSourceOnError = showSourceOnError;
     m_image = {};
     LatexRenderer::instance()->cancel(this);
-    setText(tr("Rendering preview…"));
+    setText(tr("Rendering preview..."));
     setToolTip({});
     updatePreview();
     m_timer->start(220);
@@ -667,6 +777,18 @@ void PpocrLatexPreview::resizeEvent(QResizeEvent* event) {
 }
 
 void PpocrLatexPreview::updatePreview() {
+    if (!m_showSourceOnError) {
+        QString color = m_color.name();
+        if (m_image.isNull())
+            color = !toolTip().isEmpty()        ? "rgb(255, 77, 79)"
+                    : m_color.lightness() > 128 ? "#aeaeb2"
+                                                : "#86868b";
+        const QString style =
+                QString("QLabel { background: transparent; color: %1; "
+                        "border: none; %2 }")
+                        .arg(color, m_image.isNull() ? "font-size: 13px;" : "");
+        if (styleSheet() != style) setStyleSheet(style);
+    }
     int height = 72;
     if (!m_image.isNull()) {
         const auto scaled =
@@ -751,53 +873,110 @@ PpocrLatexBlockEditor::PpocrLatexBlockEditor(const QString& content,
     setObjectName("PPOCRLatexBlockEditor");
     if (parent) setPalette(parent->palette());
     const bool dark = palette().color(QPalette::Window).lightness() < 128;
-    setStyleSheet(
-            QString("QFrame#PPOCRLatexBlockEditor { background: %1; border: "
-                    "1px solid %2; "
-                    "border-radius: 10px; } QLabel { color: %3; background: "
-                    "transparent; } "
-                    "QTextEdit { border: none; background: %1; color: %3; }")
-                    .arg(dark ? "#1c1c1e" : "#ffffff",
-                         dark ? "#3a3a3c" : "#e5e5e5",
-                         dark ? "#f5f5f7" : "#1d1d1f"));
+    const QString background = dark ? "#1c1c1e" : "#ffffff",
+                  textColor = dark ? "#f5f5f7" : "#1d1d1f",
+                  secondary = dark ? "#aeaeb2" : "#86868b",
+                  border = dark ? "#3a3a3c" : "#e5e5e5",
+                  panel = dark ? "#2c2c2e" : "#f5f6f7";
+    setStyleSheet(QString("QFrame#PPOCRLatexBlockEditor { background: %1; "
+                          "border: 1px solid "
+                          "%3; border-radius: 10px; }"
+                          "QFrame#PPOCRLatexBlockEditorToolbar { background: "
+                          "%1; border: none; "
+                          "border-top-left-radius: 10px; "
+                          "border-top-right-radius: 10px; "
+                          "border-bottom: 1px solid %3; }"
+                          "QFrame#PPOCRLatexBlockEditorBody { background: %2; "
+                          "border: none; "
+                          "border-bottom-left-radius: 10px; "
+                          "border-bottom-right-radius: 10px; }"
+                          "QFrame#PPOCRLatexPreviewDivider { background: "
+                          "transparent; border: "
+                          "none; border-top: 1px solid %3; }"
+                          "QLabel#PPOCRLatexPreviewTitle { background: %5; "
+                          "color: rgb(70, 88, "
+                          "255); font-size: 12px; font-weight: 700; padding: "
+                          "3px 10px; }"
+                          "QLabel { color: %4; background: transparent; "
+                          "border: none; }")
+                          .arg(panel, background, border, textColor,
+                               dark ? "#48484a" : "rgb(241, 245, 255)"));
     auto* layout = new QVBoxLayout(this);
-    auto* toolbar = new QHBoxLayout;
-    toolbar->addWidget(new QLabel(tr("LaTeX source"), this));
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    auto* toolbarFrame = new QFrame(this);
+    toolbarFrame->setObjectName("PPOCRLatexBlockEditorToolbar");
+    auto* toolbar = new QHBoxLayout(toolbarFrame);
+    toolbar->setContentsMargins(16, 8, 12, 8);
+    toolbar->setSpacing(8);
+    auto* title = new QLabel("LaTeX", toolbarFrame);
+    QFont titleFont;
+    titleFont.setPointSize(12);
+    titleFont.setWeight(QFont::DemiBold);
+    title->setFont(titleFont);
+    toolbar->addWidget(title);
     toolbar->addStretch();
-    auto* cancel = new QPushButton(tr("Cancel"), this);
+    auto* cancel = new QPushButton(tr("Cancel"), toolbarFrame);
     cancel->setObjectName("PpocrLatexCancel");
-    m_save = new QPushButton(tr("Save"), this);
+    m_save = new QPushButton(tr("Save"), toolbarFrame);
     m_save->setObjectName("PpocrLatexSave");
     m_save->setEnabled(false);
+    styleEditorButtons(cancel, m_save, background, textColor, border,
+                       secondary);
     toolbar->addWidget(cancel);
     toolbar->addWidget(m_save);
-    layout->addLayout(toolbar);
-    m_text = new QTextEdit(this);
+    layout->addWidget(toolbarFrame);
+    auto* body = new QFrame(this);
+    body->setObjectName("PPOCRLatexBlockEditorBody");
+    auto* bodyLayout = new QVBoxLayout(body);
+    bodyLayout->setContentsMargins(0, 0, 0, 16);
+    bodyLayout->setSpacing(0);
+    auto* sourceSection = new QWidget(body);
+    auto* sourceLayout = new QVBoxLayout(sourceSection);
+    sourceLayout->setContentsMargins(8, 6, 8, 6);
+    sourceLayout->setSpacing(0);
+    m_text = new LatexSourceEdit(sourceSection);
     m_text->setObjectName("PpocrLatexSource");
-    m_text->setAcceptRichText(false);
+    m_text->setFrameShape(QFrame::NoFrame);
+    m_text->setPlaceholderText(tr("Enter LaTeX source"));
+    m_text->setStyleSheet(
+            QString("QPlainTextEdit { background: %1; color: %2; border: none; "
+                    "border-radius: 0px; padding: 8px 10px 14px 10px; "
+                    "font-family: 'SFMono-Regular', 'Menlo', 'Consolas', "
+                    "monospace; font-size: 13px; selection-background-color: "
+                    "rgb(70, 88, 255); selection-color: white; }"
+                    "QScrollBar:vertical { width: 6px; background: "
+                    "transparent; "
+                    "margin: 4px 2px; } QScrollBar::handle:vertical { "
+                    "background: %3; border-radius: 3px; min-height: 30px; }"
+                    "QScrollBar::add-line:vertical, "
+                    "QScrollBar::sub-line:vertical "
+                    "{ height: 0px; }")
+                    .arg(background, textColor, dark ? "#48484a" : "#c1c1c1"));
     m_text->setPlainText(content);
-    m_text->setMinimumHeight(132);
-    m_text->setMaximumHeight(360);
-    auto* splitter = new QSplitter(Qt::Vertical, this);
-    splitter->setObjectName("PpocrLatexSplit");
-    splitter->setChildrenCollapsible(false);
-    splitter->addWidget(m_text);
-    auto* previewPanel = new QWidget(splitter);
+    m_text->moveCursor(QTextCursor::End);
+    sourceLayout->addWidget(m_text);
+    bodyLayout->addWidget(sourceSection);
+    auto* divider = new QFrame(body);
+    divider->setObjectName("PPOCRLatexPreviewDivider");
+    divider->setFixedHeight(1);
+    bodyLayout->addWidget(divider);
+    auto* previewTitle = new QLabel(tr("Preview"), body);
+    previewTitle->setObjectName("PPOCRLatexPreviewTitle");
+    bodyLayout->addWidget(previewTitle, 0, Qt::AlignLeft | Qt::AlignTop);
+    auto* previewPanel = new QWidget(body);
     auto* previewLayout = new QVBoxLayout(previewPanel);
-    previewLayout->setContentsMargins(0, 6, 0, 0);
-    previewLayout->addWidget(new QLabel(tr("Preview"), previewPanel));
+    previewLayout->setContentsMargins(16, 6, 16, 0);
+    previewLayout->setSpacing(0);
     m_preview = new PpocrLatexPreview(previewPanel);
+    m_preview->setAlignment(Qt::AlignLeft | Qt::AlignTop);
     previewLayout->addWidget(m_preview);
-    splitter->addWidget(previewPanel);
-    splitter->setSizes({132, 100});
-    layout->addWidget(splitter);
+    bodyLayout->addWidget(previewPanel);
+    layout->addWidget(body);
     connect(m_preview, &PpocrLatexPreview::ready, m_save,
             &QPushButton::setEnabled);
-    connect(splitter, &QSplitter::splitterMoved, this,
-            &PpocrLatexBlockEditor::geometryChanged);
-    connect(m_text, &QTextEdit::textChanged, this, [this] {
-        m_preview->setSource(m_text->toPlainText(),
-                             palette().color(QPalette::Text));
+    connect(m_text, &QPlainTextEdit::textChanged, this, [this, textColor] {
+        m_preview->setSource(m_text->toPlainText(), QColor(textColor));
     });
     connect(cancel, &QPushButton::clicked, this,
             &PpocrLatexBlockEditor::cancelRequested);
@@ -808,7 +987,7 @@ PpocrLatexBlockEditor::PpocrLatexBlockEditor(const QString& content,
     auto* shortcut = new QShortcut(QKeySequence::Save, this);
     shortcut->setContext(Qt::WidgetWithChildrenShortcut);
     connect(shortcut, &QShortcut::activated, this, save);
-    m_preview->setSource(content, palette().color(QPalette::Text));
+    m_preview->setSource(content, QColor(textColor));
     m_text->setFocus();
 }
 
@@ -901,21 +1080,7 @@ PpocrRichTextEditor::PpocrRichTextEditor(const QString& text,
     cancel->setObjectName("PpocrRichCancel");
     auto* save = new QPushButton(tr("Save"), this);
     save->setObjectName("PpocrRichSave");
-    cancel->setAutoDefault(false);
-    save->setAutoDefault(false);
-    cancel->setStyleSheet(
-            QString("QPushButton { background: %1; color: %2; border: 1px "
-                    "solid %3; "
-                    "border-radius: 8px; padding: 8px 16px; font-weight: 600; }"
-                    "QPushButton:hover { color: rgb(70, 88, 255); "
-                    "border-color: "
-                    "rgb(70, 88, 255); } QPushButton:disabled { color: %4; }")
-                    .arg(background, textColor, border, secondary));
-    save->setStyleSheet(
-            "QPushButton { background: rgb(70, 88, 255); color: white; border: "
-            "none; border-radius: 8px; padding: 8px 16px; font-weight: 600; }"
-            "QPushButton:hover { background: rgb(53, 71, 235); }"
-            "QPushButton:disabled { background: rgb(180, 186, 220); }");
+    styleEditorButtons(cancel, save, background, textColor, border, secondary);
     toolbar->addWidget(cancel);
     toolbar->addSpacing(12);
     toolbar->addWidget(save);

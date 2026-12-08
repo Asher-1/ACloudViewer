@@ -33,6 +33,7 @@
 
 #include "aicore/export.h"
 #include "aicore/image_view.h"
+#include "aicore/model_catalog_capi.h"
 #include "aicore/pipeline_timing.h"
 
 #ifdef __cplusplus
@@ -154,6 +155,12 @@ AICORE_CAPI int aicore_dfine_last_pipeline_timings(
         const aicore_dfine_ctx* ctx, aicore_pipeline_timings* out);
 
 /** Model introspection. */
+/** Visit dfine.class_names at a UTF-8 GGUF path without loading weights or a
+ * backend. Returns the stored slot count, or -1 for invalid arguments,
+ * unreadable metadata or a missing/non-string-array vocabulary. No callbacks
+ * occur on metadata failure. All header storage is released before return. */
+AICORE_CAPI int aicore_dfine_model_class_names(
+        const char* path, aicore_model_class_name_fn receive, void* user);
 /** GGUF-declared model variant (e.g. "dfine_s_obj2coco"). */
 AICORE_CAPI const char* aicore_dfine_context_variant(
         const aicore_dfine_ctx* ctx);

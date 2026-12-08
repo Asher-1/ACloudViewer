@@ -15,6 +15,7 @@
 #include <QTextCharFormat>
 
 class QTextEdit;
+class QPlainTextEdit;
 class QToolButton;
 class QPushButton;
 class QTimer;
@@ -65,7 +66,7 @@ protected:
     bool event(QEvent* event) override;
 
 private:
-    QTextEdit* m_text;
+    QPlainTextEdit* m_text;
     PpocrLatexPreview* m_preview;
     QPushButton* m_save;
 };

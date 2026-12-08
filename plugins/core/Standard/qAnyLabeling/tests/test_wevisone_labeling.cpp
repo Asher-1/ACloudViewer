@@ -194,9 +194,9 @@ TEST(WeVisOnePanel, WidgetMembershipFollowsTheUpstreamMetaWidgets) {
     // toggle_preserve_existing_annotations: the YOLO family, RF-DETR, SAM 3,
     // SCRFD, the remote server and its local WeVisOne-VL path.
     for (const char* task :
-         {"detect", "segment", "pose", "world", "yoloe", "rfdetr-detect",
-          "rfdetr-segment", "sam3-pvs", "facedetect", "remote-server",
-          "wevisone-detection"})
+         {"detect", "segment", "pose", "world", "yoloe", "dfine-detect",
+          "dfine-segment", "dfine-obb", "rfdetr-detect", "rfdetr-segment",
+          "sam3-pvs", "facedetect", "remote-server", "wevisone-detection"})
         EXPECT_TRUE(annotationHasReplaceToggle(QString::fromLatin1(task)))
                 << task;
     // SAM/SAM-HQ/SAM2 share the SAM task but always append upstream.

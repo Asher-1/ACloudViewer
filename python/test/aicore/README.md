@@ -355,3 +355,42 @@ outcomes. No model inventory or accuracy thresholds are copied into test files.
 For example, `python -m pytest python/test/aicore/test_aliked.py -q` collects ALIKED
 recipes only. For complete selected acceptance, run the suite root with
 `--aicore-tasks=aliked` so shared asset and numeric gates remain mandatory.
+
+
+## Direct task examples, including non-image tasks
+
+`test_examples.py::test_direct_example_execution` runs the installed
+`cloudViewer.examples.aicore.<task>_inference` module in an isolated subprocess
+for each selected native recipe. It checks process exit, persisted typed
+results, lossless NPZ loading without pickle, and noninteractive previews.
+FreeSplatter additionally must write its Gaussian PLY; LiDAR and multiview
+examples must export 3D preview geometry. This complements the public batch
+API tests instead of substituting mocked inference.
+
+For SAM2 recipes, the same test additionally runs two-frame tracking with
+point refinement and with a saved initial mask. These exercise the actual
+installed command, including prompt requirements and propagation after mask
+initialization. They do not replace the task's separate numerical gate.
+
+```bash
+# FreeSplatter (gaussian), LiDAR and pure-text inputs, using registered assets.
+python -m pytest python/test/aicore/test_examples.py -q \
+  -k test_direct_example_execution --aicore-run-models \
+  --aicore-tasks=gaussian,openpcdet,llm \
+  --aicore-models=gaussian/freesplatter-scene-q8_0.gguf,openpcdet/kitti_pointpillar.q8_0.gguf,llm-text/qwen2.5-0.5b-instruct-q8_0.gguf \
+  --aicore-device=vulkan --aicore-threads=4 --aicore-report=direct-examples.json
+```
+
+Without `--aicore-run-models` these real-model cases are explicitly skipped.
+
+Session constructor tests require the native `auto` default for every binding.
+No inference test requires CUDA: `--aicore-device` chooses the test backend and
+defaults to CPU for reproducible numerical checks. Run explicit Vulkan and Metal
+cases on capable hosts; examples and ordinary API calls independently default
+to native automatic selection. A CUDA-unavailable negative test uses a mocked
+CPU-only API and does not load CUDA. `BUILD_CUDA_MODULE` and `AICore_USE_CUDA` are
+independent build options.
+The fast CLI tests still check help without package/model imports, task-scoped
+selection and option/error handling. Passing direct examples is functional
+integration evidence; it does not qualify the native numerical matrix, optional
+TTO, or all argument combinations. Use the separate numerical gate above.

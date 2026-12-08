@@ -19,6 +19,7 @@
 
 #include "aicore/export.h"
 #include "aicore/image_view.h"
+#include "aicore/model_catalog_capi.h"
 #include "aicore/pipeline_timing.h"
 
 #ifdef __cplusplus
@@ -174,6 +175,13 @@ AICORE_CAPI int aicore_rfdetr_context_has_segmentation(
  *  of classes (0 on NULL ctx). */
 AICORE_CAPI const char* const* aicore_rfdetr_context_class_names(
         aicore_rfdetr_ctx* ctx, uint32_t* out_count);
+/** Visit rfdetr.class_names at a UTF-8 GGUF path without loading weights or a
+ * backend. Empty slots retain their original class_id. Returns the stored slot
+ * count, or -1 for invalid arguments, unreadable metadata or a
+ * missing/non-string array vocabulary. No callbacks occur on metadata failure.
+ * All header storage is released before return. */
+AICORE_CAPI int aicore_rfdetr_model_class_names(
+        const char* path, aicore_model_class_name_fn receive, void* user);
 /** Backend-RESOLVED device name ("CUDA0", "Vulkan0", "cpu", ...).
  * Differs from the requested device when the GPU lease can't be acquired —
  * surfaces silent CPU fallbacks. Owned by ctx; copy before freeing. */

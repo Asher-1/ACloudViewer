@@ -281,6 +281,9 @@ public:
     void setCurrentLabel(const QString& label) { m_label = label; }
     QString currentLabel() const { return m_label; }
     AnnotationPrompt prompt() const;
+    const QVector<AnnotationShape>& promptMarks() const {
+        return m_promptMarks;
+    }
     void clearPrompt();
     void undoLastPoint();
     void addPointToEdge();
@@ -569,7 +572,10 @@ private:
     QPointF m_prevPoint;
     QVector<QPointF> m_moveOffsets;
     bool m_creating = false;
-    AnnotationPrompt m_prompt;
+    // Ordered transient marks are the owner; local task options are projected
+    // by prompt(), while remote protocols preserve every mark in this order.
+    QVector<AnnotationShape> m_promptMarks;
+    QRectF m_promptBox;
     bool m_promptBoxDragging = false;
     QPointF m_promptBoxStart;
     bool m_magicActive = false;

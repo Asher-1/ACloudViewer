@@ -254,16 +254,18 @@ if (APPLE)
 elseif (UNIX)
     set(CPU_FOLDER_PATH "${PYTHON_PACKAGE_DST_DIR}/../${CMAKE_BUILD_TYPE}/Python/cpu")
     set(CUDA_FOLDER_PATH "${PYTHON_PACKAGE_DST_DIR}/../${CMAKE_BUILD_TYPE}/Python/cuda")
+    # Copied project libraries may use $ORIGIN to find build-tree siblings.
+    set(_linux_library_paths "${BUILD_BIN_PATH}:${CLOUDVIEWER_EXTERNAL_INSTALL_DIR}/lib")
     if (EXISTS "${CPU_FOLDER_PATH}")
         execute_process(COMMAND bash ${PACKAGE_TOOL}
                         "${CPU_FOLDER_PATH}" ${PYTHON_INSTALL_LIB_DESTINATION}
-                        "${CLOUDVIEWER_EXTERNAL_INSTALL_DIR}/lib"
+                        "${_linux_library_paths}"
                         WORKING_DIRECTORY ${PYTHON_PACKAGE_DST_DIR})
     endif()
     if (BUILD_CUDA_MODULE)
         execute_process(COMMAND bash ${PACKAGE_TOOL}
                         "${CUDA_FOLDER_PATH}" ${PYTHON_INSTALL_LIB_DESTINATION}
-                        "${CLOUDVIEWER_EXTERNAL_INSTALL_DIR}/lib"
+                        "${_linux_library_paths}"
                         WORKING_DIRECTORY ${PYTHON_PACKAGE_DST_DIR})
     endif()
 
@@ -277,8 +279,21 @@ elseif (UNIX)
 
     execute_process(COMMAND bash ${PACKAGE_TOOL}
                     ${PYTHON_INSTALL_LIB_DESTINATION} ${PYTHON_INSTALL_LIB_DESTINATION}
-                    "${CLOUDVIEWER_EXTERNAL_INSTALL_DIR}/lib"
+                    "${_linux_library_paths}"
                     WORKING_DIRECTORY ${PYTHON_PACKAGE_DST_DIR})
+
+    # CUDA modules are loaded with dlopen, so the ordinary dependency scan
+    # excludes their runtime. Use the installer's shared bundler and the same
+    # toolkit used to build the module, including on hosts with older CUDA.
+    if(AICore_CUDA_ENABLED AND AICore_BUNDLE_CUDA_RUNTIME)
+        execute_process(COMMAND ${CMAKE_COMMAND}
+            "-DGGML_CUDA_MODULE=${GGML_BACKEND_DIR}/${CMAKE_SHARED_LIBRARY_PREFIX}ggml-cuda${GGML_MODULE_SUFFIX}"
+            "-DDEST_DIR=${PYTHON_INSTALL_LIB_DESTINATION}"
+            "-DPACK_SCRIPTS_PATH=${PYTHON_PACKAGE_SRC_DIR}/../scripts/platforms"
+            "-DEXTRA_LIB_DIRS=${CUDAToolkit_LIBRARY_DIR}"
+            -P "${PYTHON_PACKAGE_SRC_DIR}/../cmake/BundleGgmlCudaRuntime.cmake"
+            COMMAND_ERROR_IS_FATAL ANY)
+    endif()
 
     # The staged extensions and libraries keep their build-time RUNPATH when
     # copied. Resolve each ELF's direct dependencies relative to the wheel,
@@ -400,6 +415,12 @@ if (BUILD_GUI)
     file(MAKE_DIRECTORY "${PYTHON_PACKAGE_DST_DIR}/cloudViewer/resources/")
     file(COPY ${GUI_RESOURCE_DIR}
             DESTINATION "${PYTHON_PACKAGE_DST_DIR}/cloudViewer/")
+elseif (AICore_ENABLED)
+    # Headless inference examples also render legible labels for PNG exports.
+    file(COPY
+         "${PYTHON_PACKAGE_SRC_DIR}/../libs/cloudViewer/visualization/gui/Resources/Roboto-Medium.ttf"
+         "${PYTHON_PACKAGE_SRC_DIR}/../libs/cloudViewer/visualization/gui/Resources/Roboto-License.txt"
+         DESTINATION "${PYTHON_PACKAGE_DST_DIR}/cloudViewer/resources/")
 endif ()
 
 # Add all examples to installation directory.

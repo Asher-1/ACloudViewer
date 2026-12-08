@@ -16,6 +16,18 @@ import pytest
 EXAMPLES = Path(__file__).resolve().parents[3] / "examples/Python/aicore"
 
 
+@pytest.fixture(autouse=True)
+def example_imports(monkeypatch):
+    monkeypatch.syspath_prepend(str(EXAMPLES))
+    names = ("_common", "visualize_results", "image_visualization",
+             "geometry_visualization")
+    for name in names:
+        sys.modules.pop(name, None)
+    yield
+    for name in names:
+        sys.modules.pop(name, None)
+
+
 def load_example(name):
     spec = importlib.util.spec_from_file_location("aicore_example_" + name,
                                                   EXAMPLES / (name + ".py"))
@@ -25,11 +37,11 @@ def load_example(name):
 
 
 @pytest.mark.parametrize("name", [
-    "model_zoo", "task", "rmbg_background_removal",
+    "batch_task", "task", "rmbg_background_removal",
     "lightglue_feature_matching", "sam3_prompt_segmentation",
     "querysplat_reconstruction", "visualize_results"
 ])
-def test_example_help_needs_no_models_or_package(name, tmp_path):
+def test_example_help_needs_no_models(name, tmp_path):
     completed = subprocess.run(
         [sys.executable,
          str(EXAMPLES / (name + ".py")), "--help"],
@@ -40,10 +52,83 @@ def test_example_help_needs_no_models_or_package(name, tmp_path):
     assert "usage:" in completed.stdout and not list(tmp_path.iterdir())
 
 
+@pytest.mark.parametrize("export", [False, True])
+def test_recipe_exports_only_when_requested(monkeypatch, tmp_path, export):
+    from cloudViewer import _aicore_examples as examples
+
+    recipe = dict(id="demo/small",
+                  task="demo",
+                  primary_model="small",
+                  session="DemoSession",
+                  inputs=[],
+                  models={},
+                  options={},
+                  call={})
+    monkeypatch.setattr(examples, "_selection", lambda *a: ([recipe], []))
+    monkeypatch.setattr(examples, "_prepare_recipe", lambda *a: ({}, []))
+    result = {"text": "prediction"}
+    monkeypatch.setattr(examples, "_execute", lambda *a: result)
+    monkeypatch.chdir(tmp_path)
+    ai = SimpleNamespace(is_device_available=lambda device: True)
+    examples._install(ai)
+    seen = []
+    row = ai.run_recipe("demo/small",
+                        output_dir=tmp_path if export else None,
+                        on_result=lambda *args: seen.append(args))
+    assert seen == [(recipe, result, [])]
+    assert bool(row["outputs"]) == export
+    assert bool(list(tmp_path.iterdir())) == export
+    if export:
+        assert len(list(tmp_path.glob("run-*/report.json"))) == 1
+
+
+def test_direct_example_defaults_to_display_without_export(
+        monkeypatch, tmp_path):
+    common = load_example("_common")
+    parser = common.parser_for("demo", "example")
+    args = parser.parse_args([])
+    recipe = dict(id="demo/small", task="demo", default=True)
+    monkeypatch.setattr(common.cv.aicore, "example_catalog", lambda: [recipe])
+    monkeypatch.setattr(common.cv.aicore, "is_device_available", lambda d: True)
+    assert common.select_recipe(parser, args, "demo") == recipe
+    displayed = []
+    monkeypatch.setattr(common, "visualize_result",
+                        lambda *a: displayed.append(a))
+    monkeypatch.chdir(tmp_path)
+    assert common.show_result(args, recipe, {"text": "prediction"}, []) is None
+    assert len(displayed) == 1
+    assert not list(tmp_path.iterdir())
+
+
+def test_gaussian_transparent_input_uses_white_background(monkeypatch):
+    import numpy as np
+    import cloudViewer as cv
+    from cloudViewer._aicore_examples import _read_image
+
+    rgba = np.array([[[10, 20, 30, 0], [40, 50, 60, 255]]], dtype=np.uint8)
+    monkeypatch.setattr(cv.io, "read_image", lambda path: rgba)
+    np.testing.assert_array_equal(_read_image("example.png", background=255),
+                                  [[[255, 255, 255], [40, 50, 60]]])
+
+
+def test_direct_image_reader_does_not_require_new_private_wheel_signature(
+        monkeypatch):
+    import numpy as np
+    from cloudViewer import _aicore_examples
+
+    common = load_example("_common")
+    monkeypatch.setattr(_aicore_examples, "_read_image", lambda path: None)
+    rgba = np.array([[[10, 20, 30, 0], [40, 50, 60, 255]]], dtype=np.uint8)
+    monkeypatch.setattr(common.cv.io, "read_image", lambda path: rgba)
+    np.testing.assert_array_equal(
+        common.read_image("sample.png", background=255),
+        [[[255, 255, 255], [40, 50, 60]]])
+
+
 @pytest.mark.parametrize("action", ["prepare", "run"])
 @pytest.mark.parametrize("failed", [False, True])
-def test_model_zoo_preserves_selection_and_error_exit(monkeypatch, tmp_path,
-                                                      action, failed):
+def test_batch_task_preserves_selection_and_error_exit(monkeypatch, tmp_path,
+                                                       action, failed):
     calls = []
 
     def execute(**kwargs):
@@ -57,8 +142,9 @@ def test_model_zoo_preserves_selection_and_error_exit(monkeypatch, tmp_path,
                          run_examples=execute,
                          ExampleRunError=BatchError)
     monkeypatch.setitem(sys.modules, "cloudViewer", SimpleNamespace(aicore=ai))
-    code = load_example("model_zoo").main([
-        action, "--tasks", "aliked,lightglue", "--models", "recipe-a,recipe-b",
+    command = [action] if action == "prepare" else []
+    code = load_example("batch_task").main(command + [
+        "--tasks", "aliked,lightglue", "--models", "recipe-a,recipe-b",
         "--keep-going", "--device", "cpu", "--output-dir",
         str(tmp_path)
     ])
@@ -161,8 +247,7 @@ def test_local_task_passes_ordered_inputs_and_options(monkeypatch):
     assert calls[0][1]["call_options"] == dict(tto_steps=2)
 
 
-@pytest.mark.parametrize("tool", ["task", "model_zoo"])
-def test_batch_tools_forward_public_options(monkeypatch, tool):
+def test_batch_tool_forwards_public_options(monkeypatch):
     calls = []
 
     def execute(**kwargs):
@@ -178,16 +263,13 @@ def test_batch_tools_forward_public_options(monkeypatch, tool):
         "--models", "all", "--session-options", '{"threads":4}',
         "--call-options", '{"threshold":0.5}'
     ]
-    module = load_example(tool)
-    code = (module.task_main("depth", args) if tool == "task" else module.main(
-        ["run", "--tasks", "depth", *args]))
+    code = load_example("batch_task").main(["run", "--tasks", "depth", *args])
     assert code == 0
     assert calls[0]["session_options"] == {"threads": 4}
     assert calls[0]["call_options"] == {"threshold": 0.5}
 
 
-@pytest.mark.parametrize("tool", ["task", "model_zoo"])
-def test_preparation_rejects_unused_session_options(monkeypatch, tool):
+def test_preparation_rejects_unused_session_options(monkeypatch):
 
     def unexpected(**kwargs):
         pytest.fail("Invalid options must fail before preparing assets")
@@ -197,19 +279,15 @@ def test_preparation_rejects_unused_session_options(monkeypatch, tool):
         example_catalog=lambda: [dict(task="depth", id="selected")])
     monkeypatch.setitem(sys.modules, "cloudViewer", SimpleNamespace(aicore=ai))
     args = ["--session-options", '{"threads":4}']
-    module = load_example(tool)
     with pytest.raises(SystemExit) as error:
-        if tool == "task":
-            module.task_main("depth", ["--prepare", *args])
-        else:
-            module.main(["prepare", *args])
+        load_example("batch_task").main(["prepare", *args])
     assert error.value.code == 2
 
 
 @pytest.mark.parametrize("path",
                          sorted(EXAMPLES.glob("*_inference.py")),
                          ids=lambda p: p.stem)
-def test_task_tool_help_without_import(path, tmp_path):
+def test_task_tool_help_without_model_loading(path, tmp_path):
     result = subprocess.run(
         [sys.executable, str(path), "--help"],
         cwd=tmp_path,
@@ -217,8 +295,36 @@ def test_task_tool_help_without_import(path, tmp_path):
         text=True)
     assert result.returncode == 0, result.stderr
     assert path.stem.removesuffix("_inference") in result.stdout
-    assert "--models" in result.stdout and "--prepare" in result.stdout
+    assert "--recipe" in result.stdout and "--threads" in result.stdout
+    assert "--save-preview" in result.stdout
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("path",
+                         sorted(EXAMPLES.glob("*_inference.py")),
+                         ids=lambda p: p.stem)
+def test_direct_task_arguments_match_parser(path):
+    # Catch misspelled/unregistered CLI attributes before costly model loading.
+    import ast
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    common = ast.parse((EXAMPLES / "_common.py").read_text(encoding="utf-8"))
+    registered, consumed = set(), set()
+    for node in [*ast.walk(tree), *ast.walk(common)]:
+        if isinstance(node, ast.Call) and isinstance(
+                node.func, ast.Attribute) and node.func.attr == "add_argument":
+            for arg in node.args:
+                if isinstance(arg, ast.Constant) and isinstance(
+                        arg.value, str) and arg.value.startswith("--"):
+                    registered.add(arg.value[2:].replace("-", "_"))
+            registered.update(
+                k.value.value
+                for k in node.keywords
+                if k.arg == "dest" and isinstance(k.value, ast.Constant))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and isinstance(
+                node.value, ast.Name) and node.value.id == "args":
+            consumed.add(node.attr)
+    assert consumed <= registered
 
 
 def test_native_tasks_have_matching_source_test_and_example_modules(ai):
@@ -232,6 +338,37 @@ def test_native_tasks_have_matching_source_test_and_example_modules(ai):
         assert (EXAMPLES / (task + "_inference.py")).is_file()
         assert (repo / "libs/cloudViewer/aicore" / task).is_dir()
         assert (repo / "libs/Python/pybind/aicore" / task).is_dir()
+
+
+@pytest.mark.parametrize("path",
+                         sorted(EXAMPLES.glob("*_inference.py")),
+                         ids=lambda path: path.stem)
+def test_no_argument_task_selects_native_default(ai, path, monkeypatch,
+                                                 tmp_path):
+    task = path.stem.removesuffix("_inference")
+    recipe = next(row for row in ai.example_catalog()
+                  if row["task"] == task and row["default"])
+    if task == "openpcdet":
+        assert recipe["class_names"] == {
+            "1": "Car",
+            "2": "Pedestrian",
+            "3": "Cyclist"
+        }
+    from cloudViewer._aicore_examples import _model_ids
+    selected = []
+
+    def stop_before_preparation(model, *args):
+        selected.append(model)
+        raise RuntimeError("default selected before preparation")
+
+    monkeypatch.setattr(ai, "prepare_model", stop_before_preparation)
+    monkeypatch.setattr(ai, "is_device_available", lambda device: True)
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(RuntimeError,
+                       match="default selected before preparation"):
+        load_example(path.stem).main([])
+    assert selected[0] in set(_model_ids(recipe["models"]))
+    assert not list(tmp_path.iterdir())
 
 
 @pytest.mark.parametrize("prepare,failed", [(False, False), (False, True),
@@ -250,7 +387,13 @@ def test_task_command_preserves_task_scope(monkeypatch, prepare, failed):
                        output_dir=output_dir,
                        on_error=on_error)
 
-    def run_examples(tasks, models, device, data_root, output_dir, on_error):
+    def run_examples(tasks,
+                     models,
+                     device,
+                     data_root,
+                     output_dir,
+                     on_error,
+                     on_result=None):
         return execute(tasks=tasks,
                        models=models,
                        device=device,
@@ -263,12 +406,13 @@ def test_task_command_preserves_task_scope(monkeypatch, prepare, failed):
         prepare_examples=prepare_examples,
         run_examples=run_examples)
     monkeypatch.setitem(sys.modules, "cloudViewer", SimpleNamespace(aicore=ai))
-    args = ["--models", "one,two", "--keep-going"]
-    if prepare:
-        args.append("--prepare")
-    code = load_example("task").task_main("aliked", args)
+    args = [
+        "prepare" if prepare else "run", "--tasks", "aliked", "--models",
+        "one,two", "--keep-going"
+    ]
+    code = load_example("batch_task").main(args)
     assert code == int(failed)
-    assert calls[0]["tasks"] == "aliked"
+    assert calls[0]["tasks"] == ["aliked"]
     assert calls[0]["models"] == ["one", "two"]
     assert calls[0]["on_error"] == "continue"
     if prepare:
@@ -289,7 +433,7 @@ def test_task_command_rejects_foreign_recipe_before_preparation(monkeypatch):
         run_recipe=unexpected)
     monkeypatch.setitem(sys.modules, "cloudViewer", SimpleNamespace(aicore=ai))
     with pytest.raises(SystemExit) as error:
-        load_example("task").task_main("aliked", ["foreign"])
+        load_example("aliked_inference").main(["--recipe", "foreign"])
     assert error.value.code == 2
 
 
@@ -493,3 +637,111 @@ def test_querysplat_refinement_archive_needs_no_pickle(monkeypatch, tmp_path,
         np.testing.assert_array_equal(saved["gaussians"], gaussians)
         np.testing.assert_array_equal(saved["losses"],
                                       [[0.1, 0.8, 0.3], [0.05, 0.9, 0.2]])
+
+
+@pytest.mark.aicore_model
+def test_direct_example_execution(recipe, data_root, model_execution, request,
+                                  tmp_path):
+    """Exercise each direct installed example, including non-image inputs.
+
+    These are functional/export checks, not task-specific numeric acceptance.
+    The native recipe fixture determines coverage; no simulated model results.
+    """
+    import json
+    import os
+    env = os.environ.copy()
+    for name in ("LD_LIBRARY_PATH", "LD_PRELOAD", "PYTHONPATH", "PYTHONHOME"):
+        env.pop(name, None)
+    env.update(OMP_NUM_THREADS="1",
+               OMP_THREAD_LIMIT="6",
+               OPENBLAS_NUM_THREADS="1",
+               MKL_NUM_THREADS="1",
+               NUMEXPR_NUM_THREADS="1")
+    command = [
+        sys.executable, "-I", "-m",
+        "cloudViewer.examples.aicore." + recipe["task"] + "_inference",
+        "--recipe", recipe["id"], "--device",
+        request.config.getoption("--aicore-device"), "--threads",
+        str(request.config.getoption("--aicore-threads")), "--save-preview",
+        "--output-dir",
+        str(tmp_path / "results")
+    ]
+    if data_root:
+        command += ["--data-root", data_root]
+    result = subprocess.run(command,
+                            cwd=tmp_path,
+                            env=env,
+                            capture_output=True,
+                            text=True,
+                            timeout=600)
+    (tmp_path / "stdout.log").write_text(result.stdout, encoding="utf-8")
+    (tmp_path / "stderr.log").write_text(result.stderr, encoding="utf-8")
+    assert result.returncode == 0, (result.returncode, result.stdout[-4000:],
+                                    result.stderr[-4000:])
+    reports = list((tmp_path / "results").glob("run-*/report.json"))
+    assert len(reports) == 1
+    rows = json.loads(reports[0].read_text(encoding="utf-8"))
+    assert rows and all(row["status"] == "ok" for row in rows)
+    for row in rows:
+        assert row["recipe"] == recipe["id"]
+        assert row["timings"]["elapsed_ms"] > 0
+        assert all(Path(path).is_file() for path in row["outputs"])
+        for output in row["outputs"]:
+            if output.endswith(".npz"):
+                import numpy as np
+                with np.load(output, allow_pickle=False) as arrays:
+                    assert all(
+                        array.dtype != object for array in arrays.values())
+    if recipe["task"] == "rmbg":
+        import numpy as np
+        import cloudViewer as cv
+        for row in rows:
+            directory = Path(row["outputs"][0]).parent
+            metadata = json.loads((directory / "result.json").read_text())
+            with np.load(directory / "arrays.npz",
+                         allow_pickle=False) as arrays:
+                alpha = arrays[metadata["alpha"]["npz_key"]]
+            rgba = np.asarray(
+                cv.io.read_image(str(directory / "foreground.png")))
+            assert rgba.shape[2] == 4
+            np.testing.assert_array_equal(rgba[:, :, 3], alpha)
+    if recipe["task"] in ("gaussian", "querysplat"):
+        ply = list((tmp_path / "results").rglob("gaussians.ply"))
+        assert len(ply) == 1 and ply[0].stat().st_size > 256
+    if recipe["task"] in ("gaussian", "openpcdet", "map_anything"):
+        assert list((tmp_path / "results").rglob("preview/*.ply"))
+    if recipe["task"] == "sam3" and "sam2" in recipe["id"]:
+        # The direct tracker example must pass prompts after refinement.
+        # Mask initialization returns an ID, not an unprompted prediction.
+        import cloudViewer as cv
+        import numpy as np
+        directory = Path(rows[0]["outputs"][0]).parent
+        metadata = json.loads((directory / "result.json").read_text())
+        with np.load(directory / "arrays.npz", allow_pickle=False) as arrays:
+            mask = arrays[metadata["masks"][0]["alpha"]["npz_key"]]
+        mask_path = tmp_path / "initial-mask.png"
+        assert cv.io.write_image(str(mask_path), cv.geometry.Image(mask))
+        prompts = ("--points", "[[100,100]]", "--refine-points", "[[110,110]]")
+        for mode, options in (("points", prompts), ("mask", ("--initial-mask",
+                                                             str(mask_path)))):
+            tracked = command.copy()
+            output_dir = tmp_path / mode
+            tracked[tracked.index("--output-dir") + 1] = str(output_dir)
+            tracked += [
+                "--track", "--input", rows[0]["input_paths"][0], "--input",
+                rows[0]["input_paths"][0], *options
+            ]
+            process = subprocess.run(tracked,
+                                     cwd=tmp_path,
+                                     env=env,
+                                     capture_output=True,
+                                     text=True,
+                                     timeout=600)
+            (tmp_path / (mode + ".log")).write_text(process.stdout +
+                                                    process.stderr,
+                                                    encoding="utf-8")
+            assert process.returncode == 0, process.stderr[-4000:]
+            tracking_report, = output_dir.glob("run-*/report.json")
+            tracking_rows = json.loads(tracking_report.read_text())
+            assert len(tracking_rows) == 2
+            assert all(row["status"] == "ok" for row in tracking_rows)

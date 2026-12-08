@@ -39,6 +39,8 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QProgressDialog>
@@ -723,6 +725,7 @@ public:
     ChatModelRow(const QString& id,
                  const QJsonObject& metadata,
                  bool favoritesSection,
+                 bool dark,
                  std::function<void()> select,
                  std::function<void(bool)> favorite,
                  QWidget* parent)
@@ -736,16 +739,17 @@ public:
         setFixedHeight(32);
         auto* layout = new QHBoxLayout(this);
         layout->setContentsMargins(8, 0, 8, 0);
+        layout->setAlignment(Qt::AlignVCenter);
         layout->addWidget(new QLabel(id, this));
         layout->addStretch();
-        auto icon = [](const QString& name) {
-            return QIcon(":/CC/plugin/qAnyLabeling/images/" + name + ".svg");
+        auto icon = [dark](const QString& name) {
+            return annotationIcon(name, dark);
         };
         auto* selected = new QLabel(this);
         selected->setFixedSize(16, 16);
         if (metadata.value("selected").toBool())
             selected->setPixmap(icon("check").pixmap(16, 16));
-        layout->addWidget(selected);
+        layout->addWidget(selected, 0, Qt::AlignVCenter);
         m_star = new QPushButton(this);
         m_star->setObjectName("ChatModelFavorite");
         m_star->setProperty("modelId", id);
@@ -755,12 +759,16 @@ public:
         m_star->setVisible(m_favorite && !favoritesSection);
         connect(m_star, &QPushButton::clicked, this,
                 [this, favorite]() { favorite(!m_favorite); });
-        layout->addWidget(m_star);
+        layout->addWidget(m_star, 0, Qt::AlignVCenter);
         if (metadata.value("vision").toBool()) {
             auto* vision = new QLabel(this);
             vision->setObjectName("ChatModelVision");
-            vision->setPixmap(icon("vision").pixmap(16, 16));
-            layout->addWidget(vision);
+            vision->setPixmap(
+                    QIcon(":/CC/plugin/qAnyLabeling/images/vision.svg")
+                            .pixmap(16, 16));
+            vision->setStyleSheet(QString("background-color: %1;")
+                                          .arg(dark ? "#2c2c2e" : "#f5f5f7"));
+            layout->addWidget(vision, 0, Qt::AlignVCenter);
         }
     }
 
@@ -811,14 +819,15 @@ public:
                         "QFrame#ChatModelRow { background-color: transparent; "
                         "border: none; border-radius: 4px; }"
                         "QFrame#ChatModelRow:hover { background-color: %2; }"
-                        "QFrame#ChatModelSeparator { color: %5; max-height: "
+                        "QFrame#ChatModelSeparator { background-color: %1; "
+                        "color: %5; max-height: "
                         "1px; }"
                         "QLabel { color: %3; background: transparent; border: "
                         "none; font-size: 11px; }"
                         "QLineEdit#ChatModelSearch { background-color: %4; "
                         "color: %3;"
                         " border: 1px solid %5; border-radius: 8px; padding: "
-                        "5px; font-size: 11px; }"
+                        "5px 5px 5px 32px; font-size: 11px; }"
                         "QLineEdit#ChatModelSearch:focus { border: 2px solid "
                         "%6; }"
                         "QScrollArea, QWidget#ChatModelContainer { "
@@ -851,8 +860,10 @@ public:
         m_search->setObjectName("ChatModelSearch");
         m_search->setPlaceholderText(chatTr("Search models"));
         m_search->setFixedHeight(32);
-        m_search->addAction(QIcon(":/CC/plugin/qAnyLabeling/images/search.svg"),
-                            QLineEdit::LeadingPosition);
+        auto* searchIcon = new QLabel(m_search);
+        searchIcon->setPixmap(annotationIcon("search", dark).pixmap(16, 16));
+        searchIcon->setFixedSize(16, 16);
+        searchIcon->move(10, (m_search->height() - searchIcon->height()) / 2);
         layout->addWidget(m_search);
         auto* scroll = new QScrollArea(this);
         scroll->setWidgetResizable(true);
@@ -880,6 +891,9 @@ public:
 
 private:
     void rebuild() {
+        const bool dark =
+                parentWidget()->palette().color(QPalette::Window).lightness() <
+                128;
         while (auto* item = m_layout->takeAt(0)) {
             if (auto* widget = item->widget()) {
                 widget->hide();
@@ -901,11 +915,40 @@ private:
             section->setContentsMargins(8, 4, 8, 4);
             auto* header = new QHBoxLayout;
             auto* icon = new QLabel(group);
-            const QString iconName = favorites ? QString("star-black.svg")
-                                               : QString(m_provider + ".png");
-            icon->setPixmap(QIcon(":/CC/plugin/qAnyLabeling/images/" + iconName)
-                                    .pixmap(16, 16));
-            icon->setFixedSize(16, 16);
+            if (favorites || m_provider == "custom") {
+                icon->setPixmap(
+                        QIcon(favorites ? ":/CC/plugin/qAnyLabeling/images/"
+                                          "star-black.svg"
+                                        : ":/CC/plugin/qAnyLabeling/images/"
+                                          "custom.png")
+                                .pixmap(16, 16));
+            } else {
+                // Source new_provider_icon: a 24px badge rendered at 2x.
+                QPixmap badge(48, 48);
+                badge.setDevicePixelRatio(2);
+                badge.fill(Qt::transparent);
+                QPainter painter(&badge);
+                painter.setRenderHint(QPainter::Antialiasing);
+                painter.setRenderHint(QPainter::SmoothPixmapTransform);
+                painter.setPen(QPen(QColor(dark ? "#3a3a3c" : "#E5E5E5"), 1));
+                painter.setBrush(Qt::white);
+                painter.drawEllipse(QRectF(0.5, 0.5, 23, 23));
+                const QRectF bounds(3, 3, 18, 18);
+                QPainterPath clip;
+                clip.addEllipse(bounds);
+                painter.setClipPath(clip);
+                const QPixmap source =
+                        annotationIcon(m_provider, dark).pixmap(36, 36);
+                QRectF target(0, 0, source.width() / 2.0,
+                              source.height() / 2.0);
+                target.moveCenter(bounds.center());
+                painter.drawPixmap(target, source, QRectF(source.rect()));
+                painter.end();
+                icon->setPixmap(badge);
+            }
+            icon->setFixedSize(24, 24);
+            icon->setAlignment(Qt::AlignCenter);
+            header->setSpacing(8);
             header->addWidget(icon);
             auto* label = new QLabel(title, group);
             label->setStyleSheet(
@@ -917,12 +960,12 @@ private:
             auto* rows = new QVBoxLayout;
             rows->setContentsMargins(0, 0, 0, 0);
             section->addLayout(rows);
-            for (auto it = m_models.begin(); it != m_models.end(); ++it) {
-                const QString id = it.key();
-                const auto metadata = it.value().toObject();
+            for (const auto& id :
+                 AnnotationChatConfig::modelOrder(m_provider, m_models)) {
+                const auto metadata = m_models.value(id).toObject();
                 if (favorites && !metadata.value("favorite").toBool()) continue;
                 auto* row = new ChatModelRow(
-                        id, metadata, favorites,
+                        id, metadata, favorites, dark,
                         [this, id]() {
                             m_select(id);
                             close();
@@ -954,30 +997,34 @@ private:
             } else
                 delete group;
         }
+        m_layout->addStretch();
         m_empty = new QLabel(chatTr("No models found."), this);
         m_empty->setObjectName("ChatModelEmpty");
         m_empty->setAlignment(Qt::AlignCenter);
         m_empty->setStyleSheet(
                 QString("color: %1; font-size: 14px; padding: 20px;")
-                        .arg(palette().color(QPalette::Window).lightness() < 128
-                                     ? "#aeaeb2"
-                                     : "#86868b"));
+                        .arg(dark ? "#aeaeb2" : "#86868b"));
         m_layout->addWidget(m_empty);
-        m_layout->addStretch();
         filter();
     }
     void filter() {
-        QSet<QWidget*> visible;
+        bool found = m_search->text().isEmpty();
         for (const auto& entry : m_rows) {
+            // Source model_items maps each id to its provider row. Favorite
+            // duplicates remain intact while any provider row matches.
+            if (entry.first->objectName() == "ChatModelFavorites") continue;
             const bool match = AnnotationChatConfig::modelNameMatches(
                     m_search->text(),
                     entry.second->property("modelId").toString());
             entry.second->setVisible(match);
-            if (match) visible.insert(entry.first);
+            found = found || match;
         }
-        for (auto* group : m_groups) group->setVisible(visible.contains(group));
-        if (m_separator) m_separator->setVisible(visible.size() == 2);
-        m_empty->setVisible(visible.isEmpty());
+        for (const auto& entry : m_rows)
+            if (entry.first->objectName() == "ChatModelFavorites")
+                entry.second->setVisible(found);
+        for (auto* group : m_groups) group->setVisible(found);
+        if (m_separator) m_separator->setVisible(found);
+        m_empty->setVisible(!found);
     }
     QString m_provider;
     QJsonObject m_models;
@@ -1153,12 +1200,7 @@ public:
                                         .toObject()
                                         .value(provider->currentText())
                                         .toObject());
-                    model->clear();
-                    for (const auto& value : models) {
-                        const auto id = value.toObject().value("id").toString();
-                        if (!id.isEmpty() && model->findText(id) < 0)
-                            model->addItem(id);
-                    }
+                    loadProvider();
                     model->setCurrentText(selected);
                     status->setText(chatTr("%1 models").arg(models.size()));
                 });
@@ -1513,6 +1555,7 @@ private:
         const auto previous =
                 providers.value(provider->currentText()).toObject();
         QJsonObject models;
+        QStringList discoveredIds;
         auto visionModels = document.value("supported_vision_models").toArray();
         for (const auto& value : AnnotationChatConfig::defaultModels()
                                          .value("supported_vision_models")
@@ -1523,6 +1566,7 @@ private:
             const auto metadata = value.toObject();
             const auto id = metadata.value("id").toString();
             if (id.isEmpty()) continue;
+            discoveredIds.append(id);
             auto entry = previous.value(id).toObject();
             if (!entry.contains("selected")) entry.insert("selected", false);
             if (!entry.contains("favorite")) entry.insert("favorite", false);
@@ -1532,7 +1576,9 @@ private:
         }
         providers.insert(provider->currentText(), models);
         document.insert("models_data", providers);
-        if (!AnnotationChatConfig::write("models.json", document, &error)) {
+        if (!AnnotationChatConfig::write("models.json", document, &error,
+                                         provider->currentText(),
+                                         discoveredIds)) {
             status->setText(error);
             return false;
         }
@@ -1554,10 +1600,11 @@ private:
                                     .value(m_loadedProvider)
                                     .toObject();
         QString selected;
-        for (auto it = models.begin(); it != models.end(); ++it) {
-            model->addItem(it.key());
-            if (it.value().toObject().value("selected").toBool())
-                selected = it.key();
+        for (const auto& id :
+             AnnotationChatConfig::modelOrder(m_loadedProvider, models)) {
+            model->addItem(id);
+            if (models.value(id).toObject().value("selected").toBool())
+                selected = id;
         }
         const auto parameters = m_models.value("settings").toObject();
         if (parameters.value("provider").toString() == m_loadedProvider)

@@ -16,13 +16,68 @@ PACK_SCRIPT = Path(__file__).with_name("pack_ubuntu.sh")
     "requires Linux and a C compiler")
 class PackUbuntuTest(unittest.TestCase):
 
+    def test_explicit_cuda_toolkit_overrides_older_module_runpath(self):
+        env = os.environ.copy()
+        env.pop("LD_LIBRARY_PATH", None)
+        env.pop("LD_PRELOAD", None)
+        with tempfile.TemporaryDirectory(prefix="acv cuda pack ") as directory:
+            root = Path(directory)
+            current, older, stage = (
+                root / name for name in ("current", "older", "stage"))
+            for path in (current, older, stage):
+                path.mkdir()
+            soname = "libcudart.so.11.0"
+            for folder, version in ((current, 118), (older, 111)):
+                source = folder / "runtime.c"
+                source.write_text(
+                    f"int acv_cuda_version(void) {{ return {version}; }}\n")
+                subprocess.run([
+                    "cc", "-shared", "-fPIC",
+                    str(source), "-Wl,-soname," + soname, "-o",
+                    str(folder / soname)
+                ],
+                               check=True,
+                               env=env)
+            source = root / "module.c"
+            source.write_text(
+                "extern int acv_cuda_version(void);\n"
+                "int acv_module(void) { return acv_cuda_version(); }\n")
+            module = root / "libggml-cuda.so"
+            subprocess.run([
+                "cc", "-shared", "-fPIC",
+                str(source), "-L" + str(current), "-l:" + soname,
+                "-Wl,-rpath," + str(older), "-o",
+                str(module)
+            ],
+                           check=True,
+                           env=env)
+            subprocess.run([
+                "bash",
+                str(PACK_SCRIPT.with_name("bundle_cuda_runtime.sh")),
+                str(module),
+                str(stage),
+                str(current)
+            ],
+                           check=True,
+                           env=env,
+                           capture_output=True,
+                           text=True)
+            self.assertEqual((stage / soname).read_bytes(),
+                             (current / soname).read_bytes())
+
     def test_transitive_origin_keeps_source_library(self):
         self.check_source_library("$ORIGIN", False)
 
     def test_root_resolution_wins_over_child_runpath(self):
         self.check_source_library("fallback", True)
 
-    def check_source_library(self, parent_runpath, direct_leaf):
+    def test_staged_runtime_resolves_sibling_from_build_directory(self):
+        self.check_source_library("$ORIGIN", False, staged_parent=True)
+
+    def check_source_library(self,
+                             parent_runpath,
+                             direct_leaf,
+                             staged_parent=False):
         env = os.environ.copy()
         env.pop("LD_LIBRARY_PATH", None)
         env.pop("LD_PRELOAD", None)
@@ -71,12 +126,15 @@ class PackUbuntuTest(unittest.TestCase):
                 "-lacv_pack_parent", "-Wl,-rpath," + str(source), "-o",
                 str(program)
             ])
+            if staged_parent:
+                shutil.copy2(source / "libacv_pack_parent.so", stage)
+            extra_paths = (str(source) + ":" +
+                           str(fallback) if staged_parent else str(fallback))
             run([
                 "bash",
                 str(PACK_SCRIPT),
                 str(program),
-                str(stage),
-                str(fallback)
+                str(stage), extra_paths
             ])
             self.assertEqual((source / "libacv_pack_leaf.so").read_bytes(),
                              (stage / "libacv_pack_leaf.so").read_bytes(),

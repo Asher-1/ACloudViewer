@@ -535,6 +535,18 @@ extern "C" AICORE_CAPI const char* aicore_example_catalog_json(void) {
                             variables.insert(name, match.captured(name));
                     auto recipe =
                             resolveExampleValue(source, variables).toObject();
+                    const QString label_set =
+                            recipe.take("label_set").toString();
+                    if (!label_set.isEmpty()) {
+                        const auto names = document.value("label_sets")
+                                                   .toObject()
+                                                   .value(label_set)
+                                                   .toObject();
+                        if (names.isEmpty())
+                            throw std::runtime_error(
+                                    "unknown example label set");
+                        recipe.insert("class_names", names);
+                    }
                     recipe.remove("selector");
                     recipe.remove("default_model");
                     recipe.remove("default_enabled");

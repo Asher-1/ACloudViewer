@@ -8,8 +8,25 @@
 
 import ast
 import inspect
+import os
+import subprocess
+import sys
 import numpy as np
 import pytest
+
+
+def test_cpu_fallback_matches_wheel_features():
+    result = subprocess.run([
+        sys.executable, "-c", "import cloudViewer as cv; "
+        "assert cv.__DEVICE_API__ == 'cpu'; "
+        "assert cv._build_config['BUILD_GUI'] == "
+        "hasattr(cv.visualization, 'gui')"
+    ],
+                            env=dict(os.environ, CUDA_VISIBLE_DEVICES="-1"),
+                            capture_output=True,
+                            text=True,
+                            timeout=60)
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_session_lifetime_surface(session_type):
@@ -28,6 +45,8 @@ def test_session_help(session_type):
                                              "").partition("\n\n")
         assert signature and separator and description.strip(), (
             session_type.__name__, name, "signature-only or missing help")
+    assert "device: str = 'auto'" in inspect.getdoc(session_type.__init__), (
+        session_type.__name__, "sessions must defer device selection to AICore")
 
 
 def test_missing_local_model_fails_without_download(session_type, tmp_path,
@@ -93,4 +112,7 @@ def test_public_devices(ai):
     assert all(
         row["label"] and ai.is_device_available(row["id"]) for row in rows)
     assert sum(row["is_default"] for row in rows) == 1
-    assert ai.auto_device_order()
+    assert next(row["id"] for row in rows if row["is_default"]) == "auto"
+    assert ai.is_device_available("auto")
+    assert ai.auto_device_order().endswith("CPU")
+    assert not ai.is_device_available("cuda:9999")

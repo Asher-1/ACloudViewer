@@ -172,6 +172,19 @@ QVector<QVector<QPointF>> externalMaskContours(const uint8_t* data,
     return contours;
 }
 
+QVector<QPointF> largestExternalMaskContour(const uint8_t* data,
+                                            int width,
+                                            int height,
+                                            size_t rowStride) {
+    const auto contours = externalMaskContours(data, width, height, rowStride);
+    const auto largest = std::max_element(contours.cbegin(), contours.cend(),
+                                          [](const auto& a, const auto& b) {
+                                              return std::abs(signedArea(a)) <
+                                                     std::abs(signedArea(b));
+                                          });
+    return largest == contours.cend() ? QVector<QPointF>{} : *largest;
+}
+
 QVector<QPointF> approximateMaskContour(const QVector<QPointF>& contour,
                                         double epsilonFactor) {
     const int count = contour.size();

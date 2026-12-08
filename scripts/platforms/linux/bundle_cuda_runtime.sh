@@ -88,7 +88,11 @@ copy_real_file() {
 library_refs() {
     # ldd appends a load address to resolved paths. Strip only that suffix,
     # retaining spaces in paths and unresolved sonames for the search fallback.
-    ldd "$1" 2>/dev/null | sed -n -E \
+    local search_paths="${LD_LIBRARY_PATH:-}"
+    if [ -n "$EXTRA_LIB_DIRS" ]; then
+        search_paths="$EXTRA_LIB_DIRS${search_paths:+:$search_paths}"
+    fi
+    LD_LIBRARY_PATH="$search_paths" ldd "$1" 2>/dev/null | sed -n -E \
         -e 's/[[:space:]]+\(0x[[:xdigit:]]+\)[[:space:]]*$//' \
         -e 's/^[[:space:]]*([A-Za-z0-9._+-]+\.so[^ ]*)[[:space:]]*=>[[:space:]]*(\/.*)$/\2/p' \
         -e 's/^[[:space:]]*([A-Za-z0-9._+-]+\.so[^ ]*)[[:space:]]*=>[[:space:]]*not found[[:space:]]*$/\1/p'

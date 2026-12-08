@@ -4,20 +4,91 @@
 # Copyright (c) 2018-2024 www.cloudViewer.org
 # SPDX-License-Identifier: MIT
 # ----------------------------------------------------------------------------
-"""Run openpcdet recipes, local inputs or batches through the public API."""
+"""LiDAR detection from float32 (N,D), or calibrated camera/LiDAR scene fusion."""
 
+import json
 from pathlib import Path
-import sys
+
+import cloudViewer as cv
+import numpy as np
 
 if __package__ in (None, ""):
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from task import task_main
+    from _common import parser_for, select_recipe, input_paths, read_image, show_result
 else:
-    from .task import task_main
+    from ._common import parser_for, select_recipe, input_paths, read_image, show_result
 
 
 def main(argv=None):
-    return task_main("openpcdet", argv)
+    parser = parser_for("openpcdet", __doc__)
+    parser.add_argument("--point-dimension",
+                        type=int,
+                        help="D from model contract, usually 4 or 5")
+    args = parser.parse_args(argv)
+    recipe = select_recipe(parser, args, "openpcdet")
+    if recipe is None:
+        return 0
+    model_path = cv.aicore.prepare_model(recipe["models"]["model_path"],
+                                         args.data_root)
+    paths = input_paths(args, recipe)
+    dimension = args.point_dimension or recipe.get("call", {}).get(
+        "point_dimension", 4)
+    with cv.aicore.OpenPCDetSession(model_path,
+                                    device=args.device,
+                                    threads=args.threads) as session:
+        if recipe["method"] == "detect_scene":
+            if len(paths) != 2:
+                parser.error(
+                    "Scene fusion requires --input points.bin --input scene.json"
+                )
+            points = np.fromfile(paths[0], dtype="<f4").reshape(-1, dimension)
+            scene = Path(paths[1])
+            metadata = json.loads(scene.read_text(encoding="utf-8"))
+            cameras, height, width, channels = [
+                metadata[k] for k in ("num_cameras", "image_height",
+                                      "image_width", "image_channels")
+            ]
+
+            def read_scene(name, shape):
+                return np.fromfile(scene.parent / name,
+                                   dtype="<f4").reshape(shape)
+
+            # Native scene fixtures use float32 NHWC, with calibrated 4x4 matrices.
+            images = read_scene("images.bin",
+                                (cameras, height, width, channels))
+            detected = session.detect_scene(
+                points,
+                images=images,
+                lidar_to_image=read_scene("lidar_to_image.bin",
+                                          (cameras, 4, 4)),
+                camera_to_lidar=read_scene("camera_to_lidar.bin",
+                                           (cameras, 4, 4)),
+                camera_intrinsics=read_scene("camera_intrinsics.bin",
+                                             (cameras, 4, 4)),
+                image_augmentation=read_scene("image_aug.bin", (cameras, 4, 4)),
+                lidar_augmentation=read_scene("lidar_aug.bin", (4, 4)))
+            show_result(
+                args, recipe,
+                dict(boxes=detected.boxes,
+                     points=points[:, :3],
+                     intensity=points[:, 3],
+                     labels=detected.labels,
+                     timings=detected.timings), paths,
+                list(
+                    np.ascontiguousarray(np.clip(images * 255, 0, 255),
+                                         dtype=np.uint8)))
+        else:
+            for path in paths:
+                points = np.fromfile(path, dtype="<f4").reshape(-1, dimension)
+                detected = session.detect(points)
+                # Preserve reflectance alongside XYZ for the point-cloud preview.
+                show_result(
+                    args, recipe,
+                    dict(boxes=detected.boxes,
+                         points=points[:, :3],
+                         intensity=points[:, 3],
+                         labels=detected.labels,
+                         timings=detected.timings), [path])
+    return 0
 
 
 if __name__ == "__main__":

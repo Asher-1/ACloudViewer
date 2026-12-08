@@ -73,6 +73,10 @@ TEST(MaskPolygon, RefinedContourKeepsSourceOrderAndFiltersSmallFragments) {
     EXPECT_EQ(contours.last(),
               (QVector<QPointF>{QPointF(1, 1), QPointF(1, 10), QPointF(10, 10),
                                 QPointF(10, 1)}));
+    EXPECT_EQ(approximateMaskContour(largestExternalMaskContour(
+                                             mask.data(), width, height, width),
+                                     .005),
+              contours.last());
 }
 
 TEST(MaskPolygon, SelectsLargestExternalContourWithoutFillingHole) {
@@ -111,6 +115,8 @@ TEST(MaskPolygon, RejectsInvalidMaskViews) {
     EXPECT_TRUE(largestMaskPolygon(mask.data(), width, height, 2).isEmpty());
     EXPECT_TRUE(externalMaskContours(nullptr, width, height, stride).isEmpty());
     EXPECT_TRUE(externalMaskContours(mask.data(), width, height, 2).isEmpty());
+    EXPECT_TRUE(largestExternalMaskContour(nullptr, width, height, stride)
+                        .isEmpty());
 }
 
 TEST(MaskPolygon, AutomaticMasksFilterContourAreaBeforeApproximation) {

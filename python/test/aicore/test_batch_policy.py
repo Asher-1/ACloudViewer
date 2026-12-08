@@ -312,7 +312,7 @@ def test_custom_recipe_reuses_owner_and_skips_sample_downloads(tmp_path):
     assert row["status"] == "ok" and row["recipe"] == "depth/one"
     assert models == ["one", "shared"] and samples == []
     assert closed == ["/verified/one"]
-    read.assert_called_once_with(str(image.resolve()))
+    read.assert_called_once_with(str(image.resolve()), background=None)
     assert ai.example_catalog() == catalog
 
 

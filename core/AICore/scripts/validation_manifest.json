@@ -5473,6 +5473,695 @@
       ]
     },
     {
+      "id": "yolov8-sam2-base-plus-f16-bus-source",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov8s-f16.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "objects-detection-samples",
+        "yolov8s-xanylabeling-checkpoint",
+        "sam2-base-plus-source-encoder",
+        "sam2-base-plus-source-decoder"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{yolo_image}",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov8s_sam2_hiera_base.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov8s-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "e67a2801da67ce55d2c3ae4d80e310120f2e5cfc58ac9474933ff5a62ff475a0",
+        "--confidence",
+        "0.25",
+        "--iou",
+        "0.45",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--sam2-model",
+        "{assets}/sam3_models/sam2.1_hiera_base_plus_f16.gguf",
+        "--sam2-encoder",
+        "{assets}/framework_references/sam2.1_hiera_base_plus.encoder.onnx",
+        "--sam2-encoder-sha256",
+        "382c22258951c04a0507b904212268cb50684ffd9be0e265f1468ef8cfa4b342",
+        "--sam2-decoder",
+        "{assets}/framework_references/sam2.1_hiera_base_plus.decoder.onnx",
+        "--sam2-decoder-sha256",
+        "3e82c879cefb28eff148850ae0cca890b3c3e80b3af5cc7bff7df28cd0209736"
+      ],
+      "accuracy_gate": "Pinned original YOLOv8/SAM2 wrapper with independently executed ONNX exports: unchanged per-detection bounds, integer box prompts, exact detection order, binary source masks, mask IoU >= 0.98 and repeat fingerprints. Annotation geometry and installed-plugin workflow need separate acceptance.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:yolov8s-r20230520:e67a2801da67ce55d2c3ae4d80e310120f2e5cfc58ac9474933ff5a62ff475a0:sam2.1-base-plus-v2.5.0",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": ">",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "minimum_iou",
+            "op": ">=",
+            "value": 0.9
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.02
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "<=",
+            "value": 2.5
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "minimum_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "ordered_composition_equal",
+            "op": "==",
+            "value": 1
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "required_globs": [
+        "sam3_models/sam2.1_hiera_base_plus_f16.gguf"
+      ]
+    },
+    {
+      "id": "yolov8-sam2-base-plus-f16-bus-filter-source",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov8s-f16.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "objects-detection-samples",
+        "yolov8s-xanylabeling-checkpoint",
+        "sam2-base-plus-source-encoder",
+        "sam2-base-plus-source-decoder"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{yolo_image}",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov8s_sam2_hiera_base.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov8s-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "e67a2801da67ce55d2c3ae4d80e310120f2e5cfc58ac9474933ff5a62ff475a0",
+        "--confidence",
+        "0.25",
+        "--iou",
+        "0.45",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--sam2-model",
+        "{assets}/sam3_models/sam2.1_hiera_base_plus_f16.gguf",
+        "--sam2-encoder",
+        "{assets}/framework_references/sam2.1_hiera_base_plus.encoder.onnx",
+        "--sam2-encoder-sha256",
+        "382c22258951c04a0507b904212268cb50684ffd9be0e265f1468ef8cfa4b342",
+        "--sam2-decoder",
+        "{assets}/framework_references/sam2.1_hiera_base_plus.decoder.onnx",
+        "--sam2-decoder-sha256",
+        "3e82c879cefb28eff148850ae0cca890b3c3e80b3af5cc7bff7df28cd0209736",
+        "--filter-class",
+        "bus"
+      ],
+      "accuracy_gate": "Pinned original YOLOv8/SAM2 wrapper with independently executed ONNX exports: unchanged per-detection bounds, integer box prompts, exact detection order, binary source masks, mask IoU >= 0.98 and repeat fingerprints. Annotation geometry and installed-plugin workflow need separate acceptance.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:yolov8s-r20230520:e67a2801da67ce55d2c3ae4d80e310120f2e5cfc58ac9474933ff5a62ff475a0:sam2.1-base-plus-v2.5.0",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "minimum_iou",
+            "op": ">=",
+            "value": 0.9
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.02
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "<=",
+            "value": 2.5
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "minimum_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "ordered_composition_equal",
+            "op": "==",
+            "value": 1
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "required_globs": [
+        "sam3_models/sam2.1_hiera_base_plus_f16.gguf"
+      ]
+    },
+    {
+      "id": "yolov8-sam2-base-plus-f16-empty-source",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov8s-f16.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "objects-detection-samples",
+        "yolov8s-xanylabeling-checkpoint",
+        "sam2-base-plus-source-encoder",
+        "sam2-base-plus-source-decoder"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{yolo_image}",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov8s_sam2_hiera_base.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov8s-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "e67a2801da67ce55d2c3ae4d80e310120f2e5cfc58ac9474933ff5a62ff475a0",
+        "--confidence",
+        "0.25",
+        "--iou",
+        "0.45",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--sam2-model",
+        "{assets}/sam3_models/sam2.1_hiera_base_plus_f16.gguf",
+        "--sam2-encoder",
+        "{assets}/framework_references/sam2.1_hiera_base_plus.encoder.onnx",
+        "--sam2-encoder-sha256",
+        "382c22258951c04a0507b904212268cb50684ffd9be0e265f1468ef8cfa4b342",
+        "--sam2-decoder",
+        "{assets}/framework_references/sam2.1_hiera_base_plus.decoder.onnx",
+        "--sam2-decoder-sha256",
+        "3e82c879cefb28eff148850ae0cca890b3c3e80b3af5cc7bff7df28cd0209736",
+        "--synthetic-negative"
+      ],
+      "accuracy_gate": "Pinned original YOLOv8/SAM2 wrapper with independently executed ONNX exports: unchanged per-detection bounds, integer box prompts, exact detection order, binary source masks, mask IoU >= 0.98 and repeat fingerprints. Annotation geometry and installed-plugin workflow need separate acceptance.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:yolov8s-r20230520:e67a2801da67ce55d2c3ae4d80e310120f2e5cfc58ac9474933ff5a62ff475a0:sam2.1-base-plus-v2.5.0",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.02
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "<=",
+            "value": 2.5
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "minimum_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "ordered_composition_equal",
+            "op": "==",
+            "value": 1
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "required_globs": [
+        "sam3_models/sam2.1_hiera_base_plus_f16.gguf"
+      ]
+    },
+    {
+      "id": "yolov8-sam2-base-plus-q8_0-bus-source",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov8s-q8_0.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "objects-detection-samples",
+        "yolov8s-xanylabeling-checkpoint",
+        "sam2-base-plus-source-encoder",
+        "sam2-base-plus-source-decoder"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{yolo_image}",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov8s_sam2_hiera_base.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov8s-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "e67a2801da67ce55d2c3ae4d80e310120f2e5cfc58ac9474933ff5a62ff475a0",
+        "--confidence",
+        "0.25",
+        "--iou",
+        "0.45",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--sam2-model",
+        "{assets}/sam3_models/sam2.1_hiera_base_plus_q8_0.gguf",
+        "--sam2-encoder",
+        "{assets}/framework_references/sam2.1_hiera_base_plus.encoder.onnx",
+        "--sam2-encoder-sha256",
+        "382c22258951c04a0507b904212268cb50684ffd9be0e265f1468ef8cfa4b342",
+        "--sam2-decoder",
+        "{assets}/framework_references/sam2.1_hiera_base_plus.decoder.onnx",
+        "--sam2-decoder-sha256",
+        "3e82c879cefb28eff148850ae0cca890b3c3e80b3af5cc7bff7df28cd0209736"
+      ],
+      "accuracy_gate": "Pinned original YOLOv8/SAM2 wrapper with independently executed ONNX exports: unchanged per-detection bounds, integer box prompts, exact detection order, binary source masks, mask IoU >= 0.98 and repeat fingerprints. Annotation geometry and installed-plugin workflow need separate acceptance.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:yolov8s-r20230520:e67a2801da67ce55d2c3ae4d80e310120f2e5cfc58ac9474933ff5a62ff475a0:sam2.1-base-plus-v2.5.0",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": ">",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "minimum_iou",
+            "op": ">=",
+            "value": 0.9
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.02
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "<=",
+            "value": 2.5
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "minimum_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "ordered_composition_equal",
+            "op": "==",
+            "value": 1
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "light_globs": [
+        "yolo_models/yolov8s-q8_0.gguf"
+      ],
+      "required_globs": [
+        "sam3_models/sam2.1_hiera_base_plus_q8_0.gguf"
+      ]
+    },
+    {
+      "id": "yolov8-sam2-base-plus-q8_0-bus-filter-source",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov8s-q8_0.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "objects-detection-samples",
+        "yolov8s-xanylabeling-checkpoint",
+        "sam2-base-plus-source-encoder",
+        "sam2-base-plus-source-decoder"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{yolo_image}",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov8s_sam2_hiera_base.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov8s-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "e67a2801da67ce55d2c3ae4d80e310120f2e5cfc58ac9474933ff5a62ff475a0",
+        "--confidence",
+        "0.25",
+        "--iou",
+        "0.45",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--sam2-model",
+        "{assets}/sam3_models/sam2.1_hiera_base_plus_q8_0.gguf",
+        "--sam2-encoder",
+        "{assets}/framework_references/sam2.1_hiera_base_plus.encoder.onnx",
+        "--sam2-encoder-sha256",
+        "382c22258951c04a0507b904212268cb50684ffd9be0e265f1468ef8cfa4b342",
+        "--sam2-decoder",
+        "{assets}/framework_references/sam2.1_hiera_base_plus.decoder.onnx",
+        "--sam2-decoder-sha256",
+        "3e82c879cefb28eff148850ae0cca890b3c3e80b3af5cc7bff7df28cd0209736",
+        "--filter-class",
+        "bus"
+      ],
+      "accuracy_gate": "Pinned original YOLOv8/SAM2 wrapper with independently executed ONNX exports: unchanged per-detection bounds, integer box prompts, exact detection order, binary source masks, mask IoU >= 0.98 and repeat fingerprints. Annotation geometry and installed-plugin workflow need separate acceptance.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:yolov8s-r20230520:e67a2801da67ce55d2c3ae4d80e310120f2e5cfc58ac9474933ff5a62ff475a0:sam2.1-base-plus-v2.5.0",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "minimum_iou",
+            "op": ">=",
+            "value": 0.9
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.02
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "<=",
+            "value": 2.5
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "minimum_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "ordered_composition_equal",
+            "op": "==",
+            "value": 1
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "required_globs": [
+        "sam3_models/sam2.1_hiera_base_plus_q8_0.gguf"
+      ]
+    },
+    {
+      "id": "yolov8-sam2-base-plus-q8_0-empty-source",
+      "task": "yolo",
+      "model_glob": "yolo_models/yolov8s-q8_0.gguf",
+      "for_each_model": true,
+      "input_ids": [
+        "objects-detection-samples",
+        "yolov8s-xanylabeling-checkpoint",
+        "sam2-base-plus-source-encoder",
+        "sam2-base-plus-source-decoder"
+      ],
+      "executable": "python",
+      "args": [
+        "{repo}/core/AICore/tests/yolo/test_yolo_official_reference.py",
+        "--build",
+        "{build}",
+        "--model",
+        "{model}",
+        "--image",
+        "{yolo_image}",
+        "--reference-kind",
+        "xanylabeling",
+        "--source",
+        "{reference:xanylabeling}",
+        "--source-revision",
+        "52017c623014d5c8f23bce90761d9f1df9a8a9e1",
+        "--source-config",
+        "yolov8s_sam2_hiera_base.yaml",
+        "--checkpoint",
+        "{assets}/framework_references/yolov8s-xanylabeling.onnx",
+        "--checkpoint-sha256",
+        "e67a2801da67ce55d2c3ae4d80e310120f2e5cfc58ac9474933ff5a62ff475a0",
+        "--confidence",
+        "0.25",
+        "--iou",
+        "0.45",
+        "--backend",
+        "{backend}",
+        "--threads",
+        "{threads}",
+        "--warmups",
+        "{warmup_runs}",
+        "--repeats",
+        "{inference_runs}",
+        "--json-out",
+        "{scenario_report}",
+        "--sam2-model",
+        "{assets}/sam3_models/sam2.1_hiera_base_plus_q8_0.gguf",
+        "--sam2-encoder",
+        "{assets}/framework_references/sam2.1_hiera_base_plus.encoder.onnx",
+        "--sam2-encoder-sha256",
+        "382c22258951c04a0507b904212268cb50684ffd9be0e265f1468ef8cfa4b342",
+        "--sam2-decoder",
+        "{assets}/framework_references/sam2.1_hiera_base_plus.decoder.onnx",
+        "--sam2-decoder-sha256",
+        "3e82c879cefb28eff148850ae0cca890b3c3e80b3af5cc7bff7df28cd0209736",
+        "--synthetic-negative"
+      ],
+      "accuracy_gate": "Pinned original YOLOv8/SAM2 wrapper with independently executed ONNX exports: unchanged per-detection bounds, integer box prompts, exact detection order, binary source masks, mask IoU >= 0.98 and repeat fingerprints. Annotation geometry and installed-plugin workflow need separate acceptance.",
+      "accuracy": {
+        "reference": "upstream",
+        "reference_id": "xanylabeling@52017c623014d5c8f23bce90761d9f1df9a8a9e1:yolov8s-r20230520:e67a2801da67ce55d2c3ae4d80e310120f2e5cfc58ac9474933ff5a62ff475a0:sam2.1-base-plus-v2.5.0",
+        "checks": [
+          {
+            "metric": "reference_count",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_reference",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "unmatched_candidate",
+            "op": "==",
+            "value": 0
+          },
+          {
+            "metric": "maximum_score_error",
+            "op": "<=",
+            "value": 0.02
+          },
+          {
+            "metric": "maximum_center_error_px",
+            "op": "<=",
+            "value": 2.5
+          },
+          {
+            "metric": "stable",
+            "op": "==",
+            "value": 1
+          },
+          {
+            "metric": "minimum_mask_iou",
+            "op": ">=",
+            "value": 0.98
+          },
+          {
+            "metric": "ordered_composition_equal",
+            "op": "==",
+            "value": 1
+          }
+        ]
+      },
+      "fingerprint_policy": "exact",
+      "metric_parser": "generic",
+      "required_globs": [
+        "sam3_models/sam2.1_hiera_base_plus_q8_0.gguf"
+      ]
+    },
+    {
       "id": "yolov8s-xanylabeling-low-threshold-f32",
       "task": "yolo",
       "model_glob": "yolo_models/yolov8s-f32.gguf",
@@ -19615,7 +20304,7 @@
         "--rec-source-sha256",
         "9ef676d6ed3c88256a2d92c640c44f25b0c40947e111b14b8be8f594091563e6",
         "--dictionary",
-        "{reference:xanylabeling}/anylabeling/services/auto_labeling/configs/ppocr/ppocrv6_tiny_dict.txt",
+        "{assets}/ocr_dictionaries/ppocrv6_tiny_dict.txt",
         "--dictionary-sha256",
         "c5cbe34ef40c29c4df07ed012bf96569cb69a2d2a01a07027e9f13cb832bd9cd",
         "--source-benchmark-root",
@@ -19624,7 +20313,8 @@
       "input_ids": [
         "ocr-onnx-ppocr-cls",
         "ppocr-testdata",
-        "ocr-onnx-ppocrv6-tiny-rec"
+        "ocr-onnx-ppocrv6-tiny-rec",
+        "ppocrv6-tiny-dictionary"
       ],
       "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
       "accuracy": {
@@ -19691,7 +20381,7 @@
         "--rec-source-sha256",
         "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
         "--dictionary",
-        "{reference:xanylabeling}/anylabeling/services/auto_labeling/configs/ppocr/ppocrv6_dict.txt",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt",
         "--dictionary-sha256",
         "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
         "--source-benchmark-root",
@@ -19700,7 +20390,8 @@
       "input_ids": [
         "ocr-onnx-ppocr-cls",
         "ppocr-testdata",
-        "ocr-onnx-ppocrv6-small-rec"
+        "ocr-onnx-ppocrv6-small-rec",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
       "accuracy": {
@@ -19767,7 +20458,7 @@
         "--rec-source-sha256",
         "9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba",
         "--dictionary",
-        "{reference:xanylabeling}/anylabeling/services/auto_labeling/configs/ppocr/ppocrv6_dict.txt",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt",
         "--dictionary-sha256",
         "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
         "--source-benchmark-root",
@@ -19776,7 +20467,8 @@
       "input_ids": [
         "ocr-onnx-ppocr-cls",
         "ppocr-testdata",
-        "ocr-onnx-ppocrv6-medium-rec"
+        "ocr-onnx-ppocrv6-medium-rec",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
       "accuracy": {
@@ -19907,13 +20599,16 @@
         "--report",
         "{scenario_report}",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_tiny_dict.txt"
       ],
       "input_ids": [
         "ppocr-testdata",
         "ocr-onnx-ppocrv6-tiny-det",
         "ocr-onnx-ppocrv6-tiny-rec",
-        "ocr-onnx-ppocr-cls"
+        "ocr-onnx-ppocr-cls",
+        "ppocrv6-tiny-dictionary"
       ],
       "accuracy_gate": "One pinned real page vs unmodified source TextSystem: same retained count and exact text, max quad coordinate error <=2 pixels, two calls through padded BGR C ABI. Not dataset accuracy or release performance.",
       "accuracy": {
@@ -19985,13 +20680,16 @@
         "--report",
         "{scenario_report}",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ppocr-testdata",
         "ocr-onnx-ppocrv6-small-det",
         "ocr-onnx-ppocrv6-small-rec",
-        "ocr-onnx-ppocr-cls"
+        "ocr-onnx-ppocr-cls",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "One pinned real page vs unmodified source TextSystem: same retained count and exact text, max quad coordinate error <=2 pixels, two calls through padded BGR C ABI. Not dataset accuracy or release performance.",
       "accuracy": {
@@ -20063,13 +20761,16 @@
         "--report",
         "{scenario_report}",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ppocr-testdata",
         "ocr-onnx-ppocrv6-medium-det",
         "ocr-onnx-ppocrv6-medium-rec",
-        "ocr-onnx-ppocr-cls"
+        "ocr-onnx-ppocr-cls",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "One pinned real page vs unmodified source TextSystem: same retained count and exact text, max quad coordinate error <=2 pixels, two calls through padded BGR C ABI. Not dataset accuracy or release performance.",
       "accuracy": {
@@ -20783,13 +21484,16 @@
         "{scenario_report}",
         "--selected-regions",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_tiny_dict.txt"
       ],
       "input_ids": [
         "ppocr-testdata",
         "ocr-onnx-ppocrv6-tiny-det",
         "ocr-onnx-ppocrv6-tiny-rec",
-        "ocr-onnx-ppocr-cls"
+        "ocr-onnx-ppocr-cls",
+        "ppocrv6-tiny-dictionary"
       ],
       "accuracy_gate": "Ten selected real-page regions vs source TextSystem: skewed quad, triangle, polygon, fractional and border-crossing coordinates, reversed input/reading order; exact text, quad error <=0.001, two calls. Reject nonfinite/out-of-int32/short polygons and preserve degenerate slots. Not dataset accuracy or release performance.",
       "accuracy": {
@@ -20862,13 +21566,16 @@
         "{scenario_report}",
         "--selected-regions",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ppocr-testdata",
         "ocr-onnx-ppocrv6-small-det",
         "ocr-onnx-ppocrv6-small-rec",
-        "ocr-onnx-ppocr-cls"
+        "ocr-onnx-ppocr-cls",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Ten selected real-page regions vs source TextSystem: skewed quad, triangle, polygon, fractional and border-crossing coordinates, reversed input/reading order; exact text, quad error <=0.001, two calls. Reject nonfinite/out-of-int32/short polygons and preserve degenerate slots. Not dataset accuracy or release performance.",
       "accuracy": {
@@ -20941,13 +21648,16 @@
         "{scenario_report}",
         "--selected-regions",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ppocr-testdata",
         "ocr-onnx-ppocrv6-medium-det",
         "ocr-onnx-ppocrv6-medium-rec",
-        "ocr-onnx-ppocr-cls"
+        "ocr-onnx-ppocr-cls",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Ten selected real-page regions vs source TextSystem: skewed quad, triangle, polygon, fractional and border-crossing coordinates, reversed input/reading order; exact text, quad error <=0.001, two calls. Reject nonfinite/out-of-int32/short polygons and preserve degenerate slots. Not dataset accuracy or release performance.",
       "accuracy": {
@@ -23674,13 +24384,16 @@
         "--image-root",
         "{assets}/ocr_det_dataset_examples",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_tiny_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-tiny-det",
         "ocr-onnx-ppocrv6-tiny-rec",
         "ocr-onnx-ppocr-cls",
-        "ocr-detection-labelled-50"
+        "ocr-detection-labelled-50",
+        "ppocrv6-tiny-dictionary"
       ],
       "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
       "accuracy": {
@@ -23770,13 +24483,16 @@
         "--image-root",
         "{assets}/ocr_det_dataset_examples",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_tiny_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-tiny-det",
         "ocr-onnx-ppocrv6-tiny-rec",
         "ocr-onnx-ppocr-cls",
-        "ocr-detection-labelled-50"
+        "ocr-detection-labelled-50",
+        "ppocrv6-tiny-dictionary"
       ],
       "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
       "accuracy": {
@@ -23865,13 +24581,16 @@
         "--image-root",
         "{assets}/ocr_det_dataset_examples",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-small-det",
         "ocr-onnx-ppocrv6-small-rec",
         "ocr-onnx-ppocr-cls",
-        "ocr-detection-labelled-50"
+        "ocr-detection-labelled-50",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
       "accuracy": {
@@ -23960,13 +24679,16 @@
         "--image-root",
         "{assets}/ocr_det_dataset_examples",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-small-det",
         "ocr-onnx-ppocrv6-small-rec",
         "ocr-onnx-ppocr-cls",
-        "ocr-detection-labelled-50"
+        "ocr-detection-labelled-50",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
       "accuracy": {
@@ -24055,13 +24777,16 @@
         "--image-root",
         "{assets}/ocr_det_dataset_examples",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-small-det",
         "ocr-onnx-ppocrv6-small-rec",
         "ocr-onnx-ppocr-cls",
-        "ocr-detection-labelled-50"
+        "ocr-detection-labelled-50",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
       "accuracy": {
@@ -24150,13 +24875,16 @@
         "--image-root",
         "{assets}/ocr_det_dataset_examples",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-medium-det",
         "ocr-onnx-ppocrv6-medium-rec",
         "ocr-onnx-ppocr-cls",
-        "ocr-detection-labelled-50"
+        "ocr-detection-labelled-50",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
       "accuracy": {
@@ -24245,13 +24973,16 @@
         "--image-root",
         "{assets}/ocr_det_dataset_examples",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-medium-det",
         "ocr-onnx-ppocrv6-medium-rec",
         "ocr-onnx-ppocr-cls",
-        "ocr-detection-labelled-50"
+        "ocr-detection-labelled-50",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
       "accuracy": {
@@ -24340,13 +25071,16 @@
         "--image-root",
         "{assets}/ocr_det_dataset_examples",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-medium-det",
         "ocr-onnx-ppocrv6-medium-rec",
         "ocr-onnx-ppocr-cls",
-        "ocr-detection-labelled-50"
+        "ocr-detection-labelled-50",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "PaddleOCR official 50 validation images and original transcriptions: raw detection Hmean, fixed-GT-region CER/WER, complete-pipeline CER/WER. Every degradation relative to the unmodified source TextSystem <=0.005; micro-averaged. Source word/line granularity limits absolute detection Hmean. Not throughput evidence.",
       "accuracy": {
@@ -25148,14 +25882,17 @@
         "--evaluation",
         "recognition",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_tiny_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-tiny-det",
         "ocr-onnx-ppocrv6-tiny-rec",
         "ocr-onnx-ppocr-cls",
         "ocr-xfund-zh-json",
-        "ocr-xfund-zh-zip"
+        "ocr-xfund-zh-zip",
+        "ppocrv6-tiny-dictionary"
       ],
       "accuracy_gate": "XFUND v1.0 held-out 50 zh forms: original human-labelled semantic field polygons and text through source/native fixed-region workflow. Micro CER/WER degradation <=0.005. Field boxes can span lines: no text-line Hmean or automatic KIE claim.",
       "accuracy": {
@@ -25228,14 +25965,17 @@
         "--evaluation",
         "recognition",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_tiny_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-tiny-det",
         "ocr-onnx-ppocrv6-tiny-rec",
         "ocr-onnx-ppocr-cls",
         "ocr-xfund-zh-json",
-        "ocr-xfund-zh-zip"
+        "ocr-xfund-zh-zip",
+        "ppocrv6-tiny-dictionary"
       ],
       "accuracy_gate": "XFUND v1.0 held-out 50 zh forms: original human-labelled semantic field polygons and text through source/native fixed-region workflow. Micro CER/WER degradation <=0.005. Field boxes can span lines: no text-line Hmean or automatic KIE claim.",
       "accuracy": {
@@ -25307,14 +26047,17 @@
         "--evaluation",
         "recognition",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-small-det",
         "ocr-onnx-ppocrv6-small-rec",
         "ocr-onnx-ppocr-cls",
         "ocr-xfund-zh-json",
-        "ocr-xfund-zh-zip"
+        "ocr-xfund-zh-zip",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "XFUND v1.0 held-out 50 zh forms: original human-labelled semantic field polygons and text through source/native fixed-region workflow. Micro CER/WER degradation <=0.005. Field boxes can span lines: no text-line Hmean or automatic KIE claim.",
       "accuracy": {
@@ -25386,14 +26129,17 @@
         "--evaluation",
         "recognition",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-small-det",
         "ocr-onnx-ppocrv6-small-rec",
         "ocr-onnx-ppocr-cls",
         "ocr-xfund-zh-json",
-        "ocr-xfund-zh-zip"
+        "ocr-xfund-zh-zip",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "XFUND v1.0 held-out 50 zh forms: original human-labelled semantic field polygons and text through source/native fixed-region workflow. Micro CER/WER degradation <=0.005. Field boxes can span lines: no text-line Hmean or automatic KIE claim.",
       "accuracy": {
@@ -25465,14 +26211,17 @@
         "--evaluation",
         "recognition",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-small-det",
         "ocr-onnx-ppocrv6-small-rec",
         "ocr-onnx-ppocr-cls",
         "ocr-xfund-zh-json",
-        "ocr-xfund-zh-zip"
+        "ocr-xfund-zh-zip",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "XFUND v1.0 held-out 50 zh forms: original human-labelled semantic field polygons and text through source/native fixed-region workflow. Micro CER/WER degradation <=0.005. Field boxes can span lines: no text-line Hmean or automatic KIE claim.",
       "accuracy": {
@@ -25544,14 +26293,17 @@
         "--evaluation",
         "recognition",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-medium-det",
         "ocr-onnx-ppocrv6-medium-rec",
         "ocr-onnx-ppocr-cls",
         "ocr-xfund-zh-json",
-        "ocr-xfund-zh-zip"
+        "ocr-xfund-zh-zip",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "XFUND v1.0 held-out 50 zh forms: original human-labelled semantic field polygons and text through source/native fixed-region workflow. Micro CER/WER degradation <=0.005. Field boxes can span lines: no text-line Hmean or automatic KIE claim.",
       "accuracy": {
@@ -25623,14 +26375,17 @@
         "--evaluation",
         "recognition",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-medium-det",
         "ocr-onnx-ppocrv6-medium-rec",
         "ocr-onnx-ppocr-cls",
         "ocr-xfund-zh-json",
-        "ocr-xfund-zh-zip"
+        "ocr-xfund-zh-zip",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "XFUND v1.0 held-out 50 zh forms: original human-labelled semantic field polygons and text through source/native fixed-region workflow. Micro CER/WER degradation <=0.005. Field boxes can span lines: no text-line Hmean or automatic KIE claim.",
       "accuracy": {
@@ -25702,14 +26457,17 @@
         "--evaluation",
         "recognition",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-medium-det",
         "ocr-onnx-ppocrv6-medium-rec",
         "ocr-onnx-ppocr-cls",
         "ocr-xfund-zh-json",
-        "ocr-xfund-zh-zip"
+        "ocr-xfund-zh-zip",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "XFUND v1.0 held-out 50 zh forms: original human-labelled semantic field polygons and text through source/native fixed-region workflow. Micro CER/WER degradation <=0.005. Field boxes can span lines: no text-line Hmean or automatic KIE claim.",
       "accuracy": {
@@ -25936,7 +26694,7 @@
         "--rec-source-sha256",
         "9ef676d6ed3c88256a2d92c640c44f25b0c40947e111b14b8be8f594091563e6",
         "--dictionary",
-        "{reference:xanylabeling}/anylabeling/services/auto_labeling/configs/ppocr/ppocrv6_tiny_dict.txt",
+        "{assets}/ocr_dictionaries/ppocrv6_tiny_dict.txt",
         "--dictionary-sha256",
         "c5cbe34ef40c29c4df07ed012bf96569cb69a2d2a01a07027e9f13cb832bd9cd",
         "--source-benchmark-root",
@@ -25945,7 +26703,8 @@
       "input_ids": [
         "ocr-onnx-ppocr-cls",
         "ppocr-testdata",
-        "ocr-onnx-ppocrv6-tiny-rec"
+        "ocr-onnx-ppocrv6-tiny-rec",
+        "ppocrv6-tiny-dictionary"
       ],
       "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
       "accuracy": {
@@ -26012,7 +26771,7 @@
         "--rec-source-sha256",
         "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
         "--dictionary",
-        "{reference:xanylabeling}/anylabeling/services/auto_labeling/configs/ppocr/ppocrv6_dict.txt",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt",
         "--dictionary-sha256",
         "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
         "--source-benchmark-root",
@@ -26021,7 +26780,8 @@
       "input_ids": [
         "ocr-onnx-ppocr-cls",
         "ppocr-testdata",
-        "ocr-onnx-ppocrv6-small-rec"
+        "ocr-onnx-ppocrv6-small-rec",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
       "accuracy": {
@@ -26088,7 +26848,7 @@
         "--rec-source-sha256",
         "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
         "--dictionary",
-        "{reference:xanylabeling}/anylabeling/services/auto_labeling/configs/ppocr/ppocrv6_dict.txt",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt",
         "--dictionary-sha256",
         "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
         "--source-benchmark-root",
@@ -26097,7 +26857,8 @@
       "input_ids": [
         "ocr-onnx-ppocr-cls",
         "ppocr-testdata",
-        "ocr-onnx-ppocrv6-small-rec"
+        "ocr-onnx-ppocrv6-small-rec",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
       "accuracy": {
@@ -26164,7 +26925,7 @@
         "--rec-source-sha256",
         "9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba",
         "--dictionary",
-        "{reference:xanylabeling}/anylabeling/services/auto_labeling/configs/ppocr/ppocrv6_dict.txt",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt",
         "--dictionary-sha256",
         "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
         "--source-benchmark-root",
@@ -26173,7 +26934,8 @@
       "input_ids": [
         "ocr-onnx-ppocr-cls",
         "ppocr-testdata",
-        "ocr-onnx-ppocrv6-medium-rec"
+        "ocr-onnx-ppocrv6-medium-rec",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
       "accuracy": {
@@ -26240,7 +27002,7 @@
         "--rec-source-sha256",
         "9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba",
         "--dictionary",
-        "{reference:xanylabeling}/anylabeling/services/auto_labeling/configs/ppocr/ppocrv6_dict.txt",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt",
         "--dictionary-sha256",
         "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
         "--source-benchmark-root",
@@ -26249,7 +27011,8 @@
       "input_ids": [
         "ocr-onnx-ppocr-cls",
         "ppocr-testdata",
-        "ocr-onnx-ppocrv6-medium-rec"
+        "ocr-onnx-ppocrv6-medium-rec",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Ten real upright/180 word crops; source classifier probabilities <0.001, strict threshold decisions at .9 and 1, all ten texts against this exact source recognizer/dictionary, padded BGR stride, mixed batch order and repeated context lifecycle.",
       "accuracy": {
@@ -28360,7 +29123,9 @@
         "--image-root",
         "{assets}/ocr_sroie_50/27be4271b251c256f695acbade9a801bffe85994/img",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_tiny_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-tiny-det",
@@ -28465,7 +29230,8 @@
         "ocr-sroie-receipt-048-labels",
         "ocr-sroie-receipt-048-image",
         "ocr-sroie-receipt-049-labels",
-        "ocr-sroie-receipt-049-image"
+        "ocr-sroie-receipt-049-image",
+        "ppocrv6-tiny-dictionary"
       ],
       "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
       "accuracy": {
@@ -28555,7 +29321,9 @@
         "--image-root",
         "{assets}/ocr_sroie_50/27be4271b251c256f695acbade9a801bffe85994/img",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_tiny_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-tiny-det",
@@ -28660,7 +29428,8 @@
         "ocr-sroie-receipt-048-labels",
         "ocr-sroie-receipt-048-image",
         "ocr-sroie-receipt-049-labels",
-        "ocr-sroie-receipt-049-image"
+        "ocr-sroie-receipt-049-image",
+        "ppocrv6-tiny-dictionary"
       ],
       "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
       "accuracy": {
@@ -28749,7 +29518,9 @@
         "--image-root",
         "{assets}/ocr_sroie_50/27be4271b251c256f695acbade9a801bffe85994/img",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-small-det",
@@ -28854,7 +29625,8 @@
         "ocr-sroie-receipt-048-labels",
         "ocr-sroie-receipt-048-image",
         "ocr-sroie-receipt-049-labels",
-        "ocr-sroie-receipt-049-image"
+        "ocr-sroie-receipt-049-image",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
       "accuracy": {
@@ -28943,7 +29715,9 @@
         "--image-root",
         "{assets}/ocr_sroie_50/27be4271b251c256f695acbade9a801bffe85994/img",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-small-det",
@@ -29048,7 +29822,8 @@
         "ocr-sroie-receipt-048-labels",
         "ocr-sroie-receipt-048-image",
         "ocr-sroie-receipt-049-labels",
-        "ocr-sroie-receipt-049-image"
+        "ocr-sroie-receipt-049-image",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
       "accuracy": {
@@ -29137,7 +29912,9 @@
         "--image-root",
         "{assets}/ocr_sroie_50/27be4271b251c256f695acbade9a801bffe85994/img",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-small-det",
@@ -29242,7 +30019,8 @@
         "ocr-sroie-receipt-048-labels",
         "ocr-sroie-receipt-048-image",
         "ocr-sroie-receipt-049-labels",
-        "ocr-sroie-receipt-049-image"
+        "ocr-sroie-receipt-049-image",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
       "accuracy": {
@@ -29331,7 +30109,9 @@
         "--image-root",
         "{assets}/ocr_sroie_50/27be4271b251c256f695acbade9a801bffe85994/img",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-medium-det",
@@ -29436,7 +30216,8 @@
         "ocr-sroie-receipt-048-labels",
         "ocr-sroie-receipt-048-image",
         "ocr-sroie-receipt-049-labels",
-        "ocr-sroie-receipt-049-image"
+        "ocr-sroie-receipt-049-image",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
       "accuracy": {
@@ -29525,7 +30306,9 @@
         "--image-root",
         "{assets}/ocr_sroie_50/27be4271b251c256f695acbade9a801bffe85994/img",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-medium-det",
@@ -29630,7 +30413,8 @@
         "ocr-sroie-receipt-048-labels",
         "ocr-sroie-receipt-048-image",
         "ocr-sroie-receipt-049-labels",
-        "ocr-sroie-receipt-049-image"
+        "ocr-sroie-receipt-049-image",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
       "accuracy": {
@@ -29719,7 +30503,9 @@
         "--image-root",
         "{assets}/ocr_sroie_50/27be4271b251c256f695acbade9a801bffe85994/img",
         "--source-root",
-        "{reference:ocr_cuda}"
+        "{reference:ocr_cuda}",
+        "--dictionary",
+        "{assets}/ocr_dictionaries/ppocrv6_dict.txt"
       ],
       "input_ids": [
         "ocr-onnx-ppocrv6-medium-det",
@@ -29824,7 +30610,8 @@
         "ocr-sroie-receipt-048-labels",
         "ocr-sroie-receipt-048-image",
         "ocr-sroie-receipt-049-labels",
-        "ocr-sroie-receipt-049-image"
+        "ocr-sroie-receipt-049-image",
+        "ppocrv6-dictionary"
       ],
       "accuracy_gate": "Fixed first 50 corrected SROIE scanned receipt pages with original localisation CSV and transcriptions. Greedy quad-IoU>=0.5 Hmean, fixed-GT CER/WER and complete-pipeline CER/WER: every degradation from pinned source <=0.005. Contributor corpus subset; not official held-out DetEval competition results or performance evidence.",
       "accuracy": {

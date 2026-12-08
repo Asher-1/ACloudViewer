@@ -11303,8 +11303,7 @@ static ggml_tensor* sam3_sam_layer_norm(ggml_context* ctx,
                                         const sam3_model* quantized_model) {
     if (quantized_model)
         return ggml_map_custom3(ctx, input, scale, bias, sam_affine_normalize,
-                                GGML_N_TASKS_MAX,
-                                &sam_decoder_source_norm_tag);
+                                GGML_N_TASKS_MAX, &sam_decoder_source_norm_tag);
     return sam3_layer_norm(ctx, input, scale, bias);
 }
 

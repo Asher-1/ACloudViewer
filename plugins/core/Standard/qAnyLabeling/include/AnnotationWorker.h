@@ -22,11 +22,7 @@
 // Replace (On) overwrites the canvas) and the mask fineness slider.
 inline bool annotationHasReplaceToggle(const QString& task,
                                        const QString& catalogFilename = {}) {
-    return (task == QStringLiteral("dfine-detect") &&
-            (catalogFilename.startsWith(QStringLiteral("damo_yolo_")) ||
-             catalogFilename.startsWith(QStringLiteral("yolox_")) ||
-             catalogFilename.startsWith(QStringLiteral("yolo_nas_")) ||
-             catalogFilename.startsWith(QStringLiteral("rtdetr_")))) ||
+    return task.startsWith(QStringLiteral("dfine-")) ||
            task == QStringLiteral("world") || task == QStringLiteral("yoloe") ||
            task == QStringLiteral("detect") ||
            task == QStringLiteral("segment") ||
@@ -36,8 +32,6 @@ inline bool annotationHasReplaceToggle(const QString& task,
            task == QStringLiteral("remote-server") ||
            task == QStringLiteral("grounding_dino_api") ||
            task == QStringLiteral("groundingdino") ||
-           task == QStringLiteral("dfine-segment") ||
-           task == QStringLiteral("dfine-obb") ||
            task.startsWith(QStringLiteral("rfdetr-")) ||
            (task.startsWith(QStringLiteral("sam3-")) &&
             (catalogFilename.isEmpty() ||

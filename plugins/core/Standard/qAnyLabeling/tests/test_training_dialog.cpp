@@ -27,6 +27,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QLineEdit>
 #include <QMainWindow>
@@ -43,6 +44,7 @@
 #include <QTimer>
 #include <cstdio>
 #include <functional>
+#include <memory>
 
 #define REQUIRE(...) ASSERT_TRUE((__VA_ARGS__))
 
@@ -325,9 +327,19 @@ TEST(TrainingDialogTest, ProjectDirectoryRetentionAndExportStopRecovery) {
 TEST(TrainingDialogTest, DISABLED_RealTrainingAndExport) {
     REQUIRE(probeArgc >= 4);
     bool stopAfterCheckpoint = false;
-    for (int i = 4; i < probeArgc; ++i)
-        if (QString::fromLocal8Bit(probeArgv[i]) == "--stop-after-checkpoint")
+    QString exportFormat = QStringLiteral("torchscript");
+    QString task = QStringLiteral("Detect");
+    for (int i = 4; i < probeArgc; ++i) {
+        const QString argument = QString::fromLocal8Bit(probeArgv[i]);
+        if (argument == "--stop-after-checkpoint")
             stopAfterCheckpoint = true;
+        else if (argument.startsWith("--export-format="))
+            exportFormat = argument.mid(16);
+        else if (argument.startsWith("--task="))
+            task = argument.mid(7);
+    }
+    REQUIRE(exportFormat == "torchscript" || exportFormat == "coreml" ||
+            exportFormat == "tfjs" || exportFormat == "paddle");
     const QString evidence = QString::fromLocal8Bit(probeArgv[3]);
     REQUIRE(!QFileInfo::exists(evidence));
     REQUIRE(QDir().mkpath(evidence));
@@ -367,6 +379,9 @@ TEST(TrainingDialogTest, DISABLED_RealTrainingAndExport) {
         if (widget->objectName() == "qAnyLabelingWorkspace")
             window = qobject_cast<QMainWindow*>(widget);
     REQUIRE(window);
+    // Own this standalone workspace so a failed assertion also destroys its
+    // workers and cannot leave an external training/export interpreter alive.
+    const std::unique_ptr<QMainWindow> ownedWindow(window);
     QFile maps(QStringLiteral("/proc/self/maps"));
     if (maps.open(QIODevice::ReadOnly)) {
         QFile loaded(QDir(evidence).filePath("loaded-libraries.txt"));
@@ -382,9 +397,9 @@ TEST(TrainingDialogTest, DISABLED_RealTrainingAndExport) {
     REQUIRE(dialog && dialog->isVisible());
     auto* tabs = dialog->findChild<QTabWidget*>();
     REQUIRE(tabs);
-    auto* detect = tabButton(tabs, 0, QStringLiteral("Detect"));
-    REQUIRE(detect);
-    if (!detect->isChecked()) detect->click();
+    auto* taskButton = tabButton(tabs, 0, task);
+    REQUIRE(taskButton);
+    if (!taskButton->isChecked()) taskButton->click();
     auto* next = tabButton(tabs, 0, QStringLiteral("Next"));
     REQUIRE(next);
     next->click();
@@ -462,7 +477,7 @@ TEST(TrainingDialogTest, DISABLED_RealTrainingAndExport) {
                 continue;
             auto* formats = child->findChild<QComboBox*>();
             if (!formats) continue;
-            const int index = formats->findData(QStringLiteral("torchscript"));
+            const int index = formats->findData(exportFormat);
             if (index < 0) continue;
             formats->setCurrentIndex(index);
             for (auto* button : child->findChildren<QPushButton*>())
@@ -492,8 +507,39 @@ TEST(TrainingDialogTest, DISABLED_RealTrainingAndExport) {
     saveLog();
     REQUIRE(!exportTimedOut);
     REQUIRE(requested);
-    REQUIRE(QFileInfo(QDir(run).filePath("weights/best.torchscript")).size() >
-            0);
+    QString exported = QStringLiteral("weights/best.torchscript");
+    if (exportFormat == "coreml")
+        exported = QStringLiteral(
+                "weights/best.mlpackage/Data/"
+                "com.apple.CoreML/model.mlmodel");
+    else if (exportFormat == "tfjs")
+        exported = QStringLiteral("weights/best_web_model/model.json");
+    else if (exportFormat == "paddle")
+        exported = QStringLiteral(
+                "weights/best_paddle_model/inference_model/model.json");
+    REQUIRE(QFileInfo(QDir(run).filePath(exported)).size() > 0);
+    if (exportFormat == "paddle")
+        REQUIRE(QFileInfo(QDir(run).filePath(
+                                  "weights/best_paddle_model/inference_model/"
+                                  "model.pdiparams"))
+                        .size() > 0);
+    if (exportFormat == "tfjs") {
+        QFile manifest(QDir(run).filePath(exported));
+        REQUIRE(manifest.open(QIODevice::ReadOnly));
+        const QJsonObject model =
+                QJsonDocument::fromJson(manifest.readAll()).object();
+        REQUIRE(model.value("format").toString() == "graph-model");
+        const QJsonArray groups = model.value("weightsManifest").toArray();
+        REQUIRE(!groups.isEmpty());
+        for (const auto& group : groups) {
+            const QJsonArray shards = group.toObject().value("paths").toArray();
+            REQUIRE(!shards.isEmpty());
+            for (const auto& shard : shards)
+                REQUIRE(QFileInfo(QDir(QFileInfo(manifest).absolutePath())
+                                          .filePath(shard.toString()))
+                                .size() > 0);
+        }
+    }
     REQUIRE(waitFor(stoppedProcesses));
     REQUIRE(dialog->grab().save(QDir(evidence).filePath("training-ui.png")));
     dialog->close();

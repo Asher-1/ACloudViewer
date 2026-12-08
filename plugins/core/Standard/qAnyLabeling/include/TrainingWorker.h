@@ -16,8 +16,8 @@
 class QProcess;
 class QTimer;
 
-/** Drives the vendored upstream Ultralytics worker script
- *  (resources/training/worker.py, byte-identical to X-AnyLabeling-GGML
+/** Drives the bundled upstream-derived Ultralytics worker script
+ *  (resources/training/worker.py, adapted from X-AnyLabeling-GGML
  *  anylabeling/services/auto_training/ultralytics/worker.py, GPL-3, see
  *  UPSTREAM-LICENSE) through its stdout line protocol
  *  "__XANYLABELING_WORKER_EVENT__={json}". One instance owns one action
@@ -63,7 +63,7 @@ signals:
 
 private:
     void handleLine(const QByteArray& line);
-    void handleFinished(int exitCode);
+    void handleFinished(int exitCode, bool normalExit);
     void terminateTree();
     void emitError(const QString& message, const QString& errorType);
 
@@ -75,6 +75,7 @@ private:
     bool m_running = false;
     bool m_stopping = false;
     bool m_terminalSeen = false;
+    QJsonObject m_pendingResult;
     int m_timeoutMs = 0;
     QByteArray m_buffer;
     QStringList m_diagnostics;

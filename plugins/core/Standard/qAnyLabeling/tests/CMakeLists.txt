@@ -189,6 +189,8 @@ cloudviewer_add_plugin_test(test_qanylabeling_remote
     SOURCES test_remote_server.cpp
         ${QAL_DIR}/src/RemoteServerClient.cpp
         ${QAL_DIR}/include/RemoteServerClient.h
+        ${QAL_DIR}/src/RemoteServerDialog.cpp
+        ${QAL_DIR}/include/RemoteServerDialog.h
     INCLUDES ${QAL_DIR}/include ${CMAKE_SOURCE_DIR}/core/AICore/include
     LIBS CVPluginAPI Qt${QT_VERSION_MAJOR}::Widgets
          Qt${QT_VERSION_MAJOR}::Network)
@@ -645,7 +647,19 @@ cloudviewer_add_plugin_test(test_qanylabeling_run_path
     SOURCES test_run_path.cpp
     INCLUDES ${QAL_DIR}/include ${QAL_DIR}/../qRelateAnything/include
         ${CMAKE_SOURCE_DIR}/core/AICore/include
-    LIBS Qt${QT_VERSION_MAJOR}::Widgets CVPluginAPI CVPluginStub AICore)
+    LIBS Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Network CVPluginAPI CVPluginStub AICore)
+cloudviewer_add_test(NAME test_qanylabeling_remote_controls
+    COMMAND ${_qal_workspace_test_prefix}
+        $<TARGET_FILE:test_qanylabeling_run_path> $<TARGET_FILE:QANYLABELING_PLUGIN> --remote-controls)
+cloudviewer_set_plugin_test_env(test_qanylabeling_remote_controls)
+set_property(TEST test_qanylabeling_remote_controls APPEND PROPERTY LABELS "graphics;e2e")
+set_tests_properties(test_qanylabeling_remote_controls PROPERTIES TIMEOUT 60)
+cloudviewer_add_test(NAME test_qanylabeling_remote_marks
+    COMMAND ${_qal_workspace_test_prefix}
+        $<TARGET_FILE:test_qanylabeling_run_path> $<TARGET_FILE:QANYLABELING_PLUGIN> --remote-marks)
+cloudviewer_set_plugin_test_env(test_qanylabeling_remote_marks)
+set_property(TEST test_qanylabeling_remote_marks APPEND PROPERTY LABELS "graphics;e2e")
+set_tests_properties(test_qanylabeling_remote_marks PROPERTIES TIMEOUT 60)
 cloudviewer_add_test(NAME test_qanylabeling_run_path COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN>)
 set_property(TEST test_qanylabeling_run_path APPEND PROPERTY LABELS "model;e2e")
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_run_path)
@@ -661,6 +675,16 @@ foreach(_qal_sam_mode IN ITEMS negative amg)
             ENVIRONMENT "QT_QPA_PLATFORM=xcb")
     endif()
     set_tests_properties(test_qanylabeling_sam_${_qal_sam_mode}_run_path PROPERTIES TIMEOUT 1200)
+endforeach()
+foreach(_qal_yolo_sam2_quant IN ITEMS f16 q8)
+    cloudviewer_add_test(NAME test_qanylabeling_yolo_sam2_${_qal_yolo_sam2_quant}_run_path
+        COMMAND ${_qal_workspace_test_prefix}
+            $<TARGET_FILE:test_qanylabeling_run_path> $<TARGET_FILE:QANYLABELING_PLUGIN>
+            --yolo-sam2 ${CMAKE_BINARY_DIR}/Testing/qanylabeling_yolo_sam2_${_qal_yolo_sam2_quant}.json
+            yolov8-sam2-${_qal_yolo_sam2_quant})
+    cloudviewer_set_plugin_test_env(test_qanylabeling_yolo_sam2_${_qal_yolo_sam2_quant}_run_path)
+    set_tests_properties(test_qanylabeling_yolo_sam2_${_qal_yolo_sam2_quant}_run_path
+        PROPERTIES TIMEOUT 600 LABELS "model;e2e;graphics")
 endforeach()
 cloudviewer_add_test(NAME test_qanylabeling_tagged_run_path COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN> --tagged)
 set_property(TEST test_qanylabeling_tagged_run_path APPEND PROPERTY LABELS "model;e2e")
@@ -871,6 +895,16 @@ cloudviewer_add_test(NAME test_qanylabeling_dfine_seg_run_path
 set_property(TEST test_qanylabeling_dfine_seg_run_path APPEND PROPERTY LABELS "model;e2e")
 cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_dfine_seg_run_path)
 set_tests_properties(test_qanylabeling_dfine_seg_run_path PROPERTIES TIMEOUT 600)
+foreach(model dfine_s_obj2coco dfine_seg_n_coco
+              rfdetr-nano-xanylabeling-f32 rfdetr-seg-preview-xanylabeling-f32)
+    cloudviewer_add_test(NAME test_qanylabeling_${model}_classes_run_path
+        COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN>
+            --class-filter ${CMAKE_BINARY_DIR}/Testing/qanylabeling_classes_${model}
+            ${model}.gguf)
+    set_property(TEST test_qanylabeling_${model}_classes_run_path APPEND PROPERTY LABELS "model;e2e")
+    cloudviewer_set_plugin_test_env_offscreen(test_qanylabeling_${model}_classes_run_path)
+    set_tests_properties(test_qanylabeling_${model}_classes_run_path PROPERTIES TIMEOUT 600)
+endforeach()
 cloudviewer_add_test(NAME test_qanylabeling_scrfd_run_path
     COMMAND test_qanylabeling_run_path $<TARGET_FILE:QANYLABELING_PLUGIN> --scrfd)
 set_property(TEST test_qanylabeling_scrfd_run_path APPEND PROPERTY LABELS "model;e2e")

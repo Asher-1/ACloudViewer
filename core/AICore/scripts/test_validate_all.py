@@ -1015,7 +1015,17 @@ class ValidateAllTests(unittest.TestCase):
         for row in rows:
             self.assertTrue(row["local_only"])
             self.assertIn("{reference:xanylabeling}", row["args"])
-            self.assertEqual(len(row["input_ids"]), 4)
+            if row["id"].startswith("ppocrv6-"):
+                tiny = row["id"].startswith("ppocrv6-tiny-")
+                dictionary_id = "ppocrv6-tiny-dictionary" if tiny else "ppocrv6-dictionary"
+                dictionary = next(asset for asset in manifest["input_assets"]
+                                  if asset["id"] == dictionary_id)
+                self.assertIn(dictionary_id, row["input_ids"])
+                self.assertEqual(row["args"][row["args"].index("--dictionary") + 1],
+                                 "{assets}/" + dictionary["relative_path"])
+                self.assertEqual(len(row["input_ids"]), 5)
+            else:
+                self.assertEqual(len(row["input_ids"]), 4)
             gate = VALIDATE_ALL.normalize_accuracy_gate(row)
             selected = "--selected-regions" in row["args"]
             good = {

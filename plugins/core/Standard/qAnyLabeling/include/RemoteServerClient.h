@@ -16,6 +16,7 @@
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QPoint>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
@@ -47,11 +48,20 @@ public:
      *  model_id -> {classes, filter_classes, available_tasks...} exactly as
      *  served. */
     void fetchModels();
+    void cancelModelFetch();
+    // Wire order is significant: upstream selects the first served model.
+    QStringList modelIds() const { return m_modelIds; }
+    // Document-pipeline capabilities are not annotation model choices.
+    QStringList annotationModelIds(const QJsonObject& models) const;
 
     /** Upstream set_model_id / set_task: the selected model and task ride
      *  every predict as params.filter_classes / params.current_task, and the
      *  task decides which preview artifact belongs to the current image. */
     void setModelId(const QString& modelId, const QJsonObject& modelInfo);
+    QString modelId() const { return m_modelId; }
+    QJsonObject modelInfo() const { return m_modelInfo; }
+    QJsonValue filterClasses() const { return m_filterClasses; }
+    void setFilterClasses(const QStringList& names);
     void setTask(const QString& taskId);
     QString taskId() const { return m_taskId; }
 
@@ -150,7 +160,9 @@ private:
     void handleStreamEvent(const QJsonObject& event);
 
     QNetworkAccessManager m_nam;
+    QPointer<QNetworkReply> m_modelsReply;
     Settings m_settings;
+    QStringList m_modelIds;
     QString m_videoSessionId;
     QString m_videoModelId;
     QString m_modelId;

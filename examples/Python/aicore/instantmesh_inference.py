@@ -4,20 +4,52 @@
 # Copyright (c) 2018-2024 www.cloudViewer.org
 # SPDX-License-Identifier: MIT
 # ----------------------------------------------------------------------------
-"""Run instantmesh recipes, local inputs or batches through the public API."""
+"""Compose DINO, transformer, synthesizer and optional view-generation models into a mesh."""
 
-from pathlib import Path
-import sys
+import cloudViewer as cv
 
 if __package__ in (None, ""):
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from task import task_main
+    from _common import parser_for, select_recipe, input_paths, read_image, show_result
 else:
-    from .task import task_main
+    from ._common import parser_for, select_recipe, input_paths, read_image, show_result
 
 
 def main(argv=None):
-    return task_main("instantmesh", argv)
+    parser = parser_for("instantmesh", __doc__)
+    parser.add_argument("--rmbg-model")
+    parser.add_argument("--steps", type=int, default=0)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--guidance", type=float, default=0)
+    parser.add_argument("--grid-resolution", type=int, default=0)
+    parser.add_argument("--texture-resolution", type=int, default=0)
+    parser.add_argument("--bake-texture", action="store_true")
+    args = parser.parse_args(argv)
+    recipe = select_recipe(parser, args, "instantmesh")
+    if recipe is None:
+        return 0
+    weights = {
+        role: cv.aicore.prepare_model(asset, args.data_root)
+        for role, asset in recipe["models"]["paths"].items()
+    }
+    rmbg_id = args.rmbg_model or recipe["models"].get("rmbg_path")
+    rmbg = cv.aicore.prepare_model(rmbg_id, args.data_root) if rmbg_id else ""
+    paths = input_paths(args, recipe)
+    with cv.aicore.InstantMeshSession(weights,
+                                      device=args.device,
+                                      threads=args.threads,
+                                      rmbg_path=rmbg) as session:
+        for path in paths:
+            image = read_image(path, background=255)
+            result = session.generate(
+                image,
+                steps=args.steps,
+                seed=args.seed,
+                guidance=args.guidance,
+                grid_resolution=args.grid_resolution,
+                texture_resolution=args.texture_resolution,
+                bake_texture=args.bake_texture)
+            show_result(args, recipe, result, [path], [image])
+    return 0
 
 
 if __name__ == "__main__":

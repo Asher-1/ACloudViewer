@@ -33,6 +33,21 @@ void pybind_aicore_gaussian_Gaussian(pybind11::module& ai) {
                         return flat;
                     })
             .def_readonly("timings", &aicore::GaussianResult::timings)
+            .def(
+                    "estimate_poses",
+                    [](const aicore::GaussianResult& r, float threshold) {
+                        std::pair<std::vector<float>, float> poses;
+                        {
+                            py::gil_scoped_release release;
+                            poses = r.EstimatePoses(threshold);
+                        }
+                        auto cameras = planeArray(poses.first, r.views, 16);
+                        cameras.resize({r.views, 4, 4});
+                        return py::make_tuple(cameras, poses.second);
+                    },
+                    "opacity_threshold"_a = 0.01f,
+                    "Recover camera-to-world matrices (views,4,4) and shared "
+                    "focal length in pixels from the predicted point maps.")
             .def("export_ply", &aicore::GaussianResult::ExportPly, "path"_a,
                  "opacity_threshold"_a = 0.01f,
                  "Write Gaussian parameters to a PLY file, filtering by "

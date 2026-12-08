@@ -135,14 +135,14 @@ void applyInstancePolygon(AnnotationShape& shape,
                           double epsilon) {
     const auto* data = reinterpret_cast<const uint8_t*>(mask.constData());
     QVector<QPointF> polygon =
-            largestMaskPolygon(data, width, height, size_t(width));
+            refinedMaskPolygon(data, width, height, size_t(width), epsilon);
     if (polygon.size() < 3) return;
     for (QPointF& point : polygon) {
         point.setX(point.x() * imageSize.width() / width);
         point.setY(point.y() * imageSize.height() / height);
     }
     shape.type = QStringLiteral("polygon");
-    shape.points = simplifyMaskPolygon(polygon, epsilon);
+    shape.points = polygon;
     shape.mask = instanceMask(data, width, height, size_t(width), imageSize);
 }
 }  // namespace
@@ -935,8 +935,10 @@ void AnnotationWorker::infer(const QString& modelPath,
             emit finished(result);
             return;
         }
-        const bool sam2 = aicore_sam3_context_model_type(context) ==
-                          AICORE_SAM3_MODEL_SAM2;
+        const int modelType = aicore_sam3_context_model_type(context);
+        const bool sam2 = modelType == AICORE_SAM3_MODEL_SAM2;
+        const bool originalSam = modelType == AICORE_SAM3_MODEL_SAM;
+        const bool samHQ = modelType == AICORE_SAM3_MODEL_SAM_HQ;
         const bool textPrompt = task == QStringLiteral("sam3-pcs");
         if (!prompt.automaticMasks &&
             (textPrompt ? prompt.text.isEmpty()
@@ -1033,24 +1035,41 @@ void AnnotationWorker::infer(const QString& modelPath,
                                     ? externalMaskContours(
                                               data, mask.width, mask.height,
                                               mask.row_stride_bytes, 100)
-                            : sam2 ? refinedMaskPolygons(data, mask.width,
-                                                         mask.height,
-                                                         mask.row_stride_bytes,
-                                                         prompt.maskEpsilon)
-                                   : QVector<QVector<QPointF>>{simplifyMaskPolygon(
-                                             largestMaskPolygon(
-                                                     data, mask.width,
-                                                     mask.height,
-                                                     mask.row_stride_bytes),
-                                             prompt.maskEpsilon)};
-                    const QString output = sam2 ? prompt.groundingOutput
-                                                : QStringLiteral("polygon");
-                    if (sam2 && !prompt.automaticMasks &&
+                            : sam2 || originalSam || samHQ
+                                    ? refinedMaskPolygons(data, mask.width,
+                                                          mask.height,
+                                                          mask.row_stride_bytes,
+                                                          prompt.maskEpsilon)
+                                    : QVector<QVector<QPointF>>{approximateMaskContour(
+                                              largestExternalMaskContour(
+                                                      data, mask.width,
+                                                      mask.height,
+                                                      mask.row_stride_bytes),
+                                              prompt.maskEpsilon)};
+                    const QString output =
+                            prompt.automaticMasks &&
+                                            prompt.groundingOutput !=
+                                                    QLatin1String("contour")
+                                    ? QStringLiteral("polygon")
+                                    : prompt.groundingOutput;
+                    if (!prompt.automaticMasks && !sam2 && !originalSam &&
+                        !samHQ && !polygons.isEmpty() &&
+                        polygons.first().size() < 3)
+                        polygons.clear();
+                    if (!prompt.automaticMasks &&
                         output == QStringLiteral("rectangle")) {
                         QPolygonF all;
-                        for (const auto& polygon : polygons)
-                            all += QPolygonF(polygon);
-                        const QRectF bounds = all.boundingRect();
+                        if (samHQ && !polygons.isEmpty())
+                            all = QPolygonF(polygons.first());
+                        else
+                            for (const auto& polygon : polygons)
+                                if (polygon.size() >= 3)
+                                    all += QPolygonF(polygon);
+                        QRectF bounds = all.boundingRect();
+                        // SAM-HQ and SAM3 use cv2.boundingRect's inclusive
+                        // pixel bounds; original SAM/SAM2 use coordinate
+                        // extrema.
+                        if (!sam2 && !originalSam) bounds.adjust(0, 0, 1, 1);
                         polygons = all.isEmpty()
                                            ? QVector<QVector<QPointF>>{}
                                            : QVector<QVector<QPointF>>{
@@ -2467,6 +2486,9 @@ void AnnotationWorker::infer(const QString& modelPath,
                 AnnotationShape shape;
                 shape.type = QStringLiteral("rectangle");
                 shape.label = className(box.class_name, int(box.class_id));
+                if (!prompt.filterClasses.isEmpty() &&
+                    !prompt.filterClasses.contains(shape.label))
+                    continue;
                 shape.points = {
                         QPointF(box.x1, box.y1), QPointF(box.x2, box.y1),
                         QPointF(box.x2, box.y2), QPointF(box.x1, box.y2)};

@@ -8,6 +8,7 @@ from pathlib import Path
 import queue
 import subprocess
 import sys
+import sysconfig
 import threading
 import time
 import traceback
@@ -22,13 +23,20 @@ EXPORT_DEPENDENCIES = {
     ),
     "openvino": (("openvino", "openvino>=2024.0.0"),),
     "engine": (("tensorrt", "tensorrt>7.0.0,!=10.1.0"),),
-    "coreml": (("coremltools", "coremltools>=8.0"),),
+    "coreml": (
+        ("coremltools", "coremltools>=8.0"),
+        ("numpy", "numpy<=2.3.5"),
+    ),
     "saved_model": (("tensorflow", "tensorflow>=2.0.0"),),
     "pb": (("tensorflow", "tensorflow>=2.0.0"),),
     "tflite": (("tensorflow", "tensorflow>=2.0.0"),),
     "edgetpu": (("tensorflow", "tensorflow>=2.0.0"),),
     "tfjs": (("tensorflow", "tensorflow>=2.0.0"),),
-    "paddle": (("paddle", "paddlepaddle"), ("x2paddle", "x2paddle")),
+    "paddle": (
+        ("paddle", "paddlepaddle"),
+        ("x2paddle", "x2paddle"),
+        ("six", "six"),
+    ),
     "mnn": (("MNN", "MNN>=2.9.6"),),
     "ncnn": (("ncnn", "ncnn"),),
     "imx": (
@@ -63,6 +71,12 @@ class EventLogStream:
         if self._buffer.strip():
             emit(self._event, message=self._buffer.strip())
         self._buffer = ""
+
+    def close(self) -> None:
+        self.flush()
+
+    def isatty(self) -> bool:
+        return False
 
 
 def package_version(name: str) -> str | None:
@@ -305,11 +319,25 @@ def run_train(payload: dict) -> None:
 
 
 def missing_export_packages(export_format: str) -> list[str]:
-    return [
-        requirement
-        for module, requirement in EXPORT_DEPENDENCIES[export_format]
-        if importlib.util.find_spec(module) is None
-    ]
+    from packaging.requirements import Requirement
+
+    missing = []
+    for module, requirement in EXPORT_DEPENDENCIES[export_format]:
+        spec = Requirement(requirement)
+        versions = [package_version(spec.name)]
+        if versions == [None] and spec.specifier:
+            versions = [
+                package_version(provider)
+                for provider in importlib.metadata.packages_distributions().get(
+                    module, []
+                )
+            ]
+        if importlib.util.find_spec(module) is None or (
+            spec.specifier
+            and not any(version and version in spec.specifier for version in versions)
+        ):
+            missing.append(requirement)
+    return missing
 
 
 def install_export_packages(packages: list[str]) -> None:
@@ -376,6 +404,14 @@ def install_export_packages(packages: list[str]) -> None:
 
 
 def get_export_kwargs(export_format, end2end=None):
+    if export_format == "tfjs":
+        from ultralytics.engine.exporter import export_formats
+
+        if export_format not in export_formats()["Argument"]:
+            raise RuntimeError(
+                "Training Python's Ultralytics does not support TensorFlow.js "
+                "export. Select an environment that lists the tfjs format."
+            )
     kwargs = {"format": export_format}
     if end2end is not None:
         from ultralytics.cfg import DEFAULT_CFG_DICT
@@ -397,9 +433,12 @@ def run_export(payload: dict) -> None:
     emit("export_started", weights_path=weights_path, format=export_format)
     missing = missing_export_packages(export_format)
     if missing and not payload["options"].get("auto_install_packages", True):
-        command = f'"{sys.executable}" -m pip install ' + " ".join(missing)
+        command = f'"{sys.executable}" -m pip install ' + " ".join(
+            f'"{package}"' for package in missing
+        )
         raise RuntimeError(
-            f"Missing required packages: {', '.join(missing)}. Install them with: {command}"
+            f"Missing or incompatible export packages: {', '.join(missing)}. "
+            f"Install them with: {command}"
         )
     if missing:
         install_export_packages(missing)
@@ -492,6 +531,9 @@ def main(payload_path: str) -> None:
     action = "environment"
     try:
         payload = load_payload(payload_path)
+        os.environ["PATH"] = os.pathsep.join(
+            (sysconfig.get_path("scripts"), os.environ.get("PATH", ""))
+        )
         action = payload["action"]
         if action == "probe":
             run_probe()

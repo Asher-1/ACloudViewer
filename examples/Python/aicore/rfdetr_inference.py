@@ -4,20 +4,38 @@
 # Copyright (c) 2018-2024 www.cloudViewer.org
 # SPDX-License-Identifier: MIT
 # ----------------------------------------------------------------------------
-"""Run rfdetr recipes, local inputs or batches through the public API."""
+"""RF-DETR object detection with explicit score and maximum-detection controls."""
 
-from pathlib import Path
-import sys
+import cloudViewer as cv
 
 if __package__ in (None, ""):
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from task import task_main
+    from _common import parser_for, select_recipe, input_paths, read_image, show_result
 else:
-    from .task import task_main
+    from ._common import parser_for, select_recipe, input_paths, read_image, show_result
 
 
 def main(argv=None):
-    return task_main("rfdetr", argv)
+    parser = parser_for("rfdetr", __doc__)
+    parser.add_argument("--threshold", type=float, default=0.5)
+    parser.add_argument("--top-k", type=int, default=300)
+    args = parser.parse_args(argv)
+    recipe = select_recipe(parser, args, "rfdetr")
+    if recipe is None:
+        return 0
+    model_path = cv.aicore.prepare_model(recipe["models"]["model_path"],
+                                         args.data_root)
+    paths = input_paths(args, recipe)
+
+    with cv.aicore.RfdetrSession(model_path,
+                                 device=args.device,
+                                 threads=args.threads) as session:
+        for path in paths:
+            image = read_image(path)
+            result = session.detect(image,
+                                    threshold=args.threshold,
+                                    top_k=args.top_k)
+            show_result(args, recipe, result, [path], [image])
+    return 0
 
 
 if __name__ == "__main__":

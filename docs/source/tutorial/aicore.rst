@@ -56,10 +56,12 @@ shared by several recipes are prepared once per invocation. Keep the same
 
 A verified complete cache can be reused without transfers. Missing or corrupt
 assets still require successful preparation; there is no unchecked offline
-bypass. Each invocation creates a fresh ``run-*`` output directory containing
-``report.json``. Successful inference items also write ``result.json`` and,
+bypass. Supplying ``output_dir`` creates a fresh ``run-*`` directory containing
+``report.json``. Successful exported inference items also write ``result.json`` and,
 when arrays are present, ``arrays.npz``. Load NPZ files with
-``numpy.load(path, allow_pickle=False)``.
+``numpy.load(path, allow_pickle=False)``. Without ``output_dir``, results and
+receipts stay in memory; ``on_result(recipe, result, input_paths)`` can display
+each result before it is released.
 
 The default ``on_error="raise"`` stops at the first item failure and raises
 ``ai.ExampleRunError``; its ``results`` attribute contains partial receipts.
@@ -71,9 +73,10 @@ it can require substantial download, memory and inference time.
 ``models="default"`` uses the native low-weight profile, preferring quantized
 weights and smaller model families where available. QuerySplat's registered
 TTO example is estimated at 24,600 MiB, and VLX Seek recipes load paired 10B
-vision/LLM models; both are excluded from this profile. InstantMesh full Q8
-generation is estimated at 10,240 MiB and is also excluded. Select these exact
-recipes only when the device has enough memory. Weight size does not predict
+vision/LLM models. TTO remains explicit-only. Every task has a no-argument
+default, so VLX Seek and InstantMesh full Q8 generation (estimated at 10,240 MiB)
+are included; their smallest complete pipelines still need ample memory.
+Weight size does not predict
 every runtime allocation, which also depends on input shape and task options.
 The WeVisOne mask-decoder recipe is explicit-only after an installed-wheel CPU
 run reached about 30.5 GiB process RSS; that observation measures host memory,
@@ -286,15 +289,23 @@ Installed command-line examples
 
 .. code-block:: bash
 
-    python -m cloudViewer.examples.aicore.model_zoo list --tasks all
-    python -m cloudViewer.examples.aicore.rmbg_inference --models default --device cpu
-    python -m cloudViewer.examples.aicore.yolo_inference --models default --device vulkan --visualize
+    python -m cloudViewer.examples.aicore.batch_task list --tasks all
+    python -m cloudViewer.examples.aicore.rmbg_inference --device cpu
+    python -m cloudViewer.examples.aicore.yolo_inference --device vulkan --visualize
 
 Every task has a named example module, including ``rmbg_inference.py``,
 ``lightglue_feature_matching.py`` and ``querysplat_reconstruction.py``.
-The shared tools also
-support preparation, exact recipe selection, local inputs, per-session and
-per-call JSON options, batch error collection and saved-result visualization.
+Each ``<task>_inference.py`` shows explicit model preparation, session
+construction and typed inference calls with named task arguments. The shared
+``batch_task.py`` provides the registered model matrix; ``task.py`` runs an
+exact recipe with optional JSON overrides. Repeat ``--input`` for independent
+images or the ordered view group required by the task. ``--save-preview``
+writes PNG/PLY previews without opening windows.
+No arguments are required: the native catalog selects a small model and a
+matching task-specific sample. Inputs and predictions display by default;
+``--no-visualize`` disables windows, and ``--output-dir`` explicitly requests
+result files. The batch tool defaults to listing its catalog without loading
+all models.
 An explicitly unavailable backend is an error; ``device="auto"`` permits
 native fallback. The CUDA algorithms in a CloudViewer wheel and AICore's ggml
 CUDA backend are independently configured.
@@ -302,8 +313,9 @@ CUDA backend are independently configured.
 Visualize predictions
 ---------------------
 
-Add ``--visualize`` to a task example or ``model_zoo run`` to display results
-after inference. To inspect existing output without rerunning a model:
+Task examples and ``batch_task run`` display results by default when no export
+directory is requested. ``--visualize`` also enables display while exporting.
+To inspect existing output without rerunning a model:
 
 .. code-block:: bash
 
@@ -322,12 +334,18 @@ meshes, cameras and LiDAR wireframes; they are not rendered screenshots. The
 original JSON/NPZ files retain full prediction arrays and textures. Write
 failures raise an error.
 
+TRELLIS texture results supply base RGB through their per-vertex PBR arrays.
+When separate vertex colors are absent, the mesh preview uses that base RGB;
+metallic, roughness and alpha remain available in the original saved arrays.
+Geometry windows start with an oblique view and show mesh back faces so thin
+surfaces are visible; use the existing mouse controls to inspect other views.
+
 The tools reuse CloudViewer's image and 3D geometry viewers for image overlays,
 depth maps, point clouds, meshes, cameras and 3D detections. Close each window
 to continue. Gaussian centers are a sampled point preview; QuerySplat's
 rendered images display the actual splatting result. Text and embedding
-previews are diagnostics. A working graphics context is required; omit
-``--visualize`` for headless batches. Visualization does not change saved
+previews are diagnostics. A working graphics context is required; use
+``--no-visualize`` for headless batches. Visualization does not change saved
 predictions or establish numerical accuracy.
 
 Dense face 3D landmarks display as sampled points in their native coordinates.
@@ -353,3 +371,24 @@ stability and release performance require the separate native acceptance
 gate described in the `Python tests guide <https://github.com/Asher-1/ACloudViewer/blob/main/python/test/aicore/README.md>`_.
 Skipped models, missing references or structure-only probes do not qualify
 as a complete numerical matrix pass.
+
+
+Three-dimensional and non-image examples
+----------------------------------------
+
+FreeSplatter is the ``gaussian`` task, exposed by ``GaussianSession``. Its
+example shows ordered image inputs, owned Gaussian arrays, Gaussian PLY export
+and a 3D center preview. OpenPCDet consumes float32 LiDAR arrays; the text-only
+LLM recipe does not use an image or projector. These have distinct input
+contracts, demonstrated directly in their task files.
+
+.. code-block:: bash
+
+    python -m cloudViewer.examples.aicore.gaussian_inference --device vulkan --threads 4 --save-preview --output-dir freesplatter
+    python -m cloudViewer.examples.aicore.openpcdet_inference --device vulkan --threads 4 --save-preview --output-dir lidar
+    python -m cloudViewer.examples.aicore.llm_inference --recipe llm-text/qwen2.5-0.5b-instruct-q8_0.gguf --messages '[["user","Say hello."]]' --max-tokens 32 --threads 4
+
+A Gaussian center preview uses the existing point-cloud viewer; it is not a
+Gaussian splat renderer. QuerySplat additionally shows its native rendered
+views. Optional test-time optimization is explicit (``--steps``), defaults off,
+and requires separate memory and numerical acceptance.

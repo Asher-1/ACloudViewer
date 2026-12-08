@@ -570,6 +570,12 @@ def xanylabeling_reference(args, rgb):
             for points in scope["masks2segments"](args.reference_masks, .005)
         ]
     reference = reference.tolist()
+    composition = None
+    if getattr(args, "sam2_model", None):
+        if config["type"] != "yolov8_sam2":
+            raise RuntimeError("SAM2 composition requires its original config")
+        composition = xanylabeling_sam2_reference(args, rgb, source, session,
+                                                  read, scope)
     return reference, list(blob.shape[2:]), {
         "consumed_files_sha256":
             files,
@@ -577,9 +583,10 @@ def xanylabeling_reference(args, rgb):
             config["name"],
         "checkpoint_url":
             config["model_path"],
-        **({"component_scope": "detector_before_sam2",
-            "segmentation_acceptance": False}
-           if config["type"] == "yolov8_sam2" else {}),
+        **(composition or {
+            "component_scope": "detector_before_sam2",
+            "segmentation_acceptance": False
+        } if config["type"] == "yolov8_sam2" else {}),
         "reference_runtime":
             ort.__version__,
         # The pinned constructor ignores historical threshold aliases.
@@ -603,6 +610,114 @@ def xanylabeling_reference(args, rgb):
             "tracker_configuration": config["tracker"]
         } if config["type"] in ("yolov8_obb_track", "yolo11_obb_track") else {})
     }
+
+
+def xanylabeling_sam2_reference(args, rgb, detector, session, read, scope):
+    """Run the frozen composed wrapper, retaining masks before contour mutation."""
+    from types import SimpleNamespace
+    import numpy as np
+    import onnxruntime as ort
+    import traceback
+
+    relative = "services/auto_labeling/__base__/sam2.py"
+    sam_scope = {}
+    exec(compile(read(relative), relative, "exec"), sam_scope)
+
+    def create_session(*positional, **kwargs):
+        options = kwargs["sess_options"]
+        options.intra_op_num_threads = args.threads
+        options.inter_op_num_threads = 1
+        return ort.InferenceSession(*positional, **kwargs)
+
+    # Keep the frozen session factory and all numeric methods; only constrain
+    # the reference thread budget, as the detector reference does above.
+    sam_scope["ort"] = SimpleNamespace(
+        SessionOptions=ort.SessionOptions,
+        set_default_logger_severity=ort.set_default_logger_severity,
+        InferenceSession=create_session)
+    sam = sam_scope["SegmentAnything2ONNX"](str(args.sam2_encoder),
+                                            str(args.sam2_decoder), "cpu")
+    relative = "services/auto_labeling/lru_cache.py"
+    cache_scope = {}
+    exec(compile(read(relative), relative, "exec"), cache_scope)
+    relative = "views/labeling/utils/opencv.py"
+    bounds = [
+        node for node in ast.parse(read(relative)).body if
+        isinstance(node, ast.FunctionDef) and node.name == "get_bounding_boxes"
+    ]
+    if len(bounds) != 1:
+        raise RuntimeError("missing frozen bounding-box conversion")
+    exec(compile(ast.Module(body=bounds, type_ignores=[]), relative, "exec"),
+         scope)
+    relative = "services/auto_labeling/yolov8_sam2.py"
+    wrapper = next(node for node in ast.parse(read(relative)).body
+                   if isinstance(node, ast.ClassDef) and
+                   node.name == "YOLOv8SegmentAnything2")
+    if len(wrapper.bases) != 1 or not isinstance(wrapper.bases[0], ast.Name) or \
+            wrapper.bases[0].id != "YOLO":
+        raise RuntimeError("frozen SAM2 wrapper inheritance differs")
+    wrapper.body = [
+        node for node in wrapper.body
+        if isinstance(node, ast.FunctionDef) and node.name in ("predict_shapes",
+                                                               "post_process")
+    ]
+    if len(wrapper.body) != 2:
+        raise RuntimeError("missing frozen SAM2 composition methods")
+
+    class Shape:
+
+        def __init__(self, flags):
+            self.points, self.flags = [], flags
+
+        def add_point(self, point):
+            self.points.append(point)
+
+    warnings = []
+    scope.update(
+        Shape=Shape,
+        traceback=traceback,
+        QtCore=SimpleNamespace(QPointF=lambda x, y: (float(x), float(y))),
+        qt_img_to_rgb_cv_img=lambda image, path: image,
+        logger=SimpleNamespace(warning=warnings.append),
+        AutoLabelingResult=lambda shapes, replace: SimpleNamespace(
+            shapes=shapes, replace=replace))
+    exec(compile(ast.Module(body=[wrapper], type_ignores=[]), relative, "exec"),
+         scope)
+    original_masks = []
+
+    def predict_masks(embedding, marks):
+        masks = sam.predict_masks(embedding, marks)
+        original_masks.append((masks[0][0] > 0).astype(np.uint8))
+        return masks
+
+    composed = scope["YOLOv8SegmentAnything2"]()
+    composed.__dict__.update(detector.__dict__)
+    composed.model = SimpleNamespace(encode=sam.encode,
+                                     predict_masks=predict_masks)
+    composed.net = SimpleNamespace(
+        get_ort_inference=lambda blob, extract: session.run(
+            None, {session.get_inputs()[0].name: blob}))
+    composed.image_embedding_cache = cache_scope["LRUCache"](10)
+    composed.stop_inference, composed.replace = False, True
+    composed.output_mode = "polygon"
+    result = composed.predict_shapes(rgb, "joint-reference-image")
+    if warnings or not result.replace or len(
+            result.shapes) != len(original_masks):
+        raise RuntimeError("frozen SAM2 wrapper failed: " + str(warnings))
+    args.reference_sam2_masks = np.asarray(original_masks,
+                                           dtype=np.uint8).reshape(
+                                               -1, *rgb.shape[:2])
+    return dict(component_scope="detector_and_sam2_masks",
+                segmentation_acceptance=True,
+                annotation_geometry_acceptance=False,
+                sam2_encoder_sha256=digest(args.sam2_encoder),
+                sam2_decoder_sha256=digest(args.sam2_decoder),
+                source_shapes=[
+                    dict(label=shape.label,
+                         shape_type=shape.shape_type,
+                         points=shape.points,
+                         closed=shape.closed) for shape in result.shapes
+                ])
 
 
 def overlap(a, b):
@@ -768,6 +883,7 @@ def bind(library):
         "seg_image": (c.c_void_p, [c.c_void_p, c.POINTER(ImageView)]),
         "seg_det_count": (c.c_int, [c.c_void_p]),
         "seg_det_at": (Detection, [c.c_void_p, c.c_int]),
+        "seg_det_class_name": (c.c_char_p, [c.c_void_p, c.c_int]),
         "seg_mask_at": (Plane, [c.c_void_p, c.c_int]),
         "seg_canvas_mask_at": (MaskWindow, [c.c_void_p, c.c_int]),
         "seg_result_free": (None, [c.c_void_p]),
@@ -820,7 +936,7 @@ def infer(lib, args, rgb):
     options = lib.aicore_yolo_options_new()
     if not options:
         raise RuntimeError("cannot allocate YOLO options")
-    context = None
+    context, segmenter = None, None
     try:
         lib.aicore_yolo_options_set_device(options, args.backend.encode())
         lib.aicore_yolo_options_set_threads(options, args.threads)
@@ -865,6 +981,54 @@ def infer(lib, args, rgb):
         device = lib.aicore_yolo_context_device(context).decode()
         if args.backend.lower() not in device.lower():
             raise RuntimeError(f"requested {args.backend}, resolved {device}")
+        if getattr(args, "sam2_model", None):
+            for name, result, arguments in (("options_new", c.c_void_p,
+                                             []), ("options_free", None,
+                                                   [c.c_void_p]),
+                                            ("options_set_device", None,
+                                             [c.c_void_p, c.c_char_p
+                                             ]), ("options_set_threads", None,
+                                                  [c.c_void_p, c.c_int]),
+                                            ("options_set_sam2_profile",
+                                             c.c_int, [c.c_void_p, c.c_int]),
+                                            ("load_opts", c.c_void_p,
+                                             [c.c_char_p, c.c_void_p
+                                             ]), ("is_ready", c.c_int,
+                                                  [c.c_void_p
+                                                  ]), ("last_error", c.c_char_p,
+                                                       [c.c_void_p]),
+                                            ("context_backend_name", c.c_char_p,
+                                             [c.c_void_p]), ("free", None,
+                                                             [c.c_void_p])):
+                function = getattr(lib, "aicore_sam3_" + name)
+                function.restype, function.argtypes = result, arguments
+            lib.aicore_yolo_sam2_segment_image.restype = c.c_void_p
+            lib.aicore_yolo_sam2_segment_image.argtypes = [
+                c.c_void_p, c.c_void_p,
+                c.POINTER(ImageView)
+            ]
+            sam_options = lib.aicore_sam3_options_new()
+            if not sam_options:
+                raise RuntimeError("cannot allocate SAM2 options")
+            try:
+                lib.aicore_sam3_options_set_device(sam_options,
+                                                   args.backend.encode())
+                lib.aicore_sam3_options_set_threads(sam_options, args.threads)
+                if lib.aicore_sam3_options_set_sam2_profile(sam_options,
+                                                            1) != 0:
+                    raise RuntimeError(
+                        "runtime rejected the SAM2 source profile")
+                segmenter = lib.aicore_sam3_load_opts(
+                    str(args.sam2_model).encode(), sam_options)
+                if not segmenter or not lib.aicore_sam3_is_ready(segmenter):
+                    raise RuntimeError(
+                        lib.aicore_sam3_last_error(segmenter).decode())
+            finally:
+                lib.aicore_sam3_options_free(sam_options)
+            args.sam2_device = lib.aicore_sam3_context_backend_name(
+                segmenter).decode()
+            if args.backend.lower() not in args.sam2_device.lower():
+                raise RuntimeError("SAM2 resolved an unexpected backend")
         hashes, durations, first = [], [], None
         for iteration in range(args.warmups + args.repeats):
             start = time.perf_counter()
@@ -891,6 +1055,48 @@ def infer(lib, args, rgb):
                     ]
                 finally:
                     lib.aicore_yolo_classify_result_free(result)
+            elif segmenter:
+                import numpy as np
+                result = lib.aicore_yolo_sam2_segment_image(
+                    context, segmenter, c.byref(view))
+                if not result:
+                    raise RuntimeError(
+                        lib.aicore_yolo_last_error(context).decode())
+                masks, labels = [], []
+                try:
+                    for index in range(lib.aicore_yolo_seg_det_count(result)):
+                        row = lib.aicore_yolo_seg_det_at(result, index)
+                        detections.append([
+                            row.x1, row.y1, row.x2, row.y2, row.score,
+                            row.class_id
+                        ])
+                        name = lib.aicore_yolo_seg_det_class_name(result, index)
+                        if name is None:
+                            raise RuntimeError(
+                                "composed class name is unavailable")
+                        labels.append(name.decode())
+                        plane = lib.aicore_yolo_seg_mask_at(result, index)
+                        if not plane.data or (plane.width, plane.height) != \
+                                (rgb.shape[1], rgb.shape[0]) or \
+                                plane.row_stride_bytes < plane.width:
+                            raise RuntimeError(
+                                "invalid composed source-image mask")
+                        data = c.string_at(
+                            plane.data, plane.row_stride_bytes * plane.height)
+                        mask = np.frombuffer(data, np.uint8).reshape(
+                            plane.height,
+                            plane.row_stride_bytes)[:, :plane.width].copy()
+                        if not np.isin(mask, [0, 1]).all():
+                            raise RuntimeError("composed mask is not binary")
+                        masks.append(mask)
+                        mask_bytes += mask.tobytes()
+                    mask_bytes += json.dumps(labels).encode()
+                finally:
+                    lib.aicore_yolo_seg_result_free(result)
+                if iteration == args.warmups:
+                    args.candidate_sam2_labels = labels
+                    args.candidate_sam2_masks = np.asarray(
+                        masks, dtype=np.uint8).reshape(-1, *rgb.shape[:2])
             elif segment:
                 import numpy as np
                 result = lib.aicore_yolo_seg_image(context, c.byref(view))
@@ -1029,6 +1235,8 @@ def infer(lib, args, rgb):
                     first = detections
         return first, device, hashes, durations, configured_mode
     finally:
+        if segmenter:
+            lib.aicore_sam3_free(segmenter)
         lib.aicore_yolo_free(context)
         lib.aicore_yolo_options_free(options)
 
@@ -1258,6 +1466,11 @@ def main():
     parser.add_argument("--tagging-checkpoint", type=Path)
     parser.add_argument("--tagging-checkpoint-sha256")
     parser.add_argument("--tagging-probe", type=Path)
+    parser.add_argument("--sam2-model", type=Path)
+    parser.add_argument("--sam2-encoder", type=Path)
+    parser.add_argument("--sam2-encoder-sha256")
+    parser.add_argument("--sam2-decoder", type=Path)
+    parser.add_argument("--sam2-decoder-sha256")
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--checkpoint-sha256", required=True)
     parser.add_argument("--backend",
@@ -1299,6 +1512,14 @@ def main():
         parser.error(
             "composite tagging requires source detection, checkpoint pin and probe"
         )
+    sam2_inputs = (args.sam2_model, args.sam2_encoder, args.sam2_encoder_sha256,
+                   args.sam2_decoder, args.sam2_decoder_sha256)
+    if any(sam2_inputs) and (not all(sam2_inputs) or args.task != "detect" or
+                             args.reference_kind != "xanylabeling" or
+                             args.tagging_model):
+        parser.error(
+            "SAM2 composition requires source detection and both pinned exports"
+        )
     if not args.source:
         print(
             "official source unavailable: configure --reference ultralytics=PATH",
@@ -1331,6 +1552,14 @@ def main():
     actual_revision = identity["source_revision"]
     if digest(args.checkpoint) != args.checkpoint_sha256:
         raise RuntimeError("official checkpoint pin mismatch")
+    if args.sam2_model:
+        for path, expected in ((args.sam2_encoder, args.sam2_encoder_sha256),
+                               (args.sam2_decoder, args.sam2_decoder_sha256)):
+            if digest(path) != expected:
+                raise RuntimeError("official SAM2 export pin mismatch: " +
+                                   str(path))
+        if not args.sam2_model.is_file():
+            raise FileNotFoundError(args.sam2_model)
     sys.path.insert(0, str(args.source.resolve()))
     import numpy as np
     from PIL import Image
@@ -1544,6 +1773,33 @@ def main():
                           report["unmatched_polygons"] == 0)
     if args.tagging_model:
         compare_tagging_components(args, report, rgb)
+    if args.sam2_model:
+        minimum = 1.
+        ordered = (len(reference) == len(candidate) and
+                   args.candidate_sam2_labels
+                   == [shape['label'] for shape in identity['source_shapes']])
+        for row in report["per_detection"]:
+            ordered = ordered and row["matched"] and \
+                row["reference_index"] == row.get("candidate_index")
+            if not row["matched"]:
+                continue
+            expected = args.reference_sam2_masks[row["reference_index"]] > 0
+            actual = args.candidate_sam2_masks[row["candidate_index"]] > 0
+            union = np.logical_or(expected, actual).sum()
+            row["mask_iou"] = float(
+                np.logical_and(expected, actual).sum() / union) if union else 1.
+            minimum = min(minimum, row["mask_iou"])
+        args.json_out.parent.mkdir(parents=True, exist_ok=True)
+        masks = args.json_out.with_suffix(".sam2-masks.npz")
+        np.savez_compressed(masks,
+                            reference=args.reference_sam2_masks,
+                            candidate=args.candidate_sam2_masks)
+        report.update(minimum_mask_iou=minimum,
+                      ordered_composition_equal=ordered,
+                      sam2_model_sha256=digest(args.sam2_model),
+                      sam2_device=args.sam2_device,
+                      sam2_masks_sha256=digest(masks))
+        report["pass"] = report["pass"] and ordered and minimum >= .98
     args.json_out.parent.mkdir(parents=True, exist_ok=True)
     args.json_out.write_text(json.dumps(report, indent=2) + "\n")
     return 0 if report["pass"] else 1

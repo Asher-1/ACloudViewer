@@ -38,11 +38,10 @@ def test_example_process_exit(recipe, data_root, model_execution, request,
         env.pop(name, None)
     command = [
         sys.executable, "-I", "-m",
-        "cloudViewer.examples.aicore.rmbg_inference", "--models", recipe["id"],
+        "cloudViewer.examples.aicore.rmbg_inference", "--recipe", recipe["id"],
         "--device",
-        request.config.getoption("--aicore-device"), "--session-options",
-        json.dumps({"threads": request.config.getoption("--aicore-threads")}),
-        "--output-dir",
+        request.config.getoption("--aicore-device"), "--threads",
+        str(request.config.getoption("--aicore-threads")), "--output-dir",
         str(tmp_path / "results")
     ]
     if data_root:

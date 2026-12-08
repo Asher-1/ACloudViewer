@@ -9,10 +9,20 @@
 import argparse
 import json
 
+import cloudViewer as cv
+
+if __package__ in (None, ""):
+    from visualize_results import show_recipe
+else:
+    from .visualize_results import show_recipe
+
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("list", "prepare", "run"))
+    parser.add_argument("action",
+                        nargs="?",
+                        default="run",
+                        choices=("list", "prepare", "run"))
     parser.add_argument("--tasks",
                         default="all",
                         help="Comma-separated native tasks")
@@ -26,15 +36,16 @@ def main(argv=None):
     parser.add_argument("--session-options", type=json.loads)
     parser.add_argument("--call-options", type=json.loads)
     parser.add_argument("--keep-going", action="store_true")
-    parser.add_argument("--visualize",
-                        action="store_true",
-                        help="Show successful results with the wheel's viewers")
+    display = parser.add_mutually_exclusive_group()
+    display.add_argument("--visualize", action="store_true", default=None)
+    display.add_argument("--no-visualize",
+                         dest="visualize",
+                         action="store_false")
     args = parser.parse_args(argv)
     if args.visualize and args.action != "run":
         parser.error("--visualize requires the run action")
     if args.action != "run" and (args.session_options or args.call_options):
         parser.error("option overrides require the run action")
-    import cloudViewer as cv
     ai = cv.aicore
     if args.action == "list":
         tasks = ai.tasks() if args.tasks == "all" else args.tasks.split(",")
@@ -62,17 +73,13 @@ def main(argv=None):
                 options["session_options"] = args.session_options
             if args.call_options:
                 options["call_options"] = args.call_options
+            if args.visualize if args.visualize is not None else not args.output_dir:
+                options["on_result"] = show_recipe
             rows = ai.run_examples(**selection, device=args.device, **options)
     except ai.ExampleRunError as error:
         print(json.dumps(error.results, indent=2))
         return 1
     print(json.dumps(rows, indent=2))
-    if args.visualize:
-        if __package__ in (None, ""):
-            from task import visualize
-        else:
-            from .task import visualize
-        visualize(rows)
     return int(any(row["status"] != "ok" for row in rows))
 
 

@@ -383,7 +383,7 @@ install_python_dependencies() {
 # same compiler bytes: keep full digests so a miss can be attributed honestly.
 print_ccache_key_inputs() {
     local compiler developer_dir digest metadata tool
-    local -a stat_fmt tools sha256 sha256
+    local -a stat_fmt tools sha256
     if [[ "$(uname -s)" == Darwin ]]; then
         developer_dir="${DEVELOPER_DIR:-$(xcode-select -p)}"
         if [[ -d "$developer_dir/Contents/Developer" ]]; then
@@ -392,7 +392,6 @@ print_ccache_key_inputs() {
         developer_dir="$(cd "$developer_dir" && pwd -P)" || return 1
         export DEVELOPER_DIR="$developer_dir"
         stat_fmt=(-L -f 'mtime=%m size=%z')
-        sha256=(shasum -a 256)
         sha256=(shasum -a 256)
         tools=(cc c++)
     else
