@@ -646,10 +646,16 @@ class TestLevel1_CppPlugin:
         conda = tmp_path / "build conda"
         conda.mkdir()
         (conda / "sentinel").write_text("build library")
+        cmake = conda / "bin/cmake"
+        cmake.parent.mkdir()
+        cmake.write_text("#!/bin/sh\nexit 0\n")
+        cmake.chmod(0o755)
         (tmp_path / "util").mkdir()
         (tmp_path / "cloudViewer_test.venv/bin").mkdir(parents=True)
         (tmp_path / "cloudViewer_test.venv/bin/activate").write_text("")
         (tmp_path / "util/ci_utils.sh").write_text(
+            _read_repo_text(REPO_ROOT / "util/ci_utils.sh").split(
+                "# The following environment variables are required:", 1)[0] +
             'test_wheel() {\n'
             '  test ! -e "$WHEEL_BUILD_CONDA_PREFIX" || return 98\n'
             '  test "$1" = "build/lib/python_package/pip_package/fixture.whl" || return 99\n'
@@ -664,6 +670,7 @@ class TestLevel1_CppPlugin:
                   '}\n')
         env = dict(os.environ,
                    WHEEL_BUILD_CONDA_PREFIX=str(conda),
+                   CLOUDVIEWER_CMAKE_BIN=str(cmake),
                    PIP_PKG_NAME="fixture.whl")
         result = subprocess.run(
             ["bash", "-e", "-o", "pipefail", "-c", python + script],

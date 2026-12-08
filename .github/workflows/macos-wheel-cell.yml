@@ -174,7 +174,7 @@ jobs:
           # an absolute conda dylib path must not make an incomplete wheel pass.
           mv "$WHEEL_BUILD_CONDA_PREFIX" "${WHEEL_BUILD_CONDA_PREFIX}.wheel-test-hidden"
           trap 'mv "${WHEEL_BUILD_CONDA_PREFIX}.wheel-test-hidden" "$WHEEL_BUILD_CONDA_PREFIX"' EXIT
-          unset CONDA_PREFIX PYTHONPATH DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH
+          unset CONDA_PREFIX CLOUDVIEWER_CMAKE_BIN PYTHONPATH DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH
           python -V
           source util/ci_utils.sh
           test_wheel "build/lib/python_package/pip_package/${PIP_PKG_NAME}"
