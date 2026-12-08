@@ -168,7 +168,12 @@ jobs:
           if-no-files-found: ignore
 
       - name: Unified C++ tests
-        run: cmake -DBUILD_DIR=build -DCONFIG=Release -P tests/Run.cmake
+        run: |
+          # Matplotlib scans macOS system fonts when its cache is empty.
+          # Prepare that cache before the editor's timed LaTeX render.
+          export MPLCONFIGDIR="$RUNNER_TEMP/matplotlib"
+          time MPLBACKEND=Agg python3 -c 'from matplotlib import font_manager'
+          cmake -DBUILD_DIR=build -DCONFIG=Release -P tests/Run.cmake
 
       - name: Upload build log
         # Persist the full build log (GitHub truncates very long step logs in
