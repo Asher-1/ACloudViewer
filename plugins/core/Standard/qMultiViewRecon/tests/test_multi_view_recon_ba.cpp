@@ -40,6 +40,7 @@ constexpr int kW = 192;
 constexpr int kH = 192;
 constexpr float kFocal = 60.0f;
 constexpr double kSphereRadius = 1.5;
+constexpr double kPi = 3.14159265358979323846;
 
 struct Cam {
     double R[9];  // camera-TO-world, row-major
@@ -160,7 +161,7 @@ Scene make_scene(int views, bool publishK, double drift) {
     const double axis[3] = {0.3, 0.9, 0.2};
     const double shift[3] = {0.01 * drift, -0.008 * drift, 0.005 * drift};
     for (int v = 0; v < views; ++v) {
-        const double a = 2.0 * M_PI * double(v) / double(views);
+        const double a = 2.0 * kPi * double(v) / double(views);
         // Orbit radius 4.0 against a 1.5 sphere: the visible cap half-angle is
         // 53 deg, so with 16 cameras a surface point is seen by >= 3 of them
         // and the stage's default minTrackLength of 3 is satisfiable. A
