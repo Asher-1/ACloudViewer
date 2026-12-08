@@ -118,17 +118,15 @@ class ResultWindow:
         self.window = self.app.create_window(title, 1280, 800)
         self.scene = gui.SceneWidget()
         self.scene.scene = rendering.CloudViewerScene(self.window.renderer)
-        self.scene.scene.set_background([0.07, 0.08, 0.10, 1])
+        self.scene.scene.set_background([1, 1, 1, 1])
         self.scene.scene.show_skybox(False)
         self.picture = gui.ImageWidget()
         em = self.window.theme.font_size
-        self.toolbar = gui.Horiz(0.5 * em, gui.Margins(em, 4, em, 4))
         self.footer = gui.Horiz(em, gui.Margins(em, 2, em, 2))
         self.sidebar = gui.ScrollableVert(0.5 * em, gui.Margins(em, em, em, em))
         self.window.add_child(self.scene)
         self.window.add_child(self.picture)
         self.window.add_child(self.sidebar)
-        self.window.add_child(self.toolbar)
         self.window.add_child(self.footer)
         self.box_indices = {a['geometry'] for a in annotations}
         self.point_material = rendering.MaterialRecord()
@@ -148,17 +146,21 @@ class ResultWindow:
             self.scene.scene.add_geometry(str(index), geometry, material)
         self.bounds = self.scene.scene.bounding_box if geometries else None
         self.view_options = view_options
-        self.toolbar.add_child(gui.Label('View'))
+        mouse_section = gui.CollapsableVert('Mouse Controls', 4)
+        self.sidebar.add_child(mouse_section)
+        self.dataset_section = gui.CollapsableVert('Data', 6)
+        self.sidebar.add_child(self.dataset_section)
         self.views = gui.Combobox()
         if geometries:
             self.views.add_item('3D result')
         for name, _ in panels:
             self.views.add_item(name)
         self.views.set_on_selection_changed(self.select_view)
-        self.toolbar.add_child(self.views)
-        self.toolbar.add_stretch()
+        self.dataset_section.add_child(self.views)
         self.navigation = gui.StackedWidget()
-        self.toolbar.add_child(self.navigation)
+        mouse_row = gui.Horiz(4)
+        mouse_row.add_child(self.navigation)
+        mouse_section.add_child(mouse_row)
         mouse = gui.Horiz(4)
         self.camera_buttons = []
         for name, mode in [('Orbit', gui.SceneWidget.ROTATE_CAMERA),
@@ -170,13 +172,13 @@ class ResultWindow:
                 lambda m=mode: self.scene.set_view_controls(m))
             mouse.add_child(button)
             self.camera_buttons.append(button)
-        reset = gui.Button('Reset view')
+        reset = gui.Button('Re-center')
         reset.horizontal_padding_em = 0.5
         reset.vertical_padding_em = 0
         reset.set_on_clicked(self.reset_view)
         self.mouse_controls = mouse
         self.navigation.add_child(mouse)
-        self.toolbar.add_child(reset)
+        mouse_row.add_child(reset)
         self.mouse_hint = gui.Label('')
         self.zoom_control = gui.NumberEdit(gui.NumberEdit.DOUBLE)
         self.zoom_control.set_limits(1, 8)
@@ -193,10 +195,19 @@ class ResultWindow:
         self.footer.add_stretch()
         self.footer.add_child(self.mouse_hint)
         self.panel_legend = gui.WidgetProxy()
-        self.sidebar.add_child(self.panel_legend)
+        self.dataset_section.add_child(self.panel_legend)
         self.scalar_legends = dict(legends)
-        self.geometry_controls = gui.CollapsableVert('Display', 6)
+        self.geometry_controls = gui.CollapsableVert('Properties', 6)
         self.geometry_controls.set_is_open(not annotations)
+        background = gui.ColorEdit()
+        background.color_value = gui.Color(1, 1, 1)
+        background.set_on_value_changed(
+            lambda color: self.scene.scene.set_background(
+                [color.red, color.green, color.blue, color.alpha]))
+        grid = gui.VGrid(2, 6)
+        grid.add_child(gui.Label('Background'))
+        grid.add_child(background)
+        self.geometry_controls.add_child(grid)
         self.geometry_page = gui.Vert(8)
         self.geometry_section = gui.StackedWidget()
         empty = gui.Vert()
@@ -346,13 +357,13 @@ class ResultWindow:
             self.refresh_image_overlay()
         self.view_list = None
         if not annotations and not self.image_records and self.views.number_of_items > 1:
-            self.sidebar.add_child(gui.Label('Inputs and results'))
+            self.dataset_section.add_child(gui.Label('Inputs and results'))
             self.view_list = gui.ListView()
             self.view_list.set_max_visible_items(8)
             self.view_list.set_items((['3D result'] if geometries else []) +
                                      [name for name, _ in panels])
             self.view_list.set_on_selection_changed(self.select_list_view)
-            self.sidebar.add_child(self.view_list)
+            self.dataset_section.add_child(self.view_list)
         if geometries:
             self.sidebar.add_child(self.geometry_section)
         if self.image_records or (image_result is not None and field(
@@ -383,16 +394,15 @@ class ResultWindow:
         rect = self.window.content_rect
         em = self.window.theme.font_size
         width = min(23 * em, int(rect.width * 0.36))
-        top, bottom = 2.8 * em, 2 * em
-        self.toolbar.frame = gui.Rect(rect.x, rect.y, rect.width, top)
+        bottom = 2 * em
         self.footer.frame = gui.Rect(rect.x,
                                      rect.get_bottom() - bottom, rect.width,
                                      bottom)
-        self.scene.frame = gui.Rect(rect.x, rect.y + top, rect.width - width,
-                                    rect.height - top - bottom)
+        self.scene.frame = gui.Rect(rect.x, rect.y, rect.width - width,
+                                    rect.height - bottom)
         self.picture.frame = self.scene.frame
-        self.sidebar.frame = gui.Rect(rect.get_right() - width, rect.y + top,
-                                      width, rect.height - top - bottom)
+        self.sidebar.frame = gui.Rect(rect.get_right() - width, rect.y, width,
+                                      rect.height - bottom)
 
     def select_view(self, text, index):
         gui = self.gui
@@ -555,7 +565,7 @@ class ResultWindow:
             rect = self.window.content_rect
             aspect = (rect.width - min(
                 23 * self.window.theme.font_size, rect.width * 0.36)) / max(
-                    1, rect.height - 4.8 * self.window.theme.font_size)
+                    1, rect.height - 2 * self.window.theme.font_size)
             half_height = np.tan(np.deg2rad(30))
             distance = max(
                 1,
@@ -592,6 +602,8 @@ class ResultWindow:
         self.refresh()
 
     def refresh(self, checked=None):
+        if getattr(self, 'selected', None) is not None:
+            self.highlight_detection(self.selected, False)
         for label in self.labels:
             self.scene.remove_3d_label(label)
         self.labels.clear()
@@ -611,7 +623,8 @@ class ResultWindow:
                 self.visible_annotations.append(a)
                 if self.show_labels.checked:
                     label = self.scene.add_3d_label(
-                        a['position'], f"{a['label']} {a['score']:.2f}")
+                        a['position'],
+                        f"#{a['index']} {a['label']} {a['score']:.2f}")
                     label.color = self.gui.Color(*a['color'])
                     self.labels.append(label)
         if self.annotations:
@@ -631,14 +644,25 @@ class ResultWindow:
         index = self.detections.selected_index
         if not 0 <= index < len(self.visible_annotations):
             return
+        if self.selected is not None:
+            self.highlight_detection(self.selected, False)
         self.selected = self.visible_annotations[index]
         a = self.selected
+        self.highlight_detection(a, True)
         xyz = ', '.join(f'{v:.2f}' for v in a['center'])
         size = ', '.join(f'{v:.2f}' for v in a['size'])
         self.detail.text = f"{a['label']}  {a['score']:.3f}\nXYZ: {xyz}\nSize: {size}\nHeading: {a['heading']:.2f} rad"
         self.window.set_needs_layout()
         if double_click:
             self.focus_detection()
+
+    def highlight_detection(self, annotation, selected):
+        from cloudViewer.visualization import rendering
+        material = rendering.MaterialRecord()
+        material.shader = 'unlitLine'
+        material.line_width = 5 if selected else 2.5
+        self.scene.scene.modify_geometry_material(str(annotation['geometry']),
+                                                  material)
 
     def focus_detection(self):
         if self.selected is not None:

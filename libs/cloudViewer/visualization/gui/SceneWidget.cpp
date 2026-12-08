@@ -12,6 +12,7 @@
 #include <imgui.h>
 
 #include <Eigen/Geometry>
+#include <algorithm>
 #include <set>
 #include <unordered_set>
 
@@ -1130,26 +1131,99 @@ Widget::DrawResult SceneWidget::Draw(const DrawContext& context) {
                  ImVec2(1.0f, 0.0f));
 
     if (!impl_->labels_3d_.empty()) {
-        // Draw each text label
+        struct ProjectedLabel {
+            std::shared_ptr<Label3D> label;
+            ImVec2 anchor;
+        };
+        std::vector<ProjectedLabel> labels;
+        const auto camera_transform = (GetCamera()->GetProjectionMatrix() *
+                                       GetCamera()->GetViewMatrix())
+                                              .eval();
         for (const auto& l : impl_->labels_3d_) {
+            const Eigen::Vector4f clip =
+                    camera_transform * l->GetPosition().homogeneous();
+            if (!clip.allFinite() || clip.w() <= 0 ||
+                std::abs(clip.x()) > clip.w() ||
+                std::abs(clip.y()) > clip.w() ||
+                std::abs(clip.z()) > clip.w()) {
+                continue;
+            }
             auto ndc = GetCamera()->GetNDC(l->GetPosition());
             ndc += Eigen::Vector2f::Ones();
             ndc *= 0.5f;
             ndc.x() *= f.width;
             ndc.y() *= f.height;
-            const ImVec2 pos(f.x + ndc.x(), f.y + f.height - ndc.y());
-            ImGui::SetCursorScreenPos(pos);
-            auto color = l->GetTextColor();
+            labels.push_back({l, {f.x + ndc.x(), f.y + f.height - ndc.y()}});
+        }
+        // Stable placement avoids unordered-set iteration changing which label
+        // gets the closest slot. Displaced labels retain their world anchor.
+        std::sort(
+                labels.begin(), labels.end(), [](const auto& a, const auto& b) {
+                    if (a.anchor.y != b.anchor.y)
+                        return a.anchor.y < b.anchor.y;
+                    if (a.anchor.x != b.anchor.x)
+                        return a.anchor.x < b.anchor.x;
+                    return std::string(a.label->GetText()) < b.label->GetText();
+                });
+        std::vector<Eigen::Vector4f> occupied;
+        auto* draw_list = ImGui::GetWindowDrawList();
+        for (const auto& projected : labels) {
+            const auto& l = projected.label;
             const auto size = ImGui::CalcTextSize(l->GetText());
+            ImVec2 pos;
+            bool placed = false;
+            const int rows = int(f.height / (size.y + 4));
+            for (int row = 0; row <= 2 * rows && !placed; ++row) {
+                const int offset = (row + 1) / 2 * (row % 2 ? 1 : -1);
+                for (int column : {0, 1, -1}) {
+                    pos = {std::max(float(f.x + 2),
+                                    std::min(projected.anchor.x +
+                                                     column * (size.x + 8),
+                                             f.x + f.width - size.x - 2)),
+                           projected.anchor.y + offset * (size.y + 4)};
+                    const Eigen::Vector4f rect(pos.x - 2, pos.y - 1,
+                                               pos.x + size.x + 2,
+                                               pos.y + size.y + 1);
+                    if (rect.y() < f.y || rect.w() > f.y + f.height ||
+                        rect.z() > f.x + f.width) {
+                        continue;
+                    }
+                    if (std::any_of(occupied.begin(), occupied.end(),
+                                    [&rect](const auto& other) {
+                                        return rect.x() < other.z() + 2 &&
+                                               rect.z() + 2 > other.x() &&
+                                               rect.y() < other.w() + 2 &&
+                                               rect.w() + 2 > other.y();
+                                    })) {
+                        continue;
+                    }
+                    occupied.push_back(rect);
+                    placed = true;
+                    break;
+                }
+            }
+            if (!placed) continue;
+            auto color = l->GetTextColor();
             const float luminance = 0.2126f * color.GetRed() +
                                     0.7152f * color.GetGreen() +
                                     0.0722f * color.GetBlue();
-            ImGui::GetWindowDrawList()->AddRectFilled(
+            const auto background = luminance > 0.5f
+                                            ? IM_COL32(0, 0, 0, 190)
+                                            : IM_COL32(255, 255, 255, 190);
+            if (std::abs(pos.x - projected.anchor.x) > 2 ||
+                std::abs(pos.y - projected.anchor.y) > 2) {
+                draw_list->AddLine(projected.anchor,
+                                   {std::max(pos.x, std::min(projected.anchor.x,
+                                                             pos.x + size.x)),
+                                    std::max(pos.y, std::min(projected.anchor.y,
+                                                             pos.y + size.y))},
+                                   colorToImguiRGBA(color));
+            }
+            draw_list->AddRectFilled(
                     ImVec2(pos.x - 2, pos.y - 1),
-                    ImVec2(pos.x + size.x + 2, pos.y + size.y + 1),
-                    luminance > 0.5f ? IM_COL32(0, 0, 0, 190)
-                                     : IM_COL32(255, 255, 255, 190),
+                    ImVec2(pos.x + size.x + 2, pos.y + size.y + 1), background,
                     2.0f);
+            ImGui::SetCursorScreenPos(pos);
             ImGui::TextColored({color.GetRed(), color.GetGreen(),
                                 color.GetBlue(), color.GetAlpha()},
                                "%s", l->GetText());

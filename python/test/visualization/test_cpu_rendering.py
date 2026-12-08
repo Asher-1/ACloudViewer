@@ -46,7 +46,8 @@ def test_draw_cpu():
     os.getenv("CLOUDVIEWER_TEST_RUN_HEAVY") != "1",
     reason="Native GUI placement needs an opted-in Linux display")
 @pytest.mark.parametrize("origin", [(20, 30), (40, 50)])
-def test_3d_label_in_offset_viewport(origin):
+@pytest.mark.parametrize("label_count", [1, 6])
+def test_3d_label_in_offset_viewport(origin, label_count):
     import cloudViewer as cv
     if not cv._build_config["BUILD_GUI"]:
         pytest.skip("Native GUI is disabled")
@@ -59,7 +60,7 @@ import cloudViewer as cv
 from PIL import ImageGrab
 from cloudViewer.visualization import gui, rendering
 
-x, y = map(int, sys.argv[1:])
+x, y, label_count = map(int, sys.argv[1:])
 app = gui.Application.instance
 app.initialize()
 window = app.create_window('Label placement regression', 640, 480)
@@ -68,8 +69,9 @@ scene.scene = rendering.CloudViewerScene(window.renderer)
 scene.scene.set_background([0, 0, 0, 1])
 window.add_child(scene)
 scene.setup_camera(60, cv.geometry.ccBBox([-1, -1, -1], [1, 1, 1]), [0, 0, 0])
-label = scene.add_3d_label([0, 0, 0], 'Origin')
-label.color = gui.Color(1, 0, 0)
+for index in range(label_count):
+    label = scene.add_3d_label([0, 0, 0], f'Origin {index}')
+    label.color = gui.Color(1, 0, 0)
 window.set_on_layout(lambda context: setattr(scene, 'frame', gui.Rect(x, y, 400, 300)))
 started = time.monotonic()
 position = []
@@ -78,16 +80,22 @@ def tick():
         frame = window.os_frame
         pixels = np.asarray(ImageGrab.grab(bbox=(frame.x, frame.y, frame.get_right(), frame.get_bottom())))
         yy, xx = np.where((pixels[:, :, 0] > 150) & (pixels[:, :, 1] < 70) & (pixels[:, :, 2] < 70))
-        position.extend([int(xx.min()), int(yy.min())] if len(xx) else [-1, -1])
+        position.extend([int(xx.min()), int(yy.min()), int(yy.max()), len(xx)] if len(xx) else [-1, -1, -1, 0])
         app.post_to_main_thread(window, window.close)
     return True
 window.set_on_tick_event(tick)
 app.run()
 assert abs(position[0] - (x + 200)) < 5, position
-assert abs(position[1] - (y + 150)) < 20, position
+if label_count == 1:
+    assert abs(position[1] - (y + 150)) < 20, position
+else:
+    assert position[2] - position[1] >= label_count * 14, position
+    assert position[3] >= label_count * 80, position
 """
-    result = subprocess.run([sys.executable, "-c", script, *map(str, origin)],
-                            capture_output=True,
-                            text=True,
-                            timeout=30)
+    result = subprocess.run(
+        [sys.executable, "-c", script, *map(str, origin),
+         str(label_count)],
+        capture_output=True,
+        text=True,
+        timeout=30)
     assert result.returncode == 0, result.stdout + result.stderr
