@@ -1,18 +1,18 @@
-diff --git a/src/ggml-cuda/mapany/fattn-mapany.cu b/src/ggml-cuda/mapany/fattn-mapany.cu
+diff --git a/src/ggml-cuda/parity/fattn-parity.cu b/src/ggml-cuda/parity/fattn-parity.cu
 new file mode 100644
 --- /dev/null
-+++ b/src/ggml-cuda/mapany/fattn-mapany.cu
++++ b/src/ggml-cuda/parity/fattn-parity.cu
 @@ -0,0 +1,73 @@
-+// Dispatch of the parity flash-attention twin (see mapany-fattn.cuh).
++// Dispatch of the parity flash-attention twin (see parity-fattn.cuh).
 +#include "../common.cuh"
 +#include "../convert.cuh"
 +#include "../vecdotq.cuh"
 +#include "../mma.cuh"
 +#include <cstdint>
 +
-+#include "mapany-fattn.cuh"
++#include "parity-fattn.cuh"
 +
-+namespace ggml_cuda_mapany {
++namespace ggml_cuda_parity {
 +
 +#include "ggml-v0.24.0/fattn-mma-f16.cuh"
 +
@@ -28,7 +28,7 @@ new file mode 100644
 +void ggml_cuda_flash_attn_ext_compact_mask(
 +        const ggml_tensor * mask, int32_t * indices, int32_t n_kv_max, cudaStream_t stream) {
 +    GGML_UNUSED_VARS(mask, indices, n_kv_max, stream);
-+    GGML_ABORT("mapany flash-attention twin: sparse gather is outside the mirrored head-64 contract");
++    GGML_ABORT("parity flash-attention twin: sparse gather is outside the mirrored head-64 contract");
 +}
 +#if defined(__GNUC__)
 +#pragma GCC diagnostic pop
@@ -75,14 +75,14 @@ new file mode 100644
 +    ggml_cuda_flash_attn_ext_mma_f16_case<64, 64, 64, 1>(ctx, dst);
 +}
 +
-+} // namespace ggml_cuda_mapany
-diff --git a/src/ggml-cuda/mapany/fattn-mma-f16-instance-ncols1_16-ncols2_1-mapany.cu b/src/ggml-cuda/mapany/fattn-mma-f16-instance-ncols1_16-ncols2_1-mapany.cu
++} // namespace ggml_cuda_parity
+diff --git a/src/ggml-cuda/parity/fattn-mma-f16-instance-ncols1_16-ncols2_1-parity.cu b/src/ggml-cuda/parity/fattn-mma-f16-instance-ncols1_16-ncols2_1-parity.cu
 new file mode 100644
 --- /dev/null
-+++ b/src/ggml-cuda/mapany/fattn-mma-f16-instance-ncols1_16-ncols2_1-mapany.cu
++++ b/src/ggml-cuda/parity/fattn-mma-f16-instance-ncols1_16-ncols2_1-parity.cu
 @@ -0,0 +1,15 @@
 +// Parity twin of the ggml v0.24.0 F16 MMA flash-attention instance
-+// <64, 64, 16, 1> (see mapany-fattn.cuh). Shared v0.21.0 headers are included at
++// <64, 64, 16, 1> (see parity-fattn.cuh). Shared v0.21.0 headers are included at
 +// global scope first, so only the vendored v0.24.0 flash-attention sources land
 +// in the namespace.
 +#include "../common.cuh"
@@ -91,18 +91,18 @@ new file mode 100644
 +#include "../mma.cuh"
 +#include <cstdint>
 +
-+namespace ggml_cuda_mapany {
++namespace ggml_cuda_parity {
 +#include "ggml-v0.24.0/fattn-mma-f16.cuh"
 +
 +DECL_FATTN_MMA_F16_CASE(64, 64, 16, 1);
-+} // namespace ggml_cuda_mapany
-diff --git a/src/ggml-cuda/mapany/fattn-mma-f16-instance-ncols1_32-ncols2_1-mapany.cu b/src/ggml-cuda/mapany/fattn-mma-f16-instance-ncols1_32-ncols2_1-mapany.cu
++} // namespace ggml_cuda_parity
+diff --git a/src/ggml-cuda/parity/fattn-mma-f16-instance-ncols1_32-ncols2_1-parity.cu b/src/ggml-cuda/parity/fattn-mma-f16-instance-ncols1_32-ncols2_1-parity.cu
 new file mode 100644
 --- /dev/null
-+++ b/src/ggml-cuda/mapany/fattn-mma-f16-instance-ncols1_32-ncols2_1-mapany.cu
++++ b/src/ggml-cuda/parity/fattn-mma-f16-instance-ncols1_32-ncols2_1-parity.cu
 @@ -0,0 +1,15 @@
 +// Parity twin of the ggml v0.24.0 F16 MMA flash-attention instance
-+// <64, 64, 32, 1> (see mapany-fattn.cuh). Shared v0.21.0 headers are included at
++// <64, 64, 32, 1> (see parity-fattn.cuh). Shared v0.21.0 headers are included at
 +// global scope first, so only the vendored v0.24.0 flash-attention sources land
 +// in the namespace.
 +#include "../common.cuh"
@@ -111,18 +111,18 @@ new file mode 100644
 +#include "../mma.cuh"
 +#include <cstdint>
 +
-+namespace ggml_cuda_mapany {
++namespace ggml_cuda_parity {
 +#include "ggml-v0.24.0/fattn-mma-f16.cuh"
 +
 +DECL_FATTN_MMA_F16_CASE(64, 64, 32, 1);
-+} // namespace ggml_cuda_mapany
-diff --git a/src/ggml-cuda/mapany/fattn-mma-f16-instance-ncols1_64-ncols2_1-mapany.cu b/src/ggml-cuda/mapany/fattn-mma-f16-instance-ncols1_64-ncols2_1-mapany.cu
++} // namespace ggml_cuda_parity
+diff --git a/src/ggml-cuda/parity/fattn-mma-f16-instance-ncols1_64-ncols2_1-parity.cu b/src/ggml-cuda/parity/fattn-mma-f16-instance-ncols1_64-ncols2_1-parity.cu
 new file mode 100644
 --- /dev/null
-+++ b/src/ggml-cuda/mapany/fattn-mma-f16-instance-ncols1_64-ncols2_1-mapany.cu
++++ b/src/ggml-cuda/parity/fattn-mma-f16-instance-ncols1_64-ncols2_1-parity.cu
 @@ -0,0 +1,15 @@
 +// Parity twin of the ggml v0.24.0 F16 MMA flash-attention instance
-+// <64, 64, 64, 1> (see mapany-fattn.cuh). Shared v0.21.0 headers are included at
++// <64, 64, 64, 1> (see parity-fattn.cuh). Shared v0.21.0 headers are included at
 +// global scope first, so only the vendored v0.24.0 flash-attention sources land
 +// in the namespace.
 +#include "../common.cuh"
@@ -131,18 +131,18 @@ new file mode 100644
 +#include "../mma.cuh"
 +#include <cstdint>
 +
-+namespace ggml_cuda_mapany {
++namespace ggml_cuda_parity {
 +#include "ggml-v0.24.0/fattn-mma-f16.cuh"
 +
 +DECL_FATTN_MMA_F16_CASE(64, 64, 64, 1);
-+} // namespace ggml_cuda_mapany
-diff --git a/src/ggml-cuda/mapany/fattn-mma-f16-instance-ncols1_8-ncols2_1-mapany.cu b/src/ggml-cuda/mapany/fattn-mma-f16-instance-ncols1_8-ncols2_1-mapany.cu
++} // namespace ggml_cuda_parity
+diff --git a/src/ggml-cuda/parity/fattn-mma-f16-instance-ncols1_8-ncols2_1-parity.cu b/src/ggml-cuda/parity/fattn-mma-f16-instance-ncols1_8-ncols2_1-parity.cu
 new file mode 100644
 --- /dev/null
-+++ b/src/ggml-cuda/mapany/fattn-mma-f16-instance-ncols1_8-ncols2_1-mapany.cu
++++ b/src/ggml-cuda/parity/fattn-mma-f16-instance-ncols1_8-ncols2_1-parity.cu
 @@ -0,0 +1,15 @@
 +// Parity twin of the ggml v0.24.0 F16 MMA flash-attention instance
-+// <64, 64, 8, 1> (see mapany-fattn.cuh). Shared v0.21.0 headers are included at
++// <64, 64, 8, 1> (see parity-fattn.cuh). Shared v0.21.0 headers are included at
 +// global scope first, so only the vendored v0.24.0 flash-attention sources land
 +// in the namespace.
 +#include "../common.cuh"
@@ -151,15 +151,15 @@ new file mode 100644
 +#include "../mma.cuh"
 +#include <cstdint>
 +
-+namespace ggml_cuda_mapany {
++namespace ggml_cuda_parity {
 +#include "ggml-v0.24.0/fattn-mma-f16.cuh"
 +
 +DECL_FATTN_MMA_F16_CASE(64, 64, 8, 1);
-+} // namespace ggml_cuda_mapany
-diff --git a/src/ggml-cuda/mapany/ggml-v0.24.0/fattn-common.cuh b/src/ggml-cuda/mapany/ggml-v0.24.0/fattn-common.cuh
++} // namespace ggml_cuda_parity
+diff --git a/src/ggml-cuda/parity/ggml-v0.24.0/fattn-common.cuh b/src/ggml-cuda/parity/ggml-v0.24.0/fattn-common.cuh
 new file mode 100644
 --- /dev/null
-+++ b/src/ggml-cuda/mapany/ggml-v0.24.0/fattn-common.cuh
++++ b/src/ggml-cuda/parity/ggml-v0.24.0/fattn-common.cuh
 @@ -0,0 +1,1298 @@
 +#pragma once
 +
@@ -1459,10 +1459,10 @@ new file mode 100644
 +    }
 +    CUDA_CHECK(cudaGetLastError());
 +}
-diff --git a/src/ggml-cuda/mapany/ggml-v0.24.0/fattn-mma-f16.cuh b/src/ggml-cuda/mapany/ggml-v0.24.0/fattn-mma-f16.cuh
+diff --git a/src/ggml-cuda/parity/ggml-v0.24.0/fattn-mma-f16.cuh b/src/ggml-cuda/parity/ggml-v0.24.0/fattn-mma-f16.cuh
 new file mode 100644
 --- /dev/null
-+++ b/src/ggml-cuda/mapany/ggml-v0.24.0/fattn-mma-f16.cuh
++++ b/src/ggml-cuda/parity/ggml-v0.24.0/fattn-mma-f16.cuh
 @@ -0,0 +1,2136 @@
 +#include "common.cuh"
 +#include "cp-async.cuh"
@@ -3600,10 +3600,10 @@ new file mode 100644
 +extern DECL_FATTN_MMA_F16_CASE(576, 512, 16,  4);
 +extern DECL_FATTN_MMA_F16_CASE(576, 512,  1, 32);
 +extern DECL_FATTN_MMA_F16_CASE(576, 512,  2, 32);
-diff --git a/src/ggml-cuda/mapany/ggml-v0.24.0/fattn-swizzle.cuh b/src/ggml-cuda/mapany/ggml-v0.24.0/fattn-swizzle.cuh
+diff --git a/src/ggml-cuda/parity/ggml-v0.24.0/fattn-swizzle.cuh b/src/ggml-cuda/parity/ggml-v0.24.0/fattn-swizzle.cuh
 new file mode 100644
 --- /dev/null
-+++ b/src/ggml-cuda/mapany/ggml-v0.24.0/fattn-swizzle.cuh
++++ b/src/ggml-cuda/parity/ggml-v0.24.0/fattn-swizzle.cuh
 @@ -0,0 +1,126 @@
 +#pragma once
 +
@@ -3731,14 +3731,14 @@ new file mode 100644
 +}
 +
 +} // namespace ggml_cuda_fattn_smem_swizzle
-diff --git a/src/ggml-cuda/mapany/mapany-fattn.cuh b/src/ggml-cuda/mapany/mapany-fattn.cuh
+diff --git a/src/ggml-cuda/parity/parity-fattn.cuh b/src/ggml-cuda/parity/parity-fattn.cuh
 new file mode 100644
 --- /dev/null
-+++ b/src/ggml-cuda/mapany/mapany-fattn.cuh
++++ b/src/ggml-cuda/parity/parity-fattn.cuh
 @@ -0,0 +1,41 @@
 +#pragma once
 +
-+// Parity flash-attention twin of the reference ggml (map-anything-ggml
++// Parity flash-attention twin of the reference ggml (upstream reference
 +// cpp_ggml pins ggml v0.24.0).
 +//
 +// Why a twin: the F16 MMA kernel is launched stream-k with
@@ -3756,18 +3756,18 @@ new file mode 100644
 +// The only way to reproduce the reference partition on every GPU is to run
 +// the reference kernel source: ggml-v0.24.0/ holds verbatim copies of the
 +// v0.24.0 fattn-common.cuh / fattn-mma-f16.cuh / fattn-swizzle.cuh, compiled
-+// inside namespace ggml_cuda_mapany (own symbols for launch_fattn and the
++// inside namespace ggml_cuda_parity (own symbols for launch_fattn and the
 +// fixup/combine kernels; a weak COMDAT launch_fattn would otherwise merge with
-+// the v0.21.0 instances) and reached only by mapany_* nodes.
++// the v0.21.0 instances) and reached only by parity_* nodes.
 +//
-+// Version contract: MAPANY_FA_TWIN_GGML_VERSION is the ggml the reference
++// Version contract: PARITY_FA_TWIN_GGML_VERSION is the ggml the reference
 +// pins. A tree that IS that version must drop the twin (its own kernel already
 +// is the reference), so CMakeLists.txt refuses to build it there.
-+#define MAPANY_FA_TWIN_GGML_VERSION "0.24.0"
++#define PARITY_FA_TWIN_GGML_VERSION "0.24.0"
 +
 +#include "../common.cuh"
 +
-+namespace ggml_cuda_mapany {
++namespace ggml_cuda_parity {
 +
 +// For a node the dispatcher already sends to the F16 MMA kernels: true for
 +// the shapes the twin mirrors, ncols2 == 1 (gqa_ratio == 1) at head size 64,
@@ -3776,4 +3776,4 @@ new file mode 100644
 +
 +void flash_attn_ext(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
 +
-+} // namespace ggml_cuda_mapany
++} // namespace ggml_cuda_parity

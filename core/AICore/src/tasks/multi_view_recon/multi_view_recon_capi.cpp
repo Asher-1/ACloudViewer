@@ -239,7 +239,7 @@ int run_common(aicore_multi_view_recon_ctx* ctx,
 
 }  // namespace
 
-AICORE_CAPI int aicore_multi_view_recon_abi_version(void) { return 2; }
+AICORE_CAPI int aicore_multi_view_recon_abi_version(void) { return 3; }
 
 AICORE_CAPI aicore_multi_view_recon_options*
 aicore_multi_view_recon_options_new(void) {

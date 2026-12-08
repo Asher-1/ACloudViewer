@@ -198,7 +198,7 @@ void MultiViewReconDialog::setupUi() {
                "<scene>/scene_meta.json, e.g. the ETH3D test scenes), fit a "
                "robust Sim3 from the predicted camera centers to the "
                "ground-truth ones and express the cloud and cameras in that "
-               "metric frame - the frame of the upstream map-anything-ggml "
+               "metric frame - the frame of the upstream reference "
                "e2e point clouds. Other inputs are unaffected; to place your "
                "own images in a real-world frame, give known camera "
                "positions under Reference cameras."));
@@ -1194,12 +1194,6 @@ void MultiViewReconDialog::startDownload(
     m_runBtn->setEnabled(false);
     ecvModelDownloader::Request request;
     request.url = model.downloadUrl;
-    if (!model.downloadUrlLegacy.isEmpty()) {
-        // Pre-rename Hugging Face repository: tried in rotation when the
-        // renamed endpoint yields no bytes. The pinned digest still gates the
-        // finalized file, so content safety does not depend on the mirror.
-        request.mirrorUrls = QStringList{model.downloadUrlLegacy};
-    }
     request.destPath = modelCacheDir() + QStringLiteral("/") + model.filename;
     request.requireGgufMagic = true;
     request.contentAnchor = ecvAssetIntegrity::Anchor{

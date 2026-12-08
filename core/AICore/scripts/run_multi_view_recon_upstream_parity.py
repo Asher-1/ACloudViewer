@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One validate_all row: AICore MultiViewRecon vs upstream cpp_ggml, same bytes.
 
-Truth is the upstream map-anything-ggml ``vggt-cli`` executed on the exact
+Truth is the upstream reference ``vggt-cli`` executed on the exact
 f32 (S,3,H,W) tensor AICore consumed.  The row is:
 
   1. test_multi_view_recon_upstream_frames writes frames.bin, runs
@@ -117,13 +117,13 @@ UPSTREAM_ONLY_OUTPUTS = {"pose_raw.bin", "points_conf.bin",
                          # head input, not a public AICore result
                          "motion.bin"}
 # multi_view_recon_merged vendors the reference ggml's flash-attention sources
-# for mapany_* nodes (src/ggml-cuda/mapany/mapany-fattn.cuh): CUDA stream-k
+# for parity_* nodes (src/ggml-cuda/parity/parity-fattn.cuh): CUDA stream-k
 # partitions by the compiled kernel's occupancy, so only the reference's own
 # kernel source reproduces its reduction order.
 PARITY_PATCH = (SCRIPT_DIR.parents[2] / "3rdparty" / "llama" /
                 "llama-patches" / "multi_view_recon_merged" /
-                "0001-map-anything-ggml-parity.patch")
-FA_TWIN_DIR = "src/ggml-cuda/mapany/ggml-v0.24.0/"
+                "0001-multi-view-recon-ggml-parity.patch")
+FA_TWIN_DIR = "src/ggml-cuda/parity/ggml-v0.24.0/"
 
 # (catalog model stem, backend) rows measured NOT bit-exact against the
 # pinned reference (sacre_coeur 3 views / dust3r 2 views, 2026-11-28, every
@@ -210,7 +210,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--image2", required=True)
     parser.add_argument("--backend", required=True)
     parser.add_argument("--reference", default="",
-                        help="map-anything-ggml checkout root; empty = not configured.")
+                        help="pinned upstream reference checkout root; "
+                             "empty = not configured.")
     parser.add_argument("--expect-revision", required=True)
     parser.add_argument("--expect-ggml-revision", required=True)
     parser.add_argument("--expect-ggml-diff-sha256", required=True)
@@ -458,8 +459,9 @@ def main() -> int:
         if args.image_size < 0:
             return fail(f"--image-size must be >= 0, got {args.image_size}")
     if not args.reference:
-        return skip("upstream map-anything-ggml reference not configured "
-                    "(validate_all --reference map_anything_ggml=<checkout>)")
+        return skip("pinned upstream reference not configured "
+                    "(validate_all --reference "
+                    "multi_view_recon_ggml=<checkout>)")
     root = Path(args.reference).expanduser().resolve()
     cli = root / "cpp_ggml" / f"build-{backend}" / "bin" / "vggt-cli"
     if not cli.is_file():

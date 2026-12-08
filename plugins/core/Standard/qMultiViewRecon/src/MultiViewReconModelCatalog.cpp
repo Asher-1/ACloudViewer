@@ -25,10 +25,6 @@ QVector<MultiViewReconModelEntry> MultiViewReconHelpers::catalogModels() {
         MultiViewReconModelEntry m;
         m.filename = QString::fromUtf8(entry->filename);
         m.downloadUrl = QString::fromUtf8(entry->download_url);
-        m.downloadUrlLegacy =
-                entry->download_url_legacy != nullptr
-                        ? QString::fromUtf8(entry->download_url_legacy)
-                        : QString();
         m.displayName = QString::fromUtf8(entry->display_name);
         m.quantNote = QString::fromUtf8(entry->quant_note);
         m.licenseNote = QString::fromUtf8(entry->license_note);

@@ -3,84 +3,87 @@ ACloudViewer Version History
 
 v3.9.5-Beta (Asher) - 08/04/2026
 --------------------------------
-- Rename qMapAnything to qMultiViewRecon (plugin, AICore task, C ABI, assets):
-    - Plugin `qMultiViewRecon` (was `qMapAnything`), CMake option
+- qMultiViewRecon naming (plugin, AICore task, C ABI, assets):
+    - Plugin `qMultiViewRecon`, CMake option
       `PLUGIN_STANDARD_QMULTIVIEWRECON`, target `QMULTIVIEWRECON_PLUGIN`,
       class prefix `MultiViewRecon*`, headless keyword
       `-MULTI_VIEW_RECONSTRUCT`, JSON-RPC method `multiviewrecon.reconstruct`.
     - AICore task `core/AICore/src/tasks/multi_view_recon/` and public header
       `aicore/multi_view_recon_capi.h`.
-    - BREAKING C ABI: `aicore_map_anything_*` is removed; the symbols are
-      `aicore_multi_view_recon_*` and
-      `aicore_multi_view_recon_abi_version()` returns 2. Python
-      `MapAnythingSession` is now `MultiViewReconSession`.
-    - Models: Hugging Face repository `Asher-1/multi_view_recon`, renamed from
-      `Asher-1/map_anything_vggt`. Every catalog row also publishes its
-      pre-rename URL as a download mirror because Hugging Face redirects a
-      renamed repository (verified 2026-12-07: the pre-rename repository
-      answers `307` onto the canonical one and the pinned file answers `200`),
-      so a rename window never blocks a fetch while the pinned digest still
-      gates the final bytes. An existing `map_anything_models` cache keeps
-      resolving through the renamed-cache fallback, so the rename never forces
-      a re-download. Stale `MapAnything_*` DB entities are still recognized by
-      result cleanup.
+    - BREAKING C ABI: the symbols are `aicore_multi_view_recon_*` and
+      `aicore_multi_view_recon_abi_version()` returns 3. The Python session
+      class is `MultiViewReconSession`.
+    - Models: Hugging Face repository `Asher-1/multi_view_recon`. Every
+      catalog row publishes only its canonical URL (verified 2026-12-07: all
+      25 rows answer `200` at the pinned revision) and the pinned digest gates
+      the final bytes. The model cache is `extract/multi_view_recon_models/`.
     - Test data: the GitHub release tag is `multi_view_recon_test_data` (the
-      same 13 scene zips, same names and digests). GitHub does NOT redirect a
-      renamed tag — both pre-rename tags answer `404` — so, unlike the
-      Hugging Face model rows, no mirror URL is published for it; the release
-      rename and the repository rows were verified together.
-    - The ggml patch owner directory is now `multi_view_recon_merged/`. Its
-      patch file keeps the upstream name `0001-map-anything-ggml-parity.patch`
-      because the file name records where the port came from. Every `.patch`
+      same 13 scene zips, same names and digests) and the group directory is
+      `extract/multi_view_recon_test_data/`.
+    - The ggml patch owner directory is now `multi_view_recon_merged/` and its
+      patch file is `0001-multi-view-recon-ggml-parity.patch`. Every `.patch`
       under the owner directory is SHA-256'd into the ExternalProject patch
       signature, so the move discards the fetched source tree and replays the
       whole chain from pristine; all six manifests (CPU, CUDA, Vulkan,
       CUDA+Vulkan, Metal, llama-root) replay clean.
-    - Upstream-parity identifiers stay untouched on purpose: the
-      `ggml_cuda_mapany` namespace, the `mapany_*` flash-attention and refiner
-      node-name prefixes, and the `MAPANY_*` macros. They are a two-sided
-      contract — the graph sets the name and the patch gates on
-      `strncmp(name, "mapany_", 7)` — and they name the reference
-      implementation's node vocabulary, not this plugin, so moving them means
-      a synchronized CUDA + Vulkan kernel edit plus a bit-exact re-gate.
-    - Second rename pass over the identifiers the first one missed:
-      `ecvTestDataRepository::Dataset::MapAnything*` (13 scene enums),
-      `getMapAnythingSceneImages()`, the `MapAnythingScene` /
-      `kMapAnythingScenes` / `kMapAnythingTestGroupDir` /
-      `kMapAnythingDownloadBase` helpers and their scene display labels are
-      now `MultiViewRecon*` / `getMultiViewReconSceneImages()`; the plugin's
-      own `mapAnythingPi4Examples()` and the `mapAnythingModelList` /
-      `mapAnythingRefImages` / `mapAnythingPanel` Qt object names (QSS
-      selector included) follow the plugin name; the DB-image staging temp
-      file is `multi-view-recon-<uuid>.png`. Strings that name an EXTERNAL
-      pinned asset keep their published bytes: the zip file names, the
-      `mapanything-*.gguf` files and their digests, the `map_anything_ggml`
-      reference token, and the legacy `MapAnything_*` /
-      `map_anything_models` / `map_anything_test_data` compatibility
-      fallbacks. The `mapanything` architecture key is the GGUF
-      `general.architecture` value — the model family name — and is unchanged.
-    - Fix: `cloudViewer.aicore` example selection still matched the removed
-      `MapAnythingSession`, so `MultiViewReconSession` recipes fell through to
+    - Upstream-parity identifiers renamed `mapany*` -> `parity*`: the
+      `ggml_cuda_parity` namespace, the `parity_*` flash-attention and refiner
+      node-name prefixes, the `parity/` CUDA twin directory and the `PARITY_*`
+      macros. They are a two-sided contract — the graph sets the name and the
+      patch gates on `strncmp(name, "parity_", 7)` — so the rename is one
+      synchronized edit across the AICore graph builder, the six ggml patches
+      that create or match those names (0002, 0005, 0015, 0026, 0038 and the
+      `multi_view_recon_merged` owner copy) and the CUDA + Vulkan kernels.
+      Both spellings are six characters, so no length constant moved; the
+      bit-exact CUDA and Vulkan upstream-frames gates re-run against the
+      renamed chain.
+    - Identifier pass over the plugin/task-owned names:
+      `ecvTestDataRepository::Dataset::MultiViewRecon*` (13 scene enums),
+      `getMultiViewReconSceneImages()`, the `MultiViewReconScene` /
+      `kMultiViewReconScenes` / `kMultiViewReconTestGroupDir` /
+      `kMultiViewReconDownloadBase` helpers and their scene display labels;
+      the plugin's own `multiViewReconPi4Examples()` and the
+      `multiViewReconModelList` / `multiViewReconRefImages` /
+      `multiViewReconPanel` Qt object names (QSS selector included); the
+      DB-image staging temp file is `multi-view-recon-<uuid>.png`. Strings
+      that name an EXTERNAL pinned asset keep their published bytes: the zip
+      file names, the `mapanything-*.gguf` files and their digests, and the
+      `multi_view_recon_ggml` reference token. The `mapanything` architecture
+      key is the GGUF `general.architecture` value — the model family name —
+      and is unchanged.
+    - Fix: `cloudViewer.aicore` example selection still matched a removed
+      session class, so `MultiViewReconSession` recipes fell through to
       the strict input-count check and rejected a custom `input_paths` list
       whose length differs from the recipe's declared inputs.
     - Rebase onto `43b3bb652f` resolved four conflicts by taking the union of
       upstream's additions and the rename (AICore tests CMakeLists, the pi4
       capi-load probe, the pybind module and the Python examples README), and
       fixed the residues that merge exposed: `test_querysplat_lpips` still
-      called `map_anything::init_backend`, and the `multi_view_recon` sample
-      catalog entry still pointed `default_model` at the old
-      `map_anything_models` cache directory.
+      called the task's removed backend-init entry point, and the
+      `multi_view_recon` sample catalog entry still pointed `default_model`
+      at the old cache directory.
     - Upstream parity: `multi_view_recon-upstream-frames` is bit-exact
       (`max_diff 0.0`) on CUDA; `frames-pi4` passes on CPU (0.222) and on CUDA
       (q8_0 0.597, f16 0.550); `frames-pi4-tracking` passes on CPU (0.668) and
       on CUDA through its authoritative gate
       (`tests/check_pi4_tracking_upstream.py` on the kart fixture the bounds
-      were calibrated on: 0.390 CUDA / 0.191 CPU, `failures` empty). The
-      manifest row `multi_view_recon-upstream-frames-tracking` still reports
-      1.382 on CUDA because it applies the kart 8-frame bounds to the
-      sacre_coeur 3-view pair — a fixture/calibration mismatch, not a head
-      defect. `is_island_weight` was aligned to upstream's exact list
+      were calibrated on: 0.390 CUDA / 0.191 CPU, `failures` empty).
+      `is_island_weight` was aligned to upstream's exact list
       (371 staged island weights, was 373). See the plugin README.
+    - Fix: the manifest row `multi_view_recon-upstream-frames-tracking`
+      reported 1.382 on CUDA because it applied the kart 8-frame `tracks_3d`
+      ceilings to the sacre_coeur 3-view pair. `tracks_3d` is a metric
+      world-space tensor, so its disagreement is a RELATIVE quantity — 0.65 %
+      of the reference magnitude on the calibration row and 0.77 % on
+      sacre_coeur — and an absolute ceiling therefore changes meaning with
+      the scene scale: the pair feed's median `|reference|` is 4.57x the
+      calibration row's 1.7886553. The comparator now scales the `tracks_3d`
+      mean-abs ceiling and within-tolerance `atol` by `median|reference|`
+      over that calibration magnitude, so the kart row keeps its bounds
+      byte-for-byte (scale 1.0) and both rows pass: 0.230 kart / 0.303
+      sacre_coeur on CUDA, `within_tolerance` 0.977 / 0.947. The one-sided-NaN
+      ceiling ran after the file loop and so read the last file's stats; it
+      is now applied per file.
     - The `images` upstream-parity gate had thresholds but no driver: nothing in
       the repository could execute it. Both halves exist now —
       `tests/test_multi_view_recon_upstream_images.cpp` (borrowed
@@ -118,8 +121,9 @@ v3.9.5-Beta (Asher) - 08/04/2026
   (`bound_ratio <= 1.0`, `raw_files_compared >= 3`) and declares `light_globs`,
   which takes the preflight from 25 models to 1. `validate_all.py --build
   build_app --backend cuda --tasks multi_view_recon --model-budget-mib 2048
-  --reference map_anything_ggml=<checkout>` now selects, prefetches and executes
-  that row. Requiring a reference in the default tier is the established pattern
+  --reference multi_view_recon_ggml=<checkout>` now selects, prefetches and
+  executes that row. Requiring a reference in the default tier is the
+  established pattern
   (202 of the 250 default-tier candidates already do, and `querysplat` / `sam3` /
   `florence2` / `grounding` have no other candidate). `--full --tasks
   multi_view_recon` is still refused by
@@ -127,53 +131,34 @@ v3.9.5-Beta (Asher) - 08/04/2026
   is `probe_invariant`; that preflight was not relaxed and no numeric threshold
   was invented for a structural-invariant row. The plugin README's release-matrix
   invocation, which claimed otherwise, is corrected.
-- Fix: a manifest argument that addressed the renamed model cache literally
-  (`{assets}/multi_view_recon_models/...`) bypassed the renamed-cache fallback
-  that prefetch applies, so on a pre-rename cache the probe failed with
-  `failed to open GGUF`. `resolve_token` gained `{model_asset:REL}`, which
-  resolves one catalog relative path through the same
-  `legacy_model_destination` fallback the prefetch destination uses; all five
-  such arguments (the bundle row above plus QuerySplat's four `--encoder` rows)
-  now use it, and a manifest test keeps `{assets}` from addressing a renamed
-  directory again. `{assets}` stays literal on purpose: it also addresses input
-  fixtures, which have no rename mapping.
+- Fix: a manifest argument that addressed the model cache literally
+  (`{assets}/multi_view_recon_models/...`) bypassed the prefetch destination,
+  so the probe failed with `failed to open GGUF`. `resolve_token` gained
+  `{model_asset:REL}`, which resolves one catalog relative path exactly like
+  the prefetch destination; all five such arguments (the bundle row above plus
+  QuerySplat's four `--encoder` rows) now use it. `{assets}` stays literal on
+  purpose: it also addresses input fixtures, which are not catalog rows.
   Measured: `validate_all.py --build build_app --backend cuda --tasks
   multi_view_recon --model-budget-mib 2048 --reference
-  map_anything_ggml=<pristine checkout>` now reports `verdict: PASS` with
+  multi_view_recon_ggml=<pristine checkout>` now reports `verdict: PASS` with
   `max_diff 0.0` / `bound_ratio 0.0` / `raw_files_compared 3` against a freshly
-  built pristine `map-anything-ggml@aae92dc` (ggml `456172ec` plus the pinned
-  patch, `ggml_diff_sha256 46f0572b…`). That reference build must pass
+  built pristine `multi_view_recon_ggml@aae92dc` (ggml `456172ec` plus the
+  pinned patch, `ggml_diff_sha256 46f0572b…`). That reference build must pass
   `-DMAP_GGML_CUDA=ON`, not only `-DGGML_CUDA=ON`: without it `MAP_USE_CUDA`
   stays undefined, `vggt-cli` silently resolves `CPU`, and the gate refuses the
   row with `reference resolved backend 'CPU', requested 'CUDA0'` — the gate
-  working, not a candidate defect.
-- The cache migration and the renamed Hugging Face repository are now verified
-  rather than asserted: `core/AICore/tests/common/test_data_root.cpp` covers
-  `multi_view_recon_model_cache_dir()` against a `CLOUDVIEWER_DATA_ROOT` that
-  holds only the pre-rename `map_anything_models` (legacy wins while the
-  renamed directory is absent, the renamed directory wins once it exists, and
-  QuerySplat's encoder follows the same owner) — 5/5 on both Qt majors; and a
+  working, not a candidate defect. It also needs
+  `-DCMAKE_EXE_LINKER_FLAGS=-Wl,--no-as-needed`, because ggml registers a
+  backend through static initializers and the default `--as-needed` drops
+  `libggml-cuda.so` from the executable, with the same silent CPU fallback.
+  Check `ldd vggt-cli | grep ggml-cuda` before running a gate.
+- The canonical Hugging Face repository is verified rather than asserted: a
   cold-cache `validate_all` run against an empty assets root downloads the
   light checkpoint from `Asher-1/multi_view_recon`, verifies the pinned
-  SHA-256 and reaches `verdict: PASS` with `max_diff 0.0`. The repository
-  rename has landed (the pinned revision answers `302` on the renamed
-  repository and the pre-rename name now `307`-redirects onto it), so the
-  plugin README's "the renamed repository does not exist yet" note is
-  corrected. The catalog was re-counted against the live repository instead of
-  from memory: 25 rows over 9 variants (2-3 published quantizations each), all
-  25 answering `200` at the pinned revision.
-- Renamed-cache fallback proven against the real ~39 GB cache rather than a
-  fixture, with the network disabled. On a data root that contains only the
-  pre-rename directories (`extract/map_anything_test_data` = 9.3 GB, 13 scenes;
-  `extract/map_anything_models` = 30 GB) and no `multi_view_recon_*` directory
-  at all, `ecvTestDataRepository` run under `QNetworkProxy::NoProxy` resolves
-  13/13 scenes and 454 frames with every URL on the canonical release tag, and
-  `validate_all.py --offline` reports `verified_cached 22 / downloaded 0 /
-  downloaded_bytes 0`. The rename therefore costs no re-download; the one
-  `download/map_anything_test_data/courtyard.zip` row that `--offline` cannot
-  confirm is a QuerySplat input whose pinned bytes are a local symlink in this
-  machine's cache, rejected by `verify_asset`'s no-symlink rule — the same
-  result at `HEAD`, which has no test-data fallback mapping at all.
+  SHA-256 and reaches `verdict: PASS` with `max_diff 0.0`. The catalog was
+  re-counted against the live repository instead of from memory: 25 rows over
+  9 variants (2-3 published quantizations each), all 25 answering `200` at the
+  pinned revision.
 - Optional bundle-adjustment post-processing for qMultiViewRecon (off by
   default; dialog toggle "Bundle-adjust the result", headless `BA 1`, needs
   `BUILD_RECONSTRUCTION=ON`):

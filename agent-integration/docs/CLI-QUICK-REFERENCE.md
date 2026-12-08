@@ -441,7 +441,7 @@ the device cannot hold is halved automatically — `frames_per_pass` in the
 RESULT_JSON records what ran), merged world-frame colored PLY + RESULT_JSON. `RAW_OUTPUT_DIR` exports the
 unfiltered inference tensors and camera-to-world matrices for upstream parity;
 `GT_META` supplies benchmark camera centers so metric-frame alignment and the
-2 cm voxel stage use valid units (the frame of the upstream map-anything-ggml
+2 cm voxel stage use valid units (the frame of the upstream reference
 e2e PLYs; the GUI applies it automatically for `<scene>/images` inputs next
 to `<scene>/scene_meta.json`, headless only when `GT_META` is given).
 `REF_IMAGES_PATH` + `REF_IS_GPS` place your own images in a real-world frame

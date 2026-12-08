@@ -209,10 +209,6 @@ constexpr const char* kLingbotMapLingboWorldVideoSha256 =
 // group directory, mirroring the LingBot-Map grouped layout.
 constexpr const char* kMultiViewReconTestGroupDir =
         "multi_view_recon_test_data";
-// Pre-rename group directory: a cache that only holds it keeps resolving, so
-// the rename never re-downloads the ~9 GB of scene bundles.
-constexpr const char* kMultiViewReconTestGroupDirLegacy =
-        "map_anything_test_data";
 constexpr const char* kMultiViewReconDownloadBase =
         "https://github.com/Asher-1/cloudViewer_downloads/releases/download/"
         "multi_view_recon_test_data/";
@@ -332,40 +328,14 @@ QString ecvTestDataRepository::zipPath(Dataset kind) {
     return QDir(downloadDir()).filePath(info.zipFileName);
 }
 
-namespace {
-/** Group directory under extract/ that a dataset actually occupies.
- *
- *  The renamed group wins as soon as it exists; otherwise a cache filled under
- *  the pre-rename name keeps resolving, so a rename never re-downloads a scene
- *  bundle (the model caches apply the same rule through
- *  aicore::extract_model_dir_with_legacy). extractPath() and extractDataset()
- *  must both go through here, or reads resolve to the legacy tree while a
- *  re-extraction writes the renamed one and the data ends up duplicated. */
-QString activeGroupDir(const ecvTestDataRepository::DatasetInfo& info) {
-    if (info.extractGroupName.isEmpty()) return {};
-    if (info.legacyGroupName.isEmpty()) return info.extractGroupName;
-    const QString root = ecvTestDataRepository::extractDir();
-    if (QFileInfo::exists(QDir(QDir(root).filePath(info.extractGroupName))
-                                  .filePath(info.extractDirName))) {
-        return info.extractGroupName;
-    }
-    if (QFileInfo::exists(QDir(QDir(root).filePath(info.legacyGroupName))
-                                  .filePath(info.extractDirName))) {
-        return info.legacyGroupName;
-    }
-    return info.extractGroupName;  // fresh install downloads into the new name
-}
-}  // namespace
-
 QString ecvTestDataRepository::extractPath(Dataset kind) {
     const auto info = getDatasetInfo(kind);
-    const QString group = activeGroupDir(info);
-    if (group.isEmpty()) {
+    if (info.extractGroupName.isEmpty()) {
         return QDir(extractDir()).filePath(info.extractDirName);
     }
     // Grouped layout: extract/<group>/<extractDirName> — keeps a plugin
     // family's test data out of the extract root shared with catalogs.
-    return QDir(QDir(extractDir()).filePath(group))
+    return QDir(QDir(extractDir()).filePath(info.extractGroupName))
             .filePath(info.extractDirName);
 }
 
@@ -697,8 +667,7 @@ ecvTestDataRepository::DatasetInfo ecvTestDataRepository::getDatasetInfo(
                     QString::fromLatin1(kMultiViewReconDownloadBase) + zipName,
                     {QCryptographicHash::Sha256,
                      ecvAssetIntegrity::PinnedDigest(zipName)},
-                    QString::fromLatin1(kMultiViewReconTestGroupDir),
-                    QString::fromLatin1(kMultiViewReconTestGroupDirLegacy)};
+                    QString::fromLatin1(kMultiViewReconTestGroupDir)};
         }
         case Dataset::OpenPCDetSample:
             return {kind,
@@ -759,11 +728,7 @@ ecvTestDataRepository::DatasetInfo ecvTestDataRepository::getDatasetInfo(
                     {QCryptographicHash::Sha256,
                      ecvAssetIntegrity::PinnedDigest(
                              QStringLiteral("pi4_examples.zip"))},
-                    QString::fromLatin1(kMultiViewReconTestGroupDir),
-                    // Same group-directory migration as the scene bundles; the
-                    // pi4-examples release tag is unrelated to the rename, so
-                    // this dataset needs no URL mirror.
-                    QString::fromLatin1(kMultiViewReconTestGroupDirLegacy)};
+                    QString::fromLatin1(kMultiViewReconTestGroupDir)};
     }
     Q_UNREACHABLE();
     return {};
@@ -1399,11 +1364,11 @@ bool ecvTestDataRepository::extractDataset(Dataset kind) {
     // Grouped datasets extract UNDER their group directory so the zip's
     // own top-level folder lands exactly at extractPath(kind)
     // (extract/<group>/<zip-root>); ungrouped datasets use the extract
-    // root (legacy layout). activeGroupDir keeps the extraction target and
-    // the read path on the same tree across the group-directory rename.
-    const QString group = activeGroupDir(info);
+    // root.
     const QString extract =
-            group.isEmpty() ? extractDir() : QDir(extractDir()).filePath(group);
+            info.extractGroupName.isEmpty()
+                    ? extractDir()
+                    : QDir(extractDir()).filePath(info.extractGroupName);
 
     if (!ecvAssetIntegrity::isVerified(zip, info.anchor, 0, false,
                                        ecvAssetIntegrity::OnMiss::DeepVerify)) {

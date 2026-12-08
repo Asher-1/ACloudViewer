@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plugin-path pi4 tracking parity against the upstream map-anything-ggml CLI.
+"""Plugin-path pi4 tracking parity against the upstream reference CLI.
 
 The AICore row (validation_manifest ``multi_view_recon-upstream-frames-tracking``)
 proves the tracking head on one shared f32 tensor.  This check closes the
@@ -21,7 +21,7 @@ needs a GGUF, a video, a GPU/CPU backend and the reference checkout.
 
   python3 check_pi4_tracking_upstream.py --harness <multi_view_recon_worker_parity_harness>
       --model pi4-q8_0.gguf --video kart.mp4 --backend cuda
-      --reference <map-anything-ggml checkout> --out <dir>
+      --reference <upstream reference checkout> --out <dir>
       [--stride 2] [--frames 8] [--query 0] [--threads N]
 
 Exit: 0 pass, 1 fail, 2 usage, 77 missing prerequisite.
@@ -57,7 +57,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--backend", required=True, choices=sorted(
         upstream.UPSTREAM_BACKEND_NAMES))
     parser.add_argument("--reference", type=Path, required=True,
-                        help="upstream map-anything-ggml checkout "
+                        help="upstream reference checkout "
                              "(cpp_ggml/build-<backend>/bin/vggt-cli)")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--stride", type=int, default=2)

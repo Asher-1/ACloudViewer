@@ -1740,8 +1740,8 @@ test_multi_view_recon_upstream_images
              "AICORE_CUDA_LIBRARY_DIR=${_aicore_cuda_lib_dir}")
     endif()
     # External truth programs for {reference:NAME} manifest rows, e.g.
-    # "map_anything_ggml=/path/to/map-anything-ggml". Rows whose reference is
-    # not configured are reported skipped, which fails the gate.
+    # "multi_view_recon_ggml=/path/to/<reference checkout>". Rows whose
+    # reference is not configured are reported skipped, which fails the gate.
     set(AICORE_VALIDATION_REFERENCES "" CACHE STRING
         "Semicolon list of NAME=PATH upstream references for aicore-validate-all")
     set(_aicore_validation_reference_args)

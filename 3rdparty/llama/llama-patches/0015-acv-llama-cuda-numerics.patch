@@ -3,8 +3,8 @@ diff --git a/src/ggml-cuda/common.cuh b/src/ggml-cuda/common.cuh
 +++ b/src/ggml-cuda/common.cuh
 @@ -200,6 +200,11 @@
  // pristine kernel selection; every other task keeps the downstream defaults.
- static inline bool ggml_cuda_mapany_pristine_node(const char * name) {
-     return name != nullptr && strncmp(name, "mapany_", 7) == 0;
+ static inline bool ggml_cuda_parity_pristine_node(const char * name) {
+     return name != nullptr && strncmp(name, "parity_", 7) == 0;
 +}
 +
 +// Match pinned llama FFN output naming; other AICore nodes retain existing strict SiLU.
@@ -26,8 +26,8 @@ diff --git a/src/ggml-cuda/ggml-cuda.cu b/src/ggml-cuda/ggml-cuda.cu
 +++ b/src/ggml-cuda/ggml-cuda.cu
 @@ -1628,9 +1628,20 @@
          // the upstream numerics; every other task keeps the RMBG optimization.
-         // mapany_* nodes likewise keep the pristine F16-output path (see
-         // ggml_cuda_mapany_pristine_node in common.cuh).
+         // parity_* nodes likewise keep the pristine F16-output path (see
+         // ggml_cuda_parity_pristine_node in common.cuh).
 +        // Identify anonymous projectors from v./mm. input weights, not only output names.
 +        const bool llama_model_gemm =
 +            strncmp(src0->name, "blk.", 4) == 0 ||
@@ -45,7 +45,7 @@ diff --git a/src/ggml-cuda/ggml-cuda.cu b/src/ggml-cuda/ggml-cuda.cu
 +                            (cc >= GGML_CUDA_CC_AMPERE && !llama_model_gemm &&
                               !(dst->name && (strncmp(dst->name, "sam3d_", 6) == 0 ||
                                               strncmp(dst->name, "relateanything_", 15) == 0)) &&
-                              !ggml_cuda_mapany_pristine_node(dst->name)) ||
+                              !ggml_cuda_parity_pristine_node(dst->name)) ||
 @@ -3301,6 +3312,8 @@
          mix(node->nb, sizeof(node->nb));
          mix(node->op_params, sizeof(node->op_params));

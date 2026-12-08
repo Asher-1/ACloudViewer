@@ -96,10 +96,10 @@ class ReferenceEnvTest(unittest.TestCase):
 class VendoredTwinTest(unittest.TestCase):
     PATCH = (b"diff --git a/src/x.cu b/src/x.cu\n"
              b"--- a/src/x.cu\n+++ b/src/x.cu\n@@ -1 +1,2 @@\n a\n+b\n"
-             b"diff --git a/src/ggml-cuda/mapany/ggml-v0.24.0/k.cuh "
-             b"b/src/ggml-cuda/mapany/ggml-v0.24.0/k.cuh\n"
+             b"diff --git a/src/ggml-cuda/parity/ggml-v0.24.0/k.cuh "
+             b"b/src/ggml-cuda/parity/ggml-v0.24.0/k.cuh\n"
              b"new file mode 100644\n--- /dev/null\n"
-             b"+++ b/src/ggml-cuda/mapany/ggml-v0.24.0/k.cuh\n"
+             b"+++ b/src/ggml-cuda/parity/ggml-v0.24.0/k.cuh\n"
              b"@@ -0,0 +1,2 @@\n+#pragma once\n+int k;\n"
              b"\\ No newline at end of file\n")
 

@@ -17,8 +17,9 @@
 #   src/tasks/instantmesh/ — InstantMesh image-to-3D mesh (InstantMesh-GGML port)
 #   src/tasks/gkd/        — general keypoint detection (GKDT, General-Keypoint-Detection-GGML port)
 #   src/tasks/multi_view_recon/ — universal feed-forward metric 3D reconstruction
-#                           (map-anything-ggml cpp_ggml port: VGGT-Omega / VGGT /
-#                            Pi3 / Pi3X / MapAnything / DUSt3R)
+#                           (pinned upstream cpp_ggml reference port:
+#                            VGGT-Omega / VGGT / Pi3 / Pi3X / MapAnything /
+#                            DUSt3R)
 #   src/tasks/querysplat/ — multi-view image-to-3DGS prediction (QuerySplat
 #                           cpp_ggml port: VGGT-Omega encoder via the
 #                           multi_view_recon builder + querysplat decoder graph +
@@ -285,7 +286,7 @@ set_source_files_properties(
     PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 
 # MultiViewRecon host-side floating-point parity: the reference implementation
-# (upstream map-anything-ggml cpp_ggml) compiles WITHOUT -march (x86-64
+# (upstream reference cpp_ggml) compiles WITHOUT -march (x86-64
 # baseline, no FMA), while CMakeFindSSE adds -march=x86-64-v3 (AVX2+FMA) to
 # this tree. With contraction enabled GCC fuses `a*b+c` into vfmadd inside
 # the graph-builder's host-side float math (RoPE cos/sin tables, mean/std

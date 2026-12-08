@@ -6,8 +6,8 @@
 // ----------------------------------------------------------------------------
 //
 // MultiViewRecon C API: universal feed-forward metric 3D reconstruction over
-// the in-tree ggml port in core/AICore/src/tasks/multi_view_recon/ (upstream
-// map-anything-ggml cpp_ggml). ONE context type serves seven model
+// the in-tree ggml port in core/AICore/src/tasks/multi_view_recon/ (the
+// pinned upstream cpp_ggml reference). ONE context type serves seven model
 // architectures routed by the GGUF general.architecture key:
 //   vggt_omega (3 published variants) / vggt / pi3 / pi3x / pi4 / mapanything /
 //   dust3r.
@@ -24,13 +24,12 @@
 // Thread-safety: a context is single-threaded. Use one context per consumer,
 // or serialize access externally.
 //
-// Naming boundary: the TASK was renamed qMapAnything -> qMultiViewRecon
-// because it now serves seven architectures. The tokens below that still
-// spell the flagship model are data, not leftovers: "mapanything" is the
-// literal GGUF general.architecture value and the published file-name prefix
-// (mapanything-{f16,q8_0,q5_K}.gguf) of one of those families, "MapAnything"
-// names that upstream project's own recipe, and "map-anything-ggml" is the
-// external reference repo this port tracks. Renaming any of them would
+// Naming boundary: the task serves seven architectures, so every symbol it
+// owns uses the multi_view_recon spelling. The tokens below that spell one
+// model are data, not leftovers: "mapanything" is the literal GGUF
+// general.architecture value and the published file-name prefix
+// (mapanything-{f16,q8_0,q5_K}.gguf) of one of those families and "MapAnything"
+// names that upstream project's own recipe. Renaming any of them would
 // de-sync the catalog from its 25 pinned assets.
 //
 // GGUF models: published pre-converted weights at
@@ -304,15 +303,6 @@ AICORE_CAPI char* aicore_multi_view_recon_model_cache_dir(void);
 typedef struct aicore_multi_view_recon_model_entry {
     const char* filename;
     const char* download_url;
-    /** Same file under the pre-rename repository (Asher-1/multi_view_recon's
-     *  old name, Asher-1/map_anything_vggt). Hugging Face redirects a renamed
-     *  repository, so this row still serves the identical bytes (verified
-     *  2026-12-07: `307` onto the canonical URL); consumers pass it as a
-     *  download mirror so a rename window never blocks a fetch, and the pinned
-     *  digest still gates the final file. NULL when no legacy location is
-     *  published. The GitHub test-data release, by contrast, does NOT redirect
-     *  a renamed tag, so no mirror is published for it. */
-    const char* download_url_legacy;
     const char* display_name;
     const char* quant_note;
     const char* license_note;

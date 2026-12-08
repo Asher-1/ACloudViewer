@@ -7,7 +7,7 @@
 
 Universal feed-forward metric 3D reconstruction from multi-view image sets,
 powered by the in-tree ggml port (`core/AICore/src/tasks/multi_view_recon/`,
-upstream map-anything-ggml `cpp_ggml`). One monolithic libAICore task serves
+upstream reference `cpp_ggml`). One monolithic libAICore task serves
 **seven model architectures**, routed by the GGUF `general.architecture` key;
 each variant page offers its published quantizations (F16 and Q8_0 for
 every variant, plus Q5_K or Q6_K where the family publishes one — 25 files
@@ -33,8 +33,6 @@ mirroring the HF repo file list; Q8_0 marked *recommended*).
 - Test scenes: 13 official ETH3D benchmark zips
   (224 MB – 1.6 GB) fetched once via **Use test data** and cached under
   `~/cloudViewer_data/extract/multi_view_recon_test_data/<scene>/`
-  (a cache filled under the pre-rename `map_anything_test_data` group
-  directory keeps resolving, so the rename never re-downloads a scene)
 - Pi4 examples: the seven official Pi4 Space clips in one zip
   (`pi4-examples` release) fetched once via **Official example → Load** or
   the **Use test data** row *Pi4 example videos (official)* (loads the

@@ -7,7 +7,7 @@
 //
 // Implementation of the pure MultiViewRecon geometry helpers. Every formula is
 // a direct port of the official Python utilities shipped in
-// map-anything-ggml (vggt_omega/utils/{pose_enc,rotation,geometry}.py) so
+// upstream reference (vggt_omega/utils/{pose_enc,rotation,geometry}.py) so
 // the reconstructed cloud lands in the same world frame as the upstream
 // demo visualizations.
 

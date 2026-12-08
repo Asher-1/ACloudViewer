@@ -366,10 +366,11 @@ CPU proxy" to "Metal vs upstream truth on the same backend kind".
 - qVLXSeek: Metal and CPU produce the BIT-EXACT same token_hash
   (2a9522e8...) and identical detection answer on the pinned demo image;
   Metal p50 1.60s vs CPU 27.3s (17.1x). Closed.
-- qMultiViewRecon (`map-anything-ggml@774f3c8d`, ggml v0.24.0 + the two published
-  CUDA-only ggml patches): AICore CPU vs upstream CPU is BIT-EXACT (max_abs 0
-  on depth/depth_conf/pose, 3 views, courtyard pair, q8_0). AICore Metal vs
-  upstream Metal: max_rel 4.6e-4 (depth 1.4e-4 abs, conf 3.9e-3 abs, pose
+- qMultiViewRecon (`multi_view_recon_ggml@774f3c8d`, ggml v0.24.0 + the two
+  published CUDA-only ggml patches): AICore CPU vs upstream CPU is BIT-EXACT
+  (max_abs 0 on depth/depth_conf/pose, 3 views, courtyard pair, q8_0). AICore
+  Metal vs upstream Metal: max_rel 4.6e-4 (depth 1.4e-4 abs, conf 3.9e-3 abs,
+  pose
   1.2e-7 abs) — passes the official `images`-profile tolerances, fails the
   atol-0 `frames` profile. The residual is ggml-lineage kernel noise (AICore
   carries the llama.cpp-embedded ggml, the reference v0.24.0); closing it to
@@ -406,9 +407,9 @@ The §3.9 multi_view_recon residual (max_rel 4.6e-4 vs the pinned v0.24.0-lineag
 upstream Metal reference) is now attributed and closed WITHOUT any AICore code
 change or kernel-twin vendoring:
 
-- Method: rebuild the upstream `map-anything-ggml@774f3c8d` CLI against the
-  repository's EXACT ggml tree (`build_app/llama/src/ext_llama/ggml`, ACV Metal
-  patches included) under `build_app/references/mapany-samelineage/`
+- Method: rebuild the upstream `multi_view_recon_ggml@774f3c8d` CLI against
+  the repository's EXACT ggml tree (`build_app/llama/src/ext_llama/ggml`, ACV
+  Metal patches included) under `build_app/references/parity-samelineage/`
   (disposable). All 93 ggml API symbols the upstream uses exist unchanged in
   the current headers — zero upstream source edits. The two published upstream
   ggml patches touch CUDA-only translation units (inert on Metal), so omitting

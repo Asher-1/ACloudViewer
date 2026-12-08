@@ -24,7 +24,7 @@
       "lingbot_merged/0002-lingbot-matmul-pipeline-alloc.patch": "d7e6a98d80fa5b01f9fb7bcd42016b9ee2e4e5fcb0dadb314fe032f63d9bdadb",
       "lingbot_merged/0003-cuda-mmq-lingbot-route.patch": "3570e0d068de78332c77337018be95878cb899326bbc659341a41d7e5c0a18a5",
       "manifest.yaml": "b11e9cd98ef9eab6bbe477500e47cbcc7e0ffe09f1cf3e26a0c44104b457be1b",
-      "map_anything_merged/0001-map-anything-ggml-parity.patch": "5496dc02922f00bf649c076db84fa695ce35ea2c1ac7ad6db8fa99cb1c42bbb6",
+      "multi_view_recon_merged/0001-multi-view-recon-ggml-parity.patch": "5496dc02922f00bf649c076db84fa695ce35ea2c1ac7ad6db8fa99cb1c42bbb6",
       "metal_merged/0001-metal-optimizations.patch": "36f97cf6de41f95170624ed192447e7ccada84480805fdc5d0ce756a06c247a0",
       "msvc_vulkan/0001-msvc-vulkan-hpp-compat.patch": "0f752092203634a08de8b0b16a7579ae38d1db341fa92f0402082e65923fe6da",
       "q41_mmq_parity/0001-q8-1-standard-sum-semantics.patch": "780bf72f528eb92845598d0151960cebdbb3fd899c20ebc224062460a68fe82f",

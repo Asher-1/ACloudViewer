@@ -1013,7 +1013,7 @@ live/cancel/UI automation and release all remain to be closed. The original Linu
 L3 schema 16 PASS/1 FAIL is retained in `automation-l3-schema-resume.log`.
 The actual configuration had PLUGIN_STANDARD_QMULTIVIEWRECON=OFF; after the original
 official queue finished, that consumer was enabled and built,
-`mapanything-consumer-{configure,build}-v1.log` succeeded, and all 17 schemas in
+the consumer `{configure,build}-v1.log` pair succeeded, and all 17 schemas in
 `automation-l3-schema-formal-green-v1.log` PASS with no skips.
 This is not cross-platform installer or packaged GUI L4 qualification.
 The official 539463680-byte PA100K archive was verified against an independently
@@ -2185,7 +2185,7 @@ cpp} (namespace aicore::img); facedetect keeps a using-shim header (its
   User chose original frozen baseline only; original release veto remains, no new
   substitute baseline. Original Linux L3 schema 16 PASS/1 FAIL remains. Actual
   PLUGIN_STANDARD_QMULTIVIEWRECON=OFF; after original queue completion normal
-  enable/build succeeds in `mapanything-consumer-{configure,build}-v1.log`.
+  enable/build succeeds in the consumer `{configure,build}-v1.log` pair.
   `automation-l3-schema-formal-green-v1.log` now 17/17 PASS, no skips, not
   cross-platform installer/packaged GUI L4. Official PA100K archive SHA pinned:
   `65e2ab37519aacf307c8c0ce04c6ab8edac3b4199e0448d4de625cfd60cd5cc0`.

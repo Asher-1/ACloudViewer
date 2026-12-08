@@ -554,9 +554,6 @@ bool QuerySplatDialog::ensureEncoderAvailable() {
             QuerySplatModelEntry row;
             row.filename = filename;
             row.downloadUrl = QString::fromUtf8(e->download_url);
-            row.mirrorUrl = e->download_url_legacy != nullptr
-                                    ? QString::fromUtf8(e->download_url_legacy)
-                                    : QString();
             row.sizeBytes = e->size_bytes;
             m_pendingAfterDownload = QStringLiteral("__run__");
             startModelDownload(row);
@@ -628,9 +625,6 @@ void QuerySplatDialog::startModelDownload(const QuerySplatModelEntry& model) {
     m_runBtn->setEnabled(false);
     ecvModelDownloader::Request request;
     request.url = model.downloadUrl;
-    if (!model.mirrorUrl.isEmpty()) {
-        request.mirrorUrls = QStringList{model.mirrorUrl};
-    }
     request.destPath = decoderCacheDir() + QStringLiteral("/") + model.filename;
     request.requireGgufMagic = model.role != QStringLiteral("lpips");
     request.contentAnchor = ecvAssetIntegrity::Anchor{

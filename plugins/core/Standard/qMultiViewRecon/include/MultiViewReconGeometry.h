@@ -11,7 +11,7 @@
 //
 // Camera conventions (ported from the official Python side, see the
 // upstream vggt_omega/utils/pose_enc.py + rotation.py shipped in
-// map-anything-ggml):
+// the pinned upstream reference):
 //   - pose_enc = [T(3), quat(4) scalar-LAST xyzw, fov_h(rad), fov_w(rad)];
 //     the extrinsic [R|T] is camera-from-world, so world = R^T * (cam - T).
 //   - pi3-family pose = camera-TO-world 4x4 row-major.

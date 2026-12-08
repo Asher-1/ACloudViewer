@@ -1,6 +1,6 @@
 // Task-identity log helpers for the querysplat task.
 //
-// The querysplat decoder runs on the shared map-anything-ggml runtime and
+// The querysplat decoder runs on the shared upstream reference runtime and
 // consumes its helpers directly, but the runtime's fixed log tag would make
 // every querysplat message masquerade as [multi_view_recon]. These wrappers
 // keep the shared level gating while stamping the emitting task's own tag.

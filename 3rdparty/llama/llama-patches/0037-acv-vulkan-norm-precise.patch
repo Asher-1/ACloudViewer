@@ -11,7 +11,7 @@ index 792012d..8fa41b8 100644
 +// contracts s2 += v*v and var = s2/N - mean*mean context-sensitively, which
 +// shifts LayerNorm outputs by 1 ulp (catastrophically on large-mean rows via
 +// var cancellation) and breaks the multi_view_recon Vulkan bit-exact gate against
-+// the pinned map-anything-ggml ggml v0.24.0 reference, whose norm shader is
++// the pinned upstream reference ggml v0.24.0, whose norm shader is
 +// compiled without contraction.
 +shared precise vec2 sum[BLOCK_SIZE];
  

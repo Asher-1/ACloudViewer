@@ -54,7 +54,7 @@ binary certifies a different program (`run_multi_view_recon_upstream_parity.py`)
 
 A bit-exact (`max_diff <= 0`) claim is only meaningful when the reference
 itself is deterministic across backends. When the upstream program's own
-backends disagree (map-anything-ggml pi4: cpu-vs-cuda depth mean |diff| 0.53,
+backends disagree (upstream reference pi4: cpu-vs-cuda depth mean |diff| 0.53,
 31% of pixels off by >1%, pose translation 0.30), measure that
 cross-backend spread first, then gate AICore-vs-same-backend-reference with
 a tolerance bound strictly inside it (mean |diff| per tensor plus an
@@ -69,7 +69,7 @@ catalog row on every backend first; list the measured non-bit-exact rows in
 one explicit routing table (`run_multi_view_recon_upstream_parity.GGML_DRIFT_ROWS`)
 and keep `atol 0` as the default for everything else. Measure every row:
 extrapolating a CPU result to the GPU rows that were not run produced a
-false "bit-exact" claim. Map-anything-ggml examples that broke class rules:
+false "bit-exact" claim. Upstream reference examples that broke class rules:
 dust3r/omega/vggt-1b are bit-exact everywhere while the mapanything family
 (1.9e-6 pose) and `pi3-f16` (not `pi3-q8_0`) drift on CUDA/Vulkan;
 `pi3x-q8_0` is bit-exact on Vulkan while pi3x f16/q6_K are not. Mechanisms
@@ -185,3 +185,31 @@ exits or logs instead of crashing or waiting on a modal dialog; that is what
 makes an unattended start observable. The CLI-Anything change that a new
 registry row depends on must reach its default branch before the
 ACloudViewer change is pushed.
+
+## Upstream Reference Checkout
+
+Every upstream-parity row needs a pinned reference checkout whose
+`cpp_ggml/build-<backend>/bin/vggt-cli` runs the SAME tensor. Building it
+wrong fails in two silent ways, both reported as
+`reference resolved backend 'CPU', requested '<GPU>'`:
+
+1. The backend switch is cpp_ggml's own `MAP_GGML_CUDA` / `MAP_GGML_VULKAN`
+   (declared in `cpp_ggml/CMakeLists.txt`), not ggml's `GGML_CUDA` /
+   `GGML_VULKAN`. `-DGGML_CUDA=ON` alone builds `libggml-cuda.so` but leaves
+   `MAP_USE_CUDA` undefined, so `try_cuda()` is compiled out and every run
+   falls back to CPU.
+2. ggml registers a backend through static initializers, so the default
+   `--as-needed` drops `libggml-cuda.so` from `vggt-cli` when no symbol in
+   it is referenced directly. Pass
+   `-DCMAKE_EXE_LINKER_FLAGS=-Wl,--no-as-needed`.
+
+Verify with `ldd <cli> | grep ggml-cuda` before running a gate. Identity
+(`--expect-revision`, `--expect-ggml-revision`, `--expect-ggml-diff-sha256`)
+is computed from the working tree, so a checkout carrying unrelated
+uncommitted work fails the gate; use a detached worktree of the pinned
+revision instead of disturbing a development tree.
+
+`git apply` cannot reproduce a pinned submodule diff that contains staged
+files: they become untracked and drop out of `git diff HEAD`, so the hash
+misses. Copy the submodule working tree and point its `.git` gitfile at the
+shared modules directory when a byte-identical `ggml_diff_sha256` is needed.

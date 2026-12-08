@@ -110,14 +110,10 @@ ccCameraSensor* buildMapCameraSensor(const float* rowMajorCam2world,
     return sensor;
 }
 
-/** Entities staged by this plugin. Projects saved before the qMapAnything ->
- *  qMultiViewRecon rename still carry the legacy "MapAnything" name prefixes,
- *  so stale-result cleanup keeps recognizing them. */
+/** Entities staged by this plugin. */
 bool isStagedReconName(const QString& name) {
     return name.startsWith(QStringLiteral("MultiViewRecon_")) ||
-           name.startsWith(QStringLiteral("MultiViewReconDepth_")) ||
-           name.startsWith(QStringLiteral("MapAnything_")) ||
-           name.startsWith(QStringLiteral("MapAnythingDepth_"));
+           name.startsWith(QStringLiteral("MultiViewReconDepth_"));
 }
 
 }  // namespace

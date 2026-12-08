@@ -148,12 +148,6 @@ public:
          *  extract root shared with the model catalogs. Empty = extract
          *  root (legacy single-dataset layout). */
         QString extractGroupName;
-        /** Pre-rename group directory for the same dataset (empty = no
-         *  migration). extractPath() keeps resolving extract/<legacyGroup>/...
-         *  while extract/<group>/ does not exist yet, so a rename never
-         *  forces a re-download of multi-hundred-MB scene bundles. Same rule
-         *  as aicore::extract_model_dir_with_legacy for model caches. */
-        QString legacyGroupName;
     };
 
     /** Returns the shared instance owned by QCoreApplication.

@@ -2161,15 +2161,13 @@ OCR asset repin (`ppocr-rec-en-q8_0.gguf`, gaps #2 / #4 / #4a):
   `bin/python/bin/python` and the row fails with the "working original-source
   CUDA interpreter" error. The orientation rows also need
   `--reference xanylabeling=<upstream checkout>` for the OCR dictionaries.
-- `test_catalog_remote_assets` is 677/690; the 13 failures are all qMapAnything
-  HuggingFace `Asher-1/map_anything_vggt` 404s, outside this pass and
-  unrelated to the OCR change. **Pre-rename measurement, closed by the
-  qMapAnything -> qMultiViewRecon rename** (re-checked 2026-12-07): the catalog
-  dump now emits 26 `Asher-1/multi_view_recon` URLs and no row points at
-  `Asher-1/map_anything_vggt` any more; all 26 answer `200` to a HEAD request
-  that follows redirects, so this line's 13-row gap is no longer reproducible
-  on this tree. The 26 are 25 `multi_view_recon` task-catalog rows (9 variants,
-  2-3 published quantizations each) plus QuerySplat's shared
+- `test_catalog_remote_assets` is 677/690; the 13 failures were all
+  qMultiViewRecon HuggingFace 404s, outside this pass and
+  unrelated to the OCR change. **Closed** (re-checked 2026-12-07): the catalog
+  dump emits 26 `Asher-1/multi_view_recon` URLs; all 26 answer `200` to a HEAD
+  request that follows redirects, so this line's 13-row gap is no longer
+  reproducible on this tree. The 26 are 25 `multi_view_recon` task-catalog rows
+  (9 variants, 2-3 published quantizations each) plus QuerySplat's shared
   `vggt-omega-1b-512-f32` encoder row in `src/common/assets_catalog.cpp`, which
   is served from the same repository. The `mapanything-*.gguf` file names in
   those rows keep the model-family spelling and are not rename residues.

@@ -263,11 +263,12 @@ struct QuerySplatDecoder::Impl {
         return it->second;
     }
 
-    // Same contract as map-anything-ggml's lin(): 2-D mul_mat, bias broadcast
-    // {Cout,1,1,1}. Under f32_accuracy a quantized weight is dequantized to
-    // F32 per call on CPU/CUDA: their quantized GEMMs also quantize the
-    // ACTIVATION (CPU vec_dot -> q8_0, CUDA MMQ -> q8_1), which measured
-    // ~1 dB render loss vs GT on the q8_0 tier, while the weight rounding
+    // Same contract as the upstream reference's lin(): 2-D mul_mat, bias
+    // broadcast {Cout,1,1,1}. Under f32_accuracy a quantized weight is
+    // dequantized to F32 per call on CPU/CUDA: their quantized GEMMs also
+    // quantize the ACTIVATION (CPU vec_dot -> q8_0, CUDA MMQ -> q8_1), which
+    // measured ~1 dB render loss vs GT on the q8_0 tier, while the weight
+    // rounding
     // alone (Vulkan, integer-dot off) costs nothing measurable (q8_0 is the
     // only quantized decoder tier). The cast is a
     // graph temp (largest: fc1 2048x8192 f32 = 64 MB, reused by gallocr), so

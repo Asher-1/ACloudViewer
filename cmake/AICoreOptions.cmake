@@ -92,7 +92,8 @@ cost of slower small conv/matmul kernels (see core/AICore/tests/TESTING.md)."
 option(AICore_CUDA_FAST_MATH
     "Compile ggml-cuda kernels with nvcc -use_fast_math (pristine ggml default).\
 ON (default): bit-parity with external cpp_ggml references built on pristine ggml\
-(map-anything-ggml: MultiViewRecon CUDA pose/depth/conf are bit-exact only with ON).\
+(the pinned upstream reference: MultiViewRecon CUDA pose/depth/conf are bit-exact\
+only with ON).\
 The SAM 3D graphs (nodes named sam3d_*) keep the fast-math-free numerics of the\
 sam-3d-objects-ggml production build inside this ON build through the precise\
 kernel twins of ggml patch sam3d_merged/0005 (per-TU -use_fast_math plus a\

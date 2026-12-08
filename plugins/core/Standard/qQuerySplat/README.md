@@ -52,8 +52,7 @@ verification. Test images are shared with qMultiViewRecon: the
 `multi_view_recon_test_data` scene bundles
 (<https://github.com/Asher-1/cloudViewer_downloads/releases/tag/multi_view_recon_test_data>)
 are fetched once through `ecvTestDataRepository` and consumed by both
-plugins; a cache filled under the pre-rename `map_anything_test_data`
-group directory keeps resolving.
+plugins.
 
 ## Headless batch
 

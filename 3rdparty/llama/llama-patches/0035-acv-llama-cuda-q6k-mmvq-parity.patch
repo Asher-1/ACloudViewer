@@ -7,7 +7,7 @@ diff --git a/src/ggml-cuda/vecdotq.cuh b/src/ggml-cuda/vecdotq.cuh
  
 -#define VDR_Q6_K_Q8_1_MMVQ 2
 +// ACV parity: keep the pinned VDR-1 q6_K mmvq dot. Both pinned upstreams pin
-+// VDR-1 (WeVisOne llama 620d2225; map-anything-ggml ggml v0.24.0); the newer
++// VDR-1 (WeVisOne llama 620d2225; upstream reference ggml v0.24.0); the newer
 +// VDR-2 doubles each thread's partial-sum span and reorders the fp32 reduction,
 +// diverging from both (vggt-omega q6_K max_diff 1.19e-7 under VDR-2). With VDR-1
 +// multi_view_recon dust3r/vggt-omega q6_K are bit-exact and llm/vlx carry no q6_K.

@@ -14,9 +14,6 @@
 struct QuerySplatModelEntry {
     QString filename;
     QString downloadUrl;
-    /** Alternate location tried in rotation when the primary endpoint yields
-     *  no bytes (the shared encoder's pre-rename repository). */
-    QString mirrorUrl;
     QString displayName;
     QString role;  // "decoder" | "lpips"
     QString quantNote;

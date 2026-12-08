@@ -15,8 +15,6 @@
 struct MultiViewReconModelEntry {
     QString filename;
     QString downloadUrl;
-    /** Pre-rename repository location of the same file (download mirror). */
-    QString downloadUrlLegacy;
     QString displayName;
     QString quantNote;
     QString licenseNote;

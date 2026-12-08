@@ -84,11 +84,7 @@ inline std::string gkd_model_cache_dir() {
 }
 
 inline std::string multi_view_recon_model_cache_dir() {
-    // Renamed from map_anything_models. An existing legacy cache keeps
-    // resolving so the rename never forces a multi-GB re-download (QuerySplat
-    // resolves its shared VGGT-Omega encoder through this same owner).
-    return extract_model_dir_with_legacy("multi_view_recon_models",
-                                         "map_anything_models");
+    return extract_model_dir("multi_view_recon_models");
 }
 
 inline std::string querysplat_model_cache_dir() {

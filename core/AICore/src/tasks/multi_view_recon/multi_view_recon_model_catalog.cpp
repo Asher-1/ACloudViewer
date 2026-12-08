@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: MIT
 // ----------------------------------------------------------------------------
 //
-// Published MapAnything-family GGUF catalog. Source of truth: the Hugging
+// Published MultiViewRecon GGUF catalog. Source of truth: the Hugging
 // Face repo Asher-1/multi_view_recon (exact LFS sizes + SHA-256 pinned in
 // aicore/asset_digests.h). The regression runner discovers models only
 // through this catalog - never through local file listings.
@@ -31,13 +31,6 @@ namespace {
 // all 25 rows answer 200 to a redirect-following HEAD).
 static constexpr const char* kDownloadBase =
         "https://huggingface.co/Asher-1/multi_view_recon/resolve/"
-        "a54f959a7eea99d0030a7ad0787781e3674c16e8/";
-
-// Pre-rename repository, same immutable revision. Published as a download
-// mirror so the Hugging Face rename window never blocks a fetch; the pinned
-// digest still gates the finalized file.
-static constexpr const char* kDownloadBaseLegacy =
-        "https://huggingface.co/Asher-1/map_anything_vggt/resolve/"
         "a54f959a7eea99d0030a7ad0787781e3674c16e8/";
 
 struct ModelRow {
@@ -189,29 +182,15 @@ const std::vector<std::string>& catalog_urls() {
     return urls;
 }
 
-const std::vector<std::string>& catalog_urls_legacy() {
-    static const std::vector<std::string> urls = [] {
-        std::vector<std::string> v;
-        v.reserve(kModelCount);
-        for (const auto& m : kModels) {
-            v.emplace_back(std::string(kDownloadBaseLegacy) + m.filename);
-        }
-        return v;
-    }();
-    return urls;
-}
-
 const aicore_multi_view_recon_model_entry* catalog_rows() {
     static const std::vector<aicore_multi_view_recon_model_entry> rows = [] {
         std::vector<aicore_multi_view_recon_model_entry> v;
         v.reserve(kModelCount);
         const auto& urls = catalog_urls();
-        const auto& legacy_urls = catalog_urls_legacy();
         for (int i = 0; i < kModelCount; ++i) {
             aicore_multi_view_recon_model_entry e{};
             e.filename = kModels[i].filename;
             e.download_url = urls[i].c_str();
-            e.download_url_legacy = legacy_urls[i].c_str();
             e.display_name = kModels[i].display_name;
             e.quant_note = kModels[i].quant_note;
             e.license_note = kModels[i].license_note;

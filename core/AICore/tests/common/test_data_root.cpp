@@ -16,7 +16,6 @@
 #include <string>
 
 #include "common/data_root_util.hpp"
-#include "common/model_cache.hpp"
 
 namespace {
 namespace fs = cloudViewer::utility::filesystem;
@@ -83,33 +82,5 @@ TEST_F(DataRoot, EmptyOverrideFallsBackToHome) {
     ASSERT_TRUE(fs::SetEnvVar("CLOUDVIEWER_DATA_ROOT", {}));
     EXPECT_EQ(aicore::locate_data_root(),
               fs::GetHomeDirectory() + "/cloudViewer_data");
-}
-
-TEST_F(DataRoot, RenamedModelCacheKeepsResolvingThePreRenameDirectory) {
-    QTemporaryDir directory;
-    ASSERT_TRUE(directory.isValid());
-    const std::string root = directory.path().toUtf8().toStdString();
-    ASSERT_TRUE(fs::SetEnvVar("CLOUDVIEWER_DATA_ROOT", root));
-
-    const auto model_dir = [&](const char* name) {
-        return (std::filesystem::u8path(root) / "extract" / name)
-                .lexically_normal()
-                .generic_u8string();
-    };
-    const std::string renamed = model_dir("multi_view_recon_models");
-    const std::string legacy = model_dir("map_anything_models");
-
-    // Neither exists yet: a fresh install downloads into the renamed cache.
-    EXPECT_EQ(aicore::multi_view_recon_model_cache_dir(), renamed);
-
-    // A pre-rename cache alone keeps resolving, so the rename never forces a
-    // multi-GB re-download. QuerySplat resolves its shared VGGT-Omega encoder
-    // through this same owner (querysplat_capi.cpp), so the encoder follows.
-    std::filesystem::create_directories(std::filesystem::u8path(legacy));
-    EXPECT_EQ(aicore::multi_view_recon_model_cache_dir(), legacy);
-
-    // Once the renamed directory exists it wins.
-    std::filesystem::create_directories(std::filesystem::u8path(renamed));
-    EXPECT_EQ(aicore::multi_view_recon_model_cache_dir(), renamed);
 }
 }  // namespace

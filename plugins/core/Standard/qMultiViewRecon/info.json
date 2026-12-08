@@ -17,7 +17,7 @@
   ],
   "references": [
     {
-      "text": "map-anything-ggml cpp_ggml",
+      "text": "upstream reference cpp_ggml",
       "url": "https://github.com/facebookresearch/map-anything"
     },
     {

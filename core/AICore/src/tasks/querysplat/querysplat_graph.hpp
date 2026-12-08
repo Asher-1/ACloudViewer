@@ -5,7 +5,7 @@
 // camera-derived Plucker rays, and produces the raw deconv/color Linear
 // outputs; the final activation heads run host-side (activations_host).
 //
-// Layout contract (mirrors the map-anything-ggml conventions):
+// Layout contract (mirrors the upstream reference conventions):
 //   layer tokens: 4 blocks appended, block i is ggml ne
 //                 {2*enc_embed_dim, Nagg, S} f32 == torch
 //                 (S, Nagg, 2*enc_embed_dim) under the memory-order rules
@@ -79,7 +79,7 @@ struct DecoderOutputs {
 };
 
 struct DecoderRuntimeOptions {
-    // Parity seam dump directory (mirrors map-anything-ggml's
+    // Parity seam dump directory (mirrors the upstream reference's
     // RuntimeOptions::dump_dir). When non-empty, run() writes the decoder
     // seam tensors as raw f32 bins for scripts/cmp_querysplat.py. "" = off.
     std::string dump_dir;

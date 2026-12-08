@@ -43,7 +43,7 @@ patch families need the following additional review and regression surfaces:
 | ALIKED Vulkan | The pristine source has no ALIKED feature extraction/DCN/SDDH/DKD entry or shaders. Ordinary conv/resize/top-k do not replace the full fused pipeline. | Keypoint/descriptor source parity, empty results, fence ownership and repeated extraction |
 | RMBG CUDA/Vulkan custom nodes | Official normalization, affine and attention ops offer possible decompositions; no pristine deformable-im2col or fused Swin/patch pipeline matches these private nodes directly. No decomposition speedup has been measured. | Matte source outputs, typed/image layouts, strict/fast profiles and peak memory |
 | YOLO direct/IGEMM and SAM3/LingBot transpose paths | Official direct/transpose convolution exists; downstream code also changes fused activation, native output type, batch handling, cache generation and strict accumulation. Removing the extension requires the same type/layout/session cases, not one successful convolution. | Detection/segmentation heads, multi-batch outputs, destroy/recreate sessions and controlled timings |
-| MapAnything attention and SAM3D precise twins | Official flash attention exists. Fixed-reference kernel partitioning and precise arithmetic affect output reduction order; the existing task-owned routes remain until the independent reference gates pass. | Every declared sequence/window profile, F16/Q8 variants and independent upstream stage outputs |
+| MultiViewRecon attention and SAM3D precise twins | Official flash attention exists. Fixed-reference kernel partitioning and precise arithmetic affect output reduction order; the existing task-owned routes remain until the independent reference gates pass. | Every declared sequence/window profile, F16/Q8 variants and independent upstream stage outputs |
 | RAM, relation and OCR precision dispatch | Default matmul/softmax/reductions exist. These families additionally select source-matching input quantization, TF32 policy, accumulator/output type and reduction order. | Original probabilities/ranks, all raw OCR class/DFL heads and both GPU backends |
 | Quantized copies/Q8_1 and CUDA graph/cache fixes | Standard copy/quantization/capture exists. Bit-preserving copies, type-specific activation-sum semantics and owner/session-sensitive host work require their own cases. | Quantized block copies, Q4_1 versus K-quants, graph rebuilds and live-session isolation |
 | Vulkan allocation/pipeline and build compatibility | These are resource ownership, memory fallback, shader/compiler and extension-dependency fixes rather than alternative math ops. An added official math API does not supersede them. | Small-BAR/fallback behavior, requested backend availability, shader compilation and loader checks |
@@ -331,7 +331,7 @@ SHA and cannot qualify a different candidate automatically.
 | RF-DETR | 44 | PASS, portable full retry | PASS, fixed-module full retry | Controlled release |
 | RMBG | 6 | FAIL, fingerprints | FAIL, fingerprints and timings | Numeric diagnosis and controlled timing |
 | SAM3 | 39 | FAIL, 26 timing checks; no numeric/stability failures; interrupted base-plus F32 row separately rechecked PASS | Pending | Timing diagnosis, complete Vulkan group and controlled release |
-| SAM3D / TRELLIS / YOLO / MapAnything / LingBot / ReID / OCR / Table / Tagging / Relation | Manifest-expanded | Queued | Queued | Completion, source references, failures and controlled release |
+| SAM3D / TRELLIS / YOLO / MultiViewRecon / LingBot / ReID / OCR / Table / Tagging / Relation | Manifest-expanded | Queued | Queued | Completion, source references, failures and controlled release |
 
 The main reports are under
 `validation-current/candidate/Testing/complete-task-matrix-current-20261022T1135/`.
@@ -340,7 +340,8 @@ Replacement directories are `typed-precision-retry-3hpwhc75/`,
 `gaussian-cuda-manifest-retry-20261022/` and
 `priority-diagnostic-batch-kpicsy1c/` under `stride-fix/`.
 `current-reference-followup-buca6r5k/` binds independent references to the
-current candidate after this queue, including pinned MapAnything source builds.
+current candidate after this queue, including pinned MultiViewRecon reference
+source builds.
 Queued work is not validation evidence. Metal device validation remains open;
 the old production source entry must remain until the required matrix passes.
 
