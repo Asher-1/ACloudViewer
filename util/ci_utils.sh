@@ -788,6 +788,8 @@ build_pip_package() {
         # the build system of the main repo expects a main branch. make sure main exists
         git -C "${CLOUDVIEWER_ML_ROOT}" checkout -b main || true
         BUNDLE_CLOUDVIEWER_ML=ON
+        # The packaging import guard loads the bundled ML modules as well.
+        python -m pip install -r "${CLOUDVIEWER_ML_ROOT}/requirements.txt" || return
     else
         echo "CloudViewer-ML not available."
         BUNDLE_CLOUDVIEWER_ML=OFF
