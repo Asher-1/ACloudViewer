@@ -845,7 +845,8 @@ add_executable(test_image_png test_image_png.cpp
 target_include_directories(test_image_png PRIVATE
     ${AICORE_INC_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../src ${GGML_INCLUDE_DIRS}
     ${CMAKE_CURRENT_SOURCE_DIR}/../../include)
-target_link_libraries(test_image_png PRIVATE Qt::Core Qt::Gui Threads::Threads gtest_main)
+target_link_libraries(test_image_png PRIVATE
+    ${GGML_DEPENDENCY_TARGET} Qt::Core Qt::Gui Threads::Threads gtest_main)
 _aicore_test_common(test_image_png)
 set_tests_properties(test_image_png PROPERTIES LABELS "capi;image;export")
 
