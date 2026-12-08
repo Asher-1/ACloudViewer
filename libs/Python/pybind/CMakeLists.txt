@@ -346,6 +346,9 @@ if(APPLE)
         --check_wheel pip_package)
 endif()
 add_custom_target(pip-package
+        COMMAND ${CMAKE_COMMAND} -E env CUDA_VISIBLE_DEVICES=-1
+            ${Python3_EXECUTABLE} -c
+            "import cloudViewer as cv; assert cv.__DEVICE_API__ == 'cpu'; assert cv._build_config['BUILD_GUI'] == hasattr(cv.visualization, 'gui'), 'CPU fallback GUI bindings do not match the wheel configuration'"
         COMMAND ${Python3_EXECUTABLE} setup.py bdist_wheel --dist-dir pip_package
         ${PIP_PACKAGE_CHECKS}
         COMMAND echo "pip wheel created at ${PYTHON_PACKAGE_DST_DIR}/pip_package"

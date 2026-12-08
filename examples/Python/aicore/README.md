@@ -721,10 +721,10 @@ images. All result and preview writes remain explicit opt-in operations.
 ### Visualization audit and remaining acceptance
 
 The compact viewer layout follows the repository's GUI examples and Open3D-ML:
-view navigation stays in the top toolbar, interaction hints stay in the footer,
-and class filters, detection selection and object details share the sidebar.
-Display controls are collapsible; image-only controls do not occupy the 3D
-toolbar. Source images, depth maps and reconstruction views remain selectable
+mouse controls and data selection use the native collapsible sidebar,
+interaction hints stay in the footer, and class filters, detection selection
+and object details share the sidebar. Display properties include background
+color and point size; image-only controls follow the active view. Source images, depth maps and reconstruction views remain selectable
 without opening separate windows. View changes preserve native widget ownership
 through `StackedWidget` rather than replacing and destroying live controls.
 
@@ -810,3 +810,26 @@ The counts above describe the earlier installed snapshot. The GUI-capable CPU
 fallback rebuild was stopped to avoid a mixed-revision wheel. Rebuild and
 revalidate the resolved checkout before treating the final wheel, native label
 contrast change or the full current task catalog as accepted.
+
+
+### Resumed acceptance (2026-12-08)
+
+After the merge conflicts were resolved, the viewer moved mouse controls and
+data selection into the native sidebar used by Open3D-ML. The scene uses a white
+background by default with a background color editor. Each 3D label includes
+the detection index shown in the list; selecting a detection thickens its box.
+The native renderer places overlapping labels in nearby free screen-space
+slots with leader lines to their original world anchors. Labels outside the
+view frustum are omitted; when the viewport cannot fit more text, the complete
+filtered detection list remains available.
+
+CPU, Vulkan and CUDA full-matrix preflight was repeated with VLX-Seek excluded.
+All three stopped before inference on the same 55 scenario definitions across
+18 tasks that lack a qualifying independent numeric reference or threshold.
+The raw reports are local build evidence, not passing numerical acceptance.
+Do not bypass these failures by calling backend parity upstream truth or by
+weakening the strict gate.
+
+Wheel packaging now imports the staged CPU fallback with CUDA hidden before
+creating the wheel and checks its GUI support against the package metadata.
+A mixed GUI/headless pair fails packaging instead of reaching users.

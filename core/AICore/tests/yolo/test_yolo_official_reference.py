@@ -129,6 +129,47 @@ def xanylabeling_reference(args, rgb):
 
     prefix = "services/auto_labeling/"
     config = yaml.safe_load(read("configs/auto_labeling/" + args.source_config))
+    if config['type'] == 'yolov5_resnet' and args.task == 'classify':
+        relative = prefix + 'yolov5_resnet.py'
+        adapter = next(n for n in ast.parse(read(relative)).body
+                       if isinstance(n, ast.ClassDef) and n.name == 'YOLOv5_ResNet')
+        methods = [n for n in adapter.body if isinstance(n, ast.FunctionDef)
+                   and n.name in ('cls_preprocess', 'cls_postprocess')]
+        if len(methods) != 2:
+            raise RuntimeError('missing pinned ResNet classification methods')
+        functions = [n for n in ast.parse(read(prefix + 'utils/general.py')).body
+                     if isinstance(n, ast.FunctionDef) and n.name == 'softmax']
+        if len(functions) != 1:
+            raise RuntimeError('missing pinned classification softmax')
+        exec(compile(ast.Module(body=functions + methods, type_ignores=[]),
+                     relative, 'exec'), scope)
+        options = ort.SessionOptions()
+        options.intra_op_num_threads, options.inter_op_num_threads = args.threads, 1
+        session = ort.InferenceSession(str(args.checkpoint), options,
+                                       providers=['CPUExecutionProvider'])
+        shape = session.get_inputs()[0].shape
+        classes = config['cls_classes']
+        if shape != [1, 3, 224, 224] or sorted(classes) != list(range(1000)):
+            raise RuntimeError('pinned ResNet input/class contract differs')
+        from types import SimpleNamespace
+        source = SimpleNamespace(cls_input_shape=shape[2:], cls_classes=classes)
+        blob = scope['cls_preprocess'](source, rgb)
+        outputs = session.run(None, {session.get_inputs()[0].name: blob})
+        probabilities = scope['softmax'](np.asarray(outputs))
+        if probabilities.shape != (1000,):
+            raise RuntimeError('pinned ResNet probability dimensions differ')
+        label = scope['cls_postprocess'](source, outputs)
+        args.class_names = [classes[i] for i in range(1000)]
+        return probabilities.astype(float).tolist(), list(shape[2:]), {
+            'consumed_files_sha256': files,
+            'config_name': config['name'],
+            'checkpoint_url': config['cls_model_path'],
+            'reference_runtime': ort.__version__,
+            'probability_space': 'adapter_softmax_logits',
+            'preprocessing': 'full_linear_resize_imagenet',
+            'predicted_label': label,
+            'flags': {name: name == label for name in args.class_names}
+        }
     if config['type'] == 'yolov5_obb':
         from types import SimpleNamespace
         if getattr(args, 'task', 'detect') != 'obb' or args.filter_class:

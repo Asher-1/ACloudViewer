@@ -1137,9 +1137,10 @@ Widget::DrawResult SceneWidget::Draw(const DrawContext& context) {
             ImVec2 anchor;
         };
         std::vector<ProjectedLabel> labels;
-        const auto camera_transform = (GetCamera()->GetProjectionMatrix() *
-                                       GetCamera()->GetViewMatrix())
-                                              .eval();
+        const Eigen::Matrix4f camera_transform =
+                (GetCamera()->GetProjectionMatrix() *
+                 GetCamera()->GetViewMatrix())
+                        .matrix();
         for (const auto& l : impl_->labels_3d_) {
             const Eigen::Vector4f clip =
                     camera_transform * l->GetPosition().homogeneous();
