@@ -6,12 +6,10 @@ runs:
     - uses: actions/checkout@v4
       with:
         repository: Asher-1/CLI-Anything
-        # Track the harness main branch tip: this source revision is updated
-        # alongside the harness, and the pairing gates (registry "ai list",
-        # aicore.batch whitelist, installed schema, catalog dump) run against
-        # whatever is checked out here, so any drift fails CI immediately
-        # instead of hiding behind a stale pin.
-        ref: main
+        # Pair with this source revision's native commands. Advance this pin
+        # alongside command changes; registry, installed schema and catalog
+        # gates must pass together before adopting a new harness revision.
+        ref: a24406819483cefb594d68622d2a93685ba3c515
         path: _cli-anything
         sparse-checkout: |
           acloudviewer/agent-harness
