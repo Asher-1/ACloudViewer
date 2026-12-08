@@ -12,7 +12,7 @@ job uploads (artifacts and releases).
 | Ubuntu | `ubuntu.yml` | `workflow_dispatch`, `push: main`, `release: released`, `pull_request` | `ubuntu-latest` (+ `ubuntu-20.04/22.04/24.04` for agent job) | docker: `cpu-focal`, `cpu-jammy`, `cpu-noble` (app: py3.13 via pyenv) | `skip-check`, `build-and-run-docker`, `agent-integration`, `aicore-tests` |
 | Ubuntu CUDA | `ubuntu-cuda.yml` | same as Ubuntu | `ubuntu-latest` | docker: `cuda-focal`, `cuda-jammy`, `cuda-noble` (app: py3.13 via pyenv) | `skip-check`, `build-and-run-docker` |
 | Ubuntu Wheel | `ubuntu-wheel.yml` | `workflow_dispatch`, `push: main`, `release: released`, `pull_request` | build: `ubuntu-latest` + Docker; test: focal build container, jammy/noble/resolute matching hosted release | focal/jammy/noble/resolute × py3.10–3.13 (non-main: py3.13); CPU + CUDA packages; fork PRs skipped | `skip-check`, `build-wheel` (includes focal runtime tests), `test-wheel` |
-| MacOS | `macos.yml` | `workflow_dispatch`, `push: main`, `release: released`, `pull_request` | `macos-15` arm64 | app: py3.13 only; wheel: py3.10–3.13 (PR: py3.13) | `MacOS`, `agent-integration` (macos-15), `build-wheel`, `test-wheel` |
+| MacOS | `macos.yml` | `workflow_dispatch`, `push: main`, `release: released`, `pull_request` | `macos-15` arm64 | app: py3.13 only; wheel: py3.10–3.13 (PR: py3.13) | `MacOS`, `agent-integration` (macos-15), `build-wheel` (includes wheel tests) |
 | CodeQL Security Analysis | `codeql.yml` | `push: main`, `pull_request: main`, `schedule` (Mon 00:00 UTC), `workflow_dispatch` (`cpp-optimization`) | `ubuntu-24.04` | Python + C/C++ analyses | `analyze-python`, `analyze-cpp` |
 | Documentation | `documentation.yml` | `workflow_dispatch`, `push: main`, `pull_request`, `release` | `ubuntu-latest` | — | `build-docs`, `deploy-docs` |
 | Style Check | `style.yml` | `workflow_dispatch`, `push: main`, `pull_request` | `ubuntu-latest` | — | `style-check` (auto-formats PR branches, plus Vulkan/RealSense script checks) |
@@ -103,7 +103,7 @@ Artifact uploads marked *always* run with `if: always()` +
 | Ubuntu CUDA | `ubuntu-cuda-build-log-<CONFIG>` | `/tmp/ubuntu-cuda-build.log` | always |
 | Ubuntu CUDA | `ACloudViewer-devel-linux-x86_64-<CONFIG>` | `ACloudViewer-*run` | build success |
 | Ubuntu CUDA | release `main-devel` / tag release | `.run` installer | `push: main` / tag |
-| Ubuntu Wheel `build-wheel` | `ubuntu-wheel-build-log-py<py>` | `/tmp/ubuntu-wheel-build.log` | always |
+| Ubuntu Wheel `build-wheel` | `ubuntu-wheel-build-log-<codename>-py<py>` | `/tmp/ubuntu-wheel-build.log`; `ubuntu-wheel-compile.log`, `ubuntu-wheel-ccache.log` from the compiler RUN | always (available files) |
 | Ubuntu Wheel | `cloudviewer-*.whl` artifact | CUDA + CPU wheels in workspace root | build success |
 | Ubuntu Wheel | release `main-devel` / tag release | wheels | `push: main` / tag |
 | MacOS `MacOS` | `macos-build-log-<arch>` | `/tmp/macos-build.log`, `build/Testing/Temporary/LastTest.log`, `~/Library/Logs/DiagnosticReports/test_*.ips` | always |
@@ -209,11 +209,20 @@ configuration or bundler unit checks do not establish native acceptance.
 ## Wheel scheduling and compiler-cache recovery
 
 Each wheel matrix cell calls `ubuntu-wheel-cell.yml`, `macos-wheel-cell.yml`
-or `windows-wheel-cell.yml`. Its test job depends only on its own build, uses
-an independent clean runner and downloads only that cell's Python/platform
-artifacts. Ubuntu focal retains the CPU/CUDA Docker tests on glibc 2.31 because
+or `windows-wheel-cell.yml`. On Windows and non-focal Ubuntu, the test job
+depends only on its own build, uses an independent clean runner and downloads
+only that cell's Python/platform artifacts. Ubuntu focal retains the CPU/CUDA
+Docker tests on glibc 2.31 because
 there is no Ubuntu 20.04 hosted runner. Main/product tags retain Python
 3.10–3.13; non-main branches retain Python 3.13 only.
+
+macOS tests reuse the cell's build runner to avoid another hosted arm64
+allocation. `setup-python` selects independent CPython and `test_wheel` creates
+a fresh venv; the build conda environment is temporarily renamed so its
+libraries cannot hide missing wheel dependencies. The tests install the
+produced wheel before artifact/release publication. A build and its test are serial within each cell; the full
+four-Python matrix remains independent. This removes four runner acquisitions
+per main/tag wave, but initial build allocation still depends on hosted capacity.
 
 `util/ci_cache.py` owns release snapshot publication and the local
 `restore-stash` action used by both macOS and Windows. Stash restore filters
@@ -224,3 +233,45 @@ verified; the legacy fixed-name asset remains a migration seed. Container
 exports replace snapshots rather than overlaying evicted files onto old host
 pools. The recovery/publication failure paths run in Style Check via
 `python -W error util/tests/test_ci_cache.py -v`.
+
+### End-to-end timing acceptance
+
+Measure from workflow creation until **every expected wheel cell has built,
+tested and uploaded successfully**, including acquisition queues and retry
+delays. Record failed attempts separately; cancellation-to-rerun time is not
+runner queue time. A shorter dependency wait or higher cache hit rate alone
+does not establish full-matrix speedup.
+
+The 2026-12-07 main observations (`5be21d942a6cfb89fb8b56f32e99f9cb21dbf6e4`
+versus `40afb334475cc9456cb5753752cbdab70ac48853`) did not pass this gate:
+Windows completed sooner, while Linux and macOS completed later. These are
+historical observations, not controlled A/B results. In focal cp310, the CPU
+changed from EPYC 9V45 to EPYC 7763; even the identical Python 3.10.22 build
+before compiler-cache restoration was materially slower. In cp313, both
+runs used EPYC 9V74 and the wheel build layer was faster after the split.
+Do not attribute the whole focal matrix delay to the workflow change.
+
+For a performance acceptance, compare matching source/build options, Python,
+CPU model/core count, image/toolchain and cold/warm cache state, repeat samples,
+and retain both full-matrix elapsed time and per-stage timings. Linux wheel
+artifacts include the outer Docker log, the log teed **inside** the container
+(`ubuntu-wheel-compile.log`), and per-compilation cache decisions
+(`ubuntu-wheel-ccache.log`). An outer `tee` cannot recover BuildKit-clipped
+output. CPU/full build phases print real/user/system times and cache counters;
+the compile log records hardware and compiler digests before compilation.
+The compiler RUN writes logs to a cache mount. Before each build,
+`wheel-log-reset` clears prior diagnostics without invalidating compiled layers;
+if the build fails, `wheel-log-export` retrieves this attempt's logs and the
+caller returns the original build failure. Earlier dependency failures have
+only the outer log; interrupted or failed diagnostic exports remain incomplete.
+Native validation and full-matrix speedup for the macOS runner reuse change
+remain pending until observed on the resulting commit.
+
+Acceptance requires all expected Python/platform cells to pass build, wheel
+tests and upload on that exact main SHA. Compare each platform's elapsed time
+with its baseline, retaining every attempt and the raw job/step timestamps;
+an incomplete or slower platform does not pass the full-matrix speedup gate.
+Report the reduction in macOS wheel allocations (eight to four per main/tag
+wave) separately from elapsed-time improvement. It removes the second
+acquisition boundary but neither guarantees the first acquisition nor proves
+an end-to-end speedup.

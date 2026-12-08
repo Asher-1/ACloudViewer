@@ -179,7 +179,16 @@ cuda_wheel_build() {
     echo "[cuda_wheel_build()] BUILD_PYTORCH_OPS=${BUILD_PYTORCH_OPS:?'env var must be set.'}"
 
     pushd "${HOST_CLOUDVIEWER_ROOT}"
+    rm -f ubuntu-wheel-compile.log ubuntu-wheel-ccache.log
+    local log_attempt="${BASHPID}-${RANDOM}"
+    # Reset only diagnostics, including when this build fails before compile.
+    # The nonce must not enter the expensive wheel stage's cache key.
     docker build \
+        --build-arg BASE_IMAGE="${BASE_IMAGE}" \
+        --build-arg PYTHON_VERSION="${PYTHON_VERSION}" \
+        --build-arg WHEEL_LOG_EXPORT="${log_attempt}" \
+        --target wheel-log-reset -f docker/Dockerfile.wheel .
+    if docker build \
         --build-arg BASE_IMAGE="${BASE_IMAGE}" \
         --build-arg QT_MAJOR="${QT_MAJOR}" \
         --build-arg QT_BASE_DIR="${QT_BASE_DIR}" \
@@ -193,12 +202,32 @@ cuda_wheel_build() {
         --build-arg PACKAGE="OFF" \
         --build-arg CI="${CI:-}" \
         -t cloudviewer-ci:wheel \
-        -f docker/Dockerfile.wheel .
+        -f docker/Dockerfile.wheel .; then
+        :
+    else
+        local build_status=$?
+        # Retrieve diagnostics from the failed RUN's cache mount. The nonce
+        # reruns only this export stage, never the expensive wheel build.
+        if ! docker build \
+            --build-arg BASE_IMAGE="${BASE_IMAGE}" \
+            --build-arg PYTHON_VERSION="${PYTHON_VERSION}" \
+            --build-arg WHEEL_LOG_EXPORT="${log_attempt}-export" \
+            --target wheel-log-export --output "type=local,dest=${PWD}" \
+            -f docker/Dockerfile.wheel .; then
+            echo "Could not export wheel diagnostics; see the outer build log." >&2
+        fi
+        popd
+        return "$build_status"
+    fi
     popd
 
-    # Copy wheel to host
+    # Copy wheels and the untruncated compiler log to the host. BuildKit
+    # clips RUN output before an outer workflow tee can record it.
     docker run -v "${PWD}:/opt/mount" --rm cloudviewer-ci:wheel \
         bash -c "cp /root/install/cloudviewer*.whl /opt/mount \
+            && cp /root/install/wheel-build.log /opt/mount/ubuntu-wheel-compile.log \
+            && cp /root/install/wheel-ccache.log /opt/mount/ubuntu-wheel-ccache.log \
+            && chown $(id -u):$(id -g) /opt/mount/ubuntu-wheel-*.log \
             && chown $(id -u):$(id -g) /opt/mount/cloudviewer*.whl"
 
     export_ccache cloudviewer-ci:wheel

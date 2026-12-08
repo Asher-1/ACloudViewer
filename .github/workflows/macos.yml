@@ -283,7 +283,7 @@ jobs:
             --install-dir "$HOME/ACloudViewer"
 
   build-wheel:
-    name: Build wheel
+    name: Build and test wheel
     permissions:
       contents: write  # upload
       actions: write   # release

@@ -1,5 +1,31 @@
 # FROM must be called before other ARGS except for ARG BASE_IMAGE
 ARG BASE_IMAGE
+
+# A failed RUN has no image layer to copy from. Keep its diagnostics in a
+# cache mount so docker_build.sh can export them before returning the failure.
+FROM ${BASE_IMAGE} AS wheel-log-reset
+ARG PYTHON_VERSION
+ARG WHEEL_LOG_EXPORT
+RUN --mount=type=cache,id=cloudviewer-wheel-logs-${PYTHON_VERSION},target=/wheel-logs,sharing=locked \
+    echo "Resetting wheel diagnostics: ${WHEEL_LOG_EXPORT}" \
+    && rm -f /wheel-logs/*.log
+
+FROM ${BASE_IMAGE} AS wheel-log-source
+ARG PYTHON_VERSION
+ARG WHEEL_LOG_EXPORT
+RUN --mount=type=cache,id=cloudviewer-wheel-logs-${PYTHON_VERSION},target=/wheel-logs,sharing=locked \
+    echo "Exporting wheel diagnostics: ${WHEEL_LOG_EXPORT}" \
+    && mkdir -p /wheel-export \
+    && if [ -f /wheel-logs/wheel-build.log ]; then \
+         cp /wheel-logs/wheel-build.log /wheel-export/ubuntu-wheel-compile.log; \
+       fi \
+    && if [ -f /wheel-logs/wheel-ccache.log ]; then \
+         cp /wheel-logs/wheel-ccache.log /wheel-export/ubuntu-wheel-ccache.log; \
+       fi
+
+FROM scratch AS wheel-log-export
+COPY --from=wheel-log-source /wheel-export/ /
+
 FROM ${BASE_IMAGE}
 
 # Required build args, should be specified in docker_build.sh
@@ -239,8 +265,8 @@ ENV ACloudViewer_DEV=/root \
 # build, and docker_build.sh exports the updated directory back out after the
 # build for the release-asset save step. ccache is auto-wired as
 # CMAKE_*_COMPILER_LAUNCHER by CMakeLists.txt (find_program(CCACHE)),
-# including the CUDA launcher. Compressed entries retain the focal working
-# set inside the 1500M live pool; publication checks the 2 GiB asset limit.
+# including the CUDA launcher. Compress entries in the 1500M live pool;
+# publication checks the 2 GiB asset limit independently.
 ENV CCACHE_DIR=/root/ACloudViewer/.ccache \
     CCACHE_MAXSIZE=1500M \
     CCACHE_COMPRESS=1 \
@@ -271,10 +297,16 @@ ENV IGNORE_TEST=ON
 
 WORKDIR ${ACloudViewer_DEV}/ACloudViewer
 # Build cloudviewer wheel
-RUN echo "Build cloudviewer wheel for ${PYTHON_VERSION}..." \
+RUN --mount=type=cache,id=cloudviewer-wheel-logs-${PYTHON_VERSION},target=/wheel-logs,sharing=locked \
+    set -o pipefail \
+    && echo "Build cloudviewer wheel for ${PYTHON_VERSION}..." \
+    && rm -f /wheel-logs/*.log \
     && rm -rf ${ACloudViewer_BUILD}/* \
     && ccache --zero-stats \
-    && ./docker/build_cloudviewer_whl.sh ${PYTHON_VERSION} \
+    && CCACHE_LOGFILE=/wheel-logs/wheel-ccache.log \
+       ./docker/build_cloudviewer_whl.sh ${PYTHON_VERSION} 2>&1 \
+       | tee /wheel-logs/wheel-build.log \
+    && mv /wheel-logs/*.log ${ACloudViewer_INSTALL}/ \
     && rm -rf ${ACloudViewer_BUILD}/*
 WORKDIR ${ACloudViewer_DEV}/ACloudViewer
 

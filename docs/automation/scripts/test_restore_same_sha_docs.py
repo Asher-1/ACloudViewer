@@ -102,9 +102,17 @@ class ReuseTests(unittest.TestCase):
 
     def test_exact_native_push_is_selected(self):
         data, request = self.fixture()
-        self.assertEqual(owner.select_artifact(SHA, request)[1]['id'], 9)
+
+        def inventory(path):
+            # Replay the API response that hid the successful native run.
+            if '/workflows/' in path and 'status=success' in path:
+                return {'workflow_runs': []}
+            return request(path)
+
+        self.assertEqual(owner.select_artifact(SHA, inventory)[1]['id'], 9)
         for field, bad in [('event', 'pull_request'), ('head_sha', 'b' * 40),
                            ('head_branch', 'feature'),
+                           ('status', 'in_progress'),
                            ('conclusion', 'failure')]:
             original = data['workflow_runs'][0][field]
             data['workflow_runs'][0][field] = bad

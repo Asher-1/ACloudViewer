@@ -581,7 +581,7 @@ jobs:
           & "${{ env.SRC_DIR }}\scripts\platforms\windows\test_installer.ps1" -Cleanup -InstallDir $installDir
 
   build-wheel:
-    name: Build wheel
+    name: Build and test wheel
     permissions:
       contents: write  # upload
       actions: write   # release

@@ -41,7 +41,7 @@ def select_artifact(sha, request=api):
         raise ValueError("Expected a full source SHA")
     base = f"repos/{REPOSITORY}"
     runs = pages(
-        f"{base}/actions/workflows/documentation.yml/runs?head_sha={sha}&branch=main&event=push&status=success",
+        f"{base}/actions/workflows/documentation.yml/runs?head_sha={sha}&branch=main&event=push",
         "workflow_runs", request)
     for run in sorted(runs, key=lambda r: r["id"], reverse=True):
         if (run["head_sha"] != sha or run["head_branch"] != "main" or

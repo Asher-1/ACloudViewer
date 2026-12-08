@@ -383,7 +383,7 @@ install_python_dependencies() {
 # same compiler bytes: keep full digests so a miss can be attributed honestly.
 print_ccache_key_inputs() {
     local compiler developer_dir digest metadata tool
-    local -a stat_fmt tools
+    local -a stat_fmt tools sha256 sha256
     if [[ "$(uname -s)" == Darwin ]]; then
         developer_dir="${DEVELOPER_DIR:-$(xcode-select -p)}"
         if [[ -d "$developer_dir/Contents/Developer" ]]; then
@@ -392,10 +392,13 @@ print_ccache_key_inputs() {
         developer_dir="$(cd "$developer_dir" && pwd -P)" || return 1
         export DEVELOPER_DIR="$developer_dir"
         stat_fmt=(-L -f 'mtime=%m size=%z')
+        sha256=(shasum -a 256)
+        sha256=(shasum -a 256)
         tools=(cc c++)
     else
         stat_fmt=(-L -c 'mtime=%Y size=%s')
-        tools=(cc)
+        sha256=(sha256sum)
+        tools=(cc c++)
     fi
     echo "ccache key inputs: $(ccache --version | head -1)"
     echo "  config: $(ccache -k compiler_check) sloppiness=$(ccache -k sloppiness)"
@@ -407,7 +410,7 @@ print_ccache_key_inputs() {
             compiler="$(command -v "$tool")" || return 1
         fi
         metadata="$(stat "${stat_fmt[@]}" "$compiler")" || return 1
-        digest="$(shasum -a 256 "$compiler")" || return 1
+        digest="$("${sha256[@]}" "$compiler")" || return 1
         echo "  compiler: $compiler $metadata sha256=${digest%% *}"
         "$compiler" --version || return 1
     done
@@ -902,7 +905,10 @@ build_pip_package() {
     echo
 
     echo "Packaging CloudViewer CPU pip package..."
-    make VERBOSE=1 -j"$NPROC" pip-package
+    time make VERBOSE=1 -j"$NPROC" pip-package
+    if command -v ccache >/dev/null 2>&1; then
+        ccache --show-stats
+    fi
     echo "Finish make pip-package for cpu"
     # Fail loudly if the CPU pass did not produce a wheel. Without the CPU
     # wheel, the later CUDA wheel cannot bundle the cloudViewer/cpu fallback
@@ -952,7 +958,7 @@ build_pip_package() {
     echo
 
     echo "Packaging CloudViewer full pip package..."
-    make VERBOSE=1 -j"$NPROC" pip-package
+    time make VERBOSE=1 -j"$NPROC" pip-package
     echo "Finish make CloudViewer full pip package"
     # The CUDA wheel must contain cloudViewer/cpu/pybind*.so (runtime fallback
     # for GPU-less machines); make_python_package.cmake enforces the staging

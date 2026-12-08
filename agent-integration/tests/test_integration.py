@@ -627,6 +627,115 @@ class TestLevel1_CppPlugin:
             assert source.count("ccache -z") == 1
             assert source.count("trap 'ccache -s' EXIT") == 1
 
+    @pytest.mark.skipif(IS_WINDOWS, reason="Requires bash")
+    @pytest.mark.parametrize("wheel_exit,contract_exit", [(0, 0), (23, 0),
+                                                          (0, 24)])
+    def test_level1_ci_macos_wheel_test_isolation(self, tmp_path, wheel_exit,
+                                                  contract_exit):
+        source = _read_repo_text(REPO_ROOT /
+                                 ".github/workflows/macos-wheel-cell.yml")
+        assert "\n  test-wheel:" not in source
+        assert source.index("name: Test Python package") < source.index(
+            "name: Upload Wheel to GitHub artifacts")
+        step = source.split("      - name: Test Python package\n", 1)[1]
+        step = step.split("      - name:", 1)[0]
+        assert "shell: bash\n" in step and "bash -l" not in step
+        script = step.split("        run: |\n", 1)[1]
+        script = "\n".join(line[10:] for line in script.splitlines())
+        runs_contracts = "python -m pytest" in script
+        conda = tmp_path / "build conda"
+        conda.mkdir()
+        (conda / "sentinel").write_text("build library")
+        (tmp_path / "util").mkdir()
+        (tmp_path / "cloudViewer_test.venv/bin").mkdir(parents=True)
+        (tmp_path / "cloudViewer_test.venv/bin/activate").write_text("")
+        (tmp_path / "util/ci_utils.sh").write_text(
+            'test_wheel() {\n'
+            '  test ! -e "$WHEEL_BUILD_CONDA_PREFIX" || return 98\n'
+            '  test "$1" = "build/lib/python_package/pip_package/fixture.whl" || return 99\n'
+            f'  return {wheel_exit}\n'
+            '}\n')
+        python = ('python() {\n'
+                  '  test ! -e "$WHEEL_BUILD_CONDA_PREFIX" || return 98\n'
+                  '  if [[ "$*" == *pytest* ]]; then\n'
+                  '    echo "$*" > contracts-ran\n'
+                  f'    return {contract_exit}\n'
+                  '  fi\n'
+                  '}\n')
+        env = dict(os.environ,
+                   WHEEL_BUILD_CONDA_PREFIX=str(conda),
+                   PIP_PKG_NAME="fixture.whl")
+        result = subprocess.run(
+            ["bash", "-e", "-o", "pipefail", "-c", python + script],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30)
+        assert result.returncode == (
+            wheel_exit or
+            (contract_exit if runs_contracts else 0)), result.stderr
+        assert (conda / "sentinel").read_text() == "build library"
+        assert not Path(str(conda) + ".wheel-test-hidden").exists()
+        assert (tmp_path / "contracts-ran").exists() == (wheel_exit == 0 and
+                                                         runs_contracts)
+
+    @pytest.mark.skipif(IS_WINDOWS, reason="Requires bash")
+    @pytest.mark.parametrize("build_exit,export_exit,reset_exit", [(0, 0, 0),
+                                                                   (23, 0, 0),
+                                                                   (23, 31, 0),
+                                                                   (0, 0, 37)])
+    def test_level1_ci_wheel_failure_log_export(self, tmp_path, build_exit,
+                                                export_exit, reset_exit):
+        script = f'''
+source "$1"
+HOST_CLOUDVIEWER_ROOT="$2"
+docker() {{
+    printf '%s\\n' "$*" >> "$DOCKER_CALL_LOG"
+    case " $* " in
+        *" --target wheel-log-reset "*) return {reset_exit} ;;
+        *" --target wheel-log-export "*)
+            printf 'this attempt\\n' > ubuntu-wheel-compile.log
+            return {export_exit}
+            ;;
+        " build "*) return {build_exit} ;;
+        " run "*) return 0 ;;
+        *) return 99 ;;
+    esac
+}}
+cuda_wheel_build focal py310 dev
+'''
+        calls_path = tmp_path / "docker-calls"
+        stale_log = tmp_path / "ubuntu-wheel-compile.log"
+        stale_log.write_text("old attempt\n")
+        result = subprocess.run([
+            "bash", "-c", script, "bash",
+            str(REPO_ROOT / "docker/docker_build.sh"),
+            str(tmp_path)
+        ],
+                                cwd=tmp_path,
+                                env=dict(os.environ,
+                                         DOCKER_CALL_LOG=str(calls_path),
+                                         BUILD_CUDA_MODULE="ON",
+                                         BUILD_TENSORFLOW_OPS="OFF",
+                                         BUILD_PYTORCH_OPS="ON"),
+                                capture_output=True,
+                                text=True,
+                                timeout=30)
+        assert result.returncode == (reset_exit or build_exit), result.stderr
+        calls = calls_path.read_text().splitlines()
+        assert "--target wheel-log-reset" in calls[0]
+        if reset_exit:
+            assert len(calls) == 1
+            assert not stale_log.exists()
+        elif build_exit:
+            assert len(calls) == 3
+            assert "--target wheel-log-export" in calls[-1]
+            assert stale_log.read_text() == "this attempt\n"
+        else:
+            assert not any("--target wheel-log-export" in c for c in calls)
+            assert len([c for c in calls if c.startswith("run ")]) == 2
+
     def test_level1_ci_cmake_pin_is_retained(self):
         setup = _read_repo_text(REPO_ROOT / ".github/actions/setup-cmake/action.yml")
         source = _read_repo_text(REPO_ROOT / "util/ci_utils.sh")

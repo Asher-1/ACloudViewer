@@ -52,7 +52,7 @@ jobs:
     permissions:
       contents: write  # upload
       actions: write   # release
-    name: ${{ matrix.ubuntu_codename == 'focal' && format('Build and test wheel focal Python {0} in Docker', matrix.python_version) || format('Build wheel {0} Python {1}', matrix.ubuntu_codename, matrix.python_version) }}
+    name: ${{ matrix.ubuntu_codename == 'focal' && format('Build and test wheel focal Python {0} in Docker', matrix.python_version) || format('Build and test wheel {0} Python {1}', matrix.ubuntu_codename, matrix.python_version) }}
     needs: [skip-check]
     if: needs.skip-check.outputs.skip == 'no' && !contains(github.event.head_commit.message, '[skip ci]')
     strategy:
