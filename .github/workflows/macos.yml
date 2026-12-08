@@ -168,11 +168,16 @@ jobs:
           if-no-files-found: ignore
 
       - name: Unified C++ tests
+        shell: bash -l {0}
         run: |
+          set -e -o pipefail
+          # Use the same activated Conda environment as the app build for
+          # both cache preparation and the editor's PATH-based renderer.
+          export PATH="${CONDA_PREFIX:?Conda environment is not active}/bin:$PATH"
           # Matplotlib scans macOS system fonts when its cache is empty.
           # Prepare that cache before the editor's timed LaTeX render.
           export MPLCONFIGDIR="$RUNNER_TEMP/matplotlib"
-          time MPLBACKEND=Agg python3 -c 'from matplotlib import font_manager'
+          time MPLBACKEND=Agg "$CONDA_PREFIX/bin/python3" -c 'import sys; from matplotlib import font_manager; print(sys.executable, font_manager.__file__)'
           cmake -DBUILD_DIR=build -DCONFIG=Release -P tests/Run.cmake
 
       - name: Upload build log
