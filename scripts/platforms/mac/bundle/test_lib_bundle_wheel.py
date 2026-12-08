@@ -264,6 +264,11 @@ class CMakePackagingTest(unittest.TestCase):
                              "tag=os.environ['TEST_PLATFORM_TAG']; "
                              "w=p/f'cloudviewer-3.9.5-cp312-cp312-{tag}.whl'; "
                              "zipfile.ZipFile(w, 'w').close()")
+            # Stand in for the CPU module staged by the real python-package target.
+            (root / "cloudViewer.py").write_text(
+                "from types import SimpleNamespace\n"
+                "__DEVICE_API__ = 'cpu'\n_build_config = {'BUILD_GUI': True}\n"
+                "visualization = SimpleNamespace(gui=object())\n")
             (root / "CMakeLists.txt").write_text(
                 "cmake_minimum_required(VERSION 3.18)\nproject(WheelGate NONE)\n"
                 f'set(Python3_EXECUTABLE "{sys.executable}")\n'
