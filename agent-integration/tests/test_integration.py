@@ -688,6 +688,8 @@ class TestLevel1_CppPlugin:
     def test_level1_ci_wheel_failure_log_export(self, tmp_path, build_exit,
                                                 export_exit, reset_exit):
         script = f'''
+# macOS system Bash 3.2 does not define BASHPID.
+unset BASHPID
 source "$1"
 HOST_CLOUDVIEWER_ROOT="$2"
 docker() {{

@@ -180,7 +180,7 @@ cuda_wheel_build() {
 
     pushd "${HOST_CLOUDVIEWER_ROOT}"
     rm -f ubuntu-wheel-compile.log ubuntu-wheel-ccache.log
-    local log_attempt="${BASHPID}-${RANDOM}"
+    local log_attempt="$$-${RANDOM}"
     # Reset only diagnostics, including when this build fails before compile.
     # The nonce must not enter the expensive wheel stage's cache key.
     docker build \
