@@ -1013,11 +1013,24 @@ PY
     print('CUDA available: ', cloudViewer.core.cuda.is_available())
 PY
     run_python -X faulthandler -W default <<'PY'
-    import cloudViewer as cv
+    import sys, cloudViewer as cv
     enabled = cv._build_config.get('AICore_ENABLED', False)
     devices = cv.aicore.devices() if enabled else []
     ids = {d['id'] for d in devices}
-    assert not enabled or (cv.aicore.is_device_available('cpu') and 'cpu' in ids and 'blas' not in ids)
+    cpu_available = cv.aicore.is_device_available('cpu') if enabled else False
+    if enabled and 'cpu' not in ids and sys.platform == 'darwin':
+        import ctypes
+        dyld = ctypes.CDLL(None)
+        dyld._dyld_image_count.restype = ctypes.c_uint32
+        dyld._dyld_get_image_name.argtypes = [ctypes.c_uint32]
+        dyld._dyld_get_image_name.restype = ctypes.c_char_p
+        for index in range(dyld._dyld_image_count()):
+            name = dyld._dyld_get_image_name(index).decode()
+            if any(part in name for part in ('libggml', 'libAICore', 'pybind')):
+                print('Loaded AICore runtime image:', name, flush=True)
+    assert not enabled or (cpu_available and 'cpu' in ids and 'blas' not in ids), (
+        f'AICore device contract failed: enabled={enabled}, '
+        f'cpu_available={cpu_available}, devices={devices}')
     assert not enabled or (callable(cv.aicore.prepare_examples) and callable(cv.aicore.run_examples))
     print('AICore devices:', devices)
 PY

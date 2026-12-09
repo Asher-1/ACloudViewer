@@ -477,12 +477,23 @@ class CCWheelBundler:
 
     @staticmethod
     def _add_rpath(binary_path: Path, rpath: str) -> None:
-        if rpath not in CCWheelBundler._get_rpath(binary_path):
+        rpaths = CCWheelBundler._get_rpath(binary_path)
+        if rpath not in rpaths:
             subprocess.run(
                 ["install_name_tool", "-add_rpath", rpath, str(binary_path)],
                 stdout=subprocess.PIPE,
                 check=True,
             )
+        # Dependency collection is complete before relocation. Build-tree
+        # paths must not shadow bundled libraries: ggml discovers its backend
+        # modules beside the loaded runtime, not beside the Python package.
+        for old_rpath in rpaths:
+            if Path(old_rpath).is_absolute():
+                subprocess.run(
+                    ["install_name_tool", "-delete_rpath", old_rpath, str(binary_path)],
+                    stdout=subprocess.PIPE,
+                    check=True,
+                )
 
     @staticmethod
     def _convert_rpaths(binary_path: Path, rpaths: list[str]) -> list[Path]:
@@ -695,7 +706,6 @@ class CCWheelBundler:
         # --- ajout des rpath pour les libraries
         logger.info(" --- Frameworks libs: add rpath to Frameworks")
         nb_frameworks_libs = 0
-        # TODO: purge old rpath
         for file in self.config.lib_path.iterdir():
             if file.is_file() and file.suffix in (".so", ".dylib"):
                 nb_frameworks_libs += 1
