@@ -2554,13 +2554,23 @@ if (BUILD_RECONSTRUCTION)
     if (WIN32 OR APPLE)
         # gflags
         include(${CloudViewer_3RDPARTY_DIR}/gflags/gflags_build.cmake)
-        import_3rdparty_library(3rdparty_gflags
-                INCLUDE_DIRS ${GFLAGS_INCLUDE_DIRS}
-                LIB_DIR ${GFLAGS_LIB_DIR}
-                LIBRARIES ${EXT_GFLAGS_LIBRARIES}
-                DEPENDS ext_gflags
-                PRODUCED_BY ext_gflags
-                )
+        if(APPLE)
+            import_shared_3rdparty_library(3rdparty_gflags ext_gflags
+                    INCLUDE_DIRS ${GFLAGS_INCLUDE_DIRS}
+                    LIB_DIR ${GFLAGS_LIB_DIR}
+                    LIBRARIES ${EXT_GFLAGS_LIBRARIES}
+                    PRODUCED_BY ext_gflags
+                    )
+            add_dependencies(3rdparty_gflags ext_gflags)
+        else()
+            import_3rdparty_library(3rdparty_gflags
+                    INCLUDE_DIRS ${GFLAGS_INCLUDE_DIRS}
+                    LIB_DIR ${GFLAGS_LIB_DIR}
+                    LIBRARIES ${EXT_GFLAGS_LIBRARIES}
+                    DEPENDS ext_gflags
+                    PRODUCED_BY ext_gflags
+                    )
+        endif()
         set(GFLAGS_TARGET "3rdparty_gflags")
         if (WIN32)
             # fix gflags library bugs on windows
