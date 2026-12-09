@@ -30,6 +30,38 @@ def response(rows):
 
 class ReleaseInventoryTests(unittest.TestCase):
 
+    def test_linux_wheel_versions_keep_separate_download_slots(self):
+        assets = []
+        for minor in ('27', '31', '35', '39', '43'):
+            for python in ('310', '311', '312', '313'):
+                for package in ('cloudviewer', 'cloudviewer_cpu'):
+                    name = (f'{package}-3.9.5+01234567-cp{python}-cp{python}-'
+                            f'manylinux_2_{minor}_x86_64.whl')
+                    assets.append({'name': name, 'browser_download_url': name,
+                                   'size': 1024})
+        for order in (assets, list(reversed(assets))):
+            with patch('sys.stdout', new=io.StringIO()):
+                info = scanner.analyze_releases([{
+                    'tag_name': scanner.BETA_RELEASE_TAG, 'assets': order,
+                    'published_at': '2026-12-09T00:00:00Z'
+                }])
+                linux = scanner.build_download_structure(info)[
+                    scanner.BETA_RELEASE_TAG]['linux']
+            for minor, ubuntu in zip(('27', '31', '35', '39', '43'),
+                                     ('18.04', '20.04', '22.04', '24.04', '26.04')):
+                for cuda in ('cpu', 'cuda'):
+                    wheels = linux['ubuntu' + ubuntu]['wheel'][cuda]['amd64']
+                    self.assertEqual(set(wheels), {'3.10', '3.11', '3.12', '3.13'})
+                    for wheel in wheels.values():
+                        self.assertIn(f'manylinux_2_{minor}_x86_64', wheel['url'])
+
+    def test_unknown_manylinux_version_is_not_labeled_as_ubuntu22(self):
+        for version in ('2_99', '3_35'):
+            with self.subTest(version=version):
+                self.assertIsNone(scanner.parse_wheel_asset(
+                    'cloudviewer_cpu-3.9.5-cp313-cp313-'
+                    f'manylinux_{version}_x86_64.whl'))
+
     def test_beta_current_commit_wins_even_when_old_build_is_uploaded_later(self):
         for template in [
                 'ACloudViewer-3.9.5+{}-win-cpu-amd64.exe',
@@ -244,7 +276,9 @@ class DocumentationWorkflowTests(unittest.TestCase):
         for event, ref, tag, release, deploy in [
             ('release', 'refs/tags/v3.9.4', 'v3.9.4', 'true', 'true'),
             ('workflow_dispatch', 'refs/heads/main', '', 'false', 'true'),
-            ('workflow_dispatch', 'refs/heads/feature', '', 'false', 'false')
+            ('workflow_dispatch', 'refs/heads/feature', '', 'false', 'false'),
+            ('push', 'refs/heads/main', '', 'false', 'false'),
+            ('pull_request', 'refs/heads/main', '', 'false', 'false')
         ]:
             with self.subTest(
                     event=event,
@@ -270,6 +304,12 @@ class DocumentationWorkflowTests(unittest.TestCase):
                 self.assertEqual(values['is_release'], release)
                 self.assertEqual(values['should_deploy'], deploy)
                 self.assertEqual(values['doc_version'], tag or 'latest')
+
+        # Main push still creates the same-SHA native docs archive used by
+        # the all-uploaders completion gate; it simply cannot publish it early.
+        self.assertEqual(
+            self.step('Update main-devel release').get('if'),
+            "github.ref == 'refs/heads/main' && inputs.reuse_docs != true")
 
     def test_main_dev_archive_name_is_unique_per_run_attempt(self):
         script = self.step('Update main-devel release')['run']

@@ -164,7 +164,10 @@ jobs:
             ARTIFACT_NAME="acloudviewer-${SOURCE_SHA}-docs"
           fi
 
-          if [ "$EVENT_REF" = refs/heads/main ] || [ "$EVENT_NAME" = release ]; then
+          # A main push is the native docs archive producer. Publish Pages only
+          # from the completion-triggered same-SHA refresh after every platform
+          # uploader has finished, or for an explicit release/manual run.
+          if [ "$EVENT_NAME" = release ] || { [ "$EVENT_NAME" = workflow_dispatch ] && [ "$EVENT_REF" = refs/heads/main ]; }; then
             SHOULD_DEPLOY=true
           else
             SHOULD_DEPLOY=false
@@ -706,7 +709,7 @@ jobs:
           SITE="https://asher-1.github.io/ACloudViewer"
           FAILED=0
 
-          # probe <url> <expected-substring>: retries while Pages propagates.
+          # probe <url> <expected-substring> [expected-file]: retries while Pages propagates.
           # Bounded retry budget. Pages publishes an artifact asynchronously,
           # so a short propagation window is legitimate; waiting minutes per
           # probe is not. 6 attempts x (10s timeout + 5s wait) caps a failed
@@ -715,24 +718,27 @@ jobs:
           PROBE_ATTEMPTS=6
           PROBE_TIMEOUT=10
           PROBE_WAIT=5
+          PROBE_BODY=$(mktemp)
+          trap 'rm -f "$PROBE_BODY"' EXIT
 
           probe() {
-            local url="$1" needle="${2:-}"
+            local url="$1" needle="${2:-}" expected_file="${3:-}"
             local code="" body="" attempt
             for attempt in $(seq 1 "$PROBE_ATTEMPTS"); do
-              body=$(curl -sS --max-time "$PROBE_TIMEOUT" -w '\n%{http_code}' "$url" 2>/dev/null) || body=""
-              code=$(printf '%s' "$body" | tail -n1)
+              code=$(curl -sS --max-time "$PROBE_TIMEOUT" -o "$PROBE_BODY" -w '%{http_code}' "$url" 2>/dev/null) || code=""
               if [ "$code" = "200" ]; then
+                body=$(cat "$PROBE_BODY")
                 # Plain substring test, deliberately NOT `printf | grep -q`:
                 # grep -q exits at the first match and closes the pipe, so
                 # printf dies of SIGPIPE (141) and `set -o pipefail` turns a
                 # successful match into a failed pipeline. That bug reported
                 # a healthy 200 page as "missing".
-                if [ -z "$needle" ] || case "$body" in *"$needle"*) true ;; *) false ;; esac; then
+                if { [ -z "$needle" ] || case "$body" in *"$needle"*) true ;; *) false ;; esac; } &&
+                   { [ -z "$expected_file" ] || cmp -s "$PROBE_BODY" "$expected_file"; }; then
                   echo "  OK   $url"
                   return 0
                 fi
-                echo "  ..   $url (200 but missing '$needle', attempt $attempt/$PROBE_ATTEMPTS)"
+                echo "  ..   $url (200 but content differs from '$expected_file' or missing '$needle', attempt $attempt/$PROBE_ATTEMPTS)"
               else
                 echo "  ..   $url (HTTP ${code:-none}, attempt $attempt/$PROBE_ATTEMPTS)"
               fi
@@ -749,6 +755,17 @@ jobs:
           probe "$SITE/" "ACloudViewer" || FAILED=1
           probe "$SITE/documentation/" "index.html" || FAILED=1
           probe "$SITE/documentation/versions.json" '"versions"' || FAILED=1
+
+          # A successful deployment can still serve an older site's index.
+          # Compare the response bytes with this exact uploaded artifact.
+          DOWNLOADS=unified-deploy/downloads_data.json
+          if [ -f "$DOWNLOADS" ]; then
+            DOWNLOADS_SHA=$(sha256sum "$DOWNLOADS" | cut -d' ' -f1)
+            probe "$SITE/downloads_data.json?expected=$DOWNLOADS_SHA" "" "$DOWNLOADS" || FAILED=1
+          else
+            echo "  FAIL uploaded artifact has no downloads_data.json"
+            FAILED=1
+          fi
 
           # dev is only guaranteed when this deployment actually contains it.
           # A release build restores dev from the main-devel archive, and that
